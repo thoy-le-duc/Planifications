@@ -403,18 +403,16 @@ test.describe('effacement en attente et reconnexion (2e relecture sécurité, B2
     // Demandes d'effacement déjà faites (déconnexion, reprise) : celles-là restent en file.
     const avant = await suppressions(page, nom);
 
-    // Reconnexion du même compte (API simulée).
-    await page.route('**/auth/code', (route) => route.fulfill({ status: 202, json: { ok: true } }));
-    await page.route('**/auth/verifier', (route) =>
+    // Reconnexion du même compte (API simulée ; T94 : par mot de passe).
+    await page.route('**/auth/mot-de-passe', (route) =>
       route.fulfill({
         status: 200,
         json: { utilisateurId: SESSION.utilisateurId, jetonAcces: SESSION.jetonAcces, jetonRenouvellement: 's'.repeat(43) },
       }),
     );
     await page.getByLabel(/adresse e-mail/i).fill(SESSION.email);
-    await page.getByRole('button', { name: /recevoir un code/i }).click();
-    await expect(page.getByLabel(/code/i)).toBeVisible();
-    await page.keyboard.type('012345');
+    await page.getByLabel(/^mot de passe$/i).fill('cheval-de-labour-42');
+    await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
     await expect(navigation(page)).toBeVisible();
     await allerFerme(page);
     await expect(page.getByRole('button', { name: 'Se déconnecter', exact: true })).toBeVisible();
