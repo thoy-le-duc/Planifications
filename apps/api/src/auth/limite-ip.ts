@@ -1,5 +1,5 @@
 /**
- * Limite par adresse IP sur /auth/code et /auth/verifier (T09b), en plus des limites par adresse
+ * Limite par adresse IP sur /auth/code et /auth/verifier (T09b), et /auth/mot-de-passe (T94), en plus des limites par adresse
  * e-mail de T09. Comptée en base (`securite.demande_ip`) : partagée entre processus d'API, sans
  * perte au redémarrage. Contrat : durcissement.integration.test.ts (section 3).
  *
@@ -22,6 +22,8 @@ const HEURE = 60 * MINUTE;
 export const CODES_PAR_IP_PAR_HEURE = 30;
 /** Vérifications (réussies ou non) par IP et par heure glissante. */
 export const VERIFICATIONS_PAR_IP_PAR_HEURE = 60;
+/** Connexions par mot de passe (réussies ou non) par IP et par heure glissante (T94). */
+export const MOTS_DE_PASSE_PAR_IP_PAR_HEURE = 60;
 export const FENETRE_IP_MS = HEURE;
 /** Durée de conservation d'une adresse IP en base. */
 export const CONSERVATION_IP_MS = 24 * HEURE;
@@ -31,6 +33,7 @@ export type ActionLimitee = (typeof ACTIONS_LIMITEES_IP)[number];
 const MAXIMUMS: Readonly<Record<ActionLimitee, number>> = {
   code: CODES_PAR_IP_PAR_HEURE,
   verifier: VERIFICATIONS_PAR_IP_PAR_HEURE,
+  mot_de_passe: MOTS_DE_PASSE_PAR_IP_PAR_HEURE,
 };
 
 /** Adresse de la socket, telle que @hono/node-server la fournit ; null sans socket (app.request). */

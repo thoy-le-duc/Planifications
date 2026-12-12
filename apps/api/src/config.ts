@@ -12,8 +12,9 @@
  *   COURRIEL_CONSOLE   « 1 » pour écrire les e-mails dans la console (développement seulement :
  *                      les codes y apparaissent en clair, refusé sauf NODE_ENV=development
  *                      exactement). Prime alors sur SMTP_*.
- *   SMTP_HOTE          relais SMTP du fournisseur d'e-mail (T09b) ; sans lui ni COURRIEL_CONSOLE,
- *                      l'API ne démarre pas
+ *   SMTP_HOTE          relais SMTP du fournisseur d'e-mail (T09b), facultatif depuis T94 : sans
+ *                      lui ni COURRIEL_CONSOLE, l'API démarre sans e-mail (connexion par mot de
+ *                      passe ; POST /auth/code répond 503) et les autres SMTP_* sont ignorées
  *   SMTP_SECURITE      tls | starttls | aucune, défaut starttls ; « aucune » refusée sauf
  *                      NODE_ENV=development exactement
  *   SMTP_PORT          défaut 465 (tls), 587 (starttls), 25 (aucune)
@@ -59,7 +60,10 @@ export interface Config {
   readonly corsOrigines?: readonly string[];
 }
 
-export type ConfigCourriel = { readonly type: 'console' } | ({ readonly type: 'smtp' } & Omit<OptionsSmtp, 'delaiMs'>);
+export type ConfigCourriel =
+  | { readonly type: 'aucun' }
+  | { readonly type: 'console' }
+  | ({ readonly type: 'smtp' } & Omit<OptionsSmtp, 'delaiMs'>);
 
 type Environnement = Readonly<Record<string, string | undefined>>;
 
@@ -156,11 +160,8 @@ function lireCourriel(env: Environnement): ConfigCourriel {
     return { type: 'console' };
   }
   const hote = facultative(env, 'SMTP_HOTE');
-  if (hote === undefined) {
-    throw new Error(
-      "Aucun service d'envoi d'e-mail : poser SMTP_HOTE (relais SMTP du fournisseur), ou COURRIEL_CONSOLE=1 en développement.",
-    );
-  }
+  // Sans relais (T94) : connexion par mot de passe seulement, aucun e-mail.
+  if (hote === undefined) return { type: 'aucun' };
 
   const securiteBrute = facultative(env, 'SMTP_SECURITE') ?? 'starttls';
   if (!estSecuriteSmtp(securiteBrute)) {

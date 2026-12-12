@@ -147,21 +147,22 @@ for (const theme of THEMES) {
 }
 
 for (const theme of THEMES) {
-  test(`captures ${theme} : connexion, étape e-mail et étape code (le téléphone est en ${theme})`, async ({ page }) => {
+  test(`captures ${theme} : connexion, vide puis mot de passe refusé (le téléphone est en ${theme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: theme === 'sombre' ? 'dark' : 'light' });
-    await page.route('**/auth/code', (route) => route.fulfill({ status: 202, json: { ok: true } }));
+    await page.route('**/auth/mot-de-passe', (route) => route.fulfill({ status: 401, json: { erreur: 'identifiants_invalides' } }));
     await page.goto('/');
     const email = page.getByLabel(/adresse e-mail/i);
     await expect(email).toBeVisible();
     await attendreEtVerifierTheme(page, theme);
     await capturer(page, `connexion-email-${theme}`);
 
+    // T94 : une seule étape ; capture avec le message de refus, à la place de l'étape code.
     await email.fill('theophane@ferme.fr');
-    await page.getByRole('button', { name: /recevoir un code/i }).click();
-    await expect(page.getByTestId('case-code')).toHaveCount(6);
-    await page.keyboard.type('482');
+    await page.getByLabel(/^mot de passe$/i).fill('pas-le-bon-mot');
+    await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('Adresse ou mot de passe incorrect.');
     await attendreEtVerifierTheme(page, theme);
-    await capturer(page, `connexion-code-${theme}`);
+    await capturer(page, `connexion-mot-de-passe-${theme}`);
   });
 
   test(`captures ${theme} : bandeau d’annulation ouvert après « Fait » sur Aujourd’hui`, async ({ page }) => {

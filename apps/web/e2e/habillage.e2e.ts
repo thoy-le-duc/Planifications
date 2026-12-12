@@ -17,17 +17,11 @@ import { surveillerCsp } from './outils.ts';
  *     et trois à 60 % d'opacité (opacity calculée 0,6), comme la maquette ;
  *   - carte claire data-testid="carte-connexion" : fond #EEF1E8, coins du haut arrondis
  *     (≥ 20 px), sous le titre et collée au bas de l'écran ; elle contient les champs ;
- *   - bouton principal (« Recevoir un code ») : ≥ 56 px, forêt, Archivo ; texte en Atkinson
+ *   - bouton principal (« Se connecter ») : ≥ 56 px, forêt, Archivo ; texte en Atkinson
  *     Hyperlegible ;
- *   - étape code : six cases data-testid="case-code" (aria-hidden="true", ≥ 48 px de haut) qui
- *     montrent les chiffres saisis dans l'unique champ (les tests de T09 restent vrais :
- *     un seul champ, libellé « code », focus, envoi au 6e chiffre) ;
- *     texte d'aide exact « Envoyé à <adresse> · valable 10 minutes » ;
- *     curseur data-testid="curseur-code" (un seul, aria-hidden par sa case) dans la case active,
- *     celle du prochain chiffre : ≥ 2 px de large, ≥ 24 px de haut, fond forêt ;
- *     bouton « Se connecter » (nom exact) désactivé tant que les 6 chiffres ne sont pas saisis ;
- *     bouton « Renvoyer un code » : un tap redemande un code (POST /auth/code, même adresse) et
- *     reste sur l'étape code ; « Changer d'adresse » reste.
+ *   - T94 : une seule étape (adresse et mot de passe, sans mail) ; l'étape code de T16 (six cases,
+ *     curseur, « Renvoyer un code ») a disparu de l'écran avec le parcours par code ; bouton
+ *     « Afficher » du mot de passe ≥ 48 px.
  * Coquille (connecté) :
  *   - barre de navigation basse <nav aria-label="Navigation principale">, collée au bas de
  *     l'écran, fond blanc, quatre boutons dans l'ordre Aujourd'hui, Planches, Dicter, Ferme,
@@ -51,24 +45,21 @@ import { surveillerCsp } from './outils.ts';
  *     effacement en attente, pas d'alerte ;
  *   - aucun défilement horizontal ; aucune violation de la CSP.
  * Zoom et petits écrans (relecture, point 1) : à 195 × 422 (390 × 844 zoomé à 200 %), 320 × 568
- * et en paysage 844 × 390, sur la connexion (étapes e-mail et code), chaque onglet et l'écran
+ * et en paysage 844 × 390, sur la connexion (adresse et mot de passe, message d'erreur), chaque onglet et l'écran
  * Ferme : aucun défilement horizontal ; aucun élément (hors svg décoratif aria-hidden) ne sort de
  * la largeur de l'écran ; aucun titre, paragraphe, bouton ou libellé dont le texte déborde de sa
  * boîte (scrollWidth ≤ clientWidth) ; le h1 reste dans son bandeau (dans le <header> de la
  * coquille ; au-dessus de la carte, sur la forêt, à la connexion) ; les quatre onglets de la barre
  * entièrement visibles dans l'écran et cliquables (un clic sur Ferme l'ouvre).
  * Focus au clavier (relecture, point 2) : chaque élément atteint par Tab (champs, boutons, onglets,
- * lignes de l'écran Ferme ; champs nommés par leur attribut name : email, code) montre un contour `outline` plein (style ni none, ni hidden, ni auto)
+ * lignes de l'écran Ferme ; champs nommés par leur attribut name : email, motDePasse) montre un contour `outline` plein (style ni none, ni hidden, ni auto)
  * d'au moins 3 px, de contraste ≥ 3:1 avec le fond adjacent (le fond opaque du parent si
  * outline-offset ≥ 0, sinon celui de l'élément), jamais rogné : le bord extérieur du contour reste
  * dans l'écran et dans la zone visible de chaque ancêtre dont overflow n'est pas visible.
- * Exception : le champ du code, invisible, montre son focus par le bord de la case active (la
- * seule case dont border-top-width ≥ 3 px), mêmes règles de contraste (avec le fond autour de la
- * case) et de rognage.
  * Variables CSS : `--couleur-fond` est définie sur :root (valeur des jetons).
  *
  * Captures (non comparées au pixel ; le relecteur les regarde) : apps/web/e2e/captures/*.png,
- * 780 × 1688 px (390 × 844, densité 2) : connexion-email, connexion-code, aujourdhui, planches,
+ * 780 × 1688 px (390 × 844, densité 2) : connexion-email, connexion-mot-de-passe, aujourdhui, planches,
  * dicter, ferme. Le dossier est ignoré par git (captures/.gitignore).
  */
 
@@ -142,25 +133,6 @@ async function assezGrand(cible: Locator, nom: string, min = CIBLE_MIN_PX): Prom
   expect(boite?.width ?? 0, `${nom} : largeur`).toBeGreaterThanOrEqual(CIBLE_MIN_PX);
 }
 
-/** Curseur visible dans la case du prochain chiffre (indice à partir de 0). */
-async function curseurDansLaCase(page: Page, indice: number): Promise<void> {
-  const curseur = page.getByTestId('curseur-code');
-  await expect(curseur).toHaveCount(1);
-  await expect(curseur).toBeVisible();
-  const boite = await curseur.boundingBox();
-  const laCase = await page.getByTestId('case-code').nth(indice).boundingBox();
-  expect(boite, 'curseur').not.toBeNull();
-  expect(laCase, `case ${String(indice + 1)}`).not.toBeNull();
-  if (boite === null || laCase === null) return;
-  expect(boite.width, 'curseur : largeur').toBeGreaterThanOrEqual(2);
-  expect(boite.height, 'curseur : hauteur').toBeGreaterThanOrEqual(24);
-  expect(boite.x, `curseur dans la case ${String(indice + 1)}`).toBeGreaterThanOrEqual(laCase.x);
-  expect(boite.x + boite.width).toBeLessThanOrEqual(laCase.x + laCase.width);
-  expect(boite.y).toBeGreaterThanOrEqual(laCase.y);
-  expect(boite.y + boite.height).toBeLessThanOrEqual(laCase.y + laCase.height);
-  expect(await styleCalcule(curseur, 'background-color'), 'curseur : forêt').toBe(FORET);
-}
-
 async function sansDefilementHorizontal(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(LARGEUR);
 }
@@ -187,9 +159,8 @@ async function enTeteVert(page: Page, titre: string | RegExp, taillePx = 32): Pr
   expect(parseFloat(await styleCalcule(h1, 'letter-spacing')), `${String(titre)} : interlettrage −0,01em`).toBeCloseTo(-0.01 * taillePx, 2);
 }
 
-test('connexion : bandeau vert, titre, carte claire, gros bouton, cases du code', async ({ page }) => {
-  await page.route('**/auth/code', (route) => route.fulfill({ status: 202, json: { ok: true } }));
-  await page.route('**/auth/verifier', (route) =>
+test('connexion : bandeau vert, titre, carte claire, gros bouton, mot de passe', async ({ page }) => {
+  await page.route('**/auth/mot-de-passe', (route) =>
     route.fulfill({ status: 200, json: { utilisateurId: SESSION.utilisateurId, jetonAcces: SESSION.jetonAcces, jetonRenouvellement: SESSION.jetonRenouvellement } }),
   );
   const violations = await surveillerCsp(page);
@@ -228,40 +199,24 @@ test('connexion : bandeau vert, titre, carte claire, gros bouton, cases du code'
   expect(await styleCalcule(email, 'font-family')).toMatch(/^\s*["']?Atkinson Hyperlegible\b/);
 
   // Bouton principal.
-  const recevoir = page.getByRole('button', { name: /recevoir un code/i });
-  await assezGrand(recevoir, 'Recevoir un code', 56);
-  expect(await styleCalcule(recevoir, 'background-color')).toBe(FORET);
-  expect(await styleCalcule(recevoir, 'font-family')).toMatch(/^\s*["']?Archivo\b/);
+  const seConnecter = page.getByRole('button', { name: 'Se connecter', exact: true });
+  await assezGrand(seConnecter, 'Se connecter', 56);
+  expect(await styleCalcule(seConnecter, 'background-color')).toBe(FORET);
+  expect(await styleCalcule(seConnecter, 'font-family')).toMatch(/^\s*["']?Archivo\b/);
   await sansDefilementHorizontal(page);
   await capturer(page, 'connexion-email');
 
-  // Étape code : six cases qui montrent la saisie.
+  // T94 : mot de passe masqué dans la même carte, « Afficher » à sa droite.
+  const motDePasse = carte.getByLabel(/^mot de passe$/i);
+  await expect(motDePasse).toHaveAttribute('type', 'password');
+  expect(await styleCalcule(motDePasse, 'font-family')).toMatch(/^\s*["']?Atkinson Hyperlegible\b/);
+  await assezGrand(carte.getByRole('button', { name: 'Afficher', exact: true }), 'Afficher');
   await email.fill(SESSION.email);
-  await recevoir.click();
-  const code = page.getByLabel(/code/i);
-  await expect(code).toBeFocused();
-  const cases = page.getByTestId('case-code');
-  await expect(cases).toHaveCount(6);
-  for (const [i, c] of (await cases.all()).entries()) {
-    await expect(c).toBeVisible();
-    expect(await c.getAttribute('aria-hidden'), `case ${String(i + 1)}`).toBe('true');
-    const boite = await c.boundingBox();
-    expect(boite?.height ?? 0, `case ${String(i + 1)} : hauteur`).toBeGreaterThanOrEqual(CIBLE_MIN_PX);
-  }
-  await expect(carte.getByText(/^Envoyé à theophane@ferme\.fr · valable 10 minutes$/)).toBeVisible();
-  const seConnecter = page.getByRole('button', { name: 'Se connecter', exact: true });
-  await expect(seConnecter).toBeVisible();
-  await expect(seConnecter).toBeDisabled();
-  await expect(page.getByRole('button', { name: /renvoyer un code/i })).toBeVisible();
-  await curseurDansLaCase(page, 0);
-  await page.keyboard.type('482');
-  await expect(cases).toHaveText(['4', '8', '2', '', '', '']);
-  await expect(seConnecter).toBeDisabled();
-  await curseurDansLaCase(page, 3);
+  await motDePasse.fill('cheval-de-labour-42');
   await sansDefilementHorizontal(page);
-  await capturer(page, 'connexion-code');
+  await capturer(page, 'connexion-mot-de-passe');
 
-  await page.keyboard.type('015');
+  await seConnecter.click();
   await expect(navigation(page)).toBeVisible();
   expect(await violations()).toEqual([]);
 });
@@ -365,23 +320,6 @@ test('Ferme : un effacement en attente est signalé par une alerte orange', asyn
   await expect(alerte).toHaveText(ALERTE_EFFACEMENT);
 });
 
-test('connexion : « Renvoyer un code » redemande un code pour la même adresse', async ({ page }) => {
-  const demandes: unknown[] = [];
-  await page.route('**/auth/code', async (route) => {
-    demandes.push(route.request().postDataJSON());
-    await route.fulfill({ status: 202, json: { ok: true } });
-  });
-  await page.goto('/');
-  await page.getByLabel(/adresse e-mail/i).fill(SESSION.email);
-  await page.getByRole('button', { name: /recevoir un code/i }).click();
-  await expect(page.getByLabel(/code/i)).toBeVisible();
-  await page.getByRole('button', { name: /renvoyer un code/i }).click();
-  await expect.poll(() => demandes.length).toBe(2);
-  expect(demandes).toEqual([{ email: SESSION.email }, { email: SESSION.email }]);
-  await expect(page.getByLabel(/code/i)).toBeVisible();
-  await expect(page.getByTestId('case-code')).toHaveCount(6);
-});
-
 // ── Zoom 200 % et petits écrans (relecture, point 1) ─────────────────────────────────────────
 
 /** Éléments qui sortent de la largeur de l'écran, et textes qui débordent de leur boîte. */
@@ -442,7 +380,7 @@ for (const { nom, largeur, hauteur } of [
     test.use({ viewport: { width: largeur, height: hauteur } });
 
     test('connexion : rien ne déborde, le titre reste dans le bandeau', async ({ page }) => {
-      await page.route('**/auth/code', (route) => route.fulfill({ status: 202, json: { ok: true } }));
+      await page.route('**/auth/mot-de-passe', (route) => route.fulfill({ status: 401, json: { erreur: 'identifiants_invalides' } }));
       await page.goto('/');
       const email = page.getByLabel(/adresse e-mail/i);
       await expect(email).toBeVisible();
@@ -455,12 +393,13 @@ for (const { nom, largeur, hauteur } of [
       expect((boiteTitre?.y ?? 0) + (boiteTitre?.height ?? 0), 'titre au-dessus de la carte').toBeLessThanOrEqual((boiteCarte?.y ?? 0) + 0.5);
       await sansDebordement(page, largeur, 'connexion, e-mail');
 
+      // T94 : mot de passe affiché en clair, puis refusé : le message tient dans la carte.
       await email.fill(SESSION.email);
-      await page.getByRole('button', { name: /recevoir un code/i }).click();
-      await expect(page.getByLabel(/code/i)).toBeFocused();
-      await page.keyboard.type('48');
-      await expect(page.getByTestId('case-code').first()).toHaveText('4');
-      await sansDebordement(page, largeur, 'connexion, code');
+      await page.getByLabel(/^mot de passe$/i).fill('cheval-de-labour-42');
+      await page.getByRole('button', { name: 'Afficher', exact: true }).click();
+      await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+      await expect(page.getByRole('alert')).toHaveText('Adresse ou mot de passe incorrect.');
+      await sansDebordement(page, largeur, 'connexion, mot de passe refusé');
     });
 
     test('coquille et Ferme : rien ne déborde, les quatre onglets visibles et cliquables', async ({ page }) => {
@@ -513,31 +452,13 @@ async function focusActuel(page: Page): Promise<FocusVu | null> {
     const nom = el instanceof HTMLInputElement ? `champ ${el.name}` : (el.getAttribute('aria-label') ?? el.textContent).replace(/\s+/g, ' ').trim();
     const cle = [...document.querySelectorAll('*')].indexOf(el);
 
-    // Champ du code, invisible : le focus se voit au bord de la case active.
-    let porteur: HTMLElement = el;
-    let style: string;
-    let largeur: number;
-    let decalage: number;
-    let couleur: string;
-    let fond: string;
-    if (el instanceof HTMLInputElement && el.autocomplete === 'one-time-code') {
-      const active = [...document.querySelectorAll<HTMLElement>('[data-testid="case-code"]')].find((c) => parseFloat(getComputedStyle(c).borderTopWidth) >= 3);
-      if (active === undefined) return { cle, nom, style: 'aucune case active', largeur: 0, couleur: '', fond: '', rogne: null };
-      porteur = active;
-      const cs = getComputedStyle(active);
-      style = cs.borderTopStyle;
-      largeur = parseFloat(cs.borderTopWidth);
-      decalage = -largeur;
-      couleur = cs.borderTopColor;
-      fond = fondOpaque(active.parentElement);
-    } else {
-      const cs = getComputedStyle(el);
-      style = cs.outlineStyle;
-      largeur = parseFloat(cs.outlineWidth);
-      decalage = parseFloat(cs.outlineOffset);
-      couleur = cs.outlineColor;
-      fond = decalage >= 0 ? fondOpaque(el.parentElement) : fondOpaque(el);
-    }
+    const porteur: HTMLElement = el;
+    const cs = getComputedStyle(el);
+    const style = cs.outlineStyle;
+    const largeur = parseFloat(cs.outlineWidth);
+    const decalage = parseFloat(cs.outlineOffset);
+    const couleur = cs.outlineColor;
+    const fond = decalage >= 0 ? fondOpaque(el.parentElement) : fondOpaque(el);
 
     // Bord extérieur du contour, comparé à l'écran et aux ancêtres qui rognent.
     const r = porteur.getBoundingClientRect();
@@ -607,16 +528,11 @@ async function focusVisibleAuClavier(page: Page, attendus: readonly RegExp[], ja
 }
 
 test('focus au clavier : connexion, contour visible, contrasté, jamais rogné', async ({ page }) => {
-  await page.route('**/auth/code', (route) => route.fulfill({ status: 202, json: { ok: true } }));
   await page.goto('/');
   const email = page.getByLabel(/adresse e-mail/i);
   await expect(email).toBeFocused();
-  await focusVisibleAuClavier(page, [/^champ email$/, /recevoir un code/i]);
-
-  await email.fill(SESSION.email);
-  await page.getByRole('button', { name: /recevoir un code/i }).click();
-  await expect(page.getByLabel(/code/i)).toBeFocused();
-  await focusVisibleAuClavier(page, [/^champ code$/, /renvoyer un code/i, /changer d['’]adresse/i]);
+  // T94 : une seule étape, adresse, mot de passe, « Afficher », « Se connecter ».
+  await focusVisibleAuClavier(page, [/^champ email$/, /^champ motDePasse$/, /^Afficher$/, /^Se connecter$/]);
 });
 
 /**

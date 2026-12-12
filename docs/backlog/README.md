@@ -228,6 +228,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T92](T92-nettoyage-anciens-chemins.md) | Plan : retirer les anciens chemins en double (Q55) | T89, T90, T91 | fait |
 | [T93](T93-heure-24-sqlite.md) | Main verte : « 24 h » lu comme SQLite 3.54 (horodatages) — **critique** | T13n, T13q | fait |
 | [T93b](T93b-an-9999-fuseau.md) | Horodatages : « 9999-12-31 24 h » avec fuseau positif, comme SQLite (relecture T93) — **critique** | T93 | fait |
+| [T94](T94-connexion-mot-de-passe.md) | Connexion par adresse et mot de passe, sans mail (décision du 2026-12-12) — **critique** | T09c | fait |
 
 Vue 3D et jumeau numérique (Q30, priorité de la semaine du 2026-10-07) : T27b et T28a d'abord, en parallèle (fichiers disjoints) ; puis T29 et T28s ; puis T28c et T28b ; puis T28d.
 

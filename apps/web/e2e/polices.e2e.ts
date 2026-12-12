@@ -99,8 +99,7 @@ test.describe('en ligne, connexion (API simulée)', () => {
 
   test('aucune requête tierce ; polices de l’appli, font-display: swap, utilisées sur l’écran de connexion', async ({ page, baseURL }) => {
     const origine = new URL(baseURL ?? 'http://localhost:4173').origin;
-    await page.route('**/auth/code', (route) => route.fulfill({ status: 202, json: { ok: true } }));
-    await page.route('**/auth/verifier', (route) =>
+    await page.route('**/auth/mot-de-passe', (route) =>
       route.fulfill({
         status: 200,
         json: { utilisateurId: '0192f0c1-7a6e-7cc3-9b1e-3f6a2d4c5b10', jetonAcces: 'aaa.bbb.ccc', jetonRenouvellement: 'r'.repeat(43) },
@@ -134,12 +133,11 @@ test.describe('en ligne, connexion (API simulée)', () => {
       expect(new URL(r.url()).pathname).toMatch(/^\/polices\/[^/]+\.woff2$/);
     }
 
-    // Connexion complète.
+    // Connexion complète (T94 : par mot de passe).
     await page.getByLabel(/adresse e-mail/i).fill('theophane@ferme.fr');
-    await page.getByRole('button', { name: /recevoir un code/i }).click();
-    await expect(page.getByLabel(/code/i)).toBeVisible();
-    await page.keyboard.type('012345');
-    await expect(page.getByLabel(/code/i)).toBeHidden();
+    await page.getByLabel(/^mot de passe$/i).fill('cheval-de-labour-42');
+    await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+    await expect(page.getByLabel(/adresse e-mail/i)).toBeHidden();
 
     expect(tierces(requetes, origine)).toEqual([]);
     expect(await violations()).toEqual([]);

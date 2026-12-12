@@ -9,6 +9,7 @@ export {
   type ClientConnexion,
   type OptionsClient,
   type ResultatDemande,
+  type ResultatMotDePasse,
   type ResultatVerification,
 } from './client.ts';
 export {
@@ -24,7 +25,7 @@ export {
   type OptionsConfirmation,
   type OptionsDeconnexion,
 } from './deconnexion.ts';
-export { EcranConnexion, type EtapeConnexion, type ProprietesEcranConnexion } from './EcranConnexion.tsx';
+export { EcranConnexion, type ProprietesEcranConnexion } from './EcranConnexion.tsx';
 export {
   CLE_SESSION,
   effacerSession,

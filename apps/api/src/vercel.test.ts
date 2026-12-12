@@ -126,6 +126,22 @@ describe("T38a : point d’entrée Vercel", () => {
     expect(corps.keys[0]?.d).toBeUndefined();
   });
 
+  // T94 (règle 6) : SMTP_HOTE facultatif aussi sur Vercel ; /api/auth/code répond 503.
+  it("T94 : sans SMTP_HOTE, l’application sert quand même (santé 200), et /api/auth/code répond 503 courriel_indisponible", async () => {
+    const { creerGestionnaire } = await moduleVercel();
+    const gerer = creerGestionnaire({ ...envComplet(), SMTP_HOTE: undefined }, { journal: () => undefined });
+    expect((await gerer(requete("/api/sante"))).status).toBe(200);
+    const res = await gerer(
+      requete("/api/auth/code", {
+        method: "POST",
+        body: JSON.stringify({ email: "a@b.fr" }),
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ erreur: "courriel_indisponible" });
+  });
+
   it("une route inconnue sous /api répond 404, sans 500", async () => {
     const { creerGestionnaire } = await moduleVercel();
     const gerer = creerGestionnaire(envComplet(), { journal: () => undefined });
@@ -159,11 +175,8 @@ describe("T38a : point d’entrée Vercel", () => {
         modifier: (e) => (e.JWT_AUDIENCE = undefined),
         variable: "JWT_AUDIENCE",
       },
-      {
-        nom: "aucun service d’e-mail",
-        modifier: (e) => (e.SMTP_HOTE = undefined),
-        variable: "SMTP_HOTE",
-      },
+      // T94 (règle 6) : « aucun service d’e-mail » n'est plus une configuration invalide
+      // (SMTP_HOTE facultatif) ; voir le test dédié plus bas.
       {
         nom: "SMTP_EXPEDITEUR absente",
         modifier: (e) => (e.SMTP_EXPEDITEUR = undefined),

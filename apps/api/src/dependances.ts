@@ -13,8 +13,11 @@ import { ENVOIS_MAX_PAR_MINUTE } from './sync/upload.ts';
 export interface DependancesApp {
   /** drizzle(pool) de drizzle-orm/node-postgres. */
   readonly db: NodePgDatabase;
-  /** Envoi d'e-mail injecté : faux en test. */
-  readonly expediteur: ExpediteurCourriel;
+  /**
+   * Envoi d'e-mail injecté : faux en test. Facultatif depuis T94 : sans relais, la connexion se
+   * fait par mot de passe, POST /auth/code répond 503 et une invitation part sans e-mail.
+   */
+  readonly expediteur?: ExpediteurCourriel;
   readonly cles: TrousseauCles;
   /** Claim iss (JWT_EMETTEUR). */
   readonly emetteur: string;
@@ -71,7 +74,9 @@ export const journalParDefaut = (ligne: string): void => {
 };
 
 /** Dépendances complétées, partagées par les routes. */
-export interface Contexte extends Required<DependancesApp> {
+export interface Contexte extends Required<Omit<DependancesApp, 'expediteur'>> {
+  /** Absent sans relais d'e-mail (T94). */
+  readonly expediteur: ExpediteurCourriel | undefined;
   /** Nouvel identifiant UUID v7 (monotone), horodaté par `maintenant`. */
   readonly nouvelId: GenerateurId;
 }
@@ -85,6 +90,7 @@ export function completer(deps: DependancesApp): Contexte {
   });
   return {
     ...deps,
+    expediteur: deps.expediteur,
     maintenant,
     nouvelId,
     corsOrigines: deps.corsOrigines ?? [],

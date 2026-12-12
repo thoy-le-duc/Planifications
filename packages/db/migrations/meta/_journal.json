@@ -344,6 +344,13 @@
       "when": 1793350967675,
       "tag": "0048_serre_grille",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797101464247,
+      "tag": "0049_connexion_mot_de_passe",
+      "breakpoints": true
     }
   ]
 }

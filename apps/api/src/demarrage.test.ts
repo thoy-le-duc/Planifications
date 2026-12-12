@@ -341,14 +341,22 @@ describe('démarrage de l’API : node src/index.ts (T09c)', () => {
     expect(sortie.stdout + sortie.stderr).not.toContain(MOT_DE_PASSE);
   }, 40_000);
 
-  it('témoin : sans SMTP_HOTE ni COURRIEL_CONSOLE, refus en code 1 en nommant les deux', async () => {
+  // T94 (règle 6) remplace « témoin : sans SMTP_HOTE ni COURRIEL_CONSOLE, refus en code 1 ».
+  it('T94 : sans SMTP_HOTE ni COURRIEL_CONSOLE, l’API démarre (connexion par mot de passe, aucun relais)', async () => {
     const sortie = await demarrer(await envBase());
 
-    expect(sortie.toujoursEnVie).toBe(false);
-    expect(sortie.code).toBe(1);
-    expect(sortie.stderr).toMatch(/SMTP_HOTE/);
-    expect(sortie.stderr).toMatch(/COURRIEL_CONSOLE/);
+    expect(sortie.stdout, `l’API n’a pas démarré (code ${String(sortie.code)}) :\n${sortie.stderr}`).toMatch(ECOUTE);
+    expect(sortie.toujoursEnVie).toBe(true);
+    expect(sortie.stderr).not.toMatch(/SMTP_HOTE/);
   }, 30_000);
+
+  it('T94 : preparerExpediteur({ type: "aucun" }) rend undefined, sans connexion ni journal', async () => {
+    const { lignes, journal } = journalEspion();
+    const module = (await import(CHEMIN_DEMARRAGE)) as ModuleDemarrage;
+    const expediteur = await module.preparerExpediteur?.({ type: 'aucun' } as unknown as ConfigCourriel, journal);
+    expect(expediteur).toBeUndefined();
+    expect(lignes).toEqual([]);
+  });
 
   it('témoin : COURRIEL_CONSOLE=1 en développement démarre le mode console', async () => {
     const sortie = await demarrer({ ...(await envBase()), COURRIEL_CONSOLE: '1' });

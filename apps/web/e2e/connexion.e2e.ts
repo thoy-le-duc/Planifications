@@ -1,12 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /**
- * T09 — connexion au doigt, avec des gants (Q9) : un seul champ par étape, cibles d'au moins
- * 48 px, focus déjà dans le champ, vérification qui part seule au 6e chiffre, et plus aucune
- * saisie au retour (session gardée sur le téléphone).
+ * T09, T94 — connexion au doigt, avec des gants (Q9) : une seule étape, adresse et mot de passe
+ * (sans aucun mail), cibles d'au moins 48 px, focus déjà dans le champ de l'adresse, et plus
+ * aucune saisie au retour (session gardée sur le téléphone).
  *
- * L'API est simulée (page.route) : l'appli appelle `${VITE_API_URL ou '/api'}/auth/code` puis
- * `/auth/verifier` (contrat : apps/web/src/connexion/connexion.test.tsx).
+ * L'API est simulée (page.route) : l'appli appelle `${VITE_API_URL ou '/api'}/auth/mot-de-passe`
+ * (contrat : apps/web/src/connexion/connexion-mot-de-passe.test.tsx).
  */
 
 /** Taille minimale d'une cible tactile (Material : 48 dp). */
@@ -34,45 +34,52 @@ async function toutesAssezGrandes(page: Page): Promise<void> {
   }
 }
 
-test('connexion par code : un champ à la fois, gros boutons, puis plus rien à saisir', async ({ page }) => {
-  const demandes: unknown[] = [];
-  const verifications: unknown[] = [];
-  await page.route('**/auth/code', async (route) => {
-    demandes.push(route.request().postDataJSON());
-    await route.fulfill({ status: 202, json: { ok: true } });
-  });
-  await page.route('**/auth/verifier', async (route) => {
-    verifications.push(route.request().postDataJSON());
+test('connexion par mot de passe : une seule étape, gros boutons, puis plus rien à saisir', async ({ page }) => {
+  const connexions: unknown[] = [];
+  await page.route('**/auth/mot-de-passe', async (route) => {
+    connexions.push(route.request().postDataJSON());
     await route.fulfill({ status: 200, json: SESSION_API });
   });
 
   await page.goto('/');
 
-  // Étape e-mail.
+  // Une seule étape : l'adresse (focus déjà dedans) et le mot de passe, masqué.
   const email = page.getByLabel(/adresse e-mail/i);
   await expect(email).toBeVisible();
-  await expect(page.locator('main input:visible')).toHaveCount(1);
+  await expect(email).toBeFocused();
+  await expect(page.locator('main input:visible')).toHaveCount(2);
+  const motDePasse = page.getByLabel(/^mot de passe$/i);
+  await expect(motDePasse).toHaveAttribute('type', 'password');
+  await expect(page.getByText('Première fois ? Tapez votre adresse et choisissez un mot de passe (10 caractères au moins).')).toBeVisible();
   await toutesAssezGrandes(page);
+
+  // « Afficher » montre le mot de passe saisi, sans envoyer le formulaire.
   await email.fill('theophane@ferme.fr');
-  await page.getByRole('button', { name: /recevoir un code/i }).click();
+  await motDePasse.fill('cheval-de-labour-42');
+  await page.getByRole('button', { name: 'Afficher', exact: true }).click();
+  await expect(motDePasse).toHaveAttribute('type', 'text');
+  expect(connexions).toEqual([]);
 
-  // Étape code : focus déjà dans le champ, l'adresse n'est pas redemandée.
-  const code = page.getByLabel(/code/i);
-  await expect(code).toBeVisible();
-  await expect(code).toBeFocused();
-  await expect(page.locator('main input:visible')).toHaveCount(1);
-  await expect(page.getByText('theophane@ferme.fr')).toBeVisible();
-  await toutesAssezGrandes(page);
-  expect(demandes).toEqual([{ email: 'theophane@ferme.fr' }]);
-
-  // Six chiffres, sans toucher de bouton : la vérification part seule.
-  await page.keyboard.type('012345');
-  await expect(code).toBeHidden();
-  expect(verifications).toEqual([{ email: 'theophane@ferme.fr', code: '012345' }]);
+  await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+  await expect(email).toBeHidden();
+  expect(connexions).toEqual([{ email: 'theophane@ferme.fr', motDePasse: 'cheval-de-labour-42' }]);
 
   // Retour dans l'appli : session gardée, aucune saisie.
   await page.reload();
   await expect(page.getByTestId('app')).toBeVisible();
   await expect(page.getByLabel(/adresse e-mail/i)).toHaveCount(0);
-  await expect(page.locator('input[autocomplete="one-time-code"]')).toHaveCount(0);
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+});
+
+test('identifiants refusés : message clair, mot de passe effacé, adresse gardée', async ({ page }) => {
+  await page.route('**/auth/mot-de-passe', (route) => route.fulfill({ status: 401, json: { erreur: 'identifiants_invalides' } }));
+  await page.goto('/');
+  const email = page.getByLabel(/adresse e-mail/i);
+  await email.fill('theophane@ferme.fr');
+  await page.getByLabel(/^mot de passe$/i).fill('pas-le-bon-mot');
+  await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('Adresse ou mot de passe incorrect.');
+  await expect(page.getByLabel(/^mot de passe$/i)).toHaveValue('');
+  await expect(email).toHaveValue('theophane@ferme.fr');
+  await toutesAssezGrandes(page);
 });

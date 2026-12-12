@@ -133,9 +133,9 @@ test.describe('connexion sous CSP (API simulée)', () => {
   // Le service worker intercepterait les requêtes avant page.route.
   test.use({ serviceWorkers: 'block' });
 
-  test('demande et vérification du code : aucune violation', async ({ page }) => {
-    await page.route('**/auth/code', (route) => route.fulfill({ status: 202, json: { ok: true } }));
-    await page.route('**/auth/verifier', (route) =>
+  // T94 : connexion par adresse et mot de passe (le parcours par code a quitté l'écran).
+  test('connexion par mot de passe : aucune violation', async ({ page }) => {
+    await page.route('**/auth/mot-de-passe', (route) =>
       route.fulfill({
         status: 200,
         json: { utilisateurId: '0192f0c1-7a6e-7cc3-9b1e-3f6a2d4c5b10', jetonAcces: 'aaa.bbb.ccc', jetonRenouvellement: 'r'.repeat(43) },
@@ -144,10 +144,9 @@ test.describe('connexion sous CSP (API simulée)', () => {
     const violations = await surveillerCsp(page);
     await page.goto('/');
     await page.getByLabel(/adresse e-mail/i).fill('theophane@ferme.fr');
-    await page.getByRole('button', { name: /recevoir un code/i }).click();
-    await expect(page.getByLabel(/code/i)).toBeVisible();
-    await page.keyboard.type('012345');
-    await expect(page.getByLabel(/code/i)).toBeHidden();
+    await page.getByLabel(/^mot de passe$/i).fill('cheval-de-labour-42');
+    await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+    await expect(page.getByLabel(/adresse e-mail/i)).toBeHidden();
     expect(await violations()).toEqual([]);
   });
 });

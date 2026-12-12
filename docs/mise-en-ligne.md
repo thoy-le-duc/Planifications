@@ -33,10 +33,10 @@ Chaque variable est détaillée à l'étape où tu la poses. Ce tableau est la l
 | `JWT_CLES_PRIVEES` | à poser (Vercel) | générée dans Codespaces (étape 2) |
 | `JWT_EMETTEUR` | à poser (Vercel) | `https://<ton-adresse-vercel>/api` (étape 5) |
 | `JWT_AUDIENCE` | à poser (Vercel) | `powersync-planif`, la même chose que dans PowerSync (étapes 3 et 5) |
-| `SMTP_HOTE` | à poser (Vercel) | `smtp-relay.brevo.com` (étape 4) |
-| `SMTP_EXPEDITEUR` | à poser (Vercel) | l'adresse d'envoi vérifiée chez Brevo (étape 4) |
-| `SMTP_UTILISATEUR` | à poser (Vercel) | l'identifiant SMTP de Brevo (étape 4) |
-| `SMTP_MOT_DE_PASSE` | à poser (Vercel) | la clé SMTP de Brevo (étape 4) |
+| `SMTP_HOTE` | facultatif (Vercel) | rien : sans lui, aucun courriel, on se connecte par mot de passe ; plus tard `smtp-relay.brevo.com` (étape 4) |
+| `SMTP_EXPEDITEUR` | facultative, avec `SMTP_HOTE` | l'adresse d'envoi vérifiée chez Brevo (étape 4) |
+| `SMTP_UTILISATEUR` | facultative, avec `SMTP_HOTE` | l'identifiant SMTP de Brevo (étape 4) |
+| `SMTP_MOT_DE_PASSE` | facultative, avec `SMTP_HOTE` | la clé SMTP de Brevo (étape 4) |
 | `PROXY_DE_CONFIANCE` | à poser (Vercel) | `1`, toujours (étape 5) |
 | `SMTP_PORT` | facultative | rien : 587 par défaut, c'est le bon |
 | `SMTP_SECURITE` | facultative | rien : `starttls` par défaut, c'est le bon |
@@ -264,7 +264,9 @@ Si l'étape de validation est rouge avec « mal formé » ou « absent », c'est
 
 ---
 
-## Étape 4 — Brevo : l'envoi du code par courriel
+## Étape 4 — Brevo : l'envoi du code par courriel (facultatif)
+
+**Tu peux sauter cette étape.** Depuis décembre 2026, on se connecte avec son adresse et un mot de passe, sans aucun courriel (étape 7). Brevo ne servira que le jour où l'appli enverra de nouveau des messages ; sans `SMTP_HOTE`, l'API démarre normalement.
 
 1. Ouvre https://www.brevo.com et clique sur **Sign up free**.
 2. Crée le compte avec l'adresse de la ferme, confirme le courriel reçu, remplis le profil demandé (adresse de la ferme, activité).
@@ -312,7 +314,7 @@ Pour chaque ligne : écris le nom **exactement** comme ci-dessous (majuscules, t
 12. `JWT_CLES_PRIVEES` : colle la longue ligne `{"keys":[…]}` de l'étape 2.
 13. `JWT_EMETTEUR` : `https://appli.vercel.app/api` en remplaçant `appli` par le nom de projet choisi au point 6. On le vérifie au point 25.
 14. `JWT_AUDIENCE` : `powersync-planif`
-15. `SMTP_HOTE` : `smtp-relay.brevo.com`
+15. `SMTP_HOTE` : **facultative**, seulement si tu as fait l'étape 4 : `smtp-relay.brevo.com`. Sans elle, les points 16 à 18 ne servent à rien : saute-les.
 16. `SMTP_EXPEDITEUR` : l'adresse vérifiée chez Brevo (étape 4, point 9). Pour un nom lisible : `Planifications <contact@tonnomdedomaine.fr>`.
 17. `SMTP_UTILISATEUR` : l'identifiant SMTP de Brevo (étape 4, point 13).
 18. `SMTP_MOT_DE_PASSE` : la clé SMTP de Brevo (étape 4, point 15).
@@ -351,23 +353,30 @@ Pour chaque ligne : écris le nom **exactement** comme ci-dessous (majuscules, t
 
 ## Étape 7 — Ton premier compte
 
+### Première connexion par mot de passe
+
+On se connecte avec son adresse et un mot de passe, sans aucun mail : rien à attendre dans ta boîte.
+
+- **Compte déjà créé par code** (le tien, créé avant décembre 2026) : tape ton adresse et **choisis** ton mot de passe (10 caractères au moins) à ta première connexion, au plus tard le **31 janvier 2027** ; ton compte garde tout (ferme, données). Fais-le dès la mise en ligne : jusque-là, quelqu'un qui connaîtrait ton adresse pourrait le choisir avant toi.
+- **Première fois avec une adresse nouvelle** : tape l'adresse et choisis un mot de passe (10 caractères au moins) : le compte est créé.
+- Ensuite, à chaque connexion, la même adresse et le même mot de passe. Après 10 essais ratés en 24 h, l'adresse est bloquée 24 h.
+
 1. Ouvre `https://<appli>` dans le navigateur (de préférence sur ton téléphone, pour la suite).
-2. Ce que tu dois voir : l'écran de connexion qui demande une adresse courriel.
-3. Saisis ton adresse et valide.
-4. Ouvre ta boîte mail : un message de `Planifications` contient un **code à 6 chiffres**. Compte jusqu'à une minute. Regarde dans les indésirables.
-5. Saisis le code dans l'appli.
-6. Ce que tu dois voir : l'onglet **Aujourd'hui** avec « Aucune ferme sur ce compte pour l'instant », un champ **Nom de la ferme** et un bouton **Créer ma ferme**. Le même écran est proposé dans les onglets **Planches** et **Ferme** (dans **Ferme**, l'export et « Se déconnecter » restent dessous).
+2. Ce que tu dois voir : l'écran de connexion avec **Adresse e-mail** et **Mot de passe**.
+3. Saisis ton adresse et ton mot de passe (choisi à cette première connexion, 10 caractères au moins ; **Afficher** le montre en clair pour vérifier), puis touche **Se connecter**.
+4. Garde ce mot de passe dans ton gestionnaire de mots de passe : il n'y a pas encore de « mot de passe oublié ».
+5. Ce que tu dois voir : l'onglet **Aujourd'hui** avec « Aucune ferme sur ce compte pour l'instant », un champ **Nom de la ferme** et un bouton **Créer ma ferme**. Le même écran est proposé dans les onglets **Planches** et **Ferme** (dans **Ferme**, l'export et « Se déconnecter » restent dessous).
    - Si tu lis « Première synchronisation en cours… » : l'appli vérifie d'abord que ton compte n'a pas déjà une ferme. Le formulaire apparaît dès que c'est fait (quelques secondes). S'il n'apparaît pas, voir « La synchro ne part pas » plus bas.
    - Si tu lis « Pas de réseau » : la première création demande du réseau. Le formulaire revient tout seul quand le téléphone capte.
-7. Saisis le nom de ta ferme (200 caractères au plus) et touche **Créer ma ferme**. Le fuseau horaire est Europe/Paris. Pour le changer, il n'y a pas encore d'écran : demande-le à Claude.
-8. Ce que tu dois voir : « Ferme créée, synchronisation… », puis, au bout de quelques secondes, ta ferme vide (sans les données de la démo) dans l'onglet **Aujourd'hui**. Tu en es le gérant. Si un message s'affiche à la place (« Pas de réseau », « Votre session a expiré », « Ce nom de ferme n'est pas accepté »), ce que tu as tapé reste dans le champ : corrige ou réessaie.
-9. Pour vérifier la synchro : ajoute une zone ou une planche (étape 8, ci-dessous), puis ouvre l'appli sur un autre appareil avec la même adresse courriel. Au bout de quelques secondes, la zone doit apparaître.
-10. Installe l'appli sur le téléphone : elle aura son icône sur l'écran d'accueil, s'ouvrira en plein écran, comme une application, et marchera aussi sans réseau. L'appli le propose elle-même :
+6. Saisis le nom de ta ferme (200 caractères au plus) et touche **Créer ma ferme**. Le fuseau horaire est Europe/Paris. Pour le changer, il n'y a pas encore d'écran : demande-le à Claude.
+7. Ce que tu dois voir : « Ferme créée, synchronisation… », puis, au bout de quelques secondes, ta ferme vide (sans les données de la démo) dans l'onglet **Aujourd'hui**. Tu en es le gérant. Si un message s'affiche à la place (« Pas de réseau », « Votre session a expiré », « Ce nom de ferme n'est pas accepté »), ce que tu as tapé reste dans le champ : corrige ou réessaie.
+8. Pour vérifier la synchro : ajoute une zone ou une planche (étape 8, ci-dessous), puis ouvre l'appli sur un autre appareil avec la même adresse et le même mot de passe. Au bout de quelques secondes, la zone doit apparaître.
+9. Installe l'appli sur le téléphone : elle aura son icône sur l'écran d'accueil, s'ouvrira en plein écran, comme une application, et marchera aussi sans réseau. L'appli le propose elle-même :
     - **Android (Chrome)** : un bandeau « Installer l'appli » apparaît en bas de l'onglet **Aujourd'hui** (jamais pendant une saisie), et la carte **Installer sur ce téléphone** reste dans l'onglet **Ferme**. Touche **Installer l'appli**, puis **Installer** dans la fenêtre du navigateur. Le bouton n'apparaît qu'une fois que Chrome juge l'appli installable : si tu ne le vois pas à la première visite, recharge la page au bout de quelques secondes. Si tu refuses la fenêtre du navigateur, la carte reste : le bouton te rappelle alors le geste du navigateur (menu **⋮**, puis **Installer l'application**).
     - **iPhone (Safari)** : le même bouton ouvre une courte aide : touche **Partager** (le carré avec une flèche, en bas de Safari), puis **Sur l'écran d'accueil**, et **Ajouter**.
     - Une fois l'appli installée et ouverte depuis son icône, la carte et le bandeau ne s'affichent plus. Le bandeau fermé d'un tap (ou après un tap sur « Installer l'appli ») ne revient pas ; la carte de l'onglet **Ferme** reste là tant que l'appli n'est pas installée.
 
-Il n'y a pas de mot de passe : à chaque nouvelle connexion, un nouveau code arrive par courriel.
+Plus de code par courriel : à chaque nouvelle connexion, ton adresse et ton mot de passe suffisent.
 
 ---
 
@@ -410,7 +419,11 @@ Tant que tu es seul à tester avec ta ferme, tu n'approcheras aucune de ces limi
 
 ## Que faire si…
 
-**Je ne reçois pas le code à 6 chiffres.**
+**« Adresse ou mot de passe incorrect. »**
+1. Vérifie l'adresse et le mot de passe (touche **Afficher**). Majuscules et espaces comptent.
+2. Après 10 essais ratés en 24 h, l'appli dit « Trop d'essais » : attends le délai affiché. Il n'y a pas encore de « mot de passe oublié » : en cas de perte, demande à Claude un ticket.
+
+**Je ne reçois pas le code à 6 chiffres** (seulement si `SMTP_HOTE` est posée ; l'écran de l'appli ne propose plus le code).
 1. Regarde les indésirables, puis attends deux minutes.
 2. Dans Brevo, menu **Transactional**, puis **Logs** : le message y est-il ? S'il est « Blocked » ou « Rejected », l'adresse d'envoi n'est pas vérifiée (étape 4, points 4 à 8).
 3. S'il n'y a aucune ligne dans Brevo : dans Vercel, onglet **Logs** (journaux gardés une heure seulement : refais une demande de code juste avant), cherche un message d'envoi en échec. Vérifie `SMTP_UTILISATEUR`, `SMTP_MOT_DE_PASSE` (la clé SMTP, pas le mot de passe de ton compte Brevo) et `SMTP_EXPEDITEUR`.
