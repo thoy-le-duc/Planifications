@@ -6,7 +6,7 @@
  *   MOT_DE_PASSE_MIN = 10, MOT_DE_PASSE_MAX = 200 (longueur de la forme NFC, en caractères JS)
  *   hacherMotDePasse(motDePasse: string): Promise<string>
  *     « scrypt$N$r$p$sel$empreinte » : 6 champs séparés par « $ », N, r, p entiers en base 10
- *     (N puissance de 2 d'au moins 16384, r au moins 8, p au moins 1), sel = 16 octets aléatoires
+ *     (NOUVELLES empreintes : N = 2^15 = 32768, r = 8, p = 3 exactement), sel = 16 octets aléatoires
  *     (nouveau à chaque appel) et empreinte (32 octets au moins), tous deux en base64. Le mot de
  *     passe est d'abord mis en forme NFC. node:crypto seulement (aucune dépendance ajoutée).
  *   verifierMotDePasse(motDePasse: string, hache: string): Promise<boolean>
@@ -59,10 +59,9 @@ describe('T94 : hachage scrypt', () => {
     const [algo = '', n = '', r = '', p = '', sel = '', empreinte = ''] = champs;
     expect(algo).toBe('scrypt');
     for (const v of [n, r, p]) expect(v).toMatch(/^[1-9]\d*$/);
-    expect(Number(n)).toBeGreaterThanOrEqual(16_384);
-    expect(Math.log2(Number(n)) % 1).toBe(0);
-    expect(Number(r)).toBeGreaterThanOrEqual(8);
-    expect(Number(p)).toBeGreaterThanOrEqual(1);
+    expect(Number(n)).toBe(32_768);
+    expect(Number(r)).toBe(8);
+    expect(Number(p)).toBe(3);
     expect(Buffer.from(sel, 'base64')).toHaveLength(16);
     expect(Buffer.from(empreinte, 'base64').length).toBeGreaterThanOrEqual(32);
     expect(hache).not.toContain(MDP);
@@ -95,7 +94,7 @@ describe('T94 : hachage scrypt', () => {
     expect(await verifierMotDePasse(precompose, await hacherMotDePasse(decompose))).toBe(true);
   });
 
-  it('relit les paramètres dans la chaîne : un hachage à autres paramètres reste vérifiable', async () => {
+  it('relit les paramètres dans la chaîne : une empreinte ancienne N=2^14, r=8, p=1 reste vérifiable', async () => {
     const { verifierMotDePasse } = await charger();
     const { scryptSync, randomBytes } = await import('node:crypto');
     const sel = randomBytes(16);

@@ -50,12 +50,10 @@
  *   - sérialisé par un verrou d'adresse (pg_advisory_xact_lock) : en parallèle, jamais plus de 10
  *     échecs 401.
  *
- * Invitations (règle 7) : inscription directe = aucun membre accepté. Un compte qui avait DÉJÀ un
- * mot de passe garde l'acceptation de /auth/verifier. AMBIGUÏTÉ DU TICKET tranchée ici côté prudent :
- * un compte sans mot de passe (créé par une invitation, la ferme l'a inséré sans mot de passe) qui
- * choisit son mot de passe dans la fenêtre N'ACCEPTE PAS l'invitation en attente (sinon n'importe
- * qui prendrait la place d'un salarié invité dont il connaît l'adresse, ce que la règle 7 veut éviter).
- *
+ * Invitations (règle 7, durcie par décision du chef) : POST /auth/mot-de-passe n'accepte AUCUNE
+ * invitation en attente, dans aucun cas (inscription directe, premier mot de passe, compte qui avait
+ * déjà un mot de passe), tant que le ticket « salariés » n'est pas fait ; l'invitation reste « invite ».
+ * /auth/verifier (code par e-mail) garde l'acceptation. *
  * /auth/code sans relais (règle 6) : creerApp accepte une DependancesApp SANS `expediteur`
  * (devient facultatif) ; alors POST /auth/code répond 503 { erreur: 'courriel_indisponible' } et
  * n'écrit aucun code_connexion. Toutes les autres routes marchent sans expéditeur.
@@ -747,21 +745,55 @@ decrireAvecBase('T94')('T94 : connexion par adresse et mot de passe (API)', { ti
       return ferme.id;
     }
 
-    it('un compte qui avait déjà un mot de passe accepte l’invitation en attente en se connectant (comme /auth/verifier)', async () => {
+    async function etats(email: string): Promise<string[]> {
+      const { rows } = await base.pool.query<{ etat: string }>(`SELECT m.etat FROM membre m JOIN utilisateur u ON u.id = m.utilisateur_id WHERE u.email = $1`, [email]);
+      return rows.map((r) => r.etat);
+    }
+
+    it('un compte qui avait déjà un mot de passe n’accepte PAS l’invitation en se connectant : elle reste « invite »', async () => {
       const api = creer();
       const gerant = await connecte(api, emailNeuf());
       const invite = emailNeuf();
-      await connecte(api, invite);
+      await connecte(api, invite); // inscription directe AVANT l'invitation
       const fermeId = await inviter(api, gerant, invite);
-
-      const { rows: avant } = await base.pool.query<{ etat: string }>(`SELECT m.etat FROM membre m JOIN utilisateur u ON u.id = m.utilisateur_id WHERE u.email = $1`, [invite]);
-      expect(avant.map((r) => r.etat)).toEqual(['invite']);
+      expect(await etats(invite)).toEqual(['invite']);
 
       const session = await connecte(api, invite);
+      expect(await etats(invite)).toEqual(['invite']);
+      expect((await moi(api, session.jetonAcces)).fermes).toEqual([]);
+      expect((await requete(api, 'GET', `/fermes/${fermeId}`, undefined, { jeton: session.jetonAcces })).status).toBe(404);
+    });
+
+    it('faille : invitation, un tiers pose le premier mot de passe, puis se reconnecte : l’invitation reste « invite » après la deuxième connexion', async () => {
+      const api = creer();
+      const gerant = await connecte(api, emailNeuf());
+      const invite = emailNeuf();
+      const fermeId = await inviter(api, gerant, invite);
+
+      const premiere = await connecte(api, invite, AUTRE_MDP); // le tiers choisit le mot de passe
+      expect(await etats(invite)).toEqual(['invite']);
+      const seconde = await connecte(api, invite, AUTRE_MDP); // et se reconnecte
+      expect(seconde.utilisateurId).toBe(premiere.utilisateurId);
+      expect(await etats(invite)).toEqual(['invite']);
+      expect((await moi(api, seconde.jetonAcces)).fermes).toEqual([]);
+      expect((await requete(api, 'GET', `/fermes/${fermeId}`, undefined, { jeton: seconde.jetonAcces })).status).toBe(404);
+      expect((await requete(api, 'GET', `/fermes/${fermeId}`, undefined, { jeton: premiere.jetonAcces })).status).toBe(404);
+    });
+
+    it('/auth/verifier (code par e-mail) garde son comportement : il accepte l’invitation en attente', async () => {
+      const expediteur = new FauxExpediteur();
+      const api = creer({ expediteur });
+      const gerant = await connecte(api, emailNeuf());
+      const invite = emailNeuf();
+      const fermeId = await inviter(api, gerant, invite);
+      expect((await requete(api, 'POST', '/auth/code', { email: invite })).status).toBe(202);
+      const res = await requete(api, 'POST', '/auth/verifier', { email: invite, code: expediteur.dernierCode(invite) });
+      expect(res.status).toBe(200);
+      const session = await lire<Connexion>(res);
       expect((await moi(api, session.jetonAcces)).fermes).toEqual([{ id: fermeId, nom: 'Ferme des tests', role: 'equipier' }]);
     });
 
-    it('un compte créé par l’invitation (sans mot de passe) qui choisit le sien dans la fenêtre : connecté, invitation NON acceptée', async () => {
+    it('un compte créé par l’invitation (sans mot de passe) qui choisit le sien dans la fenêtre : connecté, invitation NON acceptée (même règle)', async () => {
       const api = creer();
       const gerant = await connecte(api, emailNeuf());
       const invite = emailNeuf();
