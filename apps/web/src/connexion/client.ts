@@ -1,6 +1,8 @@
 /**
- * Client HTTP de connexion : POST /auth/code puis POST /auth/verifier (contrat de l'API :
- * apps/api/src/auth/auth.integration.test.ts). Ni jose ni PowerSync : poids de démarrage.
+ * Client HTTP de connexion : POST /auth/mot-de-passe (T94, l'écran ne se sert que de lui), et
+ * POST /auth/code puis POST /auth/verifier, gardés tant que la route par code existe côté API
+ * (contrats : apps/api/src/auth/mot-de-passe.integration.test.ts, auth.integration.test.ts).
+ * Ni jose ni PowerSync : poids de démarrage.
  */
 import { sessionValide, type SessionConnexion } from './session.ts';
 
@@ -10,7 +12,17 @@ export type ResultatVerification =
   | { ok: true; session: SessionConnexion }
   | { ok: false; raison: 'code_invalide' | 'hors_ligne' | 'erreur' };
 
+export type ResultatMotDePasse =
+  | { ok: true; session: SessionConnexion }
+  | {
+      ok: false;
+      raison: 'identifiants_invalides' | 'mot_de_passe_trop_court' | 'mot_de_passe_trop_long' | 'email_invalide' | 'hors_ligne' | 'erreur';
+    }
+  | { ok: false; raison: 'trop_d_essais'; attenteS: number };
+
 export interface ClientConnexion {
+  /** Connexion, ou inscription à la première fois (adresse inconnue du serveur). */
+  seConnecter(email: string, motDePasse: string): Promise<ResultatMotDePasse>;
   demanderCode(email: string): Promise<ResultatDemande>;
   verifierCode(email: string, code: string): Promise<ResultatVerification>;
 }
@@ -37,7 +49,17 @@ export function urlApi(): string {
   return typeof url === 'string' && url !== '' ? url.replace(/\/+$/, '') : '/api';
 }
 
-type Reponse = { statut: number; corps: unknown } | 'hors_ligne';
+type Reponse = { statut: number; corps: unknown; attenteS: number } | 'hors_ligne';
+
+/** Délai annoncé quand Retry-After manque ou est illisible. */
+const ATTENTE_PAR_DEFAUT_S = 60;
+
+/** Retry-After en secondes : entier positif, sinon le délai par défaut. */
+function lireAttente(res: Response): number {
+  const brut = res.headers.get('retry-after') ?? '';
+  const s = /^\d+$/.test(brut) ? Number(brut) : 0;
+  return s > 0 ? s : ATTENTE_PAR_DEFAUT_S;
+}
 
 export function creerClientConnexion(options: OptionsClient): ClientConnexion {
   // Appel détaché : window.fetch appelé comme méthode d'un autre objet lèverait « Illegal invocation ».
@@ -60,10 +82,27 @@ export function creerClientConnexion(options: OptionsClient): ClientConnexion {
     } catch {
       // Corps vide ou illisible : le statut suffit.
     }
-    return { statut: res.status, corps: json };
+    return { statut: res.status, corps: json, attenteS: lireAttente(res) };
   }
 
   return {
+    async seConnecter(email, motDePasse) {
+      const adresse = normaliserEmail(email);
+      // Le mot de passe part tel que saisi : espaces et casse comptent.
+      const r = await poster('/auth/mot-de-passe', { email: adresse, motDePasse });
+      if (r === 'hors_ligne') return { ok: false, raison: 'hors_ligne' };
+      if (r.statut === 401) return { ok: false, raison: 'identifiants_invalides' };
+      if (r.statut === 429) return { ok: false, raison: 'trop_d_essais', attenteS: r.attenteS };
+      if (r.statut === 400) {
+        const erreur = typeof r.corps === 'object' && r.corps !== null && 'erreur' in r.corps ? r.corps.erreur : null;
+        if (erreur === 'mot_de_passe_trop_court' || erreur === 'mot_de_passe_trop_long') return { ok: false, raison: erreur };
+        return { ok: false, raison: 'email_invalide' };
+      }
+      if (r.statut !== 200 || typeof r.corps !== 'object' || r.corps === null) return { ok: false, raison: 'erreur' };
+      const session = sessionValide({ ...r.corps, email: adresse });
+      return session === null ? { ok: false, raison: 'erreur' } : { ok: true, session };
+    },
+
     async demanderCode(email) {
       const r = await poster('/auth/code', { email: normaliserEmail(email) });
       if (r === 'hors_ligne') return { ok: false, raison: 'hors_ligne' };
