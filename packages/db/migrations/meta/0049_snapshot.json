@@ -1,5 +1,5 @@
 {
-  "id": "f80acdd1-e5b8-4e87-a70d-a58fef86d217",
+  "id": "d765cd1b-e1b2-4fee-b701-83455d68f1ea",
   "prevId": "deb4887c-ee26-4739-bbf5-b722550a2b30",
   "version": "7",
   "dialect": "postgresql",
@@ -5292,12 +5292,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "mot_de_passe_hache": {
-          "name": "mot_de_passe_hache",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "cree_le": {
           "name": "cree_le",
           "type": "timestamp with time zone",
@@ -5800,6 +5794,57 @@
         }
       },
       "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "securite.mot_de_passe": {
+      "name": "mot_de_passe",
+      "schema": "securite",
+      "columns": {
+        "utilisateur_id": {
+          "name": "utilisateur_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "hache": {
+          "name": "hache",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "modifie_le": {
+          "name": "modifie_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "mot_de_passe_utilisateur_id_utilisateur_id_fk": {
+          "name": "mot_de_passe_utilisateur_id_utilisateur_id_fk",
+          "tableFrom": "mot_de_passe",
+          "tableTo": "utilisateur",
+          "columnsFrom": [
+            "utilisateur_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

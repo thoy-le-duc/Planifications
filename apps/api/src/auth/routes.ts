@@ -3,7 +3,7 @@
  * JWKS. Contrats : auth.integration.test.ts, mot-de-passe.integration.test.ts.
  */
 import { utilisateur, codeConnexion, jetonRenouvellement, membre } from '@planif/db';
-import { echecMotDePasse } from '@planif/db/securite';
+import { echecMotDePasse, motDePasse as tableMotDePasse } from '@planif/db/securite';
 import { and, asc, desc, eq, gt, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import type { Contexte } from '../dependances.ts';
@@ -291,8 +291,9 @@ export function routesAuth(ctx: Contexte): Hono {
       const lireCompte = async () =>
         (
           await tx
-            .select({ id: utilisateur.id, supprimeLe: utilisateur.supprimeLe, hache: utilisateur.motDePasseHache })
+            .select({ id: utilisateur.id, supprimeLe: utilisateur.supprimeLe, hache: tableMotDePasse.hache })
             .from(utilisateur)
+            .leftJoin(tableMotDePasse, eq(tableMotDePasse.utilisateurId, utilisateur.id))
             .where(eq(utilisateur.email, email))
         )[0];
 
@@ -304,16 +305,16 @@ export function routesAuth(ctx: Contexte): Hono {
         // créer le compte entre-temps : il est alors relu et traité comme un compte existant.
         const [cree] = await tx
           .insert(utilisateur)
-          .values({
-            id: ctx.nouvelId<'Utilisateur'>(),
-            email,
-            motDePasseHache: await hacherMotDePasse(motDePasse),
-            creeLe: maintenant,
-            modifieLe: maintenant,
-          })
+          .values({ id: ctx.nouvelId<'Utilisateur'>(), email, creeLe: maintenant, modifieLe: maintenant })
           .onConflictDoNothing({ target: utilisateur.email })
           .returning({ id: utilisateur.id });
         if (cree !== undefined) {
+          await tx.insert(tableMotDePasse).values({
+            utilisateurId: cree.id,
+            hache: await hacherMotDePasse(motDePasse),
+            creeLe: maintenant,
+            modifieLe: maintenant,
+          });
           compte = { id: cree.id, supprimeLe: null, hache: null };
           reussi = true;
         } else {
@@ -328,11 +329,12 @@ export function routesAuth(ctx: Contexte): Hono {
           accepterInvitations = reussi;
         } else if (t <= FIN_PREMIER_MOT_DE_PASSE.getTime()) {
           // Premier mot de passe d'un compte d'avant T94 : il garde tout (id, fermes, sessions).
+          // Jamais d'écrasement : seulement s'il n'y a pas encore de mot de passe.
           const poses = await tx
-            .update(utilisateur)
-            .set({ motDePasseHache: await hacherMotDePasse(motDePasse), modifieLe: maintenant })
-            .where(and(eq(utilisateur.id, compte.id), isNull(utilisateur.motDePasseHache), isNull(utilisateur.supprimeLe)))
-            .returning({ id: utilisateur.id });
+            .insert(tableMotDePasse)
+            .values({ utilisateurId: compte.id, hache: await hacherMotDePasse(motDePasse), creeLe: maintenant, modifieLe: maintenant })
+            .onConflictDoNothing({ target: tableMotDePasse.utilisateurId })
+            .returning({ id: tableMotDePasse.utilisateurId });
           reussi = poses.length === 1;
         } else {
           await verificationFactice(motDePasse);

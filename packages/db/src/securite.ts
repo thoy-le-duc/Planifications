@@ -8,6 +8,7 @@
  */
 import { sql } from 'drizzle-orm';
 import { check, index, pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { utilisateur } from './schema.ts';
 
 export const securite = pgSchema('securite');
 
@@ -33,6 +34,23 @@ export const demandeIp = securite.table(
     index('demande_ip_cree_idx').on(t.creeLe),
   ],
 );
+
+/**
+ * Mot de passe d'un compte (T94), hors de `utilisateur` : cette table-là est publiée vers PowerSync
+ * Cloud, celle-ci ne l'est jamais. `hache` : empreinte scrypt « scrypt$N$r$p$sel$empreinte »
+ * (apps/api/src/auth/mot-de-passe.ts). Pas de ligne = compte sans mot de passe (créé par code
+ * avant T94, ou par une invitation). Une ligne par compte au plus : le premier mot de passe
+ * s'écrit par INSERT … ON CONFLICT DO NOTHING, jamais par écrasement. Jamais dans une réponse ni
+ * un journal.
+ */
+export const motDePasse = securite.table('mot_de_passe', {
+  utilisateurId: uuid('utilisateur_id')
+    .primaryKey()
+    .references(() => utilisateur.id),
+  hache: text('hache').notNull(),
+  creeLe: timestamp('cree_le', { withTimezone: true, mode: 'date' }).notNull(),
+  modifieLe: timestamp('modifie_le', { withTimezone: true, mode: 'date' }).notNull(),
+});
 
 /**
  * Échec de connexion par mot de passe (T94, règle 4) : une ligne par refus 401 sur
