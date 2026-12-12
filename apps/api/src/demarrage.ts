@@ -19,7 +19,9 @@ import { decrireErreur, ligneDeJournal } from './journal.ts';
 export function preparerExpediteur(
   courriel: ConfigCourriel,
   journal: (ligne: string) => void = journalParDefaut,
-): Promise<ExpediteurCourriel> {
+): Promise<ExpediteurCourriel | undefined> {
+  // Sans relais (T94) : aucun expéditeur, rien à vérifier ni à écrire.
+  if (courriel.type === 'aucun') return Promise.resolve(undefined);
   if (courriel.type === 'console') return Promise.resolve(expediteurConsole());
   const expediteur = expediteurSmtp(courriel);
   // Tâche de fond, jamais attendue : un relais muet (jusqu'à DELAI_SMTP_MS) ne retarde pas
@@ -51,12 +53,12 @@ export function preparerExpediteur(
  */
 export async function assemblerApp(config: Config, pool: pg.Pool, journal: (ligne: string) => void): Promise<Hono> {
   const cles = await trousseauDepuisJwks(config.jwtClesPrivees);
-  // COURRIEL_CONSOLE=1 (NODE_ENV=development seulement, lireConfig) ou relais SMTP, vérifié en
-  // tâche de fond sans retarder l'écoute.
+  // COURRIEL_CONSOLE=1 (NODE_ENV=development seulement, lireConfig), relais SMTP vérifié en
+  // tâche de fond sans retarder l'écoute, ou aucun (T94 : connexion par mot de passe).
   const expediteur = await preparerExpediteur(config.courriel, journal);
   return creerApp({
     db: drizzle(pool),
-    expediteur,
+    ...(expediteur === undefined ? {} : { expediteur }),
     cles,
     emetteur: config.emetteur,
     audience: config.audience,

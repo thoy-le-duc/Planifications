@@ -1,8 +1,9 @@
 /**
- * Routes de connexion : code à 6 chiffres par e-mail (Q9), jetons, JWKS.
- * Contrat : auth.integration.test.ts.
+ * Routes de connexion : adresse et mot de passe (T94), code à 6 chiffres par e-mail (Q9), jetons,
+ * JWKS. Contrats : auth.integration.test.ts, mot-de-passe.integration.test.ts.
  */
 import { utilisateur, codeConnexion, jetonRenouvellement, membre } from '@planif/db';
+import { echecMotDePasse } from '@planif/db/securite';
 import { and, asc, desc, eq, gt, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import type { Contexte } from '../dependances.ts';
@@ -12,6 +13,7 @@ import { jwksPublic } from './cles.ts';
 import { messageCode } from './courriel.ts';
 import { adresseClient, enregistrerDemandeIp, type ActionLimitee } from './limite-ip.ts';
 import { emettreJetonAcces } from './jetons.ts';
+import { hacherMotDePasse, validerMotDePasse, verifierMotDePasse } from './mot-de-passe.ts';
 import { codeCorrespond, empreinteCode, empreinteJeton, tirerCode, tirerJetonRenouvellement } from './secrets.ts';
 
 const MINUTE = 60_000;
@@ -46,7 +48,39 @@ export const REJEU_MAX_MS = 7 * JOUR;
 /** Jetons expirés ou révoqués depuis plus longtemps : effacés à chaque renouvellement. */
 export const PURGE_JETONS_MS = 90 * JOUR;
 
+/**
+ * Premier mot de passe d'un compte existant sans mot de passe (T94, règle 5) : permis tant que
+ * ctx.maintenant() <= FIN_PREMIER_MOT_DE_PASSE (borne comprise), refusé ensuite.
+ */
+export const FIN_PREMIER_MOT_DE_PASSE = new Date('2027-01-31T23:59:59.000Z');
+/**
+ * Force brute par adresse sur /auth/mot-de-passe (T94, règle 4) : à ce nombre d'échecs sur 24 h
+ * glissantes, l'adresse est bloquée (même avec le bon mot de passe) jusqu'à ce que le plus ancien
+ * sorte de la fenêtre.
+ */
+export const ECHECS_MOT_DE_PASSE_PAR_JOUR = 10;
+
 type Refus = { readonly erreur: 'trop_de_demandes'; readonly apresS: number } | null;
+
+/**
+ * Issue d'une tentative par mot de passe : session ouverte, échec compté (401), ou adresse
+ * bloquée (429, rien d'enregistré).
+ */
+type IssueMotDePasse =
+  | { readonly issue: 'connecte'; readonly utilisateurId: string }
+  | { readonly issue: 'echec' }
+  | { readonly issue: 'bloque'; readonly apresS: number };
+
+/**
+ * Empreinte de référence, calculée une fois : quand aucune empreinte n'est à vérifier (compte
+ * supprimé, compte sans mot de passe hors fenêtre), on en vérifie quand même une, pour que la
+ * durée de la réponse ne dise pas si le compte existe.
+ */
+let empreinteFactice: Promise<string> | undefined;
+function verificationFactice(motDePasse: string): Promise<boolean> {
+  empreinteFactice ??= hacherMotDePasse('empreinte-de-reference-sans-compte');
+  return empreinteFactice.then((h) => verifierMotDePasse(motDePasse, h));
+}
 
 export function routesAuth(ctx: Contexte): Hono {
   const { db } = ctx;
@@ -68,6 +102,9 @@ export function routesAuth(ctx: Contexte): Hono {
   }
 
   routes.post('/auth/code', async (c) => {
+    // Sans relais (T94, règle 6) : aucun code écrit, puisqu'il ne partirait pas.
+    const { expediteur } = ctx;
+    if (expediteur === undefined) return c.json({ erreur: 'courriel_indisponible' }, 503);
     const tropParIp = await limiteIp(c, 'code');
     if (tropParIp !== null) return tropParIp;
     const email = normaliserEmail((await lireCorps(c))?.email);
@@ -109,7 +146,7 @@ export function routesAuth(ctx: Contexte): Hono {
     }
 
     // Même message que le compte existe ou non : rien n'est révélé.
-    await ctx.expediteur.envoyer(messageCode(email, code));
+    await expediteur.envoyer(messageCode(email, code));
     return c.json({ ok: true }, 202);
   });
 
@@ -205,6 +242,144 @@ export function routesAuth(ctx: Contexte): Hono {
     return c.json({
       utilisateurId,
       jetonAcces: await emettreJetonAcces(ctx, utilisateurId, maintenant),
+      jetonRenouvellement: jetonRenouvellementNeuf,
+    });
+  });
+
+  /**
+   * Connexion par adresse et mot de passe (T94). Trois cas : compte avec mot de passe (connexion
+   * ou échec), adresse inconnue (compte créé avec ce mot de passe : inscription directe), compte
+   * sans mot de passe (il le choisit jusqu'à FIN_PREMIER_MOT_DE_PASSE). Seul un compte qui avait
+   * déjà un mot de passe accepte les invitations en attente (règle 7) : une inscription directe ou
+   * un premier mot de passe pourraient venir de quelqu'un qui connaît seulement l'adresse.
+   */
+  routes.post('/auth/mot-de-passe', async (c) => {
+    // Avant toute lecture du corps : un essai refusé ici ne coûte rien au serveur.
+    const tropParIp = await limiteIp(c, 'mot_de_passe');
+    if (tropParIp !== null) return tropParIp;
+    const corps = await lireCorps(c);
+    if (corps === null || emailPiege(corps.email)) return c.json({ erreur: 'requete_invalide' }, 400);
+    const email = normaliserEmail(corps.email);
+    if (email === null) return c.json({ erreur: 'email_invalide' }, 400);
+    const motDePasse = corps.motDePasse;
+    if (typeof motDePasse !== 'string') return c.json({ erreur: 'requete_invalide' }, 400);
+    // Longueur vérifiée avant toute recherche de compte : jamais comptée comme un échec.
+    const invalide = validerMotDePasse(motDePasse);
+    if (invalide !== null) return c.json({ erreur: invalide }, 400);
+
+    const maintenant = ctx.maintenant();
+    const t = maintenant.getTime();
+    const jetonRenouvellementNeuf = tirerJetonRenouvellement();
+    const resultat: IssueMotDePasse = await db.transaction(async (tx) => {
+      // Sérialise les tentatives d'une même adresse : la limite d'échecs ne se contourne pas en
+      // parallèle, et deux inscriptions simultanées ne font qu'un compte.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`mot_de_passe:${email}`}))`);
+      // Donnée personnelle : aucun échec gardé au-delà de 24 h, toutes adresses confondues.
+      await tx.delete(echecMotDePasse).where(lte(echecMotDePasse.creeLe, new Date(t - JOUR)));
+      const recents = (
+        await tx
+          .select({ creeLe: echecMotDePasse.creeLe })
+          .from(echecMotDePasse)
+          .where(and(eq(echecMotDePasse.email, email), gt(echecMotDePasse.creeLe, new Date(t - JOUR))))
+          .orderBy(asc(echecMotDePasse.creeLe))
+      ).map((l) => l.creeLe.getTime());
+      const libreA = libreSelonFenetre(recents, ECHECS_MOT_DE_PASSE_PAR_JOUR, JOUR, t);
+      // Bloquée : même réponse que le compte existe ou non, et rien d'enregistré (un refus ne
+      // prolonge pas le blocage).
+      if (libreA > t) return { issue: 'bloque', apresS: secondesAvant(libreA, t) };
+
+      const lireCompte = async () =>
+        (
+          await tx
+            .select({ id: utilisateur.id, supprimeLe: utilisateur.supprimeLe, hache: utilisateur.motDePasseHache })
+            .from(utilisateur)
+            .where(eq(utilisateur.email, email))
+        )[0];
+
+      let compte = await lireCompte();
+      let accepterInvitations = false;
+      let reussi = false;
+      if (compte === undefined) {
+        // Adresse inconnue : inscription directe. Une invitation concurrente (sans ce verrou) a pu
+        // créer le compte entre-temps : il est alors relu et traité comme un compte existant.
+        const [cree] = await tx
+          .insert(utilisateur)
+          .values({
+            id: ctx.nouvelId<'Utilisateur'>(),
+            email,
+            motDePasseHache: await hacherMotDePasse(motDePasse),
+            creeLe: maintenant,
+            modifieLe: maintenant,
+          })
+          .onConflictDoNothing({ target: utilisateur.email })
+          .returning({ id: utilisateur.id });
+        if (cree !== undefined) {
+          compte = { id: cree.id, supprimeLe: null, hache: null };
+          reussi = true;
+        } else {
+          compte = await lireCompte();
+        }
+      }
+      if (!reussi && compte !== undefined) {
+        if (compte.supprimeLe !== null) {
+          await verificationFactice(motDePasse);
+        } else if (compte.hache !== null) {
+          reussi = await verifierMotDePasse(motDePasse, compte.hache);
+          accepterInvitations = reussi;
+        } else if (t <= FIN_PREMIER_MOT_DE_PASSE.getTime()) {
+          // Premier mot de passe d'un compte d'avant T94 : il garde tout (id, fermes, sessions).
+          const poses = await tx
+            .update(utilisateur)
+            .set({ motDePasseHache: await hacherMotDePasse(motDePasse), modifieLe: maintenant })
+            .where(and(eq(utilisateur.id, compte.id), isNull(utilisateur.motDePasseHache), isNull(utilisateur.supprimeLe)))
+            .returning({ id: utilisateur.id });
+          reussi = poses.length === 1;
+        } else {
+          await verificationFactice(motDePasse);
+        }
+      }
+      if (!reussi || compte === undefined) {
+        await tx.insert(echecMotDePasse).values({ id: ctx.nouvelId(), email, creeLe: maintenant });
+        return { issue: 'echec' };
+      }
+
+      // Un succès remet le compteur de l'adresse à zéro.
+      await tx.delete(echecMotDePasse).where(eq(echecMotDePasse.email, email));
+      if (accepterInvitations) {
+        await tx
+          .update(membre)
+          .set({ etat: 'accepte', modifieLe: maintenant })
+          .where(
+            and(
+              eq(membre.utilisateurId, compte.id),
+              eq(membre.etat, 'invite'),
+              isNull(membre.supprimeLe),
+              lte(membre.inviteLe, maintenant),
+            ),
+          );
+      }
+      // Premier jeton d'une nouvelle famille (la connexion) : famille_id = son propre id.
+      const idJeton = ctx.nouvelId();
+      await tx.insert(jetonRenouvellement).values({
+        id: idJeton,
+        utilisateurId: compte.id,
+        jetonHache: empreinteJeton(jetonRenouvellementNeuf),
+        expireLe: new Date(t + DUREE_RENOUVELLEMENT_MS),
+        creeLe: maintenant,
+        familleId: idJeton,
+        connexionLe: maintenant,
+      });
+      return { issue: 'connecte', utilisateurId: compte.id };
+    });
+
+    if (resultat.issue === 'bloque') {
+      c.header('retry-after', String(resultat.apresS));
+      return c.json({ erreur: 'trop_de_demandes' }, 429);
+    }
+    if (resultat.issue === 'echec') return c.json({ erreur: 'identifiants_invalides' }, 401);
+    return c.json({
+      utilisateurId: resultat.utilisateurId,
+      jetonAcces: await emettreJetonAcces(ctx, resultat.utilisateurId, maintenant),
       jetonRenouvellement: jetonRenouvellementNeuf,
     });
   });

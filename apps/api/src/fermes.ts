@@ -224,6 +224,9 @@ export function routesFermes(ctx: Contexte): Hono<Env> {
     const reponse = { email, role: resultat.role };
     if (!resultat.nouveau) return c.json(reponse, 200);
 
+    // Sans relais d'e-mail (T94), l'invitation est enregistrée sans message : le gérant prévient
+    // lui-même la personne invitée.
+    if (ctx.expediteur === undefined) return c.json(reponse, 201);
     const vue = await vueFerme(fermeId, droit.role);
     const nomFerme = vue?.nom ?? 'une ferme';
     await ctx.expediteur.envoyer({
