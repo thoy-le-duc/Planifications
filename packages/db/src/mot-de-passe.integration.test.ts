@@ -3,8 +3,14 @@
  *
  * ── Noms imposés au développeur ─────────────────────────────────────────────────────────────
  *
- * - `utilisateur.mot_de_passe_hache` : text, NULLABLE, sans valeur par défaut. Export Drizzle
- *   `utilisateur.motDePasseHache` (@planif/db). Les comptes existants gardent NULL.
+ * - DÉCISION DU CHEF : l'empreinte n'est PAS dans `utilisateur` (table publiée vers PowerSync Cloud ;
+ *   le test T09 « aucun mot de passe (Q9) » de comptes.integration.test.ts reste inchangé). Elle est
+ *   dans `securite.mot_de_passe`, jamais publiée :
+ *       utilisateur_id uuid PRIMARY KEY, clé étrangère → public.utilisateur(id)
+ *       hache          text NOT NULL        (« scrypt$N$r$p$sel$empreinte »)
+ *       cree_le, modifie_le  timestamptz NOT NULL
+ *     Export Drizzle `motDePasse` de '@planif/db/securite' (colonnes utilisateurId, hache, creeLe,
+ *     modifieLe). Pas de ligne = compte sans mot de passe. `utilisateur` ne gagne aucune colonne.
  * - Nouvelle action limitée par IP : `'mot_de_passe'` (ACTIONS_LIMITEES_IP de `securite.ts`) ;
  *   la contrainte CHECK `demande_ip_action` de `securite.demande_ip` l'accepte, et refuse toujours
  *   toute autre valeur.
@@ -43,11 +49,18 @@ async function codeErreur(requete: Promise<unknown>): Promise<string> {
 }
 
 describe('T94 : exports Drizzle', () => {
-  it('utilisateur.motDePasseHache existe et correspond à mot_de_passe_hache', () => {
-    const colonnes = getTableColumns(db.utilisateur) as Record<string, { name: string; notNull: boolean; hasDefault: boolean } | undefined>;
-    expect(colonnes.motDePasseHache?.name).toBe('mot_de_passe_hache');
-    expect(colonnes.motDePasseHache?.notNull).toBe(false);
-    expect(colonnes.motDePasseHache?.hasDefault).toBe(false);
+  it('utilisateur ne gagne aucune colonne de mot de passe (table publiée)', () => {
+    const colonnes = Object.keys(getTableColumns(db.utilisateur));
+    expect(colonnes.filter((c) => /mot|passe|hache/i.test(c))).toEqual([]);
+  });
+
+  it('securite.motDePasse : utilisateurId, hache, creeLe, modifieLe', () => {
+    const table = (securite as Record<string, unknown>).motDePasse;
+    expect(table, 'motDePasse exportée par securite.ts').toBeDefined();
+    const colonnes = getTableColumns(table as Parameters<typeof getTableColumns>[0]) as Record<string, { name: string; notNull: boolean } | undefined>;
+    expect(Object.keys(colonnes).sort()).toEqual(['creeLe', 'hache', 'modifieLe', 'utilisateurId']);
+    expect(colonnes.utilisateurId?.name).toBe('utilisateur_id');
+    expect(colonnes.hache?.notNull).toBe(true);
   });
 
   it('securite.echecMotDePasse : id, email, creeLe', () => {
@@ -63,7 +76,7 @@ describe('T94 : exports Drizzle', () => {
   });
 });
 
-decrireAvecBase('T94 : migration et colonne mot_de_passe_hache', { timeout: 30_000 }, () => {
+decrireAvecBase('T94 : migration et table securite.mot_de_passe', { timeout: 30_000 }, () => {
   const nom = `t94_schema_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
   let admin: pg.Client;
   let c: pg.Client;
@@ -85,19 +98,45 @@ decrireAvecBase('T94 : migration et colonne mot_de_passe_hache', { timeout: 30_0
     await admin.end();
   });
 
-  it('utilisateur.mot_de_passe_hache : text, nullable, sans défaut', async () => {
-    const { rows } = await c.query<{ data_type: string; is_nullable: string; column_default: string | null }>(
-      `SELECT data_type, is_nullable, column_default FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = 'utilisateur' AND column_name = 'mot_de_passe_hache'`,
+  it('public.utilisateur n’a aucune colonne de mot de passe', async () => {
+    const { rows } = await c.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'utilisateur' AND column_name ~* 'passe|hache'`,
     );
-    expect(rows).toEqual([{ data_type: 'text', is_nullable: 'YES', column_default: null }]);
+    expect(rows).toEqual([]);
   });
 
-  it('un compte créé sans mot de passe (compte existant avant T94) garde NULL', async () => {
+  it('securite.mot_de_passe : colonnes, types et NOT NULL', async () => {
+    const { rows } = await c.query<{ column_name: string; data_type: string; is_nullable: string }>(
+      `SELECT column_name, data_type, is_nullable FROM information_schema.columns
+       WHERE table_schema = 'securite' AND table_name = 'mot_de_passe' ORDER BY column_name`,
+    );
+    expect(rows).toEqual([
+      { column_name: 'cree_le', data_type: 'timestamp with time zone', is_nullable: 'NO' },
+      { column_name: 'hache', data_type: 'text', is_nullable: 'NO' },
+      { column_name: 'modifie_le', data_type: 'timestamp with time zone', is_nullable: 'NO' },
+      { column_name: 'utilisateur_id', data_type: 'uuid', is_nullable: 'NO' },
+    ]);
+  });
+
+  it('mot_de_passe : clé primaire utilisateur_id, clé étrangère vers utilisateur, un seul mot de passe par compte', async () => {
+    const pk = await c.query<{ attname: string }>(
+      `SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+       WHERE i.indrelid = 'securite.mot_de_passe'::regclass AND i.indisprimary`,
+    );
+    expect(pk.rows.map((r) => r.attname)).toEqual(['utilisateur_id']);
     const id = randomUUID();
     await c.query(`INSERT INTO utilisateur (id, email) VALUES ($1, $2)`, [id, `t94-${id}@ferme.fr`]);
-    const { rows } = await c.query<{ mot_de_passe_hache: string | null }>(`SELECT mot_de_passe_hache FROM utilisateur WHERE id = $1`, [id]);
-    expect(rows[0]?.mot_de_passe_hache).toBeNull();
+    expect(await codeErreur(c.query(`INSERT INTO securite.mot_de_passe (utilisateur_id, hache, cree_le, modifie_le) VALUES ($1, NULL, now(), now())`, [id]))).toBe(VIOLATION_NOT_NULL);
+    await c.query(`INSERT INTO securite.mot_de_passe (utilisateur_id, hache, cree_le, modifie_le) VALUES ($1, 'scrypt$x', now(), now())`, [id]);
+    expect(await codeErreur(c.query(`INSERT INTO securite.mot_de_passe (utilisateur_id, hache, cree_le, modifie_le) VALUES ($1, 'scrypt$y', now(), now())`, [id]))).toBe('23505');
+    expect(await codeErreur(c.query(`INSERT INTO securite.mot_de_passe (utilisateur_id, hache, cree_le, modifie_le) VALUES ($1, 'scrypt$z', now(), now())`, [randomUUID()]))).toBe('23503');
+  });
+
+  it('un compte sans ligne dans securite.mot_de_passe est un compte sans mot de passe (comptes d’avant T94)', async () => {
+    const id = randomUUID();
+    await c.query(`INSERT INTO utilisateur (id, email) VALUES ($1, $2)`, [id, `t94-${id}@ferme.fr`]);
+    const { rows } = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM securite.mot_de_passe WHERE utilisateur_id = $1`, [id]);
+    expect(rows[0]?.n).toBe(0);
   });
 
   it('securite.echec_mot_de_passe : colonnes, types et NOT NULL', async () => {
@@ -139,8 +178,13 @@ decrireAvecBase('T94 : migration et colonne mot_de_passe_hache', { timeout: 30_0
     expect(await codeErreur(c.query(`INSERT INTO securite.demande_ip (id, ip, action, cree_le) VALUES ($1, '198.18.0.1', 'autre', now())`, [randomUUID()]))).toBe(VIOLATION_CHECK);
   });
 
-  it('jamais publiées vers PowerSync : aucune table du schéma securite dans la publication', async () => {
+  it('jamais publiées vers PowerSync : aucune table du schéma securite, mot_de_passe comprise, dans aucune publication', async () => {
     const { rows } = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_publication_tables WHERE schemaname = 'securite'`);
     expect(rows[0]?.n).toBe(0);
+    const nommee = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_publication_tables WHERE tablename = 'mot_de_passe'`);
+    expect(nommee.rows[0]?.n).toBe(0);
+    // Publication de « toutes les tables » : elle l'emporterait sur la liste, il n'y en a pas.
+    const toutes = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_publication WHERE puballtables`);
+    expect(toutes.rows[0]?.n).toBe(0);
   });
 });

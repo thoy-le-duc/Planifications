@@ -2,7 +2,7 @@
  * T94 (règle 1) : l'empreinte du mot de passe ne descend jamais vers un téléphone.
  *
  * Les règles PowerSync (`powersync/sync-config.yaml`) gardent une liste de colonnes EXPLICITE pour
- * `utilisateur` : ni `SELECT *`, ni `mot_de_passe_hache`, dans aucun flux. Le schéma local
+ * `utilisateur` : ni `SELECT *`, aucune colonne ni table de mot de passe (`mot_de_passe`, `hache`), dans aucun flux. Le schéma local
  * (`packages/sync/src/schema.ts`) ne connaît pas la colonne non plus.
  */
 import { readFileSync } from 'node:fs';
@@ -29,8 +29,8 @@ function requetes(): string[] {
 }
 
 describe('T94 : règles PowerSync et empreinte du mot de passe', () => {
-  it('aucune règle ne cite mot_de_passe_hache, ni nulle part dans le fichier', () => {
-    expect(REGLES).not.toMatch(/mot_de_passe/i);
+  it('aucune règle ne cite le mot de passe ni son empreinte, nulle part dans le fichier', () => {
+    expect(REGLES).not.toMatch(/mot_de_passe|\bhache\b/i);
   });
 
   it('le flux utilisateur garde sa liste explicite de colonnes, sans l’e-mail ni l’empreinte', () => {

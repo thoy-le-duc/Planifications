@@ -31,6 +31,11 @@
  * auth/limite-ip.ts exporte MOTS_DE_PASSE_PAR_IP_PAR_HEURE = 60 ; action limitée 'mot_de_passe'
  *   (securite.ts, ACTIONS_LIMITEES_IP, contrainte CHECK de securite.demande_ip).
  *
+ * STOCKAGE DE L'EMPREINTE (décision du chef) : `securite.mot_de_passe` (utilisateur_id PK → utilisateur,
+ * hache, cree_le, modifie_le), jamais `utilisateur` ; pas de ligne = compte sans mot de passe ; le
+ * premier mot de passe d'un compte existant ne s'écrit que s'il n'y en a pas (INSERT … ON CONFLICT
+ * DO NOTHING, jamais d'écrasement). Voir packages/db/src/mot-de-passe.integration.test.ts.
+ *
  * STOCKAGE DES ÉCHECS PAR ADRESSE (règle 4, choix du testeur) : table securite.echec_mot_de_passe
  * (id uuid, email text normalisé, cree_le timestamptz = ctx.maintenant()), une ligne par échec,
  * export `echecMotDePasse` de @planif/db/securite (détail : packages/db/src/mot-de-passe.integration.test.ts).
@@ -148,7 +153,7 @@ decrireAvecBase('T94')('T94 : connexion par adresse et mot de passe (API)', { ti
 
   /** Par défaut SANS expéditeur : la connexion par mot de passe n'a besoin d'aucun relais. */
   function creer(o: { readonly expediteur?: FauxExpediteur; readonly proxyDeConfiance?: boolean } = {}) {
-    const deps = {
+    const deps: DependancesApp = {
       db: drizzle(base.pool),
       cles: { active: cle, precedentes: [] },
       emetteur: EMETTEUR,
@@ -160,7 +165,7 @@ decrireAvecBase('T94')('T94 : connexion par adresse et mot de passe (API)', { ti
       ...(o.expediteur === undefined ? {} : { expediteur: o.expediteur }),
       ...(o.proxyDeConfiance === undefined ? {} : { proxyDeConfiance: o.proxyDeConfiance }),
     };
-    return { app: creerApp(deps as unknown as DependancesApp), expediteur: o.expediteur };
+    return { app: creerApp(deps), expediteur: o.expediteur };
   }
   type Api = ReturnType<typeof creer>;
 
@@ -199,8 +204,9 @@ decrireAvecBase('T94')('T94 : connexion par adresse et mot de passe (API)', { ti
   }
 
   async function empreinteEnBase(email: string): Promise<string | null> {
-    const { rows } = await base.pool.query<{ h: string | null }>(`SELECT mot_de_passe_hache AS h FROM utilisateur WHERE email = $1`, [email]);
-    if (rows.length !== 1) throw new Error(`compte ${email} : ${String(rows.length)} ligne(s)`);
+    const compte = await base.pool.query<{ id: string }>(`SELECT id FROM utilisateur WHERE email = $1`, [email]);
+    if (compte.rows.length !== 1) throw new Error(`compte ${email} : ${String(compte.rows.length)} ligne(s)`);
+    const { rows } = await base.pool.query<{ h: string }>(`SELECT hache AS h FROM securite.mot_de_passe WHERE utilisateur_id = $1`, [compte.rows[0]?.id]);
     return rows[0]?.h ?? null;
   }
 
@@ -829,7 +835,7 @@ decrireAvecBase('T94')('T94 : connexion par adresse et mot de passe (API)', { ti
       expect(tout).not.toContain(AUTRE_MDP);
       expect(tout).not.toContain(hache ?? 'jamais');
       expect(tout).not.toMatch(/scrypt\$/);
-      expect(tout).not.toMatch(/mot_de_passe_hache|motDePasseHache/);
+      expect(tout).not.toMatch(/mot_de_passe_hache|motDePasseHache|securite\.mot_de_passe/);
     });
 
     it('/moi ne rend que id, email et fermes', async () => {

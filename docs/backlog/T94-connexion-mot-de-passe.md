@@ -17,7 +17,7 @@ T09, T09b, T09c (fait).
 
 ## Règles métier
 
-1. **Colonne** `utilisateur.mot_de_passe_hache` (texte, nullable). Hachage **scrypt** de `node:crypto` (aucune dépendance ajoutée), sel aléatoire de 16 octets par mot de passe, paramètres écrits dans la chaîne stockée (`scrypt$N$r$p$sel$empreinte`, base64), comparaison en temps constant (`timingSafeEqual`). Jamais de mot de passe ni d'empreinte dans un journal, une réponse ou la synchro : les règles PowerSync gardent leur liste de colonnes explicite pour `utilisateur` (test qui le vérifie).
+1. **Table** `securite.mot_de_passe` (`utilisateur_id` clé primaire vers `utilisateur`, `hache` texte non nul, `cree_le`, `modifie_le`), jamais publiée ; décision du chef : empreinte hors de la table publiée `utilisateur` (qui n'a aucune colonne de mot de passe, Q9). Pas de ligne = compte sans mot de passe. Hachage **scrypt** de `node:crypto` (aucune dépendance ajoutée), sel aléatoire de 16 octets par mot de passe, paramètres écrits dans la chaîne stockée (`scrypt$N$r$p$sel$empreinte`, base64), comparaison en temps constant (`timingSafeEqual`). Jamais de mot de passe ni d'empreinte dans un journal, une réponse ou la synchro : les règles PowerSync gardent leur liste de colonnes explicite pour `utilisateur` (test qui le vérifie).
 2. **Mot de passe accepté** : 10 caractères au moins, 200 au plus (forme NFC). Sinon 400 `mot_de_passe_trop_court` / `mot_de_passe_trop_long`.
 3. **`POST /auth/mot-de-passe`** `{ email, motDePasse }` → même réponse que `/auth/verifier` en cas de succès (`utilisateurId`, `jetonAcces`, `jetonRenouvellement` ; même famille de jetons, même acceptation des invitations en attente **seulement pour un compte existant qui avait déjà un mot de passe ou qui le choisit dans la fenêtre de la règle 5** — voir règle 7). Trois cas :
    - **compte avec mot de passe** : connexion si le mot de passe correspond, sinon 401 `identifiants_invalides` ;
@@ -32,7 +32,7 @@ T09, T09b, T09c (fait).
 
 ## Critères d'acceptation
 
-- [ ] Migration et colonne `mot_de_passe_hache` ; empreinte scrypt vérifiée (sel distinct pour deux mêmes mots de passe, comparaison en temps constant).
+- [ ] Migration et table `securite.mot_de_passe` (décision du chef : empreinte hors de la table publiée `utilisateur`) ; empreinte scrypt vérifiée (sel distinct pour deux mêmes mots de passe, comparaison en temps constant).
 - [ ] Les trois cas de la règle 3, la fenêtre de la règle 5 (avant, pile à la borne, après), le compte supprimé.
 - [ ] Limites de la règle 4 (IP et adresse, compteur remis à zéro par un succès, réponse identique compte existant ou non), y compris en parallèle.
 - [ ] Aucune empreinte dans les règles PowerSync, les réponses ni les journaux.
