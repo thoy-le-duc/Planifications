@@ -124,10 +124,26 @@ describe('lireConfig', () => {
     await expect(lireConfig({ ...ENV_DEV, NODE_ENV: 'production' })).rejects.toThrow(/COURRIEL_CONSOLE/);
   });
 
-  it('refuse l’absence de service d’envoi (ni COURRIEL_CONSOLE ni SMTP_HOTE), en nommant les deux', async () => {
-    const erreur = lireConfig({ ...ENV_DEV, COURRIEL_CONSOLE: undefined });
-    await expect(erreur).rejects.toThrow(/COURRIEL_CONSOLE/);
-    await expect(erreur).rejects.toThrow(/SMTP_HOTE/);
+  // T94 (règle 6) remplace « refuse l’absence de service d’envoi » : SMTP_HOTE devient facultatif.
+  it('T94 : sans COURRIEL_CONSOLE ni SMTP_HOTE, la config est valide : courriel { type: "aucun" }', async () => {
+    const config = await lireConfig({ ...ENV_DEV, COURRIEL_CONSOLE: undefined });
+    expect(config.courriel).toEqual({ type: 'aucun' });
+    expect(config.port).toBe(3000);
+  });
+
+  it('T94 : SMTP_HOTE vide vaut absent ; les autres SMTP_* sans hôte sont ignorés, sans erreur', async () => {
+    const sansHote = { ...ENV_DEV, COURRIEL_CONSOLE: undefined, NODE_ENV: 'production' };
+    expect((await lireConfig({ ...sansHote, SMTP_HOTE: '' })).courriel).toEqual({ type: 'aucun' });
+    const orphelins = { ...sansHote, SMTP_PORT: '587', SMTP_EXPEDITEUR: 'connexion@planif.fr', SMTP_UTILISATEUR: 'relais' };
+    expect((await lireConfig(orphelins)).courriel).toEqual({ type: 'aucun' });
+  });
+
+  it('T94 : les autres variables obligatoires restent obligatoires sans relais', async () => {
+    await expect(lireConfig({ ...ENV_DEV, COURRIEL_CONSOLE: undefined, JWT_EMETTEUR: undefined })).rejects.toThrow(/JWT_EMETTEUR/);
+  });
+
+  it('T94 : avec SMTP_HOTE, les règles du relais ne changent pas (expéditeur obligatoire)', async () => {
+    await expect(lireConfig({ ...ENV_DEV, COURRIEL_CONSOLE: undefined, SMTP_HOTE: 'smtp.fournisseur-ue.test', SMTP_SECURITE: 'starttls' })).rejects.toThrow(/SMTP_EXPEDITEUR/);
   });
 
   for (const nom of ['DATABASE_URL', 'JWT_CLES_PRIVEES', 'JWT_EMETTEUR', 'JWT_AUDIENCE'] as const) {

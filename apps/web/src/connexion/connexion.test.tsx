@@ -58,22 +58,23 @@
  *   caractères combinants, l'adresse doit être acceptée quand même. demanderCode et verifierCode
  *   envoient cette forme ; la session rendue porte la même adresse.
  *
+ * T94 : l'écran n'a plus d'étape « code » (voir connexion-mot-de-passe.test.tsx) ; ce qui décrit
+ * ici EcranConnexion (étapes e-mail et code, « Recevoir un code ») est remplacé. Le client garde
+ * demanderCode et verifierCode (la route /auth/code reste côté API).
+ *
  * Intégration dans App (apps/web/src/App.tsx) : sans session enregistrée, App affiche
  * EcranConnexion à l'intérieur de son élément data-testid="app" (la marque de performance est
  * toujours posée) ; après connexion, la session est enregistrée et l'appli s'affiche.
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
   CLE_SESSION,
-  EcranConnexion,
   creerClientConnexion,
   effacerSession,
   enregistrerSession,
   lireSession,
   normaliserEmail,
-  type ClientConnexion,
   type SessionConnexion,
 } from './index.ts';
 
@@ -84,84 +85,9 @@ const SESSION: SessionConnexion = {
   jetonRenouvellement: 'r'.repeat(43),
 };
 
-const CLIENT_INERTE: ClientConnexion = {
-  demanderCode: () => Promise.resolve({ ok: true }),
-  verifierCode: () => Promise.resolve({ ok: false, raison: 'code_invalide' }),
-};
-
-function balises(html: string, nom: string): string[] {
-  return [...html.matchAll(new RegExp(`<${nom}\\b[^>]*>`, 'gi'))].map((m) => m[0]);
-}
-
-function attribut(balise: string, nom: string): string | undefined {
-  return new RegExp(`\\s${nom}="([^"]*)"`, 'i').exec(balise)?.[1];
-}
-
-/** Texte d'un fragment HTML : balises retirées, espaces réduits, entités courantes décodées. */
-function texte(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, '')
-    .replace(/&#x27;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function rendre(etapeInitiale?: { etape: 'email' } | { etape: 'code'; email: string }): string {
-  return renderToString(
-    <EcranConnexion
-      client={CLIENT_INERTE}
-      surConnexion={() => undefined}
-      {...(etapeInitiale === undefined ? {} : { etapeInitiale })}
-    />,
-  );
-}
-
+// T94 : les tests de l'écran (étapes e-mail et code, T09 et T16) sont remplacés par
+// connexion-mot-de-passe.test.tsx : une seule étape, adresse + mot de passe.
 describe('T09 : écran de connexion', () => {
-  it('étape e-mail : un seul champ, de type e-mail, et un bouton', () => {
-    const html = rendre();
-    const champs = [...balises(html, 'input'), ...balises(html, 'textarea')];
-    expect(champs).toHaveLength(1);
-    const [champ = ''] = champs;
-    expect(attribut(champ, 'type')).toBe('email');
-    expect(attribut(champ, 'autocomplete')).toBe('email');
-    expect(attribut(champ, 'inputmode')).toBe('email');
-    expect(html).toMatch(/Adresse e-mail/);
-    expect(html).toMatch(/Recevoir un code/);
-    expect(balises(html, 'button').length).toBeGreaterThanOrEqual(1);
-    expect(html).not.toMatch(/type="password"/i);
-  });
-
-  it('étape code : un seul champ numérique à 6 chiffres, l’adresse en texte, pas redemandée', () => {
-    const html = rendre({ etape: 'code', email: 'theophane@ferme.fr' });
-    const champs = [...balises(html, 'input'), ...balises(html, 'textarea')];
-    expect(champs).toHaveLength(1);
-    const [champ = ''] = champs;
-    expect(attribut(champ, 'inputmode')).toBe('numeric');
-    expect(attribut(champ, 'autocomplete')).toBe('one-time-code');
-    expect(attribut(champ, 'maxlength')).toBe('6');
-    expect(attribut(champ, 'type')).not.toBe('email');
-    expect(attribut(champ, 'type')).not.toBe('password');
-    expect(html).toContain('theophane@ferme.fr');
-    expect(html).toMatch(/Changer d(’|'|&#x27;)adresse/);
-  });
-
-  it('T16 : aide « Envoyé à … · valable 10 minutes », « Se connecter » désactivé, « Renvoyer un code », curseur', () => {
-    const html = rendre({ etape: 'code', email: 'theophane@ferme.fr' });
-    expect(texte(html)).toContain('Envoyé à theophane@ferme.fr · valable 10 minutes');
-    const boutons = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/gi)].map((m) => ({ attributs: m[1] ?? '', texte: texte(m[2] ?? '') }));
-    const seConnecter = boutons.filter((b) => b.texte === 'Se connecter');
-    expect(seConnecter, 'un bouton « Se connecter »').toHaveLength(1);
-    expect(seConnecter[0]?.attributs, '« Se connecter » désactivé, code vide').toMatch(/\sdisabled(=""|\s|$)/);
-    expect(boutons.some((b) => b.texte === 'Valider'), '« Valider » remplacé').toBe(false);
-    expect(boutons.filter((b) => b.texte === 'Renvoyer un code'), 'un bouton « Renvoyer un code »').toHaveLength(1);
-    // Curseur : dans la première case (code vide).
-    const cases = html.split(/(?=<[a-z]+\b[^>]*data-testid="case-code")/);
-    expect(cases.length, 'six cases').toBe(7);
-    expect(cases[1], 'curseur dans la première case').toMatch(/data-testid="curseur-code"/);
-    expect(html.match(/data-testid="curseur-code"/g), 'un seul curseur').toHaveLength(1);
-  });
-
   it('le module de connexion n’importe ni jose ni PowerSync (poids de démarrage)', () => {
     const dossier = new URL('./', import.meta.url);
     const sources = readdirSync(dossier).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
