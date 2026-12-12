@@ -12,13 +12,19 @@ import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:c
 export const MOT_DE_PASSE_MIN = 10;
 export const MOT_DE_PASSE_MAX = 200;
 
-/** Paramètres des nouveaux hachages : ~16 Mo de mémoire, quelques dizaines de ms. */
-const N_DEFAUT = 16_384;
+/**
+ * Paramètres des nouveaux hachages : N = 2^15, r = 8, p = 3 (32 Mio de mémoire par calcul,
+ * 128·N·r octets ; au-dessus du maxmem par défaut de Node, d'où MEMOIRE_MAX).
+ */
+const N_DEFAUT = 32_768;
 const R_DEFAUT = 8;
-const P_DEFAUT = 1;
+const P_DEFAUT = 3;
 const LONGUEUR_SEL = 16;
 const LONGUEUR_EMPREINTE = 32;
-/** Bornes des paramètres relus : au-delà, chaîne absurde (déni de service par la mémoire). */
+/**
+ * Bornes des paramètres relus : au-delà, chaîne absurde (déni de service par la mémoire).
+ * MEMOIRE_MAX (256 Mio) couvre largement les 32 Mio des paramètres par défaut.
+ */
 const N_MAX = 1 << 20;
 const R_MAX = 32;
 const P_MAX = 16;

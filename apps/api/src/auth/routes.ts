@@ -249,9 +249,9 @@ export function routesAuth(ctx: Contexte): Hono {
   /**
    * Connexion par adresse et mot de passe (T94). Trois cas : compte avec mot de passe (connexion
    * ou échec), adresse inconnue (compte créé avec ce mot de passe : inscription directe), compte
-   * sans mot de passe (il le choisit jusqu'à FIN_PREMIER_MOT_DE_PASSE). Seul un compte qui avait
-   * déjà un mot de passe accepte les invitations en attente (règle 7) : une inscription directe ou
-   * un premier mot de passe pourraient venir de quelqu'un qui connaît seulement l'adresse.
+   * sans mot de passe (il le choisit jusqu'à FIN_PREMIER_MOT_DE_PASSE). Aucune invitation en
+   * attente n'est acceptée ici, dans aucun cas (règle 7) : le mot de passe a pu être posé par
+   * quelqu'un qui connaissait seulement l'adresse. Seul /auth/verifier (code par e-mail) accepte.
    */
   routes.post('/auth/mot-de-passe', async (c) => {
     // Avant toute lecture du corps : un essai refusé ici ne coûte rien au serveur.
@@ -298,7 +298,6 @@ export function routesAuth(ctx: Contexte): Hono {
         )[0];
 
       let compte = await lireCompte();
-      let accepterInvitations = false;
       let reussi = false;
       if (compte === undefined) {
         // Adresse inconnue : inscription directe. Une invitation concurrente (sans ce verrou) a pu
@@ -326,7 +325,6 @@ export function routesAuth(ctx: Contexte): Hono {
           await verificationFactice(motDePasse);
         } else if (compte.hache !== null) {
           reussi = await verifierMotDePasse(motDePasse, compte.hache);
-          accepterInvitations = reussi;
         } else if (t <= FIN_PREMIER_MOT_DE_PASSE.getTime()) {
           // Premier mot de passe d'un compte d'avant T94 : il garde tout (id, fermes, sessions).
           // Jamais d'écrasement : seulement s'il n'y a pas encore de mot de passe.
@@ -347,19 +345,6 @@ export function routesAuth(ctx: Contexte): Hono {
 
       // Un succès remet le compteur de l'adresse à zéro.
       await tx.delete(echecMotDePasse).where(eq(echecMotDePasse.email, email));
-      if (accepterInvitations) {
-        await tx
-          .update(membre)
-          .set({ etat: 'accepte', modifieLe: maintenant })
-          .where(
-            and(
-              eq(membre.utilisateurId, compte.id),
-              eq(membre.etat, 'invite'),
-              isNull(membre.supprimeLe),
-              lte(membre.inviteLe, maintenant),
-            ),
-          );
-      }
       // Premier jeton d'une nouvelle famille (la connexion) : famille_id = son propre id.
       const idJeton = ctx.nouvelId();
       await tx.insert(jetonRenouvellement).values({
