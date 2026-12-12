@@ -12,7 +12,7 @@ import { SCHEMA_LOCAL, TABLES_LOCALES } from './schema.ts';
 const NON_SYNCHRONISEES = ['code_connexion', 'jeton_renouvellement'];
 /** Colonnes jamais synchronisées (secrets d'autrui, données brutes d'un refus). */
 const COLONNES_EXCLUES: Readonly<Record<string, readonly string[]>> = {
-  utilisateur: ['email'],
+  utilisateur: ['email', 'mot_de_passe_hache'],
   refus_synchro: ['donnees'],
 };
 

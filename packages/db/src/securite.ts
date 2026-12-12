@@ -12,10 +12,10 @@ import { check, index, pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-co
 export const securite = pgSchema('securite');
 
 /** Actions limitées par adresse IP. */
-export const ACTIONS_LIMITEES_IP = ['code', 'verifier'] as const;
+export const ACTIONS_LIMITEES_IP = ['code', 'verifier', 'mot_de_passe'] as const;
 
 /**
- * Demande reçue d'une adresse IP sur /auth/code ou /auth/verifier (limite par IP, fenêtre
+ * Demande reçue d'une adresse IP sur /auth/code, /auth/verifier ou /auth/mot-de-passe (limite par IP, fenêtre
  * glissante d'une heure). Donnée personnelle : l'API efface les lignes de plus de 24 heures à
  * chaque insertion.
  */
@@ -28,10 +28,27 @@ export const demandeIp = securite.table(
     creeLe: timestamp('cree_le', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (t) => [
-    check('demande_ip_action', sql`${t.action} IN ('code', 'verifier')`),
+    check('demande_ip_action', sql`${t.action} IN ('code', 'verifier', 'mot_de_passe')`),
     index('demande_ip_action_ip_cree_idx').on(t.action, t.ip, t.creeLe),
     index('demande_ip_cree_idx').on(t.creeLe),
   ],
+);
+
+/**
+ * Échec de connexion par mot de passe (T94, règle 4) : une ligne par refus 401 sur
+ * /auth/mot-de-passe, pour l'adresse normalisée. À ECHECS_MOT_DE_PASSE_PAR_JOUR lignes de moins de
+ * 24 h, l'adresse est bloquée. Sans clé étrangère vers `utilisateur` : une adresse inconnue ou un
+ * compte supprimé comptent pareil (rien n'est révélé). `cree_le` vient de l'horloge de l'API.
+ * Donnée personnelle : effacée par un succès, et au-delà de 24 h à chaque tentative.
+ */
+export const echecMotDePasse = securite.table(
+  'echec_mot_de_passe',
+  {
+    id: uuid('id').primaryKey(),
+    email: text('email').notNull(),
+    creeLe: timestamp('cree_le', { withTimezone: true, mode: 'date' }).notNull(),
+  },
+  (t) => [index('echec_mot_de_passe_email_cree_idx').on(t.email, t.creeLe), index('echec_mot_de_passe_cree_idx').on(t.creeLe)],
 );
 
 /**

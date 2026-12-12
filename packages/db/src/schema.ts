@@ -1221,6 +1221,13 @@ export const utilisateur = pgTable(
     id: idDe<'Utilisateur'>('id').primaryKey(),
     email: text('email').notNull().unique(),
     nom: text('nom'),
+    /**
+     * Empreinte scrypt du mot de passe (T94), « scrypt$N$r$p$sel$empreinte » ; NULL pour un compte
+     * sans mot de passe (créé par code avant T94, ou par une invitation). Donnée du serveur seul :
+     * jamais dans une réponse, un journal ni la synchro (les règles PowerSync listent les colonnes
+     * de `utilisateur` explicitement, et le schéma local ne la connaît pas).
+     */
+    motDePasseHache: text('mot_de_passe_hache'),
     ...horodatages(),
   },
   (t) => [verif('utilisateur', 'email_minuscules', sql`${t.email} = lower(${t.email})`)],
