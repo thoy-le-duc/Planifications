@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-12 — T94 : connexion par adresse et mot de passe, sans mail
+
+- **Fait** : on se connecte avec son adresse et un mot de passe (10 caractères au moins). Une adresse inconnue crée un compte, et un compte existant choisit son premier mot de passe jusqu'au 31 janvier 2027. L'empreinte scrypt (N=2^15, p=3) est rangée dans `securite.mot_de_passe`, jamais publiée vers PowerSync. 10 échecs en 24 h bloquent l'adresse, avec en plus une limite de 60 essais par heure et par IP. L'API démarre sans SMTP, et `/auth/code` répond alors 503. Tests rouges écrits d'abord par le testeur ; deux passages de relecture critique, terminés sans faille.
+- **Décidé** : avec Théophane, plus de code par mail (le mail n'est jamais parti : aucun envoi « code de connexion » dans Brevo depuis septembre). Son compte garde tout. `/auth/mot-de-passe` n'accepte aucune invitation (faille relevée en relecture : un tiers aurait pu prendre la place d'un salarié invité).
+- **Bloquant** : les salariés ne peuvent pas encore rejoindre une ferme par mot de passe (ticket suivant à écrire). Le mot de passe oublié et l'écran qui signale un compte neuf créé par une faute de frappe sont aussi à écrire.
+
 ## 2026-11-23 (matin) — T93b : « 9999-12-31 24 h » illisible quel que soit le fuseau, comme SQLite
 
 - **Fait** : `instantHorodatage` refuse désormais une date locale au-delà de la borne avant d'appliquer le fuseau, comme SQLite 3.54.1 ; « 9999-12-31T24:00 » est illisible (0) avec ou sans fuseau. Tests rouges écrits d'abord par le testeur (11 formes ajoutées à `FORMES`), relecture critique sans point bloquant (215 831 formes comparées à SQLite, aucun écart).
