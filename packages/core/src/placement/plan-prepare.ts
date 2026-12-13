@@ -8,10 +8,9 @@
  * Tout texte du fichier reste du texte : il est lu, borné et rendu tel quel, jamais interprété.
  */
 import type { Degres, PointLocal, TypeAbri, TypeBatiment } from '../domaine/entites.ts';
-import { GRILLE_SERRE } from './cases.ts';
+import { dimensionsGrille, GRILLE_SERRE } from './cases.ts';
 import { nomComparable } from './chemins.ts';
-import { validerPlacement } from './ligne.ts';
-import { CONTOUR_SOMMETS_MAX, CONTOUR_SOMMETS_MIN, TYPES_BATIMENT, validerContour } from './validation.ts';
+import { CONTOUR_SOMMETS_MAX, CONTOUR_SOMMETS_MIN, PLAFONDS_BATIMENT, TYPES_BATIMENT, validerContour } from './validation.ts';
 
 /** Un fichier de plus de 1 Mo (octets UTF-8) est refusé avant toute lecture. */
 export const TAILLE_MAX_PLAN_OCTETS = 1_048_576;
@@ -398,22 +397,18 @@ export function zonesSansContour(plan: PlanPrepare): Set<string> {
 export function refusDeLAppli(plan: PlanPrepare): string[] {
   const erreurs: string[] = [];
   plan.batiments.forEach((b, i) => {
-    const r = validerPlacement({
-      table: 'batiment',
-      ligne: {
-        type: b.type,
-        longueur_m: b.longueurM,
-        largeur_m: b.largeurM,
-        hauteur_m: b.hauteurM,
-        centre_x_m: 0,
-        centre_y_m: 0,
-        orientation_deg: b.orientationDeg % 360,
-        nb_chapelles: b.grille?.nb_chapelles ?? null,
-        nb_troncons: b.grille?.nb_troncons ?? null,
-        largeur_allee_m: b.grille?.largeur_allee_m ?? null,
-      },
-    });
-    if (!r.ok) erreurs.push(`batiments[${String(i)}] : « ${b.nom} » : ${r.erreur.message}`);
+    // Mêmes plafonds et même grille que le placement d'un bâtiment (./ligne.ts, rejoué par la porte et le serveur), sans en
+    // charger le code : la fiche d'import reste un petit morceau.
+    const refus = (champ: string, message: string): void => {
+      erreurs.push(`batiments[${String(i)}].${champ} : « ${b.nom} » : ${message}`);
+    };
+    if (b.longueurM > PLAFONDS_BATIMENT.longueurM) refus('longueurM', `la longueur d’un bâtiment est de ${String(PLAFONDS_BATIMENT.longueurM)} m au plus.`);
+    if (b.largeurM > PLAFONDS_BATIMENT.largeurM) refus('largeurM', `la largeur d’un bâtiment est de ${String(PLAFONDS_BATIMENT.largeurM)} m au plus.`);
+    if (!(b.hauteurM > 0)) refus('hauteurM', 'la hauteur d’un bâtiment est plus grande que 0 m.');
+    const g = b.grille;
+    if (g !== null && dimensionsGrille({ longueurM: b.longueurM, largeurM: b.largeurM, nbChapelles: g.nb_chapelles, nbTroncons: g.nb_troncons, largeurAlleeM: g.largeur_allee_m }) === null) {
+      refus('grille', `les chapelles ou les tronçons feraient moins d’un millimètre : réduisez les allées (${fr(g.largeur_allee_m)} m) ou le nombre de tronçons (${String(g.nb_troncons)}).`);
+    }
   });
   const sansContour = zonesSansContour(plan);
   plan.zones.forEach((z, i) => {
