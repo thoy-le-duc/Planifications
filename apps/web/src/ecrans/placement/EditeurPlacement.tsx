@@ -64,6 +64,7 @@ import {
 import type * as ModuleChemins from './chemins.tsx';
 import type * as ModuleZone from './zone-ecran.tsx';
 import type * as ModuleSerre from './serre-fiche.tsx';
+import type * as ModuleImport from './import-plan.tsx';
 import type { InfoBande } from './bandes-serre.ts';
 import { DELAI_RELANCE_TUILE_MS, depuisEcran, ESSAIS_TUILE_MAX, MENTION_IGN, metresParPixel, tuilesVisibles, versEcran, ZOOM_DEPART_SANS_POSITION, ZOOM_INITIAL, ZOOM_MIN_VUE, ZOOM_TUILES_MAX, type Point, type Position, type VueCarte } from './tuiles.ts';
 
@@ -476,6 +477,9 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   // La fiche ouverte : la zone dont on place la serre, null pour une serre neuve ; undefined : fermée.
   const [fiche, setFiche] = useState<string | null | undefined>(undefined);
   const [creation, setCreation] = useState<ModuleSerre.CreationSerre | null>(null);
+  // T95 : la fiche « Importer un plan » (./import-plan.tsx, chargée au toucher de « Importer un plan »), ouverte ou non.
+  const [mImport, setMImport] = useState<typeof ModuleImport | null>(null);
+  const [importOuvert, setImportOuvert] = useState(false);
   const zones = mSerre?.zonesAvec(zonesLues, creation) ?? zonesLues;
 
   const gerant = roles?.includes('gerant') === true;
@@ -1381,6 +1385,13 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
     void import('./serre-fiche.tsx').then(setMSerre, (e: unknown) => { setErreur(messageDe(e)); });
   }
 
+  /** T95 : charge la fiche « Importer un plan » et l'ouvre (le brouillon des créations est celui de la fiche de la serre). */
+  function ouvrirImport(): void {
+    ouvrirFiche();
+    setImportOuvert(true);
+    void import('./import-plan.tsx').then(setMImport, (e: unknown) => { setErreur(messageDe(e)); });
+  }
+
   function identifiantNeuf(): string {
     generateur.current ??= creerGenerateurId({ horloge: () => Date.now(), aleatoire: (n) => crypto.getRandomValues(new Uint8Array(n)) });
     return generateur.current<'Batiment'>();
@@ -1579,7 +1590,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
           </button>
         </>
       )}
-      {mZone !== null && <mZone.MenuAjouter raison={raisonNouveau} idRaison={idRaisonNouveau} surOuvrir={ouvrirFiche} surBatiment={setFormulaire} />}
+      {mZone !== null && <mZone.MenuAjouter raison={raisonNouveau} idRaison={idRaisonNouveau} surOuvrir={ouvrirFiche} surBatiment={setFormulaire} surImporter={ouvrirImport} />}
       {surOrdinateur && (
         <button
           type="button"
@@ -2156,6 +2167,14 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
             centre={vue.centre}
             nouvelId={nouvelId ?? identifiantNeuf}
             editeur={[setFiche, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length]}
+          />
+        )}
+        {importOuvert && mImport !== null && (
+          <mImport.FicheImport
+            zones={zones ?? []}
+            centre={vue.centre}
+            nouvelId={nouvelId ?? identifiantNeuf}
+            editeur={[() => { setImportOuvert(false); }, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length, setBrouillonZ]}
           />
         )}
         {confirmation?.type === 'origine' && (

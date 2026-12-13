@@ -619,14 +619,16 @@ export interface ProprietesMenuAjouter {
   readonly surOuvrir: (serreNeuve?: null) => void;
   /** Ouvre le formulaire « Nouveau bâtiment » (sans les types serre). */
   readonly surBatiment: (ouvrir: true) => void;
+  /** T95 : ouvre la fiche « Importer un plan » (chargée à la demande par l'éditeur). */
+  readonly surImporter: () => void;
 }
 
 /**
  * « Ajouter » : Serre ou tunnel (la fiche de T89), Parcelle de plein champ (le chemin de T85 : choisir la zone, puis
  * « Dessiner depuis les planches »), Bâtiment (le formulaire « Nouveau bâtiment », sans les types serre) :
- * le seul chemin pour poser un bâtiment (T92).
+ * le seul chemin pour poser un bâtiment (T92) ; Importer un plan (T95, un plan préparé en JSON).
  */
-export function MenuAjouter({ raison, idRaison, surOuvrir, surBatiment }: ProprietesMenuAjouter): ReactElement {
+export function MenuAjouter({ raison, idRaison, surOuvrir, surBatiment, surImporter }: ProprietesMenuAjouter): ReactElement {
   const bloque = raison !== null;
   const [ouvert, setOuvert] = useState(false);
   const [parcelle, setParcelle] = useState(false);
@@ -680,6 +682,16 @@ export function MenuAjouter({ raison, idRaison, surOuvrir, surBatiment }: Propri
             }}
           >
             Bâtiment
+          </button>
+          <button
+            type="button"
+            className="pl-bouton"
+            onClick={() => {
+              fermer();
+              surImporter();
+            }}
+          >
+            Importer un plan
           </button>
           {parcelle && (
             <p role="status" className="pl-aide">
