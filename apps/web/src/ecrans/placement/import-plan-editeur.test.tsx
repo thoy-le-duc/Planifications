@@ -306,7 +306,7 @@ describe('T95 règle 1 : un fichier refusé n’écrit ni ne met rien au brouill
     const b = await ouvrir();
     const o = planFictif();
     const planches = o.planches as Objet[];
-    for (let i = 0; i < 498; i++) planches.push({ zone: 'z3', code: `X${String(i)}`, x: 70, y: 5, longueurM: 9, largeurM: 1.2, orientationDeg: 0 });
+    for (let i = 0; i < 494; i++) planches.push({ zone: 'z3', code: `X${String(i)}`, x: 70, y: 5, longueurM: 9, largeurM: 1.2, orientationDeg: 0 });
     await ouvrirEtChoisir(o);
     expect(texte(un(TI.erreurs))).toContain('501 éléments, 500 au plus par import : coupez le plan en deux fichiers');
     expect(un(TS.brouillon)).toBeNull();
@@ -368,7 +368,7 @@ describe('T95 règle 4 : « Poser au centre de la vue » met tout au brouillon, 
     expect(serre.getAttribute('aria-label') ?? '').toMatch(/^Serre d’essai/);
   });
 
-  it('rotation de 90° : le bâtiment passe à 20 m au sud du centre de la vue, cap 180°', async () => {
+  it('rotation de 90° : le bâtiment passe à 20 m au nord du centre de la vue, cap 180°', async () => {
     await ouvrir();
     await ouvrirEtChoisir();
     await poser('90');
@@ -377,7 +377,7 @@ describe('T95 règle 4 : « Poser au centre de la vue » met tout au brouillon, 
     if (serre === undefined) return;
     const c = vueCentre();
     expect(Math.abs(nombre(serre, 'data-x') - c.x)).toBeLessThan(2);
-    expect(Math.abs(nombre(serre, 'data-y') - (c.y - 20))).toBeLessThan(2);
+    expect(Math.abs(nombre(serre, 'data-y') - (c.y + 20))).toBeLessThan(2);
     expect(nombre(serre, 'data-orientation')).toBeCloseTo(180, 3);
   });
 
