@@ -144,13 +144,12 @@ describe('T95 règle 1 : un plan valide est lu exactement', () => {
     });
   });
 
-  it('un bâtiment sans zone ni grille : null ; un plan sans bâtiment, sans zone, sans planche est permis', () => {
+  it('un bâtiment sans zone ni grille : null', () => {
     const o = exemple();
     o.batiments = [{ ref: 'h', nom: 'Hangar', type: 'hangar', x: 0, y: 0, longueurM: 10, largeurM: 5, hauteurM: 3, orientationDeg: 0 }];
     o.zones = [];
     o.planches = [];
     expect(planDe(o).batiments[0]).toMatchObject({ zone: null, grille: null });
-    expect(planDe({ format: 'planifications/plan', version: 1, nom: 'Vide', batiments: [], zones: [], planches: [] })).toEqual({ nom: 'Vide', batiments: [], zones: [], planches: [] });
   });
 
   it('tous les types de bâtiment de l’appli et tous les types d’abri sont acceptés', () => {

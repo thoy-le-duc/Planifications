@@ -22,6 +22,9 @@
  *   un <svg> ou un <canvas>), le champ <input type="number"> « Orientation du plan (°) » (0 par défaut ; valide de 0 à 359), et les boutons
  *   « Poser au centre de la vue » et « Annuler » (ferme la fiche sans rien changer).
  * - Orientation hors de 0 à 359 ou illisible : « Poser au centre de la vue » désactivé, message `aide-import-plan`.
+ * - T95 relecture : `avertissement-import-plan` (non bloquant, absent s'il n'y a rien à dire) : « 2 planches sont hors de la case ou du contour de
+ *   leur zone », attribut data-planches = le compte. Un élément à plus de 5 000 m de l'origine après la pose, ou une hauteur arrondie à 0 :
+ *   refus (aide-import-plan / erreurs-import-plan).
  * - « Poser au centre de la vue » : ferme la fiche, met TOUT au brouillon (rien n'est écrit) : le centre du rectangle englobant du plan va au
  *   centre de la vue (`data-centre` de l'éditeur), le plan tourne de l'orientation choisie autour de ce centre (poserPlan du cœur). Le
  *   brouillon est celui d'une serre créée par la fiche (T89) : `brouillon-serre` compte data-batiments, data-zones (de premier niveau),
@@ -47,4 +50,5 @@ export const TESTID_IMPORT = {
   compte: 'compte-import-plan',
   dessin: 'dessin-import-plan',
   aide: 'aide-import-plan',
+  avertissement: 'avertissement-import-plan',
 } as const;

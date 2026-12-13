@@ -8,7 +8,8 @@
  *   - « Serre d'essai » (serre_chapelle, centre (20 ; 9,6), 40 × 19,2 × 5 m, cap 90°, grille 2 chapelles × 1 tronçon, allée 4,4 m) abrite z1 ;
  *   - z1 « Plan serre » (serre), sa sous-zone z2 « Plan serre 1 » (2 planches « S1-1 », « S1-2 ») ;
  *   - z3 « Plan parcelle » (plein champ, contour 20 × 10 m centré en (70 ; 5)) avec la planche « PC-1 ».
- * Rectangle englobant : x 0…80, y 0…19,2, centre (40 ; 9,6) : le bâtiment est à 20 m à l'OUEST du centre du plan, la parcelle à 30 m à
+ * Les contours de z1 (30 × 10 m) et z2 (5 × 5 m) sont ignorés par l'appli (zone abritée, case de serre) : ils ne valent ni l'aire du
+ * bâtiment (768 m²) ni celle de la case (9,6 × 40 = 384 m²). Rectangle englobant : x 0…80, y 0…19,2, centre (40 ; 9,6) : le bâtiment est à 20 m à l'OUEST du centre du plan, la parcelle à 30 m à
  * l'est et 4,6 m au NORD du bâtiment (le fichier compte y vers le sud : 5 contre 9,6).
  * Sans rotation : parcelle = bâtiment + (50 ; +4,6). Avec 90° horaire : parcelle = bâtiment + (4,6 ; −50), cap du bâtiment 180°.
  */
@@ -65,8 +66,8 @@ const planFictif = (nom = 'Plan de la serre d’essai'): Objet => ({
     },
   ],
   zones: [
-    { ref: 'z1', nom: 'Plan serre', typeAbri: 'serre', contour: [[0, 0], [40, 0], [40, 19.2], [0, 19.2]] },
-    { ref: 'z2', nom: 'Plan serre 1', parent: 'z1', contour: [[0, 0], [40, 0], [40, 9.6], [0, 9.6]] },
+    { ref: 'z1', nom: 'Plan serre', typeAbri: 'serre', contour: [[0, 0], [30, 0], [30, 10], [0, 10]] },
+    { ref: 'z2', nom: 'Plan serre 1', parent: 'z1', contour: [[0, 0], [5, 0], [5, 5], [0, 5]] },
     { ref: 'z3', nom: 'Plan parcelle', typeAbri: 'plein_champ', contour: [[60, 0], [80, 0], [80, 10], [60, 10]] },
   ],
   planches: [
@@ -393,10 +394,13 @@ describe('T95 règle 4 : « Poser au centre de la vue » met tout au brouillon, 
 });
 
 describe('T95 règle 5 : « Enregistrer » écrit tout en un seul lot, « Annuler » défait tout', () => {
+  /** Bâtiments, zones et emplacements vivants de la ferme avant « Enregistrer ». */
+  let avantEcriture: [number, number, number] = [0, 0, 0];
   async function importerEtEnregistrer(orientation?: string): Promise<Banc> {
     const b = await ouvrir();
     await ouvrirEtChoisir();
     await poser(orientation);
+    avantEcriture = [batimentsVivants(), zonesVivantes(), emplacementsVivants()];
     await toucher(bouton(B.enregistrer));
     await attendre(() => b.placements.length === 1 && compte("SELECT count(*) AS n FROM batiment WHERE nom = 'Serre d’essai' AND supprime_le IS NULL") === 1, 'plan écrit');
     return b;
@@ -477,7 +481,7 @@ describe('T95 règle 5 : « Enregistrer » écrit tout en un seul lot, « Annule
   it('« Annuler » après l’enregistrement : un second appel, plus de zone, de planche ni de bâtiment du plan', async () => {
     const b = await importerEtEnregistrer();
     const [bats, zones, emps] = [batimentsVivants(), zonesVivantes(), emplacementsVivants()];
-    expect([bats, zones, emps]).toEqual([3, 5, 7].map((n, i) => [bats, zones, emps][i] ?? n));
+    expect([bats, zones, emps], 'le plan est écrit : +1 bâtiment, +3 zones, +3 planches').toEqual([avantEcriture[0] + 1, avantEcriture[1] + 3, avantEcriture[2] + 3]);
     await attendre(() => un(T.annuler) !== null, '« Annuler » après l’enregistrement');
     const a = un(T.annuler);
     if (a !== null) await toucher(a);
@@ -489,6 +493,117 @@ describe('T95 règle 5 : « Enregistrer » écrit tout en un seul lot, « Annule
     expect(compte("SELECT count(*) AS n FROM zone WHERE nom LIKE 'Plan %' AND supprime_le IS NULL")).toBe(0);
     expect(compte("SELECT count(*) AS n FROM emplacement WHERE code IN ('S1-1', 'S1-2', 'PC-1') AND supprime_le IS NULL")).toBe(0);
     expect(nouveaux()).toHaveLength(0);
+  });
+});
+
+describe('T95 relecture : surface_m2 des zones écrites', () => {
+  it('zone abritée : l’aire du bâtiment ; case de serre : l’aire de la case ; parcelle : l’aire de son contour (jamais le contour ignoré du fichier)', async () => {
+    const b = await ouvrir();
+    await ouvrirEtChoisir();
+    await poser();
+    await toucher(bouton(B.enregistrer));
+    await attendre(() => b.placements.length === 1 && zonesVivantes() > 0 && compte("SELECT count(*) AS n FROM zone WHERE nom = 'Plan parcelle'") === 1, 'plan écrit');
+    const surface = (nom: string): number => Number(lignes('SELECT surface_m2 AS s FROM zone WHERE nom = ? AND supprime_le IS NULL', [nom])[0]?.s);
+    expect(surface('Plan serre')).toBeCloseTo(768, 3);
+    expect(surface('Plan serre 1')).toBeCloseTo(384, 3);
+    expect(surface('Plan parcelle')).toBeCloseTo(200, 3);
+  });
+});
+
+describe('T95 relecture : refus dès l’aperçu, avertissement, limites', () => {
+  it.each([['0', 0], ['0,4 mm', 0.0004]])('une hauteur de %s (arrondie à 0 au millimètre) est refusée dès l’aperçu', async (_nom, hauteurM) => {
+    const b = await ouvrir();
+    const o = planFictif();
+    el(o, 'batiments', 0).hauteurM = hauteurM;
+    await ouvrirEtChoisir(o);
+    expect(texte(un(TI.erreurs))).toMatch(/hauteur/i);
+    expect(un(TI.nom)).toBeNull();
+    expect(b.placements).toEqual([]);
+  });
+
+  it('un élément à plus de 5 000 m de l’origine après la pose : « Poser » désactivé, avec un message qui le dit', async () => {
+    await ouvrir();
+    const loin = (ref: string, nom: string, x: number, y: number): Objet => ({ ref, nom, type: 'hangar', x, y, longueurM: 10, largeurM: 5, hauteurM: 3, orientationDeg: 0 });
+    await ouvrirEtChoisir({ format: 'planifications/plan', version: 1, nom: 'Plan étendu', batiments: [loin('a', 'Nord-est', 4000, 4000), loin('b', 'Sud-ouest', -4000, -4000)], zones: [], planches: [] });
+    expect(un(TI.nom), 'aperçu affiché : le fichier est lisible').not.toBeNull();
+    expect(desactive(bouton(BI.poser, fiche()))).toBe(true);
+    expect(texte(un(TI.aide))).toMatch(/5[\s\u00a0\u202f]?000 m/);
+  });
+
+  it('le plan du test, posé au centre de la vue, reste dans les 5 000 m : « Poser » actif, aucun avertissement de planche', async () => {
+    await ouvrir();
+    await ouvrirEtChoisir();
+    expect(desactive(bouton(BI.poser, fiche()))).toBe(false);
+    expect(un(TI.avertissement)).toBeNull();
+  });
+
+  it('une planche hors de la case de sa zone, une autre hors du contour de sa parcelle : un avertissement avec le compte (2), non bloquant', async () => {
+    const b = await ouvrir();
+    const o = planFictif();
+    (o.planches as Objet[]).push(
+      { zone: 'z2', code: 'S1-3', x: 20, y: 15, longueurM: 38, largeurM: 0.75, orientationDeg: 90 },
+      { zone: 'z3', code: 'PC-2', x: 100, y: 5, longueurM: 9, largeurM: 1.2, orientationDeg: 0 },
+    );
+    await ouvrirEtChoisir(o);
+    const a = un(TI.avertissement);
+    expect(a, 'avertissement affiché').not.toBeNull();
+    expect(a?.getAttribute('data-planches')).toBe('2');
+    expect(texte(a)).toMatch(/2 planches/);
+    expect(un(TI.erreurs)).toBeNull();
+    expect(desactive(bouton(BI.poser, fiche()))).toBe(false);
+    await poser();
+    expect(brouillon()).toEqual([1, 2, 1, 5]);
+    expect(b.placements).toEqual([]);
+  });
+
+  it('500 zones de 200 points ["",""] : au plus 31 lignes d’erreur à l’écran, la dernière « et N autres erreurs »', async () => {
+    await ouvrir();
+    await ouvrirLaFiche();
+    const contour = `[${Array.from({ length: 200 }, () => '["",""]').join(',')}]`;
+    const zones = Array.from({ length: 500 }, (_x, i) => `{"ref":"z${String(i)}","nom":"Zone ${String(i)}","contour":${contour}}`).join(',');
+    await choisir(`{"format":"planifications/plan","version":1,"nom":"x","batiments":[],"zones":[${zones}],"planches":[]}`);
+    await attendre(() => un(TI.erreurs) !== null, 'erreurs affichées');
+    const dits = messages();
+    expect(dits.length).toBeLessThanOrEqual(31);
+    expect(dits.at(-1)).toMatch(/^et \d+ autres erreurs$/);
+  }, 30_000);
+});
+
+describe('T95 relecture : la fiche ne reprend pas le CSS de la barre du téléphone', () => {
+  // placement.css:560-574 : `.pl-barre:not(.pl-barre-colonne) .pl-bouton` et `… .pl-aide` visent les boutons de la barre du doigt.
+  const SELECTEURS = ['.pl-barre:not(.pl-barre-colonne) .pl-bouton', '.pl-barre:not(.pl-barre-colonne) .pl-aide'] as const;
+
+  /** Fait comme sur un téléphone : la barre perd `pl-barre-colonne`. Rend les éléments de `fenetre` que ces règles atteindraient. */
+  function atteints(fenetre: HTMLElement): string[] {
+    for (const barre of document.querySelectorAll('.pl-barre')) barre.classList.remove('pl-barre-colonne');
+    return [...fenetre.querySelectorAll<HTMLElement>('.pl-bouton, .pl-aide')].filter((e) => SELECTEURS.some((sel) => e.matches(sel))).map((e) => `${e.tagName.toLowerCase()}.${e.className}`);
+  }
+
+  it('la fiche « Importer un plan » (étape du fichier, puis aperçu avec ses boutons et son aide) n’est atteinte par aucune des deux règles', async () => {
+    await ouvrir();
+    await ouvrirLaFiche();
+    expect(atteints(fiche())).toEqual([]);
+    await choisirPlan(planFictif());
+    await attendre(() => un(TI.nom) !== null, 'aperçu');
+    expect(atteints(fiche())).toEqual([]);
+    expect(fiche().querySelectorAll('.pl-bouton, .pl-aide').length, 'la fiche porte bien des boutons et de l’aide').toBeGreaterThan(0);
+  });
+
+  it('le formulaire « Nouveau bâtiment » non plus', async () => {
+    await ouvrir();
+    await toucher(bouton(B.ajouter));
+    await toucher(bouton(B.batiment));
+    const f = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((d) => nomAccessible(d) === 'Nouveau bâtiment');
+    expect(f, 'formulaire « Nouveau bâtiment »').toBeDefined();
+    if (f === undefined) return;
+    expect(atteints(f)).toEqual([]);
+  });
+
+  it('témoin : les règles atteignent bien un bouton de la barre quand elle n’est pas en colonne', async () => {
+    await ouvrir();
+    for (const barre of document.querySelectorAll('.pl-barre')) barre.classList.remove('pl-barre-colonne');
+    const boutonsBarre = [...document.querySelectorAll<HTMLElement>('.pl-barre .pl-bouton')];
+    expect(boutonsBarre.some((e) => e.matches(SELECTEURS[0]))).toBe(true);
   });
 });
 

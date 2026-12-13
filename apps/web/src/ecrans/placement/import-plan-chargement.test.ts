@@ -38,4 +38,8 @@ describe('T95 : la fiche « Importer un plan » est chargée à la demande', () 
   it('le champ fichier accepte « .json,application/json »', () => {
     expect(lire('import-plan.tsx')).toMatch(/accept=["'{]+\s*['"]?\.json,application\/json/);
   });
+
+  it('relecture : le dessin cherche son min et son max par une boucle, jamais Math.min(...liste) ni Math.max(...liste) (150 000 points)', () => {
+    expect(lire('import-plan.tsx')).not.toMatch(/Math\.(min|max)\(\s*\.\.\./);
+  });
 });
