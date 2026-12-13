@@ -178,6 +178,24 @@ describe('T95 relecture : caractères invisibles et de direction', () => {
     }
   });
 
+  // « Lettres blanches » (Hangul filler, demi-largeur) : catégorie Lo, pas Cf, mais invisibles : refusées aussi.
+  const blanches = [0x3164, 0x115f, 0x1160, 0xffa0];
+
+  it.each(blanches.map((c) => [`U+${c.toString(16).toUpperCase().padStart(4, '0')}`, String.fromCodePoint(c)] as const))('%s (lettre blanche) est refusé dans tout texte du fichier', (_nom, caractere) => {
+    for (const [nom, poser, chemin] of champs) {
+      const o = exemple();
+      poser(o, caractere);
+      const erreurs = erreursDe(lire(o));
+      expect(erreurs.some((e) => chemin.test(e)), `${nom} : ${erreurs.join(' | ')}`).toBe(true);
+    }
+  });
+
+  it('« Serre » + U+3164 + « A » est refusé comme nom de zone (il ne passe pas pour une zone distincte de « Serre A »)', () => {
+    const o = exemple();
+    el(o, 'zones', 1).nom = 'Serre\u3164A';
+    expect(erreursDe(lire(o)).some((e) => /^zones\[1\]\.nom\b/.test(e))).toBe(true);
+  });
+
   it('l’espace insécable (U+00A0) et l’espace fine ne sont pas des caractères invisibles : permis', () => {
     const o = exemple();
     el(o, 'batiments', 0).nom = 'Serre B';
