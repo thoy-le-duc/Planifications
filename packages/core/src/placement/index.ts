@@ -117,6 +117,7 @@ export {
   NOM_PLAN_MAX,
   TAILLE_MAX_PLAN_OCTETS,
   centreDuPlan,
+  elementsTropLoin,
   lirePlanPrepare,
   poserPlan,
   refusDeLAppli,

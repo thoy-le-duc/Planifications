@@ -4,7 +4,7 @@
  * refuserait (deux bâtiments sur une zone, deux codes égaux dans une zone) refusés à la lecture. Exemples fictifs.
  */
 import { describe, expect, it } from 'vitest';
-import { PLAFONDS_BATIMENT, lirePlanPrepare, refusDeLAppli, zonesSansContour, type PlanPrepare } from '@planif/core/placement';
+import { PLAFONDS_BATIMENT, elementsTropLoin, lirePlanPrepare, poserPlan, refusDeLAppli, zonesSansContour, type PlanPrepare } from '@planif/core/placement';
 
 type Objet = Record<string, unknown>;
 
@@ -135,6 +135,18 @@ describe('T95 : liens que la base refuserait, refusés à la lecture', () => {
     const autre = exemple();
     lignes(autre, 'planches').push({ ...el(autre, 'planches', 0), zone: 'z3', x: 220, y: 10 });
     expect(lirePlanPrepare(JSON.stringify(autre)).ok).toBe(true);
+  });
+});
+
+describe('T95 relecture : éléments à plus de 5 000 m de l’origine une fois posés', () => {
+  it('posé près de l’origine : aucun ; plus à l’est, la parcelle d’abord, puis la serre, sa zone et sa case', () => {
+    const p = plan(exemple());
+    expect(elementsTropLoin(poserPlan(p, { centre: { x: 0, y: 0 }, orientationDeg: 0 }))).toBe(0);
+    // Plan de 240 m d'est en ouest, centré en x = 120. Posé en 4 990 : la parcelle (x 200…240) va de 5 070 à 5 110 m, la serre est
+    // centrée en 4 930 m, sa zone et sa case vont jusqu'à 4 990 m.
+    expect(elementsTropLoin(poserPlan(p, { centre: { x: 4990, y: 0 }, orientationDeg: 0 }))).toBe(1);
+    // Posé en 5 100 : la serre (centre en 5 040), sa zone, sa case et la parcelle dépassent ; la planche (centre en 4 999) non.
+    expect(elementsTropLoin(poserPlan(p, { centre: { x: 5100, y: 0 }, orientationDeg: 0 }))).toBe(4);
   });
 });
 

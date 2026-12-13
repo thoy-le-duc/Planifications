@@ -10,7 +10,7 @@
 import type { Degres, PointLocal, TypeAbri, TypeBatiment } from '../domaine/entites.ts';
 import { dimensionsGrille, GRILLE_SERRE } from './cases.ts';
 import { nomComparable } from './chemins.ts';
-import { CONTOUR_SOMMETS_MAX, CONTOUR_SOMMETS_MIN, PLAFONDS_BATIMENT, TYPES_BATIMENT, validerContour } from './validation.ts';
+import { CONTOUR_SOMMETS_MAX, CONTOUR_SOMMETS_MIN, PLAFONDS_BATIMENT, tropLoin, TYPES_BATIMENT, validerContour } from './validation.ts';
 
 /** Un fichier de plus de 1 Mo (octets UTF-8) est refusé avant toute lecture. */
 export const TAILLE_MAX_PLAN_OCTETS = 1_048_576;
@@ -107,13 +107,29 @@ function octetsUtf8(texte: string): number {
 
 // eslint-disable-next-line no-control-regex -- c'est précisément ce qu'on refuse.
 const CONTROLE = /[\u0000-\u001f\u007f-\u009f]/;
+/** Caractères invisibles et de contrôle de direction : un nom qui en porte ne s'affiche pas comme il se compare. */
+const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
+/** Erreurs détaillées au plus ; au-delà, une ligne « et N autres erreurs ». */
+const ERREURS_MAX = 30;
 
-/** Ce que lit un champ : sa valeur, ou null avec l'erreur notée. */
+/** Au plus ERREURS_MAX erreurs, puis « et N autres erreurs » (N ≥ 2 : à 31 erreurs, toutes sont dites). */
+function plafonner(erreurs: readonly string[], total = erreurs.length): string[] {
+  return total <= ERREURS_MAX + 1 ? erreurs.slice(0, total) : [...erreurs.slice(0, ERREURS_MAX), `et ${String(total - ERREURS_MAX)} autres erreurs`];
+}
+
+/**
+ * Un nom tel que l'appli le compare : formes de compatibilité Unicode ramenées (NFKC : « Ｓ » est « S »), espaces internes (insécables
+ * comprises) ramenées à une seule, puis sans casse, ni accents, ni espaces autour (`nomComparable`).
+ */
+const nomDePlan = (nom: string): string => nomComparable(nom.normalize('NFKC').replace(/\s+/g, ' '));
+
+/** Ce que lit un champ : sa valeur, ou null avec l'erreur notée. Seules les ERREURS_MAX + 1 premières sont gardées, toutes comptées. */
 class Lecteur {
   readonly erreurs: string[] = [];
+  total = 0;
 
   erreur(chemin: string, message: string): null {
-    this.erreurs.push(`${chemin} : ${message}`);
+    if (++this.total <= ERREURS_MAX + 1) this.erreurs.push(`${chemin} : ${message}`);
     return null;
   }
 
@@ -127,6 +143,7 @@ class Lecteur {
     const n = Array.from(v).length;
     if (n > NOM_PLAN_MAX) return this.erreur(ici, `${String(n)} caractères, ${String(NOM_PLAN_MAX)} au plus`);
     if (CONTROLE.test(v)) return this.erreur(ici, 'caractère de contrôle (retour à la ligne, tabulation…) interdit');
+    if (INVISIBLE.test(v)) return this.erreur(ici, 'caractère invisible ou de direction du texte interdit');
     return v;
   }
 
@@ -288,23 +305,42 @@ function verifierLiens(l: Lecteur, b: readonly (PlanBatiment | null)[], z: reado
   z.forEach((e, i) => {
     if (e?.parent != null && !zones.has(e.parent)) l.erreur(`zones[${String(i)}].parent`, `aucune zone n’a la ref « ${e.parent} »`);
   });
-  // Boucles : chaque zone remonte ses parents ; une boucle est signalée une fois, sur sa zone de plus petit rang.
+  // Boucles, en temps linéaire : chaque zone est parcourue une fois. On remonte les parents en marquant le chemin « en cours » ; retomber
+  // sur une zone en cours ferme une boucle, signalée une fois, sur sa zone de plus petit rang.
   const parentDe = new Map<string, string | null>();
   for (const e of z) if (e !== null && !parentDe.has(e.ref)) parentDe.set(e.ref, e.parent);
-  const signalees = new Set<string>();
+  const etat = new Map<string, 'en_cours' | 'vue'>();
   z.forEach((e, i) => {
-    if (e === null || zones.get(e.ref) !== i || signalees.has(e.ref)) return;
-    const chemin = [e.ref];
-    for (let courante = e.parent; courante !== null && chemin.length <= parentDe.size; courante = parentDe.get(courante) ?? null) {
-      if (courante === e.ref) {
-        for (const r of chemin) signalees.add(r);
-        l.erreur(`zones[${String(i)}].parent`, `boucle de zones (${[...chemin, e.ref].join(' → ')})`);
-        return;
-      }
-      if (chemin.includes(courante)) return;
+    if (e === null || zones.get(e.ref) !== i || etat.has(e.ref)) return;
+    const chemin: string[] = [];
+    let courante: string | null = e.ref;
+    while (courante !== null && parentDe.has(courante) && !etat.has(courante)) {
+      etat.set(courante, 'en_cours');
       chemin.push(courante);
+      courante = parentDe.get(courante) ?? null;
     }
+    if (courante !== null && etat.get(courante) === 'en_cours') {
+      const boucle = chemin.slice(chemin.indexOf(courante));
+      let rang = Infinity;
+      for (const r of boucle) rang = Math.min(rang, zones.get(r) ?? Infinity);
+      const dite = boucle.length <= 6 ? [...boucle, courante].join(' → ') : `${boucle.slice(0, 3).join(' → ')} → … → ${courante}, ${String(boucle.length)} zones`;
+      l.erreur(`zones[${String(rang)}].parent`, `boucle de zones (${dite})`);
+    }
+    for (const r of chemin) etat.set(r, 'vue');
   });
+  // Deux zones, ou deux bâtiments, de même nom dans le plan : on ne saurait plus lequel est lequel (un bâtiment et sa zone, si).
+  const nomsUniques = (liste: readonly ({ readonly nom: string } | null)[], cle: string): void => {
+    const vus = new Map<string, number>();
+    liste.forEach((e, i) => {
+      if (e === null) return;
+      const n = nomDePlan(e.nom);
+      const avant = vus.get(n);
+      if (avant === undefined) vus.set(n, i);
+      else l.erreur(`${cle}[${String(i)}].nom`, `« ${e.nom} » est déjà le nom de ${cle}[${String(avant)}]`);
+    });
+  };
+  nomsUniques(b, 'batiments');
+  nomsUniques(z, 'zones');
   const codes = new Map<string, number>();
   p.forEach((e, i) => {
     if (e === null) return;
@@ -343,6 +379,15 @@ function lireSansGarde(texte: string): ResultatLecturePlan {
     return { ok: false, erreurs: ['fichier : ce n’est pas du JSON lisible'] };
   }
   if (!estObjet(brut)) return { ok: false, erreurs: ['fichier : un objet JSON est attendu (le plan entre accolades)'] };
+  // Trop d'éléments : refusé avant d'en lire un seul (un fichier de 1 Mo de « {} » ne fige pas le téléphone).
+  const longueur = (cle: string): number => {
+    const v = champ(brut, cle);
+    return Array.isArray(v) ? v.length : 0;
+  };
+  const total = longueur('batiments') + longueur('zones') + longueur('planches');
+  if (total > ECRITURES_MAX_PLAN) {
+    return { ok: false, erreurs: [`plan : ${String(total).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} éléments, ${String(ECRITURES_MAX_PLAN)} au plus par import : coupez le plan en deux fichiers`] };
+  }
   const l = new Lecteur();
   const format = champ(brut, 'format');
   if (format !== FORMAT) l.erreur('format', format === undefined ? `champ manquant (« ${FORMAT} » attendu)` : `« ${FORMAT} » attendu`);
@@ -350,8 +395,7 @@ function lireSansGarde(texte: string): ResultatLecturePlan {
   if (version !== VERSION) l.erreur('version', version === undefined ? `champ manquant (${String(VERSION)} attendu)` : `version ${String(VERSION)} attendue`);
   const nom = l.texte(brut, 'nom', '');
   const listes = { batiments: l.liste(brut, 'batiments'), zones: l.liste(brut, 'zones'), planches: l.liste(brut, 'planches') };
-  const total = (listes.batiments?.length ?? 0) + (listes.zones?.length ?? 0) + (listes.planches?.length ?? 0);
-  if (total > ECRITURES_MAX_PLAN) l.erreur('plan', `${String(total)} éléments, ${String(ECRITURES_MAX_PLAN)} au plus par import : coupez le plan en deux fichiers`);
+  if (total === 0 && listes.batiments !== null && listes.zones !== null && listes.planches !== null) l.erreur('plan', 'vide : aucun bâtiment, aucune zone, aucune planche');
   // Chaque élément est lu, même si un autre est fautif : toutes les erreurs en une fois.
   const lus = <T>(liste: readonly unknown[] | null, cle: string, lire: (l: Lecteur, v: unknown, chemin: string) => T | null): (T | null)[] =>
     (liste ?? []).map((v, i) => lire(l, v, `${cle}[${String(i)}]`));
@@ -359,18 +403,21 @@ function lireSansGarde(texte: string): ResultatLecturePlan {
   const z = lus(listes.zones, 'zones', lireZone);
   const p = lus(listes.planches, 'planches', lirePlanche);
   verifierLiens(l, b, z, p);
-  if (l.erreurs.length > 0 || nom === null) return { ok: false, erreurs: l.erreurs.length > 0 ? l.erreurs : ['nom : illisible'] };
+  if (l.total > 0 || nom === null) return { ok: false, erreurs: l.total > 0 ? plafonner(l.erreurs, l.total) : ['nom : illisible'] };
   const complets = <T>(liste: readonly (T | null)[]): T[] => liste.filter((e): e is T => e !== null);
   return { ok: true, plan: { nom, batiments: complets(b), zones: complets(z), planches: complets(p) } };
 }
 
 // ── Conflits de noms (règle 3) ───────────────────────────────────────────────────────────────────
 
-/** Les noms des zones du plan (tels qu'écrits, ordre du plan, sans doublon) qui sont déjà ceux d'une zone de la ferme. */
+/**
+ * Les noms des zones du plan (tels qu'écrits, ordre du plan, sans doublon) qui sont déjà ceux d'une zone de la ferme, comparés comme
+ * l'appli les compare (NFKC, espaces internes ramenées à une seule, sans casse, ni accents, ni espaces autour).
+ */
 export function zonesEnConflit(plan: PlanPrepare, nomsExistants: readonly string[]): string[] {
-  const pris = new Set(nomsExistants.map(nomComparable));
+  const pris = new Set(nomsExistants.map(nomDePlan));
   const conflits: string[] = [];
-  for (const z of plan.zones) if (pris.has(nomComparable(z.nom)) && !conflits.includes(z.nom)) conflits.push(z.nom);
+  for (const z of plan.zones) if (pris.has(nomDePlan(z.nom)) && !conflits.includes(z.nom)) conflits.push(z.nom);
   return conflits;
 }
 
@@ -404,7 +451,8 @@ export function refusDeLAppli(plan: PlanPrepare): string[] {
     };
     if (b.longueurM > PLAFONDS_BATIMENT.longueurM) refus('longueurM', `la longueur d’un bâtiment est de ${String(PLAFONDS_BATIMENT.longueurM)} m au plus.`);
     if (b.largeurM > PLAFONDS_BATIMENT.largeurM) refus('largeurM', `la largeur d’un bâtiment est de ${String(PLAFONDS_BATIMENT.largeurM)} m au plus.`);
-    if (!(b.hauteurM > 0)) refus('hauteurM', 'la hauteur d’un bâtiment est plus grande que 0 m.');
+    // Au millimètre, comme elle sera écrite : 0,4 mm vaut 0.
+    if (!(Math.round(b.hauteurM * 1000) > 0)) refus('hauteurM', 'la hauteur d’un bâtiment est d’au moins 1 mm.');
     const g = b.grille;
     if (g !== null && dimensionsGrille({ longueurM: b.longueurM, largeurM: b.largeurM, nbChapelles: g.nb_chapelles, nbTroncons: g.nb_troncons, largeurAlleeM: g.largeur_allee_m }) === null) {
       refus('grille', `les chapelles ou les tronçons feraient moins d’un millimètre : réduisez les allées (${fr(g.largeur_allee_m)} m) ou le nombre de tronçons (${String(g.nb_troncons)}).`);
@@ -419,7 +467,7 @@ export function refusDeLAppli(plan: PlanPrepare): string[] {
   plan.planches.forEach((p, i) => {
     if (p.largeurM > LARGEUR_EMPLACEMENT_MAX_M) erreurs.push(`planches[${String(i)}].largeurM : « ${p.code} » : la largeur d’une planche est de ${enMilliers(LARGEUR_EMPLACEMENT_MAX_M)} m au plus.`);
   });
-  return erreurs;
+  return plafonner(erreurs);
 }
 
 // ── Pose (règle 4) ───────────────────────────────────────────────────────────────────────────────
@@ -496,4 +544,17 @@ export function poserPlan(plan: PlanPrepare, pose: PoseDuPlan): PlanPose {
     zones: plan.zones.map((z) => ({ contour: z.contour.map(([x, y]) => point(x, y)) })),
     planches: plan.planches.map(rectangle),
   };
+}
+
+/**
+ * Les éléments du plan posé qui seraient à plus de 5 000 m de l'origine de la ferme (centre d'un bâtiment ou d'une planche, un sommet
+ * de contour), au millimètre comme ils seraient écrits : la base les refuserait.
+ */
+export function elementsTropLoin(pose: PlanPose): number {
+  const loin = (p: PointLocal): boolean => tropLoin(Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000);
+  let n = 0;
+  for (const r of pose.batiments) if (loin(r.centre)) n++;
+  for (const r of pose.planches) if (loin(r.centre)) n++;
+  for (const z of pose.zones) if (z.contour.some(loin)) n++;
+  return n;
 }
