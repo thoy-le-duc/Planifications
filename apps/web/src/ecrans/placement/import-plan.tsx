@@ -1,7 +1,7 @@
 /**
  * T95 : la fiche « Importer un plan » (docs/backlog/T95-importer-un-plan.md), chargée à la demande par l'éditeur (au toucher de
- * « Importer un plan ») : elle n'alourdit ni le démarrage ni le morceau de l'éditeur (budget.json). Contrat du DOM :
- * ./test/contrat-import.ts ; format du fichier : docs/plan-prepare.md.
+ * « Importer un plan ») et rendue par le menu « Ajouter » (./zone-ecran.tsx) : elle n'alourdit ni le démarrage ni le morceau de
+ * l'éditeur (budget.json). Contrat du DOM : ./test/contrat-import.ts ; format du fichier : docs/plan-prepare.md.
  *
  * Le fichier se choisit sur l'appareil et se lit en local (`File.text()`) : aucun envoi, aucun stockage hors du brouillon. Sa lecture
  * est celle du cœur (`lirePlanPrepare`, toutes les erreurs avec leur chemin) ; s'y ajoutent les noms de zones déjà pris dans la ferme
@@ -12,7 +12,7 @@
  * (T90), les zones (parentes d'abord), les planches, les bâtiments avec leur grille et les contours ; le plan posé par le cœur
  * (`poserPlan`). Un seul « Enregistrer » de l'éditeur écrit tout (`avecCreation`), et l'annulation de l'éditeur le défait.
  *
- * N'importe pas le morceau de l'éditeur : des types, React, le cœur et ./creation-serre.ts.
+ * N'importe pas le morceau de l'éditeur : des types, React, le cœur et le morceau de la zone (./zone-ecran.tsx).
  */
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import {
@@ -30,7 +30,9 @@ import {
   type PlanPrepare,
   type RepereZone,
 } from '@planif/core/placement';
-import { ajouterCreation, type CreationSerre, type GrilleCreee, type PlancheCreee } from './creation-serre.ts';
+// Par le morceau de la zone, déjà chargé avec l'éditeur : pas de morceau partagé de plus à citer (comme ./duplication.tsx).
+import { ajouterCreation } from './zone-ecran.tsx';
+import type { CreationSerre, GrilleCreee, PlancheCreee } from './creation-serre.ts';
 import type { Batiment, Planche, Zone } from './donnees.ts';
 import type { Point } from './tuiles.ts';
 
@@ -102,7 +104,9 @@ export function preparerImport(plan: PlanPrepare, pose: { readonly centre: Point
   const batiments: Batiment[] = plan.batiments.map((b, i) => {
     const p = posee.batiments[i];
     const id = nouvelId();
-    const grille: GrilleCreee = { nb_chapelles: b.grille?.nb_chapelles ?? null, nb_troncons: b.grille?.nb_troncons ?? null, largeur_allee_m: b.grille?.largeur_allee_m ?? null };
+    // L'allée au millimètre, comme la base l'exige (les mesures du bâtiment le sont aussi à l'écriture).
+    const allee = b.grille?.largeur_allee_m;
+    const grille: GrilleCreee = { nb_chapelles: b.grille?.nb_chapelles ?? null, nb_troncons: b.grille?.nb_troncons ?? null, largeur_allee_m: allee === undefined ? null : mm(allee) };
     grilles[id] = grille;
     return {
       id,
@@ -236,7 +240,7 @@ function Dessin({ plan }: { readonly plan: PlanPrepare }): ReactElement {
 type Etat<T> = (maj: (avant: T) => T) => void;
 
 /**
- * Ce que la fiche fait dans l'éditeur, dans cet ordre (un tableau : il pèse moins dans le morceau de l'éditeur) : se fermer ; à
+ * Ce que la fiche fait dans l'éditeur, dans cet ordre (le tableau de « Dupliquer », reçu du menu « Ajouter ») : se fermer ; à
  * « Poser », mettre au brouillon les bâtiments, les planches, la création ; choisir le premier bâtiment ; les changements déjà au
  * brouillon (comptés avec ceux du plan contre 500) ; les contours.
  */
@@ -251,8 +255,8 @@ export type EditeurDeLImport = readonly [
 ];
 
 export interface ProprietesFicheImport {
-  /** Les zones de la ferme (celles du brouillon comprises) : un nom pris n'est pas importé. */
-  readonly zones: readonly Zone[];
+  /** Les zones de la ferme (celles du brouillon comprises), nulles tant qu'elles ne sont pas lues : un nom pris n'est pas importé. */
+  readonly zones: readonly Zone[] | null;
   /** Centre de la vue, repère de la ferme. */
   readonly centre: Point;
   readonly nouvelId: () => string;
@@ -263,7 +267,9 @@ export interface ProprietesFicheImport {
 type Lu = { readonly etat: 'vide' } | { readonly etat: 'lecture' } | { readonly etat: 'refus'; readonly erreurs: readonly string[] } | { readonly etat: 'plan'; readonly plan: PlanPrepare };
 
 /** Les raisons de refuser un plan lu dans cette ferme : noms de zones déjà pris, puis limites de l'appli. */
-function refusDansLaFerme(plan: PlanPrepare, zones: readonly Zone[]): string[] {
+function refusDansLaFerme(plan: PlanPrepare, zones: readonly Zone[] | null): string[] {
+  // Sans les zones de la ferme, les conflits de noms ne se vérifient pas : rien n'est importé.
+  if (zones === null) return ['zones : les zones de la ferme ne sont pas encore lues, réessayez dans un instant'];
   const conflits = zonesEnConflit(
     plan,
     zones.map((z) => z.nom),
@@ -435,7 +441,13 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
               Poser au centre de la vue
             </button>
           )}
-          <button type="button" className="pl-bouton" onClick={fermer}>
+          <button
+            type="button"
+            className="pl-bouton"
+            onClick={() => {
+              fermer();
+            }}
+          >
             Annuler
           </button>
         </div>
