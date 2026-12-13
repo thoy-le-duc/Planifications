@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-13 (soir) — T95 : importer un plan préparé
+
+- **Fait** : dans l'éditeur de placement, « Ajouter → Importer un plan » lit un fichier JSON (format dans `docs/plan-prepare.md`), montre un aperçu avec l'orientation, pose le plan au centre de la vue, et « Enregistrer » écrit tout en un seul lot, annulable. Lecture stricte : toutes les erreurs sont listées, mais 30 au plus ; arrêt au-delà de 500 éléments ; conflits de noms comparés en NFKC ; caractères invisibles refusés ; contrôle à 5 000 m. Tests rouges écrits d'abord par le testeur ; trois passages de relecture critique (1 bloquant, un fichier hostile qui gelait le téléphone, puis 4 points à corriger et 2 trous), jusqu'à zéro faille.
+- **Décidé** : avec Théophane, Claude a dessiné le plan de la ferme d'après ses photos de drone (questionnaire, plan à l'échelle avec ombres au soleil). Le fichier de sa ferme reste hors du dépôt, et c'est lui qui l'importe et le valide dans l'appli. L'éditeur pèse 21,68 Kio pour un plafond de 21,7 (T13r) : le prochain ticket qui le touche devra l'alléger ou demander de relever ce plafond.
+- **Bloquant** : rien. À suivre : l'arrivée des salariés par mot de passe (Q60). Le test e2e `vue-3d-deroule` est fragile sous CPU ralenti (un échec pendant `pnpm verif`, vert en le relançant seul).
+
 ## 2026-12-13 (soir) — Session sans ticket : backlog vide
 
 - **Fait** : aucune PR de la boucle ouverte, CI et migrations de production vertes sur `main` (le quota Neon de Q59 ne bloque plus depuis le 10 décembre). Question Q60 posée.
