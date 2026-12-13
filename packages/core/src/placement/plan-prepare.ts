@@ -110,10 +110,10 @@ function octetsUtf8(texte: string): number {
 const CONTROLE = /[\u0000-\u001f\u007f-\u009f]/;
 /**
  * Caractères invisibles, de format ou de mise en page (catégories Unicode Cf, Zl, Zp : U+200B…U+200F, U+202A…U+202E, U+2066…U+2069,
- * U+FEFF, trait d'union conditionnel, U+2028, U+2029…) : un nom qui en porte ne s'affiche pas comme il se compare. L'espace insécable
- * (Zs) reste permise.
+ * U+FEFF, trait d'union conditionnel, U+2028, U+2029…), et lettres blanches du hangeul (U+115F, U+1160, U+3164, U+FFA0, catégorie Lo
+ * mais sans trait) : un nom qui en porte ne s'affiche pas comme il se compare. L'espace insécable (Zs) reste permise.
  */
-const INVISIBLE = /[\p{Cf}\p{Zl}\p{Zp}]/u;
+const INVISIBLE = /[\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0]/u;
 /** Erreurs détaillées au plus ; au-delà, une ligne « et N autres erreurs ». */
 const ERREURS_MAX = 30;
 
