@@ -62,24 +62,31 @@ Racine : `format` (toujours `"planifications/plan"`), `version` (toujours `1`), 
 | | `longueurM`, `largeurM` | oui | 0,1 à 2 000 m (largeur de 1 000 m au plus pour l'appli) |
 | | `orientationDeg` | oui | 0 à 360 |
 
-Un texte (`nom`, `ref`, `code`) fait de 1 à 80 caractères, sans caractère de contrôle (ni retour à la ligne, ni tabulation). Il est toujours affiché comme du texte, jamais interprété.
+Un texte (`nom`, `ref`, `code`) fait de 1 à 80 caractères, sans caractère de contrôle (ni retour à la ligne, ni tabulation) ni caractère invisible ou de direction du texte (U+200B à U+200F, U+202A à U+202E, U+2066 à U+2069, U+FEFF). Les espaces insécables sont permises. Il est toujours affiché comme du texte, jamais interprété.
+
+Deux zones du plan ne portent pas le même nom, deux bâtiments non plus (un bâtiment et la zone qu'il abrite, si). Les noms se comparent comme dans l'appli : formes Unicode de compatibilité ramenées (« Ｓ » est « S »), espaces internes ramenées à une seule, sans casse, ni accents, ni espaces autour.
 
 ## Ce que l'appli en fait
 
 - **Zone abritée et cases de serre.** Une zone abritée par un bâtiment prend la forme du bâtiment. Ses sous-zones, sous une serre, en sont les cases (ou les bandes). Le `contour` du fichier est alors ignoré, mais il reste obligatoire. Les autres zones gardent leur contour.
 - **Type d'abri absent.** Il est repris de la serre qui abrite la zone, ou de la zone parente. Sinon, la zone est de plein champ.
 - **Planches.** Elles sont placées dans le repère de leur zone, comme celles d'une serre créée par sa fiche : le repère du bâtiment pour une case de serre, celui du contour pour une parcelle, celui de la zone racine pour une sous-zone sans contour. Une planche dont la zone n'a ni contour ni bâtiment (ni zone racine qui en ait) est créée sans placement : on la place ensuite dans l'éditeur.
-- **Grille.** Elle est écrite telle quelle sur le bâtiment, comme pour une serre créée par sa fiche.
+- **Grille.** Elle est écrite sur le bâtiment comme pour une serre créée par sa fiche, l'allée arrondie au millimètre.
+- **Surface des zones.** Une zone abritée prend l'aire du bâtiment, une case ou une bande de serre son aire dans la serre, une parcelle l'aire de son contour.
 
 ## Refus
 
-Rien n'est importé tant qu'il reste une erreur. Toutes les erreurs sont listées en une fois, chacune avec son chemin (`zones[3].contour : 2 points, il en faut 3 au moins`).
+Rien n'est importé tant qu'il reste une erreur. Les erreurs sont listées en une fois, chacune avec son chemin (`zones[3].contour : 2 points, il en faut 3 au moins`) : les 30 premières, puis « et N autres erreurs ».
 
 - Un fichier de plus de 1 Mo est refusé sans être lu.
-- Un plan de plus de 500 éléments (bâtiments + zones + planches) est refusé : coupez-le en deux fichiers.
+- Un plan de plus de 500 éléments (bâtiments + zones + planches) est refusé avant d'en lire un seul : coupez-le en deux fichiers.
+- Un plan vide (ni bâtiment, ni zone, ni planche) est refusé.
 - À la pose, l'enregistrement compte une écriture par élément et une par contour de zone. Au-delà de 500 avec ce qui est déjà au brouillon, « Poser » reste désactivé et le compte s'affiche.
 - Un nom de zone déjà pris dans la ferme est refusé, avec la liste des noms en conflit : rien n'est renommé en silence.
-- Ce que le fichier permet mais que l'appli refuserait est dit dès l'aperçu, avec le nom de l'élément et la limite : bâtiment de plus de 500 m de long ou 200 m de large, hauteur nulle, grille impossible, planche de plus de 1 000 m de large, contour qui se recoupe ou sans surface.
+- Ce que le fichier permet mais que l'appli refuserait est dit dès l'aperçu, avec le nom de l'élément et la limite : bâtiment de plus de 500 m de long ou 200 m de large, hauteur de moins de 1 mm, grille impossible, planche de plus de 1 000 m de large, contour qui se recoupe ou sans surface.
+- Si un élément posé se trouvait à plus de 5 000 m de l'origine du plan de la ferme, « Poser » reste désactivé : déplacez la vue vers la ferme.
+
+Une planche hors de la case, de la bande, du bâtiment ou du contour de sa zone ne bloque pas l'import : un avertissement donne leur nombre, à vérifier après la pose.
 
 ## Hors de cette version
 
