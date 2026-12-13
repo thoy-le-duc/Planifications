@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-13 (soir) — Session sans ticket : backlog vide
+
+- **Fait** : aucune PR de la boucle ouverte, CI et migrations de production vertes sur `main` (le quota Neon de Q59 ne bloque plus depuis le 10 décembre). Question Q60 posée.
+- **Décidé** : pas de ticket inventé ; les suites de T94 (salariés, mot de passe oublié, compte neuf) touchent la sécurité et attendent l'accord de Théophane sur la méthode sans mail.
+- **Bloquant** : Q60 (suite de la connexion), Q58.2.
+
 ## 2026-12-12 — T94 : connexion par adresse et mot de passe, sans mail
 
 - **Fait** : on se connecte avec son adresse et un mot de passe (10 caractères au moins). Une adresse inconnue crée un compte, et un compte existant choisit son premier mot de passe jusqu'au 31 janvier 2027. L'empreinte scrypt (N=2^15, p=3) est rangée dans `securite.mot_de_passe`, jamais publiée vers PowerSync. 10 échecs en 24 h bloquent l'adresse, avec en plus une limite de 60 essais par heure et par IP. L'API démarre sans SMTP, et `/auth/code` répond alors 503. Tests rouges écrits d'abord par le testeur ; deux passages de relecture critique, terminés sans faille.

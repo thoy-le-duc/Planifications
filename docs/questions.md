@@ -563,6 +563,14 @@ Le workflow « Migrations de production » (run 77, 19 novembre, après la fusio
 2. Une fois réglé, relancer le dernier run de « Migrations de production » depuis l'onglet Actions (ou attendre la prochaine fusion) : il doit redevenir vert. La boucle ne relance jamais les migrations de production elle-même.
 3. Veux-tu un ticket pour être prévenu plus tôt (alerte sur la place occupée et le temps de calcul Neon) ? « Oui » suffit.
 
+### Q60 — Connexion par mot de passe : la suite (posée le 2026-12-13, backlog vide après T94)
+
+T94 est en ligne : tu te connectes avec ton adresse et un mot de passe. Le backlog est vide, la boucle s'arrête jusqu'à ta réponse. Au passage, les « Migrations de production » sont de nouveau vertes depuis le 10 décembre : le quota Neon de Q59 semble réglé (dis-le si ce n'est pas toi qui l'as réglé).
+
+1. As-tu pu te connecter et choisir ton mot de passe ? Qu'est-ce qui coince ?
+2. Trois tickets possibles, tous critiques (sécurité), dans cet ordre : **a)** un salarié invité rejoint ta ferme avec un mot de passe (aujourd'hui il ne peut pas : l'invitation passait par le code par mail) ; **b)** mot de passe oublié ; **c)** un écran qui prévient quand une adresse inconnue va créer un compte neuf (faute de frappe). Sans mail, a) et b) demandent un moyen sûr de prouver qui on est. Ma proposition : **un lien d'invitation à usage unique, valable 7 jours**, que tu crées dans « Ferme » et envoies toi-même (SMS, WhatsApp) ; et pour l'oubli, **toi seul** (propriétaire) remets à zéro le mot de passe d'un salarié depuis « Ferme ». Ton propre oubli passe par moi (ticket à part si besoin). « Oui » suffit pour a), b) et c) ; dis lesquels sinon.
+3. Q58.2 tient toujours (journal des modifications consultable, sauvegardes chaque nuit hors de Neon, type d'abri qui suit la serre) : à prendre après ?
+
 ## Questions ouvertes du brief
 
 - Nom du produit.
