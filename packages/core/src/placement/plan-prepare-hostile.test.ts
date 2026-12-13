@@ -155,6 +155,29 @@ describe('T95 relecture : caractères invisibles et de direction', () => {
     }
   });
 
+  // Catégories Unicode Cf (format), Zl et Zp : invisibles ou qui changent la mise en page, refusés dans tout texte du fichier.
+  const formats = [0x00ad, 0x061c, 0x180e, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0xe0041, 0xe0001, 0xe007f, 0x2028, 0x2029, 0x0600, 0x110bd];
+
+  it.each(formats.map((c) => [`U+${c.toString(16).toUpperCase().padStart(4, '0')}`, String.fromCodePoint(c)] as const))('%s (catégorie Cf, Zl ou Zp) est refusé dans tout texte du fichier', (_nom, caractere) => {
+    for (const [nom, poser, chemin] of champs) {
+      const o = exemple();
+      poser(o, caractere);
+      const erreurs = erreursDe(lire(o));
+      expect(erreurs.some((e) => chemin.test(e)), `${nom} : ${erreurs.join(' | ')}`).toBe(true);
+    }
+  });
+
+  it('« Serre » + trait d’union conditionnel (U+00AD) + « A », et « Serre » + U+2060 + « A » : refusés comme nom de zone, de bâtiment et de plan', () => {
+    for (const c of ['\u00ad', '\u2060']) {
+      const o = exemple();
+      el(o, 'zones', 0).nom = `Serre${c}A`;
+      el(o, 'batiments', 0).nom = `Serre${c}A`;
+      o.nom = `Serre${c}A`;
+      const erreurs = erreursDe(lire(o));
+      for (const chemin of [/^zones\[0\]\.nom\b/, /^batiments\[0\]\.nom\b/, /^nom\b/]) expect(erreurs.some((e) => chemin.test(e)), `${String(chemin)} : ${erreurs.join(' | ')}`).toBe(true);
+    }
+  });
+
   it('l’espace insécable (U+00A0) et l’espace fine ne sont pas des caractères invisibles : permis', () => {
     const o = exemple();
     el(o, 'batiments', 0).nom = 'Serre B';

@@ -530,6 +530,31 @@ describe('T95 relecture : refus dès l’aperçu, avertissement, limites', () =>
     expect(texte(un(TI.aide))).toMatch(/5[\s\u00a0\u202f]?000 m/);
   });
 
+  /** Une parcelle de 20 × 10 m centrée en (xZone ; 0) et une planche de cette zone centrée en (xPlanche ; 0). */
+  const parcelleEtPlanche = (xZone: number, xPlanche: number): Objet => ({
+    format: 'planifications/plan',
+    version: 1,
+    nom: 'Plan étiré',
+    batiments: [],
+    zones: [{ ref: 'z', nom: 'Parcelle étirée', typeAbri: 'plein_champ', contour: [[xZone - 10, -5], [xZone + 10, -5], [xZone + 10, 5], [xZone - 10, 5]] }],
+    planches: [{ zone: 'z', code: 'P1', x: xPlanche, y: 0, longueurM: 9, largeurM: 1.2, orientationDeg: 0 }],
+  });
+
+  it('une planche à 6 000 m du centre de SA zone (comme la porte, ligne.ts) : « Poser » désactivé, même si tout reste à moins de 5 000 m de l’origine', async () => {
+    await ouvrir();
+    await ouvrirEtChoisir(parcelleEtPlanche(-3000, 3000));
+    expect(un(TI.nom), 'aperçu affiché : le fichier est lisible').not.toBeNull();
+    expect(desactive(bouton(BI.poser, fiche()))).toBe(true);
+    expect(texte(un(TI.aide))).toMatch(/5[\s\u00a0\u202f]?000 m/);
+  });
+
+  it('témoin : la même planche à 4 000 m du centre de sa zone est permise', async () => {
+    await ouvrir();
+    await ouvrirEtChoisir(parcelleEtPlanche(-2000, 2000));
+    expect(un(TI.nom)).not.toBeNull();
+    expect(desactive(bouton(BI.poser, fiche()))).toBe(false);
+  });
+
   it('le plan du test, posé au centre de la vue, reste dans les 5 000 m : « Poser » actif, aucun avertissement de planche', async () => {
     await ouvrir();
     await ouvrirEtChoisir();
