@@ -1,0 +1,504 @@
+/**
+ * T95 : un plan préparé (fichier JSON, docs/plan-prepare.md) : lecture stricte, conflits de noms, limites de l'appli et pose
+ * (docs/backlog/T95-importer-un-plan.md). Pur : du texte et des mètres, ni DOM, ni réseau, ni horloge, jamais d'exception.
+ *
+ * Repère du fichier : mètres, x vers l'est, y vers le SUD, origine libre ; caps en degrés depuis le nord, sens horaire.
+ * Repère de la ferme : x vers l'est, y vers le NORD (./repere.ts). `poserPlan` passe de l'un à l'autre.
+ *
+ * Tout texte du fichier reste du texte : il est lu, borné et rendu tel quel, jamais interprété.
+ */
+import type { Degres, PointLocal, TypeAbri, TypeBatiment } from '../domaine/entites.ts';
+import { GRILLE_SERRE } from './cases.ts';
+import { nomComparable } from './chemins.ts';
+import { validerPlacement } from './ligne.ts';
+import { CONTOUR_SOMMETS_MAX, CONTOUR_SOMMETS_MIN, TYPES_BATIMENT, validerContour } from './validation.ts';
+
+/** Un fichier de plus de 1 Mo (octets UTF-8) est refusé avant toute lecture. */
+export const TAILLE_MAX_PLAN_OCTETS = 1_048_576;
+/** Éléments au plus par import (bâtiments + zones + planches) : ECRITURES_MAX_PAR_LOT du cœur (le test le vérifie). */
+export const ECRITURES_MAX_PLAN = 500;
+/** Longueur maximale d'un texte du plan (nom, ref, code), en caractères. */
+export const NOM_PLAN_MAX = 80;
+
+const FORMAT = 'planifications/plan';
+const VERSION = 1;
+const TYPES_ABRI: readonly TypeAbri[] = ['plein_champ', 'tunnel', 'serre', 'hors_sol'];
+const BORNES = {
+  dimension: { min: 0.1, max: 2_000 },
+  coordonnee: { min: -5_000, max: 5_000 },
+  hauteur: { min: 0, max: 30 },
+  orientation: { min: 0, max: 360 },
+} as const;
+/** Largeur d'un emplacement acceptée par la base et le serveur (PLAFONDS_STRUCTURE de @planif/db). */
+const LARGEUR_EMPLACEMENT_MAX_M = 1_000;
+
+export interface GrillePlan {
+  readonly nb_chapelles: number;
+  readonly nb_troncons: number;
+  readonly largeur_allee_m: number;
+}
+
+export interface PlanBatiment {
+  readonly ref: string;
+  readonly nom: string;
+  readonly type: TypeBatiment;
+  /** Centre, repère du fichier. */
+  readonly x: number;
+  readonly y: number;
+  readonly longueurM: number;
+  readonly largeurM: number;
+  readonly hauteurM: number;
+  readonly orientationDeg: number;
+  /** La zone abritée (son `ref`), ou null. */
+  readonly zone: string | null;
+  readonly grille: GrillePlan | null;
+}
+
+export interface PlanZone {
+  readonly ref: string;
+  readonly nom: string;
+  readonly typeAbri: TypeAbri | null;
+  /** La zone parente (son `ref`), ou null. */
+  readonly parent: string | null;
+  /** Sommets [x, y], repère du fichier. */
+  readonly contour: readonly (readonly [number, number])[];
+}
+
+export interface PlanPlanche {
+  /** La zone de la planche (son `ref`). */
+  readonly zone: string;
+  readonly code: string;
+  /** Centre, repère du fichier. */
+  readonly x: number;
+  readonly y: number;
+  readonly longueurM: number;
+  readonly largeurM: number;
+  readonly orientationDeg: number;
+}
+
+export interface PlanPrepare {
+  readonly nom: string;
+  readonly batiments: readonly PlanBatiment[];
+  readonly zones: readonly PlanZone[];
+  readonly planches: readonly PlanPlanche[];
+}
+
+export type ResultatLecturePlan = { readonly ok: true; readonly plan: PlanPrepare } | { readonly ok: false; readonly erreurs: readonly string[] };
+
+// ── Lecture ──────────────────────────────────────────────────────────────────────────────────────
+
+type Objet = Readonly<Record<string, unknown>>;
+
+const estObjet = (v: unknown): v is Objet => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** Une clé propre de l'objet (jamais héritée : `__proto__`, `constructor`… ne viennent pas du prototype). */
+const champ = (o: Objet, cle: string): unknown => (Object.prototype.hasOwnProperty.call(o, cle) ? o[cle] : undefined);
+const fr = (v: number): string => String(v).replace('-', '−').replace('.', ',');
+const enMilliers = (v: number): string => fr(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+/** Octets UTF-8 du texte, sans l'encoder (le cœur n'a ni TextEncoder ni Buffer dans ses types). */
+function octetsUtf8(texte: string): number {
+  let n = 0;
+  for (let i = 0; i < texte.length; i++) {
+    const c = texte.charCodeAt(i);
+    // Une paire de substitution (deux unités) fait 4 octets : 2 par unité.
+    n += c < 0x80 ? 1 : c < 0x800 || (c >= 0xd800 && c <= 0xdfff) ? 2 : 3;
+  }
+  return n;
+}
+
+// eslint-disable-next-line no-control-regex -- c'est précisément ce qu'on refuse.
+const CONTROLE = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** Ce que lit un champ : sa valeur, ou null avec l'erreur notée. */
+class Lecteur {
+  readonly erreurs: string[] = [];
+
+  erreur(chemin: string, message: string): null {
+    this.erreurs.push(`${chemin} : ${message}`);
+    return null;
+  }
+
+  texte(o: Objet, cle: string, chemin: string): string | null {
+    const v = champ(o, cle);
+    const ici = `${chemin}${cle}`;
+    if (v === undefined) return this.erreur(ici, 'champ manquant');
+    if (typeof v !== 'string') return this.erreur(ici, 'un texte est attendu');
+    if (v.trim() === '') return this.erreur(ici, 'texte vide');
+    // En points de code (un « é » composé ou un emoji simple comptent pour un).
+    const n = Array.from(v).length;
+    if (n > NOM_PLAN_MAX) return this.erreur(ici, `${String(n)} caractères, ${String(NOM_PLAN_MAX)} au plus`);
+    if (CONTROLE.test(v)) return this.erreur(ici, 'caractère de contrôle (retour à la ligne, tabulation…) interdit');
+    return v;
+  }
+
+  nombre(o: Objet, cle: string, chemin: string, bornes: { readonly min: number; readonly max: number }, unite: string): number | null {
+    return this.valeur(champ(o, cle), `${chemin}${cle}`, bornes, unite);
+  }
+
+  valeur(v: unknown, ici: string, bornes: { readonly min: number; readonly max: number }, unite: string): number | null {
+    if (v === undefined) return this.erreur(ici, 'champ manquant');
+    if (typeof v !== 'number') return this.erreur(ici, 'un nombre est attendu');
+    if (!Number.isFinite(v)) return this.erreur(ici, 'un nombre fini est attendu');
+    if (v < bornes.min || v > bornes.max) return this.erreur(ici, `${fr(v)} hors bornes (de ${enMilliers(bornes.min)} à ${enMilliers(bornes.max)}${unite})`);
+    return v;
+  }
+
+  liste(o: Objet, cle: string): readonly unknown[] | null {
+    const v = champ(o, cle);
+    if (v === undefined) return this.erreur(cle, 'champ manquant');
+    if (!Array.isArray(v)) return this.erreur(cle, 'une liste est attendue');
+    return v as readonly unknown[];
+  }
+
+  /** Une référence facultative (`zone`, `parent`) : absente ou null → null ; sinon un texte. */
+  referenceFacultative(o: Objet, cle: string, chemin: string): string | null | undefined {
+    const v = champ(o, cle);
+    if (v === undefined || v === null) return null;
+    if (typeof v !== 'string' || v.trim() === '') {
+      this.erreur(`${chemin}${cle}`, 'une référence (texte) est attendue');
+      return undefined;
+    }
+    return v;
+  }
+}
+
+function lireGrille(l: Lecteur, v: unknown, chemin: string): GrillePlan | null | undefined {
+  if (v === undefined || v === null) return null;
+  if (!estObjet(v)) {
+    l.erreur(chemin, 'un objet { nb_chapelles, nb_troncons, largeur_allee_m } est attendu');
+    return undefined;
+  }
+  const entier = (cle: string, max: number): number | null => {
+    const n = l.nombre(v, cle, `${chemin}.`, { min: 1, max }, '');
+    if (n !== null && !Number.isInteger(n)) return l.erreur(`${chemin}.${cle}`, 'un nombre entier est attendu');
+    return n;
+  };
+  const nbChapelles = entier('nb_chapelles', GRILLE_SERRE.chapellesMax);
+  const nbTroncons = entier('nb_troncons', GRILLE_SERRE.tronconsMax);
+  const allee = l.nombre(v, 'largeur_allee_m', `${chemin}.`, { min: 0, max: GRILLE_SERRE.alleeMaxM }, ' m');
+  if (nbChapelles === null || nbTroncons === null || allee === null) return undefined;
+  return { nb_chapelles: nbChapelles, nb_troncons: nbTroncons, largeur_allee_m: allee };
+}
+
+function lireContour(l: Lecteur, v: unknown, chemin: string): [number, number][] | null {
+  if (v === undefined) return l.erreur(chemin, 'champ manquant');
+  if (!Array.isArray(v)) return l.erreur(chemin, 'une liste de points [x, y] est attendue');
+  const brut = v as readonly unknown[];
+  if (brut.length < CONTOUR_SOMMETS_MIN) return l.erreur(chemin, `${String(brut.length)} point${brut.length > 1 ? 's' : ''}, il en faut ${String(CONTOUR_SOMMETS_MIN)} au moins`);
+  if (brut.length > CONTOUR_SOMMETS_MAX) return l.erreur(chemin, `${String(brut.length)} points, ${String(CONTOUR_SOMMETS_MAX)} au plus`);
+  const points: [number, number][] = [];
+  for (const [i, p] of brut.entries()) {
+    const ici = `${chemin}[${String(i)}]`;
+    if (!Array.isArray(p) || p.length !== 2) {
+      l.erreur(ici, 'un point [x, y] (deux nombres) est attendu');
+      continue;
+    }
+    const paire = p as readonly unknown[];
+    const x = l.valeur(paire[0], `${ici}[0]`, BORNES.coordonnee, ' m');
+    const y = l.valeur(paire[1], `${ici}[1]`, BORNES.coordonnee, ' m');
+    if (x !== null && y !== null) points.push([x, y]);
+  }
+  return points.length === brut.length ? points : null;
+}
+
+function lireBatiment(l: Lecteur, v: unknown, chemin: string): PlanBatiment | null {
+  if (!estObjet(v)) return l.erreur(chemin, 'un objet est attendu');
+  const c = `${chemin}.`;
+  const ref = l.texte(v, 'ref', c);
+  const nom = l.texte(v, 'nom', c);
+  const typeBrut = champ(v, 'type');
+  let type: TypeBatiment | null = null;
+  if (typeBrut === undefined) l.erreur(`${c}type`, 'champ manquant');
+  else if (typeof typeBrut !== 'string' || !(TYPES_BATIMENT as readonly string[]).includes(typeBrut)) l.erreur(`${c}type`, `type inconnu (${TYPES_BATIMENT.join(', ')})`);
+  else type = typeBrut as TypeBatiment;
+  const x = l.nombre(v, 'x', c, BORNES.coordonnee, ' m');
+  const y = l.nombre(v, 'y', c, BORNES.coordonnee, ' m');
+  const longueurM = l.nombre(v, 'longueurM', c, BORNES.dimension, ' m');
+  const largeurM = l.nombre(v, 'largeurM', c, BORNES.dimension, ' m');
+  const hauteurM = l.nombre(v, 'hauteurM', c, BORNES.hauteur, ' m');
+  const orientationDeg = l.nombre(v, 'orientationDeg', c, BORNES.orientation, '°');
+  const zone = l.referenceFacultative(v, 'zone', c);
+  const grille = lireGrille(l, champ(v, 'grille'), `${c}grille`);
+  if (ref === null || nom === null || type === null || x === null || y === null || longueurM === null || largeurM === null || hauteurM === null || orientationDeg === null || zone === undefined || grille === undefined) return null;
+  return { ref, nom, type, x, y, longueurM, largeurM, hauteurM, orientationDeg, zone, grille };
+}
+
+function lireZone(l: Lecteur, v: unknown, chemin: string): PlanZone | null {
+  if (!estObjet(v)) return l.erreur(chemin, 'un objet est attendu');
+  const c = `${chemin}.`;
+  const ref = l.texte(v, 'ref', c);
+  const nom = l.texte(v, 'nom', c);
+  const abriBrut = champ(v, 'typeAbri');
+  let typeAbri: TypeAbri | null | undefined = null;
+  if (abriBrut !== undefined && abriBrut !== null) {
+    if (typeof abriBrut !== 'string' || !(TYPES_ABRI as readonly string[]).includes(abriBrut)) {
+      l.erreur(`${c}typeAbri`, `type d’abri inconnu (${TYPES_ABRI.join(', ')})`);
+      typeAbri = undefined;
+    } else {
+      typeAbri = abriBrut as TypeAbri;
+    }
+  }
+  const parent = l.referenceFacultative(v, 'parent', c);
+  const contour = lireContour(l, champ(v, 'contour'), `${c}contour`);
+  if (ref === null || nom === null || typeAbri === undefined || parent === undefined || contour === null) return null;
+  return { ref, nom, typeAbri, parent, contour };
+}
+
+function lirePlanche(l: Lecteur, v: unknown, chemin: string): PlanPlanche | null {
+  if (!estObjet(v)) return l.erreur(chemin, 'un objet est attendu');
+  const c = `${chemin}.`;
+  const zone = l.texte(v, 'zone', c);
+  const code = l.texte(v, 'code', c);
+  const x = l.nombre(v, 'x', c, BORNES.coordonnee, ' m');
+  const y = l.nombre(v, 'y', c, BORNES.coordonnee, ' m');
+  const longueurM = l.nombre(v, 'longueurM', c, BORNES.dimension, ' m');
+  const largeurM = l.nombre(v, 'largeurM', c, BORNES.dimension, ' m');
+  const orientationDeg = l.nombre(v, 'orientationDeg', c, BORNES.orientation, '°');
+  if (zone === null || code === null || x === null || y === null || longueurM === null || largeurM === null || orientationDeg === null) return null;
+  return { zone, code, x, y, longueurM, largeurM, orientationDeg };
+}
+
+/**
+ * Les liens du plan, éléments lisibles seulement : refs uniques, références qui pointent sur une zone, pas de boucle de parents,
+ * un bâtiment au plus par zone, un code de planche au plus par zone (comme la base).
+ */
+function verifierLiens(l: Lecteur, b: readonly (PlanBatiment | null)[], z: readonly (PlanZone | null)[], p: readonly (PlanPlanche | null)[]): void {
+  const refs = (liste: readonly ({ readonly ref: string } | null)[], cle: string): Map<string, number> => {
+    const vus = new Map<string, number>();
+    liste.forEach((e, i) => {
+      if (e === null) return;
+      const avant = vus.get(e.ref);
+      if (avant === undefined) vus.set(e.ref, i);
+      else l.erreur(`${cle}[${String(i)}].ref`, `« ${e.ref} » est déjà la ref de ${cle}[${String(avant)}]`);
+    });
+    return vus;
+  };
+  refs(b, 'batiments');
+  const zones = refs(z, 'zones');
+  const abritees = new Map<string, number>();
+  b.forEach((e, i) => {
+    if (e?.zone == null) return;
+    if (!zones.has(e.zone)) {
+      l.erreur(`batiments[${String(i)}].zone`, `aucune zone n’a la ref « ${e.zone} »`);
+      return;
+    }
+    const avant = abritees.get(e.zone);
+    if (avant === undefined) abritees.set(e.zone, i);
+    else l.erreur(`batiments[${String(i)}].zone`, `la zone « ${e.zone} » est déjà abritée par batiments[${String(avant)}]`);
+  });
+  z.forEach((e, i) => {
+    if (e?.parent != null && !zones.has(e.parent)) l.erreur(`zones[${String(i)}].parent`, `aucune zone n’a la ref « ${e.parent} »`);
+  });
+  // Boucles : chaque zone remonte ses parents ; une boucle est signalée une fois, sur sa zone de plus petit rang.
+  const parentDe = new Map<string, string | null>();
+  for (const e of z) if (e !== null && !parentDe.has(e.ref)) parentDe.set(e.ref, e.parent);
+  const signalees = new Set<string>();
+  z.forEach((e, i) => {
+    if (e === null || zones.get(e.ref) !== i || signalees.has(e.ref)) return;
+    const chemin = [e.ref];
+    for (let courante = e.parent; courante !== null && chemin.length <= parentDe.size; courante = parentDe.get(courante) ?? null) {
+      if (courante === e.ref) {
+        for (const r of chemin) signalees.add(r);
+        l.erreur(`zones[${String(i)}].parent`, `boucle de zones (${[...chemin, e.ref].join(' → ')})`);
+        return;
+      }
+      if (chemin.includes(courante)) return;
+      chemin.push(courante);
+    }
+  });
+  const codes = new Map<string, number>();
+  p.forEach((e, i) => {
+    if (e === null) return;
+    if (!zones.has(e.zone)) {
+      l.erreur(`planches[${String(i)}].zone`, `aucune zone n’a la ref « ${e.zone} »`);
+      return;
+    }
+    const cle = `${e.zone}\u0000${e.code.trim().toLowerCase()}`;
+    const avant = codes.get(cle);
+    if (avant === undefined) codes.set(cle, i);
+    else l.erreur(`planches[${String(i)}].code`, `« ${e.code} » est déjà le code de planches[${String(avant)}], dans la même zone`);
+  });
+}
+
+/**
+ * Lit un plan préparé. Rend le plan typé (clés inconnues ignorées, `zone`, `grille`, `typeAbri` et `parent` absents à null), ou
+ * TOUTES les erreurs, en français, chacune précédée de son chemin (« zones[3].contour : 2 points, il en faut 3 au moins »).
+ */
+export function lirePlanPrepare(texte: string): ResultatLecturePlan {
+  try {
+    return lireSansGarde(texte);
+  } catch {
+    return { ok: false, erreurs: ['fichier : illisible'] };
+  }
+}
+
+function lireSansGarde(texte: string): ResultatLecturePlan {
+  // Chaque unité UTF-16 fait au moins un octet : au-delà de la borne en unités, inutile de compter.
+  if (texte.length > TAILLE_MAX_PLAN_OCTETS || octetsUtf8(texte) > TAILLE_MAX_PLAN_OCTETS) {
+    return { ok: false, erreurs: ['fichier : plus de 1 Mo, il n’est pas lu (coupez le plan en plusieurs fichiers)'] };
+  }
+  let brut: unknown;
+  try {
+    brut = JSON.parse(texte);
+  } catch {
+    return { ok: false, erreurs: ['fichier : ce n’est pas du JSON lisible'] };
+  }
+  if (!estObjet(brut)) return { ok: false, erreurs: ['fichier : un objet JSON est attendu (le plan entre accolades)'] };
+  const l = new Lecteur();
+  const format = champ(brut, 'format');
+  if (format !== FORMAT) l.erreur('format', format === undefined ? `champ manquant (« ${FORMAT} » attendu)` : `« ${FORMAT} » attendu`);
+  const version = champ(brut, 'version');
+  if (version !== VERSION) l.erreur('version', version === undefined ? `champ manquant (${String(VERSION)} attendu)` : `version ${String(VERSION)} attendue`);
+  const nom = l.texte(brut, 'nom', '');
+  const listes = { batiments: l.liste(brut, 'batiments'), zones: l.liste(brut, 'zones'), planches: l.liste(brut, 'planches') };
+  const total = (listes.batiments?.length ?? 0) + (listes.zones?.length ?? 0) + (listes.planches?.length ?? 0);
+  if (total > ECRITURES_MAX_PLAN) l.erreur('plan', `${String(total)} éléments, ${String(ECRITURES_MAX_PLAN)} au plus par import : coupez le plan en deux fichiers`);
+  // Chaque élément est lu, même si un autre est fautif : toutes les erreurs en une fois.
+  const lus = <T>(liste: readonly unknown[] | null, cle: string, lire: (l: Lecteur, v: unknown, chemin: string) => T | null): (T | null)[] =>
+    (liste ?? []).map((v, i) => lire(l, v, `${cle}[${String(i)}]`));
+  const b = lus(listes.batiments, 'batiments', lireBatiment);
+  const z = lus(listes.zones, 'zones', lireZone);
+  const p = lus(listes.planches, 'planches', lirePlanche);
+  verifierLiens(l, b, z, p);
+  if (l.erreurs.length > 0 || nom === null) return { ok: false, erreurs: l.erreurs.length > 0 ? l.erreurs : ['nom : illisible'] };
+  const complets = <T>(liste: readonly (T | null)[]): T[] => liste.filter((e): e is T => e !== null);
+  return { ok: true, plan: { nom, batiments: complets(b), zones: complets(z), planches: complets(p) } };
+}
+
+// ── Conflits de noms (règle 3) ───────────────────────────────────────────────────────────────────
+
+/** Les noms des zones du plan (tels qu'écrits, ordre du plan, sans doublon) qui sont déjà ceux d'une zone de la ferme. */
+export function zonesEnConflit(plan: PlanPrepare, nomsExistants: readonly string[]): string[] {
+  const pris = new Set(nomsExistants.map(nomComparable));
+  const conflits: string[] = [];
+  for (const z of plan.zones) if (pris.has(nomComparable(z.nom)) && !conflits.includes(z.nom)) conflits.push(z.nom);
+  return conflits;
+}
+
+// ── Ce que l'appli accepte (au-delà du fichier) ──────────────────────────────────────────────────
+
+const estSerre = (t: TypeBatiment): boolean => t === 'serre_tunnel' || t === 'serre_chapelle';
+
+/**
+ * Les zones du plan qui n'ont pas de contour à elles dans l'appli : celles qu'un bâtiment abrite (leur forme est celle du
+ * bâtiment), et les sous-zones d'une zone abritée par une serre (ce sont ses bandes ou ses cases, T86 et T88). Leur contour du
+ * fichier est ignoré.
+ */
+export function zonesSansContour(plan: PlanPrepare): Set<string> {
+  const abritees = new Set(plan.batiments.flatMap((b) => (b.zone === null ? [] : [b.zone])));
+  const sousSerre = new Set(plan.batiments.flatMap((b) => (b.zone !== null && estSerre(b.type) ? [b.zone] : [])));
+  return new Set(plan.zones.filter((z) => abritees.has(z.ref) || (z.parent !== null && sousSerre.has(z.parent))).map((z) => z.ref));
+}
+
+/**
+ * Ce que le fichier permet mais que l'appli refuserait à l'enregistrement, dit dès l'aperçu, avec le nom de l'élément et la
+ * limite : dimensions et grille d'un bâtiment (PLAFONDS_BATIMENT, règles de la grille), largeur d'une planche, contour d'une zone
+ * qui se recoupe ou n'a pas de surface. Liste vide : tout passe.
+ */
+export function refusDeLAppli(plan: PlanPrepare): string[] {
+  const erreurs: string[] = [];
+  plan.batiments.forEach((b, i) => {
+    const r = validerPlacement({
+      table: 'batiment',
+      ligne: {
+        type: b.type,
+        longueur_m: b.longueurM,
+        largeur_m: b.largeurM,
+        hauteur_m: b.hauteurM,
+        centre_x_m: 0,
+        centre_y_m: 0,
+        orientation_deg: b.orientationDeg % 360,
+        nb_chapelles: b.grille?.nb_chapelles ?? null,
+        nb_troncons: b.grille?.nb_troncons ?? null,
+        largeur_allee_m: b.grille?.largeur_allee_m ?? null,
+      },
+    });
+    if (!r.ok) erreurs.push(`batiments[${String(i)}] : « ${b.nom} » : ${r.erreur.message}`);
+  });
+  const sansContour = zonesSansContour(plan);
+  plan.zones.forEach((z, i) => {
+    if (sansContour.has(z.ref)) return;
+    const r = validerContour(z.contour.map(([x, y]) => ({ x, y })));
+    if (!r.ok) erreurs.push(`zones[${String(i)}].contour : « ${z.nom} » : ${r.erreur.message}`);
+  });
+  plan.planches.forEach((p, i) => {
+    if (p.largeurM > LARGEUR_EMPLACEMENT_MAX_M) erreurs.push(`planches[${String(i)}].largeurM : « ${p.code} » : la largeur d’une planche est de ${enMilliers(LARGEUR_EMPLACEMENT_MAX_M)} m au plus.`);
+  });
+  return erreurs;
+}
+
+// ── Pose (règle 4) ───────────────────────────────────────────────────────────────────────────────
+
+const RAD = Math.PI / 180;
+
+/** Demi-étendues (est-ouest, nord-sud) d'un rectangle de longueur L au cap θ et de largeur l. */
+function demiEtendues(longueurM: number, largeurM: number, orientationDeg: number): { readonly dx: number; readonly dy: number } {
+  const s = Math.abs(Math.sin(orientationDeg * RAD));
+  const c = Math.abs(Math.cos(orientationDeg * RAD));
+  return { dx: (s * longueurM + c * largeurM) / 2, dy: (c * longueurM + s * largeurM) / 2 };
+}
+
+/** Centre du rectangle englobant le plan (repère du fichier) : bâtiments et planches tournés de leur cap, contours des zones. */
+export function centreDuPlan(plan: PlanPrepare): PointLocal {
+  let [xMin, xMax, yMin, yMax] = [Infinity, -Infinity, Infinity, -Infinity];
+  const etendre = (x: number, y: number, dx = 0, dy = 0): void => {
+    xMin = Math.min(xMin, x - dx);
+    xMax = Math.max(xMax, x + dx);
+    yMin = Math.min(yMin, y - dy);
+    yMax = Math.max(yMax, y + dy);
+  };
+  for (const r of [...plan.batiments, ...plan.planches]) {
+    const { dx, dy } = demiEtendues(r.longueurM, r.largeurM, r.orientationDeg);
+    etendre(r.x, r.y, dx, dy);
+  }
+  for (const z of plan.zones) for (const [x, y] of z.contour) etendre(x, y);
+  return xMin > xMax ? { x: 0, y: 0 } : { x: (xMin + xMax) / 2, y: (yMin + yMax) / 2 };
+}
+
+export interface PoseDuPlan {
+  /** Centre de la vue, repère de la ferme (y vers le nord). */
+  readonly centre: PointLocal;
+  /** Rotation du plan, degrés, sens horaire vu du ciel. */
+  readonly orientationDeg: Degres;
+}
+
+export interface RectanglePose {
+  readonly centre: PointLocal;
+  readonly orientationDeg: Degres;
+}
+
+/** Le plan posé dans le repère de la ferme, élément par élément, dans l'ordre du plan. */
+export interface PlanPose {
+  readonly batiments: readonly RectanglePose[];
+  readonly zones: readonly { readonly contour: readonly PointLocal[] }[];
+  readonly planches: readonly RectanglePose[];
+}
+
+const capDans360 = (v: number): number => {
+  const c = ((v % 360) + 360) % 360;
+  return c >= 360 ? 0 : c;
+};
+
+/**
+ * Pose le plan : son centre (`centreDuPlan`) va au centre de la vue, et le plan tourne de `orientationDeg` (sens horaire vu du
+ * ciel) autour de ce centre ; le sud du fichier devient le sud de la ferme (y inversé). Caps ramenés dans [0, 360[. Sans mutation.
+ */
+export function poserPlan(plan: PlanPrepare, pose: PoseDuPlan): PlanPose {
+  const c = centreDuPlan(plan);
+  const t = pose.orientationDeg * RAD;
+  const [s, k] = [Math.sin(t), Math.cos(t)];
+  const point = (x: number, y: number): PointLocal => {
+    const dx = x - c.x;
+    const dn = c.y - y;
+    return { x: pose.centre.x + dx * k + dn * s, y: pose.centre.y - dx * s + dn * k };
+  };
+  const rectangle = (r: { readonly x: number; readonly y: number; readonly orientationDeg: number }): RectanglePose => ({
+    centre: point(r.x, r.y),
+    orientationDeg: capDans360(r.orientationDeg + pose.orientationDeg),
+  });
+  return {
+    batiments: plan.batiments.map(rectangle),
+    zones: plan.zones.map((z) => ({ contour: z.contour.map(([x, y]) => point(x, y)) })),
+    planches: plan.planches.map(rectangle),
+  };
+}
