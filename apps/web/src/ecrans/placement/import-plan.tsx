@@ -396,8 +396,8 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
   }, [accepte]);
   const cap0 = lu(orientation);
   const orientationValide = cap0 >= 0 && cap0 <= ORIENTATION_MAX;
-  // Ce qui dépend de la pose : les éléments qui sortiraient des 5 000 m autour de l'origine de la ferme.
-  const loin = useMemo(() => (accepte === null || !orientationValide ? 0 : elementsTropLoin(poserPlan(accepte, { centre: p.centre, orientationDeg: cap0 }))), [accepte, orientationValide, cap0, p.centre]);
+  // Ce qui dépend de la pose : les éléments qui sortiraient des 5 000 m autour de l'origine de la ferme, ou du centre de leur zone.
+  const loin = useMemo(() => (accepte === null || !orientationValide ? 0 : elementsTropLoin(poserPlan(accepte, { centre: p.centre, orientationDeg: cap0 }), accepte)), [accepte, orientationValide, cap0, p.centre]);
   const ecritures = (apercu?.ecritures ?? 0) + deja;
   const raison =
     accepte === null
@@ -405,7 +405,7 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
       : !orientationValide
         ? `L’orientation va de 0 à ${String(ORIENTATION_MAX)}°.`
         : loin > 0
-          ? `${pluriel(loin, 'élément')} serai${loin > 1 ? 'en' : ''}t à plus de 5\u00a0000 m de l’origine du plan de la ferme : déplacez la vue vers la ferme, ou vérifiez les coordonnées du fichier.`
+          ? `${pluriel(loin, 'élément')} serai${loin > 1 ? 'en' : ''}t à plus de 5\u00a0000 m de l’origine du plan de la ferme, ou du centre de sa zone pour une planche : déplacez la vue vers la ferme, ou vérifiez les coordonnées du fichier.`
           : ecritures > ECRITURES_MAX
           ? deja > 0
             ? `Avec les changements déjà au brouillon, l’enregistrement demanderait ${String(ecritures)} écritures, ${String(ECRITURES_MAX)} au plus : enregistrez d’abord, puis importez ce plan.`

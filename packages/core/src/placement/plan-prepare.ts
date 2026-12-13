@@ -10,6 +10,7 @@
 import type { Degres, PointLocal, TypeAbri, TypeBatiment } from '../domaine/entites.ts';
 import { dimensionsGrille, GRILLE_SERRE } from './cases.ts';
 import { nomComparable } from './chemins.ts';
+import { repereZone, versRepereZone, type RepereZone } from './repere.ts';
 import { CONTOUR_SOMMETS_MAX, CONTOUR_SOMMETS_MIN, PLAFONDS_BATIMENT, tropLoin, TYPES_BATIMENT, validerContour } from './validation.ts';
 
 /** Un fichier de plus de 1 Mo (octets UTF-8) est refusé avant toute lecture. */
@@ -107,8 +108,12 @@ function octetsUtf8(texte: string): number {
 
 // eslint-disable-next-line no-control-regex -- c'est précisément ce qu'on refuse.
 const CONTROLE = /[\u0000-\u001f\u007f-\u009f]/;
-/** Caractères invisibles et de contrôle de direction : un nom qui en porte ne s'affiche pas comme il se compare. */
-const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
+/**
+ * Caractères invisibles, de format ou de mise en page (catégories Unicode Cf, Zl, Zp : U+200B…U+200F, U+202A…U+202E, U+2066…U+2069,
+ * U+FEFF, trait d'union conditionnel, U+2028, U+2029…) : un nom qui en porte ne s'affiche pas comme il se compare. L'espace insécable
+ * (Zs) reste permise.
+ */
+const INVISIBLE = /[\p{Cf}\p{Zl}\p{Zp}]/u;
 /** Erreurs détaillées au plus ; au-delà, une ligne « et N autres erreurs ». */
 const ERREURS_MAX = 30;
 
@@ -546,15 +551,60 @@ export function poserPlan(plan: PlanPrepare, pose: PoseDuPlan): PlanPose {
   };
 }
 
+const auMm = (p: PointLocal): PointLocal => ({ x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 });
+
 /**
- * Les éléments du plan posé qui seraient à plus de 5 000 m de l'origine de la ferme (centre d'un bâtiment ou d'une planche, un sommet
- * de contour), au millimètre comme ils seraient écrits : la base les refuserait.
+ * Le repère de chaque zone du plan posé (par `ref`), là où l'éditeur gardera le placement de ses planches, au millimètre comme il sera
+ * écrit : le bâtiment pour une zone abritée et pour les cases ou bandes d'une serre, le contour pour une parcelle, la zone racine pour
+ * une sous-zone qui n'a ni l'un ni l'autre (T91). Une zone sans repère n'y est pas.
  */
-export function elementsTropLoin(pose: PlanPose): number {
-  const loin = (p: PointLocal): boolean => tropLoin(Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000);
+export function reperesDesZones(plan: PlanPrepare, pose: PlanPose): Map<string, RepereZone> {
+  const sansContour = zonesSansContour(plan);
+  const parBatiment = new Map<string, RepereZone>();
+  plan.batiments.forEach((b, i) => {
+    const r = pose.batiments[i];
+    if (b.zone !== null && r !== undefined) parBatiment.set(b.zone, { centre: auMm(r.centre), orientationDeg: Math.round(r.orientationDeg * 1000) / 1000 });
+  });
+  const reperes = new Map<string, RepereZone>();
+  plan.zones.forEach((z, i) => {
+    const abri = parBatiment.get(z.ref) ?? (z.parent !== null && sansContour.has(z.ref) ? parBatiment.get(z.parent) : undefined);
+    if (abri !== undefined) {
+      reperes.set(z.ref, abri);
+    } else if (!sansContour.has(z.ref)) {
+      const ecrit = validerContour((pose.zones[i]?.contour ?? []).map(auMm));
+      const r = ecrit.ok ? repereZone({ contour: ecrit.valeur }) : null;
+      if (r !== null) reperes.set(z.ref, r);
+    }
+  });
+  const parent = new Map(plan.zones.map((z) => [z.ref, z.parent]));
+  for (const z of plan.zones) {
+    if (reperes.has(z.ref)) continue;
+    let racine = z.ref;
+    for (let k = 0, p = parent.get(racine) ?? null; p !== null && k <= plan.zones.length; k++, p = parent.get(racine) ?? null) racine = p;
+    const r = reperes.get(racine);
+    if (r !== undefined) reperes.set(z.ref, r);
+  }
+  return reperes;
+}
+
+/**
+ * Les éléments du plan posé que la base refuserait, au millimètre comme ils seraient écrits : à plus de 5 000 m de l'origine de la
+ * ferme (centre d'un bâtiment ou d'une planche, un sommet de contour), ou, avec le plan, une planche à plus de 5 000 m du centre de
+ * sa zone (son placement, comme la porte le vérifie). Chaque élément compte une fois.
+ */
+export function elementsTropLoin(pose: PlanPose, plan?: PlanPrepare): number {
+  const loin = (p: PointLocal): boolean => {
+    const m = auMm(p);
+    return tropLoin(m.x, m.y);
+  };
+  const reperes = plan === undefined ? null : reperesDesZones(plan, pose);
   let n = 0;
   for (const r of pose.batiments) if (loin(r.centre)) n++;
-  for (const r of pose.planches) if (loin(r.centre)) n++;
+  pose.planches.forEach((r, i) => {
+    const zone = plan?.planches[i]?.zone;
+    const repere = zone === undefined ? undefined : reperes?.get(zone);
+    if (loin(r.centre) || (repere !== undefined && loin(versRepereZone(repere, auMm(r.centre))))) n++;
+  });
   for (const z of pose.zones) if (z.contour.some(loin)) n++;
   return n;
 }

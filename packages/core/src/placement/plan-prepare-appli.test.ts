@@ -4,7 +4,7 @@
  * refuserait (deux bâtiments sur une zone, deux codes égaux dans une zone) refusés à la lecture. Exemples fictifs.
  */
 import { describe, expect, it } from 'vitest';
-import { PLAFONDS_BATIMENT, elementsTropLoin, lirePlanPrepare, poserPlan, refusDeLAppli, zonesSansContour, type PlanPrepare } from '@planif/core/placement';
+import { PLAFONDS_BATIMENT, elementsTropLoin, lirePlanPrepare, poserPlan, refusDeLAppli, reperesDesZones, zonesSansContour, type PlanPrepare } from '@planif/core/placement';
 
 type Objet = Record<string, unknown>;
 
@@ -147,6 +147,41 @@ describe('T95 relecture : éléments à plus de 5 000 m de l’origine une fois 
     expect(elementsTropLoin(poserPlan(p, { centre: { x: 4990, y: 0 }, orientationDeg: 0 }))).toBe(1);
     // Posé en 5 100 : la serre (centre en 5 040), sa zone, sa case et la parcelle dépassent ; la planche (centre en 4 999) non.
     expect(elementsTropLoin(poserPlan(p, { centre: { x: 5100, y: 0 }, orientationDeg: 0 }))).toBe(4);
+  });
+});
+
+describe('T95 contre-relecture : une planche à plus de 5 000 m du centre de sa zone', () => {
+  /** Une parcelle de 20 × 10 m centrée en (xZone ; 0) et sa planche centrée en (xPlanche ; 0). */
+  const etire = (xZone: number, xPlanche: number): PlanPrepare =>
+    plan({
+      format: 'planifications/plan',
+      version: 1,
+      nom: 'Plan étiré fictif',
+      batiments: [],
+      zones: [{ ref: 'z', nom: 'Parcelle étirée', typeAbri: 'plein_champ', contour: [[xZone - 10, -5], [xZone + 10, -5], [xZone + 10, 5], [xZone - 10, 5]] }],
+      planches: [{ zone: 'z', code: 'P1', x: xPlanche, y: 0, longueurM: 9, largeurM: 1.2, orientationDeg: 0 }],
+    });
+
+  it('sans le plan, seule l’origine compte ; avec le plan, la planche à 6 000 m de sa zone compte, pas celle à 4 000 m', () => {
+    const loin = etire(-3000, 3000);
+    const pose = poserPlan(loin, { centre: { x: 0, y: 0 }, orientationDeg: 0 });
+    expect(elementsTropLoin(pose)).toBe(0);
+    expect(elementsTropLoin(pose, loin)).toBe(1);
+    const pres = etire(-2000, 2000);
+    expect(elementsTropLoin(poserPlan(pres, { centre: { x: 0, y: 0 }, orientationDeg: 0 }), pres)).toBe(0);
+  });
+
+  it('le repère d’une case de serre est le bâtiment posé, celui d’une parcelle le centre de son contour', () => {
+    const p = plan(exemple());
+    const pose = poserPlan(p, { centre: { x: 0, y: 0 }, orientationDeg: 0 });
+    const reperes = reperesDesZones(p, pose);
+    expect(reperes.get('z1')).toEqual(reperes.get('z2'));
+    // Au millimètre, comme il sera écrit.
+    expect(reperes.get('z1')?.centre.x).toBeCloseTo(pose.batiments[0]?.centre.x ?? Number.NaN, 3);
+    expect(reperes.get('z1')?.centre.y).toBeCloseTo(pose.batiments[0]?.centre.y ?? Number.NaN, 3);
+    const z3 = reperes.get('z3');
+    expect(z3?.centre.x).toBeCloseTo(100, 3);
+    expect(z3?.centre.y).toBeCloseTo(19.4, 3);
   });
 });
 

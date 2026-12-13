@@ -121,6 +121,7 @@ export {
   lirePlanPrepare,
   poserPlan,
   refusDeLAppli,
+  reperesDesZones,
   zonesEnConflit,
   zonesSansContour,
   type GrillePlan,

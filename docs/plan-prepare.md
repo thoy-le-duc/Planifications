@@ -62,7 +62,7 @@ Racine : `format` (toujours `"planifications/plan"`), `version` (toujours `1`), 
 | | `longueurM`, `largeurM` | oui | 0,1 à 2 000 m (largeur de 1 000 m au plus pour l'appli) |
 | | `orientationDeg` | oui | 0 à 360 |
 
-Un texte (`nom`, `ref`, `code`) fait de 1 à 80 caractères, sans caractère de contrôle (ni retour à la ligne, ni tabulation) ni caractère invisible ou de direction du texte (U+200B à U+200F, U+202A à U+202E, U+2066 à U+2069, U+FEFF). Les espaces insécables sont permises. Il est toujours affiché comme du texte, jamais interprété.
+Un texte (`nom`, `ref`, `code`) fait de 1 à 80 caractères, sans caractère de contrôle (ni retour à la ligne, ni tabulation) ni caractère invisible, de format ou de mise en page (catégories Unicode Cf, Zl et Zp : U+200B à U+200F, U+202A à U+202E, U+2066 à U+2069, U+FEFF, trait d'union conditionnel, U+2028, U+2029…). Les espaces insécables sont permises. Il est toujours affiché comme du texte, jamais interprété.
 
 Deux zones du plan ne portent pas le même nom, deux bâtiments non plus (un bâtiment et la zone qu'il abrite, si). Les noms se comparent comme dans l'appli : formes Unicode de compatibilité ramenées (« Ｓ » est « S »), espaces internes ramenées à une seule, sans casse, ni accents, ni espaces autour.
 
@@ -84,7 +84,7 @@ Rien n'est importé tant qu'il reste une erreur. Les erreurs sont listées en un
 - À la pose, l'enregistrement compte une écriture par élément et une par contour de zone. Au-delà de 500 avec ce qui est déjà au brouillon, « Poser » reste désactivé et le compte s'affiche.
 - Un nom de zone déjà pris dans la ferme est refusé, avec la liste des noms en conflit : rien n'est renommé en silence.
 - Ce que le fichier permet mais que l'appli refuserait est dit dès l'aperçu, avec le nom de l'élément et la limite : bâtiment de plus de 500 m de long ou 200 m de large, hauteur de moins de 1 mm, grille impossible, planche de plus de 1 000 m de large, contour qui se recoupe ou sans surface.
-- Si un élément posé se trouvait à plus de 5 000 m de l'origine du plan de la ferme, « Poser » reste désactivé : déplacez la vue vers la ferme.
+- Si un élément posé se trouvait à plus de 5 000 m de l'origine du plan de la ferme, ou une planche à plus de 5 000 m du centre de sa zone, « Poser » reste désactivé : déplacez la vue vers la ferme, ou vérifiez les coordonnées.
 
 Une planche hors de la case, de la bande, du bâtiment ou du contour de sa zone ne bloque pas l'import : un avertissement donne leur nombre, à vérifier après la pose.
 
