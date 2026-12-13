@@ -9,7 +9,8 @@
  * Aucun import du morceau de l'éditeur (scripts/placement.test.ts) : ce module ne prend que des types, le cœur
  * et React. Ce qu'il emprunte à l'éditeur (champ, fenêtre, messages…) lui est donné dans `Outils`.
  */
-import { useId, useMemo, useState, type PointerEvent, type ReactElement, type RefObject } from 'react';
+import { useId, useMemo, useState, type PointerEvent, type ReactElement, type ReactPortal, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import type { RequeteSurveillee } from '@planif/sync';
 import type { TypeBatiment } from '@planif/core';
 import type { EditeurDuBouton } from './dupliquer-bouton.tsx';
@@ -655,6 +656,10 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
   const [mImport, setMImport] = useState<typeof ModuleImport | null>(null);
   const [echecImport, setEchecImport] = useState(false);
   const [surOuvrir, ...versBrouillon] = editeur;
+  // Les fenêtres du menu (« Nouveau bâtiment », « Importer un plan ») se rendent dans la feuille de l'éditeur, hors de la barre : les
+  // règles de la barre du téléphone (`.pl-barre:not(.pl-barre-colonne) .pl-bouton`, `… .pl-aide`) ne les atteignent pas.
+  const [feuille, setFeuille] = useState<Element | null>(null);
+  const horsDeLaBarre = (fenetre: ReactElement): ReactPortal => createPortal(fenetre, feuille ?? document.body);
   const fermer = (): void => {
     setOuvert(false);
     setParcelle(false);
@@ -667,8 +672,9 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
         aria-expanded={ouvert}
         disabled={bloque}
         aria-describedby={bloque ? idRaison : undefined}
-        onClick={() => {
+        onClick={(e) => {
           if (!ouvert) surOuvrir();
+          setFeuille(e.currentTarget.closest('.pl-feuille'));
           setOuvert(!ouvert);
           setParcelle(false);
         }}
@@ -733,36 +739,38 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
           {raison}
         </p>
       )}
-      {formulaire && (
-        <FormulaireBatiment
-          outils={outils}
-          surPoser={(n) => {
-            setFormulaire(false);
-            surPoser(n);
-          }}
-          surFermer={() => {
-            setFormulaire(false);
-          }}
-        />
-      )}
+      {formulaire &&
+        horsDeLaBarre(
+          <FormulaireBatiment
+            outils={outils}
+            surPoser={(n) => {
+              setFormulaire(false);
+              surPoser(n);
+            }}
+            surFermer={() => {
+              setFormulaire(false);
+            }}
+          />,
+        )}
       {echecImport && (
         <p role="alert" className="pl-message pl-erreur">
           Impossible de charger l’import : vérifiez la connexion, puis réessayez.
         </p>
       )}
-      {mImport !== null && (
-        <mImport.FicheImport
-          zones={zones}
-          centre={centre}
-          nouvelId={nouvelId}
-          editeur={[
-            () => {
-              setMImport(null);
-            },
-            ...versBrouillon,
-          ]}
-        />
-      )}
+      {mImport !== null &&
+        horsDeLaBarre(
+          <mImport.FicheImport
+            zones={zones}
+            centre={centre}
+            nouvelId={nouvelId}
+            editeur={[
+              () => {
+                setMImport(null);
+              },
+              ...versBrouillon,
+            ]}
+          />,
+        )}
     </>
   );
 }

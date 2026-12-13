@@ -14,11 +14,13 @@
  *
  * N'importe pas le morceau de l'éditeur : des types, React, le cœur et le morceau de la zone (./zone-ecran.tsx).
  */
-import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
   ECRITURES_MAX_PLAN,
   TAILLE_MAX_PLAN_OCTETS,
   centreDuPlan,
+  depuisRepereZone,
+  elementsTropLoin,
   lirePlanPrepare,
   poserPlan,
   refusDeLAppli,
@@ -31,7 +33,7 @@ import {
   type RepereZone,
 } from '@planif/core/placement';
 // Par le morceau de la zone, déjà chargé avec l'éditeur : pas de morceau partagé de plus à citer (comme ./duplication.tsx).
-import { ajouterCreation } from './zone-ecran.tsx';
+import { ajouterCreation, decouperSerres } from './zone-ecran.tsx';
 import type { CreationSerre, GrilleCreee, PlancheCreee } from './creation-serre.ts';
 import type { Batiment, Planche, Zone } from './donnees.ts';
 import type { Point } from './tuiles.ts';
@@ -68,6 +70,8 @@ export interface ResultatImport {
   readonly contours: ReadonlyMap<string, readonly Point[]>;
   /** Le premier bâtiment, à choisir. */
   readonly premier: string | null;
+  /** Planches placées hors de la case, de la bande, du bâtiment ou du contour de leur zone (avertissement, non bloquant). */
+  readonly hors: number;
 }
 
 /** Les zones du plan, chaque parente avant ses sous-zones (le plan lu n'a pas de boucle). */
@@ -86,10 +90,36 @@ function zonesEnOrdre(plan: PlanPrepare): PlanPrepare['zones'] {
   return rangees;
 }
 
-const aire = (c: readonly (readonly [number, number])[]): number =>
-  Math.abs(c.reduce((s, [x, y], i) => s + x * (c[(i + 1) % c.length]?.[1] ?? 0) - (c[(i + 1) % c.length]?.[0] ?? 0) * y, 0)) / 2;
+const aire = (c: readonly Point[]): number => Math.abs(c.reduce((s, a, i) => s + a.x * (c[(i + 1) % c.length]?.y ?? 0) - (c[(i + 1) % c.length]?.x ?? 0) * a.y, 0)) / 2;
 /** Surface écrite : positive et sous le plafond de la base (10 km²), sinon inconnue. */
 const surface = (v: number): number | null => (v > 0 && v <= 10_000_000 ? mm(v) : null);
+
+/** Les 4 coins d'un rectangle (repère de la ferme) : longueur au cap du repère, largeur à sa droite. */
+const coinsDe = (repere: RepereZone, longueurM: number, largeurM: number): Point[] =>
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a = 0, b = 0]) => depuisRepereZone(repere, { x: (a * largeurM) / 2, y: (b * longueurM) / 2 }));
+
+/** Tolérance de « dedans » : un bord commun, aux arrondis près, n'est pas un dépassement. */
+const TOLERANCE_M = 0.005;
+
+/** Distance du point p au segment [a, b]. */
+function auSegment(p: Point, a: Point, b: Point): number {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const l2 = dx * dx + dy * dy;
+  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+
+/** Le point est dans le polygone, ou sur son bord à la tolérance près. */
+function dedans(p: Point, poly: readonly Point[]): boolean {
+  let impair = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [a, b] = [poly[i], poly[j]];
+    if (a === undefined || b === undefined) return false;
+    if (auSegment(p, a, b) <= TOLERANCE_M) return true;
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) impair = !impair;
+  }
+  return impair;
+}
 
 /** Le plan posé au brouillon (le plan est accepté : ni erreur, ni conflit, ni refus de l'appli). */
 export function preparerImport(plan: PlanPrepare, pose: { readonly centre: Point; readonly orientationDeg: number }, nouvelId: () => string): ResultatImport {
@@ -135,34 +165,49 @@ export function preparerImport(plan: PlanPrepare, pose: { readonly centre: Point
   }
 
   const contours = new Map<string, readonly Point[]>();
-  const reperes = new Map<string, RepereZone>();
-  const surfaces: Record<string, number> = {};
   const zones: Zone[] = ordre.map((z) => {
+    const id = idDe(z.ref) ?? '';
+    // Le contour tel que l'éditeur l'écrira (au millimètre ; ignoré pour une zone abritée ou une case de serre).
+    if (!sansContour.has(z.ref)) contours.set(id, (posee.zones[parRef.get(z.ref)?.i ?? -1]?.contour ?? []).map((p) => ({ x: mm(p.x), y: mm(p.y) })));
+    return { id, nom: z.nom.trim(), contour: null, parenteId: idDe(z.parent), typeAbri: types.get(z.ref) ?? null };
+  });
+  // Les cases (ou bandes) des serres, comme l'éditeur les dessinera (T86, T88).
+  const bandes = decouperSerres(zones, batiments).bandes;
+
+  // Pour chaque zone : le repère de ses planches (comme T89 et T91), sa forme sur le terrain (repère de la ferme) et sa surface.
+  const reperes = new Map<string, RepereZone>();
+  const formes = new Map<string, readonly Point[]>();
+  const surfaces: Record<string, number> = {};
+  for (const z of ordre) {
     const id = idDe(z.ref) ?? '';
     const b = abri.get(z.ref);
     const batiment = b === undefined ? undefined : batiments[b];
+    const bande = bandes.get(id);
+    const contour = contours.get(id);
+    let s: number | null = null;
     if (batiment !== undefined) {
-      reperes.set(z.ref, { centre: batiment.centre, orientationDeg: batiment.orientationDeg });
-      const s = surface(batiment.longueurM * batiment.largeurM);
-      if (s !== null) surfaces[id] = s;
-    } else if (!sansContour.has(z.ref)) {
-      // Le contour tel que l'éditeur l'écrira (au millimètre, sens antihoraire) : son repère est celui des planches de la zone.
-      const contour = (posee.zones[parRef.get(z.ref)?.i ?? -1]?.contour ?? []).map((p) => ({ x: mm(p.x), y: mm(p.y) }));
-      contours.set(id, contour);
+      const r = { centre: batiment.centre, orientationDeg: batiment.orientationDeg };
+      reperes.set(z.ref, r);
+      formes.set(z.ref, coinsDe(r, batiment.longueurM, batiment.largeurM));
+      s = surface(batiment.longueurM * batiment.largeurM);
+    } else if (bande !== undefined) {
+      // Une case ou une bande : le repère de la serre, sa forme et son aire.
+      reperes.set(z.ref, bande.repere);
+      formes.set(z.ref, bande.contour);
+      s = surface(bande.bande.largeurM * bande.bande.longueurM);
+    } else if (contour !== undefined) {
       const ecrit = validerContour(contour);
       const r = ecrit.ok ? repereZone({ contour: ecrit.valeur }) : null;
       if (r !== null) reperes.set(z.ref, r);
+      formes.set(z.ref, contour);
+      s = surface(aire(contour));
+    } else if (z.parent !== null && sansContour.has(z.ref)) {
+      // Une sous-zone de serre sans case (plus de sous-zones que de cases) : le repère de la serre, aucune forme.
+      const serre = batiments[abri.get(z.parent) ?? -1];
+      if (serre !== undefined) reperes.set(z.ref, { centre: serre.centre, orientationDeg: serre.orientationDeg });
+      formes.set(z.ref, []);
     }
-    const s = b === undefined ? surface(aire(z.contour)) : null;
     if (s !== null) surfaces[id] = s;
-    return { id, nom: z.nom.trim(), contour: null, parenteId: idDe(z.parent), typeAbri: types.get(z.ref) ?? null };
-  });
-  // Les cases d'une serre (sous-zones sans contour) gardent leurs planches dans le repère de la serre, comme la fiche de T89.
-  for (const z of ordre) {
-    if (reperes.has(z.ref) || z.parent === null) continue;
-    const b = abri.get(z.parent);
-    const serre = b === undefined ? undefined : batiments[b];
-    if (serre !== undefined && sansContour.has(z.ref)) reperes.set(z.ref, { centre: serre.centre, orientationDeg: serre.orientationDeg });
   }
   // T91 : une sous-zone sans repère à elle garde ses planches dans celui de sa zone racine.
   const racine = (ref: string): string => {
@@ -171,9 +216,11 @@ export function preparerImport(plan: PlanPrepare, pose: { readonly centre: Point
     return r;
   };
   const repereDe = (ref: string): RepereZone | undefined => reperes.get(ref) ?? reperes.get(racine(ref));
+  const formeDe = (ref: string): readonly Point[] | undefined => formes.get(ref) ?? formes.get(racine(ref));
 
   const creees: PlancheCreee[] = [];
   const planches: Planche[] = [];
+  let hors = 0;
   plan.planches.forEach((p, i) => {
     const id = nouvelId();
     const zoneId = idDe(p.zone) ?? '';
@@ -185,9 +232,11 @@ export function preparerImport(plan: PlanPrepare, pose: { readonly centre: Point
     if (r === undefined || place === undefined) return;
     const local = versRepereZone(r, place.centre);
     planches.push({ id, zoneId, code, longueurM: p.longueurM, largeurM: p.largeurM, placement: { x: mm(local.x), y: mm(local.y), orientation_deg: cap(place.orientationDeg - r.orientationDeg) } });
+    const forme = formeDe(p.zone);
+    if (forme !== undefined && !coinsDe(place, p.longueurM, p.largeurM).every((c) => dedans(c, forme))) hors++;
   });
 
-  return { creation: { grilles, zones, surfaces, planches: creees, reprises: [] }, batiments, planches, contours, premier: batiments[0]?.id ?? null };
+  return { creation: { grilles, zones, surfaces, planches: creees, reprises: [] }, batiments, planches, contours, premier: batiments[0]?.id ?? null, hors };
 }
 
 // ── Le dessin de l'aperçu ────────────────────────────────────────────────────────────────────────
@@ -200,37 +249,44 @@ function coins(r: { readonly x: number; readonly y: number; readonly longueurM: 
   return [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a = 0, b = 0]) => `${String(mm(r.x + a * ux + b * vx))},${String(mm(r.y + a * uy + b * vy))}`).join(' ');
 }
 
-/** Un dessin simple du plan (le repère du fichier est celui du SVG : y vers le bas, le sud). */
+const TRAIT = { vectorEffect: 'non-scaling-stroke', strokeWidth: 1 } as const;
+const STYLE_ZONE = { fill: 'color-mix(in srgb, var(--couleur-pousse) 30%, transparent)', stroke: 'var(--couleur-sur-foret)' } as const;
+const STYLE_BATIMENT = { fill: 'color-mix(in srgb, var(--couleur-surface) 60%, transparent)', stroke: 'var(--couleur-encre)' } as const;
+const STYLE_PLANCHE = { fill: 'var(--couleur-orange)', stroke: 'none' } as const;
+
+/**
+ * Un dessin simple du plan (le repère du fichier est celui du SVG : y vers le bas, le sud). Rectangle englobant par une boucle (jamais
+ * un étalement de toute la liste dans Math.min, qui plante au-delà de ~100 000 points) ; appelé une fois par plan lu (la fiche le garde, `useMemo`).
+ */
 function Dessin({ plan }: { readonly plan: PlanPrepare }): ReactElement {
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (const z of plan.zones) {
-    for (const [x, y] of z.contour) {
-      xs.push(x);
-      ys.push(y);
-    }
-  }
-  for (const r of [...plan.batiments, ...plan.planches]) {
-    const d = Math.max(r.longueurM, r.largeurM) / 2;
-    xs.push(r.x - d, r.x + d);
-    ys.push(r.y - d, r.y + d);
-  }
+  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+  const etendre = (x: number, y: number, d: number): void => {
+    x0 = Math.min(x0, x - d);
+    x1 = Math.max(x1, x + d);
+    y0 = Math.min(y0, y - d);
+    y1 = Math.max(y1, y + d);
+  };
+  for (const z of plan.zones) for (const [x, y] of z.contour) etendre(x, y, 0);
+  for (const r of plan.batiments) etendre(r.x, r.y, Math.max(r.longueurM, r.largeurM) / 2);
+  for (const r of plan.planches) etendre(r.x, r.y, Math.max(r.longueurM, r.largeurM) / 2);
+  // Le centre du plan, marqué d'un point : c'est lui qui va au centre de la vue.
   const c = centreDuPlan(plan);
-  const [x0, x1, y0, y1] = xs.length === 0 ? [c.x - 1, c.x + 1, c.y - 1, c.y + 1] : [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  if (x0 > x1) [x0, x1, y0, y1] = [c.x - 1, c.x + 1, c.y - 1, c.y + 1];
   const marge = Math.max(x1 - x0, y1 - y0, 1) * 0.04;
   const vue = [x0 - marge, y0 - marge, x1 - x0 + 2 * marge, y1 - y0 + 2 * marge].map((v) => String(mm(v))).join(' ');
   return (
-    <svg data-testid="dessin-import-plan" className="pl-import-dessin" viewBox={vue} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Dessin du plan, le nord en haut">
+    <svg data-testid="dessin-import-plan" viewBox={vue} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Dessin du plan, le nord en haut" style={{ width: '100%', maxHeight: '40vh', background: 'var(--couleur-fond)' }}>
       {plan.zones.map((z) => (
-        <polygon key={`z${z.ref}`} className="pl-import-zone" points={z.contour.map(([x, y]) => `${String(x)},${String(y)}`).join(' ')} vectorEffect="non-scaling-stroke" />
+        <polygon key={`z${z.ref}`} points={z.contour.map(([x, y]) => `${String(x)},${String(y)}`).join(' ')} {...TRAIT} style={STYLE_ZONE} />
       ))}
       {plan.batiments.map((b) => (
-        <polygon key={`b${b.ref}`} className="pl-import-batiment" points={coins(b)} vectorEffect="non-scaling-stroke" />
+        <polygon key={`b${b.ref}`} points={coins(b)} {...TRAIT} style={STYLE_BATIMENT} />
       ))}
       {plan.planches.map((p, i) => (
         // Deux planches peuvent porter le même code dans deux zones : le rang les distingue.
-        <polygon key={`p${String(i)}`} className="pl-import-planche" points={coins(p)} vectorEffect="non-scaling-stroke" />
+        <polygon key={`p${String(i)}`} points={coins(p)} {...TRAIT} style={STYLE_PLANCHE} />
       ))}
+      <circle cx={mm(c.x)} cy={mm(c.y)} r={mm(marge / 2)} style={{ fill: 'var(--couleur-encre)' }} />
     </svg>
   );
 }
@@ -325,17 +381,32 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
     );
   }
 
+  // Ce qui ne dépend que du plan lu (et des zones de la ferme) se calcule une fois par fichier, jamais à chaque chiffre tapé dans
+  // l'orientation : refus, écritures, planches hors de leur zone, dessin.
   const plan = fichier.etat === 'plan' ? fichier.plan : null;
-  const erreurs = fichier.etat === 'refus' ? fichier.erreurs : plan === null ? [] : refusDansLaFerme(plan, p.zones);
+  const refus = useMemo(() => (plan === null ? [] : refusDansLaFerme(plan, p.zones)), [plan, p.zones]);
+  const erreurs = fichier.etat === 'refus' ? fichier.erreurs : refus;
   const accepte = plan !== null && erreurs.length === 0 ? plan : null;
+  const apercu = useMemo(() => {
+    if (accepte === null) return null;
+    let n = 0;
+    // Les planches hors de leur zone ne dépendent pas de la pose (un déplacement et une rotation gardent les formes) : posé en 0.
+    const essai = preparerImport(accepte, { centre: { x: 0, y: 0 }, orientationDeg: 0 }, () => String(++n));
+    return { ecritures: ecrituresDuPlan(accepte), hors: essai.hors, dessin: <Dessin plan={accepte} /> };
+  }, [accepte]);
   const cap0 = lu(orientation);
-  const ecritures = accepte === null ? 0 : ecrituresDuPlan(accepte) + deja;
+  const orientationValide = cap0 >= 0 && cap0 <= ORIENTATION_MAX;
+  // Ce qui dépend de la pose : les éléments qui sortiraient des 5 000 m autour de l'origine de la ferme.
+  const loin = useMemo(() => (accepte === null || !orientationValide ? 0 : elementsTropLoin(poserPlan(accepte, { centre: p.centre, orientationDeg: cap0 }))), [accepte, orientationValide, cap0, p.centre]);
+  const ecritures = (apercu?.ecritures ?? 0) + deja;
   const raison =
     accepte === null
       ? null
-      : !(cap0 >= 0 && cap0 <= ORIENTATION_MAX)
+      : !orientationValide
         ? `L’orientation va de 0 à ${String(ORIENTATION_MAX)}°.`
-        : ecritures > ECRITURES_MAX
+        : loin > 0
+          ? `${pluriel(loin, 'élément')} serai${loin > 1 ? 'en' : ''}t à plus de 5\u00a0000 m de l’origine du plan de la ferme : déplacez la vue vers la ferme, ou vérifiez les coordonnées du fichier.`
+          : ecritures > ECRITURES_MAX
           ? deja > 0
             ? `Avec les changements déjà au brouillon, l’enregistrement demanderait ${String(ecritures)} écritures, ${String(ECRITURES_MAX)} au plus : enregistrez d’abord, puis importez ce plan.`
             : `Ce plan demande ${String(ecritures)} écritures en un seul enregistrement (contours compris), ${String(ECRITURES_MAX)} au plus : coupez le plan en deux fichiers.`
@@ -410,7 +481,14 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
             <p data-testid="compte-import-plan" data-batiments={accepte.batiments.length} data-zones={accepte.zones.length} data-planches={accepte.planches.length}>
               {`${pluriel(accepte.batiments.length, 'bâtiment')}, ${pluriel(accepte.zones.length, 'zone')}, ${pluriel(accepte.planches.length, 'planche')}`}
             </p>
-            <Dessin plan={accepte} />
+            {apercu?.dessin}
+            {apercu !== null && apercu.hors > 0 && (
+              <p role="status" data-testid="avertissement-import-plan" data-planches={apercu.hors} className="pl-aide">
+                {apercu.hors > 1
+                  ? `${String(apercu.hors)} planches sont hors de la case ou du contour de leur zone : vérifiez-les après la pose.`
+                  : '1 planche est hors de la case ou du contour de sa zone : vérifiez-la après la pose.'}
+              </p>
+            )}
             <label className="pl-champ">
               <span>Orientation du plan (°)</span>
               <input
