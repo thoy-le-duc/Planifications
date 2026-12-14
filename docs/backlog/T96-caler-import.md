@@ -33,7 +33,7 @@ T95 (fait).
    Exemple chiffré :
    - B dans le plan : centre (10 ; 0), cap 90 ;
    - B dans la ferme : centre (100 ; 50), cap 117 ;
-   - un bâtiment C du plan, au centre (10 ; 20) et au cap 90, se pose au centre (100 + 20·sin 27° ; 50 + 20·cos 27°) dans le repère de la ferme (y vers le nord, plan à y vers le sud : suivre la convention de `poserPlan`), au cap 117.
+   - un bâtiment C du plan, au centre (10 ; 20) et au cap 90, est à 20 m au **sud** de B (le fichier a y vers le sud). Il se pose donc au centre (100 − 20·sin 27° ; 50 − 20·cos 27°) = (90,92 ; 32,18) dans le repère de la ferme (y vers le nord, convention de `poserPlan`), au cap 117 (signe corrigé après l'écriture des tests).
 
    Les tests fixent les valeurs exactes, en cohérence avec `poserPlan`.
 4. **Écart de taille.** Si le bâtiment de calage n'a pas les mêmes dimensions dans le plan et dans la ferme (écart de plus de 10 % sur la longueur ou la largeur), un avertissement non bloquant affiche les deux tailles.
