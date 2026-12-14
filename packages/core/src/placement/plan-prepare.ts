@@ -576,6 +576,8 @@ export interface ElementsDejaPresents {
   readonly exclus: { readonly batiments: readonly number[]; readonly zones: readonly number[]; readonly planches: readonly number[] };
   /** Les bâtiments du plan présents dans la ferme : ceux sur lesquels caler l'import. */
   readonly calages: readonly { readonly batiment: number; readonly nom: string }[];
+  /** Les noms (tels qu'écrits dans le plan) portés par plusieurs bâtiments de la ferme : présents, mais jamais calages (on ne saurait lequel). */
+  readonly calagesAmbigus: readonly { readonly nom: string; readonly nombre: number }[];
 }
 
 /**
@@ -585,16 +587,18 @@ export interface ElementsDejaPresents {
  * planches de toutes ces zones. Pur, sans mutation.
  */
 export function elementsDejaPresents(plan: PlanPrepare, ferme: FermeDeLImport): ElementsDejaPresents {
-  const batimentsFerme = new Set(ferme.batiments.map((b) => nomDePlan(b.nom)));
+  const batimentsFerme = new Map<string, number>();
+  for (const b of ferme.batiments) batimentsFerme.set(nomDePlan(b.nom), (batimentsFerme.get(nomDePlan(b.nom)) ?? 0) + 1);
   const zonesFerme = new Set(ferme.zones.map((z) => nomDePlan(z.nom)));
   const zonesPresentes = plan.zones.flatMap((z, i) => (zonesFerme.has(nomDePlan(z.nom)) ? [i] : []));
   const refsPresentes = new Set(zonesPresentes.map((i) => plan.zones[i]?.ref ?? ''));
-  // Les bâtiments de la ferme sous le même nom : présents, et seuls bâtiments de calage.
-  const calages = plan.batiments.flatMap((b, i) => (batimentsFerme.has(nomDePlan(b.nom)) ? [i] : []));
+  // Les bâtiments de la ferme sous le même nom : présents ; seuls ceux dont le nom n'y est porté qu'une fois sont des calages.
+  const nombreDans = (i: number): number => batimentsFerme.get(nomDePlan(plan.batiments[i]?.nom ?? '')) ?? 0;
+  const memeNom = plan.batiments.flatMap((_b, i) => (nombreDans(i) > 0 ? [i] : []));
   // Décision du chef : un bâtiment qui abrite une zone déjà dans la ferme est lui aussi présent (pas de second bâtiment au-dessus d'elle).
-  const batiments = plan.batiments.flatMap((b, i) => (calages.includes(i) || (b.zone !== null && refsPresentes.has(b.zone)) ? [i] : []));
+  const listes = plan.batiments.flatMap((b, i) => (nombreDans(i) > 0 || (b.zone !== null && refsPresentes.has(b.zone)) ? [i] : []));
   // Les zones écartées : les présentes, celles des bâtiments présents, puis leurs sous-zones, niveau par niveau (le plan lu n'a pas de boucle).
-  const ecartees = new Set<string>([...zonesPresentes.map((i) => plan.zones[i]?.ref ?? ''), ...batiments.flatMap((i) => plan.batiments[i]?.zone ?? [])]);
+  const ecartees = new Set<string>([...refsPresentes, ...listes.flatMap((i) => plan.batiments[i]?.zone ?? [])]);
   const filles = new Map<string, string[]>();
   for (const z of plan.zones) if (z.parent !== null) filles.set(z.parent, [...(filles.get(z.parent) ?? []), z.ref]);
   for (const pile = [...ecartees]; pile.length > 0; ) {
@@ -604,14 +608,17 @@ export function elementsDejaPresents(plan: PlanPrepare, ferme: FermeDeLImport): 
       pile.push(f);
     }
   }
+  // Relecture : un bâtiment dont la zone abritée est écartée, pour n'importe quelle raison, est écarté avec elle (sa zone n'est pas créée).
+  const batiments = plan.batiments.flatMap((b, i) => (listes.includes(i) || (b.zone !== null && ecartees.has(b.zone)) ? [i] : []));
   return {
-    presents: [...batiments.map((i) => plan.batiments[i]?.nom ?? ''), ...zonesPresentes.map((i) => plan.zones[i]?.nom ?? '')],
+    presents: [...listes.map((i) => plan.batiments[i]?.nom ?? ''), ...zonesPresentes.map((i) => plan.zones[i]?.nom ?? '')],
     exclus: {
       batiments,
       zones: plan.zones.flatMap((z, i) => (ecartees.has(z.ref) ? [i] : [])),
       planches: plan.planches.flatMap((p, i) => (ecartees.has(p.zone) ? [i] : [])),
     },
-    calages: calages.map((i) => ({ batiment: i, nom: plan.batiments[i]?.nom ?? '' })),
+    calages: memeNom.filter((i) => nombreDans(i) === 1).map((i) => ({ batiment: i, nom: plan.batiments[i]?.nom ?? '' })),
+    calagesAmbigus: memeNom.filter((i) => nombreDans(i) > 1).map((i) => ({ nom: plan.batiments[i]?.nom ?? '', nombre: nombreDans(i) })),
   };
 }
 
@@ -620,6 +627,8 @@ export interface CalageDuPlan {
   readonly batiment: number;
   readonly centre: PointLocal;
   readonly orientationDeg: number;
+  /** Longueur et largeur inversées entre le plan et la ferme (`quartDeTourCalage`) : 90° de plus. */
+  readonly quartDeTour?: boolean;
 }
 
 /**
@@ -631,11 +640,26 @@ export function poserPlanCale(plan: PlanPrepare, calage: CalageDuPlan, retourne:
   const b = plan.batiments[calage.batiment];
   // Indice hors du plan : pas de calage possible, le plan se pose par son centre, sans autre rotation que le retournement.
   if (b === undefined) return poserAutour(plan, centreDuPlan(plan), calage.centre, retourne ? 180 : 0);
-  return poserAutour(plan, { x: b.x, y: b.y }, calage.centre, capDans360(calage.orientationDeg - b.orientationDeg + (retourne ? 180 : 0)));
+  return poserAutour(plan, { x: b.x, y: b.y }, calage.centre, capDans360(calage.orientationDeg - b.orientationDeg + (calage.quartDeTour === true ? 90 : 0) + (retourne ? 180 : 0)));
 }
 
 /** Écart relatif au-delà duquel la taille du bâtiment de calage mérite d'être dite. */
 const ECART_TAILLE_MAX = 0.1;
+/** Deux mesures égales à 10 % près (de celle de la ferme). */
+const memeTaille = (duPlan: number, deLaFerme: number): boolean => Math.abs(duPlan - deLaFerme) <= ECART_TAILLE_MAX * deLaFerme;
+
+/**
+ * Relecture T96 : la longueur et la largeur du bâtiment de calage sont inversées entre le plan et la ferme (à 10 % près), sans que les tailles
+ * non inversées conviennent déjà (un bâtiment carré n'en a pas besoin). Le calage ajoute alors 90° (`CalageDuPlan.quartDeTour`).
+ */
+export function quartDeTourCalage(
+  batimentDuPlan: Pick<PlanBatiment, 'longueurM' | 'largeurM'>,
+  batimentDeLaFerme: { readonly longueurM: number; readonly largeurM: number },
+): boolean {
+  const droit = memeTaille(batimentDuPlan.longueurM, batimentDeLaFerme.longueurM) && memeTaille(batimentDuPlan.largeurM, batimentDeLaFerme.largeurM);
+  const inverse = memeTaille(batimentDuPlan.longueurM, batimentDeLaFerme.largeurM) && memeTaille(batimentDuPlan.largeurM, batimentDeLaFerme.longueurM);
+  return inverse && !droit;
+}
 
 /**
  * T96 règle 4 : les deux tailles du bâtiment de calage quand sa longueur ou sa largeur, dans le plan, s'écarte de plus de 10 % de celle de
@@ -645,8 +669,9 @@ export function ecartDeTailleCalage(
   batimentDuPlan: Pick<PlanBatiment, 'longueurM' | 'largeurM'>,
   batimentDeLaFerme: { readonly longueurM: number; readonly largeurM: number },
 ): { readonly plan: { readonly longueurM: number; readonly largeurM: number }; readonly ferme: { readonly longueurM: number; readonly largeurM: number } } | null {
-  const ecart = (p: number, f: number): boolean => !(Math.abs(p - f) <= ECART_TAILLE_MAX * f);
-  if (!ecart(batimentDuPlan.longueurM, batimentDeLaFerme.longueurM) && !ecart(batimentDuPlan.largeurM, batimentDeLaFerme.largeurM)) return null;
+  if (memeTaille(batimentDuPlan.longueurM, batimentDeLaFerme.longueurM) && memeTaille(batimentDuPlan.largeurM, batimentDeLaFerme.largeurM)) return null;
+  // Longueur et largeur inversées : le calage ajoute un quart de tour, ce n'est pas un écart.
+  if (quartDeTourCalage(batimentDuPlan, batimentDeLaFerme)) return null;
   return {
     plan: { longueurM: batimentDuPlan.longueurM, largeurM: batimentDuPlan.largeurM },
     ferme: { longueurM: batimentDeLaFerme.longueurM, largeurM: batimentDeLaFerme.largeurM },

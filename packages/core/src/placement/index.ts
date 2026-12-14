@@ -124,6 +124,7 @@ export {
   nomDePlan,
   poserPlan,
   poserPlanCale,
+  quartDeTourCalage,
   refusDeLAppli,
   reperesDesZones,
   zonesEnConflit,
