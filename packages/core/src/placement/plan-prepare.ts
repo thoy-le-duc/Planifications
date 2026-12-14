@@ -580,14 +580,19 @@ export interface ElementsDejaPresents {
 
 /**
  * T96 règle 1 : les éléments du plan déjà dans la ferme, même genre (bâtiment pour bâtiment, zone pour zone) et même nom comparé comme
- * `zonesEnConflit`. Ils ne sont pas créés, ni leur contenu : sous-zones d'une zone présente (à tous les niveaux), zone abritée par un
- * bâtiment présent et ses sous-zones, planches de toutes ces zones. Pur, sans mutation.
+ * `zonesEnConflit` ; un bâtiment qui abrite une zone présente l'est aussi (sans être un calage : il n'est pas dans la ferme). Ils ne sont
+ * pas créés, ni leur contenu : sous-zones d'une zone présente (à tous les niveaux), zone abritée par un bâtiment présent et ses sous-zones,
+ * planches de toutes ces zones. Pur, sans mutation.
  */
 export function elementsDejaPresents(plan: PlanPrepare, ferme: FermeDeLImport): ElementsDejaPresents {
   const batimentsFerme = new Set(ferme.batiments.map((b) => nomDePlan(b.nom)));
   const zonesFerme = new Set(ferme.zones.map((z) => nomDePlan(z.nom)));
-  const batiments = plan.batiments.flatMap((b, i) => (batimentsFerme.has(nomDePlan(b.nom)) ? [i] : []));
   const zonesPresentes = plan.zones.flatMap((z, i) => (zonesFerme.has(nomDePlan(z.nom)) ? [i] : []));
+  const refsPresentes = new Set(zonesPresentes.map((i) => plan.zones[i]?.ref ?? ''));
+  // Les bâtiments de la ferme sous le même nom : présents, et seuls bâtiments de calage.
+  const calages = plan.batiments.flatMap((b, i) => (batimentsFerme.has(nomDePlan(b.nom)) ? [i] : []));
+  // Décision du chef : un bâtiment qui abrite une zone déjà dans la ferme est lui aussi présent (pas de second bâtiment au-dessus d'elle).
+  const batiments = plan.batiments.flatMap((b, i) => (calages.includes(i) || (b.zone !== null && refsPresentes.has(b.zone)) ? [i] : []));
   // Les zones écartées : les présentes, celles des bâtiments présents, puis leurs sous-zones, niveau par niveau (le plan lu n'a pas de boucle).
   const ecartees = new Set<string>([...zonesPresentes.map((i) => plan.zones[i]?.ref ?? ''), ...batiments.flatMap((i) => plan.batiments[i]?.zone ?? [])]);
   const filles = new Map<string, string[]>();
@@ -606,7 +611,7 @@ export function elementsDejaPresents(plan: PlanPrepare, ferme: FermeDeLImport): 
       zones: plan.zones.flatMap((z, i) => (ecartees.has(z.ref) ? [i] : [])),
       planches: plan.planches.flatMap((p, i) => (ecartees.has(p.zone) ? [i] : [])),
     },
-    calages: batiments.map((i) => ({ batiment: i, nom: plan.batiments[i]?.nom ?? '' })),
+    calages: calages.map((i) => ({ batiment: i, nom: plan.batiments[i]?.nom ?? '' })),
   };
 }
 
