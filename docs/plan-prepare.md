@@ -83,7 +83,11 @@ Deux zones du plan ne portent pas le même nom, deux bâtiments non plus (un bâ
 
 Un bâtiment ou une zone du plan qui porte le nom d'un bâtiment ou d'une zone de la ferme (genre pour genre, noms comparés comme plus haut) est **déjà dans la ferme**. Un bâtiment du plan qui abrite une zone déjà dans la ferme l'est aussi. L'aperçu les liste (« 4 éléments déjà dans la ferme ») et les dessine estompés. Ils ne sont ni recréés, ni modifiés, ni déplacés, et leur contenu non plus : sous-zones à tous les niveaux, zone abritée et ses sous-zones, planches de ces zones. Le compte de l'aperçu ne compte que ce qui sera créé.
 
-Les bâtiments du plan qui sont dans la ferme sous leur nom servent de calage (« Caler sur »). Si le bâtiment de calage n'a pas la même taille dans le plan et dans la ferme (plus de 10 % d'écart sur la longueur ou la largeur), l'aperçu affiche les deux tailles, sans bloquer.
+Un bâtiment dont la zone abritée est écartée, pour n'importe quelle raison (zone déjà dans la ferme, ou sous-zone d'une zone déjà dans la ferme), est écarté avec elle.
+
+Les bâtiments du plan qui sont dans la ferme sous leur nom servent de calage (« Caler sur »). Un nom porté par plusieurs bâtiments de la ferme n'est jamais proposé : on ne saurait sur lequel caler, l'aperçu le dit (« 2 bâtiments s'appellent Tunnel dans la ferme : renommez-en un pour caler dessus »). S'il ne reste aucun calage, le plan se pose au centre de la vue.
+
+Si la longueur et la largeur du bâtiment de calage sont inversées entre le plan et la ferme (à 10 % près), le calage ajoute un quart de tour (90°) et le dit. Sinon, si sa taille diffère de plus de 10 % sur la longueur ou la largeur, l'aperçu affiche les deux tailles, sans bloquer.
 
 ## Refus
 
