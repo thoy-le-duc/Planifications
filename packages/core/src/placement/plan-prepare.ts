@@ -126,7 +126,7 @@ function plafonner(erreurs: readonly string[], total = erreurs.length): string[]
  * Un nom tel que l'appli le compare : formes de compatibilité Unicode ramenées (NFKC : « Ｓ » est « S »), espaces internes (insécables
  * comprises) ramenées à une seule, puis sans casse, ni accents, ni espaces autour (`nomComparable`).
  */
-const nomDePlan = (nom: string): string => nomComparable(nom.normalize('NFKC').replace(/\s+/g, ' '));
+export const nomDePlan = (nom: string): string => nomComparable(nom.normalize('NFKC').replace(/\s+/g, ' '));
 
 /** Ce que lit un champ : sa valeur, ou null avec l'erreur notée. Seules les ERREURS_MAX + 1 premières sont gardées, toutes comptées. */
 class Lecteur {

@@ -121,6 +121,7 @@ export {
   elementsDejaPresents,
   elementsTropLoin,
   lirePlanPrepare,
+  nomDePlan,
   poserPlan,
   poserPlanCale,
   refusDeLAppli,
