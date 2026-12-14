@@ -15,7 +15,8 @@ import type { RequeteSurveillee } from '@planif/sync';
 import type { TypeBatiment } from '@planif/core';
 import type { EditeurDuBouton } from './dupliquer-bouton.tsx';
 import type * as ModuleImport from './import-plan.tsx';
-import { TYPES_BATIMENT, versRepereZone, type RepereZone } from '@planif/core/placement';
+import type * as ModuleRetrait from './retrait.tsx';
+import { TYPES_BATIMENT, versRepereZone, type PorteeRetrait, type RepereZone } from '@planif/core/placement';
 import { bandesDeLaZone, decouperSerres, type InfoBande, type RangementBandes, rangerDansBandes } from './bandes-serre.ts';
 import type { MouvementBloc } from './bloc.ts';
 import type { ProprietesChamp, ProprietesModale } from './composants.tsx';
@@ -657,7 +658,9 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
   // T95 : la fiche « Importer un plan », ouverte tant que son module est là (le navigateur le garde), et l'échec de son chargement.
   const [mImport, setMImport] = useState<typeof ModuleImport | null>(null);
   const [echecImport, setEchecImport] = useState(false);
-  const [surOuvrir, ...versBrouillon] = editeur;
+  const [surOuvrir, batimentsB, planchesB, creationB, choisir, deja, contoursB, ecrire, porte, fermeId, jour] = editeur;
+  // T97 : « Vider le plan » et sa confirmation, chargée à la demande (la portée est gardée telle quelle : la confirmation relit la ferme si elle change).
+  const [retrait, setRetrait] = useState<{ readonly m: typeof ModuleRetrait; readonly portee: PorteeRetrait } | null>(null);
   // Les fenêtres du menu (« Nouveau bâtiment », « Importer un plan ») se rendent dans la feuille de l'éditeur, hors de la barre : les
   // règles de la barre du téléphone (`.pl-barre:not(.pl-barre-colonne) .pl-bouton`, `… .pl-aide`) ne les atteignent pas.
   const [feuille, setFeuille] = useState<Element | null>(null);
@@ -729,6 +732,24 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
           >
             Importer un plan
           </button>
+          <button
+            type="button"
+            className="pl-bouton"
+            onClick={() => {
+              fermer();
+              setEchecImport(false);
+              import('./retrait.tsx').then(
+                (m) => {
+                  setRetrait({ m, portee: { sorte: 'plan' } });
+                },
+                () => {
+                  setEchecImport(true);
+                },
+              );
+            }}
+          >
+            Vider le plan
+          </button>
           {parcelle && (
             <p role="status" className="pl-aide">
               Choisissez la zone dans la liste « Zones » : « Dessiner depuis les planches » la dessine d’un tap, ou « Tracer le contour » sommet par sommet.
@@ -756,9 +777,23 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
         )}
       {echecImport && (
         <p role="alert" className="pl-message pl-erreur">
-          Impossible de charger l’import : vérifiez la connexion, puis réessayez.
+          Impossible de charger cette fenêtre : vérifiez la connexion, puis réessayez.
         </p>
       )}
+      {retrait !== null &&
+        horsDeLaBarre(
+          <retrait.m.ConfirmationRetrait
+            portee={retrait.portee}
+            porte={porte}
+            fermeId={fermeId}
+            jour={jour}
+            deja={deja}
+            ecrire={ecrire}
+            fermer={() => {
+              setRetrait(null);
+            }}
+          />,
+        )}
       {mImport !== null &&
         horsDeLaBarre(
           <mImport.FicheImport
@@ -770,7 +805,12 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
               () => {
                 setMImport(null);
               },
-              ...versBrouillon,
+              batimentsB,
+              planchesB,
+              creationB,
+              choisir,
+              deja,
+              contoursB,
             ]}
           />,
         )}

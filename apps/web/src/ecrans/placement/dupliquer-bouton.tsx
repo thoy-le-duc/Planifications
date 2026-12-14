@@ -5,8 +5,10 @@
  */
 import { useState, type ReactElement } from 'react';
 import type { Batiment, Planche } from './donnees.ts';
-import type { PorteDonnees } from '@planif/sync';
+import type { ChangementPlacement, PorteDonnees } from '@planif/sync';
 import type { EditeurDeLaDuplication, FicheDuplication, LigneEmplacement } from './duplication.tsx';
+import type * as ModuleRetrait from './retrait.tsx';
+import type { PorteeRetrait } from '@planif/core/placement';
 import type { ZoneAffichee } from './EditeurPlacement.tsx';
 
 const estSerre = (b: Batiment): boolean => (b.type === 'serre_tunnel' || b.type === 'serre_chapelle') && b.zoneId !== null;
@@ -26,7 +28,14 @@ export function cibleDuplication(batiment: Batiment | undefined, zone: ZoneAffic
  * l'enregistrement : `ouvrirFiche` sans zone), puis ce que la fiche reçoit (les brouillons où poser les copies, choisir la première,
  * le nombre de changements déjà au brouillon).
  */
-export type EditeurDuBouton = EditeurDeLaDuplication extends readonly [unknown, ...infer Reste] ? readonly [charger: () => void, ...Reste] : never;
+export type EditeurDuBouton = readonly [charger: () => void, ...ResteDeLaDuplication, ...OutilsDuRetrait];
+type ResteDeLaDuplication = EditeurDeLaDuplication extends readonly [unknown, ...infer Reste] ? Reste : never;
+
+/**
+ * T97 : ce que le retrait reçoit de l'éditeur, à la suite : écrire un lot hors du brouillon (l'éditeur en garde l'annulation), la porte pour
+ * lire la base (le retrait, la duplication), la ferme ouverte et le jour.
+ */
+export type OutilsDuRetrait = readonly [ecrire: (lot: readonly ChangementPlacement[]) => Promise<void>, porte: Pick<PorteDonnees, 'lire'>, fermeId: string, jour: string];
 
 export interface ProprietesDupliquer {
   readonly batiment: Batiment | undefined;
@@ -37,8 +46,6 @@ export interface ProprietesDupliquer {
   /** Un enregistrement est en cours : « Dupliquer » attend. */
   readonly occupe: boolean;
   readonly nouvelId: () => string;
-  /** La base locale : la fiche y lit tous les emplacements de l'élément (placés ou non, toutes sortes) à son ouverture. */
-  readonly porte: PorteDonnees;
   readonly editeur: EditeurDuBouton;
 }
 
@@ -46,7 +53,11 @@ export interface ProprietesDupliquer {
 export function Dupliquer(p: ProprietesDupliquer): ReactElement | null {
   const [fiche, setFiche] = useState<{ readonly racineId: string; readonly emplacements: readonly LigneEmplacement[]; readonly m: { readonly FicheDuplication: typeof FicheDuplication } } | null>(null);
   const [echec, setEchec] = useState<string | null>(null);
-  const [charger, ...reste] = p.editeur;
+  const [charger, batiments, planches, creation, choisir, deja, contours, ecrire, porte, fermeId, jour] = p.editeur;
+  // T97 : « Retirer ce bâtiment » (un bâtiment de la ferme, pas du brouillon) et sa confirmation, chargée à la demande.
+  // La portée est gardée telle quelle : la confirmation relit la ferme quand elle change.
+  const [retrait, setRetrait] = useState<{ readonly m: typeof ModuleRetrait; readonly portee: PorteeRetrait } | null>(null);
+  const aRetirer = p.batiment !== undefined && !p.batiment.nouveau ? p.batiment.id : null;
   const cible = cibleDuplication(p.batiment, p.zone, p.batiments);
   return (
     <>
@@ -63,7 +74,7 @@ export function Dupliquer(p: ProprietesDupliquer): ReactElement | null {
               .then(
                 async (m) => {
                   try {
-                    setFiche({ racineId: cible, m, emplacements: await m.lireEmplacements(p.porte, cible) });
+                    setFiche({ racineId: cible, m, emplacements: await m.lireEmplacements(porte, cible) });
                   } catch {
                     setEchec('La base du téléphone n’a pas pu être lue : réessayez, puis rechargez la page si cela persiste.');
                   }
@@ -77,10 +88,43 @@ export function Dupliquer(p: ProprietesDupliquer): ReactElement | null {
           Dupliquer
         </button>
       )}
+      {aRetirer !== null && (
+        <button
+          type="button"
+          className="pl-bouton"
+          disabled={p.occupe}
+          onClick={() => {
+            setEchec(null);
+            import('./retrait.tsx').then(
+              (m) => {
+                setRetrait({ m, portee: { sorte: 'batiment', batimentId: aRetirer } });
+              },
+              () => {
+                setEchec('Impossible de charger le retrait : vérifiez la connexion, puis réessayez.');
+              },
+            );
+          }}
+        >
+          Retirer ce bâtiment
+        </button>
+      )}
       {echec !== null && (
         <p role="alert" className="pl-message pl-erreur">
           {echec}
         </p>
+      )}
+      {retrait !== null && (
+        <retrait.m.ConfirmationRetrait
+          portee={retrait.portee}
+          porte={porte}
+          fermeId={fermeId}
+          jour={jour}
+          deja={deja}
+          ecrire={ecrire}
+          fermer={() => {
+            setRetrait(null);
+          }}
+        />
       )}
       {fiche !== null && (
         <fiche.m.FicheDuplication
@@ -90,7 +134,7 @@ export function Dupliquer(p: ProprietesDupliquer): ReactElement | null {
           emplacements={fiche.emplacements}
           infos={p.infos}
           nouvelId={p.nouvelId}
-          editeur={[() => { setFiche(null); }, ...reste]}
+          editeur={[() => { setFiche(null); }, batiments, planches, creation, choisir, deja, contours]}
         />
       )}
     </>

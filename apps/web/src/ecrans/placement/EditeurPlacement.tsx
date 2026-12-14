@@ -1129,11 +1129,16 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
     setOccupe(false);
   }
 
+  /** Écrit un lot hors du brouillon (l'origine, T97 : un retrait) ; « Annuler l'enregistrement » le défait. */
+  async function ecrireSeul(liste: readonly ChangementPlacement[]): Promise<void> {
+    const entree = await ecrire(liste);
+    if (entree !== null) setDernier(entree);
+  }
+
   async function poserOrigine(position: Position): Promise<void> {
     // La photo ne bouge pas quand l'origine change de la position météo au lieu cliqué.
     setCentreGeo(centreEffectif);
-    const entree = await ecrire([{ sorte: 'origine', origine: { latitude: position.latitude, longitude: position.longitude } }]);
-    if (entree !== null) setDernier(entree);
+    await ecrireSeul([{ sorte: 'origine', origine: { latitude: position.latitude, longitude: position.longitude } }]);
   }
 
   // ── Gestes ────────────────────────────────────────────────────────────────────────────────────
@@ -1545,8 +1550,9 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
         Annuler l’enregistrement
       </button>
     ) : null;
-  // T90, T95 : ce que « Dupliquer » et « Importer un plan » (morceau de la zone) reçoivent pour poser au brouillon, un seul tableau.
-  const versBrouillon: ModuleZone.EditeurDuMenu = [ouvrirFiche, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length, setBrouillonZ];
+  // T90, T95, T97 : ce que « Dupliquer », « Importer un plan » et le retrait (morceau de la zone) reçoivent, un seul tableau : poser au
+  // brouillon, puis écrire un lot hors du brouillon (son annulation gardée), lire la ferme ouverte, le jour.
+  const versBrouillon: ModuleZone.EditeurDuMenu = [ouvrirFiche, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length, setBrouillonZ, ecrireSeul, porte, fermeId, jour];
   const barre = edition ? (
     <div data-testid="barre-doigt" className={`pl-barre${surOrdinateur ? ' pl-barre-colonne' : ''}`}>
       <button type="button" data-testid="verrouiller-plan" className="pl-bouton" disabled={occupe} onClick={terminer}>
@@ -2122,7 +2128,6 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
                   infos={zonesInfo}
                   occupe={occupe}
                   nouvelId={idNeuf}
-                  porte={porte}
                   editeur={versBrouillon}
                 />
               )}
