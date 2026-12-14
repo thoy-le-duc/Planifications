@@ -374,6 +374,12 @@
   font-size: 16px;
 }
 
+/* T97 : « Vider le plan », un geste qui retire tout : en couleur de danger. */
+.pl-bouton.pl-danger {
+  border-color: var(--couleur-conflit);
+  color: var(--couleur-conflit);
+}
+
 .pl-bouton:disabled {
   opacity: 0.5;
 }

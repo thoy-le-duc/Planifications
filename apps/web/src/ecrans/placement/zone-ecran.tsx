@@ -9,13 +9,14 @@
  * Aucun import du morceau de l'éditeur (scripts/placement.test.ts) : ce module ne prend que des types, le cœur
  * et React. Ce qu'il emprunte à l'éditeur (champ, fenêtre, messages…) lui est donné dans `Outils`.
  */
-import { useId, useMemo, useState, type PointerEvent, type ReactElement, type ReactPortal, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useState, type PointerEvent, type ReactElement, type ReactPortal, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { RequeteSurveillee } from '@planif/sync';
 import type { TypeBatiment } from '@planif/core';
-import type { EditeurDuBouton } from './dupliquer-bouton.tsx';
+import { RAISON_BROUILLON, type EditeurDuBouton } from './dupliquer-bouton.tsx';
 import type * as ModuleImport from './import-plan.tsx';
-import { TYPES_BATIMENT, versRepereZone, type RepereZone } from '@planif/core/placement';
+import type * as ModuleRetrait from './retrait.tsx';
+import { TYPES_BATIMENT, versRepereZone, type PorteeRetrait, type RepereZone } from '@planif/core/placement';
 import { bandesDeLaZone, decouperSerres, type InfoBande, type RangementBandes, rangerDansBandes } from './bandes-serre.ts';
 import type { MouvementBloc } from './bloc.ts';
 import type { ProprietesChamp, ProprietesModale } from './composants.tsx';
@@ -657,7 +658,15 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
   // T95 : la fiche « Importer un plan », ouverte tant que son module est là (le navigateur le garde), et l'échec de son chargement.
   const [mImport, setMImport] = useState<typeof ModuleImport | null>(null);
   const [echecImport, setEchecImport] = useState(false);
-  const [surOuvrir, ...versBrouillon] = editeur;
+  const [surOuvrir, batimentsB, planchesB, creationB, choisir, deja, contoursB, ecrire, porte, fermeId, brouillonOuvert] = editeur;
+  // T97 relecture : « Vider le plan » refusé tant que l'éditeur a un état non enregistré, et dit pourquoi.
+  const [refusVider, setRefusVider] = useState(false);
+  // L'outil « Tracer un chemin » se charge d'avance en mode édition : le tracé démarre au toucher, et « Vider le plan » le voit aussitôt en cours.
+  useEffect(() => {
+    import('./chemins.tsx').catch(() => undefined);
+  }, []);
+  // T97 : « Vider le plan » et sa confirmation, chargée à la demande (la portée est gardée telle quelle : la confirmation relit la ferme si elle change).
+  const [retrait, setRetrait] = useState<{ readonly m: typeof ModuleRetrait; readonly portee: PorteeRetrait } | null>(null);
   // Les fenêtres du menu (« Nouveau bâtiment », « Importer un plan ») se rendent dans la feuille de l'éditeur, hors de la barre : les
   // règles de la barre du téléphone (`.pl-barre:not(.pl-barre-colonne) .pl-bouton`, `… .pl-aide`) ne les atteignent pas.
   const [feuille, setFeuille] = useState<Element | null>(null);
@@ -741,6 +750,35 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
           {raison}
         </p>
       )}
+      {/* T97 relecture : « Vider le plan », à part et au style de danger (hors du menu « Ajouter »), confirmé avant d'écrire. */}
+      <button
+        type="button"
+        className="pl-bouton pl-danger"
+        data-testid="vider-plan"
+        disabled={bloque && !brouillonOuvert}
+        aria-describedby={bloque && !brouillonOuvert ? idRaison : undefined}
+        onClick={() => {
+          setOuvert(false);
+          setEchecImport(false);
+          setRefusVider(brouillonOuvert);
+          if (brouillonOuvert) return;
+          import('./retrait.tsx').then(
+            (m) => {
+              setRetrait({ m, portee: { sorte: 'plan' } });
+            },
+            () => {
+              setEchecImport(true);
+            },
+          );
+        }}
+      >
+        Vider le plan
+      </button>
+      {refusVider && brouillonOuvert && (
+        <p role="alert" className="pl-message pl-erreur">
+          {RAISON_BROUILLON}
+        </p>
+      )}
       {formulaire &&
         horsDeLaBarre(
           <FormulaireBatiment
@@ -756,9 +794,21 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
         )}
       {echecImport && (
         <p role="alert" className="pl-message pl-erreur">
-          Impossible de charger l’import : vérifiez la connexion, puis réessayez.
+          Impossible de charger cette fenêtre : vérifiez la connexion, puis réessayez.
         </p>
       )}
+      {retrait !== null &&
+        horsDeLaBarre(
+          <retrait.m.ConfirmationRetrait
+            portee={retrait.portee}
+            porte={porte}
+            fermeId={fermeId}
+            ecrire={ecrire}
+            fermer={() => {
+              setRetrait(null);
+            }}
+          />,
+        )}
       {mImport !== null &&
         horsDeLaBarre(
           <mImport.FicheImport
@@ -770,7 +820,12 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
               () => {
                 setMImport(null);
               },
-              ...versBrouillon,
+              batimentsB,
+              planchesB,
+              creationB,
+              choisir,
+              deja,
+              contoursB,
             ]}
           />,
         )}
