@@ -27,6 +27,7 @@ import {
   nomDePlan,
   poserPlan,
   poserPlanCale,
+  quartDeTourCalage,
   refusDeLAppli,
   repereZone,
   validerContour,
@@ -290,6 +291,7 @@ const STYLE_PLANCHE = { fill: 'var(--couleur-orange)', stroke: 'none' } as const
 function Dessin({ plan, exclus }: { readonly plan: PlanPrepare; readonly exclus: ElementsDejaPresents['exclus'] }): ReactElement {
   // T96 : ce qui est déjà dans la ferme se dessine estompé.
   const estompe = (liste: readonly number[], i: number): { readonly opacity?: number } => (liste.includes(i) ? { opacity: 0.3 } : {});
+  const ecarte = (liste: readonly number[], i: number): 'true' | undefined => (liste.includes(i) ? 'true' : undefined);
   let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
   const etendre = (x: number, y: number, d: number): void => {
     x0 = Math.min(x0, x - d);
@@ -308,14 +310,14 @@ function Dessin({ plan, exclus }: { readonly plan: PlanPrepare; readonly exclus:
   return (
     <svg data-testid="dessin-import-plan" viewBox={vue} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Dessin du plan, le nord en haut" style={{ width: '100%', maxHeight: '40vh', background: 'var(--couleur-fond)' }}>
       {plan.zones.map((z, i) => (
-        <polygon key={`z${z.ref}`} points={z.contour.map(([x, y]) => `${String(x)},${String(y)}`).join(' ')} {...TRAIT} style={{ ...STYLE_ZONE, ...estompe(exclus.zones, i) }} />
+        <polygon key={`z${z.ref}`} points={z.contour.map(([x, y]) => `${String(x)},${String(y)}`).join(' ')} {...TRAIT} data-ecarte={ecarte(exclus.zones, i)} style={{ ...STYLE_ZONE, ...estompe(exclus.zones, i) }} />
       ))}
       {plan.batiments.map((b, i) => (
-        <polygon key={`b${b.ref}`} points={coins(b)} {...TRAIT} style={{ ...STYLE_BATIMENT, ...estompe(exclus.batiments, i) }} />
+        <polygon key={`b${b.ref}`} points={coins(b)} {...TRAIT} data-ecarte={ecarte(exclus.batiments, i)} style={{ ...STYLE_BATIMENT, ...estompe(exclus.batiments, i) }} />
       ))}
       {plan.planches.map((p, i) => (
         // Deux planches peuvent porter le même code dans deux zones : le rang les distingue.
-        <polygon key={`p${String(i)}`} points={coins(p)} {...TRAIT} style={{ ...STYLE_PLANCHE, ...estompe(exclus.planches, i) }} />
+        <polygon key={`p${String(i)}`} points={coins(p)} {...TRAIT} data-ecarte={ecarte(exclus.planches, i)} style={{ ...STYLE_PLANCHE, ...estompe(exclus.planches, i) }} />
       ))}
       <circle cx={mm(c.x)} cy={mm(c.y)} r={mm(marge / 2)} style={{ fill: 'var(--couleur-encre)' }} />
     </svg>
@@ -432,7 +434,7 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
     const i = accepte.plan.batiments.findIndex((b) => b.ref === refCalage);
     const duPlan = accepte.plan.batiments[i];
     const deLaFerme = duPlan === undefined ? undefined : ferme?.batiments.find((b) => nomDePlan(b.nom) === nomDePlan(duPlan.nom));
-    return duPlan === undefined || deLaFerme === undefined ? null : { i, duPlan, deLaFerme, ecart: ecartDeTailleCalage(duPlan, deLaFerme) };
+    return duPlan === undefined || deLaFerme === undefined ? null : { i, duPlan, deLaFerme, ecart: ecartDeTailleCalage(duPlan, deLaFerme), quartDeTour: quartDeTourCalage(duPlan, deLaFerme) };
   }, [accepte, refCalage, ferme]);
   const cap0 = lu(orientation);
   const orientationValide = calage !== null || (cap0 >= 0 && cap0 <= ORIENTATION_MAX);
@@ -442,7 +444,7 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
     const entiere =
       calage === null
         ? poserPlan(accepte.plan, { centre: p.centre, orientationDeg: cap0 })
-        : poserPlanCale(accepte.plan, { batiment: calage.i, centre: calage.deLaFerme.centre, orientationDeg: calage.deLaFerme.orientationDeg }, retourne);
+        : poserPlanCale(accepte.plan, { batiment: calage.i, centre: calage.deLaFerme.centre, orientationDeg: calage.deLaFerme.orientationDeg, quartDeTour: calage.quartDeTour }, retourne);
     return ceQuiSeraCree(accepte.plan, entiere, accepte.presents.exclus).pose;
   }, [accepte, orientationValide, calage, cap0, retourne, p.centre]);
   // Les éléments créés qui sortiraient des 5 000 m autour de l'origine de la ferme, ou du centre de leur zone.
@@ -557,6 +559,11 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
                   : '1 planche est hors de la case ou du contour de sa zone : vérifiez-la après la pose.'}
               </p>
             )}
+            {accepte.presents.calagesAmbigus.map((a) => (
+              <p key={a.nom} role="status" data-testid="calage-ambigu-import-plan" className="pl-aide">
+                {`${String(a.nombre)} bâtiments s’appellent ${a.nom} dans la ferme : renommez-en un pour caler dessus.`}
+              </p>
+            ))}
             {calages.length > 0 && (
               <label className="pl-champ">
                 <span>Caler sur</span>
@@ -611,6 +618,11 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
                 >
                   Retourner de 180°
                 </button>
+                {calage.quartDeTour && (
+                  <p role="status" data-testid="calage-quart-de-tour-import-plan" className="pl-aide">
+                    {`« ${calage.duPlan.nom} » a sa longueur et sa largeur inversées entre le plan et la ferme : le calage le tourne de 90° de plus.`}
+                  </p>
+                )}
                 {calage.ecart !== null && (
                   <p role="status" data-testid="ecart-taille-import-plan" className="pl-aide">
                     {`« ${calage.duPlan.nom} » mesure ${metres(calage.ecart.plan.longueurM)} × ${metres(calage.ecart.plan.largeurM)} m dans le plan, et ${metres(calage.ecart.ferme.longueurM)} × ${metres(calage.ecart.ferme.largeurM)} m dans la ferme : vérifiez qu’il s’agit bien du même bâtiment.`}
