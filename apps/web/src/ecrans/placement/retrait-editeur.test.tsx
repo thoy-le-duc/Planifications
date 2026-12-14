@@ -421,4 +421,37 @@ describe('T97 : un lieu de rangement qui contient des outils est retenu, avec so
     await attendre(() => b.placements.length === 1 && vivants('batiment') === 0, 'plan vidé');
     expect(vivants('point_plan')).toBe(1);
   });
+
+  it('des gouttières (fraises hors-sol) : « Vider le plan » retire la libre, garde celle qu’une série occupe, et l’annulation rétablit la libre', async () => {
+    const G_LIBRE = id(0xe1);
+    const G_OCCUPEE = id(0xe2);
+    const b = await ouvrir({
+      avant: (base) => {
+        for (const [g, code] of [[G_LIBRE, 'G1'], [G_OCCUPEE, 'G2']] as const) {
+          base.recevoir(
+            `INSERT INTO emplacement (id, ferme_id, zone_id, code, sorte, longueur_m, largeur_m, nombre_places, nombre_pains, actif_du, actif_au, remplace, placement_x_m, placement_y_m, orientation_deg, cree_le, modifie_le, supprime_le)
+             VALUES (?, ?, ?, ?, 'gouttiere', 12, NULL, 48, 96, '2020-01-01', NULL, '[]', NULL, NULL, NULL, ?, ?, NULL)`,
+            [g, FERME, ZONE_TUNNEL, code, HORO, HORO],
+          );
+        }
+        base.recevoir(
+          `INSERT INTO occupation (id, ferme_id, emplacement_id, serie_id, longueur_m, prevu_du, prevu_au, cree_le, modifie_le, supprime_le) VALUES (?, ?, ?, ?, 12, '2026-03-01', '2099-07-01', ?, ?, NULL)`,
+          [id(0xe3), FERME, G_OCCUPEE, SERIES[0], HORO, HORO],
+        );
+      },
+    });
+    const avant = photo(HISTORIQUE);
+    await ouvrirConfirmationPlan();
+    expect(gardes()).toContain('Gardé : Tunnel 1 (1 série)');
+    await toucher(bouton(BR.retirer, confirmation()));
+    await attendre(() => b.placements.length === 1 && vivants('batiment') === 0, 'plan vidé');
+    expect(lignes("SELECT code FROM emplacement WHERE sorte = 'gouttiere' AND supprime_le IS NULL").map((g) => g.code)).toEqual(['G2']);
+    expect(lignes("SELECT nombre_places AS p, nombre_pains AS n FROM emplacement WHERE id = ?", [G_LIBRE])[0]).toEqual({ p: 48, n: 96 });
+    await attendre(() => un(T.annuler) !== null, '« Annuler l’enregistrement »');
+    const a = un(T.annuler);
+    if (a !== null) await toucher(a);
+    await attendre(() => vivants('batiment') === 3, 'plan rétabli');
+    expect(lignes("SELECT code FROM emplacement WHERE sorte = 'gouttiere' AND supprime_le IS NULL ORDER BY code").map((g) => g.code)).toEqual(['G1', 'G2']);
+    for (const t of HISTORIQUE) expect(photo([t])[t], t).toEqual(avant[t]);
+  });
 });

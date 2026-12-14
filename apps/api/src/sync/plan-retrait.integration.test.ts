@@ -40,6 +40,8 @@ interface Plan {
   readonly zone: string;
   readonly sousZones: readonly [string, string];
   readonly planches: readonly [string, string, string];
+  /** Une gouttière (fraises hors-sol), dans la première sous-zone. */
+  readonly gouttiere: string;
   readonly lieu: string;
   readonly chemin: string;
   readonly point: string;
@@ -85,7 +87,7 @@ decrireAvecBase('T97')('T97 : retrait du plan par la synchro, et isolement entre
 
   /** Une serre (bâtiment, lieu de rangement sans outil, zone abritée, 2 sous-zones, 3 planches), un chemin et un point du plan, dans la ferme `f`. */
   async function planDe(f: string): Promise<Plan> {
-    const p: Plan = { batiment: randomUUID(), zone: randomUUID(), sousZones: [randomUUID(), randomUUID()], planches: [randomUUID(), randomUUID(), randomUUID()], lieu: randomUUID(), chemin: randomUUID(), point: randomUUID() };
+    const p: Plan = { batiment: randomUUID(), zone: randomUUID(), sousZones: [randomUUID(), randomUUID()], planches: [randomUUID(), randomUUID(), randomUUID()], lieu: randomUUID(), chemin: randomUUID(), point: randomUUID(), gouttiere: randomUUID() };
     await sql(`INSERT INTO zone (id, ferme_id, nom, type_abri) VALUES ($1, $2, $3, 'serre')`, [p.zone, f, `Serre ${p.zone.slice(0, 6)}`]);
     for (const [i, z] of p.sousZones.entries()) {
       await sql(`INSERT INTO zone (id, ferme_id, nom, zone_parente_id, type_abri) VALUES ($1, $2, $3, $4, 'serre')`, [z, f, `Bande ${String(i + 1)} ${z.slice(0, 6)}`, p.zone]);
@@ -93,6 +95,7 @@ decrireAvecBase('T97')('T97 : retrait du plan par la synchro, et isolement entre
     for (const [i, e] of p.planches.entries()) {
       await sql(`INSERT INTO emplacement (id, ferme_id, zone_id, code, sorte, longueur_m, largeur_m, actif_du) VALUES ($1, $2, $3, $4, 'planche', 30, 0.75, '2026-01-01')`, [e, f, p.sousZones[i % 2], `P${String(i + 1)}`]);
     }
+    await sql(`INSERT INTO emplacement (id, ferme_id, zone_id, code, sorte, longueur_m, nombre_places, nombre_pains, actif_du) VALUES ($1, $2, $3, 'G1', 'gouttiere', 12, 48, 96, '2026-01-01')`, [p.gouttiere, f, p.sousZones[0]]);
     await sql(`INSERT INTO batiment (id, ferme_id, nom, type, longueur_m, largeur_m, hauteur_m, centre_x_m, centre_y_m, orientation_deg, zone_id) VALUES ($1, $2, $3, 'serre_tunnel', 40, 10, 4, 0, 0, 0, $4)`, [p.batiment, f, `Serre ${p.batiment.slice(0, 6)}`, p.zone]);
     await sql(`INSERT INTO lieu_rangement (id, ferme_id, batiment_id) VALUES ($1, $2, $3)`, [p.lieu, f, p.batiment]);
     await sql(`INSERT INTO chemin (id, ferme_id, nom, points, largeur_m) VALUES ($1, $2, 'Allée', $3::jsonb, 2)`, [p.chemin, f, JSON.stringify([{ x: 0, y: 0 }, { x: 10, y: 0 }])]);
@@ -104,6 +107,7 @@ decrireAvecBase('T97')('T97 : retrait du plan par la synchro, et isolement entre
   const ordreDuCoeur = (p: Plan): Ecriture[] => [
     retire('lieu_rangement', p.lieu),
     ...p.planches.map((e) => retire('emplacement', e)),
+    retire('emplacement', p.gouttiere),
     retire('batiment', p.batiment),
     ...p.sousZones.map((z) => retire('zone', z)),
     retire('zone', p.zone),
@@ -113,6 +117,7 @@ decrireAvecBase('T97')('T97 : retrait du plan par la synchro, et isolement entre
   const toutes = (p: Plan): [Table, string][] => [
     ['lieu_rangement', p.lieu],
     ...p.planches.map((e): [Table, string] => ['emplacement', e]),
+    ['emplacement', p.gouttiere],
     ['batiment', p.batiment],
     ...p.sousZones.map((z): [Table, string] => ['zone', z]),
     ['zone', p.zone],
@@ -124,6 +129,16 @@ decrireAvecBase('T97')('T97 : retrait du plan par la synchro, et isolement entre
     const p = await planDe(ferme);
     expect(await lot(ordreDuCoeur(p))).toEqual({ status: 200, refus: [] });
     for (const [t, i] of toutes(p)) expect(await colonne(t, i), `${t} ${i}`).not.toBeNull();
+  });
+
+  it('une gouttière du lot (fraises hors-sol) : retirée avec les planches, rétablie par l’annulation, ses places et ses pains inchangés', async () => {
+    const p = await planDe(ferme);
+    expect(await lot(ordreDuCoeur(p))).toEqual({ status: 200, refus: [] });
+    expect(await colonne('emplacement', p.gouttiere)).not.toBeNull();
+    const inverse = [...ordreDuCoeur(p)].reverse().map((e) => retire(e.table, e.id, null));
+    expect(await lot(inverse)).toEqual({ status: 200, refus: [] });
+    const g = (await base.pool.query<{ supprime_le: unknown; nombre_places: number; nombre_pains: number; sorte: string }>(`SELECT supprime_le, nombre_places, nombre_pains, sorte FROM emplacement WHERE id = $1`, [p.gouttiere])).rows[0];
+    expect(g).toMatchObject({ supprime_le: null, nombre_places: 48, nombre_pains: 96, sorte: 'gouttiere' });
   });
 
   it('l’annulation (supprime_le remis à null, dans l’ordre inverse) est acceptée aussi : tout est rétabli', async () => {

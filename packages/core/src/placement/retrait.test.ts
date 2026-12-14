@@ -9,7 +9,7 @@
  *   FermePourRetrait (lignes NON supprimées de la ferme ouverte, repère et colonnes de la base, en camelCase) :
  *     batiments:   { id, nom, zoneId: string | null }[]
  *     zones:       { id, nom, parentId: string | null }[]
- *     planches:    { id, code, zoneId }[]                                 (emplacements)
+ *     planches:    { id, code, zoneId, sorte?: string }[]                 (TOUS les emplacements : planche, rang, gouttière)
  *     chemins:     { id }[],  points: { id, nom?: string }[]                            (points du plan)
  *     lieux:       { id, batimentId: string | null, pointId: string | null }[]   (lieux de rangement)
  *     places:      { id, lieuId, nom }[],  outils: { id, lieuId }[]          (places et outils actifs rangés dans un lieu)
@@ -401,5 +401,39 @@ describe('T97 : un lieu de rangement posé sur un point du plan', () => {
     const r = calculerRetrait(f, { sorte: 'plan' }, AUJOURDHUI);
     expect(r.gardes).toEqual([]);
     expect(r.comptes).toEqual({ batiments: 0, zones: 0, planches: 0, chemins: 1, points: 2, lieux: 1 });
+  });
+});
+
+describe('T97 : toutes les sortes d’emplacement (gouttières des fraises hors-sol)', () => {
+  /** Une zone « Hors-sol » avec une gouttière libre (g1), une gouttière occupée par une série prévue (g2), un rang libre (r1) et une planche libre (p1). */
+  const horsSol = (): FermePourRetrait => ({
+    ...vide(),
+    zones: [{ id: 'z', nom: 'Hors-sol', parentId: null }],
+    planches: [
+      { id: 'g1', code: 'G1', zoneId: 'z', sorte: 'gouttiere' },
+      { id: 'g2', code: 'G2', zoneId: 'z', sorte: 'gouttiere' },
+      { id: 'r1', code: 'R1', zoneId: 'z', sorte: 'rang' },
+      { id: 'p1', code: 'P1', zoneId: 'z', sorte: 'planche' },
+    ],
+    occupations: [{ emplacementId: 'g2', serie: { id: 's', statut: 'prevue' }, plantation: null }],
+  });
+
+  it('vider le plan : la gouttière libre, le rang et la planche sont retirés ; la gouttière occupée est gardée avec sa zone (« 1 série »)', () => {
+    const r = calculerRetrait(horsSol(), { sorte: 'plan' }, AUJOURDHUI);
+    expect(ids(r, 'emplacement').sort()).toEqual(['g1', 'p1', 'r1']);
+    expect(r.comptes.planches).toBe(3);
+    expect(r.gardes).toEqual([{ id: 'z', nom: 'Hors-sol', raison: '1 série' }]);
+    expect(ids(r, 'zone')).toEqual([]);
+  });
+
+  it('une gouttière occupée par une plantation en place, ou prévue dans une saison pas finie, est gardée de même ; terminée, elle part', () => {
+    const f: FermePourRetrait = {
+      ...horsSol(),
+      occupations: [{ emplacementId: 'g1', serie: null, plantation: { id: 'pl', dateArrachage: null } }, { emplacementId: 'g2', serie: { id: 's', statut: 'terminee' }, plantation: null }],
+      assolements: [{ id: 'a', zoneId: null, emplacementId: 'r1', saisonFin: '2099-12-31' }],
+    };
+    const r = calculerRetrait(f, { sorte: 'plan' }, AUJOURDHUI);
+    expect(ids(r, 'emplacement').sort()).toEqual(['g2', 'p1']);
+    expect(r.gardes).toEqual([{ id: 'z', nom: 'Hors-sol', raison: '1 plantation, 1 assolement' }]);
   });
 });
