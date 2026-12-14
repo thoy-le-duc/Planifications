@@ -12,6 +12,7 @@
  *     planches:    { id, code, zoneId }[]                                 (emplacements)
  *     chemins:     { id }[],  points: { id }[]                            (points du plan)
  *     lieux:       { id, batimentId: string | null, pointId: string | null }[]   (lieux de rangement)
+ *     places:      { id, lieuId, nom }[],  outils: { id, lieuId }[]          (places et outils actifs rangés dans un lieu)
  *     occupations: { emplacementId, serie: { id, statut } | null, plantation: { id, dateArrachage: string | null } | null }[]
  *                  (série ou plantation SUPPRIMÉE : null)
  *     assolements: { id, zoneId: string | null, emplacementId: string | null, saisonFin: string }[]
@@ -36,6 +37,14 @@
  *     refus:   null, ou, au-delà de ECRITURES_MAX_PAR_LOT (500) lignes, « Trop d'éléments pour un seul retrait : retirez d'abord quelques serres
  *              une par une » (avec le compte : « 501 éléments »)
  *
+ *   Un lieu de rangement qui contient encore des outils ou des places est RETENU (décision du chef) : il est gardé, avec le bâtiment qu'il range
+ *   (et la zone que ce bâtiment abrite) ; le reste se retire normalement. `gardes` les liste aussi (ids distincts de ceux des zones) :
+ *     - le lieu : nom = nom du bâtiment, puis « , » et le nom de sa place (ou de ses places, séparées par « , ») ; raison « 3 outils rangés » (ou, sans
+ *       outil, « 1 place », « 2 places ») ;
+ *     - le bâtiment : nom du bâtiment, raison « rangement de 3 outils » (ou « rangement de 1 place ») ;
+ *     - la zone abritée : raison « abrite Hangar atelier ». Ses sous-zones et planches non retenues se retirent.
+ *   L'ordre des `gardes` n'est pas fixé entre genres (les tests comparent sans l'ordre).
+ *
  *   Retirer un bâtiment : le bâtiment, ses lieux de rangement, sa zone abritée, ses sous-zones et leurs planches, sauf le retenu ; rien d'autre
  *   (ni chemins, ni autres bâtiments). Vider le plan : tous les bâtiments, chemins, points, lieux, zones et planches, sauf le retenu.
  */
@@ -44,7 +53,7 @@ import { ECRITURES_MAX_PAR_LOT } from '@planif/core';
 import { calculerRetrait, type FermePourRetrait } from '@planif/core/placement';
 
 const AUJOURDHUI = '2026-12-14';
-const vide = (): FermePourRetrait => ({ batiments: [], zones: [], planches: [], chemins: [], points: [], lieux: [], occupations: [], assolements: [] });
+const vide = (): FermePourRetrait => ({ batiments: [], zones: [], planches: [], chemins: [], points: [], lieux: [], places: [], outils: [], occupations: [], assolements: [] });
 
 /**
  * Une serre « Serre A » (b1, abrite zS) avec 2 zones : « A1 » (zA : planches A1-1, A1-2) et « A2 » (zB : planche A2-1) ; la planche A1-1 est
@@ -58,6 +67,8 @@ function serre(): FermePourRetrait {
     chemins: [{ id: 'c1' }],
     points: [{ id: 'pt1' }],
     lieux: [{ id: 'l1', batimentId: 'b1', pointId: null }, { id: 'l2', batimentId: 'b2', pointId: null }],
+    places: [],
+    outils: [],
     occupations: [{ emplacementId: 'pA1', serie: { id: 's1', statut: 'prevue' }, plantation: null }],
     assolements: [],
   };
@@ -295,5 +306,71 @@ describe('T97 règle 6 : la ferme ouverte seulement', () => {
     calculerRetrait(f, { sorte: 'plan' }, AUJOURDHUI);
     calculerRetrait(f, { sorte: 'batiment', batimentId: 'b1' }, AUJOURDHUI);
     expect(JSON.stringify(f)).toBe(avant);
+  });
+});
+
+describe('T97 : un lieu de rangement qui contient des outils ou des places est retenu', () => {
+  /** « Hangar atelier » (b), sa zone abritée « Hangar atelier » (z, une planche pz), son lieu l avec la place « mur nord » et 3 outils ; plus un hangar libre (b2, lieu l2 vide). */
+  function atelier(): FermePourRetrait {
+    return {
+      ...vide(),
+      batiments: [{ id: 'b', nom: 'Hangar atelier', zoneId: 'z' }, { id: 'b2', nom: 'Remise', zoneId: null }],
+      zones: [{ id: 'z', nom: 'Hangar atelier', parentId: null }],
+      planches: [{ id: 'pz', code: 'H1', zoneId: 'z' }],
+      lieux: [{ id: 'l', batimentId: 'b', pointId: null }, { id: 'l2', batimentId: 'b2', pointId: null }],
+      places: [{ id: 'pl', lieuId: 'l', nom: 'mur nord' }],
+      outils: [{ id: 'o1', lieuId: 'l' }, { id: 'o2', lieuId: 'l' }, { id: 'o3', lieuId: 'l' }],
+    };
+  }
+  const garde = (nom: string, raison: string): unknown => expect.objectContaining({ nom, raison });
+
+  it('retirer le bâtiment : lui, son lieu et sa zone abritée sont gardés ; seule la planche de la zone est retirée', () => {
+    const r = calculerRetrait(atelier(), { sorte: 'batiment', batimentId: 'b' }, AUJOURDHUI);
+    expect(r.ordre).toEqual([{ table: 'emplacement', id: 'pz' }]);
+    expect(r.comptes).toEqual({ batiments: 0, zones: 0, planches: 1, chemins: 0, points: 0, lieux: 0 });
+    expect(r.gardes).toHaveLength(3);
+    expect(r.gardes).toEqual(expect.arrayContaining([garde('Hangar atelier, mur nord', '3 outils rangés'), garde('Hangar atelier', 'rangement de 3 outils'), garde('Hangar atelier', 'abrite Hangar atelier')]));
+  });
+
+  it('vider le plan : l’atelier est gardé de même, la remise et son lieu vide sont retirés', () => {
+    const r = calculerRetrait(atelier(), { sorte: 'plan' }, AUJOURDHUI);
+    expect(r.ordre).toEqual([
+      { table: 'lieu_rangement', id: 'l2' },
+      { table: 'emplacement', id: 'pz' },
+      { table: 'batiment', id: 'b2' },
+    ]);
+    expect(r.gardes).toHaveLength(3);
+    expect(r.gardes).toEqual(expect.arrayContaining([garde('Hangar atelier, mur nord', '3 outils rangés'), garde('Hangar atelier', 'rangement de 3 outils')]));
+  });
+
+  it('un lieu qui ne contient que des places (aucun outil) est retenu aussi : « 1 place », « rangement de 1 place »', () => {
+    const f = { ...atelier(), outils: [] };
+    const r = calculerRetrait(f, { sorte: 'batiment', batimentId: 'b' }, AUJOURDHUI);
+    expect(r.gardes).toEqual(expect.arrayContaining([garde('Hangar atelier, mur nord', '1 place'), garde('Hangar atelier', 'rangement de 1 place')]));
+    expect(r.ordre).toEqual([{ table: 'emplacement', id: 'pz' }]);
+  });
+
+  it('un lieu vide (ni outil ni place) ne retient rien : retiré avec son bâtiment', () => {
+    const f = { ...atelier(), places: [], outils: [] };
+    const r = calculerRetrait(f, { sorte: 'batiment', batimentId: 'b' }, AUJOURDHUI);
+    expect(r.gardes).toEqual([]);
+    expect(r.comptes).toEqual({ batiments: 1, zones: 1, planches: 1, chemins: 0, points: 0, lieux: 1 });
+  });
+
+  it('un outil rangé ailleurs ne retient pas ce lieu', () => {
+    const f = { ...atelier(), outils: [{ id: 'o1', lieuId: 'l2' }], places: [] };
+    const r = calculerRetrait(f, { sorte: 'batiment', batimentId: 'b' }, AUJOURDHUI);
+    expect(ids(r, 'lieu_rangement')).toEqual(['l']);
+    expect(ids(r, 'batiment')).toEqual(['b']);
+  });
+
+  it('la zone abritée d’un bâtiment gardé garde ses ancêtres (« Cour ») : aucune zone n’est retirée', () => {
+    const f: FermePourRetrait = {
+      ...atelier(),
+      zones: [{ id: 'zp', nom: 'Cour', parentId: null }, { id: 'z', nom: 'Hangar atelier', parentId: 'zp' }],
+    };
+    const r = calculerRetrait(f, { sorte: 'plan' }, AUJOURDHUI);
+    expect(r.gardes.map((g) => g.nom)).toEqual(expect.arrayContaining(['Cour', 'Hangar atelier']));
+    expect(ids(r, 'zone')).toEqual([]);
   });
 });

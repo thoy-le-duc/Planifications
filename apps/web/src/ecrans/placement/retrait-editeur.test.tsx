@@ -25,7 +25,7 @@ import { aBouton, attendre, bouton, desactive, texte, toucher, unTour } from '..
 import { TESTID_PLACEMENT as T, type ModuleEditeur, type ProprietesEditeurPlacement } from './test/contrat.ts';
 import { BOUTONS_RETRAIT as BR, TESTID_RETRAIT as TR } from './test/contrat-retrait.ts';
 import { deverrouiller } from './test/deverrouiller.ts';
-import { ecrireFermePlacement, FERME, MANON_PLANCHES, SAISON, TRI_TUNNEL, UTILISATEUR, ZONE_CHAMP, ZONE_TUNNEL } from './test/ferme-placement.ts';
+import { ecrireFermePlacement, FERME, HANGAR, MANON_PLANCHES, SAISON, TRI_TUNNEL, UTILISATEUR, ZONE_CHAMP, ZONE_TUNNEL } from './test/ferme-placement.ts';
 
 const CHEMIN = './index.ts';
 const MAINTENANT = new Date('2026-10-30T08:00:00.000Z');
@@ -141,8 +141,8 @@ async function ouvrir(o: Options = {}): Promise<Banc> {
   return b;
 }
 
-async function choisirTriTunnel(): Promise<void> {
-  const el = document.querySelector<HTMLElement>(`[data-testid="${T.batiment}"][data-id="${TRI_TUNNEL}"]`);
+async function choisirTriTunnel(batiment: string = TRI_TUNNEL): Promise<void> {
+  const el = document.querySelector<HTMLElement>(`[data-testid="${T.batiment}"][data-id="${batiment}"]`);
   await act(async () => {
     el?.focus();
     el?.dispatchEvent(new FocusEvent('focus'));
@@ -366,5 +366,40 @@ describe('T97 règle 6 : la ferme ouverte seulement', () => {
     }
     const toutes = b.placements.flat() as readonly { readonly id?: string }[];
     expect(toutes.filter((c) => [id(0xf1), id(0xf2), id(0xf3)].includes(c.id ?? ''))).toEqual([]);
+  });
+});
+
+describe('T97 : un lieu de rangement qui contient des outils est retenu, avec son bâtiment', () => {
+  /** Le « Hangar » range 3 outils sur la place « mur nord » : il ne se retire pas. */
+  const rangement = (b: BaseMemoire): void => {
+    const lieu = id(0xd1);
+    b.recevoir(`INSERT INTO lieu_rangement (id, ferme_id, batiment_id, cree_le, modifie_le, supprime_le) VALUES (?, ?, ?, ?, ?, NULL)`, [lieu, FERME, HANGAR, HORO, HORO]);
+    b.recevoir(`INSERT INTO place_rangement (id, ferme_id, lieu_rangement_id, nom, cree_le, modifie_le, supprime_le) VALUES (?, ?, ?, 'mur nord', ?, ?, NULL)`, [id(0xd2), FERME, lieu, HORO, HORO]);
+    for (const n of [0xd3, 0xd4, 0xd5]) {
+      b.recevoir(`INSERT INTO outil (id, ferme_id, nom, lieu_rangement_id, place_rangement_id, cree_le, modifie_le, supprime_le) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`, [id(n), FERME, `Outil ${n.toString(16)}`, lieu, id(0xd2), HORO, HORO]);
+    }
+  };
+
+  it('« Retirer ce bâtiment » sur le Hangar : « Gardé : Hangar, mur nord (3 outils rangés) » et « Gardé : Hangar (rangement de 3 outils) »', async () => {
+    const b = await ouvrir({ avant: rangement });
+    await choisirTriTunnel(HANGAR);
+    await toucher(bouton(BR.retirerBatiment, un(T.panneau) ?? document.body));
+    await attendre(() => un(TR.confirmation) !== null, 'confirmation du retrait');
+    expect(gardes()).toEqual(expect.arrayContaining(['Gardé : Hangar, mur nord (3 outils rangés)', 'Gardé : Hangar (rangement de 3 outils)']));
+    expect(b.placements).toEqual([]);
+  });
+
+  it('« Vider le plan » : le Hangar et son lieu sont gardés (2 bâtiments retirés au lieu de 3), les outils et la place ne bougent pas', async () => {
+    const b = await ouvrir({ avant: rangement });
+    const avant = photo(['outil', 'place_rangement']);
+    await ouvrirConfirmationPlan();
+    expect(gardes()).toEqual(expect.arrayContaining(['Gardé : Hangar, mur nord (3 outils rangés)', 'Gardé : Hangar (rangement de 3 outils)']));
+    const c = un(TR.comptes);
+    expect(['data-batiments', 'data-lieux'].map((a) => nombre(c ?? document.body, a))).toEqual([2, 1]);
+    await toucher(bouton(BR.retirer, confirmation()));
+    await attendre(() => b.placements.length === 1 && vivants('batiment') === 1, 'plan vidé');
+    expect(lignes('SELECT nom FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL', [FERME]).map((x) => x.nom)).toEqual(['Hangar']);
+    expect(compte('SELECT count(*) AS n FROM lieu_rangement WHERE batiment_id = ? AND supprime_le IS NULL', [HANGAR])).toBe(1);
+    expect(photo(['outil', 'place_rangement'])).toEqual(avant);
   });
 });
