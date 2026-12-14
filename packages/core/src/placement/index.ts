@@ -142,3 +142,5 @@ export {
   type RectanglePose,
   type ResultatLecturePlan,
 } from './plan-prepare.ts';
+// T97 : retirer un bâtiment, vider le plan (ce qui est retiré, ce qui est gardé et pourquoi).
+export { calculerRetrait, type ComptesRetrait, type FermePourRetrait, type PorteeRetrait, type Retrait, type TableRetrait } from './retrait.ts';
