@@ -1,6 +1,6 @@
 # Plan préparé : le format du fichier (version 1)
 
-Un plan préparé est un fichier JSON qui décrit d'un coup les bâtiments, les zones et les planches d'une ferme. On l'importe dans l'éditeur de placement : **Ajouter → Importer un plan**, aperçu, orientation, **Poser au centre de la vue**, puis **Enregistrer**. Rien n'est écrit avant « Enregistrer », et l'annulation de l'éditeur défait tout l'import. Ticket : [T95](backlog/T95-importer-un-plan.md).
+Un plan préparé est un fichier JSON qui décrit d'un coup les bâtiments, les zones et les planches d'une ferme. On l'importe dans l'éditeur de placement : **Ajouter → Importer un plan**, aperçu, orientation, **Poser au centre de la vue**, puis **Enregistrer**. Rien n'est écrit avant « Enregistrer », et l'annulation de l'éditeur défait tout l'import. Tickets : [T95](backlog/T95-importer-un-plan.md), [T96](backlog/T96-caler-import.md) (plan calé sur un bâtiment déjà placé).
 
 Le fichier se lit sur l'appareil : il n'est ni envoyé ni gardé en dehors du brouillon de l'éditeur.
 
@@ -10,7 +10,12 @@ Le fichier se lit sur l'appareil : il n'est ni envoyé ni gardé en dehors du br
 - Orientations (`orientationDeg`) en degrés, à compter du **nord**, dans le **sens horaire**, de 0 à 360.
 - Bâtiments et planches : `x` et `y` donnent leur **centre** ; `longueurM` suit l'orientation, `largeurM` lui est perpendiculaire.
 
-À la pose, le centre du rectangle englobant le plan va au centre de la vue, et le plan tourne de l'orientation choisie (0 à 359°, sens horaire) autour de ce centre.
+À la pose, deux façons de placer le plan :
+
+- **Calé sur un bâtiment déjà placé** (par défaut, quand un bâtiment du plan est déjà dans la ferme sous le même nom) : le plan tourne de « cap dans la ferme − cap dans le plan » autour de ce bâtiment, qui va à sa place dans la ferme. Tout le reste tombe à sa place. Un bâtiment étant le même retourné, « Retourner de 180° » ajoute un demi-tour autour du même point.
+- **Au centre de la vue** : le centre du rectangle englobant le plan va au centre de la vue, et le plan tourne de l'orientation choisie (0 à 359°, sens horaire) autour de ce centre.
+
+Dans les deux cas, le plan se pose en entier, puis on retire ce qui est déjà dans la ferme (voir plus bas).
 
 ## Exemple (fictif)
 
@@ -74,6 +79,12 @@ Deux zones du plan ne portent pas le même nom, deux bâtiments non plus (un bâ
 - **Grille.** Elle est écrite sur le bâtiment comme pour une serre créée par sa fiche, l'allée arrondie au millimètre.
 - **Surface des zones.** Une zone abritée prend l'aire du bâtiment, une case ou une bande de serre son aire dans la serre, une parcelle l'aire de son contour.
 
+## Ce qui est déjà dans la ferme
+
+Un bâtiment ou une zone du plan qui porte le nom d'un bâtiment ou d'une zone de la ferme (genre pour genre, noms comparés comme plus haut) est **déjà dans la ferme**. Un bâtiment du plan qui abrite une zone déjà dans la ferme l'est aussi. L'aperçu les liste (« 4 éléments déjà dans la ferme ») et les dessine estompés. Ils ne sont ni recréés, ni modifiés, ni déplacés, et leur contenu non plus : sous-zones à tous les niveaux, zone abritée et ses sous-zones, planches de ces zones. Le compte de l'aperçu ne compte que ce qui sera créé.
+
+Les bâtiments du plan qui sont dans la ferme sous leur nom servent de calage (« Caler sur »). Si le bâtiment de calage n'a pas la même taille dans le plan et dans la ferme (plus de 10 % d'écart sur la longueur ou la largeur), l'aperçu affiche les deux tailles, sans bloquer.
+
 ## Refus
 
 Rien n'est importé tant qu'il reste une erreur. Les erreurs sont listées en une fois, chacune avec son chemin (`zones[3].contour : 2 points, il en faut 3 au moins`) : les 30 premières, puis « et N autres erreurs ».
@@ -82,7 +93,7 @@ Rien n'est importé tant qu'il reste une erreur. Les erreurs sont listées en un
 - Un plan de plus de 500 éléments (bâtiments + zones + planches) est refusé avant d'en lire un seul : coupez-le en deux fichiers.
 - Un plan vide (ni bâtiment, ni zone, ni planche) est refusé.
 - À la pose, l'enregistrement compte une écriture par élément et une par contour de zone. Au-delà de 500 avec ce qui est déjà au brouillon, « Poser » reste désactivé et le compte s'affiche.
-- Un nom de zone déjà pris dans la ferme est refusé, avec la liste des noms en conflit : rien n'est renommé en silence.
+- Un plan dont tout est déjà dans la ferme ne pose rien : il n'y a rien à créer.
 - Ce que le fichier permet mais que l'appli refuserait est dit dès l'aperçu, avec le nom de l'élément et la limite : bâtiment de plus de 500 m de long ou 200 m de large, hauteur de moins de 1 mm, grille impossible, planche de plus de 1 000 m de large, contour qui se recoupe ou sans surface.
 - Si un élément posé se trouvait à plus de 5 000 m de l'origine du plan de la ferme, ou une planche à plus de 5 000 m du centre de sa zone, « Poser » reste désactivé : déplacez la vue vers la ferme, ou vérifiez les coordonnées.
 
@@ -90,4 +101,4 @@ Une planche hors de la case, de la bande, du bâtiment ou du contour de sa zone 
 
 ## Hors de cette version
 
-Arbres, haies, chemins, bassins et cours d'eau ne sont pas lus. Pour l'instant, une clé `arbres` ou `bassins` est ignorée comme toute clé inconnue. Il n'y a pas non plus d'export au même format.
+Arbres, haies, chemins, bassins et cours d'eau ne sont pas lus. Pour l'instant, une clé `arbres` ou `bassins` est ignorée comme toute clé inconnue. Il n'y a pas non plus d'export au même format, ni de fusion d'un élément du plan avec un élément de la ferme de nom différent, ni de déplacement de l'ensemble importé d'un seul geste après la pose.
