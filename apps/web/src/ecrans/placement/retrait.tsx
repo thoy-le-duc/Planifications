@@ -26,7 +26,8 @@ export async function lireFermePourRetrait(porte: Pick<PorteDonnees, 'lire'>, fe
   const [batiments, zones, planches, chemins, points, lieux, places, outils, occupations, assolements] = await Promise.all([
     lire('SELECT id, nom, zone_id FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     lire('SELECT id, nom, zone_parente_id FROM zone WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
-    lire('SELECT id, code, zone_id FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
+    // Toutes les sortes d'emplacement : planches, rangs et gouttières (T97).
+    lire('SELECT id, code, zone_id, sorte FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     lire('SELECT id FROM chemin WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     lire('SELECT id, nom FROM point_plan WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     lire('SELECT id, batiment_id, point_plan_id FROM lieu_rangement WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
@@ -54,7 +55,7 @@ export async function lireFermePourRetrait(porte: Pick<PorteDonnees, 'lire'>, fe
     zones: ids(zones, (l, id) => ({ id, nom: texte(l.nom) ?? '', parentId: texte(l.zone_parente_id) })),
     planches: ids(planches, (l, id) => {
       const zoneId = texte(l.zone_id);
-      return zoneId === null ? null : { id, code: texte(l.code) ?? '', zoneId };
+      return zoneId === null ? null : { id, code: texte(l.code) ?? '', zoneId, sorte: texte(l.sorte) ?? 'planche' };
     }),
     chemins: ids(chemins, (_l, id) => ({ id })),
     points: ids(points, (l, id) => ({ id, nom: texte(l.nom) ?? '' })),

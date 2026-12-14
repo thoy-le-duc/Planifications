@@ -18,8 +18,8 @@ const ECRITURES_MAX_PAR_LOT = 500;
 export interface FermePourRetrait {
   readonly batiments: readonly { readonly id: string; readonly nom: string; readonly zoneId: string | null }[];
   readonly zones: readonly { readonly id: string; readonly nom: string; readonly parentId: string | null }[];
-  /** Les emplacements (planches, rangs). */
-  readonly planches: readonly { readonly id: string; readonly code: string; readonly zoneId: string }[];
+  /** Tous les emplacements : planches, rangs et gouttières (même règles de rétention ; la sorte n'entre pas dans le calcul). */
+  readonly planches: readonly { readonly id: string; readonly code: string; readonly zoneId: string; readonly sorte?: string }[];
   readonly chemins: readonly { readonly id: string }[];
   /** Les points du plan. */
   readonly points: readonly { readonly id: string; readonly nom?: string }[];
