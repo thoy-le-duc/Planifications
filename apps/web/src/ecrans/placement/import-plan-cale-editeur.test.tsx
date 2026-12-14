@@ -203,6 +203,23 @@ describe('T96 règle 1 : ce qui est déjà dans la ferme n’est plus un refus',
     expect(texte(un(TI.dejaPresents))).toContain('Manon 1');
   });
 
+  it('un bâtiment du plan qui abrite une zone déjà dans la ferme (« Tri-tunnel ») est lui aussi déjà présent : listé, pas créé, pas de bâtiment en double', async () => {
+    const b = await ouvrir();
+    const o = planCale();
+    Object.assign(el(o, 'batiments', 0), { nom: 'Tri-tunnel du plan', zone: 'zt' });
+    (o.zones as Objet[]).push({ ref: 'zt', nom: 'Tri-tunnel', typeAbri: 'tunnel', contour: carre(60, 0) });
+    await ouvrirEtChoisir(o);
+    expect(un(TI.erreurs)).toBeNull();
+    const deja = texte(un(TI.dejaPresents));
+    expect(deja).toContain('5 éléments déjà dans la ferme : ils ne seront pas recréés');
+    expect(deja).toContain('Tri-tunnel du plan');
+    expect(texte(un(TI.compte)), 'seule « Serre neuve » est créée').toBe('1 bâtiment, 3 zones, 3 planches');
+    await poser();
+    expect(nouveaux()).toHaveLength(1);
+    expect(brouillon()).toEqual([1, 2, 1, 3]);
+    expect(b.placements).toEqual([]);
+  });
+
   it('rien de déjà présent : pas de liste, pas de calage, l’orientation de T95 et « Poser au centre de la vue » comme avant', async () => {
     await ouvrir();
     const o = planCale();

@@ -90,10 +90,16 @@ describe('T96 règle 1 : éléments déjà présents', () => {
     expect(r.calages).toEqual([{ batiment: 1, nom: 'Hangar B' }]);
   });
 
-  it('un bâtiment « Serre A » du plan dont la zone abritée existe déjà sous son nom : la zone est exclue avec ses sous-zones et ses planches', () => {
+  it('un bâtiment du plan qui abrite une zone déjà dans la ferme est lui aussi déjà présent (pas de bâtiment en double au-dessus d’une zone existante) : exclu et listé, avec la zone, ses sous-zones et ses planches', () => {
     const r = elementsDejaPresents(plan(), { batiments: [], zones: [{ nom: 'Zone Serre A' }] });
+    expect(r.presents).toEqual(['Serre A', 'Zone Serre A']);
+    expect(r.exclus.batiments).toEqual([0]);
     expect(r.exclus.zones).toEqual([0, 1]);
     expect(r.exclus.planches).toEqual([0]);
+  });
+
+  it('ce bâtiment n’est pas pour autant un calage : il n’est pas dans la ferme', () => {
+    expect(elementsDejaPresents(plan(), { batiments: [], zones: [{ nom: 'Zone Serre A' }] }).calages).toEqual([]);
   });
 
   it('ne modifie pas le plan', () => {
@@ -136,7 +142,7 @@ describe('T96 règle 3 : la pose calée, exemple chiffré', () => {
     expect(c?.centre.y).toBeCloseTo(50 - 20 * C27, 9);
     expect(c?.orientationDeg).toBeCloseTo(117, 9);
     expect(c?.centre.x).toBeCloseTo(90.9202, 4);
-    expect(c?.centre.y).toBeCloseTo(32.1798, 4);
+    expect(c?.centre.y).toBeCloseTo(32.1799, 4);
   });
 
   it('zone et planche tournent avec le plan autour du même pivot', () => {
