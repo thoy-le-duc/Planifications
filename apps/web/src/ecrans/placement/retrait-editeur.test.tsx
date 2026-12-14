@@ -402,4 +402,23 @@ describe('T97 : un lieu de rangement qui contient des outils est retenu, avec so
     expect(compte('SELECT count(*) AS n FROM lieu_rangement WHERE batiment_id = ? AND supprime_le IS NULL', [HANGAR])).toBe(1);
     expect(photo(['outil', 'place_rangement'])).toEqual(avant);
   });
+
+  it('un lieu posé sur un point du plan (« Robinet ») qui range 2 outils retient son point : « Gardé : Robinet (rangement de 2 outils) », le point n’est pas retiré', async () => {
+    const b = await ouvrir({
+      avant: (base) => {
+        const lieu = id(0xd6);
+        base.recevoir(`INSERT INTO lieu_rangement (id, ferme_id, point_plan_id, cree_le, modifie_le, supprime_le) VALUES (?, ?, ?, ?, ?, NULL)`, [lieu, FERME, POINT_PLAN, HORO, HORO]);
+        base.recevoir(`INSERT INTO place_rangement (id, ferme_id, lieu_rangement_id, nom, cree_le, modifie_le, supprime_le) VALUES (?, ?, ?, 'étagère', ?, ?, NULL)`, [id(0xd7), FERME, lieu, HORO, HORO]);
+        for (const n of [0xd8, 0xd9]) {
+          base.recevoir(`INSERT INTO outil (id, ferme_id, nom, lieu_rangement_id, place_rangement_id, cree_le, modifie_le, supprime_le) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`, [id(n), FERME, `Outil ${n.toString(16)}`, lieu, id(0xd7), HORO, HORO]);
+        }
+      },
+    });
+    await ouvrirConfirmationPlan();
+    expect(gardes()).toEqual(expect.arrayContaining(['Gardé : Robinet (rangement de 2 outils)', 'Gardé : Robinet, étagère (2 outils rangés)']));
+    expect(nombre(un(TR.comptes) ?? document.body, 'data-points')).toBe(0);
+    await toucher(bouton(BR.retirer, confirmation()));
+    await attendre(() => b.placements.length === 1 && vivants('batiment') === 0, 'plan vidé');
+    expect(vivants('point_plan')).toBe(1);
+  });
 });

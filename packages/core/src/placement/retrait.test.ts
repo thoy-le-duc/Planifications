@@ -10,7 +10,7 @@
  *     batiments:   { id, nom, zoneId: string | null }[]
  *     zones:       { id, nom, parentId: string | null }[]
  *     planches:    { id, code, zoneId }[]                                 (emplacements)
- *     chemins:     { id }[],  points: { id }[]                            (points du plan)
+ *     chemins:     { id }[],  points: { id, nom?: string }[]                            (points du plan)
  *     lieux:       { id, batimentId: string | null, pointId: string | null }[]   (lieux de rangement)
  *     places:      { id, lieuId, nom }[],  outils: { id, lieuId }[]          (places et outils actifs rangés dans un lieu)
  *     occupations: { emplacementId, serie: { id, statut } | null, plantation: { id, dateArrachage: string | null } | null }[]
@@ -42,6 +42,8 @@
  *     - le lieu : nom = nom du bâtiment, puis « , » et le nom de sa place (ou de ses places, séparées par « , ») ; raison « 3 outils rangés » (ou, sans
  *       outil, « 1 place », « 2 places ») ;
  *     - le bâtiment : nom du bâtiment, raison « rangement de 3 outils » (ou « rangement de 1 place ») ;
+ *     - un lieu posé sur un POINT du plan est retenu de même (nom = nom du point, puis la place), et retient son point : le point est gardé, raison
+ *       « rangement de 2 outils » ;
  *     - la zone abritée : raison « abrite Hangar atelier ». Ses sous-zones et planches non retenues se retirent.
  *   L'ordre des `gardes` n'est pas fixé entre genres (les tests comparent sans l'ordre).
  *
@@ -372,5 +374,32 @@ describe('T97 : un lieu de rangement qui contient des outils ou des places est r
     const r = calculerRetrait(f, { sorte: 'plan' }, AUJOURDHUI);
     expect(r.gardes.map((g) => g.nom)).toEqual(expect.arrayContaining(['Cour', 'Hangar atelier']));
     expect(ids(r, 'zone')).toEqual([]);
+  });
+});
+
+describe('T97 : un lieu de rangement posé sur un point du plan', () => {
+  /** Le point « Abri » (pt) a un lieu (lp) avec la place « étagère » et 2 outils ; un point libre « Robinet » (pt2) ; un chemin. */
+  const abri = (): FermePourRetrait => ({
+    ...vide(),
+    points: [{ id: 'pt', nom: 'Abri' }, { id: 'pt2', nom: 'Robinet' }],
+    chemins: [{ id: 'c' }],
+    lieux: [{ id: 'lp', batimentId: null, pointId: 'pt' }],
+    places: [{ id: 'pl', lieuId: 'lp', nom: 'étagère' }],
+    outils: [{ id: 'o1', lieuId: 'lp' }, { id: 'o2', lieuId: 'lp' }],
+  });
+
+  it('vider le plan : le lieu et son point sont gardés (« rangement de 2 outils »), le point libre et le chemin sont retirés', () => {
+    const r = calculerRetrait(abri(), { sorte: 'plan' }, AUJOURDHUI);
+    expect(r.ordre).toEqual([{ table: 'chemin', id: 'c' }, { table: 'point_plan', id: 'pt2' }]);
+    expect(r.comptes).toEqual({ batiments: 0, zones: 0, planches: 0, chemins: 1, points: 1, lieux: 0 });
+    expect(r.gardes).toHaveLength(2);
+    expect(r.gardes).toEqual(expect.arrayContaining([expect.objectContaining({ nom: 'Abri, étagère', raison: '2 outils rangés' }), expect.objectContaining({ nom: 'Abri', raison: 'rangement de 2 outils' })]));
+  });
+
+  it('un lieu de point sans outil ni place ne retient rien : le point part avec son lieu', () => {
+    const f = { ...abri(), places: [], outils: [] };
+    const r = calculerRetrait(f, { sorte: 'plan' }, AUJOURDHUI);
+    expect(r.gardes).toEqual([]);
+    expect(r.comptes).toEqual({ batiments: 0, zones: 0, planches: 0, chemins: 1, points: 2, lieux: 1 });
   });
 });
