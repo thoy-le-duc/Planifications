@@ -30,15 +30,33 @@
  *   brouillon est celui d'une serre créée par la fiche (T89) : `brouillon-serre` compte data-batiments, data-zones (de premier niveau),
  *   data-sous-zones, data-emplacements ; « Abandonner les changements » retire tout.
  * - « Enregistrer » : UN SEUL porte.placer (avecCreation), puis « Annuler » (`annuler-placement`) défait tout, comme pour T89.
+ *
+ * ── T96 : importer un plan calé sur un bâtiment déjà placé (docs/backlog/T96-caler-import.md) ──
+ *
+ * Cœur : packages/core/src/placement/plan-prepare-cale.test.ts (elementsDejaPresents, poserPlanCale, ecartDeTailleCalage) ; écran :
+ * ../import-plan-cale-editeur.test.tsx.
+ * - Un élément du plan (bâtiment ou zone) déjà dans la ferme sous le même nom (genre pour genre) ne refuse plus le fichier : l'aperçu affiche
+ *   `deja-presents-import-plan` (texte « N éléments déjà dans la ferme : ils ne seront pas recréés », « 1 élément déjà dans la ferme : il ne sera pas
+ *   recréé » au singulier, puis la liste de leurs noms tels qu'écrits dans le plan). Ces éléments et leur contenu (sous-zones, zone abritée,
+ *   planches) ne vont ni au brouillon ni en base, ne sont ni modifiés ni déplacés. `compte-import-plan` ne compte que ce qui sera créé.
+ * - `calage-import-plan` : un <select> de nom accessible « Caler sur » (CHAMPS_IMPORT.calage), présent quand au moins un bâtiment du plan est dans la
+ *   ferme : une option par tel bâtiment (value = son `ref` dans le plan, texte = son nom), la première choisie par défaut, puis l'option « Centre de
+ *   la vue » (value = ''), le comportement de T95. Sans bâtiment commun : pas de select, ou select sur ''.
+ * - Calé : le champ « Orientation du plan (°) » est absent, `retourner-import-plan` (bouton « Retourner de 180° », aria-pressed false puis true) est
+ *   présent, le bouton de pose s'appelle « Poser … » (commence par « Poser »). « Centre de la vue » : champ d'orientation présent, pas de bouton « Retourner ».
+ * - Écart de plus de 10 % de longueur ou de largeur entre le bâtiment de calage du plan et celui de la ferme : `ecart-taille-import-plan` (non bloquant)
+ *   affiche les deux tailles (« 50 × 28,8 m », « 40 × 28,8 m »). Absent sinon.
  */
 export const BOUTONS_IMPORT = {
   importer: 'Importer un plan',
+  retourner: 'Retourner de 180°',
   poser: 'Poser au centre de la vue',
   annuler: 'Annuler',
 } as const;
 
 export const CHAMPS_IMPORT = {
   orientation: 'Orientation du plan (°)',
+  calage: 'Caler sur',
 } as const;
 
 export const TESTID_IMPORT = {
@@ -51,4 +69,9 @@ export const TESTID_IMPORT = {
   dessin: 'dessin-import-plan',
   aide: 'aide-import-plan',
   avertissement: 'avertissement-import-plan',
+  // T96
+  dejaPresents: 'deja-presents-import-plan',
+  calage: 'calage-import-plan',
+  retourner: 'retourner-import-plan',
+  ecartTaille: 'ecart-taille-import-plan',
 } as const;
