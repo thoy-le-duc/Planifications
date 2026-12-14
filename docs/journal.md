@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-14 (soir) — T97 : retirer un bâtiment, vider le plan
+
+- **Fait** : dans l'éditeur, « Retirer ce bâtiment » (panneau) et « Vider le plan » (bouton de danger à part). Les deux passent par une confirmation qui donne les comptes et la liste de ce qui est gardé, avec la raison. L'écriture se fait en un seul lot de suppressions douces, annulable. La porte retire maintenant toutes les sortes d'emplacement, gouttières comprises. Tests rouges écrits d'abord par le testeur ; relecture critique en deux passages, jusqu'à zéro faille.
+- **Décidé** : tout historique de culture retient la zone ou la planche, quelle que soit sa date : séries, plantations, assolements, récoltes. C'est la mémoire de rotation. Un bâtiment dont la zone est gardée reste en place, et une zone n'est jamais laissée sans forme. Un lieu de rangement qui a des outils ou des places retient son bâtiment ou son point. Le retrait est refusé tant que le brouillon de l'éditeur est ouvert.
+- **Bloquant** : rien. La limite d'utilisation sur 5 heures a été atteinte pendant le ticket : il faut demander sa jauge hebdomadaire à Théophane. Les e2e fragiles passent en T98. L'éditeur est à 21,692 Kio pour un plafond de 21,7.
+
 ## 2026-12-14 — T96 : importer un plan calé sur un bâtiment déjà placé
 
 - **Fait** : l'import reconnaît ce qui est déjà dans la ferme (même nom, même genre) et ne le recrée pas, avec tout son contenu, bâtiments abritants compris. Il se cale sur un bâtiment commun déjà placé (« Caler sur : … »), avec « Retourner de 180° » et un quart de tour automatique si longueur et largeur sont inversées. Rien n'écrit sur une ligne existante : zones, planches, séries, occupations et assolements sont vérifiés intacts. Tests rouges écrits d'abord par le testeur ; relecture critique en deux passages, jusqu'à zéro faille.
