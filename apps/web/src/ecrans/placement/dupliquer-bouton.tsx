@@ -33,9 +33,12 @@ type ResteDeLaDuplication = EditeurDeLaDuplication extends readonly [unknown, ..
 
 /**
  * T97 : ce que le retrait reçoit de l'éditeur, à la suite : écrire un lot hors du brouillon (l'éditeur en garde l'annulation), la porte pour
- * lire la base (le retrait, la duplication), la ferme ouverte et le jour.
+ * lire la base (le retrait, la duplication), la ferme ouverte, et si l’éditeur a un état non enregistré.
  */
-export type OutilsDuRetrait = readonly [ecrire: (lot: readonly ChangementPlacement[]) => Promise<void>, porte: Pick<PorteDonnees, 'lire'>, fermeId: string, jour: string];
+export type OutilsDuRetrait = readonly [ecrire: (lot: readonly ChangementPlacement[]) => Promise<void>, porte: Pick<PorteDonnees, 'lire'>, fermeId: string, brouillonOuvert: boolean];
+
+/** Ce que disent les deux gestes du retrait, au lieu d'ouvrir la confirmation, tant que l'éditeur a un état non enregistré (relecture T97). */
+export const RAISON_BROUILLON = 'Enregistrez ou abandonnez d’abord les changements en cours (ou terminez le tracé), puis retirez.';
 
 export interface ProprietesDupliquer {
   readonly batiment: Batiment | undefined;
@@ -53,7 +56,7 @@ export interface ProprietesDupliquer {
 export function Dupliquer(p: ProprietesDupliquer): ReactElement | null {
   const [fiche, setFiche] = useState<{ readonly racineId: string; readonly emplacements: readonly LigneEmplacement[]; readonly m: { readonly FicheDuplication: typeof FicheDuplication } } | null>(null);
   const [echec, setEchec] = useState<string | null>(null);
-  const [charger, batiments, planches, creation, choisir, deja, contours, ecrire, porte, fermeId, jour] = p.editeur;
+  const [charger, batiments, planches, creation, choisir, deja, contours, ecrire, porte, fermeId, brouillonOuvert] = p.editeur;
   // T97 : « Retirer ce bâtiment » (un bâtiment de la ferme, pas du brouillon) et sa confirmation, chargée à la demande.
   // La portée est gardée telle quelle : la confirmation relit la ferme quand elle change.
   const [retrait, setRetrait] = useState<{ readonly m: typeof ModuleRetrait; readonly portee: PorteeRetrait } | null>(null);
@@ -94,7 +97,9 @@ export function Dupliquer(p: ProprietesDupliquer): ReactElement | null {
           className="pl-bouton"
           disabled={p.occupe}
           onClick={() => {
-            setEchec(null);
+            // Rien ne s'ouvre tant que l'éditeur a un état non enregistré : la confirmation compterait sur une base qui va changer.
+            setEchec(brouillonOuvert ? RAISON_BROUILLON : null);
+            if (brouillonOuvert) return;
             import('./retrait.tsx').then(
               (m) => {
                 setRetrait({ m, portee: { sorte: 'batiment', batimentId: aRetirer } });
@@ -118,8 +123,6 @@ export function Dupliquer(p: ProprietesDupliquer): ReactElement | null {
           portee={retrait.portee}
           porte={porte}
           fermeId={fermeId}
-          jour={jour}
-          deja={deja}
           ecrire={ecrire}
           fermer={() => {
             setRetrait(null);

@@ -4,7 +4,8 @@
  * Contrat du DOM : ./test/contrat-retrait.ts.
  *
  * À l'ouverture, elle lit la ferme ouverte dans la base locale (lignes de cette ferme seulement, non supprimées), et le cœur calcule ce qui
- * sera retiré et ce qui est gardé, avec la raison (`calculerRetrait`). Rien n'est écrit avant « Retirer » : un seul lot par `porte.placer`
+ * sera retiré et ce qui est gardé, avec la raison (`calculerRetrait`), au jour de la ferme lu au moment du geste. Elle ne s'ouvre pas tant que l'éditeur a un
+ * état non enregistré (le geste le dit à sa place : `RAISON_BROUILLON` de ./dupliquer-bouton.tsx). Rien n'est écrit avant « Retirer » : un seul lot par `porte.placer`
  * (par l'éditeur, qui en garde l'annulation), chaque ligne retirée par suppression douce (`supprime_le`), jamais effacée. La porte rejoue les
  * règles (ferme de chaque ligne, zone ou planche encore occupée) et refuse le lot entier au moindre doute.
  *
@@ -23,7 +24,7 @@ const texte = (v: unknown): string | null => (typeof v === 'string' ? v : null);
  */
 export async function lireFermePourRetrait(porte: Pick<PorteDonnees, 'lire'>, fermeId: string): Promise<FermePourRetrait> {
   const lire = (sql: string): Promise<Ligne[]> => porte.lire<Ligne>(sql, [fermeId]);
-  const [batiments, zones, planches, chemins, points, lieux, places, outils, occupations, assolements] = await Promise.all([
+  const [batiments, zones, planches, chemins, points, lieux, places, outils, occupations, assolements, recoltes] = await Promise.all([
     lire('SELECT id, nom, zone_id FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     lire('SELECT id, nom, zone_parente_id FROM zone WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     // Toutes les sortes d'emplacement : planches, rangs et gouttières (T97).
@@ -43,6 +44,8 @@ export async function lireFermePourRetrait(porte: Pick<PorteDonnees, 'lire'>, fe
       `SELECT a.id, a.zone_id, a.emplacement_id, s.fin FROM assolement a JOIN saison s ON s.id = a.saison_id AND s.ferme_id = a.ferme_id
         WHERE a.ferme_id = ? AND a.supprime_le IS NULL`,
     ),
+    // Les récoltes et les emplacements qu'elles touchent (liste JSON) : de l'historique de culture.
+    lire("SELECT emplacement_ids FROM evenement WHERE ferme_id = ? AND type = 'recolte' AND emplacement_ids IS NOT NULL"),
   ]);
   const ids = <T,>(liste: readonly Ligne[], lire: (l: Ligne, id: string) => T | null): T[] =>
     liste.flatMap((l) => {
@@ -82,7 +85,37 @@ export async function lireFermePourRetrait(porte: Pick<PorteDonnees, 'lire'>, fe
       ];
     }),
     assolements: ids(assolements, (l, id) => ({ id, zoneId: texte(l.zone_id), emplacementId: texte(l.emplacement_id), saisonFin: texte(l.fin) ?? '' })),
+    recoltes: recoltes.flatMap((l) => {
+      const e = listeDIds(l.emplacement_ids);
+      return e.length === 0 ? [] : [{ emplacementIds: e }];
+    }),
   };
+}
+
+/** Une liste JSON d'identifiants (texte) ; illisible : vide. */
+function listeDIds(v: unknown): string[] {
+  if (typeof v !== 'string') return [];
+  try {
+    const l: unknown = JSON.parse(v);
+    return Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Le jour de la ferme (AAAA-MM-JJ) dans son fuseau, maintenant ; fuseau illisible : le jour UTC. */
+export async function jourDeLaFerme(porte: Pick<PorteDonnees, 'lire'>, fermeId: string): Promise<string> {
+  const [f] = await porte.lire<Ligne>('SELECT fuseau_horaire FROM ferme WHERE id = ?', [fermeId]);
+  const fuseau = texte(f?.fuseau_horaire);
+  const maintenant = new Date();
+  if (fuseau !== null && fuseau !== '') {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: fuseau, year: 'numeric', month: '2-digit', day: '2-digit' }).format(maintenant);
+    } catch {
+      // Fuseau inconnu du navigateur : le jour UTC.
+    }
+  }
+  return maintenant.toISOString().slice(0, 10);
 }
 
 /** Le lot d'écriture du retrait, dans l'ordre du cœur : chaque ligne reçoit `supprime_le`, par le changement que la porte connaît pour elle. */
@@ -108,10 +141,6 @@ export interface ProprietesConfirmationRetrait {
   readonly portee: PorteeRetrait;
   readonly porte: Pick<PorteDonnees, 'lire'>;
   readonly fermeId: string;
-  /** Aujourd'hui (AAAA-MM-JJ) : une saison qui finit avant ne retient plus rien. */
-  readonly jour: string;
-  /** Changements déjà au brouillon de l'éditeur : le retrait attend qu'ils soient enregistrés ou abandonnés. */
-  readonly deja: number;
   /** Écrit le lot par l'éditeur, qui en garde l'annulation (« Annuler l'enregistrement »). */
   readonly ecrire: (lot: readonly ChangementPlacement[]) => Promise<void>;
   readonly fermer: () => void;
@@ -124,11 +153,12 @@ export function ConfirmationRetrait(p: ProprietesConfirmationRetrait): ReactElem
   const idTitre = useId();
   const ref = useRef<HTMLDivElement>(null);
   const [etat, setEtat] = useState<{ readonly retrait: Retrait } | { readonly echec: string } | null>(null);
-  const { porte, fermeId, jour, portee } = p;
+  const { porte, fermeId, portee } = p;
   useEffect(() => {
     let vivant = true;
-    lireFermePourRetrait(porte, fermeId).then(
-      (ferme) => {
+    // Le jour de la ferme, lu au moment du geste : il dit ce qui est encore actif et ce qui est de l'historique.
+    Promise.all([lireFermePourRetrait(porte, fermeId), jourDeLaFerme(porte, fermeId)]).then(
+      ([ferme, jour]) => {
         if (vivant) setEtat({ retrait: calculerRetrait(ferme, portee, jour) });
       },
       () => {
@@ -138,13 +168,13 @@ export function ConfirmationRetrait(p: ProprietesConfirmationRetrait): ReactElem
     return () => {
       vivant = false;
     };
-  }, [porte, fermeId, jour, portee]);
+  }, [porte, fermeId, portee]);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('button')?.focus();
   }, [etat]);
 
   const retrait = etat !== null && 'retrait' in etat ? etat.retrait : null;
-  const refus = etat !== null && 'echec' in etat ? etat.echec : p.deja > 0 ? 'Enregistrez ou abandonnez d’abord les changements en cours, puis retirez.' : (retrait?.refus ?? null);
+  const refus = etat !== null && 'echec' in etat ? etat.echec : (retrait?.refus ?? null);
   const possible = retrait !== null && refus === null && retrait.ordre.length > 0;
   const c = retrait?.comptes;
 
