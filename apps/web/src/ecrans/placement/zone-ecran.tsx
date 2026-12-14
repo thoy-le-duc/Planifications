@@ -9,9 +9,12 @@
  * Aucun import du morceau de l'éditeur (scripts/placement.test.ts) : ce module ne prend que des types, le cœur
  * et React. Ce qu'il emprunte à l'éditeur (champ, fenêtre, messages…) lui est donné dans `Outils`.
  */
-import { useId, useMemo, useState, type PointerEvent, type ReactElement, type RefObject } from 'react';
+import { useId, useMemo, useState, type PointerEvent, type ReactElement, type ReactPortal, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import type { RequeteSurveillee } from '@planif/sync';
 import type { TypeBatiment } from '@planif/core';
+import type { EditeurDuBouton } from './dupliquer-bouton.tsx';
+import type * as ModuleImport from './import-plan.tsx';
 import { TYPES_BATIMENT, versRepereZone, type RepereZone } from '@planif/core/placement';
 import { bandesDeLaZone, decouperSerres, type InfoBande, type RangementBandes, rangerDansBandes } from './bandes-serre.ts';
 import type { MouvementBloc } from './bloc.ts';
@@ -615,21 +618,48 @@ export interface ProprietesMenuAjouter {
    */
   readonly raison: string | null;
   readonly idRaison: string;
-  /** « Ajouter » touché : l'éditeur charge la fiche de la serre d'avance ; « Serre ou tunnel » (null) l'ouvre pour une serre neuve. */
-  readonly surOuvrir: (serreNeuve?: null) => void;
-  /** Ouvre le formulaire « Nouveau bâtiment » (sans les types serre). */
-  readonly surBatiment: (ouvrir: true) => void;
+  /**
+   * « Bâtiment » : le formulaire « Nouveau bâtiment » (sans les types serre), rendu ici avec les composants de l'éditeur (`outils`) ;
+   * « Poser » donne le bâtiment à poser à l'éditeur (T95 : rendu ici plutôt que par l'éditeur, son morceau reste au même poids).
+   */
+  readonly outils: Outils;
+  readonly surPoser: (n: NouveauBatiment) => void;
+  /**
+   * T95 : « Importer un plan » charge la fiche (`import('./import-plan.tsx')`, écrit dans l'éditeur) et la rend ici, avec les zones de
+   * la ferme, le centre de la vue, le générateur d'identifiants et ce qu'elle reçoit pour poser au brouillon (`editeur`, le tableau de
+   * « Dupliquer »). Rendue ici plutôt que par l'éditeur : son morceau garde son poids (budget.json, plafond de T13r).
+   */
+  readonly importer: () => Promise<typeof ModuleImport>;
+  readonly zones: readonly Zone[] | null;
+  readonly centre: Point;
+  readonly nouvelId: () => string;
+  readonly editeur: EditeurDuMenu;
 }
+
+/**
+ * Le tableau de « Dupliquer » (./dupliquer-bouton.tsx), dont le premier élément est la fiche de la serre : « Ajouter » touché, l'éditeur
+ * la charge d'avance ; « Serre ou tunnel » (null) l'ouvre pour une serre neuve.
+ */
+export type EditeurDuMenu = EditeurDuBouton extends readonly [unknown, ...infer Reste] ? readonly [surOuvrir: (serreNeuve?: null) => void, ...Reste] : never;
 
 /**
  * « Ajouter » : Serre ou tunnel (la fiche de T89), Parcelle de plein champ (le chemin de T85 : choisir la zone, puis
  * « Dessiner depuis les planches »), Bâtiment (le formulaire « Nouveau bâtiment », sans les types serre) :
- * le seul chemin pour poser un bâtiment (T92).
+ * le seul chemin pour poser un bâtiment (T92) ; Importer un plan (T95, un plan préparé en JSON).
  */
-export function MenuAjouter({ raison, idRaison, surOuvrir, surBatiment }: ProprietesMenuAjouter): ReactElement {
+export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: charger, zones, centre, nouvelId, editeur }: ProprietesMenuAjouter): ReactElement {
   const bloque = raison !== null;
   const [ouvert, setOuvert] = useState(false);
   const [parcelle, setParcelle] = useState(false);
+  const [formulaire, setFormulaire] = useState(false);
+  // T95 : la fiche « Importer un plan », ouverte tant que son module est là (le navigateur le garde), et l'échec de son chargement.
+  const [mImport, setMImport] = useState<typeof ModuleImport | null>(null);
+  const [echecImport, setEchecImport] = useState(false);
+  const [surOuvrir, ...versBrouillon] = editeur;
+  // Les fenêtres du menu (« Nouveau bâtiment », « Importer un plan ») se rendent dans la feuille de l'éditeur, hors de la barre : les
+  // règles de la barre du téléphone (`.pl-barre:not(.pl-barre-colonne) .pl-bouton`, `… .pl-aide`) ne les atteignent pas.
+  const [feuille, setFeuille] = useState<Element | null>(null);
+  const horsDeLaBarre = (fenetre: ReactElement): ReactPortal => createPortal(fenetre, feuille ?? document.body);
   const fermer = (): void => {
     setOuvert(false);
     setParcelle(false);
@@ -642,8 +672,9 @@ export function MenuAjouter({ raison, idRaison, surOuvrir, surBatiment }: Propri
         aria-expanded={ouvert}
         disabled={bloque}
         aria-describedby={bloque ? idRaison : undefined}
-        onClick={() => {
+        onClick={(e) => {
           if (!ouvert) surOuvrir();
+          setFeuille(e.currentTarget.closest('.pl-feuille'));
           setOuvert(!ouvert);
           setParcelle(false);
         }}
@@ -676,10 +707,25 @@ export function MenuAjouter({ raison, idRaison, surOuvrir, surBatiment }: Propri
             className="pl-bouton"
             onClick={() => {
               fermer();
-              surBatiment(true);
+              setFormulaire(true);
             }}
           >
             Bâtiment
+          </button>
+          <button
+            type="button"
+            className="pl-bouton"
+            onClick={() => {
+              fermer();
+              setEchecImport(false);
+              // Le morceau de la serre compte les créations au brouillon dans l'enregistrement (comme « Dupliquer »).
+              surOuvrir();
+              charger().then(setMImport, () => {
+                setEchecImport(true);
+              });
+            }}
+          >
+            Importer un plan
           </button>
           {parcelle && (
             <p role="status" className="pl-aide">
@@ -693,6 +739,38 @@ export function MenuAjouter({ raison, idRaison, surOuvrir, surBatiment }: Propri
           {raison}
         </p>
       )}
+      {formulaire &&
+        horsDeLaBarre(
+          <FormulaireBatiment
+            outils={outils}
+            surPoser={(n) => {
+              setFormulaire(false);
+              surPoser(n);
+            }}
+            surFermer={() => {
+              setFormulaire(false);
+            }}
+          />,
+        )}
+      {echecImport && (
+        <p role="alert" className="pl-message pl-erreur">
+          Impossible de charger l’import : vérifiez la connexion, puis réessayez.
+        </p>
+      )}
+      {mImport !== null &&
+        horsDeLaBarre(
+          <mImport.FicheImport
+            zones={zones}
+            centre={centre}
+            nouvelId={nouvelId}
+            editeur={[
+              () => {
+                setMImport(null);
+              },
+              ...versBrouillon,
+            ]}
+          />,
+        )}
     </>
   );
 }

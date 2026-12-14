@@ -16,7 +16,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type P
 import { creerGenerateurId, type GenerateurId } from '@planif/core/identifiants';
 import type { ChangementPlacement, PorteDonnees } from '@planif/sync';
 import './placement.css';
-import { repereZone, versGeographique, versLocal, type RepereZone, type TypeBatiment } from './coeur.ts';
+import { depuisRepereZone, repereZone, versGeographique, versLocal, type RepereZone, type TypeBatiment } from './coeur.ts';
 import { changementsDuBrouillon, contourChange, ECRITURES_MAX_PAR_LOT } from './brouillon.ts';
 import type { PropositionAdresse } from './adresse.ts';
 import { Champ, garderLeFocus, Modale } from './composants.tsx';
@@ -476,6 +476,8 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   // La fiche ouverte : la zone dont on place la serre, null pour une serre neuve ; undefined : fermée.
   const [fiche, setFiche] = useState<string | null | undefined>(undefined);
   const [creation, setCreation] = useState<ModuleSerre.CreationSerre | null>(null);
+  /** Identifiants des lignes créées (la démo et les tests donnent les leurs). */
+  const idNeuf = nouvelId ?? identifiantNeuf;
   const zones = mSerre?.zonesAvec(zonesLues, creation) ?? zonesLues;
 
   const gerant = roles?.includes('gerant') === true;
@@ -504,7 +506,6 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   const clicDejaTraite = useRef<number | null>(null);
   const [gesteDoigt, setGesteDoigt] = useState<GesteDoigt>('aucun');
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [formulaire, setFormulaire] = useState(false);
   const [pose, setPose] = useState<NouveauBatiment | null>(null);
   const [retour, setRetour] = useState<NumeroEtape | null>(null);
   const champAdresse = useRef<HTMLInputElement>(null);
@@ -648,14 +649,8 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   // (sous-zones comprises : elles se cadrent sur leur serre). T92.
   const sites = useMemo(() => {
     if (origine === null) return [];
-    const coins = (b: Batiment): Point[] => {
-      const r = (b.orientationDeg * Math.PI) / 180;
-      return ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([sx, sy]) => {
-        const x = (sx * b.largeurM) / 2;
-        const y = (sy * b.longueurM) / 2;
-        return { x: b.centre.x + x * Math.cos(r) + y * Math.sin(r), y: b.centre.y - x * Math.sin(r) + y * Math.cos(r) };
-      });
-    };
+    // Les 4 coins du bâtiment : son centre et son cap sont un repère (celui de ses planches).
+    const coins = (b: Batiment): Point[] => ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([sx, sy]) => depuisRepereZone(b, { x: (sx * b.largeurM) / 2, y: (sy * b.longueurM) / 2 }));
     const liste: { readonly id: string; readonly nom: string; readonly points: readonly Point[] }[] = [];
     for (const i of zonesInfo.values()) {
       const serre = i.abritee ? batimentsAff.find((b) => b.zoneId === (bandes.get(i.zone.id)?.racineId ?? i.zone.id)) : undefined;
@@ -1103,7 +1098,6 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   function verrouiller(): void {
     setModification(false);
     setPose(null);
-    setFormulaire(false);
     setTrace(null);
     setChemin(null);
     setSommetSel(null);
@@ -1356,7 +1350,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
 
   /** Ajoute un bâtiment au brouillon, sélectionné (centre et mesures arrondies au millimètre). */
   function ajouterBatiment(b: Omit<Batiment, 'id' | 'nouveau' | 'hauteurM'> & { readonly hauteurM?: number }): void {
-    const id = nouvelId?.() ?? identifiantNeuf();
+    const id = idNeuf();
     setBrouillonB((prev) =>
       new Map(prev).set(id, {
         hauteurM: 3.5,
@@ -1380,6 +1374,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
     if (zoneId !== undefined) setFiche(zoneId);
     void import('./serre-fiche.tsx').then(setMSerre, (e: unknown) => { setErreur(messageDe(e)); });
   }
+
 
   function identifiantNeuf(): string {
     generateur.current ??= creerGenerateurId({ horloge: () => Date.now(), aleatoire: (n) => crypto.getRandomValues(new Uint8Array(n)) });
@@ -1550,6 +1545,8 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
         Annuler l’enregistrement
       </button>
     ) : null;
+  // T90, T95 : ce que « Dupliquer » et « Importer un plan » (morceau de la zone) reçoivent pour poser au brouillon, un seul tableau.
+  const versBrouillon: ModuleZone.EditeurDuMenu = [ouvrirFiche, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length, setBrouillonZ];
   const barre = edition ? (
     <div data-testid="barre-doigt" className={`pl-barre${surOrdinateur ? ' pl-barre-colonne' : ''}`}>
       <button type="button" data-testid="verrouiller-plan" className="pl-bouton" disabled={occupe} onClick={terminer}>
@@ -1579,7 +1576,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
           </button>
         </>
       )}
-      {mZone !== null && <mZone.MenuAjouter raison={raisonNouveau} idRaison={idRaisonNouveau} surOuvrir={ouvrirFiche} surBatiment={setFormulaire} />}
+      {mZone !== null && <mZone.MenuAjouter raison={raisonNouveau} idRaison={idRaisonNouveau} outils={OUTILS} surPoser={setPose} importer={() => import('./import-plan.tsx')} zones={zones} centre={vue.centre} nouvelId={idNeuf} editeur={versBrouillon} />}
       {surOrdinateur && (
         <button
           type="button"
@@ -1587,7 +1584,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
           disabled={nouveauBloque || chemin !== null}
           aria-describedby={nouveauBloque ? idRaisonNouveau : undefined}
           onClick={() => {
-            const id = nouvelId?.() ?? identifiantNeuf();
+            const id = idNeuf();
             void import('./chemins.tsx').then((m) => {
               selectionner(null);
               setTrace(null);
@@ -2124,9 +2121,9 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
                   planches={planchesAff}
                   infos={zonesInfo}
                   occupe={occupe}
-                  nouvelId={nouvelId ?? identifiantNeuf}
+                  nouvelId={idNeuf}
                   porte={porte}
-                  editeur={[ouvrirFiche, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length, setBrouillonZ]}
+                  editeur={versBrouillon}
                 />
               )}
             </section>
@@ -2135,18 +2132,6 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
 
         {!surOrdinateur && barre}
 
-        {formulaire && mZone !== null && (
-          <mZone.FormulaireBatiment
-            outils={OUTILS}
-            surPoser={(n) => {
-              setFormulaire(false);
-              setPose(n);
-            }}
-            surFermer={() => {
-              setFormulaire(false);
-            }}
-          />
-        )}
         {fiche !== undefined && mSerre !== null && (
           <mSerre.FicheSerre
             zones={zones}
@@ -2154,7 +2139,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
             emplacements={lusS}
             zoneId={fiche}
             centre={vue.centre}
-            nouvelId={nouvelId ?? identifiantNeuf}
+            nouvelId={idNeuf}
             editeur={[setFiche, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length]}
           />
         )}

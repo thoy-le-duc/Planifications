@@ -111,3 +111,26 @@ export {
   positionsDesCopies,
   type CopiePositionnee,
 } from './duplication.ts';
+// T95 : un plan préparé (fichier JSON) : lecture stricte, conflits de noms, limites de l'appli, pose.
+export {
+  ECRITURES_MAX_PLAN,
+  NOM_PLAN_MAX,
+  TAILLE_MAX_PLAN_OCTETS,
+  centreDuPlan,
+  elementsTropLoin,
+  lirePlanPrepare,
+  poserPlan,
+  refusDeLAppli,
+  reperesDesZones,
+  zonesEnConflit,
+  zonesSansContour,
+  type GrillePlan,
+  type PlanBatiment,
+  type PlanPlanche,
+  type PlanPose,
+  type PlanPrepare,
+  type PlanZone,
+  type PoseDuPlan,
+  type RectanglePose,
+  type ResultatLecturePlan,
+} from './plan-prepare.ts';
