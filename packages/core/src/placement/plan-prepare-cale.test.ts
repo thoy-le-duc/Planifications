@@ -89,7 +89,7 @@ describe('T96 règle 1 : éléments déjà présents', () => {
 
   it('ferme vide : rien n’est présent, rien n’est exclu, aucun calage', () => {
     const r = elementsDejaPresents(plan(), { batiments: [], zones: [] });
-    expect(r).toEqual({ presents: [], exclus: { batiments: [], zones: [], planches: [] }, calages: [] });
+    expect(r).toEqual({ presents: [], exclus: { batiments: [], zones: [], planches: [] }, calages: [], calagesAmbigus: [] });
   });
 
   it('un bâtiment présent seul (sans zone abritée) n’exclut rien d’autre ; un bâtiment absent de la ferme n’est pas un calage', () => {
