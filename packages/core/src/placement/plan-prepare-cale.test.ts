@@ -2,6 +2,15 @@
  * Tests d'acceptation T96 — importer un plan calé sur un bâtiment déjà placé (docs/backlog/T96-caler-import.md, règles 1 à 4). Pur : du texte et
  * des mètres. Exemples fictifs.
  *
+ * ── Contrat de la relecture critique (à ajouter, en plus de ce qui suit) ──
+ *   Un bâtiment dont la zone abritée est écartée, pour n'importe quelle raison (présente, ou sous-zone d'une zone présente), est lui aussi dans
+ *   `exclus.batiments`.
+ *   ElementsDejaPresents.calagesAmbigus: { nom, nombre }[] — un nom (comparé par nomDePlan, écrit comme dans le plan) porté par plusieurs bâtiments de la
+ *   ferme n'est JAMAIS dans `calages` ; il est présent (exclus, listé) et dit ici avec son nombre.
+ *   quartDeTourCalage(batimentDuPlan, batimentDeLaFerme): boolean — vrai quand longueur du plan ≈ largeur de la ferme ET largeur du plan ≈ longueur de la
+ *   ferme (10 % près) sans que les tailles non inversées ne conviennent déjà ; CalageDuPlan.quartDeTour?: boolean ajoute 90° à r (r = cap ferme − cap plan
+ *   + 90, + 180 si retourne). ecartDeTailleCalage rend null pour des dimensions inversées à 10 % près.
+ *
  * ── Contrat (à ajouter à packages/core/src/placement/plan-prepare.ts, exporté par '@planif/core/placement') ──
  *
  *   FermeDeLImport = { batiments: { nom, centre: {x, y}, orientationDeg, longueurM, largeurM }[], zones: { nom }[] }
@@ -26,7 +35,7 @@
  *       null quand longueur ET largeur diffèrent de 10 % ou moins ; sinon les deux tailles.
  */
 import { describe, expect, it } from 'vitest';
-import { ecartDeTailleCalage, elementsDejaPresents, lirePlanPrepare, poserPlan, poserPlanCale, type FermeDeLImport, type PlanPrepare } from '@planif/core/placement';
+import { ecartDeTailleCalage, elementsDejaPresents, lirePlanPrepare, poserPlan, poserPlanCale, quartDeTourCalage, type FermeDeLImport, type PlanPrepare } from '@planif/core/placement';
 
 type Objet = Record<string, unknown>;
 
@@ -107,6 +116,122 @@ describe('T96 règle 1 : éléments déjà présents', () => {
     const avant = JSON.stringify(p);
     elementsDejaPresents(p, ferme());
     expect(JSON.stringify(p)).toBe(avant);
+  });
+});
+
+describe('T96 relecture : un bâtiment écarté avec sa zone', () => {
+  /** « Parcelle Nord » (dans la ferme) > sous-zone « Tunnel 3 », abritée par le bâtiment « Tunnel 3 », avec la planche T3-1 ; « Neuf » est à créer. */
+  const plan = (): PlanPrepare =>
+    planDe({
+      ...entete,
+      batiments: [bat('bn', 'Neuf', 0, 0), bat('b3', 'Tunnel 3', 50, 0, { zone: 'z3', type: 'serre_tunnel' })],
+      zones: [zone('zpn', 'Parcelle Nord', null, 0, 0), zone('z3', 'Tunnel 3', 'zpn', 20, 0)],
+      planches: [planche('z3', 'T3-1')],
+    });
+
+  it('le bâtiment dont la zone est sous-zone d’une zone présente est écarté : exclus.batiments contient « Tunnel 3 » (indice 1), pas « Neuf »', () => {
+    const r = elementsDejaPresents(plan(), { batiments: [], zones: [{ nom: 'Parcelle Nord' }] });
+    expect(r.exclus.batiments).toEqual([1]);
+    expect(r.exclus.zones).toEqual([0, 1]);
+    expect(r.exclus.planches).toEqual([0]);
+    expect(r.presents).toContain('Parcelle Nord');
+    expect(r.calages).toEqual([]);
+  });
+
+  it('une zone abritée écartée parce que le bâtiment présent l’abrite écarte aussi les autres bâtiments qui l’abriteraient (plan à deux niveaux)', () => {
+    const p = planDe({
+      ...entete,
+      batiments: [bat('b1', 'Serre A', 0, 0, { zone: 'zA' }), bat('b2', 'Serre B', 50, 0, { zone: 'zB' })],
+      zones: [zone('zA', 'Zone A', null, 0, 0), zone('zB', 'Zone B', 'zA', 20, 0)],
+      planches: [],
+    });
+    const r = elementsDejaPresents(p, { batiments: [nouveauBat('Serre A', { x: 0, y: 0 }, 0)], zones: [] });
+    expect(r.exclus.batiments).toEqual([0, 1]);
+    expect(r.exclus.zones).toEqual([0, 1]);
+  });
+
+  it('sans zone présente, aucun bâtiment n’est écarté à tort', () => {
+    expect(elementsDejaPresents(plan(), { batiments: [], zones: [] }).exclus).toEqual({ batiments: [], zones: [], planches: [] });
+  });
+});
+
+describe('T96 relecture : pas de calage ambigu', () => {
+  const plan = (): PlanPrepare =>
+    planDe({
+      ...entete,
+      batiments: [bat('a', 'Serre A', 0, 0), bat('t', 'Tunnel', 50, 0), bat('n', 'Neuf', 100, 0)],
+      zones: [],
+      planches: [],
+    });
+  const ferme = (): FermeDeLImport => ({
+    batiments: [nouveauBat('Serre A', { x: 0, y: 0 }, 0), nouveauBat('Tunnel', { x: 10, y: 0 }, 0), nouveauBat(' tunnel ', { x: 20, y: 0 }, 0)],
+    zones: [],
+  });
+
+  it('un nom porté par deux bâtiments de la ferme (casse et espaces ignorés) n’est pas un calage, et est dit avec son nombre', () => {
+    const r = elementsDejaPresents(plan(), ferme());
+    expect(r.calages).toEqual([{ batiment: 0, nom: 'Serre A' }]);
+    expect(r.calagesAmbigus).toEqual([{ nom: 'Tunnel', nombre: 2 }]);
+  });
+
+  it('il reste présent (écarté, listé) : le plan ne crée pas un troisième « Tunnel »', () => {
+    const r = elementsDejaPresents(plan(), ferme());
+    expect(r.presents).toEqual(['Serre A', 'Tunnel']);
+    expect(r.exclus.batiments).toEqual([0, 1]);
+  });
+
+  it('seul calage possible ambigu : aucun calage', () => {
+    const r = elementsDejaPresents(plan(), { batiments: [nouveauBat('Tunnel', { x: 0, y: 0 }, 0), nouveauBat('Tunnel', { x: 5, y: 0 }, 0)], zones: [] });
+    expect(r.calages).toEqual([]);
+    expect(r.calagesAmbigus).toEqual([{ nom: 'Tunnel', nombre: 2 }]);
+  });
+
+  it('aucun nom en double : calagesAmbigus est vide', () => {
+    expect(elementsDejaPresents(plan(), { batiments: [nouveauBat('Serre A', { x: 0, y: 0 }, 0)], zones: [] }).calagesAmbigus).toEqual([]);
+  });
+});
+
+describe('T96 relecture : longueur et largeur inversées, le calage ajoute 90°', () => {
+  const planBat = (l: number, w: number): PlanPrepare['batiments'][number] => {
+    const b = planDe({ ...entete, batiments: [bat('b', 'B', 0, 0, { longueurM: l, largeurM: w })], zones: [], planches: [] }).batiments[0];
+    if (b === undefined) throw new Error('bâtiment absent');
+    return b;
+  };
+
+  it('28,8 × 40 dans le plan, 40 × 28,8 dans la ferme : quart de tour, et aucun écart de taille à dire', () => {
+    expect(quartDeTourCalage(planBat(28.8, 40), { longueurM: 40, largeurM: 28.8 })).toBe(true);
+    expect(ecartDeTailleCalage(planBat(28.8, 40), { longueurM: 40, largeurM: 28.8 })).toBeNull();
+  });
+
+  it('inversées à 10 % près (30 × 42 contre 40 × 28,8) : quart de tour, pas d’écart', () => {
+    expect(quartDeTourCalage(planBat(30, 42), { longueurM: 40, largeurM: 28.8 })).toBe(true);
+    expect(ecartDeTailleCalage(planBat(30, 42), { longueurM: 40, largeurM: 28.8 })).toBeNull();
+  });
+
+  it('mêmes dimensions, carré, ou tailles sans rapport : pas de quart de tour', () => {
+    expect(quartDeTourCalage(planBat(40, 28.8), { longueurM: 40, largeurM: 28.8 })).toBe(false);
+    expect(quartDeTourCalage(planBat(30, 30), { longueurM: 30, largeurM: 30 })).toBe(false);
+    expect(quartDeTourCalage(planBat(50, 20), { longueurM: 40, largeurM: 28.8 })).toBe(false);
+  });
+
+  it('avec quartDeTour : r = 117 − 90 + 90 = 117 sur l’exemple chiffré ; C à (100 − 20·sin 117° ; 50 − 20·cos 117°), cap 207 ; avec retourne, cap 387 → 27', () => {
+    const p = planDe({ ...entete, batiments: [bat('b', 'B', 10, 0), bat('c', 'C', 10, 20)], zones: [], planches: [] });
+    const rad = (117 * Math.PI) / 180;
+    const pose = poserPlanCale(p, { batiment: 0, centre: { x: 100, y: 50 }, orientationDeg: 117, quartDeTour: true }, false);
+    expect(pose.batiments[0]?.centre.x).toBeCloseTo(100, 9);
+    expect(pose.batiments[1]?.centre.x).toBeCloseTo(100 - 20 * Math.sin(rad), 9);
+    expect(pose.batiments[1]?.centre.y).toBeCloseTo(50 - 20 * Math.cos(rad), 9);
+    expect(pose.batiments[1]?.orientationDeg).toBeCloseTo(207, 9);
+    const retourne = poserPlanCale(p, { batiment: 0, centre: { x: 100, y: 50 }, orientationDeg: 117, quartDeTour: true }, true);
+    expect(retourne.batiments[1]?.orientationDeg).toBeCloseTo(27, 9);
+  });
+
+  it('sans quartDeTour (ou à false) : comme avant', () => {
+    const p = planDe({ ...entete, batiments: [bat('b', 'B', 10, 0)], zones: [], planches: [] });
+    const a = poserPlanCale(p, { batiment: 0, centre: { x: 1, y: 2 }, orientationDeg: 117 }, false);
+    const b = poserPlanCale(p, { batiment: 0, centre: { x: 1, y: 2 }, orientationDeg: 117, quartDeTour: false }, false);
+    expect(b).toEqual(a);
+    expect(a.batiments[0]?.orientationDeg).toBeCloseTo(117, 9);
   });
 });
 

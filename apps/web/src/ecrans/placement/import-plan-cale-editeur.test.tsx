@@ -29,7 +29,7 @@ import { TESTID_PLACEMENT as T, type ModuleEditeur, type ProprietesEditeurPlacem
 import { BOUTONS_SERRE as B, TESTID_SERRE as TS } from './test/contrat-serre.ts';
 import { BOUTONS_IMPORT as BI, CHAMPS_IMPORT as CI, TESTID_IMPORT as TI } from './test/contrat-import.ts';
 import { deverrouiller } from './test/deverrouiller.ts';
-import { ecrireFermePlacement, FERME, HANGAR, SERRE, TRI_TUNNEL, UTILISATEUR } from './test/ferme-placement.ts';
+import { ecrireFermePlacement, FERME, HANGAR, MANON, MANON_PLANCHES, SAISON, SERRE, TRI_TUNNEL, UTILISATEUR } from './test/ferme-placement.ts';
 
 const CHEMIN = './index.ts';
 const MAINTENANT = new Date('2026-10-30T08:00:00.000Z');
@@ -113,9 +113,36 @@ const fiche = (): HTMLElement => {
 };
 const poserCale = (): HTMLElement => bouton(/^Poser/, fiche());
 
-async function ouvrir(): Promise<Banc> {
+const HORO = '2026-01-01T08:00:00.000Z';
+const id = (n: number): string => `0192f0c1-28b0-7000-8000-${n.toString(16).padStart(12, '0')}`;
+const SERIE = id(0xa1);
+const OCCUPATION = id(0xa2);
+const ASSOLEMENT = id(0xa3);
+
+/** Une série, une occupation et un assolement sur « Manon 1 » et sa planche « M1-1 » : le plan importé n'y touche pas. */
+function ecrireSeries(base: BaseMemoire): void {
+  base.recevoir(
+    `INSERT INTO serie (id, ferme_id, saison_id, parametres, ancre_type, ancre_date, longueur_m, statut, cree_le, modifie_le, supprime_le)
+     VALUES (?, ?, ?, '{}', 'semis', '2026-03-01', 30, 'planifiee', ?, ?, NULL)`,
+    [SERIE, FERME, SAISON, HORO, HORO],
+  );
+  base.recevoir(
+    `INSERT INTO occupation (id, ferme_id, emplacement_id, serie_id, longueur_m, prevu_du, prevu_au, cree_le, modifie_le, supprime_le)
+     VALUES (?, ?, ?, ?, 30, '2026-03-01', '2026-07-01', ?, ?, NULL)`,
+    [OCCUPATION, FERME, MANON_PLANCHES[0][0], SERIE, HORO, HORO],
+  );
+  base.recevoir(
+    `INSERT INTO assolement (id, ferme_id, saison_id, zone_id, emplacement_id, nature, cree_le, modifie_le, supprime_le)
+     VALUES (?, ?, ?, ?, ?, 'culture', ?, ?, NULL)`,
+    [ASSOLEMENT, FERME, SAISON, MANON[0], MANON_PLANCHES[0][0], HORO, HORO],
+  );
+}
+
+async function ouvrir(avant?: (b: BaseMemoire) => void): Promise<Banc> {
   const base = creerBaseMemoire(SCHEMA_LOCAL);
-  await ecrireFermePlacement(base, { origine: true, triTunnel: true });
+  await ecrireFermePlacement(base, { origine: true, triTunnel: true, saison: true });
+  ecrireSeries(base);
+  avant?.(base);
   const reelle = creerPorte(base, { utilisateurId: UTILISATEUR as Id<'Utilisateur'>, fermeId: FERME as Id<'Ferme'>, maintenant: () => MAINTENANT });
   const placements: (readonly ChangementPlacement[])[] = [];
   const porte: PorteDonnees = {
@@ -335,7 +362,7 @@ describe('T96 règle 4 : écart de taille du bâtiment de calage', () => {
 });
 
 describe('T96 règle 5 : « Enregistrer » n’écrit que le reste, les zones existantes restent intactes', () => {
-  const TABLES = ['batiment', 'zone', 'emplacement'] as const;
+  const TABLES = ['batiment', 'zone', 'emplacement', 'serie', 'occupation', 'assolement'] as const;
   const photo = (): Record<string, Ligne[]> => Object.fromEntries(TABLES.map((t) => [t, lignes(`SELECT * FROM ${t} ORDER BY id`)]));
 
   async function importer(): Promise<{ b: Banc; avant: Record<string, Ligne[]> }> {
@@ -397,8 +424,9 @@ describe('T96 règle 5 : « Enregistrer » n’écrit que le reste, les zones ex
     expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(20, 2);
   });
 
-  it('les lignes existantes (bâtiments, zones, planches, séries comprises) sont identiques après « Enregistrer »', async () => {
+  it('les lignes existantes (bâtiments, zones, planches, série, occupation, assolement de Manon 1) sont identiques après « Enregistrer »', async () => {
     const { avant } = await importer();
+    for (const t of ['serie', 'occupation', 'assolement']) expect(avant[t], `la ferme d’essai a une ligne dans ${t}`).toHaveLength(1);
     intactes(avant);
   });
 
@@ -413,5 +441,130 @@ describe('T96 règle 5 : « Enregistrer » n’écrit que le reste, les zones ex
     expect(compte("SELECT count(*) AS n FROM emplacement WHERE code IN ('N1', 'N2', 'PN') AND supprime_le IS NULL")).toBe(0);
     intactes(avant);
     expect(nouveaux()).toHaveLength(0);
+  });
+});
+
+describe('T96 relecture : un bâtiment écarté avec sa zone', () => {
+  const planNord = (): Objet => ({
+    format: 'planifications/plan',
+    version: 1,
+    nom: 'Plan du tunnel 3',
+    batiments: [
+      { ref: 'bn', nom: 'Neuf', type: 'hangar', x: 100, y: 100, longueurM: 20, largeurM: 10, hauteurM: 4, orientationDeg: 0 },
+      { ref: 'b3', nom: 'Tunnel 3', type: 'serre_tunnel', x: 50, y: 50, longueurM: 40, largeurM: 8, hauteurM: 3, orientationDeg: 90, zone: 'z3' },
+    ],
+    zones: [
+      { ref: 'zpn', nom: 'Parcelle Nord', typeAbri: 'plein_champ', contour: carre(0, 0) },
+      { ref: 'z3', nom: 'Tunnel 3', parent: 'zpn', typeAbri: 'tunnel', contour: carre(20, 0) },
+    ],
+    planches: [{ zone: 'z3', code: 'T3-1', x: 50, y: 50, longueurM: 30, largeurM: 0.75, orientationDeg: 90 }],
+  });
+  const avecParcelleNord = (b: BaseMemoire): void => {
+    b.recevoir(
+      `INSERT INTO zone (id, ferme_id, nom, zone_parente_id, type_abri, surface_m2, contour, cree_le, modifie_le, supprime_le)
+       VALUES (?, ?, 'Parcelle Nord', NULL, 'plein_champ', NULL, NULL, ?, ?, NULL)`,
+      [id(0xb1), FERME, HORO, HORO],
+    );
+  };
+
+  it('« Tunnel 3 » (zone sous « Parcelle Nord », déjà dans la ferme) n’est ni créé ni compté, et apparaît estompé : 4 éléments écartés (bâtiment, 2 zones, planche), 1 créé', async () => {
+    await ouvrir(avecParcelleNord);
+    await ouvrirEtChoisir(planNord());
+    expect(un(TI.erreurs)).toBeNull();
+    expect(texte(un(TI.dejaPresents))).toContain('Parcelle Nord');
+    const c = un(TI.compte);
+    expect([nombre(c ?? document.body, 'data-batiments'), nombre(c ?? document.body, 'data-zones'), nombre(c ?? document.body, 'data-planches')]).toEqual([1, 0, 0]);
+    const dessin = un(TI.dessin);
+    expect(dessin?.querySelectorAll('polygon').length, 'tous les éléments sont dessinés').toBe(5);
+    expect(dessin?.querySelectorAll('[data-ecarte="true"]').length, 'les écartés sont estompés').toBe(4);
+  });
+
+  it('« Enregistrer » ne crée que « Neuf » : aucun « Tunnel 3 », aucune zone, aucune planche', async () => {
+    const b = await ouvrir(avecParcelleNord);
+    await ouvrirEtChoisir(planNord());
+    await poser();
+    expect(nouveaux()).toHaveLength(1);
+    expect(nouveaux()[0]?.getAttribute('aria-label') ?? '').toMatch(/^Neuf/);
+    await toucher(bouton(B.enregistrer));
+    await attendre(() => b.placements.length === 1 && compte("SELECT count(*) AS n FROM batiment WHERE nom = 'Neuf' AND supprime_le IS NULL") === 1, 'plan écrit');
+    const appel = (b.placements[0] ?? []) as Appel;
+    expect(appel.filter((c) => c.sorte === 'batiment')).toHaveLength(1);
+    expect(appel.filter((c) => c.sorte === 'zone_creation' || c.sorte === 'emplacement_creation')).toEqual([]);
+    expect(compte("SELECT count(*) AS n FROM batiment WHERE nom = 'Tunnel 3'")).toBe(0);
+    expect(compte("SELECT count(*) AS n FROM zone WHERE nom = 'Tunnel 3'")).toBe(0);
+    expect(compte("SELECT count(*) AS n FROM emplacement WHERE code = 'T3-1'")).toBe(0);
+  });
+});
+
+describe('T96 relecture : pas de calage ambigu', () => {
+  const deuxTunnels = (b: BaseMemoire): void => {
+    for (const [n, x] of [[0xc1, 300], [0xc2, 340]] as const) {
+      b.recevoir(
+        `INSERT INTO batiment (id, ferme_id, nom, type, longueur_m, largeur_m, hauteur_m, centre_x_m, centre_y_m, orientation_deg, zone_id, cree_le, modifie_le, supprime_le)
+         VALUES (?, ?, 'Tunnel', 'serre_tunnel', 10, 5, 3, ?, 100, 0, NULL, ?, ?, NULL)`,
+        [id(n), FERME, x, HORO, HORO],
+      );
+    }
+  };
+  const avecTunnel = (): Objet => {
+    const o = planCale();
+    (o.batiments as Objet[]).push({ ref: 'bx', nom: 'Tunnel', type: 'hangar', x: 160, y: 60, longueurM: 10, largeurM: 5, hauteurM: 3, orientationDeg: 0 });
+    return o;
+  };
+
+  it('deux « Tunnel » dans la ferme : jamais proposé ; l’aperçu le dit ; « Tri-tunnel » reste proposé', async () => {
+    await ouvrir(deuxTunnels);
+    await ouvrirEtChoisir(avecTunnel());
+    expect(texte(un(TI.calageAmbigu))).toMatch(/2 bâtiments s['’]appellent Tunnel dans la ferme : renommez-en un pour caler dessus/);
+    expect([...liste(CI.calage, fiche()).options].map((o) => o.textContent.trim())).toEqual(['Tri-tunnel', 'Centre de la vue']);
+  });
+
+  it('seul calage possible ambigu : l’aperçu revient à « Centre de la vue » (champ d’orientation, pas de « Retourner »)', async () => {
+    await ouvrir(deuxTunnels);
+    const o = avecTunnel();
+    el(o, 'batiments', 0).nom = 'Tri-tunnel bis';
+    await ouvrirEtChoisir(o);
+    expect(un(TI.calageAmbigu)).not.toBeNull();
+    expect(un(TI.calage) === null || liste(CI.calage, fiche()).value === '').toBe(true);
+    expect(aChamp(CI.orientation, fiche())).toBe(true);
+    expect(aBouton(BI.retourner, fiche())).toBe(false);
+  });
+
+  it('aucun doublon : pas de message', async () => {
+    await ouvrir();
+    await ouvrirEtChoisir();
+    expect(un(TI.calageAmbigu)).toBeNull();
+  });
+});
+
+describe('T96 relecture : longueur et largeur inversées, quart de tour automatique', () => {
+  const inversee = (): Objet => {
+    const o = planCale();
+    Object.assign(el(o, 'batiments', 0), { longueurM: 28.8, largeurM: 40 });
+    return o;
+  };
+
+  it('28,8 × 40 m dans le plan, 40 × 28,8 m dans la ferme : le calage le dit, aucun écart de taille', async () => {
+    await ouvrir();
+    await ouvrirEtChoisir(inversee());
+    expect(texte(un(TI.quartDeTour))).toContain('90°');
+    expect(un(TI.ecartTaille)).toBeNull();
+    expect(desactive(poserCale())).toBe(false);
+  });
+
+  it('pose : r = 0 − 90 + 90 = 0° : « Serre neuve » (40 m au sud du pivot) se pose à (200 ; 20), cap 90°', async () => {
+    await ouvrir();
+    await ouvrirEtChoisir(inversee());
+    await poser();
+    const serre = nouveaux()[0];
+    expect(nombre(serre ?? document.body, 'data-x')).toBeCloseTo(200, 2);
+    expect(nombre(serre ?? document.body, 'data-y')).toBeCloseTo(20, 2);
+    capEgal(nombre(serre ?? document.body, 'data-orientation'), 90);
+  });
+
+  it('mêmes dimensions : pas de message de quart de tour', async () => {
+    await ouvrir();
+    await ouvrirEtChoisir();
+    expect(un(TI.quartDeTour)).toBeNull();
   });
 });

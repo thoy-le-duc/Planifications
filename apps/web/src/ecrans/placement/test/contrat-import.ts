@@ -46,6 +46,11 @@
  *   présent, le bouton de pose s'appelle « Poser … » (commence par « Poser »). « Centre de la vue » : champ d'orientation présent, pas de bouton « Retourner ».
  * - Écart de plus de 10 % de longueur ou de largeur entre le bâtiment de calage du plan et celui de la ferme : `ecart-taille-import-plan` (non bloquant)
  *   affiche les deux tailles (« 50 × 28,8 m », « 40 × 28,8 m »). Absent sinon.
+ *
+ * T96 relecture : un bâtiment dont la zone est écartée est écarté (ni créé, ni compté) ; dans `dessin-import-plan` chaque élément écarté (bâtiment, zone,
+ * planche) porte data-ecarte="true" (estompé). Un nom porté par plusieurs bâtiments de la ferme n'est jamais proposé : `calage-ambigu-import-plan` (« 2 bâtiments
+ * s'appellent Tunnel dans la ferme : renommez-en un pour caler dessus ») ; sans autre calage, retour à « Centre de la vue ». Longueur et largeur
+ * inversées (10 % près) : le calage ajoute 90° et le dit dans `calage-quart-de-tour-import-plan` (texte avec « 90° »), sans `ecart-taille-import-plan`.
  */
 export const BOUTONS_IMPORT = {
   importer: 'Importer un plan',
@@ -74,4 +79,6 @@ export const TESTID_IMPORT = {
   calage: 'calage-import-plan',
   retourner: 'retourner-import-plan',
   ecartTaille: 'ecart-taille-import-plan',
+  calageAmbigu: 'calage-ambigu-import-plan',
+  quartDeTour: 'calage-quart-de-tour-import-plan',
 } as const;
