@@ -24,7 +24,10 @@ type Ligne = Readonly<Record<string, unknown>>;
 
 /** Mêmes listes et plafonds que la base et le serveur (@planif/db, PLAFONDS_STRUCTURE). */
 const TYPES_ABRI: readonly string[] = ['plein_champ', 'tunnel', 'serre', 'hors_sol'];
-/** Une gouttière a des pains (T51) : elle ne se crée pas ici. */
+/**
+ * Une gouttière a des places et des pains (T51) : elle ne se crée pas ici. T97 : une gouttière existante se retire et se rétablit comme une
+ * planche (sa sorte, ses places et ses pains ne changent jamais : `exigerInchangee`).
+ */
 const SORTES_CREEES: readonly string[] = ['planche', 'rang'];
 const TEXTE_MAX = 200;
 const LONGUEUR_MAX_M = 10_000;
@@ -238,7 +241,8 @@ export async function placerEmplacementCreation(
   const zone = typeof ligne.zone_id === 'string' ? ligne.zone_id : fautif('Il manque la zone de l’emplacement.');
   const code = texte(ligne.code, 'le code de l’emplacement');
   const sorte = ligne.sorte;
-  if (typeof sorte !== 'string' || !SORTES_CREEES.includes(sorte)) throw new Error('Sorte d’emplacement inconnue : une planche ou un rang.');
+  // Une création est une planche ou un rang ; une ligne déjà enregistrée garde sa sorte (gouttière comprise), qu'on ne change pas ici.
+  if (typeof sorte !== 'string' || (existante === undefined && !SORTES_CREEES.includes(sorte))) throw new Error('Sorte d’emplacement inconnue : une planche ou un rang.');
   const longueur = positif(ligne.longueur_m, LONGUEUR_MAX_M, `La longueur de l’emplacement doit être un nombre de mètres de plus de 0 à ${String(LONGUEUR_MAX_M)}.`);
   const largeur = ligne.largeur_m === null ? null : positif(ligne.largeur_m, LARGEUR_MAX_M, `La largeur de l’emplacement doit être un nombre de mètres de plus de 0 à ${String(LARGEUR_MAX_M)}.`);
   const p: unknown = ligne.placement ?? null;
