@@ -631,6 +631,8 @@ export interface ProprietesMenuAjouter {
    */
   readonly importer: () => Promise<typeof ModuleImport>;
   readonly zones: readonly Zone[] | null;
+  /** T96 : les bâtiments affichés (placés), pour reconnaître ceux du plan déjà dans la ferme et caler l'import sur l'un d'eux. */
+  readonly batiments: readonly Batiment[] | null;
   readonly centre: Point;
   readonly nouvelId: () => string;
   readonly editeur: EditeurDuMenu;
@@ -647,7 +649,7 @@ export type EditeurDuMenu = EditeurDuBouton extends readonly [unknown, ...infer 
  * « Dessiner depuis les planches »), Bâtiment (le formulaire « Nouveau bâtiment », sans les types serre) :
  * le seul chemin pour poser un bâtiment (T92) ; Importer un plan (T95, un plan préparé en JSON).
  */
-export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: charger, zones, centre, nouvelId, editeur }: ProprietesMenuAjouter): ReactElement {
+export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: charger, zones, batiments, centre, nouvelId, editeur }: ProprietesMenuAjouter): ReactElement {
   const bloque = raison !== null;
   const [ouvert, setOuvert] = useState(false);
   const [parcelle, setParcelle] = useState(false);
@@ -761,6 +763,7 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
         horsDeLaBarre(
           <mImport.FicheImport
             zones={zones}
+            batiments={batiments}
             centre={centre}
             nouvelId={nouvelId}
             editeur={[
