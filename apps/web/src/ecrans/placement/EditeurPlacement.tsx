@@ -1576,7 +1576,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
           </button>
         </>
       )}
-      {mZone !== null && <mZone.MenuAjouter raison={raisonNouveau} idRaison={idRaisonNouveau} outils={OUTILS} surPoser={setPose} importer={() => import('./import-plan.tsx')} zones={zones} centre={vue.centre} nouvelId={idNeuf} editeur={versBrouillon} />}
+      {mZone !== null && <mZone.MenuAjouter raison={raisonNouveau} idRaison={idRaisonNouveau} outils={OUTILS} surPoser={setPose} importer={() => import('./import-plan.tsx')} zones={zones} batiments={batimentsAff} centre={vue.centre} nouvelId={idNeuf} editeur={versBrouillon} />}
       {surOrdinateur && (
         <button
           type="button"

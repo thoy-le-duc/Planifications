@@ -314,19 +314,18 @@ describe('T95 règle 1 : un fichier refusé n’écrit ni ne met rien au brouill
     expect(b.placements).toEqual([]);
   });
 
-  it('règle 3 : une zone du plan qui porte le nom d’une zone de la ferme (« Tunnel 1 », casse et espaces ignorés) : refusé avant le brouillon, avec les noms en conflit', async () => {
+  it('T96 règle 1 (remplace le refus de T95) : une zone du plan qui porte le nom d’une zone de la ferme n’est plus refusée : elle est listée parmi les éléments déjà présents, avec son contenu laissé de côté', async () => {
     const b = await ouvrir();
     const o = planFictif();
-    el(o, 'zones', 0).nom = '  tunnel 1 ';
-    el(o, 'zones', 2).nom = 'Plein champ';
+    el(o, 'zones', 2).nom = ' plein  CHAMP ';
     await ouvrirEtChoisir(o);
-    const dit = texte(un(TI.erreurs));
-    expect(dit).toContain('tunnel 1');
-    expect(dit).toContain('Plein champ');
-    expect(dit).not.toContain('Plan serre 1');
-    expect(un(TI.nom)).toBeNull();
+    expect(un(TI.erreurs), 'plus de refus').toBeNull();
+    expect(un(TI.nom)).not.toBeNull();
+    const deja = texte(un(TI.dejaPresents));
+    expect(deja).toMatch(/^1 élément déjà dans la ferme/);
+    expect(deja).toContain('plein CHAMP');
+    expect(texte(un(TI.compte)), 'seul ce qui sera créé est compté : la zone présente et sa planche « PC-1 » sont écartées').toBe('1 bâtiment, 2 zones, 2 planches');
     expect(un(TS.brouillon)).toBeNull();
-    expect(zonesVivantes()).toBe(compte('SELECT count(*) AS n FROM zone WHERE ferme_id = ?', [FERME]));
     expect(b.placements).toEqual([]);
   });
 

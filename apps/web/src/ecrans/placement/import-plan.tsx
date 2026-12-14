@@ -20,15 +20,22 @@ import {
   TAILLE_MAX_PLAN_OCTETS,
   centreDuPlan,
   depuisRepereZone,
+  ecartDeTailleCalage,
+  elementsDejaPresents,
   elementsTropLoin,
   lirePlanPrepare,
+  nomDePlan,
   poserPlan,
+  poserPlanCale,
+  quartDeTourCalage,
   refusDeLAppli,
   repereZone,
   validerContour,
   versRepereZone,
-  zonesEnConflit,
   zonesSansContour,
+  type ElementsDejaPresents,
+  type FermeDeLImport,
+  type PlanPose,
   type PlanPrepare,
   type RepereZone,
 } from '@planif/core/placement';
@@ -121,9 +128,11 @@ function dedans(p: Point, poly: readonly Point[]): boolean {
   return impair;
 }
 
-/** Le plan posé au brouillon (le plan est accepté : ni erreur, ni conflit, ni refus de l'appli). */
-export function preparerImport(plan: PlanPrepare, pose: { readonly centre: Point; readonly orientationDeg: number }, nouvelId: () => string): ResultatImport {
-  const posee = poserPlan(plan, pose);
+/**
+ * Le plan posé au brouillon (le plan est accepté : ni erreur, ni refus de l'appli). `posee` est sa pose (`poserPlan` ou, T96,
+ * `poserPlanCale`), élément pour élément.
+ */
+export function preparerImport(plan: PlanPrepare, posee: PlanPose, nouvelId: () => string): ResultatImport {
   const ids = new Map(plan.zones.map((z) => [z.ref, nouvelId()]));
   const idDe = (ref: string | null): string | null => (ref === null ? null : (ids.get(ref) ?? null));
   const sansContour = zonesSansContour(plan);
@@ -239,6 +248,27 @@ export function preparerImport(plan: PlanPrepare, pose: { readonly centre: Point
   return { creation: { grilles, zones, surfaces, planches: creees, reprises: [] }, batiments, planches, contours, premier: batiments[0]?.id ?? null, hors };
 }
 
+// ── T96 : ce qui sera créé ───────────────────────────────────────────────────────────────────────
+
+/**
+ * Le plan et sa pose sans ce qui est déjà dans la ferme (`exclus` d'`elementsDejaPresents`) : le plan se pose en entier (le calage et le
+ * centre de la vue en dépendent), puis on retire ce qui ne sera pas créé. Un bâtiment gardé dont la zone est écartée n'abrite plus rien.
+ */
+export function ceQuiSeraCree(plan: PlanPrepare, pose: PlanPose, exclus: ElementsDejaPresents['exclus']): { readonly plan: PlanPrepare; readonly pose: PlanPose } {
+  const [b, z, p] = [new Set(exclus.batiments), new Set(exclus.zones), new Set(exclus.planches)];
+  const zonesEcartees = new Set(plan.zones.filter((_x, i) => z.has(i)).map((x) => x.ref));
+  const garde = <T,>(liste: readonly T[], ecartes: ReadonlySet<number>): T[] => liste.filter((_x, i) => !ecartes.has(i));
+  return {
+    plan: {
+      nom: plan.nom,
+      batiments: garde(plan.batiments, b).map((x) => (x.zone !== null && zonesEcartees.has(x.zone) ? { ...x, zone: null } : x)),
+      zones: garde(plan.zones, z),
+      planches: garde(plan.planches, p),
+    },
+    pose: { batiments: garde(pose.batiments, b), zones: garde(pose.zones, z), planches: garde(pose.planches, p) },
+  };
+}
+
 // ── Le dessin de l'aperçu ────────────────────────────────────────────────────────────────────────
 
 /** Les 4 coins d'un rectangle, repère du fichier (y vers le sud) : longueur au cap θ, largeur à sa droite. */
@@ -258,7 +288,10 @@ const STYLE_PLANCHE = { fill: 'var(--couleur-orange)', stroke: 'none' } as const
  * Un dessin simple du plan (le repère du fichier est celui du SVG : y vers le bas, le sud). Rectangle englobant par une boucle (jamais
  * un étalement de toute la liste dans Math.min, qui plante au-delà de ~100 000 points) ; appelé une fois par plan lu (la fiche le garde, `useMemo`).
  */
-function Dessin({ plan }: { readonly plan: PlanPrepare }): ReactElement {
+function Dessin({ plan, exclus }: { readonly plan: PlanPrepare; readonly exclus: ElementsDejaPresents['exclus'] }): ReactElement {
+  // T96 : ce qui est déjà dans la ferme se dessine estompé.
+  const estompe = (liste: readonly number[], i: number): { readonly opacity?: number } => (liste.includes(i) ? { opacity: 0.3 } : {});
+  const ecarte = (liste: readonly number[], i: number): 'true' | undefined => (liste.includes(i) ? 'true' : undefined);
   let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
   const etendre = (x: number, y: number, d: number): void => {
     x0 = Math.min(x0, x - d);
@@ -276,15 +309,15 @@ function Dessin({ plan }: { readonly plan: PlanPrepare }): ReactElement {
   const vue = [x0 - marge, y0 - marge, x1 - x0 + 2 * marge, y1 - y0 + 2 * marge].map((v) => String(mm(v))).join(' ');
   return (
     <svg data-testid="dessin-import-plan" viewBox={vue} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Dessin du plan, le nord en haut" style={{ width: '100%', maxHeight: '40vh', background: 'var(--couleur-fond)' }}>
-      {plan.zones.map((z) => (
-        <polygon key={`z${z.ref}`} points={z.contour.map(([x, y]) => `${String(x)},${String(y)}`).join(' ')} {...TRAIT} style={STYLE_ZONE} />
+      {plan.zones.map((z, i) => (
+        <polygon key={`z${z.ref}`} points={z.contour.map(([x, y]) => `${String(x)},${String(y)}`).join(' ')} {...TRAIT} data-ecarte={ecarte(exclus.zones, i)} style={{ ...STYLE_ZONE, ...estompe(exclus.zones, i) }} />
       ))}
-      {plan.batiments.map((b) => (
-        <polygon key={`b${b.ref}`} points={coins(b)} {...TRAIT} style={STYLE_BATIMENT} />
+      {plan.batiments.map((b, i) => (
+        <polygon key={`b${b.ref}`} points={coins(b)} {...TRAIT} data-ecarte={ecarte(exclus.batiments, i)} style={{ ...STYLE_BATIMENT, ...estompe(exclus.batiments, i) }} />
       ))}
       {plan.planches.map((p, i) => (
         // Deux planches peuvent porter le même code dans deux zones : le rang les distingue.
-        <polygon key={`p${String(i)}`} points={coins(p)} {...TRAIT} style={STYLE_PLANCHE} />
+        <polygon key={`p${String(i)}`} points={coins(p)} {...TRAIT} data-ecarte={ecarte(exclus.planches, i)} style={{ ...STYLE_PLANCHE, ...estompe(exclus.planches, i) }} />
       ))}
       <circle cx={mm(c.x)} cy={mm(c.y)} r={mm(marge / 2)} style={{ fill: 'var(--couleur-encre)' }} />
     </svg>
@@ -311,8 +344,10 @@ export type EditeurDeLImport = readonly [
 ];
 
 export interface ProprietesFicheImport {
-  /** Les zones de la ferme (celles du brouillon comprises), nulles tant qu'elles ne sont pas lues : un nom pris n'est pas importé. */
+  /** Les zones de la ferme (celles du brouillon comprises), nulles tant qu'elles ne sont pas lues : une zone du plan déjà là n'est pas recréée. */
   readonly zones: readonly Zone[] | null;
+  /** T96 : les bâtiments de la ferme, placés (ceux du brouillon compris) : un bâtiment du plan déjà là n'est pas recréé, et sert de calage. */
+  readonly batiments: readonly Batiment[] | null;
   /** Centre de la vue, repère de la ferme. */
   readonly centre: Point;
   readonly nouvelId: () => string;
@@ -322,26 +357,13 @@ export interface ProprietesFicheImport {
 /** Ce que la fiche sait du fichier choisi. */
 type Lu = { readonly etat: 'vide' } | { readonly etat: 'lecture' } | { readonly etat: 'refus'; readonly erreurs: readonly string[] } | { readonly etat: 'plan'; readonly plan: PlanPrepare };
 
-/** Les raisons de refuser un plan lu dans cette ferme : noms de zones déjà pris, puis limites de l'appli. */
-function refusDansLaFerme(plan: PlanPrepare, zones: readonly Zone[] | null): string[] {
-  // Sans les zones de la ferme, les conflits de noms ne se vérifient pas : rien n'est importé.
-  if (zones === null) return ['zones : les zones de la ferme ne sont pas encore lues, réessayez dans un instant'];
-  const conflits = zonesEnConflit(
-    plan,
-    zones.map((z) => z.nom),
-  );
-  return [
-    ...(conflits.length === 0
-      ? []
-      : [`zones : ${conflits.length > 1 ? 'ces noms sont déjà ceux de zones' : 'ce nom est déjà celui d’une zone'} de la ferme : ${conflits.map((n) => `« ${n} »`).join(', ')}. Renommez-les dans le fichier : rien n’est renommé à votre place.`]),
-    ...refusDeLAppli(plan),
-  ];
-}
+/** En mètres, virgule décimale : « 28,8 ». */
+const metres = (v: number): string => String(mm(v)).replace('.', ',');
 
 /** Un nombre saisi (virgule ou point) ; vide ou illisible : NaN. */
 const lu = (texte: string): number => (texte.trim() === '' ? Number.NaN : Number(texte.trim().replace(',', '.')));
 
-const FOCALISABLES = 'button:not([disabled]), input:not([disabled])';
+const FOCALISABLES = 'button:not([disabled]), input:not([disabled]), select:not([disabled])';
 
 /** La fiche « Importer un plan ». */
 export function FicheImport(p: ProprietesFicheImport): ReactElement {
@@ -353,12 +375,17 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
   const tour = useRef(0);
   const [fichier, setFichier] = useState<Lu>({ etat: 'vide' });
   const [orientation, setOrientation] = useState('0');
+  // T96 : le calage choisi (ref du bâtiment dans le plan, '' : centre de la vue ; null : le premier bâtiment commun), et le demi-tour.
+  const [choixCalage, setChoixCalage] = useState<string | null>(null);
+  const [retourne, setRetourne] = useState(false);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('input')?.focus();
   }, []);
 
   function choisirFichier(f: File | undefined): void {
     const n = ++tour.current;
+    setChoixCalage(null);
+    setRetourne(false);
     if (f === undefined) {
       setFichier({ etat: 'vide' });
       return;
@@ -381,41 +408,68 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
     );
   }
 
-  // Ce qui ne dépend que du plan lu (et des zones de la ferme) se calcule une fois par fichier, jamais à chaque chiffre tapé dans
-  // l'orientation : refus, écritures, planches hors de leur zone, dessin.
+  // Ce qui ne dépend que du plan lu et de la ferme se calcule une fois par fichier, jamais à chaque chiffre tapé dans l'orientation :
+  // éléments déjà présents (T96), refus, écritures, planches hors de leur zone, dessin.
   const plan = fichier.etat === 'plan' ? fichier.plan : null;
-  const refus = useMemo(() => (plan === null ? [] : refusDansLaFerme(plan, p.zones)), [plan, p.zones]);
+  const ferme = useMemo((): FermeDeLImport | null => (p.zones === null || p.batiments === null ? null : { zones: p.zones, batiments: p.batiments.map((b) => ({ nom: b.nom, centre: b.centre, orientationDeg: b.orientationDeg, longueurM: b.longueurM, largeurM: b.largeurM })) }), [p.zones, p.batiments]);
+  const presents = useMemo(() => (plan === null || ferme === null ? null : elementsDejaPresents(plan, ferme)), [plan, ferme]);
+  const reste = useMemo(() => (plan === null || presents === null ? null : ceQuiSeraCree(plan, { batiments: [], zones: [], planches: [] }, presents.exclus).plan), [plan, presents]);
+  // Sans les zones et les bâtiments de la ferme, on ne saurait pas ce qui y est déjà : rien n'est importé.
+  const refus = useMemo(() => (plan === null ? [] : reste === null ? ['ferme : ses zones et ses bâtiments ne sont pas encore lus, réessayez dans un instant'] : refusDeLAppli(reste)), [plan, reste]);
   const erreurs = fichier.etat === 'refus' ? fichier.erreurs : refus;
-  const accepte = plan !== null && erreurs.length === 0 ? plan : null;
+  const accepte = useMemo(() => (plan !== null && presents !== null && reste !== null && refus.length === 0 ? { plan, presents, reste } : null), [plan, presents, reste, refus]);
   const apercu = useMemo(() => {
     if (accepte === null) return null;
     let n = 0;
     // Les planches hors de leur zone ne dépendent pas de la pose (un déplacement et une rotation gardent les formes) : posé en 0.
-    const essai = preparerImport(accepte, { centre: { x: 0, y: 0 }, orientationDeg: 0 }, () => String(++n));
-    return { ecritures: ecrituresDuPlan(accepte), hors: essai.hors, dessin: <Dessin plan={accepte} /> };
+    const essai = preparerImport(accepte.reste, poserPlan(accepte.reste, { centre: { x: 0, y: 0 }, orientationDeg: 0 }), () => String(++n));
+    return { ecritures: ecrituresDuPlan(accepte.reste), hors: essai.hors, dessin: <Dessin plan={accepte.plan} exclus={accepte.presents.exclus} /> };
   }, [accepte]);
+
+  // T96 : le calage. Par défaut le premier bâtiment du plan déjà dans la ferme ; « Centre de la vue » (''), le comportement de T95.
+  const calages = accepte?.presents.calages ?? [];
+  const refCalage = choixCalage ?? (calages[0] === undefined ? '' : (accepte?.plan.batiments[calages[0].batiment]?.ref ?? ''));
+  const calage = useMemo(() => {
+    if (accepte === null || refCalage === '') return null;
+    const i = accepte.plan.batiments.findIndex((b) => b.ref === refCalage);
+    const duPlan = accepte.plan.batiments[i];
+    const deLaFerme = duPlan === undefined ? undefined : ferme?.batiments.find((b) => nomDePlan(b.nom) === nomDePlan(duPlan.nom));
+    return duPlan === undefined || deLaFerme === undefined ? null : { i, duPlan, deLaFerme, ecart: ecartDeTailleCalage(duPlan, deLaFerme), quartDeTour: quartDeTourCalage(duPlan, deLaFerme) };
+  }, [accepte, refCalage, ferme]);
   const cap0 = lu(orientation);
-  const orientationValide = cap0 >= 0 && cap0 <= ORIENTATION_MAX;
-  // Ce qui dépend de la pose : les éléments qui sortiraient des 5 000 m autour de l'origine de la ferme, ou du centre de leur zone.
-  const loin = useMemo(() => (accepte === null || !orientationValide ? 0 : elementsTropLoin(poserPlan(accepte, { centre: p.centre, orientationDeg: cap0 }), accepte)), [accepte, orientationValide, cap0, p.centre]);
+  const orientationValide = calage !== null || (cap0 >= 0 && cap0 <= ORIENTATION_MAX);
+  // Ce qui dépend de la pose : le plan se pose en entier (calé ou au centre de la vue), puis on retire ce qui ne sera pas créé.
+  const pose = useMemo(() => {
+    if (accepte === null || !orientationValide) return null;
+    const entiere =
+      calage === null
+        ? poserPlan(accepte.plan, { centre: p.centre, orientationDeg: cap0 })
+        : poserPlanCale(accepte.plan, { batiment: calage.i, centre: calage.deLaFerme.centre, orientationDeg: calage.deLaFerme.orientationDeg, quartDeTour: calage.quartDeTour }, retourne);
+    return ceQuiSeraCree(accepte.plan, entiere, accepte.presents.exclus).pose;
+  }, [accepte, orientationValide, calage, cap0, retourne, p.centre]);
+  // Les éléments créés qui sortiraient des 5 000 m autour de l'origine de la ferme, ou du centre de leur zone.
+  const loin = useMemo(() => (accepte === null || pose === null ? 0 : elementsTropLoin(pose, accepte.reste)), [accepte, pose]);
+  const rien = accepte !== null && accepte.reste.batiments.length + accepte.reste.zones.length + accepte.reste.planches.length === 0;
   const ecritures = (apercu?.ecritures ?? 0) + deja;
   const raison =
     accepte === null
       ? null
-      : !orientationValide
-        ? `L’orientation va de 0 à ${String(ORIENTATION_MAX)}°.`
-        : loin > 0
-          ? `${pluriel(loin, 'élément')} serai${loin > 1 ? 'en' : ''}t à plus de 5\u00a0000 m de l’origine du plan de la ferme, ou du centre de sa zone pour une planche : déplacez la vue vers la ferme, ou vérifiez les coordonnées du fichier.`
-          : ecritures > ECRITURES_MAX
-          ? deja > 0
-            ? `Avec les changements déjà au brouillon, l’enregistrement demanderait ${String(ecritures)} écritures, ${String(ECRITURES_MAX)} au plus : enregistrez d’abord, puis importez ce plan.`
-            : `Ce plan demande ${String(ecritures)} écritures en un seul enregistrement (contours compris), ${String(ECRITURES_MAX)} au plus : coupez le plan en deux fichiers.`
-          : null;
+      : rien
+        ? 'Tout ce plan est déjà dans la ferme : il n’y a rien à créer.'
+        : !orientationValide
+          ? `L’orientation va de 0 à ${String(ORIENTATION_MAX)}°.`
+          : loin > 0
+            ? `${pluriel(loin, 'élément')} serai${loin > 1 ? 'en' : ''}t à plus de 5\u00a0000 m de l’origine du plan de la ferme, ou du centre de sa zone pour une planche : ${calage === null ? 'déplacez la vue vers la ferme' : 'vérifiez le bâtiment de calage'}, ou les coordonnées du fichier.`
+            : ecritures > ECRITURES_MAX
+              ? deja > 0
+                ? `Avec les changements déjà au brouillon, l’enregistrement demanderait ${String(ecritures)} écritures, ${String(ECRITURES_MAX)} au plus : enregistrez d’abord, puis importez ce plan.`
+                : `Ce plan demande ${String(ecritures)} écritures en un seul enregistrement (contours compris), ${String(ECRITURES_MAX)} au plus : coupez le plan en deux fichiers.`
+              : null;
 
   function poser(): void {
     // Le bouton est désactivé dans ces cas ; la garde reste (réserve 1 : rien au brouillon au-delà de 500 écritures).
-    if (accepte === null || raison !== null) return;
-    const r = preparerImport(accepte, { centre: p.centre, orientationDeg: cap0 }, p.nouvelId);
+    if (accepte === null || pose === null || raison !== null) return;
+    const r = preparerImport(accepte.reste, pose, p.nouvelId);
     fermer();
     batiments((avant) => new Map([...avant, ...r.batiments.map((b): [string, Batiment] => [b.id, b])]));
     planches((avant) => new Map([...avant, ...r.planches.map((x): [string, Planche] => [x.id, x])]));
@@ -476,11 +530,27 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
         {accepte !== null && (
           <>
             <p data-testid="nom-import-plan" className="pl-resume-serre">
-              {accepte.nom}
+              {accepte.plan.nom}
             </p>
-            <p data-testid="compte-import-plan" data-batiments={accepte.batiments.length} data-zones={accepte.zones.length} data-planches={accepte.planches.length}>
-              {`${pluriel(accepte.batiments.length, 'bâtiment')}, ${pluriel(accepte.zones.length, 'zone')}, ${pluriel(accepte.planches.length, 'planche')}`}
+            {/* Ce qui sera créé : sans ce qui est déjà dans la ferme (T96). */}
+            <p data-testid="compte-import-plan" data-batiments={accepte.reste.batiments.length} data-zones={accepte.reste.zones.length} data-planches={accepte.reste.planches.length}>
+              {`${pluriel(accepte.reste.batiments.length, 'bâtiment')}, ${pluriel(accepte.reste.zones.length, 'zone')}, ${pluriel(accepte.reste.planches.length, 'planche')}`}
             </p>
+            {accepte.presents.presents.length > 0 && (
+              <div role="status" data-testid="deja-presents-import-plan" className="pl-message pl-message-info">
+                <p>
+                  {accepte.presents.presents.length > 1
+                    ? `${String(accepte.presents.presents.length)} éléments déjà dans la ferme : ils ne seront pas recréés, ni modifiés, ni déplacés, avec leur contenu.`
+                    : '1 élément déjà dans la ferme : il ne sera pas recréé, ni modifié, ni déplacé, avec son contenu.'}
+                </p>
+                <ul className="pl-import-erreurs">
+                  {accepte.presents.presents.map((nom, i) => (
+                    // Un bâtiment et une zone peuvent porter le même nom : le rang les distingue.
+                    <li key={i}>{nom}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {apercu?.dessin}
             {apercu !== null && apercu.hors > 0 && (
               <p role="status" data-testid="avertissement-import-plan" data-planches={apercu.hors} className="pl-aide">
@@ -489,34 +559,93 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
                   : '1 planche est hors de la case ou du contour de sa zone : vérifiez-la après la pose.'}
               </p>
             )}
-            <label className="pl-champ">
-              <span>Orientation du plan (°)</span>
-              <input
-                aria-label="Orientation du plan (°)"
-                type="number"
-                min={0}
-                max={ORIENTATION_MAX}
-                step="any"
-                inputMode="decimal"
-                autoComplete="off"
-                value={orientation}
-                onChange={(e) => {
-                  setOrientation(e.target.value);
-                }}
-              />
-            </label>
+            {accepte.presents.calagesAmbigus.map((a) => (
+              <p key={a.nom} role="status" data-testid="calage-ambigu-import-plan" className="pl-aide">
+                {`${String(a.nombre)} bâtiments s’appellent ${a.nom} dans la ferme : renommez-en un pour caler dessus.`}
+              </p>
+            ))}
+            {calages.length > 0 && (
+              <label className="pl-champ">
+                <span>Caler sur</span>
+                <select
+                  aria-label="Caler sur"
+                  data-testid="calage-import-plan"
+                  value={refCalage}
+                  onChange={(e) => {
+                    setChoixCalage(e.target.value);
+                    setRetourne(false);
+                  }}
+                >
+                  {calages.map((c) => {
+                    const r = accepte.plan.batiments[c.batiment]?.ref ?? '';
+                    return (
+                      <option key={r} value={r}>
+                        {c.nom}
+                      </option>
+                    );
+                  })}
+                  <option value="">Centre de la vue</option>
+                </select>
+              </label>
+            )}
+            {calage === null ? (
+              <label className="pl-champ">
+                <span>Orientation du plan (°)</span>
+                <input
+                  aria-label="Orientation du plan (°)"
+                  type="number"
+                  min={0}
+                  max={ORIENTATION_MAX}
+                  step="any"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={orientation}
+                  onChange={(e) => {
+                    setOrientation(e.target.value);
+                  }}
+                />
+              </label>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="pl-bouton"
+                  data-testid="retourner-import-plan"
+                  aria-pressed={retourne}
+                  onClick={() => {
+                    setRetourne(!retourne);
+                  }}
+                >
+                  Retourner de 180°
+                </button>
+                {calage.quartDeTour && (
+                  <p role="status" data-testid="calage-quart-de-tour-import-plan" className="pl-aide">
+                    {`« ${calage.duPlan.nom} » a sa longueur et sa largeur inversées entre le plan et la ferme : le calage le tourne de 90° de plus.`}
+                  </p>
+                )}
+                {calage.ecart !== null && (
+                  <p role="status" data-testid="ecart-taille-import-plan" className="pl-aide">
+                    {`« ${calage.duPlan.nom} » mesure ${metres(calage.ecart.plan.longueurM)} × ${metres(calage.ecart.plan.largeurM)} m dans le plan, et ${metres(calage.ecart.ferme.longueurM)} × ${metres(calage.ecart.ferme.largeurM)} m dans la ferme : vérifiez qu’il s’agit bien du même bâtiment.`}
+                  </p>
+                )}
+              </>
+            )}
             {raison !== null && (
               <p id={idAide} data-testid="aide-import-plan" className="pl-aide">
                 {raison}
               </p>
             )}
-            <p className="pl-aide">Le plan se pose au centre de la vue, tourné de l’orientation choisie. Rien n’est écrit avant « Enregistrer ».</p>
+            <p className="pl-aide">
+              {calage === null
+                ? 'Le plan se pose au centre de la vue, tourné de l’orientation choisie. Rien n’est écrit avant « Enregistrer ».'
+                : `Le plan se pose sur « ${calage.duPlan.nom} » de la ferme, à sa place et dans son sens. Rien n’est écrit avant « Enregistrer ».`}
+            </p>
           </>
         )}
         <div className="pl-modale-actions">
           {accepte !== null && (
             <button type="button" className="pl-bouton pl-principal" disabled={raison !== null} aria-describedby={raison === null ? undefined : idAide} onClick={poser}>
-              Poser au centre de la vue
+              {calage === null ? 'Poser au centre de la vue' : `Poser calé sur « ${calage.duPlan.nom} »`}
             </button>
           )}
           <button

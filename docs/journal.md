@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-14 — T96 : importer un plan calé sur un bâtiment déjà placé
+
+- **Fait** : l'import reconnaît ce qui est déjà dans la ferme (même nom, même genre) et ne le recrée pas, avec tout son contenu, bâtiments abritants compris. Il se cale sur un bâtiment commun déjà placé (« Caler sur : … »), avec « Retourner de 180° » et un quart de tour automatique si longueur et largeur sont inversées. Rien n'écrit sur une ligne existante : zones, planches, séries, occupations et assolements sont vérifiés intacts. Tests rouges écrits d'abord par le testeur ; relecture critique en deux passages, jusqu'à zéro faille.
+- **Décidé** : avec Théophane, on garde ce qu'il a déjà posé (serre à légumes, tunnels) et on cale le plan préparé dessus, plutôt que de repartir de zéro (l'appli ne sait pas encore supprimer un bâtiment). Un nom porté par plusieurs bâtiments de la ferme n'est jamais un calage. Éditeur à 21,686 Kio pour un plafond de 21,7 (T13r).
+- **Bloquant** : rien. Proposé à Théophane : « Retirer un bâtiment » et « Vider le plan », en attente de sa réponse. Le test e2e `vue-3d-deroule` reste fragile sous CPU ralenti.
+
 ## 2026-12-13 (soir) — T95 : importer un plan préparé
 
 - **Fait** : dans l'éditeur de placement, « Ajouter → Importer un plan » lit un fichier JSON (format dans `docs/plan-prepare.md`), montre un aperçu avec l'orientation, pose le plan au centre de la vue, et « Enregistrer » écrit tout en un seul lot, annulable. Lecture stricte : toutes les erreurs sont listées, mais 30 au plus ; arrêt au-delà de 500 éléments ; conflits de noms comparés en NFKC ; caractères invisibles refusés ; contrôle à 5 000 m. Tests rouges écrits d'abord par le testeur ; trois passages de relecture critique (1 bloquant, un fichier hostile qui gelait le téléphone, puis 4 points à corriger et 2 trous), jusqu'à zéro faille.
