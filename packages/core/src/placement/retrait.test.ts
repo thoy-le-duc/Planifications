@@ -16,6 +16,7 @@
  *     occupations: { emplacementId, serie: { id, statut } | null, plantation: { id, dateArrachage: string | null } | null }[]
  *                  (série ou plantation SUPPRIMÉE : null)
  *     assolements: { id, zoneId: string | null, emplacementId: string | null, saisonFin: string }[]
+ *     recoltes:    { emplacementIds: string[] }[]
  *   PorteeRetrait = { sorte: 'batiment', batimentId } | { sorte: 'plan' }
  *
  *   Ce qui retient (règle 1, celles de verifierZoneVide et de « ce qui retient une planche », parcellaire/ecritures.ts) :
@@ -47,6 +48,20 @@
  *     - la zone abritée : raison « abrite Hangar atelier ». Ses sous-zones et planches non retenues se retirent.
  *   L'ordre des `gardes` n'est pas fixé entre genres (les tests comparent sans l'ordre).
  *
+ *   RELECTURE CRITIQUE (décisions du chef, ces règles remplacent celles qui leur sont contraires ci-dessus) :
+ *   - L'HISTORIQUE DE CULTURE retient, quelle que soit sa date (mémoire de rotation) : une planche qui a une occupation dont la série OU la plantation
+ *     existe encore (même terminée, annulée, arrachée), un assolement (même d'une saison finie) ou une récolte (`recoltes: { emplacementIds }[]`) ; une zone
+ *     qui a un assolement ou une planche ainsi retenue. Une occupation dont la série et la plantation sont supprimées ne retient rien. Raison : les
+ *     comptes habituels, préfixés « historique : » quand RIEN de ce qui retient n'est actif (série prévue ou en cours, plantation en place,
+ *     assolement d'une saison pas finie) : « historique : 4 séries » ; sinon sans préfixe (« 2 séries, 1 plantation »). Séries, plantations, assolements, récoltes
+ *     comptés dans cet ordre (« 1 récolte », « 2 récoltes »).
+ *   - Un BÂTIMENT dont la zone abritée est gardée (pour n'importe quelle raison) est gardé aussi, en place, raison « abrite Manon 1 (historique) »
+ *     (« (historique) » seulement si la raison de la zone commence par « historique ») : une zone ne se retrouve jamais sans forme. Un bâtiment gardé garde
+ *     ses lieux de rangement (retirés seulement avec lui). Inversement, la zone abritée par un bâtiment gardé est gardée, raison « abritée par Hangar atelier »
+ *     (sauf si elle l'est déjà pour une autre raison), avec ses ancêtres.
+ *   - Retirer un bâtiment ne vise JAMAIS une zone abritée par un AUTRE bâtiment (qui n'est pas retiré) : elle est gardée avec ses ancêtres, raison
+ *     « abritée par Tunnel Manon 1 ».
+ *
  *   Retirer un bâtiment : le bâtiment, ses lieux de rangement, sa zone abritée, ses sous-zones et leurs planches, sauf le retenu ; rien d'autre
  *   (ni chemins, ni autres bâtiments). Vider le plan : tous les bâtiments, chemins, points, lieux, zones et planches, sauf le retenu.
  */
@@ -55,7 +70,7 @@ import { ECRITURES_MAX_PAR_LOT } from '@planif/core';
 import { calculerRetrait, type FermePourRetrait } from '@planif/core/placement';
 
 const AUJOURDHUI = '2026-12-14';
-const vide = (): FermePourRetrait => ({ batiments: [], zones: [], planches: [], chemins: [], points: [], lieux: [], places: [], outils: [], occupations: [], assolements: [] });
+const vide = (): FermePourRetrait => ({ batiments: [], zones: [], planches: [], chemins: [], points: [], lieux: [], places: [], outils: [], occupations: [], assolements: [], recoltes: [] });
 
 /**
  * Une serre « Serre A » (b1, abrite zS) avec 2 zones : « A1 » (zA : planches A1-1, A1-2) et « A2 » (zB : planche A2-1) ; la planche A1-1 est
@@ -73,42 +88,39 @@ function serre(): FermePourRetrait {
     outils: [],
     occupations: [{ emplacementId: 'pA1', serie: { id: 's1', statut: 'prevue' }, plantation: null }],
     assolements: [],
+    recoltes: [],
   };
 }
 const ids = (r: ReturnType<typeof calculerRetrait>, table: string): string[] => r.ordre.filter((e) => e.table === table).map((e) => e.id);
 
-describe('T97 : retirer un bâtiment (exemple chiffré du ticket)', () => {
+describe('T97 : retirer un bâtiment (exemple chiffré du ticket, relu)', () => {
   const r = (): ReturnType<typeof calculerRetrait> => calculerRetrait(serre(), { sorte: 'batiment', batimentId: 'b1' }, AUJOURDHUI);
+  const garde = (nom: string, raison: string): unknown => expect.objectContaining({ nom, raison });
 
-  it('la serre, son lieu, la zone « A2 » et ses planches, et la planche libre « A1-2 » sont retirés ; « A1 » (série prévue sur A1-1) et la zone de la serre sont gardées', () => {
-    expect(ids(r(), 'batiment')).toEqual(['b1']);
-    expect(ids(r(), 'lieu_rangement')).toEqual(['l1']);
+  it('la zone « A2 » et ses planches, et la planche libre « A1-2 », sont retirées ; « A1 » (série prévue sur A1-1) est gardée, et avec elle la zone de la serre ET la serre elle-même (jamais de zone sans forme)', () => {
     expect(ids(r(), 'zone')).toEqual(['zB']);
     expect(ids(r(), 'emplacement').sort()).toEqual(['pA2', 'pB1']);
-    expect(r().ordre).toHaveLength(5);
+    expect(ids(r(), 'batiment')).toEqual([]);
+    expect(ids(r(), 'lieu_rangement')).toEqual([]);
+    expect(r().ordre).toHaveLength(3);
   });
 
-  it('comptes : 1 bâtiment, 1 zone, 2 planches, 0 chemin, 0 point, 1 lieu ; rien du hangar, du chemin ni du point', () => {
-    expect(r().comptes).toEqual({ batiments: 1, zones: 1, planches: 2, chemins: 0, points: 0, lieux: 1 });
-    expect(ids(r(), 'chemin')).toEqual([]);
-    expect(ids(r(), 'point_plan')).toEqual([]);
+  it('comptes : 1 zone, 2 planches ; rien du hangar, du chemin ni du point', () => {
+    expect(r().comptes).toEqual({ batiments: 0, zones: 1, planches: 2, chemins: 0, points: 0, lieux: 0 });
   });
 
-  it('gardés : « A1 » pour sa série (« 1 série »), « Serre A » parce qu’elle contient « A1 »', () => {
-    expect(r().gardes).toEqual([
-      { id: 'zS', nom: 'Serre A', raison: 'contient A1' },
-      { id: 'zA', nom: 'A1', raison: '1 série' },
-    ]);
+  it('gardés : « A1 » (« 1 série »), « Serre A » (« contient A1 »), et le bâtiment « Serre A » (« abrite Serre A »)', () => {
+    expect(r().gardes).toHaveLength(3);
+    expect(r().gardes).toEqual(expect.arrayContaining([garde('A1', '1 série'), garde('Serre A', 'contient A1'), garde('Serre A', 'abrite Serre A')]));
   });
 
-  it('résumé : « 1 bâtiment, 1 zone, 2 planches, 1 lieu de rangement seront retirés » ; pas de refus', () => {
-    expect(r().resume).toBe('1 bâtiment, 1 zone, 2 planches, 1 lieu de rangement seront retirés');
+  it('résumé : « 1 zone, 2 planches seront retirés » ; pas de refus', () => {
+    expect(r().resume).toBe('1 zone, 2 planches seront retirés');
     expect(r().refus).toBeNull();
   });
 
-  it('ordre d’écriture : lieux, planches, bâtiments, zones ; une planche avant sa zone, le bâtiment avant la zone qu’il abrite', () => {
-    const tables = r().ordre.map((e) => e.table);
-    expect(tables).toEqual(['lieu_rangement', 'emplacement', 'emplacement', 'batiment', 'zone']);
+  it('ordre d’écriture : planches puis zone', () => {
+    expect(r().ordre.map((e) => e.table)).toEqual(['emplacement', 'emplacement', 'zone']);
   });
 
   it('sans rien de retenu, la serre part entière : zone, sous-zones, planches, lieu et bâtiment ; l’ordre met les sous-zones avant leur parente', () => {
@@ -148,18 +160,41 @@ describe('T97 règle 1 : ce qui retient', () => {
     expect(retire(avec([occupation]))).toEqual(['q']);
   });
 
-  it.each([
-    ['une série terminée', { emplacementId: 'p', serie: { id: 's', statut: 'terminee' }, plantation: null }],
-    ['une série annulée', { emplacementId: 'p', serie: { id: 's', statut: 'annulee' }, plantation: null }],
-    ['une série supprimée', { emplacementId: 'p', serie: null, plantation: null }],
-    ['une plantation arrachée avant aujourd’hui', { emplacementId: 'p', serie: null, plantation: { id: 'pl', dateArrachage: '2026-05-01' } }],
-  ] as const)('%s ne retient pas : l’historique reste en base, la planche est retirée', (_nom, occupation) => {
-    expect(retire(avec([occupation])).sort()).toEqual(['p', 'q']);
+  it('une occupation dont la série et la plantation sont supprimées ne retient rien : la planche est retirée', () => {
+    expect(retire(avec([{ emplacementId: 'p', serie: null, plantation: null }])).sort()).toEqual(['p', 'q']);
   });
 
-  it('un assolement d’une saison pas finie retient la planche ; celui d’une saison finie, non', () => {
+  it.each([
+    ['une série terminée', { emplacementId: 'p', serie: { id: 's', statut: 'terminee' }, plantation: null }, 'historique : 1 série'],
+    ['une série annulée', { emplacementId: 'p', serie: { id: 's', statut: 'annulee' }, plantation: null }, 'historique : 1 série'],
+    ['une plantation arrachée avant aujourd’hui', { emplacementId: 'p', serie: null, plantation: { id: 'pl', dateArrachage: '2026-05-01' } }, 'historique : 1 plantation'],
+  ] as const)('HISTORIQUE : %s retient la planche (mémoire de rotation), quelle que soit sa date', (_nom, occupation, raison) => {
+    const f = avec([occupation]);
+    expect(retire(f)).toEqual(['q']);
+    expect(calculerRetrait(f, { sorte: 'plan' }, AUJOURDHUI).gardes).toEqual([{ id: 'z', nom: 'Z', raison }]);
+  });
+
+  it('HISTORIQUE : une récolte sur la planche la retient (« historique : 1 récolte »)', () => {
+    const f: FermePourRetrait = { ...avec([]), recoltes: [{ emplacementIds: ['p', 'autre'] }] };
+    expect(retire(f)).toEqual(['q']);
+    expect(calculerRetrait(f, { sorte: 'plan' }, AUJOURDHUI).gardes).toEqual([{ id: 'z', nom: 'Z', raison: 'historique : 1 récolte' }]);
+  });
+
+  it('HISTORIQUE : « historique : 4 séries » (4 séries distinctes passées sur les planches de la zone)', () => {
+    const f = avec(['s1', 's2', 's3', 's4'].map((s, i) => ({ emplacementId: i % 2 === 0 ? 'p' : 'q', serie: { id: s, statut: 'terminee' }, plantation: null })));
+    expect(calculerRetrait(f, { sorte: 'plan' }, AUJOURDHUI).gardes).toEqual([{ id: 'z', nom: 'Z', raison: 'historique : 4 séries' }]);
+    expect(retire(f)).toEqual([]);
+  });
+
+  it('le préfixe « historique : » dépend du jour : un assolement qui finit aujourd’hui est actif, le lendemain il est de l’historique', () => {
+    const f = avec([], [{ id: 'a', zoneId: 'z', emplacementId: null, saisonFin: '2026-12-14' }]);
+    expect(calculerRetrait(f, { sorte: 'plan' }, '2026-12-14').gardes).toEqual([{ id: 'z', nom: 'Z', raison: '1 assolement' }]);
+    expect(calculerRetrait(f, { sorte: 'plan' }, '2026-12-15').gardes).toEqual([{ id: 'z', nom: 'Z', raison: 'historique : 1 assolement' }]);
+  });
+
+  it('un assolement sur la planche la retient, saison finie ou non', () => {
     expect(retire(avec([], [{ id: 'a', zoneId: null, emplacementId: 'p', saisonFin: '2026-12-14' }]))).toEqual(['q']);
-    expect(retire(avec([], [{ id: 'a', zoneId: null, emplacementId: 'p', saisonFin: '2026-12-13' }])).sort()).toEqual(['p', 'q']);
+    expect(retire(avec([], [{ id: 'a', zoneId: null, emplacementId: 'p', saisonFin: '2020-12-13' }]))).toEqual(['q']);
   });
 
   it('un assolement d’une saison pas finie sur la ZONE la garde (« 1 assolement »), ses planches non retenues sont retirées', () => {
@@ -199,18 +234,18 @@ describe('T97 règle 1 : ce qui retient', () => {
 describe('T97 règle 3 : vider le plan (ferme complète)', () => {
   const r = (): ReturnType<typeof calculerRetrait> => calculerRetrait(serre(), { sorte: 'plan' }, AUJOURDHUI);
 
-  it('tous les bâtiments, chemins, points et lieux ; les zones et planches sauf le retenu', () => {
-    expect(r().comptes).toEqual({ batiments: 2, zones: 1, planches: 2, chemins: 1, points: 1, lieux: 2 });
-    expect(ids(r(), 'batiment').sort()).toEqual(['b1', 'b2']);
+  it('tous les bâtiments, chemins, points et lieux, SAUF le bâtiment dont la zone est gardée (« Serre A ») et son lieu ; les zones et planches sauf le retenu', () => {
+    expect(r().comptes).toEqual({ batiments: 1, zones: 1, planches: 2, chemins: 1, points: 1, lieux: 1 });
+    expect(ids(r(), 'batiment')).toEqual(['b2']);
     expect(ids(r(), 'chemin')).toEqual(['c1']);
     expect(ids(r(), 'point_plan')).toEqual(['pt1']);
-    expect(ids(r(), 'lieu_rangement').sort()).toEqual(['l1', 'l2']);
+    expect(ids(r(), 'lieu_rangement')).toEqual(['l2']);
     expect(ids(r(), 'zone')).toEqual(['zB']);
     expect(ids(r(), 'emplacement').sort()).toEqual(['pA2', 'pB1']);
   });
 
-  it('résumé « 2 bâtiments, 1 zone, 2 planches, 1 chemin, 1 point du plan, 2 lieux de rangement seront retirés »', () => {
-    expect(r().resume).toBe('2 bâtiments, 1 zone, 2 planches, 1 chemin, 1 point du plan, 2 lieux de rangement seront retirés');
+  it('résumé « 1 bâtiment, 1 zone, 2 planches, 1 chemin, 1 point du plan, 1 lieu de rangement seront retirés »', () => {
+    expect(r().resume).toBe('1 bâtiment, 1 zone, 2 planches, 1 chemin, 1 point du plan, 1 lieu de rangement seront retirés');
   });
 
   it('ordre : lieux, planches, bâtiments, zones, chemins, points du plan', () => {
@@ -233,11 +268,11 @@ describe('T97 règle 3 : vider le plan (ferme complète)', () => {
     expect(res.ordre).toHaveLength(304);
   });
 
-  it('les gardes de la ferme complète : « A1 » (« 1 série ») et « Serre A » (« contient A1 »)', () => {
-    expect(r().gardes).toEqual([
-      { id: 'zS', nom: 'Serre A', raison: 'contient A1' },
-      { id: 'zA', nom: 'A1', raison: '1 série' },
-    ]);
+  it('les gardes de la ferme complète : « A1 » (« 1 série »), « Serre A » (« contient A1 ») et le bâtiment « Serre A » (« abrite Serre A »)', () => {
+    expect(r().gardes).toHaveLength(3);
+    expect(r().gardes).toEqual(
+      expect.arrayContaining([expect.objectContaining({ nom: 'A1', raison: '1 série' }), expect.objectContaining({ nom: 'Serre A', raison: 'contient A1' }), expect.objectContaining({ nom: 'Serre A', raison: 'abrite Serre A' })]),
+    );
   });
 });
 
@@ -331,7 +366,7 @@ describe('T97 : un lieu de rangement qui contient des outils ou des places est r
     expect(r.ordre).toEqual([{ table: 'emplacement', id: 'pz' }]);
     expect(r.comptes).toEqual({ batiments: 0, zones: 0, planches: 1, chemins: 0, points: 0, lieux: 0 });
     expect(r.gardes).toHaveLength(3);
-    expect(r.gardes).toEqual(expect.arrayContaining([garde('Hangar atelier, mur nord', '3 outils rangés'), garde('Hangar atelier', 'rangement de 3 outils'), garde('Hangar atelier', 'abrite Hangar atelier')]));
+    expect(r.gardes).toEqual(expect.arrayContaining([garde('Hangar atelier, mur nord', '3 outils rangés'), garde('Hangar atelier', 'rangement de 3 outils'), garde('Hangar atelier', 'abritée par Hangar atelier')]));
   });
 
   it('vider le plan : l’atelier est gardé de même, la remise et son lieu vide sont retirés', () => {
@@ -342,7 +377,7 @@ describe('T97 : un lieu de rangement qui contient des outils ou des places est r
       { table: 'batiment', id: 'b2' },
     ]);
     expect(r.gardes).toHaveLength(3);
-    expect(r.gardes).toEqual(expect.arrayContaining([garde('Hangar atelier, mur nord', '3 outils rangés'), garde('Hangar atelier', 'rangement de 3 outils')]));
+    expect(r.gardes).toEqual(expect.arrayContaining([garde('Hangar atelier, mur nord', '3 outils rangés'), garde('Hangar atelier', 'rangement de 3 outils'), garde('Hangar atelier', 'abritée par Hangar atelier')]));
   });
 
   it('un lieu qui ne contient que des places (aucun outil) est retenu aussi : « 1 place », « rangement de 1 place »', () => {
@@ -426,14 +461,87 @@ describe('T97 : toutes les sortes d’emplacement (gouttières des fraises hors-
     expect(ids(r, 'zone')).toEqual([]);
   });
 
-  it('une gouttière occupée par une plantation en place, ou prévue dans une saison pas finie, est gardée de même ; terminée, elle part', () => {
+  it('une gouttière occupée par une plantation en place, prévue dans une saison pas finie, ou à l’historique (série terminée), est gardée de même', () => {
     const f: FermePourRetrait = {
       ...horsSol(),
       occupations: [{ emplacementId: 'g1', serie: null, plantation: { id: 'pl', dateArrachage: null } }, { emplacementId: 'g2', serie: { id: 's', statut: 'terminee' }, plantation: null }],
       assolements: [{ id: 'a', zoneId: null, emplacementId: 'r1', saisonFin: '2099-12-31' }],
     };
     const r = calculerRetrait(f, { sorte: 'plan' }, AUJOURDHUI);
-    expect(ids(r, 'emplacement').sort()).toEqual(['g2', 'p1']);
-    expect(r.gardes).toEqual([{ id: 'z', nom: 'Hors-sol', raison: '1 plantation, 1 assolement' }]);
+    expect(ids(r, 'emplacement')).toEqual(['p1']);
+    expect(r.gardes).toEqual([{ id: 'z', nom: 'Hors-sol', raison: '1 série, 1 plantation, 1 assolement' }]);
+  });
+});
+
+describe('T97 relecture : une zone abritée par un AUTRE bâtiment n’est jamais visée', () => {
+  /**
+   * « Tri-tunnel » (bt) abrite la zone « Tri-tunnel » (zt), dont les sous-zones sont « Manon 1 » (zm1, abritée par le bâtiment « Tunnel Manon 1 », bm1),
+   * « Manon 2 » (zm2, une planche p2 libre) ; planche libre pt dans zt.
+   */
+  const tri = (): FermePourRetrait => ({
+    ...vide(),
+    batiments: [{ id: 'bt', nom: 'Tri-tunnel', zoneId: 'zt' }, { id: 'bm1', nom: 'Tunnel Manon 1', zoneId: 'zm1' }],
+    zones: [{ id: 'zt', nom: 'Tri-tunnel', parentId: null }, { id: 'zm1', nom: 'Manon 1', parentId: 'zt' }, { id: 'zm2', nom: 'Manon 2', parentId: 'zt' }],
+    planches: [{ id: 'p1', code: 'M1-1', zoneId: 'zm1' }, { id: 'p2', code: 'M2-1', zoneId: 'zm2' }, { id: 'pt', code: 'T-1', zoneId: 'zt' }],
+  });
+  const garde = (nom: string, raison: string): unknown => expect.objectContaining({ nom, raison });
+
+  it('retirer « Tri-tunnel » : Manon 1 (et sa planche), la zone Tri-tunnel et le bâtiment « Tri-tunnel » sont gardés ; Manon 2 et les planches libres partent ; « Tunnel Manon 1 » n’est pas touché', () => {
+    const r = calculerRetrait(tri(), { sorte: 'batiment', batimentId: 'bt' }, AUJOURDHUI);
+    expect(ids(r, 'zone')).toEqual(['zm2']);
+    expect(ids(r, 'emplacement').sort()).toEqual(['p2', 'pt']);
+    expect(ids(r, 'batiment')).toEqual([]);
+    expect(r.gardes).toEqual(expect.arrayContaining([garde('Manon 1', 'abritée par Tunnel Manon 1'), garde('Tri-tunnel', 'contient Manon 1')]));
+    expect(r.refus).toBeNull();
+  });
+
+  it('même geste, sans l’autre bâtiment : Manon 1 n’a plus de raison d’être gardée, tout part', () => {
+    const f = { ...tri(), batiments: [{ id: 'bt', nom: 'Tri-tunnel', zoneId: 'zt' }] };
+    const r = calculerRetrait(f, { sorte: 'batiment', batimentId: 'bt' }, AUJOURDHUI);
+    expect(r.gardes).toEqual([]);
+    expect(ids(r, 'zone').sort()).toEqual(['zm1', 'zm2', 'zt']);
+    expect(ids(r, 'batiment')).toEqual(['bt']);
+  });
+
+  it('vider le plan : « Tunnel Manon 1 » est retiré aussi, donc rien ne retient plus Manon 1 : tout part', () => {
+    const r = calculerRetrait(tri(), { sorte: 'plan' }, AUJOURDHUI);
+    expect(r.gardes).toEqual([]);
+    expect(ids(r, 'batiment').sort()).toEqual(['bm1', 'bt']);
+    expect(ids(r, 'zone')).toHaveLength(3);
+  });
+});
+
+describe('T97 relecture : un bâtiment dont la zone abritée est gardée est gardé aussi', () => {
+  /** « Tunnel Manon 1 » (bm1) abrite « Manon 1 » (zm1) qui porte une série terminée (historique) ; « Hangar » (bh) libre. */
+  const f = (): FermePourRetrait => ({
+    ...vide(),
+    batiments: [{ id: 'bm1', nom: 'Tunnel Manon 1', zoneId: 'zm1' }, { id: 'bh', nom: 'Hangar', zoneId: null }],
+    zones: [{ id: 'zm1', nom: 'Manon 1', parentId: null }],
+    planches: [{ id: 'p', code: 'M1-1', zoneId: 'zm1' }, { id: 'q', code: 'M1-2', zoneId: 'zm1' }],
+    occupations: [{ emplacementId: 'p', serie: { id: 's', statut: 'terminee' }, plantation: null }],
+    lieux: [{ id: 'lm', batimentId: 'bm1', pointId: null }],
+  });
+
+  it('retirer « Tunnel Manon 1 » : rien du bâtiment ni de son lieu ; seule la planche libre part ; gardés : la zone (« historique : 1 série ») et le bâtiment (« abrite Manon 1 (historique) »)', () => {
+    const r = calculerRetrait(f(), { sorte: 'batiment', batimentId: 'bm1' }, AUJOURDHUI);
+    expect(r.ordre).toEqual([{ table: 'emplacement', id: 'q' }]);
+    expect(r.gardes).toHaveLength(2);
+    expect(r.gardes).toEqual(
+      expect.arrayContaining([expect.objectContaining({ nom: 'Manon 1', raison: 'historique : 1 série' }), expect.objectContaining({ id: 'bm1', nom: 'Tunnel Manon 1', raison: 'abrite Manon 1 (historique)' })]),
+    );
+  });
+
+  it('vider le plan : le Hangar part, « Tunnel Manon 1 » et son lieu restent', () => {
+    const r = calculerRetrait(f(), { sorte: 'plan' }, AUJOURDHUI);
+    expect(ids(r, 'batiment')).toEqual(['bh']);
+    expect(ids(r, 'lieu_rangement')).toEqual([]);
+    expect(r.comptes).toEqual({ batiments: 1, zones: 0, planches: 1, chemins: 0, points: 0, lieux: 0 });
+  });
+
+  it('une récolte ou un assolement passé sur la zone gardent de même le bâtiment', () => {
+    const g: FermePourRetrait = { ...f(), occupations: [], assolements: [{ id: 'a', zoneId: 'zm1', emplacementId: null, saisonFin: '2020-12-31' }] };
+    const r = calculerRetrait(g, { sorte: 'plan' }, AUJOURDHUI);
+    expect(ids(r, 'batiment')).toEqual(['bh']);
+    expect(r.gardes).toEqual(expect.arrayContaining([expect.objectContaining({ nom: 'Manon 1', raison: 'historique : 1 assolement' })]));
   });
 });

@@ -4,7 +4,11 @@
  *
  * ── Les deux gestes (mode édition, gérant, plan déverrouillé ; absents en lecture seule : équipier, plan verrouillé) ──
  * - « Retirer ce bâtiment » : bouton du panneau (`panneau-placement`) d'un bâtiment sélectionné de la ferme (pas d'un bâtiment du brouillon).
- * - « Vider le plan » : bouton de l'éditeur, sur sa barre ou dans son menu « Ajouter » (les tests ouvrent « Ajouter » si le bouton n'est pas déjà visible).
+ * - « Vider le plan » (data-testid `vider-plan`) : un bouton à part, au style de danger (classe contenant « danger »), dans le panneau de l'éditeur en mode
+ *   édition ; il n'est PLUS dans le menu « Ajouter ». Visible sans ouvrir de menu.
+ * - Refus (T97 relecture) : tant que l'éditeur a un état non enregistré (changements au brouillon, contour invalide, tracé en cours), aucun des deux gestes
+ *   n'ouvre la confirmation ; un message (role alert ou status) demande d'enregistrer ou d'abandonner d'abord.
+ * - Le jour des règles de rétention est lu au moment du geste, jour de la ferme (son fuseau).
  * Chacun ouvre, sans rien écrire, la confirmation (chargée à la demande : jamais d'import statique dans le morceau de l'éditeur).
  *
  * ── La confirmation (role="dialog", data-testid `confirmation-retrait`, nom accessible « Retirer ») ──
@@ -30,4 +34,5 @@ export const TESTID_RETRAIT = {
   comptes: 'comptes-retrait',
   garde: 'garde-retrait',
   refus: 'refus-retrait',
+  vider: 'vider-plan',
 } as const;
