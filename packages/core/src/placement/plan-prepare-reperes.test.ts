@@ -21,6 +21,10 @@
  *         k = |touche2 − touche1| / |repère2 − repère1| ;   r = cap(touche1→touche2 dans la ferme) − cap(repère1→repère2 dans le plan) (modulo 360) ;
  *         un point P du plan : dx = P.x − R1.x, dn = R1.y − P.y ; ferme = touche1 + k · (dx·cos r + dn·sin r ; −dx·sin r + dn·cos r) ;
  *         un cap c devient (c + r) modulo 360 ; longueurs ET largeurs multipliées par k.
+ *   RELECTURE CRITIQUE : repères par défaut — quand l'écart nord-sud entre les deux bouts du grand axe domine l'écart est-ouest (strictement ; à 45° : est-ouest),
+ *       « bout nord de X » (le plus petit y du plan) et « bout sud de X » ; si les deux bouts sont à moins de 10 m l'un de l'autre : null (pas de repères par défaut) ;
+ *       dimensions.allees: (number | null)[] : la largeur d'allée de la grille de chaque bâtiment × k (null sans grille) ; après l'échelle, un bâtiment qui dépasse
+ *       le plafond de l'appli (500 m de long, 200 m de large : PLAFONDS_BATIMENT) est refusé : { ok: false, erreur } qui nomme la limite (« 500 »).
  *       { ok: true, pose: PlanPose, echelle: k, rotationDeg: r, dimensions: { batiments, planches : { longueurM, largeurM }[] }, avertissement: string | null }
  *       { ok: false, erreur: string }
  *       k hors de [0,8 ; 1,25] (bornes incluses permises) : { ok: false, erreur: « Les deux points touchés ne correspondent pas au plan (échelle ×0,5) : recommencez » }
@@ -167,6 +171,86 @@ describe('T99 règle 1 : repères par défaut', () => {
 
   it('sans bâtiment ni repères : null', () => {
     expect(reperesDuPlan(planDe({ ...entete, batiments: [], zones: [{ ref: 'z', nom: 'Z', contour: [[0, 0], [5, 0], [5, 5]] }], planches: [] }))).toBeNull();
+  });
+});
+
+describe('T99 relecture : repères par défaut, nord-sud et trop courts', () => {
+  const sansReperes = (batiments: Objet[]): PlanPrepare => planDe({ ...entete, batiments, zones: [], planches: [] });
+
+  it('un grand axe nord-sud (cap 0°, 100 m) : « bout nord de Long » (50 ; 0) et « bout sud de Long » (50 ; 100)', () => {
+    const r = reperesDuPlan(sansReperes([bat('l', 'Long', 50, 50, { longueurM: 100, largeurM: 10, orientationDeg: 0 })]));
+    expect(r?.[0].nom).toBe('bout nord de Long');
+    expect(r?.[1].nom).toBe('bout sud de Long');
+    expect(r?.[0].x).toBeCloseTo(50, 9);
+    expect(r?.[0].y).toBeCloseTo(0, 9);
+    expect(r?.[1].x).toBeCloseTo(50, 9);
+    expect(r?.[1].y).toBeCloseTo(100, 9);
+  });
+
+  it('cap 180° (l’axe est le même) : mêmes repères, le nord est toujours le plus petit y', () => {
+    const r = reperesDuPlan(sansReperes([bat('l', 'Long', 50, 50, { longueurM: 100, largeurM: 10, orientationDeg: 180 })]));
+    expect(r?.[0].nom).toBe('bout nord de Long');
+    expect(r?.[0].y).toBeLessThan(r?.[1].y ?? 0);
+  });
+
+  it('cap 20° : l’écart nord-sud (94 m) domine l’est-ouest (34 m) → nord/sud ; cap 60° : l’est-ouest domine → ouest/est', () => {
+    expect(reperesDuPlan(sansReperes([bat('a', 'Tilt', 0, 0, { longueurM: 100, largeurM: 10, orientationDeg: 20 })]))?.[0].nom).toBe('bout nord de Tilt');
+    expect(reperesDuPlan(sansReperes([bat('a', 'Tilt', 0, 0, { longueurM: 100, largeurM: 10, orientationDeg: 60 })]))?.[0].nom).toBe('bout ouest de Tilt');
+  });
+
+  it('un plus grand bâtiment de 8 m de long : ses bouts sont à moins de 10 m : pas de repères par défaut (null)', () => {
+    expect(reperesDuPlan(sansReperes([bat('p', 'Cabane', 0, 0, { longueurM: 8, largeurM: 6 })]))).toBeNull();
+  });
+
+  it('10 m exactement : permis', () => {
+    expect(reperesDuPlan(sansReperes([bat('p', 'Abri', 0, 0, { longueurM: 10, largeurM: 6 })]))).not.toBeNull();
+  });
+
+  it('des repères du fichier trop courts ne sont jamais remplacés : ils sont refusés à la lecture', () => {
+    expect(lire(exemple({ reperes: [{ nom: 'a', x: 0, y: 0 }, { nom: 'b', x: 8, y: 0 }] })).ok).toBe(false);
+  });
+});
+
+describe('T99 relecture : largeur d’allée et plafonds après l’échelle', () => {
+  const serre = (o: Objet = {}): PlanPrepare =>
+    planDe({
+      ...entete,
+      reperes: REPERES.map((r) => ({ ...r })),
+      batiments: [bat('s', 'Serre à grille', 10, 20, { type: 'serre_chapelle', grille: { nb_chapelles: 2, nb_troncons: 2, largeur_allee_m: 4.4 }, ...o }), bat('n', 'Sans grille', 50, 20)],
+      zones: [],
+      planches: [],
+    });
+  const avec = (plan: PlanPrepare, d: number) => poserPlanDeuxPoints(plan, [{ x: 10, y: 20 }, { x: 10, y: 20 + d }]);
+
+  it('×1,25 : la largeur d’allée 4,4 m devient 5,5 m ; sans grille : null', () => {
+    const r = avec(serre(), 125);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.dimensions.allees[0]).toBeCloseTo(5.5, 9);
+    expect(r.dimensions.allees[1]).toBeNull();
+    expect(r.dimensions.allees).toHaveLength(2);
+  });
+
+  it('×1 : l’allée reste 4,4 m', () => {
+    const r = avec(serre(), 100);
+    if (r.ok) expect(r.dimensions.allees[0]).toBeCloseTo(4.4, 9);
+    expect(r.ok).toBe(true);
+  });
+
+  it('un bâtiment de 480 m posé à ×1,1 (528 m) dépasse le plafond de 500 m : refusé, l’erreur nomme la limite', () => {
+    const r = avec(serre({ longueurM: 480 }), 110);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.erreur).toMatch(/500/);
+  });
+
+  it('une largeur de 190 m posée à ×1,1 (209 m) dépasse le plafond de 200 m : refusé', () => {
+    const r = avec(serre({ largeurM: 190 }), 110);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.erreur).toMatch(/200/);
+  });
+
+  it('pile au plafond : 400 m à ×1,25 = 500 m est permis', () => {
+    expect(avec(serre({ longueurM: 400 }), 125).ok).toBe(true);
   });
 });
 

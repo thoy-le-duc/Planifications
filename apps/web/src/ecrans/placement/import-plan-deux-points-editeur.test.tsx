@@ -43,7 +43,7 @@ const planDeuxPoints = (xEst = 21.5): Objet => ({
   version: 1,
   nom: 'Plan à deux points',
   reperes: [{ nom: 'coin ouest', x: 0, y: 0 }, { nom: 'coin est', x: xEst, y: 0 }],
-  batiments: [bat('a', 'Serre test', 0, 0), bat('e', 'Serre est', 21.5, 0), bat('s', 'Serre sud', 0, 30)],
+  batiments: [bat('a', 'Serre test', 0, 0), bat('e', 'Serre est', 21.5, 0), { ...bat('s', 'Serre sud', 0, 30), type: 'serre_chapelle', grille: { nb_chapelles: 2, nb_troncons: 1, largeur_allee_m: 100 } }],
   zones: [],
   planches: [],
 });
@@ -371,6 +371,10 @@ describe('T99 règle 5 : « Enregistrer » puis « Annuler »', () => {
     expect(Number(a?.l)).toBeCloseTo(40 * K, 2);
     expect(Number(a?.w)).toBeCloseTo(9.6 * K, 2);
     expect(Number(a?.o)).toBeCloseTo(90, 2);
+    const g = lignes("SELECT nb_chapelles AS c, nb_troncons AS t, largeur_allee_m AS al FROM batiment WHERE nom = 'Serre sud' AND supprime_le IS NULL")[0];
+    expect(g?.c).toBe(2);
+    expect(g?.t).toBe(1);
+    expect(Number(g?.al), 'la largeur d’allée suit l’échelle (100 m × 0,999)').toBeCloseTo(100 * K, 1);
   });
 
   it('« Annuler l’enregistrement » : un second appel, les 3 bâtiments importés disparaissent, les deux bâtiments de la ferme restent', async () => {
@@ -382,5 +386,86 @@ describe('T99 règle 5 : « Enregistrer » puis « Annuler »', () => {
     expect(b.placements).toHaveLength(2);
     expect(lignes('SELECT id FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL', [FERME])).toHaveLength(2);
     expect(nouveaux()).toHaveLength(0);
+  });
+});
+
+describe('T99 relecture : geste concurrent', () => {
+  const raisonDe = (b: HTMLElement): string => {
+    const ids = (b.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((x) => x !== '');
+    return ids.map((i) => texte(document.getElementById(i))).join(' ');
+  };
+
+  it('pendant l’attente des deux touchers, « Ajouter » est désactivé avec une raison ; après « Abandonner », il est de nouveau permis', async () => {
+    await ouvrir();
+    await ouvrirEtChoisir();
+    await poserEnDeuxPoints();
+    const ajouter = bouton(B.ajouter);
+    expect(desactive(ajouter)).toBe(true);
+    expect(raisonDe(ajouter), 'la raison du blocage').toMatch(/calage|touch|termin|abandon|trac/i);
+    await toucher(bouton(BI.abandonner, un(TI.bandeau) ?? document.body));
+    expect(desactive(bouton(B.ajouter))).toBe(false);
+  });
+
+  it('une fois le plan posé, « Ajouter » est de nouveau permis', async () => {
+    await ouvrir();
+    await ouvrirEtChoisir();
+    await poserEnDeuxPoints();
+    await deuxTouchers();
+    expect(desactive(bouton(B.ajouter))).toBe(false);
+  });
+
+  it('pendant un vrai tracé de chemin, « Ajouter » est désactivé avec une raison', async () => {
+    await ouvrir();
+    await toucher(bouton('Tracer un chemin'));
+    await attendre(() => un('chemin-edition')?.getAttribute('data-etat') === 'trace', 'tracé ouvert');
+    const ajouter = bouton(B.ajouter);
+    expect(desactive(ajouter)).toBe(true);
+    expect(raisonDe(ajouter)).toMatch(/chemin|trac|termin/i);
+  });
+
+  it('un tracé de chemin en cours : « Poser » en deux points ne démarre pas, il dit « Terminez ou abandonnez d’abord le chemin en cours » ; le chemin reste intact', async () => {
+    const b = await ouvrir();
+    await ouvrirEtChoisir();
+    // Le tracé démarre derrière la fiche (clics directs sur les éléments) : c'est le cas qu'une fiche déjà ouverte rend possible.
+    await act(async () => {
+      bouton('Tracer un chemin').click();
+      await Promise.resolve();
+    });
+    await attendre(() => un('chemin-edition')?.getAttribute('data-etat') === 'trace', 'tracé ouvert derrière la fiche');
+    await toucherCarte(300, 400);
+    await toucherCarte(400, 400);
+    await attendre(() => tous('point-chemin').length === 2, 'deux points de chemin posés');
+    await toucher(bouton(/^Poser/, fiche()));
+    expect(texte(document.body)).toMatch(/Terminez ou abandonnez d.abord le chemin en cours/);
+    expect(un(TI.bandeau)).toBeNull();
+    expect(tous('point-chemin')).toHaveLength(2);
+    expect(un('chemin-edition')?.getAttribute('data-etat')).toBe('trace');
+    expect(nouveaux()).toHaveLength(0);
+    expect(b.placements).toEqual([]);
+  });
+});
+
+describe('T99 relecture : repères par défaut trop courts, plafond après l’échelle', () => {
+  it('un fichier sans `reperes` dont le plus grand bâtiment fait 8 m : « 2 points sur la photo » n’est pas proposé', async () => {
+    await ouvrir();
+    const o: Objet = { format: 'planifications/plan', version: 1, nom: 'Petit', batiments: [{ ...bat('c', 'Cabane', 0, 0), longueurM: 8, largeurM: 6 }], zones: [], planches: [] };
+    await ouvrirEtChoisir(o);
+    expect(un(TI.calage) === null || ![...liste(CI.calage, fiche()).options].some((x) => x.textContent.trim() === CHOIX_CALAGE.deuxPoints)).toBe(true);
+  });
+
+  it('un bâtiment de 480 m posé à ×1,1 (528 m) dépasse le plafond de l’appli : rien n’est posé, le refus nomme 500 m, rien n’est écrit', async () => {
+    const b = await ouvrir();
+    const o = planDeuxPoints(100);
+    Object.assign((o.batiments as Objet[])[0] ?? {}, { longueurM: 480 });
+    await ouvrirEtChoisir(o);
+    await poserEnDeuxPoints();
+    // 512 px vers l'est = 109,97 m pour des repères à 100 m : k = 1,0997 (×1,1).
+    await toucherCarte(100, 400);
+    await toucherCarte(612, 400);
+    expect(un(TI.refusCalage)?.getAttribute('role')).toBe('alert');
+    expect(texte(un(TI.refusCalage))).toMatch(/500/);
+    expect(nouveaux()).toHaveLength(0);
+    expect(un(TS.brouillon)).toBeNull();
+    expect(b.placements).toEqual([]);
   });
 });
