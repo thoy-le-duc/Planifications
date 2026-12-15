@@ -51,7 +51,7 @@ const REPERES = [{ nom: 'coin ouest', x: 0, y: 0 }, { nom: 'coin est', x: 100, y
 function exemple(ecart: Objet = {}): Objet {
   return {
     ...entete,
-    reperes: REPERES,
+    reperes: REPERES.map((r) => ({ ...r })),
     batiments: [bat('c', 'C', 10, 20)],
     zones: [{ ref: 'z', nom: 'Z', contour: [[0, 10], [20, 10], [20, 30], [0, 30]] }],
     planches: [{ zone: 'z', code: 'P1', x: 30, y: 0, longueurM: 5, largeurM: 1, orientationDeg: 0 }],
@@ -85,8 +85,8 @@ describe('T99 règle 1 : lecture de `reperes`', () => {
   });
 
   const cas: readonly (readonly [string, (o: Objet) => void, RegExp])[] = [
-    ['un seul point', (o) => { o.reperes = [REPERES[0]]; }, /^reperes\b/],
-    ['trois points', (o) => { o.reperes = [...REPERES, { nom: 'tiers', x: 50, y: 50 }]; }, /^reperes\b/],
+    ['un seul point', (o) => { o.reperes = [{ ...REPERES[0] }]; }, /^reperes\b/],
+    ['trois points', (o) => { o.reperes = [...REPERES.map((r) => ({ ...r })), { nom: 'tiers', x: 50, y: 50 }]; }, /^reperes\b/],
     ['aucun point', (o) => { o.reperes = []; }, /^reperes\b/],
     ['une liste absente (un objet)', (o) => { o.reperes = {}; }, /^reperes\b/],
     ['null', (o) => { o.reperes = null; }, /^reperes\b/],

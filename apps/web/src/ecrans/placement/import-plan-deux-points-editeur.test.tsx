@@ -175,12 +175,16 @@ describe('T99 règle 2 : « 2 points sur la photo » est le choix par défaut', 
     expect(desactive(bouton(/^Poser/, fiche()))).toBe(false);
   });
 
-  it('un plan sans repères mais avec un bâtiment a des repères par défaut : le choix est proposé de même', async () => {
+  it('un fichier SANS clé `reperes` mais avec un bâtiment : l’option « 2 points sur la photo » est proposée (repères par défaut) mais pas choisie ; les choix de T95 ne changent pas', async () => {
     await ouvrir();
     const o = planDeuxPoints();
     delete o.reperes;
     await ouvrirEtChoisir(o);
-    expect(liste(CI.calage, fiche()).value).toBe(VALEUR_DEUX_POINTS);
+    const choix = liste(CI.calage, fiche());
+    expect([...choix.options].map((x) => x.textContent.trim())).toEqual([CHOIX_CALAGE.deuxPoints, CHOIX_CALAGE.centre]);
+    expect(choix.value).toBe('');
+    expect(aChamp(CI.orientation, fiche())).toBe(true);
+    expect(aBouton(BI.poser, fiche())).toBe(true);
   });
 
   it('un plan sans bâtiment ni repères (une zone seule) : pas de « 2 points sur la photo », « Centre de la vue » comme avant', async () => {
@@ -227,10 +231,11 @@ describe('T99 règle 3 : les deux taps', () => {
     expect(un(TS.brouillon)).toBeNull();
   });
 
-  it('avec les repères par défaut, le bandeau nomme les bouts du plus grand bâtiment (« bout ouest de Grande serre », « bout est de Grande serre »)', async () => {
+  it('avec les repères par défaut (fichier sans `reperes`, option choisie à la main), le bandeau nomme les bouts du plus grand bâtiment (« bout ouest de Grande serre », « bout est de Grande serre »)', async () => {
     await ouvrir();
     const o: Objet = { format: 'planifications/plan', version: 1, nom: 'Plan simple', batiments: [bat('g', 'Grande serre', 0, 0)], zones: [], planches: [] };
     await ouvrirEtChoisir(o);
+    await remplir(liste(CI.calage, fiche()), VALEUR_DEUX_POINTS);
     await poserEnDeuxPoints();
     expect(bandeau()).toContain('Touchez sur la photo : bout ouest de Grande serre');
     await toucherCarte(300, 400);
