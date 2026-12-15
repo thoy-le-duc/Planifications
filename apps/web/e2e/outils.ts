@@ -300,3 +300,52 @@ export async function mesurerEnManches(manche: (n: number) => Promise<VerdictDef
   if (pireFautive === null) throw new Error('mesurerEnManches : aucune manche fautive');
   return { fluide: false, manchesFautives, retenu: pireFautive, manches };
 }
+
+/** État lu dans la page par `attendreAvecProgres`. */
+export interface EtatAttente {
+  readonly fini: boolean;
+  /** Tout ce qui change quand la page avance (semaine affichée, nombre de lignes…). */
+  readonly progres: string | number;
+}
+
+export interface OptionsAttenteProgres {
+  readonly lire: () => Promise<EtatAttente>;
+  /** Échec si `progres` ne change pas pendant ce temps (ms). */
+  readonly stagnationMs: number;
+  /** Échec si l'attente totale dépasse ce temps (ms), même en avançant. */
+  readonly plafondMs: number;
+  readonly intervalleMs: number;
+  readonly maintenant?: () => number;
+  readonly pause?: (ms: number) => Promise<void>;
+}
+
+/**
+ * T98 — attend un état stable plutôt qu'un délai fixe. Sous CPU ×4 et WebGL logiciel, une même
+ * opération prend le double ou le triple quand la machine est chargée : un délai fixe confond
+ * « lent » et « bloqué ». Ici l'attente n’échoue que si la page cesse d'avancer (`stagnationMs`),
+ * ou dépasse un plafond large (`plafondMs`). Un gel de la page (lecture elle-même très lente) ne
+ * compte pas comme une stagnation. Les mesures de fluidité, elles, restent jugées à part.
+ */
+export async function attendreAvecProgres(o: OptionsAttenteProgres): Promise<void> {
+  const maintenant = o.maintenant ?? Date.now;
+  const pause = o.pause ?? ((ms: number) => new Promise<void>((fini) => setTimeout(fini, ms)));
+  const debut = maintenant();
+  let dernier: string | number | undefined;
+  let dernierChangement = debut;
+  for (;;) {
+    const avantLecture = maintenant();
+    const etat = await o.lire();
+    if (etat.fini) return;
+    const t = maintenant();
+    // Une lecture qui a elle-même attendu longtemps : la page était figée (fil principal pris, WebGL
+    // logiciel), elle n'a pas pu avancer. Ce temps-là n'est pas une stagnation : le délai repart.
+    if (t - avantLecture > o.stagnationMs / 2) dernierChangement = t;
+    if (etat.progres !== dernier) {
+      dernier = etat.progres;
+      dernierChangement = t;
+    }
+    if (t - dernierChangement >= o.stagnationMs) throw new Error(`attente : la page stagne depuis ${String(t - dernierChangement)} ms (progrès « ${String(dernier)} »)`);
+    if (t - debut >= o.plafondMs) throw new Error(`attente : plafond de ${String(o.plafondMs)} ms dépassé (progrès « ${String(dernier)} »)`);
+    await pause(o.intervalleMs);
+  }
+}

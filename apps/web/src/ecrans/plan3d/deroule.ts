@@ -104,8 +104,10 @@ export function piloterLecture(o: OptionsPilote): PiloteDeroule | null {
   };
   const programmer = (): void => {
     if (!active || lecture === null) return;
-    const delai = delaiAvantSemaineSuivante(lecture, horloge.maintenant());
-    if (delai === null) return;
+    // Délai null : la dernière semaine est atteinte à l'instant (le temps a passé pendant l'annonce de la
+    // précédente, fil principal occupé). Le rappel suivant la rend tout de suite, puis finit la lecture ;
+    // sans lui, la lecture resterait « en lecture » pour toujours (T98).
+    const delai = delaiAvantSemaineSuivante(lecture, horloge.maintenant()) ?? 0;
     annuler = horloge.programmer(tic, delai);
   };
   function tic(): void {

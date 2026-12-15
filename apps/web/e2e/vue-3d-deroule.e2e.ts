@@ -3,7 +3,7 @@ import { CLE_SESSION } from '../src/connexion/session.ts';
 import { MARQUES_3D, TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { ATTRIBUTS_DEROULE, MARQUE_LECTURE, TESTID_DEROULE } from '../src/ecrans/plan3d/test/contrat-deroule.ts';
 import { arreterImages, demarrerImages, instrumenter3d } from './fluidite-3d.ts';
-import { ralentirCpu, RALENTISSEMENT_CPU, surveillerCsp } from './outils.ts';
+import { attendreAvecProgres, ralentirCpu, RALENTISSEMENT_CPU, surveillerCsp } from './outils.ts';
 
 /**
  * T59 (Q44) — dérouler la saison dans la vue 3D, de bout en bout, sur la grande ferme de T07 placée
@@ -140,10 +140,37 @@ async function arreterIntervalles(page: Page): Promise<number[]> {
  * Attend la fin de la lecture sans `expect(...).toHaveAttribute` : sous CPU ×4, chaque nouvel essai
  * d'un `expect` qui échoue fait construire à Playwright un instantané d'accessibilité DANS la page
  * (mesuré : environ 70 % du fil principal pendant la lecture), ce qui fausse la mesure de fluidité.
- * Une lecture de l'attribut tous les 250 ms ne coûte rien.
+ * Une lecture des attributs tous les 250 ms ne coûte rien.
+ *
+ * T98 : plus de délai fixe (15 s dépassé par intermittence en passe complète, la lecture de 2 s
+ * étant ralentie par la charge de la machine). On attend un état stable : la lecture est finie, et
+ * l'attente n'échoue que si la semaine affichée ne change plus pendant `STAGNATION_LECTURE_MS`
+ * (lecture bloquée), ou au plafond `PLAFOND_LECTURE_MS`. Les mesures de fluidité sont inchangées.
  */
-async function attendreFinDeLecture(page: Page, delaiMs: number): Promise<void> {
-  await page.waitForFunction((attribut) => document.querySelector('[data-testid="vue-3d"]')?.getAttribute(attribut) === 'pause', ATTRIBUTS_DEROULE.lecture, { polling: 250, timeout: delaiMs });
+const STAGNATION_LECTURE_MS = 15_000;
+const PLAFOND_LECTURE_MS = 120_000;
+async function attendreFinDeLecture(page: Page): Promise<void> {
+  await attendreAvecProgres({
+    lire: async () => {
+      const avant = Date.now();
+      const etat = await page.evaluate(
+        ([attribut, marque]) => {
+          const v = document.querySelector('[data-testid="vue-3d"]');
+          const marquesLues = performance.getEntriesByName(marque, 'mark');
+          const annoncees = marquesLues.length;
+          const detailLu = marquesLues.map((m) => `${String(((m as PerformanceMark).detail as { semaine?: number } | null)?.semaine)}@${m.startTime.toFixed(0)}`).join(' ');
+          // Progrès : semaine affichée et semaines annoncées par la lecture (le message d'échec dit laquelle des deux s'est arrêtée).
+          return { fini: v?.getAttribute(attribut) === 'pause', progres: `semaine ${v?.getAttribute('data-semaine') ?? '?'}, ${String(annoncees)} annoncées (${detailLu}), lecture ${v?.getAttribute(attribut) ?? '?'}` };
+        },
+        [ATTRIBUTS_DEROULE.lecture, MARQUE_LECTURE] as const,
+      );
+      if (Date.now() - avant > 2_000) console.log(`déroulé 3D : la page a mis ${String(Date.now() - avant)} ms à répondre (fil principal pris), ${etat.progres}`);
+      return etat;
+    },
+    stagnationMs: STAGNATION_LECTURE_MS,
+    plafondMs: PLAFOND_LECTURE_MS,
+    intervalleMs: 250,
+  });
 }
 
 const moyenne = (v: readonly number[]): number => (v.length === 0 ? Number.NaN : v.reduce((s, x) => s + x, 0) / v.length);
@@ -175,7 +202,7 @@ test('déroulé de la saison 3D : grande ferme de T07 placée, CPU ×4', async (
     await effacerMarques(page);
     await demarrerImages(page);
     await lecture(page).click();
-    await attendreFinDeLecture(page, 15_000);
+    await attendreFinDeLecture(page);
     const images = await arreterImages(page);
     await expect(lecture(page)).toHaveAttribute('aria-pressed', 'false');
     await expect(lecture(page)).toHaveAccessibleName(/Lecture/);
@@ -230,7 +257,7 @@ test('déroulé de la saison 3D : grande ferme de T07 placée, CPU ×4', async (
     await page.mouse.up();
     const intervalles = (await arreterIntervalles(page)).slice(2);
     const images = await arreterImages(page);
-    await attendreFinDeLecture(page, 15_000);
+    await attendreFinDeLecture(page);
     await expect(vue(page)).toHaveAttribute('data-semaine', String(max));
     expect(await toile(page).getAttribute('data-camera'), 'la caméra a bougé pendant la lecture').not.toBe(cameraAvant);
     const intervalleMoyen = moyenne(intervalles);
@@ -247,7 +274,7 @@ test('déroulé de la saison 3D : grande ferme de T07 placée, CPU ×4', async (
     await effacerMarques(page);
     const debut = await page.evaluate(() => performance.now());
     await lecture(page).click();
-    await attendreFinDeLecture(page, 10_000);
+    await attendreFinDeLecture(page);
     const { lecture: lues } = await marques(page);
     expect(lues.map((x) => x.semaine)).toEqual([max - 1, max]);
     const duree = (lues.at(-1)?.t ?? Number.NaN) - debut;
