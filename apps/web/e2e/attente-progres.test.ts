@@ -13,6 +13,9 @@
  *       maintenant?: () => number;               // horloge (ms), Date.now par défaut
  *       pause?: (ms: number) => Promise<void>;   // pause, setTimeout par défaut
  *     }
+ *   Une lecture qui prend elle-même plus de la moitié de `stagnationMs` (page figée un moment : la
+ *   lecture attend dans la file du fil principal) n'est pas une stagnation : le délai repart à
+ *   zéro quand elle rend la main.
  *   Rend dès que `lire` annonce `fini`. Rejette avec un message qui contient « stagn » si le
  *   progrès n'a pas changé depuis `stagnationMs`, ou « plafond » si `plafondMs` est dépassé.
  */
@@ -93,5 +96,42 @@ describe('T98 : attendreAvecProgres', () => {
         ...h,
       }),
     ).rejects.toThrow(/plafond/i);
+  });
+
+  it('une lecture elle-même très lente (page figée un moment) ne compte pas comme une stagnation', async () => {
+    const h = horloge();
+    let appels = 0;
+    await attendreAvecProgres({
+      lire: async () => {
+        appels += 1;
+        // 2e lecture : la page est figée 20 s, puis rend le même état ; ensuite, elle avance.
+        if (appels === 2) await h.pause(20_000);
+        return { fini: appels >= 4, progres: appels <= 3 ? 'même' : appels };
+      },
+      stagnationMs: 15_000,
+      plafondMs: 120_000,
+      intervalleMs: 250,
+      ...h,
+    });
+    expect(appels).toBe(4);
+  });
+
+  it('plusieurs lectures rapides sans progrès restent une stagnation', async () => {
+    const h = horloge();
+    let appels = 0;
+    await expect(
+      attendreAvecProgres({
+        lire: async () => {
+          appels += 1;
+          await h.pause(10);
+          return { fini: false, progres: 'même' };
+        },
+        stagnationMs: 1_000,
+        plafondMs: 60_000,
+        intervalleMs: 250,
+        ...h,
+      }),
+    ).rejects.toThrow(/stagn/i);
+    expect(appels).toBeGreaterThan(2);
   });
 });
