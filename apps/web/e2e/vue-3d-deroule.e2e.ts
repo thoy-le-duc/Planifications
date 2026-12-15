@@ -151,11 +151,22 @@ const STAGNATION_LECTURE_MS = 15_000;
 const PLAFOND_LECTURE_MS = 120_000;
 async function attendreFinDeLecture(page: Page): Promise<void> {
   await attendreAvecProgres({
-    lire: () =>
-      page.evaluate((attribut) => {
-        const v = document.querySelector('[data-testid="vue-3d"]');
-        return { fini: v?.getAttribute(attribut) === 'pause', progres: v?.getAttribute('data-semaine') ?? '' };
-      }, ATTRIBUTS_DEROULE.lecture),
+    lire: async () => {
+      const avant = Date.now();
+      const etat = await page.evaluate(
+        ([attribut, marque]) => {
+          const v = document.querySelector('[data-testid="vue-3d"]');
+          const marquesLues = performance.getEntriesByName(marque, 'mark');
+          const annoncees = marquesLues.length;
+          const detailLu = marquesLues.map((m) => `${String(((m as PerformanceMark).detail as { semaine?: number } | null)?.semaine)}@${m.startTime.toFixed(0)}`).join(' ');
+          // Progrès : semaine affichée et semaines annoncées par la lecture (le message d'échec dit laquelle des deux s'est arrêtée).
+          return { fini: v?.getAttribute(attribut) === 'pause', progres: `semaine ${v?.getAttribute('data-semaine') ?? '?'}, ${String(annoncees)} annoncées (${detailLu}), lecture ${v?.getAttribute(attribut) ?? '?'}` };
+        },
+        [ATTRIBUTS_DEROULE.lecture, MARQUE_LECTURE] as const,
+      );
+      if (Date.now() - avant > 2_000) console.log(`déroulé 3D : la page a mis ${String(Date.now() - avant)} ms à répondre (fil principal pris), ${etat.progres}`);
+      return etat;
+    },
     stagnationMs: STAGNATION_LECTURE_MS,
     plafondMs: PLAFOND_LECTURE_MS,
     intervalleMs: 250,
