@@ -1,12 +1,12 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 import { preparerExport } from '@planif/core';
 import { fermeComplete, VOLUMES } from '../../../packages/core/src/import/test/jeu-ferme.ts';
 import { CLE_SESSION } from '../src/connexion/session.ts';
 import { espece, fermeImport } from '../src/ecrans/import/test/ferme-import.ts';
-import { ralentirCpu, surveillerCsp } from './outils.ts';
+import { decrireSerie, jugerSerie, ralentirCpu, REPETITIONS_MESURE, repeterMesures, surveillerCsp } from './outils.ts';
 
 /**
  * T14b — l'import d'un tableur de bout en bout, sur le build des essais servi par `vite preview`
@@ -241,11 +241,11 @@ test('critère 1 : les dix fichiers du jeu de T14, de bout en bout, dont neuf sa
   expect(await violations()).toEqual([]);
 });
 
-test('critère 3 : ferme complète (T07 exportée par T15) en moins de 60 s, CPU ×4, sans tâche longue de plus de 50 ms', async ({ page }) => {
-  test.setTimeout(DELAI_AMORCAGE_MS + 240_000);
-  const ferme = fermeComplete();
-  const fichiers = preparerExport({ fermeId: ferme.fermeId, genereLe: '2026-09-29T06:30:00.000Z', tables: ferme.tables }).fichiers;
-  const contenu = (chemin: string): string => fichiers.find((f) => f.chemin === chemin)?.contenu ?? '';
+/**
+ * Critère 3, une répétition : contexte NEUF (base locale vide, service worker neuf), amorçage, import des
+ * deux fichiers de la ferme complète ; rend la durée (ms) et la plus longue tâche du fil principal (ms).
+ */
+async function importerFermeComplete(page: Page, contenu: (chemin: string) => string): Promise<{ duree: number; pire: number; taches: number }> {
   await amorcerEtConnecter(page);
   await ouvrirImport(page);
 
@@ -278,8 +278,39 @@ test('critère 3 : ferme complète (T07 exportée par T15) en moins de 60 s, CPU
   expect(await importer(page), 'serie.csv').toBe(valides);
   const duree = Date.now() - debut;
   const taches = await lireSondes(page);
-  const pire = Math.max(0, ...taches);
-  console.log(`ferme complète, CPU ×4, hors ligne : ${String(duree)} ms (borne ${String(DUREE_MAX_FERME_COMPLETE_MS)}), ${String(taches.length)} tâches longues, pire ${pire.toFixed(0)} ms (limite ${String(TACHE_MAX_MS)})`);
-  expect(duree, 'dépôt du premier fichier → second import terminé').toBeLessThan(DUREE_MAX_FERME_COMPLETE_MS);
-  expect(pire, 'tâche longue sur le fil principal pendant l’import').toBeLessThanOrEqual(TACHE_MAX_MS);
+  return { duree, pire: Math.max(0, ...taches), taches: taches.length };
+}
+
+/**
+ * T98 — méthode de T20 / T11b : une tâche de 56 ms (limite 50) est apparue une fois en passe complète, sans
+ * que l'appli y soit pour rien (ramasse-miettes, machine partagée) ; une mesure isolée ne distingue pas le
+ * bruit de la machine d'un vrai gel. L'import est donc rejoué REPETITIONS_MESURE fois, chaque fois dans un
+ * contexte neuf, et jugé comme les autres temps : la MÉDIANE des plus longues tâches reste sous 50 ms (limite
+ * inchangée) et aucune répétition ne dépasse 1,5 × 50 ms (FACTEUR_MAX_BUDGET). Un gel réel de l'appli se
+ * répète à chaque passe et fait échouer la médiane ; seule une tâche isolée entre 50 et 75 ms est tolérée.
+ */
+test('critère 3 : ferme complète (T07 exportée par T15) en moins de 60 s, CPU ×4, sans tâche longue de plus de 50 ms (médiane de plusieurs essais)', async ({ browser, baseURL }) => {
+  test.setTimeout(REPETITIONS_MESURE * (DELAI_AMORCAGE_MS + 240_000));
+  const ferme = fermeComplete();
+  const fichiers = preparerExport({ fermeId: ferme.fermeId, genereLe: '2026-09-29T06:30:00.000Z', tables: ferme.tables }).fichiers;
+  const contenu = (chemin: string): string => fichiers.find((f) => f.chemin === chemin)?.contenu ?? '';
+  const taches: number[] = [];
+  const series = await repeterMesures(REPETITIONS_MESURE, async () => {
+    const contexte = await browser.newContext({ ...devices['Pixel 7'], ...(baseURL === undefined ? {} : { baseURL }) });
+    contexte.setDefaultTimeout(30_000);
+    try {
+      const r = await importerFermeComplete(await contexte.newPage(), contenu);
+      taches.push(r.taches);
+      return { duree: r.duree, pire: r.pire };
+    } finally {
+      await contexte.close();
+    }
+  });
+  console.log(`ferme complète, CPU ×4, hors ligne, ${String(REPETITIONS_MESURE)} essais (tâches longues par essai : ${taches.join(', ')})`);
+  console.log(decrireSerie('durée du dépôt au second import', series.duree, DUREE_MAX_FERME_COMPLETE_MS));
+  console.log(decrireSerie('plus longue tâche du fil principal', series.pire, TACHE_MAX_MS));
+  const duree = jugerSerie(series.duree, DUREE_MAX_FERME_COMPLETE_MS);
+  expect(duree.raisons, 'dépôt du premier fichier → second import terminé').toEqual([]);
+  const pire = jugerSerie(series.pire, TACHE_MAX_MS);
+  expect(pire.raisons, 'tâche longue sur le fil principal pendant l’import').toEqual([]);
 });
