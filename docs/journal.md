@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-15 — T98 : tests e2e stables sous charge
+
+- **Fait** : le déroulé 3D attend un état stable (la semaine doit progresser, échec après 15 s sans progrès ou à 120 s) au lieu d'un délai fixe de 15 s. L'import est mesuré sur cinq essais et jugé en médiane. Trois passes complètes de `pnpm e2e` vertes d'affilée, `pnpm verif` vert. Relecture : rien de bloquant.
+- **Décidé** : le délai dépassé n'était pas de la lenteur mais un vrai bogue de l'appli : si le téléphone prenait du retard pendant l'avant-dernière semaine, la lecture du déroulé restait bloquée « en lecture ». Corrigé en deux lignes dans `deroule.ts`, hors périmètre annoncé, avec son test rouge d'abord. Limites : médiane toujours sous 50 ms ; un essai isolé peut aller à 75 ms (règle ×1,5 de T11b).
+- **Bloquant** : rien. Une passe e2e complète dure environ 30 minutes. Jauge hebdomadaire toujours inconnue.
+
 ## 2026-12-14 (soir) — T97 : retirer un bâtiment, vider le plan
 
 - **Fait** : dans l'éditeur, « Retirer ce bâtiment » (panneau) et « Vider le plan » (bouton de danger à part). Les deux passent par une confirmation qui donne les comptes et la liste de ce qui est gardé, avec la raison. L'écriture se fait en un seul lot de suppressions douces, annulable. La porte retire maintenant toutes les sortes d'emplacement, gouttières comprises. Tests rouges écrits d'abord par le testeur ; relecture critique en deux passages, jusqu'à zéro faille.
