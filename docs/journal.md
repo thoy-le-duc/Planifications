@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-15 (soir) — T99 : calage d'un plan importé en deux taps
+
+- **Fait** : « Caler sur : 2 points sur la photo ». On touche deux repères (clé `reperes` du fichier, ou par défaut les bouts du plus grand bâtiment, nommés nord/sud ou ouest/est), et une similitude (translation, rotation, échelle comprise entre 0,8 et 1,25) pose tout le plan, allées comprises. L'échelle est signalée hors de 0,98–1,02. Pendant le calage, « Ajouter » et « Tracer un chemin » sont bloqués. « Tracer un chemin » passe dans le morceau du menu : l'éditeur descend à 21,61 Kio. Tests rouges écrits d'abord ; relecture critique en deux passages, jusqu'à zéro faille.
+- **Décidé** : lancé un mardi soir, pendant la pause, à la demande expresse de Théophane (« oui et rapide »), après l'échec du calage sur sa serre à légumes, mal placée dans l'appli. Son fichier a deux repères : les deux coins de la grande serre côté chemin principal.
+- **Bloquant** : rien. Points mineurs acceptés : le bouton « Tracer un chemin » dépend maintenant du chargement du morceau du menu, et le plafond de taille après échelle porte aussi sur les bâtiments déjà présents. Demander la jauge hebdomadaire à Théophane.
+
 ## 2026-12-15 — T98 : tests e2e stables sous charge
 
 - **Fait** : le déroulé 3D attend un état stable (la semaine doit progresser, échec après 15 s sans progrès ou à 120 s) au lieu d'un délai fixe de 15 s. L'import est mesuré sur cinq essais et jugé en médiane. Trois passes complètes de `pnpm e2e` vertes d'affilée, `pnpm verif` vert. Relecture : rien de bloquant.

@@ -233,7 +233,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T96](T96-caler-import.md) | Importer un plan calé sur un bâtiment déjà placé (sans recréer l'existant) — **critique** | T95 | fait |
 | [T97](T97-retirer-plan.md) | Retirer un bâtiment, vider le plan (confirmé, annulable, cultures gardées) — **critique** | T96 | fait |
 | [T98](T98-e2e-stables.md) | Tests e2e stables sous charge : vue-3d-deroule et import | T19 | fait |
-| [T99](T99-calage-deux-points.md) | Importer un plan : calage en deux taps sur la photo — **critique** | T96 | à faire |
+| [T99](T99-calage-deux-points.md) | Importer un plan : calage en deux taps sur la photo — **critique** | T96 | fait |
 
 Vue 3D et jumeau numérique (Q30, priorité de la semaine du 2026-10-07) : T27b et T28a d'abord, en parallèle (fichiers disjoints) ; puis T29 et T28s ; puis T28c et T28b ; puis T28d.
 
