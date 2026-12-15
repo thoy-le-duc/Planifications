@@ -37,6 +37,7 @@ import {
   zonesSansContour,
   type ElementsDejaPresents,
   type FermeDeLImport,
+  type PlanBatiment,
   type PlanPose,
   type PlanPrepare,
   type Repere,
@@ -345,7 +346,7 @@ function attendreDeuxPoints(
   plan: PlanPrepare,
   exclus: ElementsDejaPresents['exclus'],
   reperes: readonly [Repere, Repere],
-  [installer, trace, annoncer]: NonNullable<ProprietesFicheImport['calage']>,
+  [installer, trace, , annoncer]: NonNullable<ProprietesFicheImport['calage']>,
   deja: number,
   auBrouillon: (reste: PlanPrepare, pose: PlanPose) => void,
 ): void {
@@ -355,7 +356,9 @@ function attendreDeuxPoints(
     if (!r.ok) return r.erreur;
     // Tout le plan à l'échelle, puis les limites de T95 sur ce qui sera créé.
     const fois = <T extends { readonly longueurM: number; readonly largeurM: number }>(e: T, d: { readonly longueurM: number; readonly largeurM: number } | undefined): T => ({ ...e, longueurM: mm(d?.longueurM ?? e.longueurM), largeurM: mm(d?.largeurM ?? e.largeurM) });
-    const aLEchelle: PlanPrepare = { ...plan, batiments: plan.batiments.map((b, i) => fois(b, r.dimensions.batiments[i])), planches: plan.planches.map((x, i) => fois(x, r.dimensions.planches[i])) };
+    // La largeur d'allée de la grille suit l'échelle, comme la longueur et la largeur (relecture T99).
+    const allee = (b: PlanBatiment, a: number | null | undefined): PlanBatiment => (b.grille === null || typeof a !== 'number' ? b : { ...b, grille: { ...b.grille, largeur_allee_m: mm(a) } });
+    const aLEchelle: PlanPrepare = { ...plan, batiments: plan.batiments.map((b, i) => fois(allee(b, r.dimensions.allees[i]), r.dimensions.batiments[i])), planches: plan.planches.map((x, i) => fois(x, r.dimensions.planches[i])) };
     const { plan: reste, pose } = ceQuiSeraCree(aLEchelle, r.pose, exclus);
     const refus = refusDeLAppli(reste);
     if (refus.length > 0) return `${refus.join(' ')} Recommencez.`;
@@ -472,6 +475,8 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
   // T96 : le calage choisi (ref du bâtiment dans le plan, '' : centre de la vue ; null : le premier bâtiment commun), et le demi-tour.
   const [choixCalage, setChoixCalage] = useState<string | null>(null);
   const [retourne, setRetourne] = useState(false);
+  // Relecture T99 : « Poser » en deux points touché pendant le tracé d'un chemin (lancé derrière la fiche) : rien ne démarre, la fiche dit pourquoi.
+  const [cheminEnCours, setCheminEnCours] = useState(false);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('input')?.focus();
   }, []);
@@ -581,6 +586,11 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
     // Le bouton est désactivé dans ces cas ; la garde reste (réserve 1 : rien au brouillon au-delà de 500 écritures).
     if (accepte === null || raison !== null) return;
     if (enDeuxPoints) {
+      // Les touchers iraient au chemin en cours, pas au calage : le chemin reste intact.
+      if (p.calage[2] !== null) {
+        setCheminEnCours(true);
+        return;
+      }
       fermer();
       attendreDeuxPoints(accepte.plan, accepte.presents.exclus, reperes, p.calage, deja, auBrouillon);
       return;
@@ -758,6 +768,11 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
                 : `Le plan se pose sur « ${calage.duPlan.nom} » de la ferme, à sa place et dans son sens. Rien n’est écrit avant « Enregistrer ».`}
             </p>
           </>
+        )}
+        {cheminEnCours && enDeuxPoints && (
+          <p role="alert" className="pl-message pl-erreur">
+            Terminez ou abandonnez d’abord le chemin en cours, puis posez le plan.
+          </p>
         )}
         <div className="pl-modale-actions">
           {accepte !== null && (

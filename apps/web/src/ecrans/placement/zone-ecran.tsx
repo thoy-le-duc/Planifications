@@ -612,10 +612,13 @@ export function PanneauZone({
 
 // ── Ajouter (T89) ───────────────────────────────────────────────────────────────────────────────
 
+/** Relecture T99 : pourquoi « Ajouter » et « Tracer un chemin » attendent pendant un tracé en cours. */
+export const RAISON_TRACE = 'Terminez ou abandonnez d’abord le tracé en cours (chemin ou calage du plan).';
+
 export interface ProprietesMenuAjouter {
   /**
    * Pourquoi « Ajouter » est bloqué (point de départ à poser, pose ou tracé en cours), ou null ; affichée
-   * sous les boutons, avec l'identifiant `idRaison` (« Tracer un chemin » de l'éditeur s'y réfère aussi).
+   * sous les boutons, avec l'identifiant `idRaison` (« Tracer un chemin » s'y réfère aussi). Un tracé en cours (`editeur`) bloque aussi (RAISON_TRACE).
    */
   readonly raison: string | null;
   readonly idRaison: string;
@@ -650,7 +653,10 @@ export type EditeurDuMenu = EditeurDuBouton extends readonly [unknown, ...infer 
  * « Dessiner depuis les planches »), Bâtiment (le formulaire « Nouveau bâtiment », sans les types serre) :
  * le seul chemin pour poser un bâtiment (T92) ; Importer un plan (T95, un plan préparé en JSON).
  */
-export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: charger, zones, batiments, centre, nouvelId, editeur }: ProprietesMenuAjouter): ReactElement {
+export function MenuAjouter({ raison: raisonEditeur, idRaison, outils, surPoser, importer: charger, zones, batiments, centre, nouvelId, editeur }: ProprietesMenuAjouter): ReactElement {
+  const [surOuvrir, batimentsB, planchesB, creationB, choisir, deja, contoursB, ecrire, porte, fermeId, brouillonOuvert, installer, trace, enCours, ordinateur] = editeur;
+  // Relecture T99 : pendant un tracé (un chemin, ou les deux touchers du calage d'un plan), ni « Ajouter » ni un second tracé.
+  const raison = raisonEditeur ?? (enCours === null ? null : RAISON_TRACE);
   const bloque = raison !== null;
   const [ouvert, setOuvert] = useState(false);
   const [parcelle, setParcelle] = useState(false);
@@ -658,7 +664,6 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
   // T95 : la fiche « Importer un plan », ouverte tant que son module est là (le navigateur le garde), et l'échec de son chargement.
   const [mImport, setMImport] = useState<typeof ModuleImport | null>(null);
   const [echecImport, setEchecImport] = useState(false);
-  const [surOuvrir, batimentsB, planchesB, creationB, choisir, deja, contoursB, ecrire, porte, fermeId, brouillonOuvert, installer, trace] = editeur;
   // T99 : « Plan mis à l'échelle ×k », dit après un calage en deux taps (la fiche est alors fermée).
   const [echelle, setEchelle] = useState<string | null>(null);
   // T97 relecture : « Vider le plan » refusé tant que l'éditeur a un état non enregistré, et dit pourquoi.
@@ -758,8 +763,8 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
         type="button"
         className="pl-bouton pl-danger"
         data-testid="vider-plan"
-        disabled={bloque && !brouillonOuvert}
-        aria-describedby={bloque && !brouillonOuvert ? idRaison : undefined}
+        disabled={raisonEditeur !== null && !brouillonOuvert}
+        aria-describedby={raisonEditeur !== null && !brouillonOuvert ? idRaison : undefined}
         onClick={() => {
           setOuvert(false);
           setEchecImport(false);
@@ -781,6 +786,30 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
         <p role="alert" className="pl-message pl-erreur">
           {RAISON_BROUILLON}
         </p>
+      )}
+      {/* T61 : « Tracer un chemin », sur ordinateur (venu de l'éditeur à la relecture de T99 : son morceau garde son poids). */}
+      {ordinateur && (
+        <button
+          type="button"
+          className="pl-bouton"
+          disabled={bloque}
+          aria-describedby={bloque ? idRaison : undefined}
+          onClick={() => {
+            const id = nouvelId();
+            import('./chemins.tsx').then(
+              (m) => {
+                choisir(null);
+                installer(m);
+                trace(m.nouveau(id));
+              },
+              () => {
+                setEchecImport(true);
+              },
+            );
+          }}
+        >
+          Tracer un chemin
+        </button>
       )}
       {formulaire &&
         horsDeLaBarre(
@@ -830,7 +859,7 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
               deja,
               contoursB,
             ]}
-            calage={[installer, trace, setEchelle]}
+            calage={[installer, trace, enCours, setEchelle]}
           />,
         )}
       {echelle !== null && (

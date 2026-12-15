@@ -807,7 +807,6 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   /** « Nouveau bâtiment » et « Tracer un chemin » attendent l'origine, et la fin d'une pose ou d'un tracé. */
   // T89 : rien ne s'ajoute pendant une écriture (le brouillon écrit sortirait avec, une seconde serre y serait perdue).
   const raisonNouveau = occupe ? MESSAGES_ETAPES.occupe : origine === null ? MESSAGES_ETAPES.sansOrigine : pose !== null ? MESSAGES_ETAPES.poseEnCours : trace !== null ? MESSAGES_ETAPES.traceEnCours : null;
-  const nouveauBloque = raisonNouveau !== null;
   const peutEnregistrer = raisonEnregistrer === null;
 
   // Les tuiles ne sont demandées qu'une fois les données de la ferme lues (la vue est alors la bonne).
@@ -1552,7 +1551,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
     ) : null;
   // T90, T95, T97 : ce que « Dupliquer », « Importer un plan » et le retrait (morceau de la zone) reçoivent, un seul tableau : poser au
   // brouillon, puis écrire un lot hors du brouillon (son annulation gardée), lire la ferme ouverte, l'état non enregistré (T97 : le retrait attend).
-  const versBrouillon: ModuleZone.EditeurDuMenu = [ouvrirFiche, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length, setBrouillonZ, ecrireSeul, porte, fermeId, brouillonOuvert, setMChemin, setChemin];
+  const versBrouillon: ModuleZone.EditeurDuMenu = [ouvrirFiche, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length, setBrouillonZ, ecrireSeul, porte, fermeId, brouillonOuvert, setMChemin, setChemin, chemin, surOrdinateur];
   const barre = edition ? (
     <div data-testid="barre-doigt" className={`pl-barre${surOrdinateur ? ' pl-barre-colonne' : ''}`}>
       <button type="button" data-testid="verrouiller-plan" className="pl-bouton" disabled={occupe} onClick={terminer}>
@@ -1583,27 +1582,6 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
         </>
       )}
       {mZone !== null && <mZone.MenuAjouter raison={raisonNouveau} idRaison={idRaisonNouveau} outils={OUTILS} surPoser={setPose} importer={() => import('./import-plan.tsx')} zones={zones} batiments={batimentsAff} centre={vue.centre} nouvelId={idNeuf} editeur={versBrouillon} />}
-      {surOrdinateur && (
-        <button
-          type="button"
-          className="pl-bouton"
-          disabled={nouveauBloque || chemin !== null}
-          aria-describedby={nouveauBloque ? idRaisonNouveau : undefined}
-          onClick={() => {
-            const id = idNeuf();
-            void import('./chemins.tsx').then((m) => {
-              selectionner(null);
-              setTrace(null);
-              setMChemin(m);
-              setChemin(m.nouveau(id));
-            }, (e: unknown) => {
-              setErreur(messageDe(e));
-            });
-          }}
-        >
-          Tracer un chemin
-        </button>
-      )}
       <button
         type="button"
         className="pl-bouton pl-principal"

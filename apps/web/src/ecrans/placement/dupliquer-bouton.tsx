@@ -29,13 +29,19 @@ export function cibleDuplication(batiment: Batiment | undefined, zone: ZoneAffic
  * l'enregistrement : `ouvrirFiche` sans zone), puis ce que la fiche reçoit (les brouillons où poser les copies, choisir la première,
  * le nombre de changements déjà au brouillon).
  */
-export type EditeurDuBouton = readonly [charger: () => void, ...ResteDeLaDuplication, ...OutilsDuRetrait, ...OutilsDuCalage];
+export type EditeurDuBouton = readonly [charger: () => void, ...ResteDeLaDuplication, ...OutilsDuRetrait, ...OutilsDuCalage, ordinateur: boolean];
 
 /**
  * T99 : ce que l'import reçoit de l'éditeur pour attendre deux touchers sur la photo : installer un module du tracé (celui des chemins, ou celui du
- * calage) et ouvrir son tracé. L'éditeur route alors chaque toucher vers ce module, affiche son panneau et bloque « Enregistrer ».
+ * calage) et ouvrir son tracé. L'éditeur route alors chaque toucher vers ce module, affiche son panneau et bloque « Enregistrer ». Puis le tracé
+ * en cours (un chemin ou le calage), ou null : pendant un tracé, ni « Ajouter » ni un second tracé (relecture T99). Enfin (dans `EditeurDuBouton`),
+ * si l'éditeur est sur ordinateur : « Tracer un chemin » n'y est proposé que là.
  */
-export type OutilsDuCalage = readonly [installer: (m: typeof ModuleChemins | null) => void, trace: (b: ModuleChemins.BrouillonChemin | null) => void];
+export type OutilsDuCalage = readonly [
+  installer: (m: typeof ModuleChemins | null) => void,
+  trace: (b: ModuleChemins.BrouillonChemin | null) => void,
+  enCours: ModuleChemins.BrouillonChemin | null,
+];
 type ResteDeLaDuplication = EditeurDeLaDuplication extends readonly [unknown, ...infer Reste] ? Reste : never;
 
 /**
