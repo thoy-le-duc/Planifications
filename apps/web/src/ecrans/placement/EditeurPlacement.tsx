@@ -1552,7 +1552,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
     ) : null;
   // T90, T95, T97 : ce que « Dupliquer », « Importer un plan » et le retrait (morceau de la zone) reçoivent, un seul tableau : poser au
   // brouillon, puis écrire un lot hors du brouillon (son annulation gardée), lire la ferme ouverte, l'état non enregistré (T97 : le retrait attend).
-  const versBrouillon: ModuleZone.EditeurDuMenu = [ouvrirFiche, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length, setBrouillonZ, ecrireSeul, porte, fermeId, brouillonOuvert];
+  const versBrouillon: ModuleZone.EditeurDuMenu = [ouvrirFiche, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length, setBrouillonZ, ecrireSeul, porte, fermeId, brouillonOuvert, setMChemin, setChemin];
   const barre = edition ? (
     <div data-testid="barre-doigt" className={`pl-barre${surOrdinateur ? ' pl-barre-colonne' : ''}`}>
       <button type="button" data-testid="verrouiller-plan" className="pl-bouton" disabled={occupe} onClick={terminer}>

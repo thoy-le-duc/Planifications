@@ -8,6 +8,7 @@ import type { Batiment, Planche } from './donnees.ts';
 import type { ChangementPlacement, PorteDonnees } from '@planif/sync';
 import type { EditeurDeLaDuplication, FicheDuplication, LigneEmplacement } from './duplication.tsx';
 import type * as ModuleRetrait from './retrait.tsx';
+import type * as ModuleChemins from './chemins.tsx';
 import type { PorteeRetrait } from '@planif/core/placement';
 import type { ZoneAffichee } from './EditeurPlacement.tsx';
 
@@ -28,7 +29,13 @@ export function cibleDuplication(batiment: Batiment | undefined, zone: ZoneAffic
  * l'enregistrement : `ouvrirFiche` sans zone), puis ce que la fiche reçoit (les brouillons où poser les copies, choisir la première,
  * le nombre de changements déjà au brouillon).
  */
-export type EditeurDuBouton = readonly [charger: () => void, ...ResteDeLaDuplication, ...OutilsDuRetrait];
+export type EditeurDuBouton = readonly [charger: () => void, ...ResteDeLaDuplication, ...OutilsDuRetrait, ...OutilsDuCalage];
+
+/**
+ * T99 : ce que l'import reçoit de l'éditeur pour attendre deux touchers sur la photo : installer un module du tracé (celui des chemins, ou celui du
+ * calage) et ouvrir son tracé. L'éditeur route alors chaque toucher vers ce module, affiche son panneau et bloque « Enregistrer ».
+ */
+export type OutilsDuCalage = readonly [installer: (m: typeof ModuleChemins | null) => void, trace: (b: ModuleChemins.BrouillonChemin | null) => void];
 type ResteDeLaDuplication = EditeurDeLaDuplication extends readonly [unknown, ...infer Reste] ? Reste : never;
 
 /**

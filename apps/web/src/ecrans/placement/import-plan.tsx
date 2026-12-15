@@ -27,8 +27,10 @@ import {
   nomDePlan,
   poserPlan,
   poserPlanCale,
+  poserPlanDeuxPoints,
   quartDeTourCalage,
   refusDeLAppli,
+  reperesDuPlan,
   repereZone,
   validerContour,
   versRepereZone,
@@ -37,6 +39,7 @@ import {
   type FermeDeLImport,
   type PlanPose,
   type PlanPrepare,
+  type Repere,
   type RepereZone,
 } from '@planif/core/placement';
 // Par le morceau de la zone, déjà chargé avec l'éditeur : pas de morceau partagé de plus à citer (comme ./duplication.tsx).
@@ -44,6 +47,9 @@ import { ajouterCreation, decouperSerres } from './zone-ecran.tsx';
 import type { CreationSerre, GrilleCreee, PlancheCreee } from './creation-serre.ts';
 import type { Batiment, Planche, Zone } from './donnees.ts';
 import type { Point } from './tuiles.ts';
+import type * as ModuleChemins from './chemins.tsx';
+import type { ChangementPlacement } from '@planif/sync';
+import type { OutilsDuCalage } from './dupliquer-bouton.tsx';
 
 /** Écritures au plus par enregistrement (ECRITURES_MAX_PAR_LOT du cœur ; ECRITURES_MAX_PLAN lui est égal). */
 const ECRITURES_MAX = ECRITURES_MAX_PLAN;
@@ -324,6 +330,89 @@ function Dessin({ plan, exclus }: { readonly plan: PlanPrepare; readonly exclus:
   );
 }
 
+// ── T99 : le calage en deux taps sur la photo ────────────────────────────────────────────────────
+
+/** La valeur de l'option « 2 points sur la photo » de « Caler sur ». */
+const DEUX_POINTS = 'deux-points';
+
+/**
+ * Attend deux touchers sur la carte, sans rien poser ni choisir entre les deux, puis pose le plan par les deux repères (`poserPlanDeuxPoints`).
+ * L'éditeur sait déjà router les touchers vers un module du tracé (celui des chemins, T61), afficher son panneau et bloquer « Enregistrer » pendant
+ * le tracé : la fiche y installe un module du calage, de même forme, qui porte le bandeau. Ainsi l'éditeur n'a rien de plus à porter (plafond de T13r).
+ * Le tracé garde les points touchés (`points`) et le dernier refus (`nom`) ; il se ferme au second toucher réussi ou sur « Abandonner ».
+ */
+function attendreDeuxPoints(
+  plan: PlanPrepare,
+  exclus: ElementsDejaPresents['exclus'],
+  reperes: readonly [Repere, Repere],
+  [installer, trace, annoncer]: NonNullable<ProprietesFicheImport['calage']>,
+  deja: number,
+  auBrouillon: (reste: PlanPrepare, pose: PlanPose) => void,
+): void {
+  /** Le plan posé par les deux touchers et mis au brouillon, ou pourquoi il ne l'est pas (rien n'est alors posé). */
+  const poserPar = (touches: readonly [Point, Point]): string | null => {
+    const r = poserPlanDeuxPoints(plan, touches, reperes);
+    if (!r.ok) return r.erreur;
+    // Tout le plan à l'échelle, puis les limites de T95 sur ce qui sera créé.
+    const fois = <T extends { readonly longueurM: number; readonly largeurM: number }>(e: T, d: { readonly longueurM: number; readonly largeurM: number } | undefined): T => ({ ...e, longueurM: mm(d?.longueurM ?? e.longueurM), largeurM: mm(d?.largeurM ?? e.largeurM) });
+    const aLEchelle: PlanPrepare = { ...plan, batiments: plan.batiments.map((b, i) => fois(b, r.dimensions.batiments[i])), planches: plan.planches.map((x, i) => fois(x, r.dimensions.planches[i])) };
+    const { plan: reste, pose } = ceQuiSeraCree(aLEchelle, r.pose, exclus);
+    const refus = refusDeLAppli(reste);
+    if (refus.length > 0) return `${refus.join(' ')} Recommencez.`;
+    if (elementsTropLoin(pose, reste) > 0) return 'Le plan posé sortirait des 5\u00a0000 m autour de l’origine de la ferme : recommencez.';
+    if (ecrituresDuPlan(reste) + deja > ECRITURES_MAX) return `Trop d’écritures pour un seul enregistrement (${String(ECRITURES_MAX)} au plus) : enregistrez d’abord, puis recommencez.`;
+    auBrouillon(reste, pose);
+    annoncer(r.avertissement);
+    return null;
+  };
+  const module = {
+    nouveau: (id: string): ModuleChemins.BrouillonChemin => ({ id, points: [], largeurM: 1, nom: '', termine: false }),
+    // Premier toucher : gardé ; second : le plan se pose (le tracé se ferme) ou le refus est dit et l'on recommence au premier.
+    poser: (b: ModuleChemins.BrouillonChemin, local: Point): ModuleChemins.BrouillonChemin | null => {
+      const premier = b.points[0];
+      if (premier === undefined) return { ...b, points: [local], nom: '' };
+      const refus = poserPar([premier, local]);
+      return refus === null ? null : { ...b, points: [], nom: refus };
+    },
+    terminer: (b: ModuleChemins.BrouillonChemin): ModuleChemins.BrouillonChemin => b,
+    touche: (_b: ModuleChemins.BrouillonChemin, cle: string): ModuleChemins.BrouillonChemin | null | undefined => (cle === 'Escape' ? null : undefined),
+    changements: (): ChangementPlacement[] => [],
+    raison: (): string => 'Touchez d’abord les deux points du plan sur la photo, ou « Abandonner »',
+    TraceSurPlan: ({ b, versEcran, taille }: { readonly b: ModuleChemins.BrouillonChemin; readonly versEcran: (p: Point) => Point; readonly taille: { readonly w: number; readonly h: number } }): ReactElement => (
+      <svg className="pl-svg" width={taille.w} height={taille.h} aria-hidden="true">
+        {b.points.map((pt, i) => {
+          const e = versEcran(pt);
+          // Le point déjà touché, au rang près.
+          return <circle key={i} cx={e.x} cy={e.y} r={8} style={{ fill: 'var(--couleur-orange)', stroke: 'var(--couleur-surface)', strokeWidth: 2 }} />;
+        })}
+      </svg>
+    ),
+    PanneauChemin: ({ b, surChange }: ModuleChemins.ProprietesPanneauChemin): ReactElement => (
+      <div role="status" data-testid="bandeau-calage-import" className="pl-panneau">
+        <p className="pl-resume-serre">{b.points.length === 0 ? `Touchez sur la photo : ${reperes[0].nom}` : `Touchez : ${reperes[1].nom}`}</p>
+        {b.nom !== '' && (
+          <p role="alert" data-testid="refus-calage-import" className="pl-message pl-erreur">
+            {b.nom}
+          </p>
+        )}
+        <button
+          type="button"
+          className="pl-bouton"
+          onClick={() => {
+            surChange(null);
+          }}
+        >
+          Abandonner
+        </button>
+      </div>
+    ),
+  };
+  annoncer(null);
+  // Le module du calage a la forme de celui des chemins ; seul `poser` peut fermer le tracé (null), ce que l'éditeur fait déjà pour Échap.
+  installer(module as typeof ModuleChemins);
+  trace(module.nouveau('calage-deux-points'));
+}
+
 // ── La fiche ─────────────────────────────────────────────────────────────────────────────────────
 
 type Etat<T> = (maj: (avant: T) => T) => void;
@@ -352,6 +441,11 @@ export interface ProprietesFicheImport {
   readonly centre: Point;
   readonly nouvelId: () => string;
   readonly editeur: EditeurDeLImport;
+  /**
+   * T99 : de quoi caler en deux taps sur la photo : installer le module du tracé de l'éditeur, ouvrir le tracé, et annoncer l'échelle une fois posé.
+   * Absent : l'option « 2 points sur la photo » n'est pas proposée.
+   */
+  readonly calage?: readonly [...OutilsDuCalage, annoncer: (message: string | null) => void];
 }
 
 /** Ce que la fiche sait du fichier choisi. */
@@ -428,7 +522,13 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
 
   // T96 : le calage. Par défaut le premier bâtiment du plan déjà dans la ferme ; « Centre de la vue » (''), le comportement de T95.
   const calages = accepte?.presents.calages ?? [];
-  const refCalage = choixCalage ?? (calages[0] === undefined ? '' : (accepte?.plan.batiments[calages[0].batiment]?.ref ?? ''));
+  // T99 : « 2 points sur la photo », proposé en premier quand le plan a des repères (ceux du fichier ou ceux de son plus grand bâtiment), et
+  // choisi par défaut quand le fichier a une clé `reperes` (décision du chef). Sans clé `reperes`, il n'est proposé que sans calage de T96.
+  const reperes = useMemo(() => (accepte === null ? null : reperesDuPlan(accepte.plan)), [accepte]);
+  const avecReperes = accepte?.plan.reperes !== undefined;
+  const deuxPointsPropose = reperes !== null && p.calage !== undefined && (avecReperes || calages.length === 0);
+  const refCalage = choixCalage ?? (deuxPointsPropose && avecReperes ? DEUX_POINTS : calages[0] === undefined ? '' : (accepte?.plan.batiments[calages[0].batiment]?.ref ?? ''));
+  const enDeuxPoints = deuxPointsPropose && refCalage === DEUX_POINTS;
   const calage = useMemo(() => {
     if (accepte === null || refCalage === '') return null;
     const i = accepte.plan.batiments.findIndex((b) => b.ref === refCalage);
@@ -437,16 +537,17 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
     return duPlan === undefined || deLaFerme === undefined ? null : { i, duPlan, deLaFerme, ecart: ecartDeTailleCalage(duPlan, deLaFerme), quartDeTour: quartDeTourCalage(duPlan, deLaFerme) };
   }, [accepte, refCalage, ferme]);
   const cap0 = lu(orientation);
-  const orientationValide = calage !== null || (cap0 >= 0 && cap0 <= ORIENTATION_MAX);
+  const orientationValide = calage !== null || enDeuxPoints || (cap0 >= 0 && cap0 <= ORIENTATION_MAX);
   // Ce qui dépend de la pose : le plan se pose en entier (calé ou au centre de la vue), puis on retire ce qui ne sera pas créé.
   const pose = useMemo(() => {
-    if (accepte === null || !orientationValide) return null;
+    // En deux points, la pose attend les deux touchers : les limites sont vérifiées à ce moment-là.
+    if (accepte === null || !orientationValide || enDeuxPoints) return null;
     const entiere =
       calage === null
         ? poserPlan(accepte.plan, { centre: p.centre, orientationDeg: cap0 })
         : poserPlanCale(accepte.plan, { batiment: calage.i, centre: calage.deLaFerme.centre, orientationDeg: calage.deLaFerme.orientationDeg, quartDeTour: calage.quartDeTour }, retourne);
     return ceQuiSeraCree(accepte.plan, entiere, accepte.presents.exclus).pose;
-  }, [accepte, orientationValide, calage, cap0, retourne, p.centre]);
+  }, [accepte, orientationValide, enDeuxPoints, calage, cap0, retourne, p.centre]);
   // Les éléments créés qui sortiraient des 5 000 m autour de l'origine de la ferme, ou du centre de leur zone.
   const loin = useMemo(() => (accepte === null || pose === null ? 0 : elementsTropLoin(pose, accepte.reste)), [accepte, pose]);
   const rien = accepte !== null && accepte.reste.batiments.length + accepte.reste.zones.length + accepte.reste.planches.length === 0;
@@ -466,16 +567,27 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
                 : `Ce plan demande ${String(ecritures)} écritures en un seul enregistrement (contours compris), ${String(ECRITURES_MAX)} au plus : coupez le plan en deux fichiers.`
               : null;
 
-  function poser(): void {
-    // Le bouton est désactivé dans ces cas ; la garde reste (réserve 1 : rien au brouillon au-delà de 500 écritures).
-    if (accepte === null || pose === null || raison !== null) return;
-    const r = preparerImport(accepte.reste, pose, p.nouvelId);
-    fermer();
+  /** Met au brouillon ce qui sera créé, posé (comme T89 et T90) ; choisit le premier bâtiment. */
+  function auBrouillon(reste: PlanPrepare, posee: PlanPose): void {
+    const r = preparerImport(reste, posee, p.nouvelId);
     batiments((avant) => new Map([...avant, ...r.batiments.map((b): [string, Batiment] => [b.id, b])]));
     planches((avant) => new Map([...avant, ...r.planches.map((x): [string, Planche] => [x.id, x])]));
     creation((avant) => ajouterCreation(avant, r.creation));
     contours((avant) => new Map([...avant, ...r.contours]));
     if (r.premier !== null) choisir(r.premier);
+  }
+
+  function poser(): void {
+    // Le bouton est désactivé dans ces cas ; la garde reste (réserve 1 : rien au brouillon au-delà de 500 écritures).
+    if (accepte === null || raison !== null) return;
+    if (enDeuxPoints) {
+      fermer();
+      attendreDeuxPoints(accepte.plan, accepte.presents.exclus, reperes, p.calage, deja, auBrouillon);
+      return;
+    }
+    if (pose === null) return;
+    fermer();
+    auBrouillon(accepte.reste, pose);
   }
 
   return (
@@ -564,7 +676,7 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
                 {`${String(a.nombre)} bâtiments s’appellent ${a.nom} dans la ferme : renommez-en un pour caler dessus.`}
               </p>
             ))}
-            {calages.length > 0 && (
+            {(calages.length > 0 || deuxPointsPropose) && (
               <label className="pl-champ">
                 <span>Caler sur</span>
                 <select
@@ -576,6 +688,7 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
                     setRetourne(false);
                   }}
                 >
+                  {deuxPointsPropose && <option value={DEUX_POINTS}>2 points sur la photo</option>}
                   {calages.map((c) => {
                     const r = accepte.plan.batiments[c.batiment]?.ref ?? '';
                     return (
@@ -588,7 +701,9 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
                 </select>
               </label>
             )}
-            {calage === null ? (
+            {enDeuxPoints ? (
+              <p className="pl-aide">{`Après « Poser », touchez sur la photo « ${reperes[0].nom} », puis « ${reperes[1].nom} » : le plan se pose et se met à l’échelle de lui-même.`}</p>
+            ) : calage === null ? (
               <label className="pl-champ">
                 <span>Orientation du plan (°)</span>
                 <input
@@ -636,7 +751,9 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
               </p>
             )}
             <p className="pl-aide">
-              {calage === null
+              {enDeuxPoints
+                ? 'Rien n’est écrit avant « Enregistrer ».'
+                : calage === null
                 ? 'Le plan se pose au centre de la vue, tourné de l’orientation choisie. Rien n’est écrit avant « Enregistrer ».'
                 : `Le plan se pose sur « ${calage.duPlan.nom} » de la ferme, à sa place et dans son sens. Rien n’est écrit avant « Enregistrer ».`}
             </p>
@@ -645,7 +762,7 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
         <div className="pl-modale-actions">
           {accepte !== null && (
             <button type="button" className="pl-bouton pl-principal" disabled={raison !== null} aria-describedby={raison === null ? undefined : idAide} onClick={poser}>
-              {calage === null ? 'Poser au centre de la vue' : `Poser calé sur « ${calage.duPlan.nom} »`}
+              {enDeuxPoints ? 'Poser en deux points sur la photo' : calage === null ? 'Poser au centre de la vue' : `Poser calé sur « ${calage.duPlan.nom} »`}
             </button>
           )}
           <button

@@ -658,7 +658,9 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
   // T95 : la fiche « Importer un plan », ouverte tant que son module est là (le navigateur le garde), et l'échec de son chargement.
   const [mImport, setMImport] = useState<typeof ModuleImport | null>(null);
   const [echecImport, setEchecImport] = useState(false);
-  const [surOuvrir, batimentsB, planchesB, creationB, choisir, deja, contoursB, ecrire, porte, fermeId, brouillonOuvert] = editeur;
+  const [surOuvrir, batimentsB, planchesB, creationB, choisir, deja, contoursB, ecrire, porte, fermeId, brouillonOuvert, installer, trace] = editeur;
+  // T99 : « Plan mis à l'échelle ×k », dit après un calage en deux taps (la fiche est alors fermée).
+  const [echelle, setEchelle] = useState<string | null>(null);
   // T97 relecture : « Vider le plan » refusé tant que l'éditeur a un état non enregistré, et dit pourquoi.
   const [refusVider, setRefusVider] = useState(false);
   // L'outil « Tracer un chemin » se charge d'avance en mode édition : le tracé démarre au toucher, et « Vider le plan » le voit aussitôt en cours.
@@ -729,6 +731,7 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
             onClick={() => {
               fermer();
               setEchecImport(false);
+              setEchelle(null);
               // Le morceau de la serre compte les créations au brouillon dans l'enregistrement (comme « Dupliquer »).
               surOuvrir();
               charger().then(setMImport, () => {
@@ -827,8 +830,14 @@ export function MenuAjouter({ raison, idRaison, outils, surPoser, importer: char
               deja,
               contoursB,
             ]}
+            calage={[installer, trace, setEchelle]}
           />,
         )}
+      {echelle !== null && (
+        <p role="status" data-testid="echelle-import-plan" className="pl-aide">
+          {echelle}
+        </p>
+      )}
     </>
   );
 }
