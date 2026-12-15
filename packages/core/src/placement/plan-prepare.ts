@@ -777,7 +777,8 @@ export function elementsTropLoin(pose: PlanPose, plan?: PlanPrepare): number {
 
 /**
  * Les deux repères du plan : ceux du fichier ; sinon les deux bouts du grand axe du plus grand bâtiment (aire longueur × largeur), « bout ouest
- * de … » (le plus petit x) et « bout est de … » ; null sans bâtiment ni repères.
+ * de … » (le plus petit x) et « bout est de … », ou « bout nord » (le plus petit y) et « bout sud » si l'écart nord-sud domine strictement ;
+ * null sans bâtiment ni repères, ou si ces deux bouts sont à moins de 10 m l'un de l'autre.
  */
 export function reperesDuPlan(plan: PlanPrepare): readonly [Repere, Repere] | null {
   if (plan.reperes !== undefined) return plan.reperes;
@@ -787,10 +788,14 @@ export function reperesDuPlan(plan: PlanPrepare): readonly [Repere, Repere] | nu
   const t = grand.orientationDeg * RAD;
   const [ux, uy] = [(Math.sin(t) * grand.longueurM) / 2, (-Math.cos(t) * grand.longueurM) / 2];
   const [p, q] = [{ x: grand.x - ux, y: grand.y - uy }, { x: grand.x + ux, y: grand.y + uy }];
-  const [ouest, est] = p.x <= q.x ? [p, q] : [q, p];
+  if (grand.longueurM < REPERES_DISTANCE_MIN_M) return null;
+  // L'écart nord-sud domine strictement (à 45° : est-ouest) : « bout nord » (le plus petit y du plan) puis « bout sud ».
+  const nordSud = Math.abs(q.y - p.y) > Math.abs(q.x - p.x);
+  const [a, b] = (nordSud ? p.y <= q.y : p.x <= q.x) ? [p, q] : [q, p];
+  const [n1, n2] = nordSud ? ['nord', 'sud'] : ['ouest', 'est'];
   return [
-    { nom: `bout ouest de ${grand.nom}`, ...ouest },
-    { nom: `bout est de ${grand.nom}`, ...est },
+    { nom: `bout ${n1} de ${grand.nom}`, ...a },
+    { nom: `bout ${n2} de ${grand.nom}`, ...b },
   ];
 }
 
@@ -804,6 +809,8 @@ export type ResultatDeuxPoints =
       readonly dimensions: {
         readonly batiments: readonly { readonly longueurM: number; readonly largeurM: number }[];
         readonly planches: readonly { readonly longueurM: number; readonly largeurM: number }[];
+        /** Largeur d'allée de la grille de chaque bâtiment × k (null sans grille), dans l'ordre du plan. */
+        readonly allees: readonly (number | null)[];
       };
       /** « Plan mis à l'échelle ×1,05 » hors de ×0,98 à ×1,02 ; null sinon. */
       readonly avertissement: string | null;
@@ -824,6 +831,11 @@ export function poserPlanDeuxPoints(plan: PlanPrepare, touches: readonly [PointL
   const dPlan = Math.hypot(r2.x - r1.x, r2.y - r1.y);
   const k = dPlan === 0 ? 0 : Math.hypot(t2.x - t1.x, t2.y - t1.y) / dPlan;
   if (!(k >= ECHELLE_MIN && k <= ECHELLE_MAX)) return { ok: false, erreur: `Les deux points touchés ne correspondent pas au plan (échelle ×${echelleEcrite(k)}) : recommencez` };
+  // Après l'échelle, un bâtiment ne dépasse jamais le plafond de l'appli (le millième de mètre près : 400 m × 1,25 = 500 m est permis).
+  for (const b of plan.batiments) {
+    const trop = b.longueurM * k > PLAFONDS_BATIMENT.longueurM + 1e-6 ? ['de long', PLAFONDS_BATIMENT.longueurM] as const : b.largeurM * k > PLAFONDS_BATIMENT.largeurM + 1e-6 ? ['de large', PLAFONDS_BATIMENT.largeurM] as const : null;
+    if (trop !== null) return { ok: false, erreur: `À l’échelle ×${echelleEcrite(k)}, « ${b.nom} » dépasserait ${String(trop[1])} m ${trop[0]}, la limite de l’appli : recommencez` };
+  }
   // Caps (sens horaire depuis le nord) : dans la ferme, y vers le nord ; dans le plan, y vers le sud.
   const capFerme = Math.atan2(t2.x - t1.x, t2.y - t1.y) / RAD;
   const capPlan = Math.atan2(r2.x - r1.x, r1.y - r2.y) / RAD;
@@ -841,7 +853,7 @@ export function poserPlanDeuxPoints(plan: PlanPrepare, touches: readonly [PointL
     pose: { batiments: plan.batiments.map(rectangle), zones: plan.zones.map((z) => ({ contour: z.contour.map(([x, y]) => point(x, y)) })), planches: plan.planches.map(rectangle) },
     echelle: k,
     rotationDeg: r,
-    dimensions: { batiments: plan.batiments.map(fois), planches: plan.planches.map(fois) },
+    dimensions: { batiments: plan.batiments.map(fois), planches: plan.planches.map(fois), allees: plan.batiments.map((b) => (b.grille === null ? null : b.grille.largeur_allee_m * k)) },
     avertissement: k >= 0.98 && k <= 1.02 ? null : `Plan mis à l’échelle ×${echelleEcrite(k)}`,
   };
 }
