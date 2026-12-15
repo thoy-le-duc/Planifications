@@ -51,10 +51,27 @@
  * planche) porte data-ecarte="true" (estompé). Un nom porté par plusieurs bâtiments de la ferme n'est jamais proposé : `calage-ambigu-import-plan` (« 2 bâtiments
  * s'appellent Tunnel dans la ferme : renommez-en un pour caler dessus ») ; sans autre calage, retour à « Centre de la vue ». Longueur et largeur
  * inversées (10 % près) : le calage ajoute 90° et le dit dans `calage-quart-de-tour-import-plan` (texte avec « 90° »), sans `ecart-taille-import-plan`.
+ *
+ * ── T99 : calage en deux taps sur la photo (docs/backlog/T99-calage-deux-points.md) ──
+ *
+ * Cœur : packages/core/src/placement/plan-prepare-reperes.test.ts (reperes, reperesDuPlan, poserPlanDeuxPoints) ; écran : ../import-plan-deux-points-editeur.test.tsx.
+ * - Plan qui a des repères (ceux du fichier, ou ceux par défaut de son plus grand bâtiment) : `calage-import-plan` (« Caler sur ») propose EN PREMIER « 2 points sur la
+ *   photo » (value 'deux-points'), choisi par défaut ; les calages de T96 et « Centre de la vue » (value '') suivent. Plan sans bâtiment ni repères : pas de choix.
+ * - Choix « 2 points sur la photo » : pas de champ d'orientation, pas de « Retourner de 180° » ; « Poser » (le bouton commence par « Poser ») ferme la fiche et ouvre
+ *   `bandeau-calage-import` : « Touchez sur la photo : <nom du repère 1> », bouton « Abandonner » ; un clic sur la carte (`plan-placement`) : « Touchez : <nom du repère 2> » ;
+ *   un second clic pose le plan (brouillon comme T95, `brouillon-serre`). Pendant les deux taps : rien n'est posé ni sélectionné. « Abandonner » : le bandeau disparaît,
+ *   rien n'est posé ni écrit.
+ * - Échelle hors de [0,8 ; 1,25] : rien n'est posé, `refus-calage-import` (role="alert") dit « Les deux points touchés ne correspondent pas au plan (échelle ×0,21) : recommencez »,
+ *   le bandeau revient à la première étape. Échelle hors de [0,98 ; 1,02] : `echelle-import-plan` affiche « Plan mis à l'échelle ×1,07 » (non bloquant).
  */
+/** T99 : les deux choix de « Caler sur » qui ne sont pas des bâtiments (valeur de l'option : 'deux-points' et ''). */
+export const CHOIX_CALAGE = { deuxPoints: '2 points sur la photo', centre: 'Centre de la vue' } as const;
+export const VALEUR_DEUX_POINTS = 'deux-points';
+
 export const BOUTONS_IMPORT = {
   importer: 'Importer un plan',
   retourner: 'Retourner de 180°',
+  abandonner: 'Abandonner',
   poser: 'Poser au centre de la vue',
   annuler: 'Annuler',
 } as const;
@@ -81,4 +98,8 @@ export const TESTID_IMPORT = {
   ecartTaille: 'ecart-taille-import-plan',
   calageAmbigu: 'calage-ambigu-import-plan',
   quartDeTour: 'calage-quart-de-tour-import-plan',
+  // T99
+  bandeau: 'bandeau-calage-import',
+  refusCalage: 'refus-calage-import',
+  echelle: 'echelle-import-plan',
 } as const;
