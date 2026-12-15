@@ -68,3 +68,31 @@ describe('T59 : rattrapage d’un léger retard', () => {
     expect(semaines).toEqual([5]);
   });
 });
+
+describe('T98 : la lecture ne reste jamais bloquée juste avant la dernière semaine', () => {
+  it('le temps qui passe pendant l’annonce de l’avant-dernière semaine fait atteindre la dernière : la lecture finit quand même', () => {
+    const h = horloge();
+    const semaines: number[] = [];
+    let fins = 0;
+    piloterLecture({
+      horloge: h,
+      semaine: 0,
+      nbSemaines: 3,
+      vitesse: 1,
+      surSemaine: (s) => {
+        semaines.push(s);
+        // Fil principal occupé pendant l'annonce (CPU ralenti) : l'horloge passe l'échéance de la dernière semaine.
+        if (s === 1) h.t = 2_000;
+      },
+      surFin: () => (fins += 1),
+    });
+    h.t = 1_000;
+    h.tirer();
+    expect(semaines).toEqual([1]);
+    // Le minuteur suivant doit exister (sinon la lecture reste « en lecture » pour toujours).
+    expect(h.suivant, 'un minuteur reste programmé').not.toBeNull();
+    h.tirer();
+    expect(semaines).toEqual([1, 2]);
+    expect(fins).toBe(1);
+  });
+});
