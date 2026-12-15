@@ -10,12 +10,13 @@ Le fichier se lit sur l'appareil : il n'est ni envoyé ni gardé en dehors du br
 - Orientations (`orientationDeg`) en degrés, à compter du **nord**, dans le **sens horaire**, de 0 à 360.
 - Bâtiments et planches : `x` et `y` donnent leur **centre** ; `longueurM` suit l'orientation, `largeurM` lui est perpendiculaire.
 
-À la pose, deux façons de placer le plan :
+À la pose, trois façons de placer le plan :
 
+- **En deux points sur la photo** (proposé en premier ; choisi par défaut quand le fichier a une clé `reperes`) : « Poser » ferme la fiche, puis un bandeau demande de toucher sur la photo le premier repère, puis le second. Le plan se pose de lui-même : il est déplacé, tourné et mis à l'échelle pour que les deux repères tombent sur les deux points touchés. Si l'échelle sort de ×0,8 à ×1,25, rien n'est posé et l'on recommence ; hors de ×0,98 à ×1,02, l'éditeur dit « Plan mis à l'échelle ×k », sans bloquer. « Abandonner » ne pose rien. Sans clé `reperes`, les repères sont les deux bouts du plus grand bâtiment (« bout ouest de … », « bout est de … ») ; l'option n'est alors proposée que si aucun bâtiment du plan ne sert déjà de calage.
 - **Calé sur un bâtiment déjà placé** (par défaut, quand un bâtiment du plan est déjà dans la ferme sous le même nom) : le plan tourne de « cap dans la ferme − cap dans le plan » autour de ce bâtiment, qui va à sa place dans la ferme. Tout le reste tombe à sa place. Un bâtiment étant le même retourné, « Retourner de 180° » ajoute un demi-tour autour du même point.
 - **Au centre de la vue** : le centre du rectangle englobant le plan va au centre de la vue, et le plan tourne de l'orientation choisie (0 à 359°, sens horaire) autour de ce centre.
 
-Dans les deux cas, le plan se pose en entier, puis on retire ce qui est déjà dans la ferme (voir plus bas).
+Dans tous les cas, le plan se pose en entier, puis on retire ce qui est déjà dans la ferme (voir plus bas).
 
 ## Exemple (fictif)
 
@@ -43,7 +44,9 @@ Dans les deux cas, le plan se pose en entier, puis on retire ce qui est déjà d
 
 ## Champs
 
-Racine : `format` (toujours `"planifications/plan"`), `version` (toujours `1`), `nom`, `batiments`, `zones`, `planches` (trois listes, éventuellement vides). Les clés inconnues sont ignorées.
+Racine : `format` (toujours `"planifications/plan"`), `version` (toujours `1`), `nom`, `batiments`, `zones`, `planches` (trois listes, éventuellement vides), et la clé facultative `reperes`. Les clés inconnues sont ignorées.
+
+`reperes` (facultatif) : exactement deux points `{ "nom": texte, "x": nombre, "y": nombre }`, dans le repère du plan, à 10 m l'un de l'autre au moins (coordonnées de −5 000 à 5 000 m, nom comme les autres textes). Par exemple deux coins de serre bien visibles sur la photo : `"reperes": [{ "nom": "coin nord-ouest de la serre", "x": 0, "y": 0 }, { "nom": "coin nord-est de la serre", "x": 120, "y": 0 }]`. Ils ne comptent pas parmi les 500 éléments.
 
 | Élément | Champ | Obligatoire | Valeurs |
 | --- | --- | --- | --- |
