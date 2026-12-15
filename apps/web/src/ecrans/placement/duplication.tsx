@@ -224,7 +224,8 @@ export type EditeurDeLaDuplication = readonly [
   batiments: Etat<ReadonlyMap<string, Batiment>>,
   planches: Etat<ReadonlyMap<string, Planche>>,
   creation: Etat<CreationSerre | null>,
-  choisir: (id: string) => void,
+  /** Choisir un élément (null : aucun). */
+  choisir: (id: string | null) => void,
   deja: number,
   contours: Etat<ReadonlyMap<string, readonly Point[]>>,
 ];

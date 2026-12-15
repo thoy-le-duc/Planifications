@@ -81,7 +81,22 @@ export interface PlanPrepare {
   readonly batiments: readonly PlanBatiment[];
   readonly zones: readonly PlanZone[];
   readonly planches: readonly PlanPlanche[];
+  /** T99 : deux points connus du plan, pour le caler en deux taps sur la photo ; absent quand le fichier n'en donne pas. */
+  readonly reperes?: readonly [Repere, Repere];
 }
+
+/** T99 : un point nommé du plan (repère du fichier : y vers le sud). */
+export interface Repere {
+  readonly nom: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** T99 : deux repères à moins de 10 m l'un de l'autre caleraient mal le plan. */
+export const REPERES_DISTANCE_MIN_M = 10;
+/** T99 : l'échelle permise entre le plan et les deux points touchés. */
+export const ECHELLE_MIN = 0.8;
+export const ECHELLE_MAX = 1.25;
 
 export type ResultatLecturePlan = { readonly ok: true; readonly plan: PlanPrepare } | { readonly ok: false; readonly erreurs: readonly string[] };
 
@@ -360,6 +375,27 @@ function verifierLiens(l: Lecteur, b: readonly (PlanBatiment | null)[], z: reado
   });
 }
 
+/** T99 : la clé facultative `reperes` : absente → null ; sinon exactement 2 points nommés, à 10 m l'un de l'autre au moins. */
+function lireReperes(l: Lecteur, v: unknown): readonly [Repere, Repere] | null {
+  if (v === undefined) return null;
+  if (!Array.isArray(v)) return l.erreur('reperes', 'une liste de 2 points { nom, x, y } est attendue');
+  const brut = v as readonly unknown[];
+  if (brut.length !== 2) return l.erreur('reperes', `${String(brut.length)} point${brut.length > 1 ? 's' : ''}, il en faut 2`);
+  const lus = brut.map((r, i): Repere | null => {
+    const ici = `reperes[${String(i)}]`;
+    if (!estObjet(r)) return l.erreur(ici, 'un objet { nom, x, y } est attendu');
+    const nom = l.texte(r, 'nom', `${ici}.`);
+    const x = l.nombre(r, 'x', `${ici}.`, BORNES.coordonnee, ' m');
+    const y = l.nombre(r, 'y', `${ici}.`, BORNES.coordonnee, ' m');
+    return nom === null || x === null || y === null ? null : { nom, x, y };
+  });
+  const [a, b] = lus;
+  if (a == null || b == null) return null;
+  const d = Math.hypot(b.x - a.x, b.y - a.y);
+  if (d < REPERES_DISTANCE_MIN_M) return l.erreur('reperes', `les deux points sont à ${fr(Math.round(d * 100) / 100)} m l’un de l’autre, il en faut ${String(REPERES_DISTANCE_MIN_M)} au moins`);
+  return [a, b];
+}
+
 /**
  * Lit un plan préparé. Rend le plan typé (clés inconnues ignorées, `zone`, `grille`, `typeAbri` et `parent` absents à null), ou
  * TOUTES les erreurs, en français, chacune précédée de son chemin (« zones[3].contour : 2 points, il en faut 3 au moins »).
@@ -408,9 +444,10 @@ function lireSansGarde(texte: string): ResultatLecturePlan {
   const z = lus(listes.zones, 'zones', lireZone);
   const p = lus(listes.planches, 'planches', lirePlanche);
   verifierLiens(l, b, z, p);
+  const reperes = lireReperes(l, champ(brut, 'reperes'));
   if (l.total > 0 || nom === null) return { ok: false, erreurs: l.total > 0 ? plafonner(l.erreurs, l.total) : ['nom : illisible'] };
   const complets = <T>(liste: readonly (T | null)[]): T[] => liste.filter((e): e is T => e !== null);
-  return { ok: true, plan: { nom, batiments: complets(b), zones: complets(z), planches: complets(p) } };
+  return { ok: true, plan: { nom, batiments: complets(b), zones: complets(z), planches: complets(p), ...(reperes === null ? {} : { reperes }) } };
 }
 
 // ── Conflits de noms (règle 3) ───────────────────────────────────────────────────────────────────
@@ -734,4 +771,89 @@ export function elementsTropLoin(pose: PlanPose, plan?: PlanPrepare): number {
   });
   for (const z of pose.zones) if (z.contour.some(loin)) n++;
   return n;
+}
+
+// ── T99 : caler le plan en deux taps sur la photo ────────────────────────────────────────────────
+
+/**
+ * Les deux repères du plan : ceux du fichier ; sinon les deux bouts du grand axe du plus grand bâtiment (aire longueur × largeur), « bout ouest
+ * de … » (le plus petit x) et « bout est de … », ou « bout nord » (le plus petit y) et « bout sud » si l'écart nord-sud domine strictement ;
+ * null sans bâtiment ni repères, ou si ces deux bouts sont à moins de 10 m l'un de l'autre.
+ */
+export function reperesDuPlan(plan: PlanPrepare): readonly [Repere, Repere] | null {
+  if (plan.reperes !== undefined) return plan.reperes;
+  let grand: PlanBatiment | null = null;
+  for (const b of plan.batiments) if (grand === null || b.longueurM * b.largeurM > grand.longueurM * grand.largeurM) grand = b;
+  if (grand === null) return null;
+  const t = grand.orientationDeg * RAD;
+  const [ux, uy] = [(Math.sin(t) * grand.longueurM) / 2, (-Math.cos(t) * grand.longueurM) / 2];
+  const [p, q] = [{ x: grand.x - ux, y: grand.y - uy }, { x: grand.x + ux, y: grand.y + uy }];
+  if (grand.longueurM < REPERES_DISTANCE_MIN_M) return null;
+  // L'écart nord-sud domine strictement (à 45° : est-ouest) : « bout nord » (le plus petit y du plan) puis « bout sud ».
+  const nordSud = Math.abs(q.y - p.y) > Math.abs(q.x - p.x);
+  const [a, b] = (nordSud ? p.y <= q.y : p.x <= q.x) ? [p, q] : [q, p];
+  const [n1, n2] = nordSud ? ['nord', 'sud'] : ['ouest', 'est'];
+  return [
+    { nom: `bout ${n1} de ${grand.nom}`, ...a },
+    { nom: `bout ${n2} de ${grand.nom}`, ...b },
+  ];
+}
+
+export type ResultatDeuxPoints =
+  | {
+      readonly ok: true;
+      readonly pose: PlanPose;
+      readonly echelle: number;
+      readonly rotationDeg: number;
+      /** Longueurs et largeurs multipliées par l'échelle, dans l'ordre du plan. */
+      readonly dimensions: {
+        readonly batiments: readonly { readonly longueurM: number; readonly largeurM: number }[];
+        readonly planches: readonly { readonly longueurM: number; readonly largeurM: number }[];
+        /** Largeur d'allée de la grille de chaque bâtiment × k (null sans grille), dans l'ordre du plan. */
+        readonly allees: readonly (number | null)[];
+      };
+      /** « Plan mis à l'échelle ×1,05 » hors de ×0,98 à ×1,02 ; null sinon. */
+      readonly avertissement: string | null;
+    }
+  | { readonly ok: false; readonly erreur: string };
+
+/** ×k à la française : 2 décimales au plus, zéros inutiles retirés. */
+const echelleEcrite = (k: number): string => String(Math.round(k * 100) / 100).replace('.', ',');
+
+/**
+ * T99 : la similitude (translation, rotation, échelle uniforme k) qui envoie le repère 1 sur la touche 1 et le repère 2 sur la touche 2 (touches dans
+ * le repère de la ferme). Mêmes conventions que `poserPlan`. k hors de [0,8 ; 1,25] : refusé (« recommencez ») ; hors de [0,98 ; 1,02] : avertissement.
+ */
+export function poserPlanDeuxPoints(plan: PlanPrepare, touches: readonly [PointLocal, PointLocal], reperes: readonly [Repere, Repere] | null = reperesDuPlan(plan)): ResultatDeuxPoints {
+  if (reperes === null) return { ok: false, erreur: 'Ce plan n’a ni repères ni bâtiment : posez-le au centre de la vue.' };
+  const [r1, r2] = reperes;
+  const [t1, t2] = touches;
+  const dPlan = Math.hypot(r2.x - r1.x, r2.y - r1.y);
+  const k = dPlan === 0 ? 0 : Math.hypot(t2.x - t1.x, t2.y - t1.y) / dPlan;
+  if (!(k >= ECHELLE_MIN && k <= ECHELLE_MAX)) return { ok: false, erreur: `Les deux points touchés ne correspondent pas au plan (échelle ×${echelleEcrite(k)}) : recommencez` };
+  // Après l'échelle, un bâtiment ne dépasse jamais le plafond de l'appli (le millième de mètre près : 400 m × 1,25 = 500 m est permis).
+  for (const b of plan.batiments) {
+    const trop = b.longueurM * k > PLAFONDS_BATIMENT.longueurM + 1e-6 ? ['de long', PLAFONDS_BATIMENT.longueurM] as const : b.largeurM * k > PLAFONDS_BATIMENT.largeurM + 1e-6 ? ['de large', PLAFONDS_BATIMENT.largeurM] as const : null;
+    if (trop !== null) return { ok: false, erreur: `À l’échelle ×${echelleEcrite(k)}, « ${b.nom} » dépasserait ${String(trop[1])} m ${trop[0]}, la limite de l’appli : recommencez` };
+  }
+  // Caps (sens horaire depuis le nord) : dans la ferme, y vers le nord ; dans le plan, y vers le sud.
+  const capFerme = Math.atan2(t2.x - t1.x, t2.y - t1.y) / RAD;
+  const capPlan = Math.atan2(r2.x - r1.x, r1.y - r2.y) / RAD;
+  const r = capDans360(capFerme - capPlan);
+  const [s, c] = [Math.sin(r * RAD), Math.cos(r * RAD)];
+  const point = (x: number, y: number): PointLocal => {
+    const dx = x - r1.x;
+    const dn = r1.y - y;
+    return { x: t1.x + k * (dx * c + dn * s), y: t1.y + k * (-dx * s + dn * c) };
+  };
+  const rectangle = (e: { readonly x: number; readonly y: number; readonly orientationDeg: number }): RectanglePose => ({ centre: point(e.x, e.y), orientationDeg: capDans360(e.orientationDeg + r) });
+  const fois = (e: { readonly longueurM: number; readonly largeurM: number }): { readonly longueurM: number; readonly largeurM: number } => ({ longueurM: e.longueurM * k, largeurM: e.largeurM * k });
+  return {
+    ok: true,
+    pose: { batiments: plan.batiments.map(rectangle), zones: plan.zones.map((z) => ({ contour: z.contour.map(([x, y]) => point(x, y)) })), planches: plan.planches.map(rectangle) },
+    echelle: k,
+    rotationDeg: r,
+    dimensions: { batiments: plan.batiments.map(fois), planches: plan.planches.map(fois), allees: plan.batiments.map((b) => (b.grille === null ? null : b.grille.largeur_allee_m * k)) },
+    avertissement: k >= 0.98 && k <= 1.02 ? null : `Plan mis à l’échelle ×${echelleEcrite(k)}`,
+  };
 }
