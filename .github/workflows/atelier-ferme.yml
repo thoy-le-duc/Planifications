@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       commande:
-        description: lire ou ecrire
+        description: lire, ecrire ou synchro
         required: true
         default: lire
 
@@ -47,9 +47,23 @@ jobs:
         env:
           DATABASE_URL_PRODUCTION: ${{ secrets.DATABASE_URL_PRODUCTION }}
         run: node apps/api/scripts/atelier-ecrire.ts scripts/atelier/plan.enc
+      - name: Diagnostic de la synchro
+        if: inputs.commande == 'synchro'
+        env:
+          DATABASE_URL_PRODUCTION: ${{ secrets.DATABASE_URL_PRODUCTION }}
+          POWERSYNC_ADMIN_TOKEN: ${{ secrets.POWERSYNC_ADMIN_TOKEN }}
+          POWERSYNC_INSTANCE_ID: ${{ secrets.POWERSYNC_INSTANCE_ID }}
+          POWERSYNC_ORG_ID: ${{ vars.POWERSYNC_ORG_ID }}
+          POWERSYNC_PROJECT_ID: ${{ vars.POWERSYNC_PROJECT_ID }}
+        run: |
+          pnpm --dir scripts/powersync-cli install --frozen-lockfile --ignore-workspace --ignore-scripts > /dev/null
+          mkdir -p sortie chiffre
+          bash scripts/atelier/diagnostic-synchro.sh sortie
+          bash scripts/atelier/chiffrer.sh sortie chiffre
+          rm -rf sortie
       # Sortie chiffrée poussée sur une branche à part (les artefacts ne sont pas joignables par Claude).
       - name: Publier la sortie chiffrée
-        if: inputs.commande == 'lire'
+        if: inputs.commande != 'ecrire'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
