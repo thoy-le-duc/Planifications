@@ -1,0 +1,92 @@
+/**
+ * Atelier de la ferme, écriture (décision de Théophane, 2026-12-16 : « que tu puisses agir dedans »).
+ * Écrit un plan (zones, bâtiments, planches) dans une ferme de production en passant par la même route que
+ * le téléphone (POST /sync/upload, toutes les règles du serveur), avec un jeton du gérant émis par une clé
+ * jetable, propre à ce lancement. Le plan est chiffré (AES-256-GCM, clé = SHA-256 de l'identifiant de la
+ * ferme visée, qui n'est jamais dans le dépôt) : il ne s'ouvre que pour cette ferme.
+ * Garde-fous : la ferme doit n'avoir aucun bâtiment, zone ni emplacement vivant ; rien n'est supprimé.
+ * N'affiche que des comptes et les motifs de refus.
+ * Usage : DATABASE_URL_PRODUCTION=… node apps/api/scripts/atelier-ecrire.ts <plan.enc>
+ */
+import { createDecipheriv, createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import pg from 'pg';
+import { creerApp } from '../src/app.ts';
+import { emettreJetonAcces, genererCleSignature, type ExpediteurCourriel } from '../src/auth/index.ts';
+
+type Ligne = Record<string, unknown>;
+interface Plan {
+  readonly zones: Ligne[];
+  readonly batiments: Ligne[];
+  readonly emplacements: Ligne[];
+}
+
+const url = process.env.DATABASE_URL_PRODUCTION;
+if (url === undefined || url === '') throw new Error('DATABASE_URL_PRODUCTION absente');
+const chiffre = readFileSync(process.argv[2] ?? 'scripts/atelier/plan.enc');
+
+function ouvrir(fermeId: string): Plan | null {
+  const cle = createHash('sha256').update(fermeId).digest();
+  try {
+    const d = createDecipheriv('aes-256-gcm', cle, chiffre.subarray(0, 12));
+    d.setAuthTag(chiffre.subarray(12, 28));
+    return JSON.parse(Buffer.concat([d.update(chiffre.subarray(28)), d.final()]).toString('utf8')) as Plan;
+  } catch {
+    return null;
+  }
+}
+
+const pool = new pg.Pool({ connectionString: url, max: 4 });
+const q = async (sql: string, p: unknown[] = []): Promise<Ligne[]> => (await pool.query(sql, p)).rows as Ligne[];
+
+let fermeId = '';
+let plan: Plan | null = null;
+for (const f of await q(`SELECT id FROM ferme WHERE supprime_le IS NULL`)) {
+  plan = ouvrir(String(f.id));
+  if (plan !== null) {
+    fermeId = String(f.id);
+    break;
+  }
+}
+if (plan === null) throw new Error('aucune ferme ne correspond au plan chiffré');
+
+for (const t of ['batiment', 'zone', 'emplacement']) {
+  const n = Number((await q(`SELECT count(*)::int AS n FROM ${t} WHERE ferme_id = $1 AND supprime_le IS NULL`, [fermeId]))[0]?.n ?? -1);
+  if (n !== 0) throw new Error(`la ferme a déjà ${String(n)} ${t} vivant(s) : rien n'est écrit`);
+}
+const gerant = (await q(`SELECT utilisateur_id FROM membre WHERE ferme_id = $1 AND role = 'gerant' AND etat = 'accepte' AND supprime_le IS NULL ORDER BY cree_le LIMIT 1`, [fermeId]))[0];
+if (gerant === undefined) throw new Error('pas de gérant');
+
+const EMETTEUR = 'https://atelier.local';
+const AUDIENCE = 'atelier';
+const cles = { active: await genererCleSignature('atelier'), precedentes: [] };
+const expediteur: ExpediteurCourriel = { envoyer: () => Promise.resolve() };
+const app = creerApp({ db: drizzle(pool), expediteur, cles, emetteur: EMETTEUR, audience: AUDIENCE, maintenant: () => new Date(), envoisMaxParMinute: 1_000 });
+const jeton = await emettreJetonAcces({ cles, emetteur: EMETTEUR, audience: AUDIENCE }, String(gerant.utilisateur_id), new Date());
+
+const ecriture = (table: string, l: Ligne): { op: 'PUT'; table: string; id: string; donnees: Ligne } => {
+  const donnees: Ligne = {};
+  for (const [k, v] of Object.entries(l)) if (!['id', 'cree_le', 'modifie_le'].includes(k)) donnees[k] = v;
+  donnees.ferme_id = fermeId;
+  return { op: 'PUT', table, id: String(l.id), donnees };
+};
+// Zones (parentes d'abord, dans l'ordre de la porte), bâtiments (après leur zone), puis planches (après leur zone).
+const ecritures = [...plan.zones.map((z) => ecriture('zone', z)), ...plan.batiments.map((b) => ecriture('batiment', b)), ...plan.emplacements.map((e) => ecriture('emplacement', e))];
+let refus = 0;
+for (let i = 0; i < ecritures.length; i += 100) {
+  const lot = ecritures.slice(i, i + 100);
+  const res = await app.request('/sync/upload', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${jeton}` }, body: JSON.stringify({ ecritures: lot }) });
+  const corps = (await res.json()) as { refus?: { id: string; motif: string }[] };
+  const r = corps.refus ?? [];
+  refus += r.length;
+  console.log(`lot ${String(i / 100 + 1)} : statut ${String(res.status)}, ${String(lot.length - r.length)} acceptées, ${String(r.length)} refusées`);
+  for (const x of r) console.log(`  refus ${ecritures.find((e) => e.id === x.id)?.table ?? '?'} : ${x.motif}`);
+  if (res.status !== 200) break;
+}
+for (const t of ['batiment', 'zone', 'emplacement']) {
+  const n = Number((await q(`SELECT count(*)::int AS n FROM ${t} WHERE ferme_id = $1 AND supprime_le IS NULL`, [fermeId]))[0]?.n ?? -1);
+  console.log(`${t} vivants : ${String(n)}`);
+}
+await pool.end();
+if (refus > 0) process.exitCode = 1;

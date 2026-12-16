@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       commande:
-        description: lire
+        description: lire ou ecrire
         required: true
         default: lire
 
@@ -42,8 +42,14 @@ jobs:
           node apps/api/scripts/atelier-lire.ts sortie > /dev/null
           bash scripts/atelier/chiffrer.sh sortie chiffre
           rm -rf sortie
+      - name: Écrire le plan chiffré dans la ferme
+        if: inputs.commande == 'ecrire'
+        env:
+          DATABASE_URL_PRODUCTION: ${{ secrets.DATABASE_URL_PRODUCTION }}
+        run: node apps/api/scripts/atelier-ecrire.ts scripts/atelier/plan.enc
       # Sortie chiffrée poussée sur une branche à part (les artefacts ne sont pas joignables par Claude).
       - name: Publier la sortie chiffrée
+        if: inputs.commande == 'lire'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
