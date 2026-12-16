@@ -1,0 +1,49 @@
+name: Atelier de la ferme
+
+# Outil de Claude pour agir dans la ferme de Théophane (décision du 2026-12-16).
+# Lancé à la main depuis main seulement ; tout ce qui sort est chiffré (dépôt public).
+on:
+  workflow_dispatch:
+    inputs:
+      commande:
+        description: lire
+        required: true
+        default: lire
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atelier-ferme
+  cancel-in-progress: false
+
+jobs:
+  atelier:
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lire la ferme et la photo IGN
+        if: inputs.commande == 'lire'
+        env:
+          DATABASE_URL_PRODUCTION: ${{ secrets.DATABASE_URL_PRODUCTION }}
+        run: |
+          mkdir -p sortie chiffre
+          node apps/api/scripts/atelier-lire.ts sortie > /dev/null
+          bash scripts/atelier/chiffrer.sh sortie chiffre
+          rm -rf sortie
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atelier
+          path: chiffre/
+          retention-days: 3
