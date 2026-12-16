@@ -11,7 +11,7 @@ on:
         default: lire
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: atelier-ferme
@@ -42,8 +42,16 @@ jobs:
           node apps/api/scripts/atelier-lire.ts sortie > /dev/null
           bash scripts/atelier/chiffrer.sh sortie chiffre
           rm -rf sortie
-      - uses: actions/upload-artifact@v4
-        with:
-          name: atelier
-          path: chiffre/
-          retention-days: 3
+      # Sortie chiffrée poussée sur une branche à part (les artefacts ne sont pas joignables par Claude).
+      - name: Publier la sortie chiffrée
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branche="atelier-sortie/${{ github.run_id }}"
+          cd chiffre
+          git init -q -b "$branche"
+          git config user.name "atelier-ferme"
+          git config user.email "atelier-ferme@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Sortie chiffrée de l'atelier, run ${{ github.run_id }}"
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "$branche"
