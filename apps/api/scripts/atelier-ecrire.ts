@@ -4,7 +4,7 @@
  * le téléphone (POST /sync/upload, toutes les règles du serveur), avec un jeton du gérant émis par une clé
  * jetable, propre à ce lancement. Le plan est chiffré (AES-256-GCM, clé = SHA-256 de l'identifiant de la
  * ferme visée, qui n'est jamais dans le dépôt) : il ne s'ouvre que pour cette ferme.
- * Garde-fous : la ferme doit n'avoir aucun bâtiment, zone ni emplacement vivant ; rien n'est supprimé.
+ * Garde-fous : chaque table écrite doit n'avoir aucune ligne vivante dans la ferme ; rien n'est supprimé.
  * N'affiche que des comptes et les motifs de refus.
  * Usage : DATABASE_URL_PRODUCTION=… node apps/api/scripts/atelier-ecrire.ts <plan.enc>
  */
@@ -16,11 +16,9 @@ import { creerApp } from '../src/app.ts';
 import { emettreJetonAcces, genererCleSignature, type ExpediteurCourriel } from '../src/auth/index.ts';
 
 type Ligne = Record<string, unknown>;
-interface Plan {
-  readonly zones: Ligne[];
-  readonly batiments: Ligne[];
-  readonly emplacements: Ligne[];
-}
+/** Tables écrites, dans l'ordre d'envoi : zones (parentes d'abord), bâtiments, planches, chemins. Chacune facultative. */
+const TABLES = [['zones', 'zone'], ['batiments', 'batiment'], ['emplacements', 'emplacement'], ['chemins', 'chemin']] as const;
+type Plan = Partial<Record<(typeof TABLES)[number][0], Ligne[]>>;
 
 const url = process.env.DATABASE_URL_PRODUCTION;
 if (url === undefined || url === '') throw new Error('DATABASE_URL_PRODUCTION absente');
@@ -51,7 +49,8 @@ for (const f of await q(`SELECT id FROM ferme WHERE supprime_le IS NULL`)) {
 }
 if (plan === null) throw new Error('aucune ferme ne correspond au plan chiffré');
 
-for (const t of ['batiment', 'zone', 'emplacement']) {
+const ecrites = TABLES.filter(([cle]) => (plan[cle]?.length ?? 0) > 0);
+for (const [, t] of ecrites) {
   const n = Number((await q(`SELECT count(*)::int AS n FROM ${t} WHERE ferme_id = $1 AND supprime_le IS NULL`, [fermeId]))[0]?.n ?? -1);
   if (n !== 0) throw new Error(`la ferme a déjà ${String(n)} ${t} vivant(s) : rien n'est écrit`);
 }
@@ -71,8 +70,7 @@ const ecriture = (table: string, l: Ligne): { op: 'PUT'; table: string; id: stri
   donnees.ferme_id = fermeId;
   return { op: 'PUT', table, id: String(l.id), donnees };
 };
-// Zones (parentes d'abord, dans l'ordre de la porte), bâtiments (après leur zone), puis planches (après leur zone).
-const ecritures = [...plan.zones.map((z) => ecriture('zone', z)), ...plan.batiments.map((b) => ecriture('batiment', b)), ...plan.emplacements.map((e) => ecriture('emplacement', e))];
+const ecritures = ecrites.flatMap(([cle, t]) => (plan[cle] ?? []).map((l) => ecriture(t, l)));
 let refus = 0;
 for (let i = 0; i < ecritures.length; i += 100) {
   const lot = ecritures.slice(i, i + 100);
@@ -84,7 +82,7 @@ for (let i = 0; i < ecritures.length; i += 100) {
   for (const x of r) console.log(`  refus ${ecritures.find((e) => e.id === x.id)?.table ?? '?'} : ${x.motif}`);
   if (res.status !== 200) break;
 }
-for (const t of ['batiment', 'zone', 'emplacement']) {
+for (const [, t] of TABLES) {
   const n = Number((await q(`SELECT count(*)::int AS n FROM ${t} WHERE ferme_id = $1 AND supprime_le IS NULL`, [fermeId]))[0]?.n ?? -1);
   console.log(`${t} vivants : ${String(n)}`);
 }
