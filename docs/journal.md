@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-17 — T104 : l'agent lit la ferme (serveur MCP, lecture seule)
+
+- **Fait** : 7 outils de lecture (plan, séries, travaux du jour avec ceux des itinéraires, récoltes, traitements en cours, vannes, trouver un emplacement). La ferme vient de la session, les droits sont relus à chaque appel, tout refus dit « Ferme introuvable. », et chaque lecture passe par une transaction en lecture seule. « E1 » trouve la zone et ses planches. Le serveur ne lit que les clés publiques de l'API. Tests rouges du testeur d'abord ; relecture critique en deux passages, zéro bloquant.
+- **Décidé** : une assertion du testeur qui échouait au hasard (« 99 » trouvé dans des UUID) a été corrigée par le testeur lui-même. `verifierJetonAcces` (API) n'exige plus que les clés publiques, avec une vérification inchangée (contre-relecture).
+- **Bloquant** : rien pour ce ticket. Avant toute mise en service de l'agent : un rôle Postgres en lecture seule (T107, ajouté avant T105). Le stock n'est pas encore lisible par l'agent.
+
 ## 2026-12-17 — Chantier « jumeau 2.0 » et « Jarvis » : tickets écrits
 
 - **Fait** : catalogue e-phy du 15/12 fusionné (#291) ; CI de `main` rouge une fois sur le défilement de Planches (instabilité), verte à la relance. Six tickets écrits à la demande de Théophane : T100 (vrai soleil, jour et nuit, « Maintenant » et curseur), T101 (photo IGN au sol, qualités « Champ » et « Belle »), T102 (serres et plants crédibles), T103 (ferme vivante : chauffage, ouvrants, arrosage, nuit), T104 (l'agent lit la ferme, critique), T105 (dictée « Jarvis », critique), précisé le jour même : DeepSeek, voix du téléphone, « rang » = planche pour une culture à un rang.
