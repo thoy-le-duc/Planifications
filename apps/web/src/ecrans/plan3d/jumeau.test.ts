@@ -450,14 +450,11 @@ describe('T28c : bâtiments', () => {
     expect(b.arceaux[1]).toBeCloseTo(0.75, 6);
   });
 
-  it('serre chapelle : des chapelles accolées de 4 à 10 m de large, mêmes arceaux que le tunnel', () => {
+  it('serre chapelle sans grille : une seule nef (T108, le nombre n’est plus déduit de la largeur), mêmes arceaux que le tunnel', () => {
     const s = scene();
     const b = bat(s, 'b2');
     expect(b.forme).toBe('chapelles');
-    expect(Number.isInteger(b.nefs)).toBe(true);
-    expect(b.nefs).toBeGreaterThanOrEqual(2);
-    expect(b.largeur / b.nefs).toBeGreaterThanOrEqual(4);
-    expect(b.largeur / b.nefs).toBeLessThanOrEqual(10);
+    expect(b.nefs).toBe(1);
     expect(b.arceaux.length).toBeGreaterThanOrEqual(2);
     expect(b.arceaux[0]).toBeCloseTo(-15, 6);
     expect(b.arceaux.at(-1)).toBeCloseTo(15, 6);
@@ -472,7 +469,7 @@ describe('T28c : bâtiments', () => {
     }
   });
 
-  it('une chapelle étroite compte une seule chapelle', () => {
+  it('une chapelle étroite compte une seule chapelle (T108 : comme toute serre sans grille)', () => {
     const etroite = batiment('be', 'Étroite', 'serre_chapelle', { x: 0, y: 0 }, 0, 20, 5, 3, null);
     expect(bat(scene({ ...PLAN, batiments: [etroite] }), 'be').nefs).toBe(1);
   });

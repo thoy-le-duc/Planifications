@@ -65,8 +65,7 @@
  *     arceaux positions le long de l'axe z LOCAL, croissantes, de −profondeur/2 à +profondeur/2
  *             (extrémités comprises), régulièrement espacées d'environ 2 m (entre 1,5 et 2,5 m) ;
  *             au moins 2 ; [] pour un volume ;
- *     nefs    nombre de chapelles accolées : 1 pour le tunnel et le volume ; pour serre_chapelle
- *             un entier ≥ 1 tel que largeur / nefs soit entre 4 et 10 m (largeur ≥ 4 m) ;
+ *     nefs    nombre de chapelles accolées : 1 pour le tunnel, le volume et (T108) la serre chapelle sans grille ; avec grille (T88), nb_chapelles ;
  *     opacite 1 pour un volume ; pour une serre, la bâche : strictement entre 0 et 0,4 ;
  *     couleur une valeur de COULEURS (src/ui/jetons.ts), les jetons de l'appli.
  *   - Un socle de zone abritée porte `batimentId`.

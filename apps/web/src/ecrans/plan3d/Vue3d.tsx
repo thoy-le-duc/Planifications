@@ -28,6 +28,7 @@ import type { Plan } from '../plan/calculs.ts';
 import { COULEURS, COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
 import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Vol } from './cadrage.ts';
 import { empreinteDe, geometrieArceau, geometrieBache, geometrieBout, geometrieMurs, geometriePlanche, geometrieSol, geometrieToit, limitesDeBandes } from './formes.ts';
+import { piecesDeStructure, type PieceStructure } from './structure-serre.ts';
 import { boiteSousRayon, type BoiteZone } from './pointage.ts';
 import {
   appliquerFiltres,
@@ -282,7 +283,9 @@ export function appelsHorsPlants(scene: Scene): number {
   const chemins = (scene.chemins ?? []).some((c) => c.segments.length > 0) ? 1 : 0;
   // T58 : ouvrants relevés et portes ouvertes des serres, un InstancedMesh.
   const ouvrants = panneauxOuverts(serres).length > 0 ? 1 : 0;
-  return (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 2 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants;
+  // T108 : poteaux et gouttières des serres en grille, un InstancedMesh.
+  const structure = piecesDeStructure(serres).length > 0 ? 1 : 0;
+  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 2 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants;
 }
 
 /** T61 : les chemins au sol, une bande plate par segment, en UN InstancedMesh (géométrie unique, échelle par bande). */
@@ -424,6 +427,8 @@ function Batiments({ scene, couleurs = null }: { readonly scene: Scene; readonly
   const mBaches = useRef<InstancedMesh>(null);
   const mBouts = useRef<InstancedMesh>(null);
   const mMurs = useRef<InstancedMesh>(null);
+  const mStructure = useRef<InstancedMesh>(null);
+  const structure = useMemo(() => piecesDeStructure(serres), [serres]);
   const mToits = useRef<InstancedMesh>(null);
 
   useLayoutEffect(() => {
@@ -460,6 +465,10 @@ function Batiments({ scene, couleurs = null }: { readonly scene: Scene; readonly
       }
     }
     const couleur = new Color();
+    structure.forEach((p: PieceStructure, i) => {
+      poser(mStructure.current, i, p.x, p.y, p.z, p.angle, p.ex, p.ey, p.ez);
+      mStructure.current?.setColorAt(i, couleur.set(p.teinte));
+    });
     // T58 : filtre « Serres » : chaque bâche prend la couleur de son abri (ouvert, fermé, estompé).
     if (couleurs !== null) {
       let iB = 0;
@@ -481,14 +490,14 @@ function Batiments({ scene, couleurs = null }: { readonly scene: Scene; readonly
       mMurs.current?.setColorAt(i, couleur.set(couleurs?.get(b.id) ?? b.couleur));
       poser(mToits.current, i, b.x, murs, b.z, b.angle, b.largeur * 1.04, b.hauteur - murs, b.profondeur * 1.02);
     });
-    for (const m of [mArceaux.current, mBaches.current, mBouts.current, mMurs.current, mToits.current]) {
+    for (const m of [mStructure.current, mArceaux.current, mBaches.current, mBouts.current, mMurs.current, mToits.current]) {
       if (m === null) continue;
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor !== null) m.instanceColor.needsUpdate = true;
       m.computeBoundingSphere();
     }
     invalider();
-  }, [serres, volumes, couleurs, invalider]);
+  }, [serres, volumes, structure, couleurs, invalider]);
 
   // T58 : filtre « Serres » allumé : bâches teintées par instance (matériau blanc), plus opaques ;
   // la clé change avec lui, pour que l'éteindre rende des maillages sans teinte.
@@ -501,6 +510,11 @@ function Batiments({ scene, couleurs = null }: { readonly scene: Scene; readonly
       {arceaux > 0 && (
         <instancedMesh key={`a${String(arceaux)}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false}>
           <meshLambertMaterial color={COULEURS.trait} />
+        </instancedMesh>
+      )}
+      {structure.length > 0 && (
+        <instancedMesh key={`p${String(structure.length)}`} ref={mStructure} args={[formes.murs, undefined, structure.length]} frustumCulled={false}>
+          <meshLambertMaterial />
         </instancedMesh>
       )}
       {nefs > 0 && (
