@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-17 — T100 : le vrai soleil, le jour et la nuit dans la 3D
+
+- **Fait** : le cœur calcule la position du soleil (NOAA), le lever et le coucher, et l'heure de Paris sans fuseau du système (16 tests, exemples du ticket et changements d'heure de 2026). Dans la 3D, la lumière suit le soleil (chaude au lever et au coucher, blanche à midi) et la nuit reste lisible (contraste ≥ 3:1). « Maintenant » se met à jour chaque minute, le curseur va de 0 à 24 h. Tests rouges d'abord ; relecture sans bloquant, trois remarques corrigées (dont l'heure figée la nuit).
+- **Décidé** : `jsVue3dGzKio` passe de 207,9 à 209,5 Kio (mesuré 205,43 + 4 Kio de marge T71). Le calendrier est recopié dans `soleil/` : importer `dates/` fait dépasser le morceau 3D (mesuré à 209,73). Lieu : origine du plan, sinon centre de la France.
+- **Bloquant** : rien. Les ombres portées viennent avec T101 (qualité « Belle »). Les familles foncées ressortent mal sur le sol uni, même de jour : à revoir avec la photo au sol de T101.
+
 ## 2026-12-17 — T104 : l'agent lit la ferme (serveur MCP, lecture seule)
 
 - **Fait** : 7 outils de lecture (plan, séries, travaux du jour avec ceux des itinéraires, récoltes, traitements en cours, vannes, trouver un emplacement). La ferme vient de la session, les droits sont relus à chaque appel, tout refus dit « Ferme introuvable. », et chaque lecture passe par une transaction en lecture seule. « E1 » trouve la zone et ses planches. Le serveur ne lit que les clés publiques de l'API. Tests rouges du testeur d'abord ; relecture critique en deux passages, zéro bloquant.
