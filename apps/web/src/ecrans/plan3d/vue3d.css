@@ -97,6 +97,23 @@
   cursor: pointer;
 }
 
+.plan3d-qualite {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* T101 : message discret après un repli automatique sur « Champ ». */
+.plan3d-message-qualite {
+  margin: 0;
+  padding: 6px 12px;
+  background: var(--couleur-surface);
+  color: var(--couleur-secondaire);
+  font-size: 14px;
+  border-bottom: 1px solid var(--couleur-trait);
+}
+
 .plan3d-prevu input {
   width: 20px;
   height: 20px;
@@ -589,6 +606,7 @@
 
   .plan3d-lecture,
   .plan3d-vitesse,
+  .plan3d-qualite,
   .plan3d-prevu {
     min-height: 48px;
   }

@@ -16,6 +16,7 @@
 import { depuisRepereZone, repereZone, versRepereZone, type RepereZone } from '@planif/core/placement';
 import type { BatimentPlan, CheminPlan, CleFamille, LigneEmplacementPlan, LigneZonePlan, Plan, PointPlan, SemainePlan } from '../plan/calculs.ts';
 import { COULEUR_ESTOMPEE, COULEURS, FAMILLES } from '../../ui/jetons.ts';
+import { TERRE_VIDE, enTexte } from './palette-3d.ts';
 import { structureDeSerre, structureSansGrille as SANS_STRUCTURE } from './structure-serre.ts';
 import { bandesDesSerres, type BandeScene } from './bandes-scene.ts';
 
@@ -162,8 +163,8 @@ export interface EtiquetteScene {
 /** Épaisseur d'une bande de chemin : posée au sol, au-dessus du terrain sans masquer les planches. */
 export const EPAISSEUR_CHEMIN_M = 0.02;
 
-/** Planche vide (ou barre sans famille, plan écrit à la main) : le trait des maquettes, discret. */
-export const COULEUR_NEUTRE: string = COULEURS.trait;
+/** Planche vide (ou barre sans famille, plan écrit à la main) : la terre travaillée claire de la palette « jeu de ferme » (T101). */
+export const COULEUR_NEUTRE: string = enTexte(TERRE_VIDE);
 
 /** Largeur supposée (m) d'une planche dont la largeur n'est pas renseignée. */
 export const LARGEUR_PAR_DEFAUT_M = 0.8;
