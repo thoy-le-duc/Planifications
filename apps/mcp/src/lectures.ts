@@ -38,7 +38,7 @@ export async function lirePlan(c: Client, fermeId: string, decalage: number): Pr
          FROM zone z WHERE z.ferme_id = $1 AND z.supprime_le IS NULL
        UNION ALL
        SELECT 3, z.nom, e.code, e.id::text, 'emplacement', NULL, e.code, e.zone_id::text, NULL, e.sorte, e.longueur_m::float8
-         FROM emplacement e JOIN zone z ON z.id = e.zone_id AND z.ferme_id = $1
+         FROM emplacement e JOIN zone z ON z.id = e.zone_id AND z.ferme_id = $1 AND z.supprime_le IS NULL
         WHERE e.ferme_id = $1 AND e.supprime_le IS NULL
      ) t
      ORDER BY rang, tri, tri2, id
@@ -74,9 +74,9 @@ const NOMS_SERIE = `LEFT JOIN espece es ON es.id = s.espece_id AND (es.ferme_id 
 export async function lireSeries(c: Client, fermeId: string, f: FiltreSeries, decalage: number): Promise<Ligne[]> {
   const { rows } = await c.query<Ligne>(
     `WITH RECURSIVE zones AS (
-       SELECT z.id FROM zone z WHERE z.ferme_id = $1 AND z.id = $2::uuid
+       SELECT z.id FROM zone z WHERE z.ferme_id = $1 AND z.id = $2::uuid AND z.supprime_le IS NULL
        UNION
-       SELECT z.id FROM zone z JOIN zones p ON z.zone_parente_id = p.id WHERE z.ferme_id = $1
+       SELECT z.id FROM zone z JOIN zones p ON z.zone_parente_id = p.id WHERE z.ferme_id = $1 AND z.supprime_le IS NULL
      )
      SELECT s.id::text AS id, es.nom AS espece, v.nom AS variete, s.statut,
             s.prevu_semis_pepiniere::text AS prevu_semis_pepiniere, s.prevu_mise_en_place::text AS prevu_mise_en_place,
@@ -241,54 +241,106 @@ export async function lireVannes(c: Client, fermeId: string, date: string, decal
 
 export type Resultat = 'unique' | 'ambigu' | 'aucun';
 
+/** Lecture qui a donné les candidats : elle voyage dans le jeton `suite` (voir encoderSuite). */
+export type Variante = 'entier' | 'zone' | 'planche';
+
 export interface Candidats {
   readonly resultat: Resultat;
   readonly lignes: Ligne[];
+  readonly variante: Variante;
 }
 
-async function chercher(c: Client, fermeId: string, codes: readonly string[], zones: readonly string[] | null, decalage: number): Promise<{ total: number; lignes: Ligne[] }> {
-  const { rows } = await c.query<Ligne & { total: number }>(
-    `SELECT e.id::text AS id, e.code, e.zone_id::text AS zone_id, z.nom AS zone, e.sorte, count(*) OVER ()::int AS total
-       FROM emplacement e JOIN zone z ON z.id = e.zone_id AND z.ferme_id = $1
+/** Candidats lus au plus par recherche (au-delà, la réponse reste « ambigu »). */
+export const MAX_CANDIDATS = 2_000;
+
+const ACCENTS = 'ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿ';
+const SANS_ACCENTS = 'AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyy';
+
+/** Code en base sous la forme de `formeCode` : sans espaces, sans accents, en minuscules. */
+const FORME_CODE_SQL = `lower(translate(regexp_replace(e.code, '\\s', '', 'g'), '${ACCENTS}', '${SANS_ACCENTS}'))`;
+
+/** Nom de zone comparable : `formeZone`, sans aucun espace (« E 1 » = « e1 »). */
+const cleZone = (nom: string): string => formeZone(nom).replace(/ /g, '');
+
+interface ZoneLue {
+  readonly id: string;
+  readonly nom: string;
+}
+
+async function emplacementsParCodes(c: Client, fermeId: string, codes: readonly string[], zones: readonly string[] | null): Promise<Ligne[]> {
+  const { rows } = await c.query<Ligne>(
+    `SELECT e.id::text AS id, e.code, e.zone_id::text AS zone_id, z.nom AS zone, e.sorte
+       FROM emplacement e JOIN zone z ON z.id = e.zone_id AND z.ferme_id = $1 AND z.supprime_le IS NULL
       WHERE e.ferme_id = $1 AND e.supprime_le IS NULL
-        AND lower(regexp_replace(e.code, '\\s', '', 'g')) = ANY($2::text[])
+        AND ${FORME_CODE_SQL} = ANY($2::text[])
         AND ($3::uuid[] IS NULL OR e.zone_id = ANY($3::uuid[]))
       ORDER BY z.nom, e.code, e.id
-      LIMIT $4 OFFSET $5`,
-    [fermeId, codes, zones, LIMITE, decalage],
+      LIMIT $4`,
+    [fermeId, [...new Set(codes)], zones, MAX_CANDIDATS],
   );
-  const total = rows[0]?.total ?? 0;
-  return {
-    total,
-    lignes: rows.map((r) => {
-      const l: Ligne = { ...r };
-      delete l.total;
-      return l;
-    }),
-  };
+  return rows;
+}
+
+/** Une zone candidate et ses emplacements non supprimés (sorte « zone »). */
+async function lignesDeZones(c: Client, fermeId: string, zones: readonly ZoneLue[]): Promise<Ligne[]> {
+  if (zones.length === 0) return [];
+  const { rows } = await c.query<{ zone_id: string; id: string; code: string }>(
+    `SELECT e.zone_id::text AS zone_id, e.id::text AS id, e.code
+       FROM emplacement e
+      WHERE e.ferme_id = $1 AND e.supprime_le IS NULL AND e.zone_id = ANY($2::uuid[])
+      ORDER BY e.code, e.id
+      LIMIT $3`,
+    [fermeId, zones.map((z) => z.id), MAX_CANDIDATS],
+  );
+  return [...zones]
+    .sort((a, b) => (a.nom === b.nom ? (a.id < b.id ? -1 : 1) : a.nom < b.nom ? -1 : 1))
+    .map((z) => ({
+      id: z.id,
+      sorte: 'zone',
+      zone_id: z.id,
+      zone: z.nom,
+      planches: rows.filter((r) => r.zone_id === z.id).map((r) => ({ id: r.id, code: r.code })),
+    }));
 }
 
 /**
- * Candidats d'un texte, dans cet ordre : le texte entier comme code (« E1 ») ; sinon
- * « <emplacement> du <zone> », la zone désignée par son nom (sans casse ni accents, et ses
- * sous-zones non comprises) — zone inconnue : aucun ; sinon « planche N » dans toutes les zones.
- * Jamais « le plus proche » : plusieurs candidats, c'est « ambigu », avec tous les candidats.
+ * Candidats d'un texte, dans cet ordre :
+ *   1. « entier » : le texte entier comme code d'emplacement (« E1 ») OU comme nom de zone
+ *      (chez Théophane, « E1 » est une zone de 4 planches) ; une zone trouvée vient avec ses
+ *      planches ; un code et un nom de zone identiques donnent les deux candidats ;
+ *   2. « zone » : « <emplacement> du|de <zone> » (« planche 3 du tunnel 2 », « planche 2 de E1 »),
+ *      la zone par son nom ; codes cherchés : « P3 », « 3 », et préfixés du nom de la zone
+ *      (« E1-3 », « E1P3 ») ; zone inconnue : on passe à 3 ;
+ *   3. « planche » : « planche N » ou le texte comme code, dans toutes les zones.
+ * Comparaisons sans casse, sans accents, sans espaces. Jamais « le plus proche » : plusieurs
+ * candidats, c'est « ambigu », avec tous les candidats. Une page demandée (décalage > 0) dont la
+ * variante n'est plus celle que les données donnent rend 'perime' : jamais deux recherches mêlées.
  */
-export async function trouverEmplacement(c: Client, fermeId: string, texte: string, decalage: number): Promise<Candidats> {
+export async function trouverEmplacement(c: Client, fermeId: string, texte: string, position: { decalage: number; variante: string }): Promise<Candidats | 'perime'> {
   const lu = lireTexteEmplacement(texte);
-  const verdict = (r: { total: number; lignes: Ligne[] }): Candidats => ({
-    resultat: r.total === 0 ? 'aucun' : r.total === 1 ? 'unique' : 'ambigu',
-    lignes: r.lignes,
-  });
-  if (lu.codeEntier !== '') {
-    const entier = await chercher(c, fermeId, [lu.codeEntier], null, decalage);
-    if (entier.total > 0) return verdict(entier);
+  const { rows: zones } = await c.query<ZoneLue>(`SELECT id::text AS id, nom FROM zone WHERE ferme_id = $1 AND supprime_le IS NULL`, [fermeId]);
+  let variante: Variante;
+  let liste: Ligne[];
+  const cleEntiere = cleZone(texte);
+  const zonesEntieres = cleEntiere === '' ? [] : zones.filter((z) => cleZone(z.nom) === cleEntiere);
+  const codesEntiers = lu.codeEntier === '' ? [] : await emplacementsParCodes(c, fermeId, [lu.codeEntier], null);
+  const voulues = lu.avecZone === null ? [] : zones.filter((z) => cleZone(z.nom) === cleZone(lu.avecZone?.zone ?? ''));
+  if (zonesEntieres.length + codesEntiers.length > 0) {
+    variante = 'entier';
+    liste = [...(await lignesDeZones(c, fermeId, zonesEntieres)), ...codesEntiers];
+  } else if (lu.avecZone !== null && voulues.length > 0) {
+    variante = 'zone';
+    const prefixes = [...new Set(voulues.map((z) => cleZone(z.nom)))];
+    const codes = lu.avecZone.codes.flatMap((code) => [code, ...prefixes.flatMap((p) => [`${p}${code}`, `${p}-${code}`])]);
+    liste = await emplacementsParCodes(c, fermeId, codes, voulues.map((z) => z.id));
+  } else {
+    variante = 'planche';
+    liste = await emplacementsParCodes(c, fermeId, lu.sansZone, null);
   }
-  if (lu.avecZone !== null) {
-    const voulue = lu.avecZone.zone;
-    const { rows } = await c.query<{ id: string; nom: string }>(`SELECT id::text AS id, nom FROM zone WHERE ferme_id = $1 AND supprime_le IS NULL`, [fermeId]);
-    const zones = rows.filter((z) => formeZone(z.nom) === voulue).map((z) => z.id);
-    if (zones.length > 0) return verdict(await chercher(c, fermeId, lu.avecZone.codes, zones, decalage));
-  }
-  return verdict(await chercher(c, fermeId, lu.sansZone, null, decalage));
+  if (position.decalage > 0 && position.variante !== variante) return 'perime';
+  return {
+    resultat: liste.length === 0 ? 'aucun' : liste.length === 1 ? 'unique' : 'ambigu',
+    lignes: liste.slice(position.decalage, position.decalage + LIMITE),
+    variante,
+  };
 }

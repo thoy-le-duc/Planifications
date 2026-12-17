@@ -23,16 +23,32 @@ function argumentsStables(args: Readonly<Record<string, unknown>>): string {
   return JSON.stringify(cles.map((c) => [c, args[c]]));
 }
 
-function empreinte(fermeId: string, outil: string, args: Readonly<Record<string, unknown>>): string {
-  return createHash('sha256').update(`${fermeId}\n${outil}\n${argumentsStables(args)}`).digest('base64url').slice(0, 22);
+function empreinte(fermeId: string, outil: string, args: Readonly<Record<string, unknown>>, variante: string): string {
+  return createHash('sha256').update(`${fermeId}\n${outil}\n${argumentsStables(args)}\n${variante}`).digest('base64url').slice(0, 22);
 }
 
-export function encoderSuite(fermeId: string, outil: string, args: Readonly<Record<string, unknown>>, decalage: number): string {
-  return Buffer.from(JSON.stringify({ e: empreinte(fermeId, outil, args), d: decalage })).toString('base64url');
+/**
+ * `variante` : la lecture qui a produit la page quand un outil en a plusieurs (trouver_emplacement :
+ * code entier, zone, planche). Elle voyage dans le jeton et l'outil refuse un jeton dont la
+ * variante n'est plus celle que les données donnent : jamais deux recherches mêlées.
+ */
+export function encoderSuite(fermeId: string, outil: string, args: Readonly<Record<string, unknown>>, decalage: number, variante = ''): string {
+  const v = variante === '' ? {} : { v: variante };
+  return Buffer.from(JSON.stringify({ e: empreinte(fermeId, outil, args, variante), d: decalage, ...v })).toString('base64url');
+}
+
+export interface Position {
+  readonly decalage: number;
+  readonly variante: string;
 }
 
 /** Décalage d'un jeton `suite` valide pour cette ferme, cet outil et ces arguments ; null sinon. */
 export function decoderSuite(suite: string, fermeId: string, outil: string, args: Readonly<Record<string, unknown>>): number | null {
+  return lirePosition(suite, fermeId, outil, args)?.decalage ?? null;
+}
+
+/** Position (décalage et variante) d'un jeton `suite` valide ; null sinon. */
+export function lirePosition(suite: string, fermeId: string, outil: string, args: Readonly<Record<string, unknown>>): Position | null {
   if (!/^[A-Za-z0-9_-]{1,200}$/.test(suite)) return null;
   let brut: unknown;
   try {
@@ -41,10 +57,12 @@ export function decoderSuite(suite: string, fermeId: string, outil: string, args
     return null;
   }
   if (typeof brut !== 'object' || brut === null || Array.isArray(brut)) return null;
-  const { e, d } = brut as { e?: unknown; d?: unknown };
-  if (e !== empreinte(fermeId, outil, args)) return null;
+  const { e, d, v } = brut as { e?: unknown; d?: unknown; v?: unknown };
+  const variante = v === undefined ? '' : v;
+  if (typeof variante !== 'string' || variante.length > 40) return null;
+  if (e !== empreinte(fermeId, outil, args, variante)) return null;
   if (typeof d !== 'number' || !Number.isSafeInteger(d) || d < 1 || d > DECALAGE_MAX) return null;
-  return d;
+  return { decalage: d, variante };
 }
 
 export interface Page<T> {

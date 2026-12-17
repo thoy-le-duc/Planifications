@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { TrousseauVerification } from '../../api/src/auth/cles.ts';
 import { estUuid, verifierJetonAcces } from '../../api/src/auth/jetons.ts';
 import { lirePlan, lireRecoltes, lireSeries, lireTraitementsEnCours, lireTravauxDuJour, lireVannes, trouverEmplacement, type Client, type Ligne, type Resultat } from './lectures.ts';
-import { decoderSuite, encoderSuite, pageDe, TAILLE_PAGE } from './pagination.ts';
+import { encoderSuite, lirePosition, pageDe, TAILLE_PAGE, type Position } from './pagination.ts';
 
 /**
  * Serveur MCP qui expose la ferme à l'agent (T104 : lecture seule).
@@ -78,6 +78,8 @@ interface Lu {
   readonly prochain: number | null;
   readonly resume: string;
   readonly resultat?: Resultat;
+  /** Lecture qui a produit la page, quand l'outil en a plusieurs (voir encoderSuite). */
+  readonly variante?: string;
 }
 
 async function enLecture<T>(pool: pg.Pool, f: (c: Client) => Promise<T>): Promise<T> {
@@ -107,7 +109,7 @@ function enregistrerOutils(serveur: McpServer, dep: DependancesMcp): void {
   async function executer(
     outil: string,
     args: Readonly<Record<string, unknown>>,
-    lire: (c: Client, fermeId: string, decalage: number, jour: string) => Promise<Lu>,
+    lire: (c: Client, fermeId: string, decalage: number, jour: string, position: Position) => Promise<Lu | 'perime'>,
   ): Promise<CallToolResult> {
     try {
       const maintenant = dep.maintenant?.() ?? new Date();
@@ -117,18 +119,19 @@ function enregistrerOutils(serveur: McpServer, dep: DependancesMcp): void {
       const r = await enLecture(dep.pool, async (c) => {
         const role = await roleDansLaFerme(drizzle(c), utilisateurId as Id<'Utilisateur'>, fermeId as Id<'Ferme'>);
         if (role === null) return REFUS_FERME;
-        let decalage = 0;
+        let position: Position = { decalage: 0, variante: '' };
         if (typeof args.suite === 'string') {
-          const d = decoderSuite(args.suite, fermeId, outil, args);
-          if (d === null) return SUITE_INVALIDE;
-          decalage = d;
+          const p = lirePosition(args.suite, fermeId, outil, args);
+          if (p === null) return SUITE_INVALIDE;
+          position = p;
         }
-        return lire(c, fermeId, decalage, jourDeParis(maintenant));
+        const lu = await lire(c, fermeId, position.decalage, jourDeParis(maintenant), position);
+        return lu === 'perime' ? SUITE_INVALIDE : lu;
       });
       if (typeof r === 'string') return erreur(r);
       const structure = {
         lignes: [...r.lignes],
-        suite: r.prochain === null ? null : encoderSuite(fermeId, outil, args, r.prochain),
+        suite: r.prochain === null ? null : encoderSuite(fermeId, outil, args, r.prochain, r.variante),
         ...(r.resultat === undefined ? {} : { resultat: r.resultat }),
       };
       const aSuivre = structure.suite === null ? '' : ' D’autres lignes suivent : repassez « suite ».';
@@ -259,20 +262,21 @@ function enregistrerOutils(serveur: McpServer, dep: DependancesMcp): void {
     {
       title: 'Trouver un emplacement',
       description:
-        'Trouve un emplacement d’après un code ou une phrase (« E1 », « planche 3 du tunnel 2 »). Un code n’est unique que dans sa zone : plusieurs candidats donnent « ambigu » avec tous les candidats, à faire préciser, jamais le plus proche.',
+        'Trouve un emplacement ou une zone d’après un code, un nom de zone ou une phrase (« E1 », « planche 3 du tunnel 2 », « planche 2 de E1 ») ; une zone vient avec ses planches (sorte « zone »). Un code n’est unique que dans sa zone : plusieurs candidats donnent « ambigu » avec tous les candidats, à faire préciser, jamais le plus proche.',
       inputSchema: { texte: z.string().max(200).describe('Le code ou la phrase.'), suite },
       outputSchema: sortie,
       annotations: OUTILS_LECTURE,
     },
     (args) =>
-      executer('trouver_emplacement', args, async (c, f, decalage) => {
-        const r = await trouverEmplacement(c, f, args.texte, decalage);
+      executer('trouver_emplacement', args, async (c, f, decalage, _jour, position) => {
+        const r = await trouverEmplacement(c, f, args.texte, position);
+        if (r === 'perime') return r;
         const resume = {
           unique: 'Un emplacement trouvé.',
           ambigu: 'Plusieurs emplacements possibles : faites préciser la zone.',
           aucun: 'Aucun emplacement ne correspond.',
         }[r.resultat];
-        return { ...pageDe(r.lignes, decalage), resultat: r.resultat, resume };
+        return { ...pageDe(r.lignes, decalage), resultat: r.resultat, variante: r.variante, resume };
       }),
   );
 }
