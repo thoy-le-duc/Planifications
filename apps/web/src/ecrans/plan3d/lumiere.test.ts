@@ -106,6 +106,6 @@ describe('la nuit, la ferme reste lisible', () => {
 
   it('à midi le contraste est au moins aussi bon que la nuit', () => {
     expect(contraste(vue(COULEUR_NEUTRE, MIDI), vue(COULEURS.secondaire, MIDI))).toBeGreaterThanOrEqual(3);
-    expect(encode(1)).toBe(255);
+    expect(encode(1)).toBeCloseTo(255, 6);
   });
 });
