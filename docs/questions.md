@@ -584,6 +584,14 @@ Le chantier est lancé (T100 à T104). Pour écrire T105 (dicter au champ) et T1
 
 **Suite de 4 (ouverte)** : pour T106, il me faut son adresse ou son dépôt GitHub (je peux l'ajouter à la session si tu me donnes son nom), et ce qu'elle expose : l'état de chaque vanne (ouverte, fermée, depuis quand), le programme du jour, et comment on s'y connecte (clé, compte). Lecture seule de notre côté : la planification ne pilote jamais les vannes.
 
+### Q62 — Serres : chapelles, planches, kiwis, images (posée le 2026-12-17)
+
+1. **Serre à légumes** : combien de chapelles, de quelle largeur, et combien de planches par chapelle ? Tu dis « une chapelle, ça devrait faire 4 planches » ; le plan importé en met 8 par case (6 chapelles de 9,60 m × 3 tronçons, 144 planches). Lequel est juste ?
+2. **Serre à kiwis** : même question (chapelles, largeur), et la règle des rangs : un au milieu de chaque chapelle, un sur chaque ligne de poteaux intérieure, aucun sur les parois. Une option de rangement dans la fiche de la serre te va-t-elle (T109) ?
+3. **Images des serres** (structure verte) : je ne les ai plus dans cette session. Peux-tu les renvoyer, ou dire où elles sont ?
+
+**Décidé le même jour** : T106 : c'est l'application d'irrigation qui envoie l'état des vannes à Planifications, qui ne garde aucune clé capable de la piloter. T108 : la 3D dessine exactement le nombre de chapelles de la grille (elle en inventait une tous les 4 à 10 m).
+
 ## Questions ouvertes du brief
 
 - Nom du produit.
