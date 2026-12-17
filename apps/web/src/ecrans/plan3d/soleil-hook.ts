@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { heureParis, type LieuSoleil } from '@planif/core/soleil';
 import type { PorteDonnees } from '@planif/sync';
 import { lumiereDe, type Lumiere } from './lumiere.ts';
-import { cleLumiere, instantAffiche, lieuDeLaFerme, quartsDe, soleilA } from './soleil-3d.ts';
+import { instantAffiche, lieuDeLaFerme, positionQuantifiee, quartsDe, soleilA } from './soleil-3d.ts';
 
 const MINUTE_MS = 60_000;
 
@@ -58,9 +58,8 @@ export function useSoleil(porte: PorteDonnees | undefined, fermeId: string | und
   useEffect(() => {
     if (!enMaintenant) return undefined;
     const id = setInterval(() => {
-      const n = Date.now();
-      // Même lumière : l'état ne change pas, la vue n'est pas rendue de nouveau.
-      setMaintenantMs((avant) => (cleLumiere(lieu, n) === cleLumiere(lieu, avant) ? avant : n));
+      // L'heure affichée avance chaque minute, même la nuit ; seule la lumière est économisée (voir `useMemo` plus bas).
+      setMaintenantMs(Date.now());
     }, MINUTE_MS);
     return () => {
       clearInterval(id);
@@ -69,11 +68,10 @@ export function useSoleil(porte: PorteDonnees | undefined, fermeId: string | und
 
   const lundiAffiche = lundi ?? heureParis(maintenantMs).jour;
   const instant = curseur === null ? instantAffiche({ mode: 'maintenant', maintenantMs }) : instantAffiche({ mode: 'curseur', lundi: lundiAffiche, quarts: curseur });
-  // `instant` ne change en « Maintenant » que si la lumière change (voir plus haut) : la lumière n'est recalculée que dans ce cas.
-  const { hauteurDeg, lumiere } = useMemo(() => {
-    const position = soleilA(lieu, instant);
-    return { hauteurDeg: position.hauteurDeg, lumiere: lumiereDe(position) };
-  }, [lieu, instant]);
+  // Position quantifiée : la lumière n'est recalculée (et la scène redessinée) que si elle change à l'œil.
+  const position = soleilA(lieu, instant);
+  const quantifiee = positionQuantifiee(position);
+  const lumiere = useMemo(() => lumiereDe({ hauteurDeg: quantifiee.hauteurDeg, azimutDeg: quantifiee.azimutDeg }), [quantifiee.hauteurDeg, quantifiee.azimutDeg]);
 
   const choisirHeure = useCallback((quarts: number) => {
     setCurseur(quarts);
@@ -83,5 +81,5 @@ export function useSoleil(porte: PorteDonnees | undefined, fermeId: string | und
     setCurseur(null);
   }, []);
 
-  return { mode: enMaintenant ? 'maintenant' : 'curseur', quarts: curseur ?? quartsDe(maintenantMs), hauteurDeg, lumiere, choisirHeure, maintenant };
+  return { mode: enMaintenant ? 'maintenant' : 'curseur', quarts: curseur ?? quartsDe(maintenantMs), hauteurDeg: position.hauteurDeg, lumiere, choisirHeure, maintenant };
 }

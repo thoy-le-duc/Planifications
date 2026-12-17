@@ -42,13 +42,18 @@ export function soleilA(lieu: LieuSoleil, instantUtc: number): PositionSoleil {
 }
 
 /**
- * Clé de la lumière : hauteur et azimut au quart de degré. Deux instants de même clé donnent la même lumière à l'œil : la
- * scène n'est pas redessinée (la nuit, la clé ne bouge pas de la minute ; le jour elle suit le soleil).
+ * Position du soleil au quart de degré, et unique sous −18° (nuit astronomique : la lumière ne dépend plus de la position).
+ * Deux instants de même position quantifiée donnent la même lumière à l'œil : la lumière n'est pas recalculée ni la scène
+ * redessinée (la nuit, rien ne bouge ; le jour elle suit le soleil). L'heure affichée, elle, avance chaque minute.
  */
-export function cleLumiere(lieu: LieuSoleil, instantUtc: number): string {
-  const { hauteurDeg, azimutDeg } = soleilA(lieu, instantUtc);
-  // Sous −18° (nuit astronomique) la lumière ne dépend plus de la position : une seule clé.
-  if (hauteurDeg < -18) return 'nuit';
+export function positionQuantifiee(p: PositionSoleil): PositionSoleil {
+  if (p.hauteurDeg < -18) return { hauteurDeg: -90, azimutDeg: 0 };
   const q = (x: number): number => Math.round(x * 4) / 4;
-  return `${String(q(hauteurDeg))}/${String(q(azimutDeg))}`;
+  return { hauteurDeg: q(p.hauteurDeg), azimutDeg: q(p.azimutDeg) };
+}
+
+/** Clé de la lumière : la position quantifiée, en texte. */
+export function cleLumiere(lieu: LieuSoleil, instantUtc: number): string {
+  const { hauteurDeg, azimutDeg } = positionQuantifiee(soleilA(lieu, instantUtc));
+  return `${String(hauteurDeg)}/${String(azimutDeg)}`;
 }
