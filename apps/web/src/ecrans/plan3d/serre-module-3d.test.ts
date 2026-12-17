@@ -9,6 +9,9 @@ import type { BatimentPlan, Plan } from '../plan/calculs.ts';
 import { TEINTE_STRUCTURE_MODULE } from './structure-serre.ts';
 import { versScene, type BatimentScene } from './scene.ts';
 
+/** Les champs de T108, toujours posés par versScene (optionnels dans le type pour les maquettes des autres tests). */
+type Serre = BatimentScene & Required<Pick<BatimentScene, 'lignesPoteaux' | 'rangeesPoteaux' | 'gouttieres' | 'serreModule'>>;
+
 const serre = (extra: Partial<BatimentPlan>): BatimentPlan => ({
   id: 'sv',
   nom: 'Serre à légumes',
@@ -22,7 +25,7 @@ const serre = (extra: Partial<BatimentPlan>): BatimentPlan => ({
   ...extra,
 });
 
-function batimentScene(b: BatimentPlan): BatimentScene {
+function batimentScene(b: BatimentPlan): Serre {
   const plan = {
     saison: { id: 's', nom: '2026', debut: '2026-01-05', fin: '2026-01-25' },
     semaines: [{ annee: 2026, semaine: 1, libelle: 'S01', lundi: '2026-01-05' }],
@@ -31,8 +34,8 @@ function batimentScene(b: BatimentPlan): BatimentScene {
     batiments: [b],
   } as unknown as Plan;
   const r = versScene(plan, 0).batiments[0];
-  if (r === undefined) throw new Error('bâtiment absent');
-  return r;
+  if (r?.lignesPoteaux === undefined || r.rangeesPoteaux === undefined || r.gouttieres === undefined || r.serreModule === undefined) throw new Error('bâtiment incomplet');
+  return { ...r, lignesPoteaux: r.lignesPoteaux, rangeesPoteaux: r.rangeesPoteaux, gouttieres: r.gouttieres, serreModule: r.serreModule };
 }
 
 const GRILLE = { nbChapelles: 6, nbTroncons: 3, largeurAlleeM: 4.4 } as const;
@@ -44,7 +47,7 @@ describe('T108 : les chapelles sont celles de la grille', () => {
     expect(b.nefs).toBe(6);
     expect(b.largeur / b.nefs).toBeCloseTo(9.6, 9);
     expect(b.lignesPoteaux).toHaveLength(5);
-    b.lignesPoteaux.forEach((x, i) => expect(x).toBeCloseTo(-28.8 + 9.6 * (i + 1), 9));
+    b.lignesPoteaux.forEach((x, i) => { expect(x).toBeCloseTo(-28.8 + 9.6 * (i + 1), 9); });
   });
 
   it('le nombre de chapelles suit la grille, pas la largeur', () => {
@@ -130,5 +133,15 @@ describe('T108 : la serre-module', () => {
     expect(batimentScene(serre({ nbChapelles: 1, nbTroncons: 1 })).serreModule).toBe(false);
     expect(batimentScene(serre({})).serreModule).toBe(false);
     expect(batimentScene(serre({})).gouttieres).toEqual([]);
+  });
+});
+
+describe('T108 : pièces dessinées', () => {
+  it('un poteau par croisement ligne × rangée, une gouttière par ligne de chapelle, un seul maillage', async () => {
+    const { piecesDeStructure } = await import('./structure-serre.ts');
+    const b = batimentScene(serre(GRILLE));
+    const pieces = piecesDeStructure([b]);
+    expect(pieces).toHaveLength(b.lignesPoteaux.length * b.rangeesPoteaux.length + 7);
+    expect(piecesDeStructure([batimentScene(serre({}))])).toEqual([]);
   });
 });

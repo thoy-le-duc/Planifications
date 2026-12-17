@@ -16,6 +16,7 @@
 import { depuisRepereZone, repereZone, versRepereZone, type RepereZone } from '@planif/core/placement';
 import type { BatimentPlan, CheminPlan, CleFamille, LigneEmplacementPlan, LigneZonePlan, Plan, PointPlan, SemainePlan } from '../plan/calculs.ts';
 import { COULEUR_ESTOMPEE, COULEURS, FAMILLES } from '../../ui/jetons.ts';
+import { structureDeSerre, structureSansGrille as SANS_STRUCTURE } from './structure-serre.ts';
 import { bandesDesSerres, type BandeScene } from './bandes-scene.ts';
 
 export type { BandeScene };
@@ -82,8 +83,16 @@ export interface BatimentScene {
   readonly forme: FormeBatiment;
   /** Positions des arceaux le long de l'axe z local, de −profondeur/2 à +profondeur/2 ; vide pour un volume. */
   readonly arceaux: readonly number[];
-  /** Chapelles accolées (1 pour un tunnel et un volume). */
+  /** Chapelles accolées : celles de la grille de la serre (T108) ; 1 sans grille, pour un tunnel et un volume. */
   readonly nefs: number;
+  /** T108 : x locaux des lignes de poteaux entre les chapelles ; vide hors serre en grille. */
+  readonly lignesPoteaux?: readonly number[];
+  /** T108 : z locaux des rangées de poteaux sur la longueur (une par travée = largeur d'allée) ; vide hors serre en grille. */
+  readonly rangeesPoteaux?: readonly number[];
+  /** T108 : x locaux des gouttières (de chaque côté de chaque chapelle) ; vide hors serre-module. */
+  readonly gouttieres?: readonly number[];
+  /** T108 : serre en grille de plusieurs chapelles, structure continue verte. */
+  readonly serreModule?: boolean;
   /** Opacité de la bâche (1 pour un volume). */
   readonly opacite: number;
   readonly couleur: string;
@@ -166,9 +175,6 @@ const HAUTEUR = 0.3 * ECHELLE;
 const RAD = Math.PI / 180;
 /** Espacement visé entre deux arceaux (m). */
 const PAS_ARCEAUX_M = 2;
-/** Largeur visée d'une chapelle (m) ; une serre chapelle en compte autant qu'il en tient, entre 4 et 10 m chacune. */
-const LARGEUR_NEF_M = 6;
-const NEF_MAX_M = 10;
 /** Opacité de la bâche : peu opaque, les cultures se voient à travers. */
 export const OPACITE_BACHE = 0.15;
 
@@ -191,15 +197,10 @@ function positionsArceaux(profondeur: number): number[] {
   return Array.from({ length: n }, (_, i) => (i === n - 1 ? profondeur / 2 : -profondeur / 2 + i * pas));
 }
 
-/** Nombre de chapelles accolées : de 4 à 10 m chacune dès que la serre fait au moins 4 m de large. */
-function nombreDeNefs(largeur: number): number {
-  let n = Math.max(1, Math.round(largeur / LARGEUR_NEF_M));
-  while (largeur / n > NEF_MAX_M) n += 1;
-  return n;
-}
-
 function versBatimentScene(b: BatimentPlan): BatimentScene {
   const forme: FormeBatiment = b.type === 'serre_tunnel' ? 'tunnel' : b.type === 'serre_chapelle' ? 'chapelles' : 'volume';
+  // T108 : les chapelles sont celles de la grille (T88), sans grille une seule nef.
+  const structure = forme === 'chapelles' ? structureDeSerre(b) : SANS_STRUCTURE;
   return {
     id: b.id,
     nom: b.nom,
@@ -213,7 +214,11 @@ function versBatimentScene(b: BatimentPlan): BatimentScene {
     angle: -b.orientationDeg * RAD,
     forme,
     arceaux: forme === 'volume' ? [] : positionsArceaux(b.longueurM),
-    nefs: forme === 'chapelles' ? nombreDeNefs(b.largeurM) : 1,
+    nefs: structure.nefs,
+    lignesPoteaux: structure.lignesPoteaux,
+    rangeesPoteaux: structure.rangeesPoteaux,
+    gouttieres: structure.gouttieres,
+    serreModule: structure.serreModule,
     opacite: forme === 'volume' ? 1 : OPACITE_BACHE,
     couleur: COULEUR_BATIMENT[b.type],
   };
