@@ -93,6 +93,9 @@ export interface BatimentScene {
   readonly gouttieres?: readonly number[];
   /** T108 : serre en grille de plusieurs chapelles, structure continue verte. */
   readonly serreModule?: boolean;
+  /** T108 : z locaux du centre de chaque allée entre tronçons (sol d'une autre teinte) ; vide sans allée. */
+  readonly allees?: readonly number[];
+  readonly largeurAllee?: number;
   /** Opacité de la bâche (1 pour un volume). */
   readonly opacite: number;
   readonly couleur: string;
@@ -219,6 +222,8 @@ function versBatimentScene(b: BatimentPlan): BatimentScene {
     rangeesPoteaux: structure.rangeesPoteaux,
     gouttieres: structure.gouttieres,
     serreModule: structure.serreModule,
+    allees: structure.allees,
+    largeurAllee: structure.largeurAllee,
     opacite: forme === 'volume' ? 1 : OPACITE_BACHE,
     couleur: COULEUR_BATIMENT[b.type],
   };

@@ -10,7 +10,7 @@ import { TEINTE_STRUCTURE_MODULE } from './structure-serre.ts';
 import { versScene, type BatimentScene } from './scene.ts';
 
 /** Les champs de T108, toujours posés par versScene (optionnels dans le type pour les maquettes des autres tests). */
-type Serre = BatimentScene & Required<Pick<BatimentScene, 'lignesPoteaux' | 'rangeesPoteaux' | 'gouttieres' | 'serreModule'>>;
+type Serre = BatimentScene & Required<Pick<BatimentScene, 'lignesPoteaux' | 'rangeesPoteaux' | 'gouttieres' | 'serreModule' | 'allees'>>;
 
 const serre = (extra: Partial<BatimentPlan>): BatimentPlan => ({
   id: 'sv',
@@ -34,8 +34,8 @@ function batimentScene(b: BatimentPlan): Serre {
     batiments: [b],
   } as unknown as Plan;
   const r = versScene(plan, 0).batiments[0];
-  if (r?.lignesPoteaux === undefined || r.rangeesPoteaux === undefined || r.gouttieres === undefined || r.serreModule === undefined) throw new Error('bâtiment incomplet');
-  return { ...r, lignesPoteaux: r.lignesPoteaux, rangeesPoteaux: r.rangeesPoteaux, gouttieres: r.gouttieres, serreModule: r.serreModule };
+  if (r?.lignesPoteaux === undefined || r.rangeesPoteaux === undefined || r.gouttieres === undefined || r.serreModule === undefined || r.allees === undefined) throw new Error('bâtiment incomplet');
+  return { ...r, lignesPoteaux: r.lignesPoteaux, rangeesPoteaux: r.rangeesPoteaux, gouttieres: r.gouttieres, serreModule: r.serreModule, allees: r.allees };
 }
 
 const GRILLE = { nbChapelles: 6, nbTroncons: 3, largeurAlleeM: 4.4 } as const;
@@ -83,16 +83,21 @@ describe('T108 : poteaux sur la longueur, une travée = la largeur d’allée', 
     [-demi + 88.8, demi],
   ] as const;
 
-  it('chaque tronçon : poteaux tous les 4,40 m depuis son début, plus une rangée à sa fin', () => {
+  it('chaque tronçon : travées égales d’environ 4,40 m, du début à la fin, sans rangée collée à une autre', () => {
     for (const [debut, fin] of troncons) {
       const dedans = b.rangeesPoteaux.filter((z) => z >= debut - 1e-6 && z <= fin + 1e-6);
       expect(dedans[0]).toBeCloseTo(debut, 9);
       expect(dedans.at(-1)).toBeCloseTo(fin, 9);
+      expect(dedans).toHaveLength(10);
       const ecarts = pas(dedans);
-      for (const e of ecarts.slice(0, -1)) expect(e).toBeCloseTo(4.4, 9);
-      expect(ecarts.at(-1) ?? 0).toBeGreaterThan(0);
-      expect(ecarts.at(-1) ?? 0).toBeLessThanOrEqual(4.4 + 1e-9);
+      for (const e of ecarts) {
+        expect(e).toBeCloseTo(40 / 9, 2);
+        expect(e).toBeGreaterThan(4.4 / 2);
+        expect(e).toBeLessThanOrEqual(4.4 * 1.1);
+      }
     }
+    // Aucun écart entre rangées voisines sous la moitié de la travée, allées comprises.
+    for (const e of pas(b.rangeesPoteaux)) expect(e).toBeGreaterThan(4.4 / 2);
   });
 
   it('aucun poteau au milieu d’une allée : les rangées sont dans un tronçon', () => {
@@ -114,6 +119,52 @@ describe('T108 : poteaux sur la longueur, une travée = la largeur d’allée', 
     const un = batimentScene(serre({ nbChapelles: 4, nbTroncons: 1 }));
     expect(un.lignesPoteaux).toHaveLength(3);
     expect(un.rangeesPoteaux).toEqual([-demi, demi]);
+  });
+});
+
+describe('T108 : allées visibles, parois, garde-fous', () => {
+  it('les allées entre tronçons sont données (centre et largeur), une de moins que de tronçons', () => {
+    const b = batimentScene(serre(GRILLE));
+    expect(b.largeurAllee).toBeCloseTo(4.4, 9);
+    expect(b.allees).toHaveLength(2);
+    expect(b.allees[0]).toBeCloseTo(-64.4 + 40 + 2.2, 9);
+    expect(b.allees[1]).toBeCloseTo(-64.4 + 84.4 + 2.2, 9);
+    expect(batimentScene(serre({ nbChapelles: 4, nbTroncons: 1 })).allees).toEqual([]);
+    expect(batimentScene(serre({})).allees).toEqual([]);
+  });
+
+  it('pièces : poteaux sur les deux parois et chaque ligne, gouttières, un sol d’allée de teinte distincte par allée', async () => {
+    const { piecesDeStructure } = await import('./structure-serre.ts');
+    const b = batimentScene(serre(GRILLE));
+    const pieces = piecesDeStructure([b]);
+    const poteaux = pieces.filter((p) => p.ey > 1);
+    expect(poteaux).toHaveLength((5 + 2) * b.rangeesPoteaux.length);
+    const sols = pieces.filter((p) => p.ey < 0.1 && p.ez === 4.4);
+    expect(sols).toHaveLength(2);
+    expect(new Set(sols.map((p) => p.teinte)).size).toBe(1);
+    expect(sols[0]?.teinte).not.toBe(TEINTE_STRUCTURE_MODULE);
+    for (const p of poteaux) expect(Math.min(p.ex, p.ez)).toBeGreaterThanOrEqual(0.3);
+  });
+
+  it('allée plus large qu’un tronçon : une travée par tronçon, aucune rangée aberrante', () => {
+    const b = batimentScene(serre({ nbChapelles: 2, nbTroncons: 3, largeurAlleeM: 40, longueurM: 128.8 }));
+    // tronçons de (128,8 − 80) / 3 = 16,27 m, travée de 40 m : une seule travée, rangées aux deux bouts.
+    expect(b.rangeesPoteaux).toHaveLength(6);
+    for (const z of b.rangeesPoteaux) expect(Math.abs(z)).toBeLessThanOrEqual(64.4 + 0.01);
+  });
+
+  it('allée minuscule : pas d’explosion du nombre de rangées', () => {
+    const b = batimentScene(serre({ nbChapelles: 2, nbTroncons: 3, largeurAlleeM: 0.01 }));
+    expect(b.rangeesPoteaux.length).toBeLessThanOrEqual(3 * 61);
+  });
+
+  it('nombre de tronçons ou de chapelles incohérent : une nef, rien d’autre', () => {
+    for (const extra of [{ nbChapelles: 2, nbTroncons: 2.5 }, { nbChapelles: 2.5, nbTroncons: 2 }, { nbChapelles: 2, nbTroncons: 0 }, { nbChapelles: 2, nbTroncons: 3, largeurAlleeM: 100 }]) {
+      const b = batimentScene(serre({ ...extra, largeurAlleeM: extra.largeurAlleeM ?? 4.4 }));
+      expect(b.nefs).toBe(1);
+      expect(b.rangeesPoteaux).toEqual([]);
+      expect(b.allees).toEqual([]);
+    }
   });
 });
 
@@ -141,7 +192,7 @@ describe('T108 : pièces dessinées', () => {
     const { piecesDeStructure } = await import('./structure-serre.ts');
     const b = batimentScene(serre(GRILLE));
     const pieces = piecesDeStructure([b]);
-    expect(pieces).toHaveLength(b.lignesPoteaux.length * b.rangeesPoteaux.length + 7);
+    expect(pieces).toHaveLength((b.lignesPoteaux.length + 2) * b.rangeesPoteaux.length + 7 + 2);
     expect(piecesDeStructure([batimentScene(serre({}))])).toEqual([]);
   });
 });

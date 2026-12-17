@@ -28,7 +28,7 @@ import type { Plan } from '../plan/calculs.ts';
 import { COULEURS, COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
 import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Vol } from './cadrage.ts';
 import { empreinteDe, geometrieArceau, geometrieBache, geometrieBout, geometrieMurs, geometriePlanche, geometrieSol, geometrieToit, limitesDeBandes } from './formes.ts';
-import { piecesDeStructure, TEINTE_STRUCTURE_MODULE, type PieceStructure } from './structure-serre.ts';
+import { piecesDeStructure, type PieceStructure } from './structure-serre.ts';
 import { boiteSousRayon, type BoiteZone } from './pointage.ts';
 import {
   appliquerFiltres,
@@ -464,8 +464,11 @@ function Batiments({ scene, couleurs = null }: { readonly scene: Scene; readonly
         }
       }
     }
-    structure.forEach((p: PieceStructure, i) => { poser(mStructure.current, i, p.x, p.y, p.z, p.angle, p.ex, p.ey, p.ez); });
     const couleur = new Color();
+    structure.forEach((p: PieceStructure, i) => {
+      poser(mStructure.current, i, p.x, p.y, p.z, p.angle, p.ex, p.ey, p.ez);
+      mStructure.current?.setColorAt(i, couleur.set(p.teinte));
+    });
     // T58 : filtre « Serres » : chaque bâche prend la couleur de son abri (ouvert, fermé, estompé).
     if (couleurs !== null) {
       let iB = 0;
@@ -511,7 +514,7 @@ function Batiments({ scene, couleurs = null }: { readonly scene: Scene; readonly
       )}
       {structure.length > 0 && (
         <instancedMesh key={`p${String(structure.length)}`} ref={mStructure} args={[formes.murs, undefined, structure.length]} frustumCulled={false}>
-          <meshLambertMaterial color={TEINTE_STRUCTURE_MODULE} />
+          <meshLambertMaterial />
         </instancedMesh>
       )}
       {nefs > 0 && (
