@@ -64,7 +64,7 @@ test('T101 : CPU ralenti ×4, la mesure des 60 premières images choisit « Cham
   await expect(vue(page)).toHaveAttribute(ATTRIBUTS_QUALITE.mesure, 'faite', { timeout: DELAI_MS });
   await expect(vue(page)).toHaveAttribute(ATTRIBUTS_QUALITE.qualite, 'champ');
   await expect(vue(page)).toHaveAttribute(ATTRIBUTS_QUALITE.reglage, 'auto');
-  expect(violations).toEqual([]);
+  expect(await violations(), 'violations de la CSP').toEqual([]);
 });
 
 test('T101 : le choix manuel « Belle » prime et reste mémorisé sur l’appareil', async ({ page }) => {
@@ -83,5 +83,5 @@ test('T101 : le choix manuel « Belle » prime et reste mémorisé sur l’appar
   await expect(vue(page)).toHaveAttribute('data-etat', 'pret', { timeout: DELAI_MS });
   await expect(vue(page)).toHaveAttribute(ATTRIBUTS_QUALITE.qualite, 'belle');
   await expect(page.getByTestId(TESTID_QUALITE.liste)).toHaveValue('belle');
-  expect(violations).toEqual([]);
+  expect(await violations(), 'violations de la CSP').toEqual([]);
 });

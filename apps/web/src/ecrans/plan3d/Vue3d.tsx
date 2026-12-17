@@ -1793,21 +1793,6 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
             Prévu seul
           </label>
         </div>
-        <label className="plan3d-qualite">
-          Qualité
-          <select
-            data-testid="qualite-3d"
-            className="plan3d-vitesse"
-            value={qualite.reglage}
-            onChange={(e) => {
-              qualite.choisir(e.target.value as ReglageQualite);
-            }}
-          >
-            <option value="auto">{`Auto (${qualite.qualite === 'belle' ? 'Belle' : 'Champ'})`}</option>
-            <option value="belle">Belle</option>
-            <option value="champ">Champ</option>
-          </select>
-        </label>
         <button
           type="button"
           data-testid="vue-ensemble-3d"
@@ -1880,6 +1865,21 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <aside id={idPanneau} data-testid="panneau-3d" className={filtresOuverts ? 'plan3d-cote' : 'plan3d-cote plan3d-cote-replie'} aria-label="Légende, filtres et liste des planches">
           {/* T37c : replié au téléphone, le panneau n'a plus de taille mais la liste des planches (l'alternative texte de la toile) reste lisible au lecteur d'écran : seul le reste est `hidden`. */}
           <div hidden={!filtresOuverts} className="plan3d-cote-reste">
+          <label className="plan3d-qualite plan3d-groupe">
+            Qualité
+            <select
+              data-testid="qualite-3d"
+              className="plan3d-vitesse"
+              value={qualite.reglage}
+              onChange={(e) => {
+                qualite.choisir(e.target.value as ReglageQualite);
+              }}
+            >
+              <option value="auto">{`Auto (${qualite.qualite === 'belle' ? 'Belle' : 'Champ'})`}</option>
+              <option value="belle">Belle</option>
+              <option value="champ">Champ</option>
+            </select>
+          </label>
           <div className="plan3d-filtres">
             <details open data-testid="legende-3d" className="plan3d-groupe">
               <summary>
