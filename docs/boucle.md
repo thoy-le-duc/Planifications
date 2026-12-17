@@ -1,6 +1,6 @@
 # La boucle autonome
 
-Deux fois par jour (7 h 17 et 17 h 17, heure de Paris), une session Claude Code **neuve** démarre seule et travaille **en équipe** : un chef d'équipe répartit les tickets du backlog entre des agents testeur, développeur et relecteur, et ouvre une PR par ticket. Quand la CI est verte et que le relecteur n'a rien laissé de bloquant, la boucle fusionne elle-même la PR (décision de Théophane du 2026-09-29). Théophane relit après coup et répond aux questions. Les tests sont l'arbitre (voir `CLAUDE.md`, « Méthode de développement »).
+Une fois par jour (7 h 17, heure de Paris ; la tâche de 17 h 17 a été supprimée par Théophane le 2026-12-17), une session Claude Code **neuve** démarre seule et travaille **en équipe** : un chef d'équipe répartit les tickets du backlog entre des agents testeur, développeur et relecteur, et ouvre une PR par ticket. Quand la CI est verte et que le relecteur n'a rien laissé de bloquant, la boucle fusionne elle-même la PR (décision de Théophane du 2026-09-29). Théophane relit après coup et répond aux questions. Les tests sont l'arbitre (voir `CLAUDE.md`, « Méthode de développement »).
 
 ## Où elle tourne
 
@@ -9,7 +9,7 @@ Deux fois par jour (7 h 17 et 17 h 17, heure de Paris), une session Claude Code 
 - **Sessions Claude Code on the web**, environnement cloud « Planification » : un conteneur isolé, recréé à chaque session et jeté ensuite. Chaque exécution ouvre une session neuve, sans mémoire de la précédente, avec le dépôt déjà cloné (le dépôt doit être choisi dans la tâche planifiée : une session qui l'attache après coup n'a ni le hook, ni les agents, ni les outils GitHub). Tout l'état se lit dans le dépôt (voir `docs/demarrage.md`).
 - Aucun accès aux données ni aux secrets de production : il n'y en a pas dans cet environnement, et il ne faut jamais en ajouter.
 - Au démarrage, le hook `.claude/hooks/session-start.sh` installe les dépendances et indique à Playwright le Chromium déjà présent.
-- Déclenchement : deux tâches planifiées de claude.ai, « Boucle Planifications (sessions neuves) » à 7 h 17 et « … — soir » à 17 h 17 (heure de Paris), même message, dépôt `thoy-le-duc/Planifications`, environnement « Planification », modèle Opus, aucun connecteur. L'ancienne « Boucle Planifications (équipe) », qui tournait dans une seule conversation, est en pause depuis le 21 octobre 2026.
+- Déclenchement : une tâche planifiée de claude.ai, « Boucle Planifications (sessions neuves) » à 7 h 17 (heure de Paris ; celle de 17 h 17 est supprimée depuis le 2026-12-17), dépôt `thoy-le-duc/Planifications`, environnement « Planification », modèle Opus, aucun connecteur. L'ancienne « Boucle Planifications (équipe) », qui tournait dans une seule conversation, est en pause depuis le 21 octobre 2026.
 
 ## Les branches
 
@@ -79,7 +79,7 @@ Décision de Théophane (2026-10-05) : chaque semaine, la boucle laisse **au moi
 - **Aucun nouveau ticket du mardi 10 h au mercredi 10 h** : les sessions de ce créneau surveillent et fusionnent seulement les PR déjà ouvertes.
 - **Jauge donnée par Théophane** : elle prime sur le compte de tickets. Si elle dépasse 70 % avant mardi, plus de nouveau ticket jusqu'au mercredi 10 h. Dernière valeur connue : **remise à zéro, jeudi 17 décembre 2026** (« on a été remis à 0 »). Valeur précédente : **20 % le lundi 19 octobre 2026** (semaine du mercredi 14 octobre 10 h). Semaine du mercredi 21 octobre 10 h : aucune jauge connue, la demander à Théophane après 30 tickets. Repère précédent : 34 % le vendredi 9 octobre 2026 à 12 h 40 (25 tickets faits depuis le mercredi 7 octobre à 10 h).
 - **Économies systématiques** : agents Sonnet pour les tickets normaux (voir « L'équipe ») ; une session sans ticket s'arrête après la surveillance des PR, sans relancer d'agent.
-- **Fréquence** : deux tâches planifiées, 7 h 17 et 17 h 17 (heure de Paris), chaque fois dans une session neuve. Si une session déborde sur la suivante, la règle des 6 h de `docs/demarrage.md` évite de prendre deux fois le même ticket.
+- **Fréquence** : une tâche planifiée à 7 h 17 (heure de Paris), dans une session neuve ; Théophane peut aussi lancer un ticket à la main dans une session ouverte. Si une session déborde sur la suivante, la règle des 6 h de `docs/demarrage.md` évite de prendre deux fois le même ticket.
 
 ## Statuts des tickets
 
