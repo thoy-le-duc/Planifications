@@ -3,13 +3,20 @@
  * (sub, iss, aud, iat, exp) : jamais la liste des fermes, relue en base à chaque requête.
  */
 import { SignJWT, jwtVerify, type JWTHeaderParameters } from 'jose';
-import { ALGORITHME, cleDeVerification, type TrousseauCles } from './cles.ts';
+import { ALGORITHME, cleDeVerification, type TrousseauCles, type TrousseauVerification } from './cles.ts';
 
 /** Durée de vie d'un jeton d'accès, en secondes (1 h au plus : voir la rotation des clés). */
 export const DUREE_JETON_ACCES_S = 60 * 60;
 
 export interface ParametresJeton {
   readonly cles: TrousseauCles;
+  readonly emetteur: string;
+  readonly audience: string;
+}
+
+/** Vérifier un jeton ne demande que les clés publiques (T104 : serveur MCP). */
+export interface ParametresVerification {
+  readonly cles: TrousseauVerification;
   readonly emetteur: string;
   readonly audience: string;
 }
@@ -36,7 +43,7 @@ export async function emettreJetonAcces(p: ParametresJeton, utilisateurId: strin
  * Identifiant de l'utilisateur d'un jeton d'accès valide, ou null : signature d'une clé du
  * trousseau (par kid), RS256 seulement (pas de « none »), émetteur, audience, expiration.
  */
-export async function verifierJetonAcces(p: ParametresJeton, jeton: string, maintenant: Date): Promise<string | null> {
+export async function verifierJetonAcces(p: ParametresVerification, jeton: string, maintenant: Date): Promise<string | null> {
   try {
     const { payload } = await jwtVerify(
       jeton,
