@@ -4,9 +4,9 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 
 ## 2026-12-17 — Chantier « jumeau 2.0 » et « Jarvis » : tickets écrits
 
-- **Fait** : catalogue e-phy du 15/12 fusionné (#291) ; CI de `main` rouge une fois sur le défilement de Planches (instabilité), verte à la relance. Six tickets écrits à la demande de Théophane : T100 (vrai soleil, jour et nuit, « Maintenant » et curseur), T101 (photo IGN au sol, qualités « Champ » et « Belle »), T102 (serres et plants crédibles), T103 (ferme vivante : chauffage, ouvrants, arrosage, nuit), T104 (l'agent lit la ferme, critique), T105 (dictée « Jarvis », à préciser).
+- **Fait** : catalogue e-phy du 15/12 fusionné (#291) ; CI de `main` rouge une fois sur le défilement de Planches (instabilité), verte à la relance. Six tickets écrits à la demande de Théophane : T100 (vrai soleil, jour et nuit, « Maintenant » et curseur), T101 (photo IGN au sol, qualités « Champ » et « Belle »), T102 (serres et plants crédibles), T103 (ferme vivante : chauffage, ouvrants, arrosage, nuit), T104 (l'agent lit la ferme, critique), T105 (dictée « Jarvis », critique), précisé le jour même : DeepSeek, voix du téléphone, « rang » = planche pour une culture à un rang.
 - **Décidé** : les deux modes d'heure et les deux qualités, comme demandé ; beau et lisible façon jeu moderne plutôt que photoréaliste ; le soleil est calculé par le cœur, testé, sans IA. Jauge remise à zéro le 17 décembre.
-- **Bloquant** : Q61 (modèle de langage et clé, reconnaissance vocale, grain « rang », application d'irrigation) pour T105 et T106. Q60 (connexion : invitations, oubli) toujours ouverte.
+- **Bloquant** : T106 (irrigation en direct) attend l'adresse et l'accès de l'application d'irrigation de Théophane (Q61.4). Théophane saisit `DEEPSEEK_API_KEY` dans Vercel avant de pouvoir utiliser T105. Q60 (connexion : invitations, oubli) toujours ouverte.
 
 ## 2026-12-15 (soir) — T99 : calage d'un plan importé en deux taps
 

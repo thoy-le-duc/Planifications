@@ -580,6 +580,10 @@ Le chantier est lancé (T100 à T104). Pour écrire T105 (dicter au champ) et T1
 3. **Rangs** : quand tu dis « en E1, rangs 1 et 2 cœur de pigeon », E1 est-elle une planche de 4 rangs (on crée une série qui occupe les rangs 1 et 2), ou chaque rang est-il déjà un emplacement à part dans ton plan ?
 4. **Irrigation** : quelle application ou quel automate pilote tes 60 vannes (marque, nom) ? A-t-il une API, un export, ou un accès en ligne ? Sans ça, T106 ne peut pas avancer.
 
+**Réponse (2026-12-17)** : 1. Pas l'API Claude : **DeepSeek**. 2. La reconnaissance vocale du téléphone pour le moment. 3. E1 est une zone de 4 planches ; tomate = un rang par planche, donc « rangs 1 et 2 » = planches 1 et 2 (écrit dans T105). 4. L'application qui pilote les 60 vannes est **la sienne**, avec un accès en ligne.
+
+**Suite de 4 (ouverte)** : pour T106, il me faut son adresse ou son dépôt GitHub (je peux l'ajouter à la session si tu me donnes son nom), et ce qu'elle expose : l'état de chaque vanne (ouverte, fermée, depuis quand), le programme du jour, et comment on s'y connecte (clé, compte). Lecture seule de notre côté : la planification ne pilote jamais les vannes.
+
 ## Questions ouvertes du brief
 
 - Nom du produit.
