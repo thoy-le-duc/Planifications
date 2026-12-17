@@ -238,7 +238,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T104](T104-agent-lit-la-ferme.md) | « Jarvis » : l'agent lit la ferme (serveur MCP, lecture seule) — **critique** | T09, T94, T10 | fait |
 | [T108](T108-chapelles-fideles.md) | 3D : les chapelles d'une serre sont celles du plan, serre-module reconnaissable | T88, T91 | fait |
 | [T110](T110-refaire-planches-zone.md) | Refaire les planches d'une zone ou d'une serre (6 par chapelle au lieu de 8) | T89, T97, T108 | à faire |
-| [T101](T101-rendu-belle.md) | Jumeau 2.0 : la vraie photo au sol, qualités « Champ » et « Belle » | T100, T28b, T28e | à faire |
+| [T101](T101-rendu-belle.md) | Jumeau 2.0 : rendu « jeu vidéo propre », qualités « Champ » et « Belle » (sans photo au sol) | T100, T108 | à faire |
 | [T102](T102-serres-plants-credibles.md) | Jumeau 2.0 : des serres et des plants crédibles | T101, T91, T35b, T46 | à faire |
 | [T103](T103-ferme-vivante.md) | Jumeau 2.0 : la ferme vit, de jour comme de nuit (équipements, arrosage, DAR) | T100, T102, T57, T58, T56 | à faire |
 | [T105](T105-jarvis-dictee.md) | « Jarvis » : dicter au champ, valider en un tap — **critique** | T104, T107, T12, T13 | à faire |
