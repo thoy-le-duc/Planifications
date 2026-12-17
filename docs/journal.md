@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-17 — T108 : la 3D dessine les chapelles du plan, serre-module verte
+
+- **Fait** : la 3D inventait une chapelle tous les 4 à 10 m (10 arceaux sur la serre à légumes au lieu de 6) ; elle lit maintenant la grille de la serre. Poteaux sur chaque ligne entre chapelles et sur les parois, rangées réparties également sur chaque tronçon (40 m → 10 travées de 4,44 m), allées en sable visibles, gouttières vertes ; une serre sans grille a une seule nef. Tests rouges d'abord ; relecture avec capture : un bloquant (deux rangées à 0,40 m avant chaque allée) corrigé, avec les allées, les poteaux des parois et des garde-fous.
+- **Décidé** : poteaux, gouttières et sols d'allée dans un seul InstancedMesh (aucun appel de dessin en plus). Un test existant changé : « 4 à 10 m par chapelle » devient « sans grille : une seule nef » (règle 2). `jsVue3dGzKio` 209,5 → 210,5 Kio (mesuré 206,01 + marge T71).
+- **Bloquant** : rien. Le plan réel a 8 planches par case au lieu de 6 : T110. La bâche reste grise et terne : T101, T102.
+
 ## 2026-12-17 — T100 : le vrai soleil, le jour et la nuit dans la 3D
 
 - **Fait** : le cœur calcule la position du soleil (NOAA), le lever et le coucher, et l'heure de Paris sans fuseau du système (16 tests, exemples du ticket et changements d'heure de 2026). Dans la 3D, la lumière suit le soleil (chaude au lever et au coucher, blanche à midi) et la nuit reste lisible (contraste ≥ 3:1). « Maintenant » se met à jour chaque minute, le curseur va de 0 à 24 h. Tests rouges d'abord ; relecture sans bloquant, trois remarques corrigées (dont l'heure figée la nuit).
