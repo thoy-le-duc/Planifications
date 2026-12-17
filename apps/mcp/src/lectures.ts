@@ -1,0 +1,294 @@
+/**
+ * Lectures de la ferme pour l'agent (T104) : une fonction par outil, en SQL paramétré, toujours
+ * filtrée par la ferme de la session (`ferme_id = $1` dans CHAQUE requête et sous-requête, et
+ * sur chaque jointure). Aucune écriture : le serveur les appelle dans une transaction
+ * READ ONLY, que Postgres refuserait de laisser écrire.
+ *
+ * Les lignes rendues ne portent que des données de la ferme que la synchro donne déjà à tout
+ * membre actif (powersync/sync-config.yaml) : jamais d'e-mail, de code de connexion ni de jeton.
+ * Les événements lus sont ceux en vigueur (vue `evenements_en_vigueur`) : une récolte ou un
+ * traitement annulé, ou sa chaîne, n'y est jamais.
+ */
+import { datesTravailPrevu, validerTravauxPrevus, type DateCalendaire, type DatesSerie, type ModeItineraire } from '@planif/core';
+import type pg from 'pg';
+import { TAILLE_PAGE } from './pagination.ts';
+import { formeZone, lireTexteEmplacement } from './texte-emplacement.ts';
+
+export type Client = pg.PoolClient;
+export type Ligne = Record<string, unknown>;
+
+/** Une page de plus une ligne : la ligne de trop dit qu'il y a une suite (voir pageDe). */
+const LIMITE = TAILLE_PAGE + 1;
+
+/** Ligne sans ses valeurs nulles (réponses plus courtes pour l'agent). */
+function sansNuls(l: Ligne): Ligne {
+  return Object.fromEntries(Object.entries(l).filter(([, v]) => v !== null && v !== undefined));
+}
+
+// ── plan_de_la_ferme ────────────────────────────────────────────────────────────────────────
+
+export async function lirePlan(c: Client, fermeId: string, decalage: number): Promise<Ligne[]> {
+  const { rows } = await c.query<Ligne>(
+    `SELECT type, id, nom, code, zone_id, zone_parente_id, sorte, longueur_m FROM (
+       SELECT 1 AS rang, b.nom AS tri, ''::text AS tri2, b.id::text AS id, 'batiment' AS type, b.nom, NULL::text AS code,
+              b.zone_id::text AS zone_id, NULL::text AS zone_parente_id, b.type AS sorte, b.longueur_m::float8 AS longueur_m
+         FROM batiment b WHERE b.ferme_id = $1 AND b.supprime_le IS NULL
+       UNION ALL
+       SELECT 2, z.nom, '', z.id::text, 'zone', z.nom, NULL, NULL, z.zone_parente_id::text, z.type_abri, NULL
+         FROM zone z WHERE z.ferme_id = $1 AND z.supprime_le IS NULL
+       UNION ALL
+       SELECT 3, z.nom, e.code, e.id::text, 'emplacement', NULL, e.code, e.zone_id::text, NULL, e.sorte, e.longueur_m::float8
+         FROM emplacement e JOIN zone z ON z.id = e.zone_id AND z.ferme_id = $1
+        WHERE e.ferme_id = $1 AND e.supprime_le IS NULL
+     ) t
+     ORDER BY rang, tri, tri2, id
+     LIMIT $2 OFFSET $3`,
+    [fermeId, LIMITE, decalage],
+  );
+  return rows.map(sansNuls);
+}
+
+// ── series ──────────────────────────────────────────────────────────────────────────────────
+
+export interface FiltreSeries {
+  readonly zoneId: string | null;
+  readonly emplacementId: string | null;
+  readonly du: string | null;
+  readonly au: string | null;
+}
+
+/** Emplacements (non supprimés) des occupations en cours de validité d'une série, triés. */
+const EMPLACEMENTS_SERIE = `COALESCE((
+  SELECT array_agg(DISTINCT o.emplacement_id::text ORDER BY o.emplacement_id::text)
+    FROM occupation o
+   WHERE o.ferme_id = $1 AND o.serie_id = s.id AND o.supprime_le IS NULL), '{}') AS emplacement_ids`;
+
+/** Nom de l'espèce et de la variété d'une série (de la ferme, ou de la bibliothèque partagée). */
+const NOMS_SERIE = `LEFT JOIN espece es ON es.id = s.espece_id AND (es.ferme_id = $1 OR es.ferme_id IS NULL)
+  LEFT JOIN variete v ON v.id = s.variete_id AND (v.ferme_id = $1 OR v.ferme_id IS NULL)`;
+
+/**
+ * Séries non supprimées ; filtres : zone (et ses sous-zones), emplacement, et période : la série
+ * est gardée quand [mise en place, fin de récolte] touche [du, au].
+ */
+export async function lireSeries(c: Client, fermeId: string, f: FiltreSeries, decalage: number): Promise<Ligne[]> {
+  const { rows } = await c.query<Ligne>(
+    `WITH RECURSIVE zones AS (
+       SELECT z.id FROM zone z WHERE z.ferme_id = $1 AND z.id = $2::uuid
+       UNION
+       SELECT z.id FROM zone z JOIN zones p ON z.zone_parente_id = p.id WHERE z.ferme_id = $1
+     )
+     SELECT s.id::text AS id, es.nom AS espece, v.nom AS variete, s.statut,
+            s.prevu_semis_pepiniere::text AS prevu_semis_pepiniere, s.prevu_mise_en_place::text AS prevu_mise_en_place,
+            s.prevu_debut_recolte::text AS prevu_debut_recolte, s.prevu_fin_recolte::text AS prevu_fin_recolte,
+            s.longueur_m::float8 AS longueur_m, s.nombre_plants, ${EMPLACEMENTS_SERIE}
+       FROM serie s ${NOMS_SERIE}
+      WHERE s.ferme_id = $1 AND s.supprime_le IS NULL
+        AND ($2::uuid IS NULL OR EXISTS (
+              SELECT 1 FROM occupation o JOIN emplacement e ON e.id = o.emplacement_id AND e.ferme_id = $1
+               WHERE o.ferme_id = $1 AND o.serie_id = s.id AND o.supprime_le IS NULL AND e.zone_id IN (SELECT id FROM zones)))
+        AND ($3::uuid IS NULL OR EXISTS (
+              SELECT 1 FROM occupation o WHERE o.ferme_id = $1 AND o.serie_id = s.id AND o.supprime_le IS NULL AND o.emplacement_id = $3::uuid))
+        AND ($4::date IS NULL OR s.prevu_fin_recolte >= $4::date)
+        AND ($5::date IS NULL OR s.prevu_mise_en_place <= $5::date)
+      ORDER BY s.prevu_mise_en_place, s.id
+      LIMIT $6 OFFSET $7`,
+    [fermeId, f.zoneId, f.emplacementId, f.du, f.au, LIMITE, decalage],
+  );
+  return rows.map(sansNuls);
+}
+
+// ── travaux_du_jour ─────────────────────────────────────────────────────────────────────────
+
+interface SerieDuJour {
+  readonly id: string;
+  readonly espece: string | null;
+  readonly mode: string | null;
+  readonly parametres: unknown;
+  readonly prevu_semis_pepiniere: string | null;
+  readonly prevu_mise_en_place: string;
+  readonly prevu_debut_recolte: string;
+  readonly prevu_fin_recolte: string;
+  readonly emplacement_ids: string[];
+}
+
+const MODES: readonly string[] = ['semis_direct', 'plant_maison', 'plant_achete'] satisfies readonly ModeItineraire[];
+
+/**
+ * Travaux prévus le `date` : semis en pépinière et mise en place des séries prévues ou en cours
+ * (la mise en place d'un semis direct est un semis), puis les travaux prévus de l'instantané de
+ * chaque série (T22), datés par le cœur (`datesTravailPrevu`), comme l'écran Aujourd'hui. Ce sont
+ * les travaux PRÉVUS : un travail déjà fait reste dans la liste (le journal le dit).
+ *
+ * Toute la journée est calculée puis paginée : une journée ne compte que quelques centaines de
+ * travaux au plus. La lecture SQL ne garde que les séries dont une date tombe ce jour-là ou dont
+ * un travail prévu peut y tomber (décalage d'un an au plus autour des repères, PLAFONDS_TRAVAUX).
+ */
+export async function lireTravauxDuJour(c: Client, fermeId: string, date: string): Promise<Ligne[]> {
+  const { rows } = await c.query<SerieDuJour>(
+    `SELECT s.id::text AS id, es.nom AS espece, s.parametres->>'mode' AS mode,
+            CASE WHEN jsonb_typeof(s.parametres->'travauxPrevus') = 'array' THEN s.parametres->'travauxPrevus' END AS parametres,
+            s.prevu_semis_pepiniere::text AS prevu_semis_pepiniere, s.prevu_mise_en_place::text AS prevu_mise_en_place,
+            s.prevu_debut_recolte::text AS prevu_debut_recolte, s.prevu_fin_recolte::text AS prevu_fin_recolte, ${EMPLACEMENTS_SERIE}
+       FROM serie s ${NOMS_SERIE}
+      WHERE s.ferme_id = $1 AND s.supprime_le IS NULL AND s.statut IN ('prevue', 'en_cours')
+        AND (s.prevu_semis_pepiniere = $2::date OR s.prevu_mise_en_place = $2::date
+             OR (jsonb_typeof(s.parametres->'travauxPrevus') = 'array'
+                 AND $2::date BETWEEN COALESCE(s.prevu_semis_pepiniere, s.prevu_mise_en_place) - 366 AND s.prevu_fin_recolte + 366))
+      ORDER BY s.id`,
+    [fermeId, date],
+  );
+  const semis: Ligne[] = [];
+  const plantations: Ligne[] = [];
+  const travaux: Ligne[] = [];
+  for (const s of rows) {
+    const commun = { serie_id: s.id, espece: s.espece, emplacement_ids: s.emplacement_ids };
+    if (s.prevu_semis_pepiniere === date) semis.push(sansNuls({ type: 'semis', etape: 'semis_pepiniere', ...commun }));
+    if (s.prevu_mise_en_place === date) {
+      const type = s.mode === 'semis_direct' ? 'semis' : 'plantation';
+      (type === 'semis' ? semis : plantations).push(sansNuls({ type, etape: 'mise_en_place', ...commun }));
+    }
+    if (s.parametres === null || s.mode === null || !MODES.includes(s.mode)) continue;
+    const lus = validerTravauxPrevus(s.parametres, { mode: s.mode as ModeItineraire });
+    if (!lus.ok) continue;
+    const dates: DatesSerie = {
+      ...(s.prevu_semis_pepiniere !== null && s.mode === 'plant_maison' ? { semisPepiniere: s.prevu_semis_pepiniere as DateCalendaire } : {}),
+      miseEnPlace: s.prevu_mise_en_place as DateCalendaire,
+      debutRecolte: s.prevu_debut_recolte as DateCalendaire,
+      finRecolte: s.prevu_fin_recolte as DateCalendaire,
+    };
+    for (const t of lus.valeur) {
+      if (!datesTravailPrevu(t, dates).includes(date as DateCalendaire)) continue;
+      travaux.push(sansNuls({ type: 'travail', travail: t.type, categorie: t.categorie, outil: t.outil, ...commun }));
+    }
+  }
+  return [...semis, ...plantations, ...travaux];
+}
+
+// ── recoltes ────────────────────────────────────────────────────────────────────────────────
+
+/** Espèce d'un événement : celle de sa série, ou de la plantation de sa campagne. */
+const ESPECE_EVENEMENT = `(SELECT es.nom FROM serie s JOIN espece es ON es.id = s.espece_id AND (es.ferme_id = $1 OR es.ferme_id IS NULL)
+                            WHERE s.ferme_id = $1 AND s.id = e.serie_id
+                           UNION ALL
+                           SELECT es.nom FROM campagne ca JOIN plantation pl ON pl.id = ca.plantation_id AND pl.ferme_id = $1
+                             JOIN espece es ON es.id = pl.espece_id AND (es.ferme_id = $1 OR es.ferme_id IS NULL)
+                            WHERE ca.ferme_id = $1 AND ca.id = e.campagne_id
+                           LIMIT 1) AS espece`;
+
+/** Récoltes en vigueur (ni annulées, ni remplacées par une correction) du `du` au `au` compris. */
+export async function lireRecoltes(c: Client, fermeId: string, du: string, au: string, decalage: number): Promise<Ligne[]> {
+  const { rows } = await c.query<Ligne>(
+    `SELECT e.id::text AS id, e.date::text AS date, e.serie_id::text AS serie_id, e.campagne_id::text AS campagne_id,
+            ${ESPECE_EVENEMENT},
+            CASE WHEN jsonb_typeof(e.detail->'quantite') = 'number' THEN (e.detail->>'quantite')::float8 END AS quantite,
+            e.detail->>'unite' AS unite, e.detail->>'categorie' AS categorie, e.emplacement_ids::text[] AS emplacement_ids
+       FROM evenements_en_vigueur e
+      WHERE e.ferme_id = $1 AND e.type = 'recolte' AND e.date BETWEEN $2::date AND $3::date
+      ORDER BY e.date, e.id
+      LIMIT $4 OFFSET $5`,
+    [fermeId, du, au, LIMITE, decalage],
+  );
+  return rows.map(sansNuls);
+}
+
+// ── traitements_en_cours ────────────────────────────────────────────────────────────────────
+
+/**
+ * Traitements en vigueur faits au plus tard le `date` et dont la récolte n'est autorisée qu'à
+ * partir du `date` ou plus tard (le délai avant récolte court encore ce jour-là). La date
+ * autorisée est comparée en texte ISO, après contrôle de sa forme : une donnée abîmée d'un
+ * événement n'interrompt jamais la lecture.
+ */
+export async function lireTraitementsEnCours(c: Client, fermeId: string, date: string, decalage: number): Promise<Ligne[]> {
+  const { rows } = await c.query<Ligne>(
+    `SELECT e.id::text AS id, e.date::text AS date, p.nom_commercial AS produit, p.numero_amm,
+            e.detail->>'recolteAutoriseeLe' AS recolte_autorisee_le,
+            e.serie_id::text AS serie_id, e.campagne_id::text AS campagne_id, e.emplacement_ids::text[] AS emplacement_ids
+       FROM evenements_en_vigueur e
+       LEFT JOIN produit_phyto p ON p.id::text = lower(e.detail->>'produitPhytoId') AND (p.ferme_id = $1 OR p.ferme_id IS NULL)
+      WHERE e.ferme_id = $1 AND e.type = 'traitement' AND e.date <= $2::date
+        AND e.detail->>'recolteAutoriseeLe' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+        AND e.detail->>'recolteAutoriseeLe' >= $2::text
+      ORDER BY e.date, e.id
+      LIMIT $3 OFFSET $4`,
+    [fermeId, date, LIMITE, decalage],
+  );
+  return rows.map(sansNuls);
+}
+
+// ── vannes ──────────────────────────────────────────────────────────────────────────────────
+
+/** Vannes (secteurs d'irrigation) non supprimées et leurs emplacements reliés le `date`. */
+export async function lireVannes(c: Client, fermeId: string, date: string, decalage: number): Promise<Ligne[]> {
+  const { rows } = await c.query<Ligne>(
+    `SELECT s.id::text AS id, s.numero_vanne AS numero, s.nom, s.debit_litres_heure::float8 AS debit_litres_heure,
+            COALESCE((
+              SELECT array_agg(DISTINCT se.emplacement_id::text ORDER BY se.emplacement_id::text)
+                FROM secteur_emplacement se JOIN emplacement em ON em.id = se.emplacement_id AND em.ferme_id = $1 AND em.supprime_le IS NULL
+               WHERE se.ferme_id = $1 AND se.secteur_irrigation_id = s.id AND se.supprime_le IS NULL
+                 AND se.du <= $2::date AND (se.au IS NULL OR se.au >= $2::date)), '{}') AS emplacement_ids
+       FROM secteur_irrigation s
+      WHERE s.ferme_id = $1 AND s.supprime_le IS NULL
+      ORDER BY s.numero_vanne, s.id
+      LIMIT $3 OFFSET $4`,
+    [fermeId, date, LIMITE, decalage],
+  );
+  return rows.map(sansNuls);
+}
+
+// ── trouver_emplacement ─────────────────────────────────────────────────────────────────────
+
+export type Resultat = 'unique' | 'ambigu' | 'aucun';
+
+export interface Candidats {
+  readonly resultat: Resultat;
+  readonly lignes: Ligne[];
+}
+
+async function chercher(c: Client, fermeId: string, codes: readonly string[], zones: readonly string[] | null, decalage: number): Promise<{ total: number; lignes: Ligne[] }> {
+  const { rows } = await c.query<Ligne & { total: number }>(
+    `SELECT e.id::text AS id, e.code, e.zone_id::text AS zone_id, z.nom AS zone, e.sorte, count(*) OVER ()::int AS total
+       FROM emplacement e JOIN zone z ON z.id = e.zone_id AND z.ferme_id = $1
+      WHERE e.ferme_id = $1 AND e.supprime_le IS NULL
+        AND lower(regexp_replace(e.code, '\\s', '', 'g')) = ANY($2::text[])
+        AND ($3::uuid[] IS NULL OR e.zone_id = ANY($3::uuid[]))
+      ORDER BY z.nom, e.code, e.id
+      LIMIT $4 OFFSET $5`,
+    [fermeId, codes, zones, LIMITE, decalage],
+  );
+  const total = rows[0]?.total ?? 0;
+  return {
+    total,
+    lignes: rows.map((r) => {
+      const l: Ligne = { ...r };
+      delete l.total;
+      return l;
+    }),
+  };
+}
+
+/**
+ * Candidats d'un texte, dans cet ordre : le texte entier comme code (« E1 ») ; sinon
+ * « <emplacement> du <zone> », la zone désignée par son nom (sans casse ni accents, et ses
+ * sous-zones non comprises) — zone inconnue : aucun ; sinon « planche N » dans toutes les zones.
+ * Jamais « le plus proche » : plusieurs candidats, c'est « ambigu », avec tous les candidats.
+ */
+export async function trouverEmplacement(c: Client, fermeId: string, texte: string, decalage: number): Promise<Candidats> {
+  const lu = lireTexteEmplacement(texte);
+  const verdict = (r: { total: number; lignes: Ligne[] }): Candidats => ({
+    resultat: r.total === 0 ? 'aucun' : r.total === 1 ? 'unique' : 'ambigu',
+    lignes: r.lignes,
+  });
+  if (lu.codeEntier !== '') {
+    const entier = await chercher(c, fermeId, [lu.codeEntier], null, decalage);
+    if (entier.total > 0) return verdict(entier);
+  }
+  if (lu.avecZone !== null) {
+    const voulue = lu.avecZone.zone;
+    const { rows } = await c.query<{ id: string; nom: string }>(`SELECT id::text AS id, nom FROM zone WHERE ferme_id = $1 AND supprime_le IS NULL`, [fermeId]);
+    const zones = rows.filter((z) => formeZone(z.nom) === voulue).map((z) => z.id);
+    if (zones.length > 0) return verdict(await chercher(c, fermeId, lu.avecZone.codes, zones, decalage));
+  }
+  return verdict(await chercher(c, fermeId, lu.sansZone, null, decalage));
+}
