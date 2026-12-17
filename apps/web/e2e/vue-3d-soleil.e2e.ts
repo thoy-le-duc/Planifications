@@ -93,7 +93,9 @@ test('T100 : « Maintenant » puis le curseur à 6 h, 12 h et 21 h changent la l
   expect(midi?.hauteur ?? 0).toBeGreaterThan(six?.hauteur ?? 90);
   expect(midi?.nuit).toBe('non');
   expect(vingtEtUn?.nuit).toBe('oui');
-  expect(new Set([six?.ciel, midi?.ciel, vingtEtUn?.ciel]).size).toBe(3);
+  // Le ciel de midi diffère de celui de 6 h et de 21 h (en décembre, 6 h et 21 h sont deux nuits : même ciel, selon la saison).
+  expect(midi?.ciel).not.toBe(six?.ciel);
+  expect(midi?.ciel).not.toBe(vingtEtUn?.ciel);
 
   const taches = await page.evaluate(() => (window as unknown as { __taches?: number[] }).__taches ?? []);
   expect(taches.filter((t) => t > 50), `tâches longues pendant les changements de lumière : ${taches.join(', ')} ms`).toEqual([]);
