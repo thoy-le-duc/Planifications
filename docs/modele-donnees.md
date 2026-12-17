@@ -390,6 +390,14 @@ Pas de nouvelle table : un type d'événement `etat_abri` et une colonne `zone.e
 - **Écrans** : Aujourd'hui, bouton « Serres » (panneau « État des serres », un bouton par équipement déclaré, un tap = un événement, « Annuler ») et, à partir de 18 h à l'heure de la ferme, le rappel « 2 serres encore ouvertes » (`rappelDuSoir`) ; vue 3D, un repère par abri (ouvert ou fermé, pastilles chauffage et voile), la même fiche d'équipements, ouvrants relevés et porte ouverte dessinés, filtre « Serres » (ouvert en couleur vive). Liste d'équipements : pas encore d'écran pour la modifier (point ouvert).
 - **Export** : `zone.csv` (colonne `equipements_abri`, vide = défaut du type) et `evenement.csv` (événements `etat_abri`, annulations comprises).
 
+### Lecture de la ferme par l'agent (T104)
+- **Accès** : le serveur MCP (`apps/mcp`) lit avec le jeton d'accès de l'API (aucun nouveau type de jeton) et la ferme de la session, fixée à la connexion, jamais un paramètre d'outil. À chaque appel : jeton valide et membre actif de la ferme (`roleDansLaFerme`, même règle que l'API et la synchro). Tout refus (autre ferme, jeton expiré ou falsifié, membre retiré ou invité, compte ou ferme supprimés) rend le même message, « Ferme introuvable. ».
+- **Rôles** : gérant et équipier lisent les mêmes lignes, celles que la synchro leur donne ; jamais d'e-mail, de code de connexion ni de jeton.
+- **Lecture seule** : chaque appel tourne dans une transaction `READ ONLY` ; toutes les requêtes filtrent sur la ferme. Événements lus en vigueur (`evenements_en_vigueur`) : une récolte ou un traitement annulé n'apparaît jamais.
+- **Taille** : 200 lignes par réponse au plus ; le jeton `suite` est lié à la ferme, à l'outil et aux arguments.
+- **Clés** : le serveur MCP ne charge que la partie publique des clés de l'API (`JWT_CLES_PUBLIQUES`, le JWKS de `/.well-known/jwks.json`) ; une clé privée y est refusée, `JWT_CLES_PRIVEES` n'y est jamais lue. La session dure la vie du jeton d'accès (une heure) : le client le renouvelle et relance la session.
+- **Avant toute mise en service** : le serveur MCP se connecte avec un rôle Postgres en lecture seule (SELECT uniquement sur les tables et vues qu'il lit), jamais avec le rôle de l'API. Ce rôle n'existe pas encore : il demande une migration, hors de T104.
+
 ## 7 bis. Équipe et consignes — v1.x (T60, Q36 et Q44)
 
 Le gérant attribue les travaux du jour à des personnes de l'équipe ; chacun voit les siens dans Aujourd'hui et numérotés dans la 3D.

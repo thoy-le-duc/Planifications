@@ -16,6 +16,21 @@ export interface CleSignature {
   readonly publique: CryptoKey;
 }
 
+/** Partie publique d'une clé : tout ce que la vérification d'un jeton demande. */
+export interface CleVerification {
+  readonly kid: string;
+  readonly publique: CryptoKey;
+}
+
+/**
+ * Trousseau de vérification seule (T104) : clés publiques, aucune clé privée. Un TrousseauCles
+ * en est un ; le serveur MCP n'a que celui-ci (`trousseauPublicDepuisJwks`).
+ */
+export interface TrousseauVerification {
+  readonly active: CleVerification;
+  readonly precedentes: readonly CleVerification[];
+}
+
 export interface TrousseauCles {
   /** Signe tous les nouveaux jetons. */
   readonly active: CleSignature;
@@ -83,6 +98,44 @@ export async function trousseauDepuisJwks(json: string): Promise<TrousseauCles> 
   return { active, precedentes };
 }
 
+/**
+ * Lit un JWKS PUBLIC (celui de GET /.well-known/jwks.json) : trousseau de vérification seule,
+ * pour un service qui vérifie les jetons sans pouvoir en signer (serveur MCP, T104). Une clé
+ * qui porte un membre privé est refusée : la clé privée ne quitte jamais l'API.
+ */
+export async function trousseauPublicDepuisJwks(json: string, nomVariable = 'JWT_CLES_PUBLIQUES'): Promise<TrousseauVerification> {
+  const err = (m: string): Error => new Error(`${nomVariable} : ${m}`);
+  let brut: unknown;
+  try {
+    brut = JSON.parse(json);
+  } catch {
+    throw err('JSON invalide');
+  }
+  if (!estObjet(brut) || !Array.isArray(brut.keys)) throw err('un objet { "keys": [...] } est attendu');
+  const bruts: unknown[] = brut.keys;
+  const cles: CleVerification[] = [];
+  const vus = new Set<string>();
+  for (const [i, k] of bruts.entries()) {
+    if (!estObjet(k)) throw err(`la clé n° ${String(i + 1)} n'est pas un objet`);
+    const { kid, kty, alg, n, e } = k;
+    if (typeof kid !== 'string' || kid === '') throw err(`la clé n° ${String(i + 1)} n'a pas de kid`);
+    if (['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth'].some((m) => m in k)) throw err(`la clé « ${kid} » est privée : seule la partie publique est permise`);
+    if (kty !== 'RSA') throw err(`la clé « ${kid} » n'est pas une clé RSA`);
+    if (alg !== undefined && alg !== ALGORITHME) throw err(`la clé « ${kid} » n'est pas ${ALGORITHME}`);
+    if (typeof n !== 'string' || typeof e !== 'string') throw err(`la clé « ${kid} » n'est pas une clé publique RSA complète`);
+    if (vus.has(kid)) throw err(`kid « ${kid} » en double`);
+    vus.add(kid);
+    try {
+      cles.push({ kid, publique: await importer({ kty: 'RSA', n, e }, kid) });
+    } catch (cause: unknown) {
+      throw new Error(`${nomVariable} : la clé « ${kid} » est illisible`, { cause });
+    }
+  }
+  const [active, ...precedentes] = cles;
+  if (active === undefined) throw err('aucune clé');
+  return { active, precedentes };
+}
+
 /** Ce que sert GET /.well-known/jwks.json : parties publiques seules, clé active en tête. */
 export async function jwksPublic(trousseau: TrousseauCles): Promise<JSONWebKeySet> {
   const keys = await Promise.all(
@@ -97,7 +150,7 @@ export async function jwksPublic(trousseau: TrousseauCles): Promise<JSONWebKeySe
 }
 
 /** Clé qui vérifie un jeton portant ce kid, ou undefined (clé retirée ou inconnue). */
-export function cleDeVerification(trousseau: TrousseauCles, kid: string | undefined): CryptoKey | undefined {
+export function cleDeVerification(trousseau: TrousseauVerification, kid: string | undefined): CryptoKey | undefined {
   if (kid === undefined) return undefined;
   return [trousseau.active, ...trousseau.precedentes].find((c) => c.kid === kid)?.publique;
 }
