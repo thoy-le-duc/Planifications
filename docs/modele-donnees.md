@@ -395,6 +395,8 @@ Pas de nouvelle table : un type d'événement `etat_abri` et une colonne `zone.e
 - **Rôles** : gérant et équipier lisent les mêmes lignes, celles que la synchro leur donne ; jamais d'e-mail, de code de connexion ni de jeton.
 - **Lecture seule** : chaque appel tourne dans une transaction `READ ONLY` ; toutes les requêtes filtrent sur la ferme. Événements lus en vigueur (`evenements_en_vigueur`) : une récolte ou un traitement annulé n'apparaît jamais.
 - **Taille** : 200 lignes par réponse au plus ; le jeton `suite` est lié à la ferme, à l'outil et aux arguments.
+- **Clés** : le serveur MCP ne charge que la partie publique des clés de l'API (`JWT_CLES_PUBLIQUES`, le JWKS de `/.well-known/jwks.json`) ; une clé privée y est refusée, `JWT_CLES_PRIVEES` n'y est jamais lue. La session dure la vie du jeton d'accès (une heure) : le client le renouvelle et relance la session.
+- **Avant toute mise en service** : le serveur MCP se connecte avec un rôle Postgres en lecture seule (SELECT uniquement sur les tables et vues qu'il lit), jamais avec le rôle de l'API. Ce rôle n'existe pas encore : il demande une migration, hors de T104.
 
 ## 7 bis. Équipe et consignes — v1.x (T60, Q36 et Q44)
 

@@ -5,7 +5,7 @@ import { roleDansLaFerme } from '@planif/db';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { z } from 'zod';
-import type { TrousseauCles } from '../../api/src/auth/cles.ts';
+import type { TrousseauVerification } from '../../api/src/auth/cles.ts';
 import { estUuid, verifierJetonAcces } from '../../api/src/auth/jetons.ts';
 import { lirePlan, lireRecoltes, lireSeries, lireTraitementsEnCours, lireTravauxDuJour, lireVannes, trouverEmplacement, type Client, type Ligne, type Resultat } from './lectures.ts';
 import { decoderSuite, encoderSuite, pageDe, TAILLE_PAGE } from './pagination.ts';
@@ -26,8 +26,11 @@ import { decoderSuite, encoderSuite, pageDe, TAILLE_PAGE } from './pagination.ts
 export interface DependancesMcp {
   /** Base de la ferme ; le serveur n'y écrit jamais (transactions READ ONLY). */
   readonly pool: pg.Pool;
-  /** Trousseau de l'API : vérifie le jeton d'accès existant (aucun nouveau type de jeton). */
-  readonly cles: TrousseauCles;
+  /**
+   * Clés PUBLIQUES de l'API (un TrousseauCles convient aussi) : vérifient le jeton d'accès
+   * existant (aucun nouveau type de jeton). Le serveur ne peut signer aucun jeton.
+   */
+  readonly cles: TrousseauVerification;
   readonly emetteur: string;
   readonly audience: string;
   /** Jeton d'accès de la personne connectée (celui de l'API). */

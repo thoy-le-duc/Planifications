@@ -10,8 +10,11 @@ export {
   genererCleSignature,
   jwksPublic,
   trousseauDepuisJwks,
+  trousseauPublicDepuisJwks,
   type CleSignature,
+  type CleVerification,
   type TrousseauCles,
+  type TrousseauVerification,
 } from './cles.ts';
 export { echapperHtml, ErreurEnvoiCourriel, expediteurConsole, messageCode, verifierEnTetes, type ExpediteurCourriel, type MessageCourriel } from './courriel.ts';
 export { DUREE_JETON_ACCES_S, emettreJetonAcces, verifierJetonAcces } from './jetons.ts';
