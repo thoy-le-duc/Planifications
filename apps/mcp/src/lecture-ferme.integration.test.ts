@@ -383,7 +383,8 @@ decrireAvecBase('T104')('T104 : l’agent lit la ferme (MCP, lecture seule)', { 
         ['2026-10-12', 8, 'kg'],
       ]);
       expect(lignes(r)[0]).toMatchObject({ id: a.recolte, serie_id: a.serieZone2 });
-      expect(r.brut).not.toContain('99');
+      expect(lignes(r).map((l) => l.quantite)).not.toContain(99);
+      expect(r.texte).not.toMatch(/(^|[^0-9a-f-])99([^0-9a-f-]|$)/);
       expect(lignes(await appeler(client, 'recoltes', { du: '2026-11-01', au: '2026-11-30' }))).toHaveLength(1);
     });
 
