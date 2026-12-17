@@ -22,14 +22,15 @@
  */
 import { createRoot, extend, flushSync, useFrame, useThree, type ReconcilerRoot, type RootState } from '@react-three/fiber';
 import { Component, lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type RefObject, type ReactNode } from 'react';
-import { Color, DirectionalLight, DoubleSide, Fog, HemisphereLight, InstancedMesh, Mesh, MeshLambertMaterial, Object3D, Vector2 } from 'three';
+import { ACESFilmicToneMapping, Color, DirectionalLight, DoubleSide, Fog, HemisphereLight, InstancedMesh, Mesh, MeshLambertMaterial, MeshStandardMaterial, Object3D, Vector2 } from 'three';
 import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
-import { COULEURS, COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
+import { COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
 import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Vol } from './cadrage.ts';
-import { empreinteDe, geometrieArceau, geometrieBache, geometrieBout, geometrieMurs, geometriePlanche, geometrieToit, limitesDeBandes } from './formes.ts';
+import { empreinteDe, geometrieArceau, geometrieBache, geometrieBout, geometrieMurs, limitesDeBandes } from './formes.ts';
+import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
 import type { Lumiere } from './lumiere.ts';
-import { GRAVIER, REFLET_SOL, teinteMurs, teinteToit } from './palette-3d.ts';
+import { BACHE, GRAVIER, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
 import { geometrieTerrain } from './terrain-3d.ts';
 import { useQualite3d } from './qualite-hook.ts';
 import type { ReglageQualite } from './qualite-3d.ts';
@@ -189,7 +190,7 @@ const MESSAGE_ERREUR = 'La vue 3D s’est arrêtée (carte graphique indisponibl
  * Seuls objets three déclarés à fiber : pas de `<Canvas>`, qui déclare tout l'espace de noms
  * THREE (morceau plus lourd). La toile est la nôtre, fiber y monte sa racine (`createRoot`).
  */
-extend({ DirectionalLight, Fog, HemisphereLight, InstancedMesh, Mesh, MeshLambertMaterial });
+extend({ DirectionalLight, Fog, HemisphereLight, InstancedMesh, Mesh, MeshLambertMaterial, MeshStandardMaterial });
 
 /** Nom affiché de chaque famille (légende et cases), dans l'ordre des clés. */
 const NOMS_FAMILLES: Readonly<Record<CleFamille, string>> = {
@@ -274,12 +275,15 @@ function Lumieres({ lumiere, rayon, centre, ombres, definition }: { readonly lum
   }, [cible, centre, rayon, ombres, definition]);
   const [dx, dy, dz] = lumiere.directionnelle.position;
   const d = rayon * 1.2;
+  // Soleil franc et légèrement doré ; en « Belle », l'ombre pèse : moins d'ambiance, un peu plus de soleil.
+  const dore = useMemo(() => new Color(lumiere.directionnelle.couleur).lerp(new Color(SOLEIL_DORE), lumiere.nuit ? 0 : 0.35), [lumiere.directionnelle.couleur, lumiere.nuit]);
+  const brume = useMemo(() => cielDe(lumiere).brume, [lumiere]);
   return (
     <>
-      <fog attach="fog" args={[lumiere.ciel.bas, rayon * 4, rayon * 5.5]} />
-      <hemisphereLight color={lumiere.ambiante.couleur} groundColor={sol} intensity={lumiere.ambiante.intensite} />
+      <fog attach="fog" args={[brume, rayon * 4, rayon * 6]} />
+      <hemisphereLight color={lumiere.ambiante.couleur} groundColor={sol} intensity={lumiere.ambiante.intensite * (ombres ? 0.8 : 1)} />
       <primitive object={cible} />
-      <directionalLight ref={soleil} target={cible} color={lumiere.directionnelle.couleur} position={[centre.x + dx * d, dy * d, centre.z + dz * d]} intensity={lumiere.directionnelle.intensite} castShadow={ombres} />
+      <directionalLight ref={soleil} target={cible} color={dore} position={[centre.x + dx * d, dy * d, centre.z + dz * d]} intensity={lumiere.directionnelle.intensite * (ombres ? 1.15 : 1)} castShadow={ombres} />
     </>
   );
 }
@@ -294,6 +298,8 @@ function Rendu({ surImage }: { readonly surImage: (etat: RootState) => void }) {
 }
 
 const temporaire = new Object3D();
+/** Exposition du ton filmique, réglée à l'œil sur la démo et sur la ferme de Théophane. */
+const EXPOSITION = 1.0;
 
 /**
  * Le terrain (T101) : une seule géométrie, posée une fois (un contour reste un contour, une serre son rectangle tourné) : la
@@ -478,7 +484,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const volumes = useMemo(() => scene.batiments.filter((b) => b.forme === 'volume'), [scene.batiments]);
   const nefs = serres.reduce((n, b) => n + b.nefs, 0);
   const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
-  const formes = useMemo(() => ({ arceau: geometrieArceau(), bache: geometrieBache(), bout: geometrieBout(), murs: geometrieMurs(), toit: geometrieToit() }), []);
+  const formes = useMemo(() => ({ arceau: geometrieArceau(), bache: geometrieBache(), bout: geometrieBout(), murs: geometrieMurs(), mursBatis: geometrieMursBatis(), toit: geometrieToitJeu() }), []);
   useEffect(
     () => () => {
       for (const g of Object.values(formes)) g.dispose();
@@ -486,7 +492,6 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
     [formes],
   );
   const opacite = serres[0]?.opacite ?? 0.2;
-  const couleurBache = serres[0]?.couleur ?? COULEURS.surface;
   const mArceaux = useRef<InstancedMesh>(null);
   const mBaches = useRef<InstancedMesh>(null);
   const mBouts = useRef<InstancedMesh>(null);
@@ -552,7 +557,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       const murs = b.hauteur * PART_MURS;
       poser(mMurs.current, i, b.x, murs / 2, b.z, b.angle, b.largeur, murs, b.profondeur);
       mMurs.current?.setColorAt(i, couleur.set(couleurs?.get(b.id) ?? teinteMurs(b.type)));
-      poser(mToits.current, i, b.x, murs, b.z, b.angle, b.largeur * 1.04, b.hauteur - murs, b.profondeur * 1.02);
+      poser(mToits.current, i, b.x, murs, b.z, b.angle, b.largeur + 1.2, b.hauteur - murs, b.profondeur + 1);
       mToits.current?.setColorAt(i, couleur.set(teinteToit(b.type)));
     });
     for (const m of [mStructure.current, mArceaux.current, mBaches.current, mBouts.current, mMurs.current, mToits.current]) {
@@ -567,14 +572,14 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   // T58 : filtre « Serres » allumé : bâches teintées par instance (matériau blanc), plus opaques ;
   // la clé change avec lui, pour que l'éteindre rende des maillages sans teinte.
   const teinte = couleurs === null ? '' : 's';
-  const couleurBacheRendue = couleurs === null ? couleurBache : COULEURS_SERRES_3D.texte;
-  const opaciteRendue = couleurs === null ? opacite : Math.max(opacite, 0.55);
+  const couleurBacheRendue = couleurs === null ? BACHE : COULEURS_SERRES_3D.texte;
+  const opaciteRendue = couleurs === null ? Math.max(opacite, OPACITE_BACHE_RENDUE) : Math.max(opacite, 0.55);
 
   return (
     <>
       {arceaux > 0 && (
         <instancedMesh key={`a${String(arceaux)}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false}>
-          <meshLambertMaterial color={COULEURS.trait} />
+          <meshStandardMaterial color={METAL_CLAIR} roughness={0.35} metalness={0.15} />
         </instancedMesh>
       )}
       {structure.length > 0 && (
@@ -585,20 +590,20 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       {nefs > 0 && (
         <>
           <instancedMesh key={`b${String(nefs)}${teinte}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false} renderOrder={1}>
-            <meshLambertMaterial color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} />
+            <meshStandardMaterial color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
           </instancedMesh>
           <instancedMesh key={`e${String(nefs)}${teinte}`} ref={mBouts} args={[formes.bout, undefined, 2 * nefs]} frustumCulled={false} renderOrder={1}>
-            <meshLambertMaterial color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} />
+            <meshStandardMaterial color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
           </instancedMesh>
         </>
       )}
       {volumes.length > 0 && (
         <>
-          <instancedMesh key={`m${String(volumes.length)}`} ref={mMurs} args={[formes.murs, undefined, volumes.length]} frustumCulled={false} castShadow={ombres} receiveShadow={ombres}>
-            <meshLambertMaterial />
+          <instancedMesh key={`m${String(volumes.length)}`} ref={mMurs} args={[formes.mursBatis, undefined, volumes.length]} frustumCulled={false} castShadow={ombres} receiveShadow={ombres}>
+            <meshLambertMaterial vertexColors />
           </instancedMesh>
           <instancedMesh key={`t${String(volumes.length)}`} ref={mToits} args={[formes.toit, undefined, volumes.length]} frustumCulled={false} castShadow={ombres}>
-            <meshLambertMaterial side={DoubleSide} />
+            <meshLambertMaterial vertexColors side={DoubleSide} />
           </instancedMesh>
         </>
       )}
@@ -641,7 +646,7 @@ function Volumes({
   readonly surCouleurs: (r: Recoloration) => void;
 }) {
   const maillage = useRef<InstancedMesh>(null);
-  const planche = useMemo(() => geometriePlanche(), []);
+  const planche = useMemo(() => geometrieButte(), []);
   useEffect(
     () => () => {
       planche.dispose();
@@ -1608,9 +1613,13 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     const configurer = () => {
       r.configure({
         frameloop: 'demand',
-        flat: true,
         dpr: [1, parametres.ratioMax],
         shadows: parametres.ombres,
+        // T101 : ton filmique (ACES, par défaut de fiber) : les hautes lumières ne brûlent plus ; exposition réglée à l'œil.
+        onCreated: ({ gl }) => {
+          gl.toneMapping = ACESFilmicToneMapping;
+          gl.toneMappingExposure = EXPOSITION;
+        },
         gl: { antialias: parametres.antialias, alpha: true, powerPreference: 'high-performance' },
         camera: { fov: CHAMP_DEGRES },
         size: { width: Math.max(1, cadre.clientWidth), height: Math.max(1, cadre.clientHeight), top: 0, left: 0 },
@@ -1830,7 +1839,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       )}
       {invitation(invitationDemo)}
       <div className="plan3d-corps">
-        <div className="plan3d-scene" style={{ background: `linear-gradient(to bottom, ${lumiere.ciel.haut}, ${lumiere.ciel.bas})` }}>
+        <div className="plan3d-scene" style={{ background: cielDe(lumiere).css }}>
           {sansPlacement && (
             <div data-testid="encart-placement" role="status" className="plan3d-encart">
               {peutModifier ? (

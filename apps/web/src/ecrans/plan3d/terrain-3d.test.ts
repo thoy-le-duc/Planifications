@@ -60,8 +60,8 @@ describe('geometrieTerrain', () => {
     for (const v of herbe) expect(v.c.g).toBeGreaterThan(v.c.b);
   });
 
-  it('la prairie reste légère : moins de 400 triangles pour une ferme sans planche', () => {
-    expect(geometrieTerrain(BASE).getAttribute('position').count / 3).toBeLessThan(400);
+  it('la prairie reste légère : moins de 800 triangles pour une ferme sans planche (prairie en trois verts)', () => {
+    expect(geometrieTerrain(BASE).getAttribute('position').count / 3).toBeLessThan(800);
   });
 
   it('sous chaque planche, de la terre : claire si elle est vide, sombre si elle est occupée', () => {

@@ -11,15 +11,20 @@
 import type { Lumiere } from './lumiere.ts';
 
 /** Herbe près de la ferme, et herbe lointaine (plus froide, plus sombre) : la prairie passe de l'une à l'autre. */
-export const HERBE = 0x8fcb6a;
-export const HERBE_LOIN = 0x6fae5b;
+export const HERBE = 0x78c24c;
+export const HERBE_LOIN = 0x5fa65a;
+/** Les trois verts de la prairie : herbe au soleil, herbe moyenne (HERBE), herbe d'ombre profonde. */
+export const HERBE_CLAIRE = 0xa4d94c;
+export const HERBE_PROFONDE = 0x3a8c3e;
 /** Sol des zones et allées : sable chaud ; gravier clair des chemins et des limites de bandes. */
-export const SABLE = 0xeadcb2;
-export const GRAVIER = 0xf3ebd0;
+export const SABLE = 0xecd79a;
+export const GRAVIER = 0xf4e6bd;
 /** Terre travaillée : claire sous une planche vide, sombre sous une planche occupée ; flancs des zones. */
 export const TERRE_VIDE = 0x8a6544;
 export const TERRE_OCCUPEE = 0x4a3424;
 export const TERRE_FLANC = 0x5e432e;
+/** Bord terreux, doux, des zones qui affleurent à l'herbe. */
+export const BORD_TERRE = 0x8e6b43;
 /** Reflet du sol dans la lumière d'ambiance (hémisphère) : un brun chaud qui réchauffe les faces tournées vers le bas. */
 export const REFLET_SOL = 0x9c7b55;
 
@@ -65,3 +70,32 @@ const MURS_AUTRE = 0xd6cdb8;
 export const teinteMurs = (type: string): number => MURS[type] ?? MURS_AUTRE;
 /** Toit d'un volume simple : de la terre cuite, plus profonde sur le magasin. */
 export const teinteToit = (type: string): number => (type === 'magasin' ? 0x9c3f2e : 0xb85c3f);
+
+/** La bâche des serres : un blanc légèrement bleuté, laiteux ; les arceaux, un métal clair ; le soleil, un or léger. */
+export const BACHE = 0xe9f3ff;
+export const METAL_CLAIR = 0xe9eef2;
+export const SOLEIL_DORE = 0xffe0a0;
+/** Opacité de la bâche à l'écran : laiteuse, les cultures restent reconnaissables dessous. */
+export const OPACITE_BACHE_RENDUE = 0.3;
+
+const canaux = (n: number): [number, number, number] => [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+const hexDe = (h: string): number => Number.parseInt(h.slice(1), 16);
+const melange = (a: number, b: number, t: number): number => {
+  const [ar, ag, ab] = canaux(a);
+  const [br, bg, bb] = canaux(b);
+  const m = (x: number, y: number): number => Math.round(x + (y - x) * t);
+  return (m(ar, br) << 16) | (m(ag, bg) << 8) | m(ab, bb);
+};
+
+/**
+ * Le ciel en CSS : du zénith profond à l'horizon chaud (une lueur dorée de jour, rien de nuit). `brume` est la couleur de
+ * l'horizon, celle de la brume qui y fond la prairie.
+ */
+export function cielDe(l: Lumiere): { readonly css: string; readonly brume: string } {
+  const haut = hexDe(l.ciel.haut);
+  const bas = hexDe(l.ciel.bas);
+  const horizon = l.nuit ? bas : melange(bas, 0xffd9a8, 0.28);
+  const milieu = melange(haut, bas, 0.62);
+  const t = (n: number): string => enTexte(n);
+  return { css: `linear-gradient(to bottom, ${t(haut)} 0%, ${t(milieu)} 55%, ${t(horizon)} 100%)`, brume: t(horizon) };
+}
