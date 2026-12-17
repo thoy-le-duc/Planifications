@@ -81,13 +81,17 @@ test('T100 : « Maintenant » puis le curseur à 6 h, 12 h et 21 h changent la l
   await expect(vue(page)).toHaveAttribute(ATTRIBUTS_SOLEIL.mode, 'maintenant');
 
   const vues: Record<number, { hauteur: number; ciel: string | null; nuit: string | null }> = {};
+  // T101 : la scène n'est redessinée que si la lumière a changé (6 h et l'heure d'un essai de nuit sont la même nuit : rien à redessiner).
+  let cielAvant = await vue(page).getAttribute(ATTRIBUTS_SOLEIL.cielHaut);
   for (const h of [6, 12, 21]) {
     const avant = await rendus(page);
     await allerAHeure(page, h);
     await expect(vue(page)).toHaveAttribute(ATTRIBUTS_SOLEIL.mode, 'curseur');
     await expect(page.getByTestId(TESTID_SOLEIL.maintenant)).toHaveAttribute('aria-pressed', 'false');
-    await expect.poll(() => rendus(page), { timeout: DELAI_MS }).toBeGreaterThan(avant);
-    vues[h] = { hauteur: await hauteur(page), ciel: await vue(page).getAttribute(ATTRIBUTS_SOLEIL.cielHaut), nuit: await vue(page).getAttribute(ATTRIBUTS_SOLEIL.nuit) };
+    const ciel = await vue(page).getAttribute(ATTRIBUTS_SOLEIL.cielHaut);
+    if (ciel !== cielAvant) await expect.poll(() => rendus(page), { timeout: DELAI_MS }).toBeGreaterThan(avant);
+    cielAvant = ciel;
+    vues[h] = { hauteur: await hauteur(page), ciel, nuit: await vue(page).getAttribute(ATTRIBUTS_SOLEIL.nuit) };
   }
   const [six, midi, vingtEtUn] = [vues[6], vues[12], vues[21]];
   expect(midi?.hauteur ?? 0).toBeGreaterThan(six?.hauteur ?? 90);
