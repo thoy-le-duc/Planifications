@@ -717,3 +717,29 @@
   color: var(--couleur-secondaire);
   white-space: nowrap;
 }
+
+/* T100 : « Maintenant » et le curseur d'heure du soleil, à côté du choix de la semaine. */
+.plan3d-soleil {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-s);
+}
+
+.plan3d-maintenant {
+  min-width: 0;
+}
+
+.plan3d-curseur-heure {
+  min-width: 120px;
+  max-width: 320px;
+}
+
+@media (max-width: 1023px) {
+  .plan3d-soleil {
+    flex: 1 1 100%;
+  }
+
+  .plan3d-maintenant {
+    min-height: 48px;
+  }
+}

@@ -53,6 +53,8 @@ import { fermeSansPlacement } from './invitation.ts';
 // T71 : la couche des plants (lecture, calcul, rendu) se charge à la demande (./couche-plants.ts) ; ici, ses types seulement.
 import type { CulturesLues } from './donnees-plants.ts';
 import type { AvancePlants, ModeDates, occupationsParPlanche, sceneSelonMode } from './deroule-plants.ts';
+import { QUARTS_PAR_JOUR, libelleHeure } from './soleil-3d.ts';
+import { useSoleil } from './soleil-hook.ts';
 import { MARQUE_LECTURE, piloterLecture, VITESSE_DEROULE_PAR_DEFAUT, VITESSES_DEROULE, type HorlogeDeroule, type PiloteDeroule, type VitesseDeroule } from './deroule.ts';
 import type { Plants } from './Plants.tsx';
 import { PanneauTravaux3d } from './PanneauTravaux.tsx';
@@ -1112,6 +1114,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   /** Dernière zone choisie par « Aller à » : citée dans l'encart, que les lecteurs d'écran annoncent (T28g). */
   const [zoneChoisie, setZoneChoisie] = useState<string | null>(null);
   const idCurseur = useId();
+  const idHeure = useId();
   const idListe = useId();
   const idBatiments = useId();
   const idPanneau = useId();
@@ -1168,6 +1171,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     };
   }, [porte, fermeId, plan]);
   const lundi = plan.semaines[semaineBornee]?.lundi;
+  // T100 : le vrai soleil de la ferme, « Maintenant » ou à l'heure du curseur (la même d'une semaine à l'autre).
+  const soleil = useSoleil(porte, fermeId, lundi);
+  const lumiere = soleil.lumiere;
   // T59 : « Prévu seul » ignore les dates réelles ; par défaut, elles remplacent les prévues (T32a).
   const [prevuSeul, setPrevuSeul] = useState(false);
   const mode: ModeDates = prevuSeul ? 'prevu' : 'realise';
@@ -1580,8 +1586,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     // T59 : la scène fiber se réconcilie tout de suite (pas dans une tâche à part) : l'image d'une nouvelle semaine part à la prochaine image.
     flushSync(() => r.render(
       <GardeErreur surErreur={surErreur}>
-        <ambientLight intensity={1.6} />
-        <directionalLight position={[rayon * 0.3, rayon, rayon * 0.5]} intensity={1.8} />
+        <ambientLight color={lumiere.ambiante.couleur} intensity={lumiere.ambiante.intensite} />
+        <directionalLight color={lumiere.directionnelle.couleur} position={[lumiere.directionnelle.position[0] * rayon * 1.2, lumiere.directionnelle.position[1] * rayon * 1.2, lumiere.directionnelle.position[2] * rayon * 1.2]} intensity={lumiere.directionnelle.intensite} />
         <Sol scene={geometrie} />
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} />
         <Chemins scene={geometrie} />
@@ -1596,7 +1602,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const libelle = libelleCourant;
 
   return (
-    <section ref={vueRef} data-testid="vue-3d" data-etat={prete ? 'pret' : 'chargement'} data-semaine={semaineBornee} data-lecture={enLecture ? 'lecture' : 'pause'} data-calculs-plants={0} className="plan3d" aria-label="Vue 3D">
+    <section ref={vueRef} data-testid="vue-3d" data-etat={prete ? 'pret' : 'chargement'} data-semaine={semaineBornee} data-lecture={enLecture ? 'lecture' : 'pause'} data-calculs-plants={0} data-soleil-mode={soleil.mode} data-soleil-hauteur={soleil.hauteurDeg.toFixed(1)} data-soleil-nuit={lumiere.nuit ? 'oui' : 'non'} data-ciel-haut={lumiere.ciel.haut} className="plan3d" aria-label="Vue 3D">
       <div className="plan3d-outils">
         <button type="button" data-testid="retour-2d" className="plan3d-retour" onClick={surRetour}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1627,6 +1633,31 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <output data-testid="semaine-3d" htmlFor={idCurseur} className="plan3d-semaine">
           {libelle}
         </output>
+        <div className="plan3d-soleil">
+          <button type="button" data-testid="soleil-maintenant" className="plan3d-lecture plan3d-maintenant" aria-pressed={soleil.mode === 'maintenant'} onClick={soleil.maintenant}>
+            Maintenant
+          </button>
+          <label htmlFor={idHeure} className="plan3d-etiquette">
+            Heure
+          </label>
+          <input
+            id={idHeure}
+            data-testid="curseur-heure"
+            type="range"
+            className="plan3d-curseur plan3d-curseur-heure"
+            min={0}
+            max={QUARTS_PAR_JOUR}
+            step={1}
+            value={soleil.quarts}
+            aria-valuetext={libelleHeure(soleil.quarts)}
+            onChange={(e) => {
+              soleil.choisirHeure(Number(e.target.value));
+            }}
+          />
+          <output data-testid="heure-3d" htmlFor={idHeure} className="plan3d-semaine">
+            {libelleHeure(soleil.quarts)}
+          </output>
+        </div>
         <div className="plan3d-deroule">
           <button
             type="button"
@@ -1702,7 +1733,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       </div>
       {invitation(invitationDemo)}
       <div className="plan3d-corps">
-        <div className="plan3d-scene">
+        <div className="plan3d-scene" style={{ background: `linear-gradient(to bottom, ${lumiere.ciel.haut}, ${lumiere.ciel.bas})` }}>
           {sansPlacement && (
             <div data-testid="encart-placement" role="status" className="plan3d-encart">
               {peutModifier ? (
