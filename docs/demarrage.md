@@ -55,4 +55,4 @@ CI rouge : le chef **n'appelle jamais `mcp__github__get_job_logs`** lui-même ; 
 
 ## Échéances
 
-- **1er novembre 2026 : le dépôt devient public.** Aucune valeur de jeton, de clé, de mot de passe ni de variable sensible dans un fichier, un commit, une PR ou un ticket : seulement leur nom et ce qu'il faut faire. Théophane saisit lui-même les secrets.
+- **Dépôt privé** (décision de Théophane du 2026-12-17 ; il avait été rendu public le 1er novembre 2026, et tout son historique a donc été visible). La règle reste : aucune valeur de jeton, de clé, de mot de passe ni de variable sensible dans un fichier, un commit, une PR ou un ticket : seulement leur nom et ce qu'il faut faire. Théophane saisit lui-même les secrets.
