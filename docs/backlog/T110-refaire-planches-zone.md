@@ -1,8 +1,8 @@
-# T110 — Refaire les planches d'une zone : 6 planches par chapelle au lieu de 8
+# T110 — Refaire les planches d'une zone ou d'une serre (à préciser, Q62)
 
 ## Objectif
 
-Le plan importé met 8 planches par case dans la serre à légumes ; Théophane en a **6 par chapelle** (réponse du 2026-12-17). Il faut pouvoir corriger ça en un geste, sur une zone ou sur toute une serre, sans perdre l'historique de culture.
+Le plan importé met 4 planches de 1,20 m par chapelle dans la serre à légumes ; Théophane parle de **6 par chapelle** (2026-12-17) : à confirmer (Q62). Il faut pouvoir corriger ça en un geste, sur une zone ou sur toute une serre, sans perdre l'historique de culture.
 
 ## Dépend de
 
@@ -24,7 +24,7 @@ T89 (fiche « Serre ou tunnel », calcul des planches), T97 (retirer en gardant 
 
 ## Critères d'acceptation
 
-- [ ] Test : 18 cases de 8 planches → 18 cases de 6 planches, anciennes retirées avec lien « remplace », historique de rotation conservé.
+- [ ] Test : 18 zones de 4 planches → 18 zones de 6 planches, anciennes retirées avec lien « remplace », historique de rotation conservé.
 - [ ] Test : une série en cours sur une ancienne planche est signalée, jamais perdue.
 - [ ] Test e2e : refaire la serre, annuler, tout revient.
 - [ ] `pnpm verif` passe en entier.
