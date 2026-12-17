@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-17 — Chantier « jumeau 2.0 » et « Jarvis » : tickets écrits
+
+- **Fait** : catalogue e-phy du 15/12 fusionné (#291) ; CI de `main` rouge une fois sur le défilement de Planches (instabilité), verte à la relance. Six tickets écrits à la demande de Théophane : T100 (vrai soleil, jour et nuit, « Maintenant » et curseur), T101 (photo IGN au sol, qualités « Champ » et « Belle »), T102 (serres et plants crédibles), T103 (ferme vivante : chauffage, ouvrants, arrosage, nuit), T104 (l'agent lit la ferme, critique), T105 (dictée « Jarvis », à préciser).
+- **Décidé** : les deux modes d'heure et les deux qualités, comme demandé ; beau et lisible façon jeu moderne plutôt que photoréaliste ; le soleil est calculé par le cœur, testé, sans IA. Jauge remise à zéro le 17 décembre.
+- **Bloquant** : Q61 (modèle de langage et clé, reconnaissance vocale, grain « rang », application d'irrigation) pour T105 et T106. Q60 (connexion : invitations, oubli) toujours ouverte.
+
 ## 2026-12-15 (soir) — T99 : calage d'un plan importé en deux taps
 
 - **Fait** : « Caler sur : 2 points sur la photo ». On touche deux repères (clé `reperes` du fichier, ou par défaut les bouts du plus grand bâtiment, nommés nord/sud ou ouest/est), et une similitude (translation, rotation, échelle comprise entre 0,8 et 1,25) pose tout le plan, allées comprises. L'échelle est signalée hors de 0,98–1,02. Pendant le calage, « Ajouter » et « Tracer un chemin » sont bloqués. « Tracer un chemin » passe dans le morceau du menu : l'éditeur descend à 21,61 Kio. Tests rouges écrits d'abord ; relecture critique en deux passages, jusqu'à zéro faille.

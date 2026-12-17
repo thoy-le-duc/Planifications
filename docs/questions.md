@@ -571,6 +571,15 @@ T94 est en ligne : tu te connectes avec ton adresse et un mot de passe. Le backl
 2. Trois tickets possibles, tous critiques (sécurité), dans cet ordre : **a)** un salarié invité rejoint ta ferme avec un mot de passe (aujourd'hui il ne peut pas : l'invitation passait par le code par mail) ; **b)** mot de passe oublié ; **c)** un écran qui prévient quand une adresse inconnue va créer un compte neuf (faute de frappe). Sans mail, a) et b) demandent un moyen sûr de prouver qui on est. Ma proposition : **un lien d'invitation à usage unique, valable 7 jours**, que tu crées dans « Ferme » et envoies toi-même (SMS, WhatsApp) ; et pour l'oubli, **toi seul** (propriétaire) remets à zéro le mot de passe d'un salarié depuis « Ferme ». Ton propre oubli passe par moi (ticket à part si besoin). « Oui » suffit pour a), b) et c) ; dis lesquels sinon.
 3. Q58.2 tient toujours (journal des modifications consultable, sauvegardes chaque nuit hors de Neon, type d'abri qui suit la serre) : à prendre après ?
 
+### Q61 — « Jarvis » et irrigation en direct (posée le 2026-12-17, chantier « jumeau 2.0 »)
+
+Le chantier est lancé (T100 à T104). Pour écrire T105 (dicter au champ) et T106 (irrigation en direct), il me faut :
+
+1. **Modèle de langage** : je propose Claude (Anthropic), appelé par notre serveur, avec une clé que tu saisis toi-même dans Vercel. Coût estimé : quelques euros par mois pour un usage d'une ferme. D'accord ?
+2. **Reconnaissance vocale** : celle du téléphone (gratuite, mais demande le réseau sur Android) ou un service payant plus fiable au champ ? Je propose celle du téléphone pour commencer.
+3. **Rangs** : quand tu dis « en E1, rangs 1 et 2 cœur de pigeon », E1 est-elle une planche de 4 rangs (on crée une série qui occupe les rangs 1 et 2), ou chaque rang est-il déjà un emplacement à part dans ton plan ?
+4. **Irrigation** : quelle application ou quel automate pilote tes 60 vannes (marque, nom) ? A-t-il une API, un export, ou un accès en ligne ? Sans ça, T106 ne peut pas avancer.
+
 ## Questions ouvertes du brief
 
 - Nom du produit.
