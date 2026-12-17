@@ -236,14 +236,17 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T99](T99-calage-deux-points.md) | Importer un plan : calage en deux taps sur la photo — **critique** | T96 | fait |
 | [T100](T100-soleil-jour-nuit.md) | Jumeau 2.0 : le vrai soleil, le jour et la nuit (« Maintenant » et curseur d'heure) | T28c, T59 | fait |
 | [T104](T104-agent-lit-la-ferme.md) | « Jarvis » : l'agent lit la ferme (serveur MCP, lecture seule) — **critique** | T09, T94, T10 | fait |
+| [T108](T108-chapelles-fideles.md) | 3D : les chapelles d'une serre sont celles du plan, serre-module reconnaissable | T88, T91 | à faire |
+| [T110](T110-refaire-planches-zone.md) | Refaire les planches d'une zone ou d'une serre (6 par chapelle au lieu de 8) | T89, T97, T108 | à faire |
 | [T101](T101-rendu-belle.md) | Jumeau 2.0 : la vraie photo au sol, qualités « Champ » et « Belle » | T100, T28b, T28e | à faire |
 | [T102](T102-serres-plants-credibles.md) | Jumeau 2.0 : des serres et des plants crédibles | T101, T91, T35b, T46 | à faire |
 | [T103](T103-ferme-vivante.md) | Jumeau 2.0 : la ferme vit, de jour comme de nuit (équipements, arrosage, DAR) | T100, T102, T57, T58, T56 | à faire |
 | [T105](T105-jarvis-dictee.md) | « Jarvis » : dicter au champ, valider en un tap — **critique** | T104, T107, T12, T13 | à faire |
 | [T107](T107-agent-role-lecture-seule.md) | L'agent : rôle Postgres en lecture seule, suites de la relecture T104 — **critique** | T104 | à faire |
-| T106 | Irrigation en direct depuis l'application d'irrigation de Théophane | T103, T57 | à préciser (Q61) |
+| [T106](T106-irrigation-en-direct.md) | Irrigation en direct : l'application d'irrigation envoie, Planifications reçoit — **critique** | T57, T103, T09, T94 | à faire |
+| [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
-**Chantier « jumeau 2.0 » et « Jarvis »** (demande de Théophane du 2026-12-17 : un clone numérique beau, qui suit le jour et la nuit, et intelligent) : T100 et T104 d'abord, en parallèle (fichiers disjoints) ; puis T101, T102, T103 dans l'ordre. T105 (DeepSeek, voix du téléphone) après T104. T106 attend les précisions de Q61.4.
+**Chantier « jumeau 2.0 » et « Jarvis »** (demande de Théophane du 2026-12-17 : un clone numérique beau, qui suit le jour et la nuit, et intelligent) : T100 et T104 d'abord, en parallèle (fichiers disjoints) ; puis T101, T102, T103 dans l'ordre. **T108 d'abord** (bogue vu par Théophane le 17 décembre : chapelles inventées), puis T101, T102, T103. T107 en parallèle (fichiers disjoints), puis T105 (DeepSeek, voix du téléphone). T106 après T103 (l'application d'irrigation envoie, rien n'est stocké côté Planifications pour la piloter).
 
 Vue 3D et jumeau numérique (Q30, priorité de la semaine du 2026-10-07) : T27b et T28a d'abord, en parallèle (fichiers disjoints) ; puis T29 et T28s ; puis T28c et T28b ; puis T28d.
 
