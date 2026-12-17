@@ -8,7 +8,7 @@
  * géométrique (sans réfraction) ; le lever et le coucher prennent l'angle conventionnel de 90,833° (disque solaire et
  * réfraction moyenne).
  */
-import { dateDepuisJourAbsolu, jourAbsolu, type DateCalendaire } from '../dates/index.ts';
+import type { DateCalendaire } from '../dates/index.ts';
 
 const RAD = Math.PI / 180;
 const DEG = 180 / Math.PI;
@@ -43,6 +43,35 @@ interface Astre {
 }
 
 const modulo = (a: number, n: number): number => ((a % n) + n) % n;
+
+/*
+ * Calendrier grégorien <-> jours depuis 1970-01-01 (Howard Hinnant, « days_from_civil »). Recopié ici plutôt qu'importé de
+ * `dates/` : le morceau 3D de l'appli n'a pas à tirer le module des dates (budget du morceau, vite.config.ts).
+ */
+function jourAbsolu(d: DateCalendaire): number {
+  const annee = Number(d.slice(0, 4));
+  const mois = Number(d.slice(5, 7));
+  const jour = Number(d.slice(8, 10));
+  const a = mois <= 2 ? annee - 1 : annee;
+  const ere = Math.floor(a / 400);
+  const anneeDeLEre = a - ere * 400;
+  const jourDeLAnnee = Math.floor((153 * (mois + (mois > 2 ? -3 : 9)) + 2) / 5) + jour - 1;
+  const jourDeLEre = anneeDeLEre * 365 + Math.floor(anneeDeLEre / 4) - Math.floor(anneeDeLEre / 100) + jourDeLAnnee;
+  return ere * 146_097 + jourDeLEre - 719_468;
+}
+
+function dateDepuisJourAbsolu(n: number): DateCalendaire {
+  const z = n + 719_468;
+  const ere = Math.floor(z / 146_097);
+  const jourDeLEre = z - ere * 146_097;
+  const anneeDeLEre = Math.floor((jourDeLEre - Math.floor(jourDeLEre / 1460) + Math.floor(jourDeLEre / 36_524) - Math.floor(jourDeLEre / 146_096)) / 365);
+  const jourDeLAnnee = jourDeLEre - (365 * anneeDeLEre + Math.floor(anneeDeLEre / 4) - Math.floor(anneeDeLEre / 100));
+  const mp = Math.floor((5 * jourDeLAnnee + 2) / 153);
+  const jour = jourDeLAnnee - Math.floor((153 * mp + 2) / 5) + 1;
+  const mois = mp < 10 ? mp + 3 : mp - 9;
+  const annee = anneeDeLEre + ere * 400 + (mois <= 2 ? 1 : 0);
+  return `${String(annee).padStart(4, '0')}-${String(mois).padStart(2, '0')}-${String(jour).padStart(2, '0')}` as DateCalendaire;
+}
 
 /** Déclinaison et équation du temps à un instant UTC (NOAA). */
 function astreA(instantUtc: number): Astre {

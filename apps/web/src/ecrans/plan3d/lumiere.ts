@@ -25,22 +25,25 @@ export interface Lumiere {
   readonly ciel: { readonly haut: string; readonly bas: string };
 }
 
+/** Une couleur de la lumière ou du ciel, en 0xRRGGBB : une teinte physique de la scène, pas un jeton de l'interface. */
+type Teinte = number;
+
 const RAD = Math.PI / 180;
 
 const INTENSITE_DIRECTE_JOUR = 1.8;
 const INTENSITE_AMBIANTE_JOUR = 1.6;
 const INTENSITE_AMBIANTE_NUIT = 1.45;
-const AMBIANTE_NUIT = '#B4C4F0';
-const BLANC = '#FFFFFF';
-const SOLEIL_BAS = '#FF9A4D';
+const AMBIANTE_NUIT: Teinte = 0xB4C4F0;
+const BLANC: Teinte = 0xFFFFFF;
+const SOLEIL_BAS: Teinte = 0xFF9A4D;
 
-interface Ciel {
-  readonly haut: string;
-  readonly bas: string;
+interface CielTeintes {
+  readonly haut: Teinte;
+  readonly bas: Teinte;
 }
-const CIEL_NUIT: Ciel = { haut: '#070D24', bas: '#16224A' };
-const CIEL_CREPUSCULE: Ciel = { haut: '#2B3F7A', bas: '#E9885A' };
-const CIEL_JOUR: Ciel = { haut: '#4F9BE0', bas: '#CBE6F7' };
+const CIEL_NUIT: CielTeintes = { haut: 0x070D24, bas: 0x16224A };
+const CIEL_CREPUSCULE: CielTeintes = { haut: 0x2B3F7A, bas: 0xE9885A };
+const CIEL_JOUR: CielTeintes = { haut: 0x4F9BE0, bas: 0xCBE6F7 };
 const H_NUIT = -14;
 const H_CREPUSCULE = -3;
 const H_JOUR = 12;
@@ -52,20 +55,19 @@ function lisse(a: number, b: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function canaux(hex: string): [number, number, number] {
-  const n = Number.parseInt(hex.slice(1), 16);
+function canaux(n: Teinte): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** Mélange de deux couleurs #rrggbb en sRGB ; `t` = 0 donne `a`, 1 donne `b`. */
-export function melanger(a: string, b: string, t: number): string {
+/** Mélange de deux teintes en sRGB ; `t` = 0 donne `a`, 1 donne `b` ; rend « #rrggbb ». */
+export function melanger(a: Teinte, b: Teinte, t: number): string {
   const [ar, ag, ab] = canaux(a);
   const [br, bg, bb] = canaux(b);
   const v = (x: number, y: number): string => Math.round(x + (y - x) * t).toString(16).padStart(2, '0');
   return `#${v(ar, br)}${v(ag, bg)}${v(ab, bb)}`.toUpperCase();
 }
 
-function cielA(hauteurDeg: number): Ciel {
+function cielA(hauteurDeg: number): Lumiere['ciel'] {
   if (hauteurDeg <= H_CREPUSCULE) {
     const t = lisse(H_NUIT, H_CREPUSCULE, hauteurDeg);
     return { haut: melanger(CIEL_NUIT.haut, CIEL_CREPUSCULE.haut, t), bas: melanger(CIEL_NUIT.bas, CIEL_CREPUSCULE.bas, t) };

@@ -128,3 +128,17 @@ describe('heure de Paris (table des changements d’heure, sans fuseau du systè
     expect(instantUtcDepuisParis(jour('2026-01-15'), 24 * 60)).toBe(Date.parse('2026-01-15T23:00:00Z'));
   });
 });
+
+describe('calendrier interne (même résultat que le module des dates)', () => {
+  it('heureParis retrouve le jour de Paris sur toute l’année 2026 et autour du 29 février 2028', () => {
+    for (const [instant, attendu] of [
+      ['2026-01-01T00:00:00Z', '2026-01-01'],
+      ['2026-12-31T23:30:00Z', '2027-01-01'],
+      ['2028-02-28T23:30:00Z', '2028-02-29'],
+      ['2028-02-29T23:30:00Z', '2028-03-01'],
+      ['2100-02-28T12:00:00Z', '2100-02-28'],
+    ] as const) {
+      expect(heureParis(Date.parse(instant)).jour).toBe(attendu);
+    }
+  });
+});
