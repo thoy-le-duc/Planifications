@@ -43,11 +43,11 @@ Dans chaque session, la session elle-même est le **chef d'équipe** ; les autre
 | Relecteur | Relit le diff contre le ticket, les sept principes et `CLAUDE.md` ; cherche les bugs, les cas oubliés, les nombres à virgule flottante, les `Date` avec fuseau ; renvoie une liste de 15 lignes au plus | Corriger lui-même |
 | Lecteur de CI | Lit les journaux d'un run rouge (`get_job_logs` avec `failed_only`, `run_id`, `tail_lines`) et les résume en 20 lignes au plus | Corriger ; le chef d'équipe n'appelle jamais `get_job_logs` lui-même |
 
-Déroulé d'un ticket : tests rouges → développeur → relecteur → corrections du développeur → nouvelle relecture si le relecteur a trouvé un problème bloquant → PR.
+Déroulé d'un ticket normal : `developpeur` (tests rouges puis code) → `relecteur` → corrections → PR. Ticket critique : `testeur` → `developpeur-critique` → `relecteur-critique` → corrections → contre-relecture → PR. Chaque ticket livre un changement visible dans l'appli (voir `docs/demarrage.md`).
 
 **Sobriété** (décision de Théophane, 2026-10-01) : économiser les jetons sans rogner sur ce qui garde `main` vert.
 
-- **Deux passages de relecture au plus par ticket** : une relecture, puis une contre-relecture des correctifs. Ce que le second passage trouve encore se corrige dans la même PR, avant la fusion (voir « Fusion ») ; seul un vrai hors-périmètre part dans un ticket de suite. Stock, sécurité, isolement entre fermes : on continue jusqu'à zéro faille.
+- **Relectures (méthode allégée du 2026-12-18)** : ticket normal, **un seul passage** ; ticket critique, une relecture puis une contre-relecture des correctifs, **sans troisième passage** : ce qui reste part dans un ticket de suite noté au journal. Le « jusqu'à zéro faille » est abandonné : il a coûté quatre relectures à T107 pour un agent pas encore branché.
 - **Suivi des PR léger** : le chef vérifie la CI par un point de contrôle programmé plutôt qu'en s'abonnant à chaque événement de la PR.
 - **Tickets petits et bornés** : un ticket = une règle ou un écran ; les cas limites qu'on découvre **hors du périmètre** deviennent des tickets de suite plutôt que d'agrandir le ticket en cours, et les petites demandes d'une même zone sont regroupées en un seul ticket (voir « Fusion »).
 - **Jeux e2e** : lancer `pnpm e2e` ou `pnpm e2e:demo` tels quels ; ne jamais les envelopper dans `scripts/verrou-e2e.sh` (ils prennent déjà le verrou).

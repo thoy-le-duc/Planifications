@@ -239,7 +239,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T108](T108-chapelles-fideles.md) | 3D : les chapelles d'une serre sont celles du plan, serre-module reconnaissable | T88, T91 | fait |
 | [T110](T110-refaire-planches-zone.md) | Refaire les planches d'une zone ou d'une serre | T89, T97, T108 | à préciser (Q62) |
 | [T112](T112-serre-module.md) | Serre-module : un seul bâtiment pour plusieurs cultures (grande serre, serre à légumes) | T88, T108, T96 | fait |
-| [T112b](T112b-module-enregistre.md) | Serre-module : enregistrer le regroupement, écran « Regrouper en un module » — **critique** | T112 | à faire |
+| [T112b](T112b-module-enregistre.md) | Serre-module : écran « Regrouper en un module » et enregistrement (base, synchro) — **critique** | T112 | à faire |
 | [T101](T101-rendu-belle.md) | Jumeau 2.0 : la vraie photo au sol, qualités « Champ » et « Belle » | T100, T28b, T28e | en revue (PR #302, CI verte, attend ton accord sur les captures) |
 | [T102](T102-serres-plants-credibles.md) | Jumeau 2.0 : des serres et des plants crédibles | T101, T91, T35b, T46 | à faire |
 | [T103](T103-ferme-vivante.md) | Jumeau 2.0 : la ferme vit, de jour comme de nuit (équipements, arrosage, DAR) | T100, T102, T57, T58, T56 | à faire |
@@ -249,6 +249,8 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T106](T106-irrigation-en-direct.md) | Irrigation en direct : l'application d'irrigation envoie, Planifications reçoit — **critique** | T57, T103, T09, T94 | à faire |
 | [T111](T111-arbres-haies-bassins.md) | Arbres, haies, bassins et cours : plan, import et 3D — **critique** | T95, T61, T101 | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
+
+**Ordre du 2026-12-18 (méthode allégée)** : d'abord ce que Théophane répond à Q63 (ce qui l'empêche d'utiliser l'appli chaque jour). Sinon : T101 dès son accord (PR #302), puis **T112b** (le regroupement des serres à l'écran), T102, T103. T107b attend que l'agent soit branché (T105). Chaque ticket doit changer quelque chose de visible dans l'appli.
 
 **Chantier « jumeau 2.0 » et « Jarvis »** (demande de Théophane du 2026-12-17 : un clone numérique beau, qui suit le jour et la nuit, et intelligent) : T100 et T104 d'abord, en parallèle (fichiers disjoints) ; puis T101, T102, T103 dans l'ordre. **T108 d'abord** (bogue vu par Théophane le 17 décembre : chapelles inventées), puis T101, T102, T103. T107 en parallèle (fichiers disjoints), puis T105 (DeepSeek, voix du téléphone). T106 après T103 (l'application d'irrigation envoie, rien n'est stocké côté Planifications pour la piloter).
 
