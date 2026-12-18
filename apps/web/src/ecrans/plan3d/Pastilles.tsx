@@ -9,7 +9,7 @@
 import type { RefObject } from 'react';
 import { Vector3, type Camera } from 'three';
 import { etiquettesACacher, type EtiquetteEcran } from './etiquettes-visibles.ts';
-import { LARGEUR_GROUPE_PX, libelleGroupe, regrouper, type ElementPastille } from './pastilles-groupes.ts';
+import { LARGEUR_GROUPE_PX, libelleGroupe, regrouper, type ElementPastille, type GroupePastilles } from './pastilles-groupes.ts';
 import type { Pastille3d } from './travaux.ts';
 
 /** Hauteur (m) des pastilles au-dessus du sol : au-dessus des plants et de leurs tuteurs. */
@@ -56,9 +56,13 @@ interface Pose {
   hauteur: number;
   pastilles: readonly PointPose[];
   version: number;
+  camera: Camera;
   /** T113 : dernier masquage des étiquettes (ids à cacher) et son heure ; au plus un recalcul toutes les `PAS_MASQUAGE_MS`. */
   masquage: { t: number; cachees: ReadonlySet<string> };
   minuterie: ReturnType<typeof setTimeout> | null;
+  /** T114 : dernier regroupement des pastilles et son heure (même pas que le masquage) ; `epoque` : polices chargées à ce moment-là. */
+  groupage: { t: number; groupes: readonly GroupePastilles[] };
+  epoque: number;
 }
 const PAS_MASQUAGE_MS = 150;
 const poses = new WeakMap<HTMLElement, Pose>();
@@ -89,14 +93,19 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
   camera.updateMatrixWorld();
   let pose = poses.get(couche);
   if (pose === undefined) {
-    pose = { vue: new Float64Array(32).fill(Number.NaN), largeur, hauteur, pastilles, version: versionPastilles, masquage: { t: -Infinity, cachees: new Set() }, minuterie: null };
+    pose = { vue: new Float64Array(32).fill(Number.NaN), largeur, hauteur, pastilles, version: versionPastilles, camera, masquage: { t: -Infinity, cachees: new Set() }, minuterie: null, groupage: { t: -Infinity, groupes: [] }, epoque: epoquePolices };
     poses.set(couche, pose);
-  } else if (!cameraChangee(pose.vue, camera) && pose.largeur === largeur && pose.hauteur === hauteur && pose.pastilles === pastilles && (couche.dataset.evitePastilles !== 'oui' || pose.version === versionPastilles)) return;
+  } else if (!cameraChangee(pose.vue, camera) && pose.largeur === largeur && pose.hauteur === hauteur && pose.pastilles === pastilles && pose.epoque === epoquePolices && (couche.dataset.evitePastilles !== 'oui' || pose.version === versionPastilles)) return;
   cameraChangee(pose.vue, camera);
-  if (pose.pastilles !== pastilles || pose.largeur !== largeur || pose.hauteur !== hauteur) pose.masquage = { t: -Infinity, cachees: new Set() };
+  if (pose.pastilles !== pastilles || pose.largeur !== largeur || pose.hauteur !== hauteur || pose.epoque !== epoquePolices) {
+    pose.masquage = { t: -Infinity, cachees: new Set() };
+    pose.groupage = { t: -Infinity, groupes: [] };
+  }
+  pose.epoque = epoquePolices;
   pose.largeur = largeur;
   pose.hauteur = hauteur;
   pose.pastilles = pastilles;
+  pose.camera = camera;
   pose.version = versionPastilles;
   // T113 : une couche `data-sans-chevauchement="oui"` cache, parmi deux éléments qui se recouvrent, le plus lointain.
   const sansChevauchement = couche.dataset.sansChevauchement === 'oui';
@@ -117,7 +126,13 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
     const dessus = pastille.hauteur !== undefined;
     posees.push({ id: String(i), el, px, py, dessus, profondeur: point.z });
   });
-  if (groupes) regrouperPosees(posees);
+  const maintenant = performance.now();
+  if (groupes) {
+    // Regroupement recalculé au plus toutes les 150 ms ; entre-temps on rejoue le dernier (les positions suivent la caméra).
+    if (maintenant - pose.groupage.t >= PAS_MASQUAGE_MS) pose.groupage = { t: maintenant, groupes: calculerGroupes(posees) };
+    else repasserAPlusTard(couche, pose);
+    appliquerGroupes(posees, pose.groupage.groupes);
+  }
   if (evite && hote !== null) eviterPastilles(posees, rectsPastilles.get(hote) ?? []);
   for (const p of posees) {
     p.el.style.transform = `translate(${String(p.px)}px, ${String(p.py)}px) translate(-50%, ${p.dessus ? '-100%' : '-50%'})`;
@@ -135,16 +150,8 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
     return { id: p.id, el: p.el, x: p.px, y: p.dessus ? p.py - h / 2 : p.py, largeur: l, hauteur: h, profondeur: p.profondeur };
   });
   // Le masquage n'est recalculé qu'au plus toutes les 150 ms ; entre-temps on rejoue le dernier, et un dernier calcul a lieu à l'arrêt.
-  const maintenant = performance.now();
   if (maintenant - pose.masquage.t >= PAS_MASQUAGE_MS) pose.masquage = { t: maintenant, cachees: etiquettesACacher(candidates) };
-  else if (pose.minuterie === null) {
-    const enCours = pose;
-    enCours.minuterie = setTimeout(() => {
-      enCours.minuterie = null;
-      enCours.vue.fill(Number.NaN);
-      placerPastilles(couche, camera, enCours.largeur, enCours.hauteur, enCours.pastilles);
-    }, PAS_MASQUAGE_MS);
-  }
+  else repasserAPlusTard(couche, pose);
   for (const c of candidates) if (pose.masquage.cachees.has(c.id)) c.el.style.visibility = 'hidden';
 }
 
@@ -171,9 +178,16 @@ const rectsPastilles = new WeakMap<HTMLElement, readonly Rect[]>();
 let versionPastilles = 0;
 
 /** Largeur et hauteur d'un élément, mesurées UNE fois par texte et par état (cache) : aucune lecture de la page à chaque image. */
+/** T114 : change quand les polices sont chargées (les tailles mesurées avant ne valent plus). */
+let epoquePolices = 0;
+if (typeof document !== 'undefined' && 'fonts' in document) {
+  void document.fonts.ready.then(() => {
+    epoquePolices += 1;
+  });
+}
 const tailles = new WeakMap<HTMLElement, { readonly cle: string; readonly l: number; readonly h: number }>();
 function taille(el: HTMLElement): { readonly l: number; readonly h: number } {
-  const cle = `${el.textContent}|${el.dataset.actif ?? ''}`;
+  const cle = `${String(epoquePolices)}|${el.textContent}|${el.dataset.actif ?? ''}`;
   const connue = tailles.get(el);
   if (connue?.cle === cle) return connue;
   const groupe = el.dataset.groupe;
@@ -191,25 +205,45 @@ function rectDe(p: Posee): Rect {
   return { x: p.px - largeur / 2, y: p.dessus ? p.py - h : p.py - h / 2, largeur, hauteur: h };
 }
 
-/** Les pastilles qui se toucheraient : une seule, « N travaux », au milieu ; les autres sont cachées. */
-function regrouperPosees(posees: Posee[]): void {
+/** Un dernier calcul a lieu à l'arrêt de la caméra : une repasse est programmée si aucune ne l'est. */
+function repasserAPlusTard(couche: HTMLElement, pose: Pose): void {
+  if (pose.minuterie !== null) return;
+  pose.minuterie = setTimeout(() => {
+    pose.minuterie = null;
+    pose.vue.fill(Number.NaN);
+    placerPastilles(couche, pose.camera, pose.largeur, pose.hauteur, pose.pastilles);
+  }, PAS_MASQUAGE_MS);
+}
+
+/** Les pastilles qui se toucheraient (calcul). */
+function calculerGroupes(posees: readonly Posee[]): GroupePastilles[] {
   const elements: ElementPastille[] = posees.map((p) => {
     const { l, h } = taille(p.el);
     return { id: p.id, x: p.px, y: p.py, largeur: l, hauteur: h, nombre: Number(p.el.dataset.nombre ?? '1'), fixe: p.el.dataset.actif === 'oui' || p.el.dataset.autre === 'oui' };
   });
-  const groupes = regrouper(elements);
-  const parId = new Map(posees.map((p) => [p.id, p]));
+  return regrouper(elements);
+}
+
+/** Une seule pastille « N travaux » par groupe, au milieu de ses membres (positions du jour) ; les autres membres sont cachés. */
+function appliquerGroupes(posees: readonly Posee[], groupes: readonly GroupePastilles[]): void {
   for (const p of posees) if (p.el.dataset.groupe !== undefined) delete p.el.dataset.groupe;
   for (const g of groupes) {
-    for (const m of g.membres) {
-      const p = parId.get(m);
-      if (p !== undefined && m !== g.chef) p.el.style.visibility = 'hidden';
+    let sx = 0;
+    let sy = 0;
+    let n = 0;
+    let chef: Posee | undefined;
+    for (const p of posees) {
+      if (!g.membres.includes(p.id)) continue;
+      sx += p.px;
+      sy += p.py;
+      n += 1;
+      if (p.id === g.chef) chef = p;
+      else p.el.style.visibility = 'hidden';
     }
-    const chef = parId.get(g.chef);
-    if (chef === undefined) continue;
+    if (chef === undefined || n < 2) continue;
     chef.el.dataset.groupe = libelleGroupe(g.nombre);
-    chef.px = g.x;
-    chef.py = g.y;
+    chef.px = sx / n;
+    chef.py = sy / n;
   }
 }
 

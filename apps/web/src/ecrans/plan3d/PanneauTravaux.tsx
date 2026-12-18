@@ -6,7 +6,7 @@
  * vivante annonce le travail actif (l'ouvrier qui ne regarde pas l'écran l'entend), et un message
  * dit quand la lecture des travaux a échoué.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { travailSuivant, type Travail3d } from './choix-travail.ts';
 
 export interface ProprietesPanneauTravaux3d {
@@ -29,7 +29,22 @@ function surTelephone(): boolean {
 }
 
 export function PanneauTravaux3d({ travaux, actif, surChoisir, replieDepart, erreur = false }: ProprietesPanneauTravaux3d) {
-  const [replie, setReplie] = useState(() => replieDepart ?? surTelephone());
+  const [telephone, setTelephone] = useState(surTelephone);
+  /** Le choix de l'utilisateur (tap sur la flèche) : il prime sur le réglage par défaut, rotation comprise. */
+  const [choix, setChoix] = useState<boolean | null>(null);
+  const replie = choix ?? replieDepart ?? telephone;
+  // Rotation, redimensionnement : le réglage par défaut suit l'écran (tant que l'utilisateur n'a pas choisi).
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const requete = window.matchMedia('(max-width: 1023px)');
+    const surChangement = () => {
+      setTelephone(requete.matches);
+    };
+    requete.addEventListener('change', surChangement);
+    return () => {
+      requete.removeEventListener('change', surChangement);
+    };
+  }, []);
   if (travaux.length === 0 && !erreur) return null;
   const suivant = travailSuivant(travaux, actif);
   const annonce = actif === null ? '' : (travaux.find((t) => t.rang === actif)?.texte ?? '');
@@ -56,7 +71,7 @@ export function PanneauTravaux3d({ travaux, actif, surChoisir, replieDepart, err
           aria-expanded={!replie}
           aria-label={replie ? 'Déplier les travaux du jour' : 'Replier les travaux du jour'}
           onClick={() => {
-            setReplie((r) => !r);
+            setChoix(!replie);
           }}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transform: replie ? 'rotate(180deg)' : undefined }}>
