@@ -746,6 +746,17 @@
   visibility: hidden;
 }
 
+.plan3d-pastille[data-groupe] {
+  padding: 0 14px;
+  font-size: 0;
+}
+
+/* T114 : pastilles qui se toucheraient : une seule, « N travaux » (le texte vient de l'attribut, le disque garde son chiffre pour les lecteurs). */
+.plan3d-pastille[data-groupe]::after {
+  content: attr(data-groupe);
+  font-size: 17px;
+}
+
 .plan3d-pastille-retard {
   background: var(--couleur-orange);
   color: var(--couleur-sur-orange);
@@ -1074,6 +1085,19 @@
 
   .plan3d-travaux-liste {
     max-height: 92px;
+  }
+
+  /* T114 : replié, une ligne fine au-dessus de la barre (« 9 travaux aujourd'hui » et la flèche) ; « Suivant » reste visible. */
+  .plan3d-travaux[data-replie='oui'] .plan3d-travaux-tete {
+    padding: 0 var(--espace-xs) 0 var(--espace-m);
+  }
+
+  .plan3d-travaux[data-replie='oui'] .plan3d-travaux-replier {
+    min-height: 48px;
+  }
+
+  .plan3d-travaux[data-replie='oui'] .plan3d-travaux-titre {
+    font-size: 15px;
   }
 
   .plan3d-travail-aller {

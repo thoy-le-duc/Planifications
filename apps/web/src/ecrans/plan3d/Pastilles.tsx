@@ -9,6 +9,7 @@
 import type { RefObject } from 'react';
 import { Vector3, type Camera } from 'three';
 import { etiquettesACacher, type EtiquetteEcran } from './etiquettes-visibles.ts';
+import { LARGEUR_GROUPE_PX, libelleGroupe, regrouper, type ElementPastille } from './pastilles-groupes.ts';
 import type { Pastille3d } from './travaux.ts';
 
 /** Hauteur (m) des pastilles au-dessus du sol : au-dessus des plants et de leurs tuteurs. */
@@ -23,13 +24,14 @@ export interface PastilleDessinee {
 /** Les disques, dans l'ordre de `pastilles` (placerPastilles les retrouve par leur rang). */
 export function CouchePastilles({ pastilles, actif, couche }: { readonly pastilles: readonly PastilleDessinee[]; readonly actif: string | null; readonly couche: RefObject<HTMLDivElement | null> }) {
   return (
-    <div ref={couche} data-testid="pastilles-3d" className="plan3d-pastilles" aria-hidden="true">
+    <div ref={couche} data-testid="pastilles-3d" data-groupes="oui" className="plan3d-pastilles" aria-hidden="true">
       {pastilles.map(({ pastille, retard }) => (
         <span
           key={pastille.planche}
           data-planche={pastille.planche}
           data-actif={pastille.planche === actif ? 'oui' : 'non'}
           data-autre={pastille.autre === true ? 'oui' : 'non'}
+          data-nombre={pastille.numeros.length}
           className={pastille.autre === true ? 'plan3d-pastille plan3d-pastille-autre' : retard ? 'plan3d-pastille plan3d-pastille-retard' : 'plan3d-pastille'}
         >
           {pastille.libelle}
@@ -64,8 +66,16 @@ const tailles = new WeakMap<HTMLElement, { readonly cle: string; readonly l: num
 /** Le masquage ne se calcule qu'à l'arrêt : après ce délai sans nouvelle pose. */
 const ARRET_MASQUAGE_MS = 150;
 
+/** T114 : change quand les polices sont chargées (les tailles mesurées avant ne valent plus). */
+let epoquePolices = 0;
+if (typeof document !== 'undefined' && 'fonts' in document) {
+  void document.fonts.ready.then(() => {
+    epoquePolices += 1;
+  });
+}
+
 function tailleDe(el: HTMLElement, largeurCouche: number): { readonly l: number; readonly h: number } {
-  const cle = `${String(largeurCouche)}|${el.textContent}`;
+  const cle = `${String(epoquePolices)}|${String(largeurCouche)}|${el.textContent}|${el.dataset.actif ?? ''}`;
   const connue = tailles.get(el);
   if (connue?.cle === cle) return connue;
   const mesuree = { cle, l: el.offsetWidth, h: el.offsetHeight };
@@ -123,7 +133,8 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
     if (visible) el.style.transform = `translate(${String(((point.x + 1) / 2) * largeur)}px, ${String(((1 - point.y) / 2) * hauteur)}px) translate(-50%, ${dessus ? '-100%' : '-50%'})`;
   });
   // T113 : une couche `data-sans-chevauchement="oui"` cache, parmi deux éléments qui se recouvrent, le plus lointain, mais seulement à l'arrêt : aucun travail de plus pendant que la caméra bouge.
-  if (pose.telephone && couche.dataset.sansChevauchement === 'oui' && pose.minuterie === null) armerMasquage(couche, camera, pose);
+  // T114 (téléphone seulement) : regroupement des pastilles, noms de serres au-dessus d'elles, masquage : tout à l'arrêt.
+  if (pose.telephone && (couche.dataset.sansChevauchement === 'oui' || couche.dataset.groupes === 'oui') && pose.minuterie === null) armerMasquage(couche, camera, pose);
 }
 
 function armerMasquage(couche: HTMLElement, camera: Camera, pose: Pose): void {
@@ -135,13 +146,15 @@ function armerMasquage(couche: HTMLElement, camera: Camera, pose: Pose): void {
       return;
     }
     pose.minuterie = null;
-    masquer(couche, camera, pose);
+    if (couche.dataset.groupes === 'oui') grouper(couche, camera, pose);
+    else masquer(couche, camera, pose);
   };
   pose.minuterie = setTimeout(verifier, ARRET_MASQUAGE_MS);
 }
 
 /** À l'arrêt : mesure les étiquettes visibles (une fois chacune) et cache la plus lointaine de chaque paire qui se chevauche. */
 function masquer(couche: HTMLElement, camera: Camera, pose: Pose): void {
+  const hote = couche.parentElement;
   const candidates: EtiquetteEcran[] = [];
   const elements = new Map<string, HTMLElement>();
   pose.pastilles.forEach(({ pastille }, i) => {
@@ -153,10 +166,81 @@ function masquer(couche: HTMLElement, camera: Camera, pose: Pose): void {
     const { l, h } = tailleDe(el, pose.largeur);
     const id = String(i);
     elements.set(id, el);
-    candidates.push({ id, x: px, y: pastille.hauteur === undefined ? py : py - h / 2, largeur: l, hauteur: h, profondeur: point.z });
+    let bas = py;
+    if (pastille.hauteur !== undefined && couche.dataset.evitePastilles === 'oui' && hote !== null) {
+      // T114 : le nom monte au-dessus de toute pastille qu'il recouvrirait.
+      for (let passe = 0; passe < 4; passe += 1) {
+        const nom: Rect = { x: px - l / 2, y: bas - h, largeur: l, hauteur: h };
+        const gene = (rectsPastilles.get(hote) ?? []).find((r) => recouvre(nom, r));
+        if (gene === undefined) break;
+        bas = gene.y - MARGE_NOM_PX;
+      }
+      if (bas !== py) el.style.transform = `translate(${String(px)}px, ${String(bas)}px) translate(-50%, -100%)`;
+    }
+    candidates.push({ id, x: px, y: pastille.hauteur === undefined ? bas : bas - h / 2, largeur: l, hauteur: h, profondeur: point.z });
   });
   for (const id of etiquettesACacher(candidates)) {
     const el = elements.get(id);
     if (el !== undefined) el.style.visibility = 'hidden';
+  }
+}
+
+interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly largeur: number;
+  readonly hauteur: number;
+}
+const MARGE_NOM_PX = 3;
+const recouvre = (a: Rect, b: Rect): boolean => a.x < b.x + b.largeur && b.x < a.x + a.largeur && a.y < b.y + b.hauteur && b.y < a.y + a.hauteur;
+
+/** Ce que les pastilles occupent après leur regroupement, par parent de couche : les noms de bâtiments les évitent. */
+const rectsPastilles = new WeakMap<HTMLElement, readonly Rect[]>();
+
+/** À l'arrêt, au téléphone : les pastilles qui se touchent deviennent une seule « N travaux » ; puis les noms de bâtiments sont replacés au-dessus. */
+function grouper(couche: HTMLElement, camera: Camera, pose: Pose): void {
+  const visibles: { readonly el: HTMLElement; px: number; py: number }[] = [];
+  pose.pastilles.forEach(({ pastille }, i) => {
+    const el = couche.children[i];
+    if (!(el instanceof HTMLElement) || el.style.visibility !== 'visible') return;
+    delete el.dataset.groupe;
+    point.set(pastille.x, HAUTEUR_PASTILLE_M, pastille.z).project(camera);
+    visibles.push({ el, px: ((point.x + 1) / 2) * pose.largeur, py: ((1 - point.y) / 2) * pose.hauteur });
+  });
+  const elements: ElementPastille[] = visibles.map((v, i) => {
+    const { l, h } = tailleDe(v.el, pose.largeur);
+    return { id: String(i), x: v.px, y: v.py, largeur: l, hauteur: h, nombre: Number(v.el.dataset.nombre ?? '1'), fixe: v.el.dataset.actif === 'oui' || v.el.dataset.autre === 'oui' };
+  });
+  for (const g of regrouper(elements)) {
+    for (const m of g.membres) {
+      const v = visibles[Number(m)];
+      if (v === undefined) continue;
+      if (m !== g.chef) v.el.style.visibility = 'hidden';
+      else {
+        v.el.dataset.groupe = libelleGroupe(g.nombre);
+        v.el.style.transform = `translate(${String(g.x)}px, ${String(g.y)}px) translate(-50%, -50%)`;
+      }
+    }
+  }
+  const occupes: Rect[] = [];
+  for (const [i, v] of visibles.entries()) {
+    if (v.el.style.visibility === 'hidden') continue;
+    const { h } = tailleDe(v.el, pose.largeur);
+    const e = elements[i];
+    const groupe = v.el.dataset.groupe !== undefined;
+    const largeur = groupe ? LARGEUR_GROUPE_PX : (e?.largeur ?? 0);
+    const cx = groupe ? Number(/translate\(([-\d.e]+)px/.exec(v.el.style.transform)?.[1] ?? v.px) : v.px;
+    const cy = groupe ? Number(/translate\([-\d.e]+px, ([-\d.e]+)px/.exec(v.el.style.transform)?.[1] ?? v.py) : v.py;
+    occupes.push({ x: cx - largeur / 2, y: cy - h / 2, largeur, hauteur: h });
+  }
+  const hote = couche.parentElement;
+  if (hote === null) return;
+  rectsPastilles.set(hote, occupes);
+  // Les noms de bâtiments sont replacés maintenant que l'on sait où sont les pastilles.
+  const noms = hote.querySelector<HTMLElement>(':scope > [data-evite-pastilles="oui"]');
+  const poseNoms = noms === null ? undefined : poses.get(noms);
+  if (noms !== null && poseNoms !== undefined) {
+    poseNoms.vue.fill(Number.NaN);
+    placerPastilles(noms, camera, poseNoms.largeur, poseNoms.hauteur, poseNoms.pastilles);
   }
 }

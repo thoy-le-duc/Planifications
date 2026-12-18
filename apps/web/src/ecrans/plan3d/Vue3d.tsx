@@ -1552,7 +1552,11 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   useLayoutEffect(() => {
     pastillesRef.current = pastillesDessinees;
     const taille = derniereTaille.current;
-    if (couchePastilles.current !== null && derniereCamera.current !== null && taille !== null) placerPastilles(couchePastilles.current, derniereCamera.current, taille.width, taille.height, pastillesDessinees);
+    if (couchePastilles.current !== null && derniereCamera.current !== null && taille !== null) {
+      placerPastilles(couchePastilles.current, derniereCamera.current, taille.width, taille.height, pastillesDessinees);
+      // T114 : les noms de bâtiments évitent les pastilles : ils sont replacés juste après elles.
+      if (coucheAbris.current !== null) placerPastilles(coucheAbris.current, derniereCamera.current, taille.width, taille.height, reperesAbris.current);
+    }
   }, [pastillesDessinees]);
 
   // Un travail choisi (tap d'une ligne, « Suivant ») : la caméra vole vers sa planche, qui est mise en évidence.
