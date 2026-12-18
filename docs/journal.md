@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-18 — T112 : regrouper des serres en un module (cœur)
+
+- **Fait** : le cœur regroupe des serres alignées en un seul bâtiment (`regrouperEnModule`, annulable à l'identique) : serre à légumes F, M, E → 6 chapelles × 3 tronçons, allée de 4,70 m déduite, 18 zones gardées avec leurs planches ; grande serre → 13 chapelles, « Asperges 1 » sur les chapelles 4 à 7. Refus clairs (orientation, largeur de chapelle, décalage, écarts inégaux, zones partagées, parentes différentes). Le fichier de plan accepte `chapelles: "4-7"` et `troncon`. Tests rouges du testeur d'abord ; relecture et contre-relecture critiques sans bloquant, remarques corrigées.
+- **Décidé** : l'écran « Regrouper » et l'enregistrement partent dans **T112b (critique)** : la synchro refuse de changer la zone parente d'une zone et aucune colonne ne garde les chapelles d'une zone. Choix du chef : trois colonnes explicites (`chapelle_debut`, `chapelle_fin`, `troncon`) plutôt qu'un rangement déduit des contours ; à contredire si besoin. Test T95 modifié : `chapelles: null` dans l'exemple attendu (nouvelle clé). Cotes du ticket suivies (41,5 m par serre, allée 4,70 m) alors que T108 parle de 40 m et 4,40 m.
+- **Bloquant** : rien pour le cœur. Le regroupement ne sera visible dans l'appli qu'avec T112b.
+
 ## 2026-12-17 — T108 : la 3D dessine les chapelles du plan, serre-module verte
 
 - **Fait** : la 3D inventait une chapelle tous les 4 à 10 m (10 arceaux sur la serre à légumes au lieu de 6) ; elle lit maintenant la grille de la serre. Poteaux sur chaque ligne entre chapelles et sur les parois, rangées réparties également sur chaque tronçon (40 m → 10 travées de 4,44 m), allées en sable visibles, gouttières vertes ; une serre sans grille a une seule nef. Tests rouges d'abord ; relecture avec capture : un bloquant (deux rangées à 0,40 m avant chaque allée) corrigé, avec les allées, les poteaux des parois et des garde-fous.
