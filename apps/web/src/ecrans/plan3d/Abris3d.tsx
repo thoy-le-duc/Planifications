@@ -92,7 +92,7 @@ export function Abris3d({ porte, fermeId, batiments, couche, surEtat, aujourdhui
 
   return (
     <>
-      <div ref={couche} data-testid="abris-3d" data-sans-chevauchement="oui" className="plan3d-abris">
+      <div ref={couche} data-testid="abris-3d" data-sans-chevauchement="oui" data-evite-pastilles="oui" className="plan3d-abris">
         {reperes.map(({ b, e }) => (
           <button
             key={b.id}

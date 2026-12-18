@@ -14,7 +14,7 @@ export interface ProprietesPanneauTravaux3d {
   /** Rang du travail mis en évidence, ou null. */
   readonly actif: number | null;
   readonly surChoisir: (rang: number) => void;
-  /** Replié à l'ouverture (faux par défaut). */
+  /** Replié à l'ouverture (T114 : par défaut, replié au téléphone, ouvert ailleurs). */
   readonly replieDepart?: boolean;
   /** La lecture des travaux a échoué (T37b) : un message le dit, même sans travaux. */
   readonly erreur?: boolean;
@@ -23,15 +23,20 @@ export interface ProprietesPanneauTravaux3d {
 /** Phrase du panneau quand la lecture des travaux échoue. */
 export const TEXTE_ERREUR_TRAVAUX = 'Impossible de lire les travaux du jour';
 
-export function PanneauTravaux3d({ travaux, actif, surChoisir, replieDepart = false, erreur = false }: ProprietesPanneauTravaux3d) {
-  const [replie, setReplie] = useState(replieDepart);
+/** Le téléphone : la largeur où la vue 3D passe en barre fine (même seuil que la feuille CSS). */
+function surTelephone(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1023px)').matches;
+}
+
+export function PanneauTravaux3d({ travaux, actif, surChoisir, replieDepart, erreur = false }: ProprietesPanneauTravaux3d) {
+  const [replie, setReplie] = useState(() => replieDepart ?? surTelephone());
   if (travaux.length === 0 && !erreur) return null;
   const suivant = travailSuivant(travaux, actif);
   const annonce = actif === null ? '' : (travaux.find((t) => t.rang === actif)?.texte ?? '');
   return (
     <section data-testid="travaux-du-jour-3d" role="region" aria-label="Travaux du jour" data-nombre={travaux.length} data-replie={replie ? 'oui' : 'non'} data-actif={actif === null ? '' : String(actif)} className="plan3d-travaux">
       <div className="plan3d-travaux-tete">
-        <h2 className="plan3d-travaux-titre">Travaux du jour</h2>
+        <h2 className="plan3d-travaux-titre">{replie && travaux.length > 0 ? `${String(travaux.length)} travaux aujourd’hui` : 'Travaux du jour'}</h2>
         <button
           type="button"
           data-testid="travail-suivant-3d"
