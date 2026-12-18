@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-18 — T113 : la 3D en plein écran
+
+- **Fait** : au téléphone, la ferme occupe l'écran (au moins 75 % de la hauteur) ; « ‹ Plan » en haut à gauche ; une barre fine en bas (Lecture, semaine, « Plus ») et un tiroir pour le reste (heure, vitesse, Prévu seul, Vue d'ensemble, Filtres, Modifier le plan, Qualité) ; vue de trois quarts qui montre toute la ferme ; noms des serres petits, sans chevauchement entre eux ; bulle « Heure ne » supprimée (collision de nom CSS) ; invitation de la démo fermable. Bureau inchangé. Une relecture, sans bloquant.
+- **Décidé** : `jsVue3dGzKio` 214,5 → 215,5 Kio (mesuré 211,4 + marge T71). Deux e2e ouvrent d'abord le tiroir « Plus » avant « Filtres » (rien de moins vérifié). Un exemple de test corrigé avant le code (hauteurs de serres fausses).
+- **Bloquant** : rien. Les pastilles orange des travaux chevauchent encore les noms, et « Travaux du jour » ouvert prend 20 % de l'écran : T114, tout de suite après.
+
 ## 2026-12-18 — T101 : la 3D a un sol (fusion sur accord de Théophane)
 
 - **Fait** : prairie, sable des zones, terre sous les planches, gravier des chemins, toits en terre cuite, brume d'horizon ; qualités « Champ » et « Belle » (ombres) choisies automatiquement. Fusionné le 18 décembre sur accord de Théophane après comparaison des captures avant/après.
