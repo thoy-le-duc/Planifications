@@ -24,7 +24,10 @@ import { encoderSuite, lirePosition, pageDe, TAILLE_PAGE, type Position } from '
  * lit donc la même chose pour les deux, et rien de ce que la synchro ne donne pas.
  */
 export interface DependancesMcp {
-  /** Base de la ferme ; le serveur n'y écrit jamais (transactions READ ONLY). */
+  /**
+   * Base de la ferme, par le rôle `agent_lecture` (SELECT seul, T107) ; le serveur n'y écrit
+   * jamais (transactions READ ONLY en plus).
+   */
   readonly pool: pg.Pool;
   /**
    * Clés PUBLIQUES de l'API (un TrousseauCles convient aussi) : vérifient le jeton d'accès

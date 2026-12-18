@@ -401,6 +401,34 @@ Tes données t'appartiennent : l'export complet (JSON et CSV) se fait en un clic
 
 ---
 
+## Étape 9 — L'agent : son accès en lecture seule à la base (avant de le mettre en service)
+
+L'agent (le serveur MCP, `apps/mcp`) lit ta ferme pour répondre à tes questions. Il se connecte à la base avec un compte à lui, `agent_lecture`, qui ne peut **rien écrire** : même si son adresse fuit, Postgres refuse toute modification. Ce compte est créé par les migrations (étape 2 ou 2 bis), **sans mot de passe** : tant que tu n'en poses pas un, personne ne peut s'en servir. Tu n'as rien à faire ici tant que l'agent n'est pas mis en service.
+
+### Poser le mot de passe du compte `agent_lecture`
+
+1. Dans Neon, menu **SQL Editor** (base `neondb`).
+2. Invente un mot de passe long (24 caractères ou plus, lettres et chiffres, sans apostrophe) et enregistre-le dans ton gestionnaire sous `Mot de passe agent_lecture`. Ne le donne jamais à Claude.
+3. Colle ceci dans l'éditeur, en remplaçant `MOT_DE_PASSE_ICI` par ce mot de passe (garde les apostrophes autour) :
+
+    ```sql
+    ALTER ROLE agent_lecture PASSWORD 'MOT_DE_PASSE_ICI';
+    ```
+
+4. Clique sur **Run**. Ce que tu dois voir : un message de réussite. Si `role "agent_lecture" does not exist` : les migrations n'ont pas encore tourné, refais l'étape 2 bis (ou attends le workflow **Migrations de production**) puis recommence.
+5. Efface la ligne de l'éditeur (le mot de passe ne doit pas y rester).
+
+### L'adresse à donner au serveur MCP
+
+6. Reprends l'adresse **pooled** de Neon (`Neon pooled`, étape 1) et remplace seulement l'utilisateur et le mot de passe : `postgresql://agent_lecture:MOT_DE_PASSE_ICI@ep-xxxx-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require`, avec ton mot de passe à la place de `MOT_DE_PASSE_ICI`.
+7. Enregistre-la dans ton gestionnaire sous `Adresse agent_lecture`. C'est elle, et jamais l'adresse `neondb_owner`, que reçoit le serveur MCP dans sa variable `DATABASE_URL` (avec `JWT_CLES_PUBLIQUES`, `JWT_EMETTEUR`, `JWT_AUDIENCE`, `PLANIF_JETON` et `PLANIF_FERME_ID`, voir `apps/mcp/src/session.ts`). Ne la pose **pas** dans Vercel : l'API garde son adresse à elle.
+
+Changer ce mot de passe (fuite, doute) : refais les points 1 à 7 avec un nouveau mot de passe. Couper l'accès de l'agent tout de suite : `ALTER ROLE agent_lecture PASSWORD NULL;` dans le **SQL Editor**.
+
+Les migrations automatiques (étape 2 bis) n'ont besoin d'aucun secret de plus : elles créent le compte avec `DATABASE_URL_PRODUCTION` et ne touchent jamais à son mot de passe.
+
+---
+
 ## Ce qui reste gratuit et ses limites
 
 **Chiffres relevés sur les sites officiels en octobre 2026.** Les offres gratuites changent : revérifie la page indiquée avant de compter dessus.
@@ -484,5 +512,6 @@ Tant que tu es seul à tester avec ta ferme, tu n'approcheras aucune de ces limi
 - Les secrets `POWERSYNC_ADMIN_TOKEN` et `POWERSYNC_INSTANCE_ID` (étape 3 bis) sont rangés de la même façon, dans l'environnement `production` : seul le workflow **Règles de synchro PowerSync** les reçoit, sur `main`. Le jeton donne la main sur tout ton compte PowerSync (toutes les instances) : ne le colle nulle part ailleurs, et révoque-le au moindre doute. Le script qui l'utilise ne l'affiche jamais, et GitHub le masque dans les journaux.
 - La clé `JWT_CLES_PRIVEES` signe les connexions : qui la possède peut se faire passer pour n'importe qui. Elle ne sort que de ton terminal vers Vercel.
 - L'utilisateur `powersync_role` ne peut que **lire** la base. S'il fuite, change son mot de passe dans Neon et dans PowerSync.
+- Le compte `agent_lecture` (étape 9) ne peut que **lire** la base, sans les codes de connexion ni les jetons. S'il fuite, change son mot de passe (étape 9) ou coupe-le (`PASSWORD NULL`).
 - L'adresse `https://<appli>/api/.well-known/jwks.json` est publique par nature : elle ne contient que la partie publique des clés.
 - Après le 1er novembre, ce guide reste valable : on pourra rendre le dépôt privé sans rien changer à ce qui est en ligne (Vercel garde son accès).

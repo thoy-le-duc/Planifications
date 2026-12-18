@@ -351,6 +351,13 @@
       "when": 1797101464247,
       "tag": "0049_connexion_mot_de_passe",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797575262925,
+      "tag": "0050_agent_lecture",
+      "breakpoints": true
     }
   ]
 }
