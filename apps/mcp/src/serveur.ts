@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { TrousseauVerification } from '../../api/src/auth/cles.ts';
 import { estUuid, verifierJetonAcces } from '../../api/src/auth/jetons.ts';
 import { lirePlan, lireRecoltes, lireSeries, lireTraitementsEnCours, lireTravauxDuJour, lireVannes, trouverEmplacement, type Client, type Ligne, type Resultat } from './lectures.ts';
+import { PHRASE_COUPE } from './candidats.ts';
 import { encoderSuite, lirePosition, pageDe, TAILLE_PAGE, type Position } from './pagination.ts';
 
 /**
@@ -265,21 +266,23 @@ function enregistrerOutils(serveur: McpServer, dep: DependancesMcp): void {
     {
       title: 'Trouver un emplacement',
       description:
-        'Trouve un emplacement ou une zone d’après un code, un nom de zone ou une phrase (« E1 », « planche 3 du tunnel 2 », « planche 2 de E1 ») ; une zone vient avec ses planches (sorte « zone »). Un code n’est unique que dans sa zone : plusieurs candidats donnent « ambigu » avec tous les candidats, à faire préciser, jamais le plus proche.',
+        'Trouve un emplacement ou une zone d’après un code, un nom de zone ou une phrase (« E1 », « planche 3 du tunnel 2 », « planche 2 de E1 ») ; une zone vient avec ses planches (sorte « zone »). Un code n’est unique que dans sa zone : plusieurs candidats donnent « ambigu » avec tous les candidats, à faire préciser, jamais le plus proche. Au plus 2 000 candidats : au-delà, la réponse dit que la liste est coupée.',
       inputSchema: { texte: z.string().max(200).describe('Le code ou la phrase.'), suite },
       outputSchema: sortie,
       annotations: OUTILS_LECTURE,
     },
     (args) =>
-      executer('trouver_emplacement', args, async (c, f, decalage, _jour, position) => {
+      executer('trouver_emplacement', args, async (c, f, _decalage, _jour, position) => {
         const r = await trouverEmplacement(c, f, args.texte, position);
         if (r === 'perime') return r;
-        const resume = {
+        const verdict = {
           unique: 'Un emplacement trouvé.',
           ambigu: 'Plusieurs emplacements possibles : faites préciser la zone.',
           aucun: 'Aucun emplacement ne correspond.',
         }[r.resultat];
-        return { ...pageDe(r.lignes, decalage), resultat: r.resultat, variante: r.variante, resume };
+        // Coupe à 2 000 candidats : dite sur chaque page, jamais en silence (T107).
+        const resume = r.coupe ? `${verdict} ${PHRASE_COUPE}` : verdict;
+        return { lignes: r.lignes, prochain: r.prochain, resultat: r.resultat, variante: r.variante, resume };
       }),
   );
 }
