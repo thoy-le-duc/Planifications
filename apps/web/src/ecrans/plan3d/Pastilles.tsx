@@ -55,6 +55,8 @@ interface Pose {
   pastilles: readonly PointPose[];
   /** T113 : nombre de poses faites (une simple incrémentation par pose) et minuterie du masquage, armée une fois, jamais à chaque image. */
   poses: number;
+  /** Écran de téléphone (≤ 1023 px) : étiquettes au-dessus des toits et masquage ; au bureau, strictement ce qu'était la pose avant T113. */
+  telephone: boolean;
   minuterie: ReturnType<typeof setTimeout> | null;
 }
 /** Taille mesurée de chaque étiquette, une fois (clé : texte et largeur de la couche) : aucune lecture de mise en page dans la boucle d'images. */
@@ -71,6 +73,10 @@ function tailleDe(el: HTMLElement, largeurCouche: number): { readonly l: number;
   return mesuree;
 }
 const poses = new WeakMap<HTMLElement, Pose>();
+
+function estTelephone(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1023px)').matches;
+}
 
 /** Recopie les matrices de la caméra dans `vue` ; rend vrai si l'une a changé. */
 function cameraChangee(vue: Float64Array, camera: Camera): boolean {
@@ -98,10 +104,11 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
   camera.updateMatrixWorld();
   let pose = poses.get(couche);
   if (pose === undefined) {
-    pose = { vue: new Float64Array(32).fill(Number.NaN), largeur, hauteur, pastilles, poses: 0, minuterie: null };
+    pose = { vue: new Float64Array(32).fill(Number.NaN), largeur, hauteur, pastilles, poses: 0, telephone: estTelephone(), minuterie: null };
     poses.set(couche, pose);
   } else if (!cameraChangee(pose.vue, camera) && pose.largeur === largeur && pose.hauteur === hauteur && pose.pastilles === pastilles) return;
   cameraChangee(pose.vue, camera);
+  if (pose.largeur !== largeur || pose.hauteur !== hauteur) pose.telephone = estTelephone();
   pose.largeur = largeur;
   pose.hauteur = hauteur;
   pose.pastilles = pastilles;
@@ -109,13 +116,14 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
   pastilles.forEach(({ pastille }, i) => {
     const el = couche.children[i];
     if (!(el instanceof HTMLElement)) return;
-    point.set(pastille.x, pastille.hauteur ?? HAUTEUR_PASTILLE_M, pastille.z).project(camera);
+    const dessus = pose.telephone && pastille.hauteur !== undefined;
+    point.set(pastille.x, dessus ? (pastille.hauteur ?? HAUTEUR_PASTILLE_M) : HAUTEUR_PASTILLE_M, pastille.z).project(camera);
     const visible = point.z > -1 && point.z < 1 && Math.abs(point.x) <= 1.05 && Math.abs(point.y) <= 1.05;
     el.style.visibility = visible ? 'visible' : 'hidden';
-    if (visible) el.style.transform = `translate(${String(((point.x + 1) / 2) * largeur)}px, ${String(((1 - point.y) / 2) * hauteur)}px) translate(-50%, ${pastille.hauteur === undefined ? '-50%' : '-100%'})`;
+    if (visible) el.style.transform = `translate(${String(((point.x + 1) / 2) * largeur)}px, ${String(((1 - point.y) / 2) * hauteur)}px) translate(-50%, ${dessus ? '-100%' : '-50%'})`;
   });
   // T113 : une couche `data-sans-chevauchement="oui"` cache, parmi deux éléments qui se recouvrent, le plus lointain, mais seulement à l'arrêt : aucun travail de plus pendant que la caméra bouge.
-  if (couche.dataset.sansChevauchement === 'oui' && pose.minuterie === null) armerMasquage(couche, camera, pose);
+  if (pose.telephone && couche.dataset.sansChevauchement === 'oui' && pose.minuterie === null) armerMasquage(couche, camera, pose);
 }
 
 function armerMasquage(couche: HTMLElement, camera: Camera, pose: Pose): void {
