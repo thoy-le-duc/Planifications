@@ -1,51 +1,70 @@
 -- T107 (relecture) : suites du rôle `agent_lecture` (0050).
 --
--- 1. Objets binaires (large objects). Par défaut, PUBLIC peut exécuter lo_create, lo_creat,
---    lo_from_bytea, lo_put et lowrite : un rôle qui lève la lecture seule de sa session pourrait
---    créer des objets binaires en boucle et remplir le disque, sans toucher à aucune table. Ni
---    l'API, ni la synchro, ni le serveur MCP ne s'en servent : le droit est retiré à PUBLIC
---    (lo_import est déjà réservé au propriétaire du serveur, retiré aussi par prudence). Chez un
---    hébergeur où le rôle des migrations n'est pas propriétaire de ces fonctions (Neon :
---    `neondb_owner`), Postgres ne retire rien et ne le signale que par un avertissement : la
---    migration ne s'arrête pas, mais émet un avertissement explicite (RAISE WARNING) si le rôle
---    de l'agent peut encore en créer. Vérification à la main : docs/mise-en-ligne.md, étape 9.
--- 2. Délai maximal d'une requête du rôle : 10 secondes (statement_timeout), contre les lectures
---    trop lourdes. Posé seulement s'il manque ; plusieurs bases migrées en même temps peuvent
---    modifier le réglage du rôle à la fois (« tuple concurrently updated ») : on réessaie.
+-- 1. Fonctions qui écrivent sans toucher à aucune table, exécutables par PUBLIC par défaut, même
+--    dans une transaction en lecture seule pour certaines :
+--    - objets binaires (lo_create, lo_creat, lo_from_bytea, lo_put, lowrite, lo_import) : un rôle
+--      qui lève la lecture seule de sa session pourrait en créer en boucle et remplir le disque ;
+--    - pg_logical_emit_message (toutes ses signatures, lues dans pg_proc : leur nombre change
+--      d'une version de Postgres à l'autre) : écrit dans le WAL, même en READ ONLY, et le slot
+--      de réplication de PowerSync retiendrait ce WAL.
+--    Ni l'API, ni la synchro, ni le serveur MCP ne s'en servent : le droit est retiré à PUBLIC.
+--    Chez un hébergeur où le rôle des migrations n'est pas propriétaire de ces fonctions (Neon :
+--    `neondb_owner`), Postgres peut ne rien retirer : la migration ne s'arrête pas, mais émet un
+--    avertissement explicite (RAISE WARNING, avec l'erreur reçue) pour chaque fonction encore
+--    exécutable par l'agent. Vérification à la main : docs/mise-en-ligne.md, étape 9.
+-- 2. Réglages du rôle (défense en plus des droits, que le rôle peut contourner pour lui-même) :
+--    10 secondes au plus par requête, 30 secondes au plus en transaction inactive, 10 minutes au
+--    plus de session inactive, et 3 connexions à la fois au plus (un agent ne peut pas tenir
+--    des dizaines de connexions ni de verrous consultatifs). Posés seulement s'ils manquent ;
+--    plusieurs bases migrées en même temps modifient le même rôle (« tuple concurrently
+--    updated ») : on réessaie.
 --
 -- Aucune donnée touchée. Retour en arrière : docs/modele-donnees.md, « Rôle de l'agent ».
 DO $$
 DECLARE
-  fonction text;
-  fonctions text[] := ARRAY['lo_create(oid)', 'lo_creat(integer)', 'lo_from_bytea(oid,bytea)', 'lo_put(oid,bigint,bytea)', 'lowrite(integer,bytea)', 'lo_import(text)', 'lo_import(text,oid)'];
+  fonction regprocedure;
+  erreur text;
 BEGIN
-  FOREACH fonction IN ARRAY fonctions LOOP
+  FOR fonction IN
+    SELECT p.oid::regprocedure FROM pg_proc p
+     WHERE p.pronamespace = 'pg_catalog'::regnamespace
+       AND p.proname IN ('lo_create', 'lo_creat', 'lo_from_bytea', 'lo_put', 'lowrite', 'lo_import', 'pg_logical_emit_message')
+     ORDER BY p.oid
+  LOOP
+    erreur := 'aucune erreur : Postgres n''a rien retiré, le rôle des migrations n''est pas propriétaire de la fonction';
     BEGIN
       EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', fonction);
-    EXCEPTION WHEN insufficient_privilege THEN
-      NULL;
+    EXCEPTION WHEN OTHERS THEN
+      erreur := SQLERRM;
     END;
     IF has_function_privilege('agent_lecture', fonction, 'EXECUTE') THEN
-      RAISE WARNING 'T107 : le rôle agent_lecture peut encore exécuter %, le droit de PUBLIC n''a pas pu être retiré (le rôle des migrations n''est pas propriétaire de la fonction). À retirer par le propriétaire du serveur : REVOKE EXECUTE ON FUNCTION % FROM PUBLIC', fonction, fonction;
+      RAISE WARNING 'T107 : le rôle agent_lecture peut encore exécuter % (%). À retirer par le propriétaire du serveur : REVOKE EXECUTE ON FUNCTION % FROM PUBLIC', fonction, erreur, fonction;
     END IF;
   END LOOP;
 END
 $$;
 --> statement-breakpoint
 DO $$
+DECLARE
+  erreur text := '';
+  ok boolean;
 BEGIN
   FOR essai IN 1..20 LOOP
-    EXIT WHEN EXISTS (
-      SELECT FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole
-       WHERE r.rolname = 'agent_lecture' AND s.setdatabase = 0
-         AND 'statement_timeout=10s' = ANY (s.setconfig)
-    );
+    SELECT r.rolconnlimit = 3 AND COALESCE((
+             SELECT s.setconfig @> ARRAY['statement_timeout=10s', 'idle_in_transaction_session_timeout=30s', 'idle_session_timeout=10min']
+               FROM pg_db_role_setting s WHERE s.setrole = r.oid AND s.setdatabase = 0), false)
+      INTO ok FROM pg_roles r WHERE r.rolname = 'agent_lecture';
+    EXIT WHEN ok;
     IF essai = 20 THEN
-      RAISE EXCEPTION 'T107 : statement_timeout du rôle agent_lecture impossible à poser';
+      RAISE EXCEPTION 'T107 : réglages du rôle agent_lecture impossibles à poser : %', erreur;
     END IF;
     BEGIN
+      ALTER ROLE agent_lecture CONNECTION LIMIT 3;
       ALTER ROLE agent_lecture SET statement_timeout = '10s';
+      ALTER ROLE agent_lecture SET idle_in_transaction_session_timeout = '30s';
+      ALTER ROLE agent_lecture SET idle_session_timeout = '10min';
     EXCEPTION WHEN OTHERS THEN
+      erreur := SQLERRM;
       PERFORM pg_sleep(0.05 * essai);
     END;
   END LOOP;

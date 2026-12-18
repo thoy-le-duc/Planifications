@@ -425,14 +425,19 @@ L'agent (le serveur MCP, `apps/mcp`) lit ta ferme pour répondre à tes question
 
 ### Vérifier que l'agent ne peut rien créer
 
+Les migrations retirent à tout le monde des fonctions de Postgres qui permettraient à l'agent d'écrire malgré tout : créer des « objets binaires » ou des messages dans le journal de la base, de quoi remplir le disque. **Chez Neon, ce retrait peut ne pas prendre** : le compte des migrations (`neondb_owner`) n'est pas forcément propriétaire de ces fonctions. La migration ne s'arrête pas pour autant, elle laisse seulement un avertissement dans le journal du workflow. Seule cette vérification le dit à coup sûr.
+
 8. Toujours dans le **SQL Editor**, colle et lance :
 
     ```sql
-    SELECT f AS fonction, has_function_privilege('agent_lecture', f, 'EXECUTE') AS permis
-      FROM unnest(ARRAY['lo_create(oid)', 'lo_creat(integer)', 'lo_from_bytea(oid,bytea)', 'lo_put(oid,bigint,bytea)', 'lowrite(integer,bytea)', 'lo_import(text)', 'lo_import(text,oid)']) f;
+    SELECT p.oid::regprocedure AS fonction, has_function_privilege('agent_lecture', p.oid, 'EXECUTE') AS permis
+      FROM pg_proc p
+     WHERE p.pronamespace = 'pg_catalog'::regnamespace
+       AND p.proname IN ('lo_create', 'lo_creat', 'lo_from_bytea', 'lo_put', 'lowrite', 'lo_import', 'pg_logical_emit_message');
     ```
 
-9. Ce que tu dois voir : sept lignes, toutes avec `permis` à `f` (faux). Si une ligne dit `t` (vrai), l'agent pourrait encore remplir le disque avec des « objets binaires » (la migration l'a signalé par un avertissement) : ne mets pas l'agent en service et préviens Claude.
+9. Ce que tu dois voir : une ligne par fonction (neuf environ, selon la version de Postgres), **toutes** avec `permis` à `f` (faux).
+10. Si une seule ligne dit `t` (vrai) : le retrait n'a pas pris. Ne mets pas l'agent en service (ne pose pas son mot de passe, ou coupe-le : `ALTER ROLE agent_lecture PASSWORD NULL;`), et préviens Claude en lui recopiant la colonne `fonction` des lignes à `t` (jamais d'adresse ni de mot de passe). Il faudra demander au support Neon de retirer ce droit, ou trouver une autre parade.
 
 Changer ce mot de passe (fuite, doute) : refais les points 1 à 7 avec un nouveau mot de passe. Couper l'accès de l'agent tout de suite : `ALTER ROLE agent_lecture PASSWORD NULL;` dans le **SQL Editor**.
 
