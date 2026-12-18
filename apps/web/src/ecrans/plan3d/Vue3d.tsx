@@ -1532,8 +1532,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // Étiquettes ouvertes ou fermées : replacées tout de suite (nouvelle liste, pour que la pose ne soit pas sautée).
   useLayoutEffect(() => {
     // T113 : l'étiquette d'un bâtiment se pose au-dessus de son toit, jamais dessus.
-    const hauteurs = new Map((geometrie?.batiments ?? []).map((b) => [b.id, b.hauteur]));
-    pointsEtiquettes.current = etiquettesOuvertes ? etiquettes.map((e) => { const h = e.sorte === 'batiment' ? hauteurs.get(e.id) : undefined; return { pastille: h === undefined ? { x: e.x, z: e.z } : { x: e.x, z: e.z, hauteur: h + 0.3 } }; }) : [];
+    const hauteurs = etiquettesOuvertes ? new Map((geometrie?.batiments ?? []).map((b) => [b.id, b.hauteur])) : null;
+    pointsEtiquettes.current = hauteurs !== null ? etiquettes.map((e) => { const h = e.sorte === 'batiment' ? hauteurs.get(e.id) : undefined; return { pastille: h === undefined ? { x: e.x, z: e.z } : { x: e.x, z: e.z, hauteur: h + 0.3 } }; }) : [];
     const taille = derniereTaille.current;
     if (coucheEtiquettes.current !== null && derniereCamera.current !== null && taille !== null) placerPastilles(coucheEtiquettes.current, derniereCamera.current, taille.width, taille.height, pointsEtiquettes.current);
   }, [etiquettes, etiquettesOuvertes, geometrie]);
