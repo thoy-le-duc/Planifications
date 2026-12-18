@@ -90,6 +90,11 @@ const mm = (v: number): number => Math.round(v * 1000) / 1000 + 0;
 const proches = (a: number, b: number, tol = TOLERANCE_M): boolean => Math.abs(a - b) <= tol;
 /** Au centième, format français (virgule) ; `+ 0` efface le zéro négatif (jamais « -0 »). */
 const fr = (v: number): string => String(Math.round(v * 100) / 100 + 0).replace('.', ',');
+/** Des mètres pour le résumé : toujours deux décimales, virgule (« 4,70 »), jamais « -0,00 ». */
+function metres(v: number): string {
+  const c = Math.round(Math.abs(v) * 100);
+  return `${v < 0 && c > 0 ? '-' : ''}${String(Math.floor(c / 100))},${String(c % 100).padStart(2, '0')}`;
+}
 const pluriel = (n: number, un: string, plusieurs = `${un}s`): string => `${String(n)} ${n > 1 ? plusieurs : un}`;
 const refuser = (refus: string): ResultatModule => ({ ok: false, refus });
 
@@ -242,9 +247,6 @@ export function regrouperEnModule(
     return refuser(`Les zones de ces serres n’ont pas la même zone parente (${noms.join(', ')}) : rangez-les sous la même avant de les regrouper.`);
   }
   const [parenteModule = null] = [...parentes];
-  if (parenteModule !== null && abriteePar.has(parenteModule)) {
-    return refuser('La zone d’une des serres contient celle d’une autre : rangez-les sous la même parente avant de les regrouper.');
-  }
   const zones: ZoneDuModule[] = [];
   const zonesRetirees: string[] = [];
   const deplacees: ZonePourModule[] = [];
@@ -288,7 +290,7 @@ export function regrouperEnModule(
   }
   zones.sort((a, b) => a.troncon - b.troncon || a.chapelleDebut - b.chapelleDebut || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-  const allee = grille.troncons > 1 && grille.allee > 0 ? `, allées de ${fr(grille.allee)} m` : '';
+  const allee = grille.troncons > 1 && grille.allee > 0 ? `, allées de ${metres(grille.allee)} m` : '';
   const resume = `${String(serres.length)} serres regroupées : ${pluriel(grille.chapelles, 'chapelle')} × ${pluriel(grille.troncons, 'tronçon')}${allee}, ${pluriel(zones.length, 'zone')}`;
   const retirees = new Set(zonesRetirees);
   return {
