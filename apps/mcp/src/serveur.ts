@@ -70,6 +70,8 @@ const sortie = {
   lignes: z.array(z.record(z.string(), z.unknown())),
   suite: z.string().nullable(),
   resultat: z.enum(['unique', 'ambigu', 'aucun']).optional(),
+  /** trouver_emplacement : true quand la liste a été coupée à 2 000 candidats, absent sinon (T107). */
+  coupe: z.boolean().optional(),
 };
 
 function erreur(t: string): CallToolResult {
@@ -84,6 +86,8 @@ interface Lu {
   readonly resultat?: Resultat;
   /** Lecture qui a produit la page, quand l'outil en a plusieurs (voir encoderSuite). */
   readonly variante?: string;
+  /** trouver_emplacement : liste coupée à 2 000 candidats (T107). */
+  readonly coupe?: boolean;
 }
 
 async function enLecture<T>(pool: pg.Pool, f: (c: Client) => Promise<T>): Promise<T> {
@@ -137,6 +141,9 @@ function enregistrerOutils(serveur: McpServer, dep: DependancesMcp): void {
         lignes: [...r.lignes],
         suite: r.prochain === null ? null : encoderSuite(fermeId, outil, args, r.prochain, r.variante),
         ...(r.resultat === undefined ? {} : { resultat: r.resultat }),
+        // Présent seulement quand la liste est coupée : un « coupe: false » dans le texte ferait
+        // croire à une coupe à qui lit la réponse en diagonale.
+        ...(r.coupe === true ? { coupe: true } : {}),
       };
       const aSuivre = structure.suite === null ? '' : ' D’autres lignes suivent : repassez « suite ».';
       return {
@@ -282,7 +289,7 @@ function enregistrerOutils(serveur: McpServer, dep: DependancesMcp): void {
         }[r.resultat];
         // Coupe à 2 000 candidats : dite sur chaque page, jamais en silence (T107).
         const resume = r.coupe ? `${verdict} ${PHRASE_COUPE}` : verdict;
-        return { lignes: r.lignes, prochain: r.prochain, resultat: r.resultat, variante: r.variante, resume };
+        return { lignes: r.lignes, prochain: r.prochain, resultat: r.resultat, variante: r.variante, coupe: r.coupe, resume };
       }),
   );
 }
