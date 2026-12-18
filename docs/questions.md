@@ -599,3 +599,7 @@ Le chantier est lancé (T100 à T104). Pour écrire T105 (dicter au champ) et T1
 - Nom du produit.
 - Cible de lancement : maraîchage diversifié seul, ou aussi hors-sol et serre dès le départ ?
 - Fourchette de prix visée par ferme et par mois.
+
+## Q63 — Qu'est-ce qui t'empêche d'utiliser l'appli chaque matin ? (2026-12-18)
+
+La phase 1 se termine quand tu t'en sers chaque jour pendant un mois. Depuis le changement de méthode, la boucle a surtout produit du travail invisible (tu l'as dit le 18 décembre). Pour que les prochains tickets te servent, dis ce qui te bloque aujourd'hui : le placement des serres, le plan de culture, la saisie au champ, la vitesse, autre chose ? Même une liste en vrac suffit : la boucle en fera des tickets visibles, en tête du backlog.
