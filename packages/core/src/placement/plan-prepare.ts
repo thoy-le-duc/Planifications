@@ -62,6 +62,23 @@ export interface PlanZone {
   readonly parent: string | null;
   /** Sommets [x, y], repère du fichier. */
   readonly contour: readonly (readonly [number, number])[];
+  /**
+   * T112 : les chapelles que couvre la zone dans la serre à grille qui abrite sa parente (comptées de 1), lues de `chapelles: "4-7"`
+   * (ou `"5"`) ; null quand le fichier ne les donne pas. Toujours posée par `lirePlanPrepare` ; facultative dans le type pour un plan
+   * construit à la main (absente : comme null).
+   */
+  readonly chapelles?: ChapellesPlan | null;
+  /**
+   * T112 : le tronçon de la zone dans cette serre (compté de 1), lu de `troncon: 2` ; absent quand le fichier ne le donne pas (la clé
+   * n'est alors pas posée).
+   */
+  readonly troncon?: number;
+}
+
+/** T112 : de la chapelle `debut` à la chapelle `fin`, comprises (comptées de 1). */
+export interface ChapellesPlan {
+  readonly debut: number;
+  readonly fin: number;
 }
 
 export interface PlanPlanche {
@@ -276,8 +293,46 @@ function lireZone(l: Lecteur, v: unknown, chemin: string): PlanZone | null {
   }
   const parent = l.referenceFacultative(v, 'parent', c);
   const contour = lireContour(l, champ(v, 'contour'), `${c}contour`);
-  if (ref === null || nom === null || typeAbri === undefined || parent === undefined || contour === null) return null;
-  return { ref, nom, typeAbri, parent, contour };
+  const chapelles = lireChapelles(l, champ(v, 'chapelles'), `${c}chapelles`);
+  const troncon = lireTroncon(l, champ(v, 'troncon'), `${c}troncon`);
+  if (ref === null || nom === null || typeAbri === undefined || parent === undefined || contour === null || chapelles === undefined || troncon === undefined) return null;
+  return { ref, nom, typeAbri, parent, contour, chapelles, ...(troncon === null ? {} : { troncon }) };
+}
+
+/** T112 : un entier de 1 au plus grand nombre de tronçons d'une grille ; absent ou null → null. */
+function lireTroncon(l: Lecteur, v: unknown, chemin: string): number | null | undefined {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > GRILLE_SERRE.tronconsMax) {
+    l.erreur(chemin, `un nombre entier de 1 à ${String(GRILLE_SERRE.tronconsMax)} est attendu (tronçons comptés de 1)`);
+    return undefined;
+  }
+  return v;
+}
+
+/** T112 : « N » ou « N-M », entiers de 1 au plus grand nombre de chapelles d'une grille, N ≤ M ; absent ou null → null. */
+function lireChapelles(l: Lecteur, v: unknown, chemin: string): ChapellesPlan | null | undefined {
+  if (v === undefined || v === null) return null;
+  const attendu = 'un texte « N » ou « N-M » est attendu (chapelles comptées de 1, par exemple « 4-7 »)';
+  if (typeof v !== 'string') {
+    l.erreur(chemin, attendu);
+    return undefined;
+  }
+  const m = /^([1-9][0-9]{0,2})(?:-([1-9][0-9]{0,2}))?$/.exec(v);
+  if (m === null) {
+    l.erreur(chemin, attendu);
+    return undefined;
+  }
+  const debut = Number(m[1]);
+  const fin = m[2] === undefined ? debut : Number(m[2]);
+  if (fin < debut) {
+    l.erreur(chemin, `« ${v} » : la première chapelle vient avant la dernière (« ${String(fin)}-${String(debut)} »)`);
+    return undefined;
+  }
+  if (fin > GRILLE_SERRE.chapellesMax) {
+    l.erreur(chemin, `« ${v} » : ${String(GRILLE_SERRE.chapellesMax)} chapelles au plus`);
+    return undefined;
+  }
+  return { debut, fin };
 }
 
 function lirePlanche(l: Lecteur, v: unknown, chemin: string): PlanPlanche | null {
@@ -324,6 +379,26 @@ function verifierLiens(l: Lecteur, b: readonly (PlanBatiment | null)[], z: reado
   });
   z.forEach((e, i) => {
     if (e?.parent != null && !zones.has(e.parent)) l.erreur(`zones[${String(i)}].parent`, `aucune zone n’a la ref « ${e.parent} »`);
+  });
+  // T112 : des chapelles et un tronçon se déclarent sur une sous-zone d'une serre à grille, dans sa grille. Deux zones peuvent se
+  // recouper (le fichier ne l'interdit pas).
+  z.forEach((e, i) => {
+    if (e === null || (e.chapelles == null && e.troncon === undefined)) return;
+    const rang = e.parent === null ? undefined : abritees.get(e.parent);
+    const serre = rang === undefined ? null : (b[rang] ?? null);
+    const grille = serre?.grille ?? null;
+    const verifier = (cle: 'chapelles' | 'troncon', valeur: number | undefined, max: (g: GrillePlan) => number, mot: string): void => {
+      if (valeur === undefined) return;
+      const ici = `zones[${String(i)}].${cle}`;
+      if (serre === null || grille === null) {
+        l.erreur(ici, `${cle === 'chapelles' ? 'des chapelles se déclarent' : 'un tronçon se déclare'} sur une sous-zone d’une serre qui a une grille (\`parent\` : la zone abritée par la serre)`);
+        return;
+      }
+      const n = max(grille);
+      if (valeur > n) l.erreur(ici, `${mot} ${String(valeur)} : « ${serre.nom} » a ${String(n)} ${mot}${n > 1 ? 's' : ''}`);
+    };
+    verifier('chapelles', e.chapelles?.fin, (g) => g.nb_chapelles, 'chapelle');
+    verifier('troncon', e.troncon, (g) => g.nb_troncons, 'tronçon');
   });
   // Boucles, en temps linéaire : chaque zone est parcourue une fois. On remonte les parents en marquant le chemin « en cours » ; retomber
   // sur une zone en cours ferme une boucle, signalée une fois, sur sa zone de plus petit rang.

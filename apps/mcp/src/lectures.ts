@@ -11,8 +11,9 @@
  */
 import { datesTravailPrevu, validerTravauxPrevus, type DateCalendaire, type DatesSerie, type ModeItineraire } from '@planif/core';
 import type pg from 'pg';
+import { listeCandidats, pageDeCandidats, trierEmplacements, type EmplacementCandidat, type ListeCandidats, type ZoneCandidate } from './candidats.ts';
 import { TAILLE_PAGE } from './pagination.ts';
-import { formeZone, lireTexteEmplacement } from './texte-emplacement.ts';
+import { formeCode, formeZone, lireTexteEmplacement } from './texte-emplacement.ts';
 
 export type Client = pg.PoolClient;
 export type Ligne = Record<string, unknown>;
@@ -247,60 +248,43 @@ export type Variante = 'entier' | 'zone' | 'planche';
 export interface Candidats {
   readonly resultat: Resultat;
   readonly lignes: Ligne[];
+  /** Décalage (en unités, voir candidats.ts) de la page suivante, ou null. */
+  readonly prochain: number | null;
   readonly variante: Variante;
+  /** Vrai quand la liste a été coupée à MAX_CANDIDATS : la réponse doit le dire. */
+  readonly coupe: boolean;
 }
-
-/** Candidats lus au plus par recherche (au-delà, la réponse reste « ambigu »). */
-export const MAX_CANDIDATS = 2_000;
-
-const ACCENTS = 'ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿ';
-const SANS_ACCENTS = 'AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyy';
-
-/** Code en base sous la forme de `formeCode` : sans espaces, sans accents, en minuscules. */
-const FORME_CODE_SQL = `lower(translate(regexp_replace(e.code, '\\s', '', 'g'), '${ACCENTS}', '${SANS_ACCENTS}'))`;
 
 /** Nom de zone comparable : `formeZone`, sans aucun espace (« E 1 » = « e1 »). */
 const cleZone = (nom: string): string => formeZone(nom).replace(/ /g, '');
 
-interface ZoneLue {
-  readonly id: string;
-  readonly nom: string;
+interface EmplacementForme extends EmplacementCandidat {
+  /** `formeCode(code)`, calculée en JavaScript : la même règle que pour le texte cherché. */
+  readonly forme: string;
 }
 
-async function emplacementsParCodes(c: Client, fermeId: string, codes: readonly string[], zones: readonly string[] | null): Promise<Ligne[]> {
-  const { rows } = await c.query<Ligne>(
+/**
+ * Emplacements non supprimés de la ferme (dans une zone non supprimée), avec la forme de leur
+ * code. La comparaison se fait ici, en JavaScript, par `formeCode` des deux côtés (T107) : ni la
+ * locale ni la version de Postgres n'y changent rien (œ, æ, ß, accents décomposés, espaces
+ * insécables). Une ferme compte quelques milliers d'emplacements au plus : tout lire reste court.
+ */
+async function emplacementsDeLaFerme(c: Client, fermeId: string): Promise<EmplacementForme[]> {
+  const { rows } = await c.query<EmplacementCandidat>(
     `SELECT e.id::text AS id, e.code, e.zone_id::text AS zone_id, z.nom AS zone, e.sorte
        FROM emplacement e JOIN zone z ON z.id = e.zone_id AND z.ferme_id = $1 AND z.supprime_le IS NULL
-      WHERE e.ferme_id = $1 AND e.supprime_le IS NULL
-        AND ${FORME_CODE_SQL} = ANY($2::text[])
-        AND ($3::uuid[] IS NULL OR e.zone_id = ANY($3::uuid[]))
-      ORDER BY z.nom, e.code, e.id
-      LIMIT $4`,
-    [fermeId, [...new Set(codes)], zones, MAX_CANDIDATS],
+      WHERE e.ferme_id = $1 AND e.supprime_le IS NULL`,
+    [fermeId],
   );
-  return rows;
+  return rows.map((r) => ({ ...r, forme: formeCode(r.code) }));
 }
 
-/** Une zone candidate et ses emplacements non supprimés (sorte « zone »). */
-async function lignesDeZones(c: Client, fermeId: string, zones: readonly ZoneLue[]): Promise<Ligne[]> {
-  if (zones.length === 0) return [];
-  const { rows } = await c.query<{ zone_id: string; id: string; code: string }>(
-    `SELECT e.zone_id::text AS zone_id, e.id::text AS id, e.code
-       FROM emplacement e
-      WHERE e.ferme_id = $1 AND e.supprime_le IS NULL AND e.zone_id = ANY($2::uuid[])
-      ORDER BY e.code, e.id
-      LIMIT $3`,
-    [fermeId, zones.map((z) => z.id), MAX_CANDIDATS],
+/** Emplacements dont la forme du code est l'une de `codes` (et, si donné, dans l'une des `zones`), triés. */
+function parCodes(tous: readonly EmplacementForme[], codes: readonly string[], zones: ReadonlySet<string> | null): EmplacementCandidat[] {
+  const voulus = new Set(codes);
+  return trierEmplacements(tous.filter((e) => voulus.has(e.forme) && (zones === null || zones.has(e.zone_id)))).map(
+    ({ id, code, zone_id, zone, sorte }) => ({ id, code, zone_id, zone, sorte }),
   );
-  return [...zones]
-    .sort((a, b) => (a.nom === b.nom ? (a.id < b.id ? -1 : 1) : a.nom < b.nom ? -1 : 1))
-    .map((z) => ({
-      id: z.id,
-      sorte: 'zone',
-      zone_id: z.id,
-      zone: z.nom,
-      planches: rows.filter((r) => r.zone_id === z.id).map((r) => ({ id: r.id, code: r.code })),
-    }));
 }
 
 /**
@@ -312,35 +296,41 @@ async function lignesDeZones(c: Client, fermeId: string, zones: readonly ZoneLue
  *      la zone par son nom ; codes cherchés : « P3 », « 3 », et préfixés du nom de la zone
  *      (« E1-3 », « E1P3 ») ; zone inconnue : on passe à 3 ;
  *   3. « planche » : « planche N » ou le texte comme code, dans toutes les zones.
- * Comparaisons sans casse, sans accents, sans espaces. Jamais « le plus proche » : plusieurs
- * candidats, c'est « ambigu », avec tous les candidats. Une page demandée (décalage > 0) dont la
+ * Comparaisons sans casse, sans accents, sans espaces (`formeCode`, `formeZone`). Jamais « le plus
+ * proche » : plusieurs candidats, c'est « ambigu », avec tous les candidats. Plafonds de 2 000
+ * candidats et de 200 lignes par page : candidats.ts. Une page demandée (décalage > 0) dont la
  * variante n'est plus celle que les données donnent rend 'perime' : jamais deux recherches mêlées.
  */
 export async function trouverEmplacement(c: Client, fermeId: string, texte: string, position: { decalage: number; variante: string }): Promise<Candidats | 'perime'> {
   const lu = lireTexteEmplacement(texte);
-  const { rows: zones } = await c.query<ZoneLue>(`SELECT id::text AS id, nom FROM zone WHERE ferme_id = $1 AND supprime_le IS NULL`, [fermeId]);
+  const { rows: zones } = await c.query<ZoneCandidate>(`SELECT id::text AS id, nom FROM zone WHERE ferme_id = $1 AND supprime_le IS NULL`, [fermeId]);
+  const tous = await emplacementsDeLaFerme(c, fermeId);
   let variante: Variante;
-  let liste: Ligne[];
+  let liste: ListeCandidats;
   const cleEntiere = cleZone(texte);
   const zonesEntieres = cleEntiere === '' ? [] : zones.filter((z) => cleZone(z.nom) === cleEntiere);
-  const codesEntiers = lu.codeEntier === '' ? [] : await emplacementsParCodes(c, fermeId, [lu.codeEntier], null);
+  const codesEntiers = lu.codeEntier === '' ? [] : parCodes(tous, [lu.codeEntier], null);
   const voulues = lu.avecZone === null ? [] : zones.filter((z) => cleZone(z.nom) === cleZone(lu.avecZone?.zone ?? ''));
   if (zonesEntieres.length + codesEntiers.length > 0) {
     variante = 'entier';
-    liste = [...(await lignesDeZones(c, fermeId, zonesEntieres)), ...codesEntiers];
+    const ids = new Set(zonesEntieres.map((z) => z.id));
+    liste = listeCandidats(zonesEntieres, tous.filter((e) => ids.has(e.zone_id)), codesEntiers);
   } else if (lu.avecZone !== null && voulues.length > 0) {
     variante = 'zone';
     const prefixes = [...new Set(voulues.map((z) => cleZone(z.nom)))];
     const codes = lu.avecZone.codes.flatMap((code) => [code, ...prefixes.flatMap((p) => [`${p}${code}`, `${p}-${code}`])]);
-    liste = await emplacementsParCodes(c, fermeId, codes, voulues.map((z) => z.id));
+    liste = listeCandidats([], [], parCodes(tous, codes, new Set(voulues.map((z) => z.id))));
   } else {
     variante = 'planche';
-    liste = await emplacementsParCodes(c, fermeId, lu.sansZone, null);
+    liste = listeCandidats([], [], parCodes(tous, lu.sansZone, null));
   }
   if (position.decalage > 0 && position.variante !== variante) return 'perime';
+  const page = pageDeCandidats(liste.unites, position.decalage);
   return {
-    resultat: liste.length === 0 ? 'aucun' : liste.length === 1 ? 'unique' : 'ambigu',
-    lignes: liste.slice(position.decalage, position.decalage + LIMITE),
+    resultat: liste.nombre === 0 ? 'aucun' : liste.nombre === 1 ? 'unique' : 'ambigu',
+    lignes: page.lignes.map((l) => ({ ...l })),
+    prochain: page.prochain,
     variante,
+    coupe: liste.coupe,
   };
 }

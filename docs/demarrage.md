@@ -15,7 +15,12 @@ Chaque session part de zéro : rien n'est gardé d'une session à l'autre, tout 
 - **Pause du mardi 10 h au mercredi 10 h** (heure de Paris) : aucun nouveau ticket, on surveille et on fusionne seulement.
 - **Budget** : avant tout nouveau ticket, la section « Budget » de `docs/boucle.md` (dernière jauge donnée par Théophane ; au-delà de 70 % avant mardi, aucun nouveau ticket).
 - **Une seule session par ticket** : avant de prendre un ticket, `git fetch origin` et regarder les branches `ticket/<Txx>…`. Une branche **sans PR** dont le dernier commit date de **moins de 6 h**, ou qui pointe sur le même commit que `main`, appartient à une autre session en cours : prendre un autre ticket. Dès qu'il choisit un ticket, le chef pousse sa branche (`git push -u origin ticket/…`) avant de lancer les agents.
-- **2 passages de relecture au plus** par ticket (relecture, puis contre-relecture des correctifs). Domaine critique : jusqu'à zéro faille.
+- **Méthode allégée** (décision de Théophane du 2026-12-18 : « on consomme un nombre de jetons inimaginable pour un résultat pas si convaincant ») :
+  - **Chaque ticket change quelque chose que Théophane voit dans l'appli** (écran, 3D, donnée affichée), sauf correction de bug. Pas de ticket « moteur seul » : le cœur et son écran vont dans le même ticket, base et synchro comprises s'il le faut. Un ticket qui ne peut pas aboutir à l'écran se redécoupe avant de commencer, pas en cours de route.
+  - **Ticket normal : un seul passage de relecture.** Le développeur corrige, sans contre-relecture.
+  - **Ticket critique : une relecture, une contre-relecture des correctifs, et c'est tout.** Ce qui reste devient un ticket de suite, noté au journal.
+  - **Fin de session : une capture** de ce qui a changé à l'écran, dans `docs/suivi/` et sur la page de suivi.
+  - **Priorité : ce qui empêche Théophane d'utiliser l'appli chaque jour** (Q63), avant le reste du backlog.
 - Backlog vide ou ticket flou : question dans `docs/questions.md` (branche + PR), puis arrêt.
 - Une branche et une PR par ticket, jamais de push direct sur `main`, worktree dans `/home/user/wt-<ticket>`.
 
@@ -25,11 +30,11 @@ Un ticket est **critique** s'il touche l'un de ces domaines (périmètre de fich
 
 - **base** : `packages/db/` (schéma, migrations), requêtes SQL du serveur ;
 - **synchro** : `packages/sync/`, `apps/api/src/sync/`, règles PowerSync (`powersync/`) ;
-- **sécurité** : authentification, jetons, sessions, imports de fichiers, workflows GitHub avec secrets ;
+- **comptes** : authentification, jetons, sessions des comptes réels, workflows GitHub avec secrets ;
 - **isolement entre fermes** : tout filtre ou contrôle par ferme, côté serveur ou règles de synchro ;
-- **stock et annulation** (décision du 2026-10-07).
+- **stock**.
 
-En cas de doute, le ticket est critique. Le README du backlog indique « critique » dans la fiche du ticket quand c'est connu.
+Le critère (décision du 2026-12-18) : **le ticket peut-il perdre ou faire fuiter des données réelles ?** Sinon, il est normal, même s'il touche à la sécurité d'un service pas encore en marche (l'agent, tant qu'il n'est pas branché) ou à l'annulation à l'écran. En cas de doute, cette question tranche. Le README du backlog indique « critique » dans la fiche du ticket quand c'est connu.
 
 ## Choix des agents (mécanique)
 

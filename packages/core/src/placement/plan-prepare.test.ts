@@ -137,8 +137,8 @@ describe('T95 règle 1 : un plan valide est lu exactement', () => {
         },
       ],
       zones: [
-        { ref: 'z1', nom: 'Serre A', typeAbri: 'serre', parent: null, contour: [[0, 0], [120, 0], [120, 57.6], [0, 57.6]] },
-        { ref: 'z2', nom: 'A1', typeAbri: null, parent: 'z1', contour: [[0, 0], [38, 0], [38, 9.6], [0, 9.6]] },
+        { ref: 'z1', nom: 'Serre A', typeAbri: 'serre', parent: null, chapelles: null, contour: [[0, 0], [120, 0], [120, 57.6], [0, 57.6]] },
+        { ref: 'z2', nom: 'A1', typeAbri: null, parent: 'z1', chapelles: null, contour: [[0, 0], [38, 0], [38, 9.6], [0, 9.6]] },
       ],
       planches: [{ zone: 'z2', code: 'A1-1', x: 19, y: 1.8, longueurM: 37, largeurM: 1.2, orientationDeg: 90 }],
     });
