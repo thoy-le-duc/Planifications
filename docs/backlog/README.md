@@ -243,8 +243,9 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T101](T101-rendu-belle.md) | Jumeau 2.0 : la vraie photo au sol, qualités « Champ » et « Belle » | T100, T28b, T28e | à faire |
 | [T102](T102-serres-plants-credibles.md) | Jumeau 2.0 : des serres et des plants crédibles | T101, T91, T35b, T46 | à faire |
 | [T103](T103-ferme-vivante.md) | Jumeau 2.0 : la ferme vit, de jour comme de nuit (équipements, arrosage, DAR) | T100, T102, T57, T58, T56 | à faire |
-| [T105](T105-jarvis-dictee.md) | « Jarvis » : dicter au champ, valider en un tap — **critique** | T104, T107, T12, T13 | à faire |
-| [T107](T107-agent-role-lecture-seule.md) | L'agent : rôle Postgres en lecture seule, suites de la relecture T104 — **critique** | T104 | à faire |
+| [T105](T105-jarvis-dictee.md) | « Jarvis » : dicter au champ, valider en un tap — **critique** | T104, T107, T107b, T12, T13 | à faire |
+| [T107](T107-agent-role-lecture-seule.md) | L'agent : rôle Postgres en lecture seule, suites de la relecture T104 — **critique** | T104 | fait |
+| [T107b](T107b-agent-durcissement.md) | L'agent : durcir le rôle agent_lecture (verrous consultatifs, TEMP, transactions) — **critique** | T107 | à faire |
 | [T106](T106-irrigation-en-direct.md) | Irrigation en direct : l'application d'irrigation envoie, Planifications reçoit — **critique** | T57, T103, T09, T94 | à faire |
 | [T111](T111-arbres-haies-bassins.md) | Arbres, haies, bassins et cours : plan, import et 3D — **critique** | T95, T61, T101 | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |

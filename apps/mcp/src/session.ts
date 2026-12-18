@@ -1,8 +1,10 @@
 /**
  * Session du serveur MCP en stdio (T104), lue dans l'environnement au lancement :
- *   DATABASE_URL        base de la ferme (le serveur n'y écrit jamais : transactions READ ONLY ;
- *                       avant toute mise en service, un rôle Postgres en SELECT seul, voir
- *                       docs/modele-donnees.md)
+ *   DATABASE_URL        adresse de la base avec le rôle Postgres `agent_lecture` (T107, migration
+ *                       0050) : SELECT seul, lecture seule par défaut, sans les tables de secrets ;
+ *                       jamais l'adresse du rôle de l'API. Le serveur lit en plus dans des
+ *                       transactions READ ONLY. Mot de passe posé par l'exploitant
+ *                       (docs/mise-en-ligne.md, étape 9)
  *   JWT_CLES_PUBLIQUES  JWKS PUBLIC de l'API, celui que sert GET /.well-known/jwks.json ; une clé
  *                       privée y est refusée, et JWT_CLES_PRIVEES n'est jamais lue ici
  *   JWT_EMETTEUR, JWT_AUDIENCE   claims iss et aud du jeton d'accès (mêmes valeurs que l'API)
