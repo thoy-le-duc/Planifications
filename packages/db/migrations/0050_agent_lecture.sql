@@ -3,7 +3,10 @@
 -- tables et vues du schéma `public`, sauf les secrets de connexion (`code_connexion`,
 -- `jeton_renouvellement`), et aucun droit sur les schémas `securite`, `interne` et `drizzle`.
 -- Même si l'adresse de l'agent fuit, et même si l'appelant lève la lecture seule de sa session,
--- Postgres refuse toute écriture : le droit manque (42501).
+-- Postgres refuse toute modification des tables et vues, et du schéma (droit manquant, 42501).
+-- Les objets binaires (large objects) sont fermés par 0051. Limites connues, hors T107 : le
+-- rôle garde le droit TEMP de PUBLIC (tables temporaires de sa session, effacées à sa fin) et
+-- peut changer ses propres réglages de session.
 --
 -- Aucun mot de passe ici, ni nulle part dans le dépôt : sans mot de passe, le rôle ne peut pas se
 -- connecter. L'exploitant le pose lui-même dans Neon (docs/mise-en-ligne.md, étape 9) ; une

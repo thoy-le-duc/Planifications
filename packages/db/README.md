@@ -66,6 +66,7 @@ Sans `DATABASE_URL`, les tests d'intégration sont sautés en local (avec un ave
 | `migrations/0036_*.sql` | Migration de bibliothèque (T43), écrite par `pnpm --filter @planif/db bibliotheque 0036_bibliotheque_ecart_entre_rangs` : écart entre rangs (`densite.ecartEntreRangsCm`) des 46 itinéraires ; mêmes identifiants, seules les lignes de la bibliothèque |
 | `migrations/0031_*.sql` | Généré par drizzle-kit (T38a) : table `securite.debit_synchro` (débit de la synchro compté en base, plus en mémoire) et son index sur `maj_le`. Aucune ligne réécrite |
 | `migrations/0050_*.sql` | Migration personnalisée (T107) : rôle `agent_lecture` du serveur MCP, connexion sans mot de passe tant que l'exploitant n'en pose pas un, `default_transaction_read_only = on`, `SELECT` seul sur `public` (droits par défaut pour les tables suivantes), retiré sur `code_connexion` et `jeton_renouvellement`. Création tolérante aux migrations simultanées de plusieurs bases. Aucune donnée touchée |
+| `migrations/0051_*.sql` | Migration personnalisée (T107, relecture) : fonctions de création et d'écriture d'objets binaires (`lo_create`, `lo_creat`, `lo_from_bytea`, `lo_put`, `lowrite`, `lo_import`) retirées à PUBLIC, avertissement si le droit n'a pas pu être retiré (Neon) ; `statement_timeout = 10s` pour `agent_lecture`. Aucune donnée touchée |
 
 Ne jamais modifier une migration déjà fusionnée : on en ajoute une nouvelle.
 

@@ -423,6 +423,17 @@ L'agent (le serveur MCP, `apps/mcp`) lit ta ferme pour répondre à tes question
 6. Reprends l'adresse **pooled** de Neon (`Neon pooled`, étape 1) et remplace seulement l'utilisateur et le mot de passe : `postgresql://agent_lecture:MOT_DE_PASSE_ICI@ep-xxxx-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require`, avec ton mot de passe à la place de `MOT_DE_PASSE_ICI`.
 7. Enregistre-la dans ton gestionnaire sous `Adresse agent_lecture`. C'est elle, et jamais l'adresse `neondb_owner`, que reçoit le serveur MCP dans sa variable `DATABASE_URL` (avec `JWT_CLES_PUBLIQUES`, `JWT_EMETTEUR`, `JWT_AUDIENCE`, `PLANIF_JETON` et `PLANIF_FERME_ID`, voir `apps/mcp/src/session.ts`). Ne la pose **pas** dans Vercel : l'API garde son adresse à elle.
 
+### Vérifier que l'agent ne peut rien créer
+
+8. Toujours dans le **SQL Editor**, colle et lance :
+
+    ```sql
+    SELECT f AS fonction, has_function_privilege('agent_lecture', f, 'EXECUTE') AS permis
+      FROM unnest(ARRAY['lo_create(oid)', 'lo_creat(integer)', 'lo_from_bytea(oid,bytea)', 'lo_put(oid,bigint,bytea)', 'lowrite(integer,bytea)', 'lo_import(text)', 'lo_import(text,oid)']) f;
+    ```
+
+9. Ce que tu dois voir : sept lignes, toutes avec `permis` à `f` (faux). Si une ligne dit `t` (vrai), l'agent pourrait encore remplir le disque avec des « objets binaires » (la migration l'a signalé par un avertissement) : ne mets pas l'agent en service et préviens Claude.
+
 Changer ce mot de passe (fuite, doute) : refais les points 1 à 7 avec un nouveau mot de passe. Couper l'accès de l'agent tout de suite : `ALTER ROLE agent_lecture PASSWORD NULL;` dans le **SQL Editor**.
 
 Les migrations automatiques (étape 2 bis) n'ont besoin d'aucun secret de plus : elles créent le compte avec `DATABASE_URL_PRODUCTION` et ne touchent jamais à son mot de passe.
