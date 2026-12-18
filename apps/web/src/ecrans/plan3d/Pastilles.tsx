@@ -158,7 +158,7 @@ let versionPastilles = 0;
 /** Largeur et hauteur d'un élément, mesurées UNE fois par texte et par état (cache) : aucune lecture de la page à chaque image. */
 const tailles = new WeakMap<HTMLElement, { readonly cle: string; readonly l: number; readonly h: number }>();
 function taille(el: HTMLElement): { readonly l: number; readonly h: number } {
-  const cle = `${el.textContent ?? ''}|${el.dataset.actif ?? ''}`;
+  const cle = `${el.textContent}|${el.dataset.actif ?? ''}`;
   const connue = tailles.get(el);
   if (connue?.cle === cle) return connue;
   const groupe = el.dataset.groupe;

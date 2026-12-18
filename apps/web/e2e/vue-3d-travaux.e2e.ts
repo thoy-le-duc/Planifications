@@ -165,7 +165,7 @@ test('travaux du jour dans la 3D de la démo, au téléphone, hors ligne', async
           .filter((e) => e.style.visibility !== 'hidden')
           .map((e) => {
             const r = e.getBoundingClientRect();
-            return { nom: (e.textContent ?? '').trim(), x: r.left, y: r.top, w: r.width, h: r.height };
+            return { nom: e.textContent.trim(), x: r.left, y: r.top, w: r.width, h: r.height };
           });
       return { pastilles: lire('.plan3d-pastille'), noms: lire('[data-testid="repere-abri-3d"]') };
     });
