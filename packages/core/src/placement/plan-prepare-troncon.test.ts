@@ -1,6 +1,6 @@
 /**
  * T112 relecture : à côté de `chapelles`, une sous-zone d'une serre à grille peut dire son tronçon (`troncon`, entier de 1 au nombre de
- * tronçons de la grille), pour que la serre à légumes (3 tronçons) se réimporte en module. Exemples fictifs.
+ * tronçons de la grille ; absent du plan lu quand le fichier ne le donne pas), pour que la serre à légumes (3 tronçons) se réimporte en module. Exemples fictifs.
  */
 import { describe, expect, it } from 'vitest';
 import { lirePlanPrepare, type PlanPrepare } from '@planif/core/placement';
@@ -44,12 +44,13 @@ function avecTroncon(valeur: unknown): Objet {
 const tronconDe = (p: PlanPrepare, i: number): unknown => (p.zones[i] as unknown as { troncon?: unknown }).troncon;
 
 describe('T112 relecture : `troncon` dans le fichier de plan', () => {
-  it('lu quand il est donné ; null sinon', () => {
+  // Absent du fichier : absent du plan lu (pas null), pour que la lecture exacte de l'exemple de T95 reste vraie.
+  it('lu quand il est donné ; absent sinon', () => {
     const p = plan(exemple());
-    expect(tronconDe(p, 0)).toBeNull();
+    expect(tronconDe(p, 0)).toBeUndefined();
     expect(tronconDe(p, 1)).toBe(1);
     expect(tronconDe(p, 2)).toBe(3);
-    expect(tronconDe(p, 3)).toBeNull();
+    expect(tronconDe(p, 3)).toBeUndefined();
   });
 
   it.each([0, -1, 1.5, '2', true])('%s est refusé, avec le chemin zones[2].troncon', (v) => {
