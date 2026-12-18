@@ -4,9 +4,13 @@
 
 On reconnaît sa ferme : tunnels avec leurs arceaux et leur bâche translucide, serres chapelles avec leurs travées, pignons et portes, et des plants qui ressemblent à ce qui pousse. Fini le « dessin des années 2000 ».
 
+## Style
+
+« Jeu vidéo propre » (décision du 2026-12-17), dans la palette de T101. Comme T101, chaque version est montrée en capture à Théophane, et le ticket n'est fusionné qu'avec son accord.
+
 ## Dépend de
 
-T101 (qualités « Champ » et « Belle »), T91 (la 3D montre exactement le plan), T35b et T46 (rangs).
+T101 (qualités « Champ » et « Belle »), T108, T91 (la 3D montre exactement le plan), T35b et T46 (rangs).
 
 ## Périmètre
 

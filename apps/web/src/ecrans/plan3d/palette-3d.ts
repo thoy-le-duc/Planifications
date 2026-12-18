@@ -1,0 +1,101 @@
+/**
+ * T101 — la palette « jeu de ferme » de la vue 3D : couleurs franches mais douces, herbe tendre, terre brune, sable des allées.
+ * Aucune texture : des aplats et des dégradés par sommet. Les couleurs sont des nombres 0xRRGGBB (teintes physiques de la
+ * scène, pas des jetons de l'interface). Les familles de cultures (T27b) gardent leurs couleurs : c'est le décor qui s'efface
+ * derrière elles (contrastes vérifiés par palette-3d.test.ts, de jour comme de nuit).
+ *
+ * Terre sombre sous une planche occupée, plus claire quand elle est vide : une terre fraîche et nue sèche en clair. Le sol des
+ * zones est du sable (les allées entre les planches) ; la terre n'apparaît qu'en liseré autour de chaque planche, ce qui
+ * dessine son contour de loin.
+ */
+import type { Lumiere } from './lumiere.ts';
+
+/** Herbe près de la ferme, et herbe lointaine (plus froide, plus sombre) : la prairie passe de l'une à l'autre. */
+export const HERBE = 0x78c24c;
+export const HERBE_LOIN = 0x5fa65a;
+/** Les trois verts de la prairie : herbe au soleil, herbe moyenne (HERBE), herbe d'ombre profonde. */
+export const HERBE_CLAIRE = 0xa4d94c;
+export const HERBE_PROFONDE = 0x3a8c3e;
+/** Sol des zones et allées : sable chaud ; gravier clair des chemins et des limites de bandes. */
+export const SABLE = 0xecd79a;
+export const GRAVIER = 0xf4e6bd;
+/** Terre travaillée : claire sous une planche vide, sombre sous une planche occupée ; flancs des zones. */
+export const TERRE_VIDE = 0x8a6544;
+export const TERRE_OCCUPEE = 0x4a3424;
+export const TERRE_FLANC = 0x5e432e;
+/** Bord terreux, doux, des zones qui affleurent à l'herbe. */
+export const BORD_TERRE = 0x8e6b43;
+/** Reflet du sol dans la lumière d'ambiance (hémisphère) : un brun chaud qui réchauffe les faces tournées vers le bas. */
+export const REFLET_SOL = 0x9c7b55;
+
+/** « #RRGGBB » d'une couleur 0xRRGGBB, pour ce qui se donne en CSS ou à `new Color`. */
+export function enTexte(n: number): string {
+  return `#${n.toString(16).padStart(6, '0').toUpperCase()}`;
+}
+
+const lineaire = (c: number): number => {
+  const s = c / 255;
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+};
+const canal = (n: number): [number, number, number] => [lineaire((n >> 16) & 255), lineaire((n >> 8) & 255), lineaire(n & 255)];
+
+/**
+ * La couleur linéaire (0 à 1) qu'on voit d'une surface horizontale d'albédo `albedo` sous cette lumière : albédo × (ambiante +
+ * directe · sin(hauteur)) / π, par canal, bornée à 1, comme la rend three en Lambert sans correction de ton.
+ */
+export function couleurVue(albedo: number, l: Lumiere): [number, number, number] {
+  const a = canal(albedo);
+  const amb = canal(Number.parseInt(l.ambiante.couleur.slice(1), 16));
+  const dir = canal(Number.parseInt(l.directionnelle.couleur.slice(1), 16));
+  const cos = Math.max(0, l.directionnelle.position[1]);
+  return [0, 1, 2].map((i) => Math.min(1, ((a[i] ?? 0) * ((amb[i] ?? 0) * l.ambiante.intensite + (dir[i] ?? 0) * l.directionnelle.intensite * cos)) / Math.PI)) as [number, number, number];
+}
+
+const luminance = (c: readonly [number, number, number]): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+
+/** Rapport de contraste WCAG entre deux couleurs linéaires. */
+export function contrasteVue(a: readonly [number, number, number], b: readonly [number, number, number]): number {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return ((x ?? 0) + 0.05) / ((y ?? 0) + 0.05);
+}
+
+/** Murs d'un volume simple (hangar, local, magasin…), par type de bâtiment : des tons chauds, jamais le gris des maquettes. */
+const MURS: Readonly<Record<string, number>> = {
+  hangar: 0xd9c9a3,
+  local: 0xd2bfa0,
+  chambre_froide: 0xc3d9df,
+  magasin: 0xeaa95f,
+};
+const MURS_AUTRE = 0xd6cdb8;
+export const teinteMurs = (type: string): number => MURS[type] ?? MURS_AUTRE;
+/** Toit d'un volume simple : de la terre cuite, plus profonde sur le magasin. */
+export const teinteToit = (type: string): number => (type === 'magasin' ? 0x9c3f2e : 0xb85c3f);
+
+/** La bâche des serres : un blanc légèrement bleuté, laiteux ; les arceaux, un métal clair ; le soleil, un or léger. */
+export const BACHE = 0xe9f3ff;
+export const METAL_CLAIR = 0xe9eef2;
+export const SOLEIL_DORE = 0xffe0a0;
+/** Opacité de la bâche à l'écran : laiteuse, les cultures restent reconnaissables dessous. */
+export const OPACITE_BACHE_RENDUE = 0.3;
+
+const canaux = (n: number): [number, number, number] => [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+const hexDe = (h: string): number => Number.parseInt(h.slice(1), 16);
+const melange = (a: number, b: number, t: number): number => {
+  const [ar, ag, ab] = canaux(a);
+  const [br, bg, bb] = canaux(b);
+  const m = (x: number, y: number): number => Math.round(x + (y - x) * t);
+  return (m(ar, br) << 16) | (m(ag, bg) << 8) | m(ab, bb);
+};
+
+/**
+ * Le ciel en CSS : du zénith profond à l'horizon chaud (une lueur dorée de jour, rien de nuit). `brume` est la couleur de
+ * l'horizon, celle de la brume qui y fond la prairie.
+ */
+export function cielDe(l: Lumiere): { readonly css: string; readonly brume: string } {
+  const haut = hexDe(l.ciel.haut);
+  const bas = hexDe(l.ciel.bas);
+  const horizon = l.nuit ? bas : melange(bas, 0xffd9a8, 0.28);
+  const milieu = melange(haut, bas, 0.62);
+  const t = (n: number): string => enTexte(n);
+  return { css: `linear-gradient(to bottom, ${t(haut)} 0%, ${t(milieu)} 55%, ${t(horizon)} 100%)`, brume: t(horizon) };
+}

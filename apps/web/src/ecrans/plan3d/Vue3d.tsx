@@ -22,12 +22,18 @@
  */
 import { createRoot, extend, flushSync, useFrame, useThree, type ReconcilerRoot, type RootState } from '@react-three/fiber';
 import { Component, lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type RefObject, type ReactNode } from 'react';
-import { AmbientLight, Color, DirectionalLight, DoubleSide, InstancedMesh, Mesh, MeshLambertMaterial, Object3D, Vector2 } from 'three';
+import { ACESFilmicToneMapping, Color, DirectionalLight, DoubleSide, Fog, HemisphereLight, InstancedMesh, Mesh, MeshLambertMaterial, MeshStandardMaterial, Object3D, Vector2 } from 'three';
 import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
-import { COULEURS, COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
+import { COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
 import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Vol } from './cadrage.ts';
-import { empreinteDe, geometrieArceau, geometrieBache, geometrieBout, geometrieMurs, geometriePlanche, geometrieSol, geometrieToit, limitesDeBandes } from './formes.ts';
+import { empreinteDe, geometrieArceau, geometrieBache, geometrieBout, geometrieMurs, limitesDeBandes } from './formes.ts';
+import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
+import type { Lumiere } from './lumiere.ts';
+import { BACHE, GRAVIER, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
+import { geometrieTerrain } from './terrain-3d.ts';
+import { useQualite3d } from './qualite-hook.ts';
+import type { ReglageQualite } from './qualite-3d.ts';
 import { piecesDeStructure, type PieceStructure } from './structure-serre.ts';
 import { boiteSousRayon, type BoiteZone } from './pointage.ts';
 import {
@@ -38,6 +44,7 @@ import {
   etiquettesScene,
   COULEUR_ESTOMPEE,
   COULEUR_NEUTRE,
+  coinsRectScene,
   FILTRES_TOUT,
   hauteurRendue,
   optionsFiltres,
@@ -183,7 +190,7 @@ const MESSAGE_ERREUR = 'La vue 3D s’est arrêtée (carte graphique indisponibl
  * Seuls objets three déclarés à fiber : pas de `<Canvas>`, qui déclare tout l'espace de noms
  * THREE (morceau plus lourd). La toile est la nôtre, fiber y monte sa racine (`createRoot`).
  */
-extend({ AmbientLight, DirectionalLight, InstancedMesh, Mesh, MeshLambertMaterial });
+extend({ DirectionalLight, Fog, HemisphereLight, InstancedMesh, Mesh, MeshLambertMaterial, MeshStandardMaterial });
 
 /** Nom affiché de chaque famille (légende et cases), dans l'ordre des clés. */
 const NOMS_FAMILLES: Readonly<Record<CleFamille, string>> = {
@@ -238,6 +245,49 @@ interface Suivi {
 
 // ── Scène three (fiber) ──────────────────────────────────────────────────────────────────────
 
+/**
+ * La lumière de la scène (T100, T101) : le ciel et le sol d'un côté (hémisphère : les faces vers le haut prennent la teinte du
+ * ciel, celles vers le bas le reflet chaud du sol, d'où du volume sans ombre), le soleil de l'autre, et en « Belle » ses ombres
+ * portées sur toute la ferme (une carte d'ombres de `definition` pixels, cadrée sur la ferme). La brume prend la couleur de
+ * l'horizon : la prairie s'y fond.
+ */
+function Lumieres({ lumiere, rayon, centre, ombres, definition }: { readonly lumiere: Lumiere; readonly rayon: number; readonly centre: Point3; readonly ombres: boolean; readonly definition: number }) {
+  const cible = useMemo(() => new Object3D(), []);
+  const soleil = useRef<DirectionalLight>(null);
+  const sol = useMemo(() => new Color(lumiere.ambiante.couleur).lerp(new Color(REFLET_SOL), lumiere.nuit ? 0.15 : 0.45), [lumiere.ambiante.couleur, lumiere.nuit]);
+  useLayoutEffect(() => {
+    cible.position.set(centre.x, 0, centre.z);
+    cible.updateMatrixWorld();
+    const l = soleil.current;
+    if (l === null || !ombres) return;
+    const e = rayon * 1.15;
+    const c = l.shadow.camera;
+    c.left = -e;
+    c.right = e;
+    c.top = e;
+    c.bottom = -e;
+    c.near = 0.1;
+    c.far = rayon * 4;
+    c.updateProjectionMatrix();
+    l.shadow.mapSize.set(definition, definition);
+    l.shadow.bias = -0.0004;
+    l.shadow.normalBias = (2 * e * 1.5) / Math.max(1, definition);
+  }, [cible, centre, rayon, ombres, definition]);
+  const [dx, dy, dz] = lumiere.directionnelle.position;
+  const d = rayon * 1.2;
+  // Soleil franc et légèrement doré ; en « Belle », l'ombre pèse : moins d'ambiance, un peu plus de soleil.
+  const dore = useMemo(() => new Color(lumiere.directionnelle.couleur).lerp(new Color(SOLEIL_DORE), lumiere.nuit ? 0 : 0.35), [lumiere.directionnelle.couleur, lumiere.nuit]);
+  const brume = useMemo(() => cielDe(lumiere).brume, [lumiere]);
+  return (
+    <>
+      <fog attach="fog" args={[brume, rayon * 4, rayon * 6]} />
+      <hemisphereLight color={lumiere.ambiante.couleur} groundColor={sol} intensity={lumiere.ambiante.intensite * (ombres ? 0.8 : 1)} />
+      <primitive object={cible} />
+      <directionalLight ref={soleil} target={cible} color={dore} position={[centre.x + dx * d, dy * d, centre.z + dz * d]} intensity={lumiere.directionnelle.intensite * (ombres ? 1.15 : 1)} castShadow={ombres} />
+    </>
+  );
+}
+
 /** Dessine l'image (priorité 1 : fiber nous laisse le rendu), puis compte. */
 function Rendu({ surImage }: { readonly surImage: (etat: RootState) => void }) {
   useFrame((etat) => {
@@ -248,15 +298,35 @@ function Rendu({ surImage }: { readonly surImage: (etat: RootState) => void }) {
 }
 
 const temporaire = new Object3D();
+/** Exposition du ton filmique, réglée à l'œil sur la démo et sur la ferme de Théophane. */
+const EXPOSITION = 1.0;
 
 /**
- * Le sol de toutes les zones : une seule géométrie, posée une fois (un contour reste un contour, une serre son rectangle tourné).
- * T86 : les limites entre les bandes d'une serre y sont des traits clairs posés au sol (couleurs par sommet), dans le même appel de dessin.
+ * Le terrain (T101) : une seule géométrie, posée une fois (un contour reste un contour, une serre son rectangle tourné) : la
+ * prairie autour des zones, le sol de sable des zones, la terre sous chaque planche (sombre si elle est occupée cette semaine),
+ * les limites entre les bandes d'une serre (T86), et en « Belle » l'occlusion douce au pied des bâtiments. Un seul appel de dessin.
+ * La terre ne se recalcule que si une planche change d'état : pas à chaque semaine du déroulé.
  */
-function Sol({ scene }: { readonly scene: Scene }) {
+function Sol({ scene, semaine, rayon, centre, occlusion, ombres }: { readonly scene: Scene; readonly semaine: Scene; readonly rayon: number; readonly centre: Point3; readonly occlusion: boolean; readonly ombres: boolean }) {
   const invalider = useThree((s) => s.invalidate);
-  const geometrie = useMemo(() => geometrieSol(scene.socles.map(empreinteDe), EPAISSEUR_SOCLE, limitesDeBandes(scene.bandes ?? [])), [scene.socles, scene.bandes]);
-  const traits = geometrie.hasAttribute('color');
+  const occupees = new Set<string>();
+  for (const v of semaine.volumes) if (v.occupationId !== null) occupees.add(v.id);
+  const cle = scene.volumes.map((v) => (occupees.has(v.id) ? '1' : '0')).join('');
+  const geometrie = useMemo(
+    () =>
+      geometrieTerrain({
+        empreintes: scene.socles.map(empreinteDe),
+        epaisseur: EPAISSEUR_SOCLE,
+        limites: limitesDeBandes(scene.bandes ?? []),
+        planches: scene.volumes.flatMap((v, i) => (v.placee ? [{ coins: coinsRectScene(v.x, v.z, v.longueur, v.largeur, v.angle), occupee: cle[i] === '1' }] : [])),
+        batiments: scene.batiments.map((b) => ({ coins: coinsRectScene(b.x, b.z, b.largeur, b.profondeur, b.angle) })),
+        occlusion,
+        rayon,
+        centre,
+      }),
+    // `cle` porte l'occupation des planches : la terre se refait seulement quand l'une d'elles change d'état.
+    [scene.socles, scene.bandes, scene.volumes, scene.batiments, cle, occlusion, rayon, centre],
+  );
   useLayoutEffect(() => {
     invalider();
     return () => {
@@ -264,8 +334,8 @@ function Sol({ scene }: { readonly scene: Scene }) {
     };
   }, [geometrie, invalider]);
   return (
-    <mesh key={traits ? 'traits' : 'uni'} geometry={geometrie} frustumCulled={false}>
-      <meshLambertMaterial color={traits ? COULEURS.surface : COULEURS.secondaire} vertexColors={traits} side={DoubleSide} />
+    <mesh geometry={geometrie} frustumCulled={false} receiveShadow={ombres}>
+      <meshLambertMaterial vertexColors side={DoubleSide} />
     </mesh>
   );
 }
@@ -315,7 +385,7 @@ function Chemins({ scene }: { readonly scene: Scene }) {
   if (bandes.length === 0) return null;
   return (
     <instancedMesh key={`c${String(bandes.length)}`} ref={m} args={[forme, undefined, bandes.length]} frustumCulled={false}>
-      <meshLambertMaterial color={COULEURS.texteOrange} />
+      <meshLambertMaterial color={GRAVIER} />
     </instancedMesh>
   );
 }
@@ -408,13 +478,13 @@ const arceauEpais = (largeurNef: number, hauteurArc: number): number => Math.sqr
  * magasin…) : murs et toit, chacun en un InstancedMesh. Les géométries sont uniques ; seule l'échelle
  * de l'instance change d'un bâtiment à l'autre. Les matrices se posent quand le plan change.
  */
-function Batiments({ scene, couleurs = null }: { readonly scene: Scene; readonly couleurs?: ReadonlyMap<string, string> | null }) {
+function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene: Scene; readonly couleurs?: ReadonlyMap<string, string> | null; readonly ombres?: boolean }) {
   const invalider = useThree((s) => s.invalidate);
   const serres = useMemo(() => scene.batiments.filter((b) => b.forme !== 'volume'), [scene.batiments]);
   const volumes = useMemo(() => scene.batiments.filter((b) => b.forme === 'volume'), [scene.batiments]);
   const nefs = serres.reduce((n, b) => n + b.nefs, 0);
   const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
-  const formes = useMemo(() => ({ arceau: geometrieArceau(), bache: geometrieBache(), bout: geometrieBout(), murs: geometrieMurs(), toit: geometrieToit() }), []);
+  const formes = useMemo(() => ({ arceau: geometrieArceau(), bache: geometrieBache(), bout: geometrieBout(), murs: geometrieMurs(), mursBatis: geometrieMursBatis(), toit: geometrieToitJeu() }), []);
   useEffect(
     () => () => {
       for (const g of Object.values(formes)) g.dispose();
@@ -422,7 +492,6 @@ function Batiments({ scene, couleurs = null }: { readonly scene: Scene; readonly
     [formes],
   );
   const opacite = serres[0]?.opacite ?? 0.2;
-  const couleurBache = serres[0]?.couleur ?? COULEURS.surface;
   const mArceaux = useRef<InstancedMesh>(null);
   const mBaches = useRef<InstancedMesh>(null);
   const mBouts = useRef<InstancedMesh>(null);
@@ -487,8 +556,9 @@ function Batiments({ scene, couleurs = null }: { readonly scene: Scene; readonly
     volumes.forEach((b, i) => {
       const murs = b.hauteur * PART_MURS;
       poser(mMurs.current, i, b.x, murs / 2, b.z, b.angle, b.largeur, murs, b.profondeur);
-      mMurs.current?.setColorAt(i, couleur.set(couleurs?.get(b.id) ?? b.couleur));
-      poser(mToits.current, i, b.x, murs, b.z, b.angle, b.largeur * 1.04, b.hauteur - murs, b.profondeur * 1.02);
+      mMurs.current?.setColorAt(i, couleur.set(couleurs?.get(b.id) ?? teinteMurs(b.type)));
+      poser(mToits.current, i, b.x, murs, b.z, b.angle, b.largeur + 1.2, b.hauteur - murs, b.profondeur + 1);
+      mToits.current?.setColorAt(i, couleur.set(teinteToit(b.type)));
     });
     for (const m of [mStructure.current, mArceaux.current, mBaches.current, mBouts.current, mMurs.current, mToits.current]) {
       if (m === null) continue;
@@ -502,38 +572,38 @@ function Batiments({ scene, couleurs = null }: { readonly scene: Scene; readonly
   // T58 : filtre « Serres » allumé : bâches teintées par instance (matériau blanc), plus opaques ;
   // la clé change avec lui, pour que l'éteindre rende des maillages sans teinte.
   const teinte = couleurs === null ? '' : 's';
-  const couleurBacheRendue = couleurs === null ? couleurBache : COULEURS_SERRES_3D.texte;
-  const opaciteRendue = couleurs === null ? opacite : Math.max(opacite, 0.55);
+  const couleurBacheRendue = couleurs === null ? BACHE : COULEURS_SERRES_3D.texte;
+  const opaciteRendue = couleurs === null ? Math.max(opacite, OPACITE_BACHE_RENDUE) : Math.max(opacite, 0.55);
 
   return (
     <>
       {arceaux > 0 && (
         <instancedMesh key={`a${String(arceaux)}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false}>
-          <meshLambertMaterial color={COULEURS.trait} />
+          <meshStandardMaterial color={METAL_CLAIR} roughness={0.35} metalness={0.15} />
         </instancedMesh>
       )}
       {structure.length > 0 && (
-        <instancedMesh key={`p${String(structure.length)}`} ref={mStructure} args={[formes.murs, undefined, structure.length]} frustumCulled={false}>
+        <instancedMesh key={`p${String(structure.length)}${ombres ? 'o' : ''}`} ref={mStructure} args={[formes.murs, undefined, structure.length]} frustumCulled={false} castShadow={ombres} receiveShadow={ombres}>
           <meshLambertMaterial />
         </instancedMesh>
       )}
       {nefs > 0 && (
         <>
           <instancedMesh key={`b${String(nefs)}${teinte}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false} renderOrder={1}>
-            <meshLambertMaterial color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} />
+            <meshStandardMaterial color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
           </instancedMesh>
           <instancedMesh key={`e${String(nefs)}${teinte}`} ref={mBouts} args={[formes.bout, undefined, 2 * nefs]} frustumCulled={false} renderOrder={1}>
-            <meshLambertMaterial color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} />
+            <meshStandardMaterial color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
           </instancedMesh>
         </>
       )}
       {volumes.length > 0 && (
         <>
-          <instancedMesh key={`m${String(volumes.length)}`} ref={mMurs} args={[formes.murs, undefined, volumes.length]} frustumCulled={false}>
-            <meshLambertMaterial />
+          <instancedMesh key={`m${String(volumes.length)}`} ref={mMurs} args={[formes.mursBatis, undefined, volumes.length]} frustumCulled={false} castShadow={ombres} receiveShadow={ombres}>
+            <meshLambertMaterial vertexColors />
           </instancedMesh>
-          <instancedMesh key={`t${String(volumes.length)}`} ref={mToits} args={[formes.toit, undefined, volumes.length]} frustumCulled={false}>
-            <meshLambertMaterial color={COULEURS.tertiaire} side={DoubleSide} />
+          <instancedMesh key={`t${String(volumes.length)}`} ref={mToits} args={[formes.toit, undefined, volumes.length]} frustumCulled={false} castShadow={ombres}>
+            <meshLambertMaterial vertexColors side={DoubleSide} />
           </instancedMesh>
         </>
       )}
@@ -562,7 +632,9 @@ function Volumes({
   rendu,
   surGeometrie,
   surCouleurs,
+  ombres,
 }: {
+  readonly ombres: boolean;
   readonly scene: Scene;
   readonly filtres: FiltresScene;
   readonly filtree: SceneFiltree;
@@ -574,7 +646,7 @@ function Volumes({
   readonly surCouleurs: (r: Recoloration) => void;
 }) {
   const maillage = useRef<InstancedMesh>(null);
-  const planche = useMemo(() => geometriePlanche(), []);
+  const planche = useMemo(() => geometrieButte(), []);
   useEffect(
     () => () => {
       planche.dispose();
@@ -630,7 +702,7 @@ function Volumes({
     invalider();
   }, [scene, filtres, filtree, surCouleurs, invalider]);
   return (
-    <instancedMesh ref={maillage} args={[planche, undefined, scene.volumes.length]} frustumCulled={false}>
+    <instancedMesh ref={maillage} args={[planche, undefined, scene.volumes.length]} frustumCulled={false} castShadow={ombres} receiveShadow={ombres}>
       <meshLambertMaterial />
     </instancedMesh>
   );
@@ -1341,7 +1413,15 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     baseRef.current = { porte, fermeId };
   }, [porte, fermeId]);
 
-  const surImage = useCallback(({ gl, camera, size }: RootState) => {
+  // T101 : la qualité (Champ ou Belle) : mesurée au premier lancement, repliée si la vue rame, choisie à la main sinon.
+  const qualite = useQualite3d();
+  const noterImageRef = useRef(qualite.noterImage);
+  useLayoutEffect(() => {
+    noterImageRef.current = qualite.noterImage;
+  }, [qualite.noterImage]);
+  const parametres = qualite.parametres;
+
+  const surImage = useCallback(({ gl, camera, size, invalidate }: RootState) => {
     const s = suivi.current;
     derniereCamera.current = camera;
     derniereTaille.current = size;
@@ -1400,6 +1480,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       if (s.dernier >= 0) s.intervalles.push(t - s.dernier);
       s.dernier = t;
     }
+    noterImageRef.current(invalidate);
   }, []);
 
   const toileRef = useRef<HTMLCanvasElement>(null);
@@ -1532,9 +1613,14 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     const configurer = () => {
       r.configure({
         frameloop: 'demand',
-        flat: true,
-        dpr: [1, 2],
-        gl: { antialias: false, alpha: true, powerPreference: 'high-performance' },
+        dpr: [1, parametres.ratioMax],
+        shadows: parametres.ombres,
+        // T101 : ton filmique (ACES, par défaut de fiber) : les hautes lumières ne brûlent plus ; exposition réglée à l'œil.
+        onCreated: ({ gl }) => {
+          gl.toneMapping = ACESFilmicToneMapping;
+          gl.toneMappingExposure = EXPOSITION;
+        },
+        gl: { antialias: parametres.antialias, alpha: true, powerPreference: 'high-performance' },
         camera: { fov: CHAMP_DEGRES },
         size: { width: Math.max(1, cadre.clientWidth), height: Math.max(1, cadre.clientHeight), top: 0, left: 0 },
       }).then(
@@ -1556,8 +1642,10 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       toile.removeEventListener('webglcontextlost', perdu);
       r.unmount();
       racine.current = null;
+      setConfiguree(false);
     };
-  }, []);
+    // Le contexte WebGL ne change pas d'antialiasing ni d'ombres après sa création : un autre niveau de qualité refait la toile.
+  }, [parametres]);
 
   // Ce que le pointeur peut toucher : les socles (au ras du sol) et les planches telles que dessinées.
   const boites = useMemo<readonly BoiteZone[]>(() => {
@@ -1600,12 +1688,11 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     // T59 : la scène fiber se réconcilie tout de suite (pas dans une tâche à part) : l'image d'une nouvelle semaine part à la prochaine image.
     flushSync(() => r.render(
       <GardeErreur surErreur={surErreur}>
-        <ambientLight color={lumiere.ambiante.couleur} intensity={lumiere.ambiante.intensite} />
-        <directionalLight color={lumiere.directionnelle.couleur} position={[lumiere.directionnelle.position[0] * rayon * 1.2, lumiere.directionnelle.position[1] * rayon * 1.2, lumiere.directionnelle.position[2] * rayon * 1.2]} intensity={lumiere.directionnelle.intensite} />
-        <Sol scene={geometrie} />
-        <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} />
+        <Lumieres lumiere={lumiere} rayon={rayon} centre={centre} ombres={qualite.parametres.ombres} definition={qualite.parametres.definitionOmbres} />
+        <Sol scene={geometrie} semaine={scene} rayon={rayon} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
+        <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         <Chemins scene={geometrie} />
-        <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} />
+        <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
         {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} />}
         <Camera rayon={rayon} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} surGlisse={surGlisse} />
         <Rendu surImage={surImage} />
@@ -1616,7 +1703,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const libelle = libelleCourant;
 
   return (
-    <section ref={vueRef} data-testid="vue-3d" data-etat={prete ? 'pret' : 'chargement'} data-semaine={semaineBornee} data-lecture={enLecture ? 'lecture' : 'pause'} data-calculs-plants={0} data-soleil-mode={soleil.mode} data-soleil-hauteur={soleil.hauteurDeg.toFixed(1)} data-soleil-nuit={lumiere.nuit ? 'oui' : 'non'} data-ciel-haut={lumiere.ciel.haut} className="plan3d" aria-label="Vue 3D">
+    <section ref={vueRef} data-testid="vue-3d" data-etat={prete ? 'pret' : 'chargement'} data-semaine={semaineBornee} data-lecture={enLecture ? 'lecture' : 'pause'} data-calculs-plants={0} data-soleil-mode={soleil.mode} data-soleil-hauteur={soleil.hauteurDeg.toFixed(1)} data-soleil-nuit={lumiere.nuit ? 'oui' : 'non'} data-ciel-haut={lumiere.ciel.haut} data-qualite={qualite.qualite} data-qualite-reglage={qualite.reglage} data-qualite-mesure={qualite.mesure} className="plan3d" aria-label="Vue 3D">
       <div className="plan3d-outils">
         <button type="button" data-testid="retour-2d" className="plan3d-retour" onClick={surRetour}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1745,9 +1832,14 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         )}
         <APlacer zones={geometrie?.aPlacer ?? []} gerant={peutModifier} surOuvrir={(id) => { surModifierPlan?.(id); }} />
       </div>
+      {qualite.message !== null && (
+        <p data-testid="message-qualite-3d" role="status" className="plan3d-message-qualite">
+          {qualite.message}
+        </p>
+      )}
       {invitation(invitationDemo)}
       <div className="plan3d-corps">
-        <div className="plan3d-scene" style={{ background: `linear-gradient(to bottom, ${lumiere.ciel.haut}, ${lumiere.ciel.bas})` }}>
+        <div className="plan3d-scene" style={{ background: cielDe(lumiere).css }}>
           {sansPlacement && (
             <div data-testid="encart-placement" role="status" className="plan3d-encart">
               {peutModifier ? (
@@ -1763,7 +1855,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
               {zoneChoisie !== null && <p>Vue sur la zone {zoneChoisie}</p>}
             </div>
           )}
-          <canvas ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
+          <canvas key={qualite.qualite} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
           <CouchePastilles pastilles={pastillesDessinees} actif={plancheActive} couche={couchePastilles} />
           <PanneauTravaux3d travaux={jour.travaux} actif={travailActif} surChoisir={choisirTravail} erreur={erreurTravaux} />
           {porte !== undefined && fermeId !== undefined && geometrie !== null && <Suspense><VannesDifferees porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheVannes} surEtat={surEtatVannes} jour={lundi} /></Suspense>}
@@ -1782,6 +1874,21 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <aside id={idPanneau} data-testid="panneau-3d" className={filtresOuverts ? 'plan3d-cote' : 'plan3d-cote plan3d-cote-replie'} aria-label="Légende, filtres et liste des planches">
           {/* T37c : replié au téléphone, le panneau n'a plus de taille mais la liste des planches (l'alternative texte de la toile) reste lisible au lecteur d'écran : seul le reste est `hidden`. */}
           <div hidden={!filtresOuverts} className="plan3d-cote-reste">
+          <label className="plan3d-qualite plan3d-groupe">
+            Qualité
+            <select
+              data-testid="qualite-3d"
+              className="plan3d-vitesse"
+              value={qualite.reglage}
+              onChange={(e) => {
+                qualite.choisir(e.target.value as ReglageQualite);
+              }}
+            >
+              <option value="auto">{`Auto (${qualite.qualite === 'belle' ? 'Belle' : 'Champ'})`}</option>
+              <option value="belle">Belle</option>
+              <option value="champ">Champ</option>
+            </select>
+          </label>
           <div className="plan3d-filtres">
             <details open data-testid="legende-3d" className="plan3d-groupe">
               <summary>

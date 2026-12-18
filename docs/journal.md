@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-18 — T101 : la 3D a un sol (fusion sur accord de Théophane)
+
+- **Fait** : prairie, sable des zones, terre sous les planches, gravier des chemins, toits en terre cuite, brume d'horizon ; qualités « Champ » et « Belle » (ombres) choisies automatiquement. Fusionné le 18 décembre sur accord de Théophane après comparaison des captures avant/après.
+- **Décidé** : Théophane trouve la 3D « dégueulasse » : le sol ne suffit pas. Ticket **T113** (3D plein écran, commandes dans une barre fine, vue cadrée, étiquettes lisibles) passe en tête, avant T112b et T102.
+- **Bloquant** : rien.
+
 ## 2026-12-18 — T107 : l'agent se connecte avec un rôle Postgres en lecture seule
 
 - **Fait** : rôle `agent_lecture` (migrations 0050 et 0051) : SELECT seul sur `public`, rien sur `securite` (mots de passe), ni sur les codes et jetons de connexion, lecture seule par défaut, 3 connexions, requêtes de 10 s au plus, sans mot de passe dans le dépôt (Théophane le crée : `docs/mise-en-ligne.md`, étape 9). Retirés à tous : création d'objets binaires et écriture dans le WAL (`pg_logical_emit_message`), rendue aux rôles de réplication pour que PowerSync continue. `trouver_emplacement` : 200 lignes par page planches comprises, coupe à 2 000 dite (texte et structure) ; codes œ, æ, ß comparés comme dans l'appli. Tests rouges du testeur d'abord ; quatre relectures critiques, trois failles corrigées (objets binaires, WAL, et le correctif du WAL qui aurait cassé PowerSync en production).

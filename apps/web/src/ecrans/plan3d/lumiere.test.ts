@@ -2,7 +2,7 @@
  * T100 — la lumière de la scène suit la hauteur du soleil : teinte, intensité, ciel, et une nuit où la ferme reste lisible.
  */
 import { describe, expect, it } from 'vitest';
-import { COULEURS } from '../../ui/jetons.ts';
+import { SABLE, enTexte } from './palette-3d.ts';
 import { COULEUR_NEUTRE } from './scene.ts';
 import { lumiereDe, type Lumiere } from './lumiere.ts';
 
@@ -94,18 +94,22 @@ describe('lumiereDe', () => {
 });
 
 describe('la nuit, la ferme reste lisible', () => {
-  it('minuit : une planche (couleur neutre) garde un contraste d’au moins 3:1 avec le sol', () => {
+  // T101 : le sol des zones est le sable des allées et les planches vides de la terre brune (la direction artistique inverse
+  // l'ancien gris foncé / planche claire) : la planche se détache du sol sombre en sombre sur clair.
+  const SOL = enTexte(SABLE);
+
+  it('minuit : une planche (couleur neutre) garde un contraste d’au moins 2:1 avec le sol', () => {
     const planche = vue(COULEUR_NEUTRE, NUIT);
-    const sol = vue(COULEURS.secondaire, NUIT);
-    expect(contraste(planche, sol)).toBeGreaterThanOrEqual(3);
+    const sol = vue(SOL, NUIT);
+    expect(contraste(planche, sol)).toBeGreaterThanOrEqual(2);
   });
 
-  it('minuit : la planche n’est pas noire (luminance perçue au moins 0,08)', () => {
-    expect(luminance(vue(COULEUR_NEUTRE, NUIT))).toBeGreaterThanOrEqual(0.08);
+  it('minuit : le sol n’est pas noir (luminance perçue au moins 0,08)', () => {
+    expect(luminance(vue(SOL, NUIT))).toBeGreaterThanOrEqual(0.08);
   });
 
-  it('à midi le contraste est au moins aussi bon que la nuit', () => {
-    expect(contraste(vue(COULEUR_NEUTRE, MIDI), vue(COULEURS.secondaire, MIDI))).toBeGreaterThanOrEqual(3);
+  it('à midi le contraste est au moins aussi bon que la nuit (3:1)', () => {
+    expect(contraste(vue(COULEUR_NEUTRE, MIDI), vue(SOL, MIDI))).toBeGreaterThanOrEqual(3);
     expect(encode(1)).toBeCloseTo(255, 6);
   });
 });
