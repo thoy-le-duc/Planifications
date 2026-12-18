@@ -134,6 +134,12 @@ test('travaux du jour dans la 3D de la démo, au téléphone, hors ligne', async
     const panneau = page.getByTestId(T.panneau);
     await expect(panneau).toBeVisible({ timeout: DELAI_MS });
     await expect(panneau).toHaveAccessibleName('Travaux du jour');
+    // T114 : au téléphone, le panneau s'ouvre replié (une ligne fine) ; on le déplie d'abord pour tout vérifier comme avant.
+    await expect(panneau).toHaveAttribute('data-replie', 'oui');
+    expect((await panneau.boundingBox())?.height ?? 999, 'panneau replié : une ligne fine').toBeLessThanOrEqual(64);
+    await expect(panneau).toContainText(/\d+ travaux aujourd’hui/);
+    await page.getByTestId(T.replier).tap();
+    await expect(panneau).toHaveAttribute('data-replie', 'non');
     const lues = await lireLignes(page);
     expect(lues.length, 'au moins un travail').toBeGreaterThan(0);
     expect(lues.map((l) => l.rang), 'numéros 1, 2, 3…').toEqual(lues.map((_, i) => i + 1));
@@ -149,6 +155,27 @@ test('travaux du jour dans la 3D de la démo, au téléphone, hors ligne', async
     for (const b of await page.getByTestId(T.aller).all()) {
       expect((await b.boundingBox())?.height ?? 0, 'ligne : zone tactile').toBeGreaterThanOrEqual(HAUTEUR_BOUTON_MIN_PX);
     }
+  });
+
+  await test.step('T114 : aucune pastille ne recouvre un nom de serre ni une autre pastille', async () => {
+    await page.waitForTimeout(1500);
+    const boites = await page.evaluate(() => {
+      const lire = (sel: string) =>
+        [...document.querySelectorAll<HTMLElement>(sel)]
+          .filter((e) => e.style.visibility !== 'hidden')
+          .map((e) => {
+            const r = e.getBoundingClientRect();
+            return { nom: (e.textContent ?? '').trim(), x: r.left, y: r.top, w: r.width, h: r.height };
+          });
+      return { pastilles: lire('.plan3d-pastille'), noms: lire('[data-testid="repere-abri-3d"]') };
+    });
+    const touche = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    for (const p of boites.pastilles) {
+      for (const n of boites.noms) expect(touche(p, n), `pastille « ${p.nom} » sur le nom « ${n.nom} »`).toBe(false);
+    }
+    boites.pastilles.forEach((a, i) => {
+      for (const b of boites.pastilles.slice(i + 1)) expect(touche(a, b), `pastille « ${a.nom} » sur « ${b.nom} »`).toBe(false);
+    });
   });
 
   const lues = await lireLignes(page);
