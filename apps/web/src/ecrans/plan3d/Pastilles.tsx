@@ -108,6 +108,9 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
   // T113 : une couche `data-sans-chevauchement="oui"` cache, parmi deux éléments qui se recouvrent, le plus lointain.
   const sansChevauchement = couche.dataset.sansChevauchement === 'oui';
   const candidates: (EtiquetteEcran & { readonly el: HTMLElement })[] = [];
+  // Le masquage n'est recalculé (tailles, rectangles, tri) qu'au plus toutes les 150 ms ; entre-temps, seule une lecture d'ensemble sert.
+  const maintenant = performance.now();
+  const recalcul = sansChevauchement && maintenant - pose.masquage.t >= PAS_MASQUAGE_MS;
   pastilles.forEach(({ pastille }, i) => {
     const el = couche.children[i];
     if (!(el instanceof HTMLElement)) return;
@@ -119,15 +122,14 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
     const py = ((1 - point.y) / 2) * hauteur;
     const dessus = pastille.hauteur !== undefined;
     el.style.transform = `translate(${String(px)}px, ${String(py)}px) translate(-50%, ${dessus ? '-100%' : '-50%'})`;
-    if (sansChevauchement) {
+    if (recalcul) {
       const { l, h } = tailleDe(el, largeur);
       candidates.push({ id: String(i), el, x: px, y: dessus ? py - h / 2 : py, largeur: l, hauteur: h, profondeur: point.z });
     }
   });
   if (!sansChevauchement) return;
-  // Le masquage n'est recalculé qu'au plus toutes les 150 ms ; entre-temps on rejoue le dernier, et un dernier calcul a lieu à l'arrêt.
-  const maintenant = performance.now();
-  if (maintenant - pose.masquage.t >= PAS_MASQUAGE_MS) pose.masquage = { t: maintenant, cachees: etiquettesACacher(candidates) };
+  // Entre deux recalculs on rejoue le dernier masquage ; un dernier calcul a lieu à l'arrêt de la caméra.
+  if (recalcul) pose.masquage = { t: maintenant, cachees: etiquettesACacher(candidates) };
   else if (pose.minuterie === null) {
     const enCours = pose;
     enCours.minuterie = setTimeout(() => {
@@ -136,5 +138,10 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
       placerPastilles(couche, camera, enCours.largeur, enCours.hauteur, enCours.pastilles);
     }, PAS_MASQUAGE_MS);
   }
-  for (const c of candidates) if (pose.masquage.cachees.has(c.id)) c.el.style.visibility = 'hidden';
+  const { cachees } = pose.masquage;
+  if (cachees.size === 0) return;
+  pastilles.forEach((_, i) => {
+    const el = couche.children[i];
+    if (el instanceof HTMLElement && el.style.visibility === 'visible' && cachees.has(String(i))) el.style.visibility = 'hidden';
+  });
 }
