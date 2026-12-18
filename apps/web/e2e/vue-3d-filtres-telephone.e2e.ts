@@ -55,7 +55,8 @@ test('« Filtres » au téléphone : légende, filtres et liste des planches der
   await page.getByTestId(TESTID_3D.bouton).tap();
   await expect(page.getByTestId(TESTID_3D.vue)).toHaveAttribute('data-etat', 'pret', { timeout: DELAI_MS });
 
-  await test.step('le bouton « Filtres » est là, bien tactile, et le panneau est replié', async () => {
+  await test.step('le bouton « Filtres » est là (dans le tiroir « Plus » de T113), bien tactile, et le panneau est replié', async () => {
+    await page.getByTestId('plus-3d').tap();
     await expect(bouton(page)).toBeVisible();
     await expect(bouton(page)).toHaveAccessibleName('Filtres');
     await expect(bouton(page)).toHaveAttribute('aria-expanded', 'false');
@@ -101,6 +102,7 @@ test('« Filtres » au téléphone : légende, filtres et liste des planches der
   });
 
   await test.step('un second tap sur « Filtres » referme le panneau', async () => {
+    await page.getByTestId('plus-3d').tap();
     await bouton(page).tap();
     await expect(bouton(page)).toHaveAttribute('aria-expanded', 'false');
     await expect(panneau(page)).toBeHidden();
@@ -114,6 +116,7 @@ test('« Filtres » au téléphone : légende, filtres et liste des planches der
     expect(bureau.familles.length, 'familles au bureau').toBeGreaterThan(0);
     expect(referenceTelephone).toEqual(bureau);
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('plus-3d').tap();
     await expect(bouton(page)).toBeVisible();
     await expect(panneau(page)).toBeHidden();
     expect(await contenu(page)).toEqual(bureau);

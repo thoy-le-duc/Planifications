@@ -8,6 +8,7 @@
  */
 import type { RefObject } from 'react';
 import { Vector3, type Camera } from 'three';
+import { etiquettesACacher, type EtiquetteEcran } from './etiquettes-visibles.ts';
 import type { Pastille3d } from './travaux.ts';
 
 /** Hauteur (m) des pastilles au-dessus du sol : au-dessus des plants et de leurs tuteurs. */
@@ -42,7 +43,8 @@ const point = new Vector3();
 
 /** Un point posé sur la toile (T57 : aussi les repères des vannes). */
 export interface PointPose {
-  readonly pastille: { readonly x: number; readonly z: number };
+  /** `hauteur` (T113) : le point est posé à cette hauteur et l'élément AU-DESSUS (au-dessus du toit qu'il nomme), sinon centré à `HAUTEUR_PASTILLE_M`. */
+  readonly pastille: { readonly x: number; readonly z: number; readonly hauteur?: number };
 }
 
 /** Ce que la couche a posé la dernière fois : caméra (matrices), taille de la toile, pastilles. */
@@ -87,12 +89,27 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
   pose.largeur = largeur;
   pose.hauteur = hauteur;
   pose.pastilles = pastilles;
+  // T113 : une couche `data-sans-chevauchement="oui"` cache, parmi deux éléments qui se recouvrent, le plus lointain.
+  const sansChevauchement = couche.dataset.sansChevauchement === 'oui';
+  const candidates: (EtiquetteEcran & { readonly el: HTMLElement })[] = [];
   pastilles.forEach(({ pastille }, i) => {
     const el = couche.children[i];
     if (!(el instanceof HTMLElement)) return;
-    point.set(pastille.x, HAUTEUR_PASTILLE_M, pastille.z).project(camera);
+    point.set(pastille.x, pastille.hauteur ?? HAUTEUR_PASTILLE_M, pastille.z).project(camera);
     const visible = point.z > -1 && point.z < 1 && Math.abs(point.x) <= 1.05 && Math.abs(point.y) <= 1.05;
     el.style.visibility = visible ? 'visible' : 'hidden';
-    if (visible) el.style.transform = `translate(${String(((point.x + 1) / 2) * largeur)}px, ${String(((1 - point.y) / 2) * hauteur)}px) translate(-50%, -50%)`;
+    if (!visible) return;
+    const px = ((point.x + 1) / 2) * largeur;
+    const py = ((1 - point.y) / 2) * hauteur;
+    const dessus = pastille.hauteur !== undefined;
+    el.style.transform = `translate(${String(px)}px, ${String(py)}px) translate(-50%, ${dessus ? '-100%' : '-50%'})`;
+    if (sansChevauchement) {
+      const l = el.offsetWidth;
+      const h = el.offsetHeight;
+      candidates.push({ id: String(i), el, x: px, y: dessus ? py - h / 2 : py, largeur: l, hauteur: h, profondeur: point.z });
+    }
   });
+  if (!sansChevauchement) return;
+  const cachees = etiquettesACacher(candidates);
+  for (const c of candidates) if (cachees.has(c.id)) c.el.style.visibility = 'hidden';
 }

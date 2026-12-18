@@ -20,9 +20,7 @@ const RAPPORT_TELEPHONE = 412 / 800;
 const RESERVE = { haut: 0.07, bas: 0.18 } as const;
 const RAD = Math.PI / 180;
 
-type Reserve = { readonly haut: number; readonly bas: number };
-type Vue = (points: readonly Point3[], champ: number, rapport: number, azimut: number, reserve?: Reserve) => { readonly azimut: number; readonly pose: Pose } | null;
-const vue = meilleureVueDeFerme as unknown as Vue;
+const vue = meilleureVueDeFerme;
 
 /** Bâtiments de la ferme de démo, tels que la scène les place (scene.ts : x, −y, tournés de −cap). */
 function batimentsDemo() {

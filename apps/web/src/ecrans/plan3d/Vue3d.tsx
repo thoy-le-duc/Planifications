@@ -26,7 +26,7 @@ import { ACESFilmicToneMapping, Color, DirectionalLight, DoubleSide, Fog, Hemisp
 import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
 import { COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
-import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Vol } from './cadrage.ts';
+import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
 import { empreinteDe, geometrieArceau, geometrieBache, geometrieBout, geometrieMurs, limitesDeBandes } from './formes.ts';
 import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
 import type { Lumiere } from './lumiere.ts';
@@ -72,6 +72,7 @@ import type { EtatVannes3d, ProprietesVannes3d } from './Vannes3d.tsx';
 // T58 : les serres (repères, fiche, filtre « Serres »), chargées à part par ./abris-differees.ts ; ici, leurs types seulement.
 import type { EtatAbris3d, ProprietesAbris3d } from './Abris3d.tsx';
 import type { EtatRangement3d, ProprietesRangement3d } from './Rangement3d.tsx';
+import { Commandes3d } from './Commandes3d.tsx';
 import { Etiquettes3d } from './Etiquettes3d.tsx';
 import type { Camera as CameraThree } from 'three';
 import type { Masques } from '../aujourdhui/cache.ts';
@@ -90,12 +91,19 @@ import './vue3d.css';
  * T28i : l'invitation de la démo n'existe que dans les builds de la démo (et de test) : la condition
  * est fixée au build, le texte n'entre donc pas dans le build de production (scripts/demo.test.ts).
  */
-function invitation(voulue: boolean): ReactNode {
+function invitation(voulue: boolean, surFermer: () => void): ReactNode {
   if (import.meta.env.MODE === 'demo' || import.meta.env.MODE === 'test') {
     return voulue ? (
-      <p data-testid="invitation-demo" className="demo-invitation">
-        {TEXTE_INVITATION}
-      </p>
+      <div className="plan3d-invitation">
+        <p data-testid="invitation-demo" className="demo-invitation">
+          {TEXTE_INVITATION}
+        </p>
+        <button type="button" data-testid="invitation-fermer" className="plan3d-invitation-fermer" aria-label="Fermer l’invitation" onClick={surFermer}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </div>
     ) : null;
   }
   return null;
@@ -180,6 +188,17 @@ const ELEVATION_MAX = 1.5;
 const RADIANS_PAR_PX = 0.008;
 const PAS_CLAVIER = 0.12;
 const CHAMP_DEGRES = 40;
+
+/**
+ * T113 : au téléphone, le bouton « ‹ Plan » (en haut) et la barre de commandes (en bas) flottent sur la toile : la vue
+ * d'ensemble cadre la ferme dans ce qui reste. Hauteurs en px (bouton 48 + marge ; barre 64 + commandes flottantes).
+ */
+const HAUT_RESERVE_PX = 60;
+const BAS_RESERVE_PX = 84;
+function reserveEcran(hauteurToile: number): Reserve | undefined {
+  if (!(hauteurToile > 0) || typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 1023px)').matches) return undefined;
+  return { haut: HAUT_RESERVE_PX / hauteurToile, bas: BAS_RESERVE_PX / hauteurToile };
+}
 /** Un clic est un appui relâché sans avoir glissé de plus de tant de pixels (T29). */
 const SEUIL_CLIC_PX = 4;
 
@@ -777,7 +796,7 @@ function Camera({
     // Vue de départ : celle de « Vue d'ensemble » (toute la ferme cadrée, marge de 10 %), vue de biais du côté de l'azimut de départ.
     const cadre = toile.getBoundingClientRect();
     const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
-    const vueDepart = meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART);
+    const vueDepart = meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height));
     const poseDepart = vueDepart?.pose ?? null;
     const distanceDepart = poseDepart === null ? rayon * 3 : Math.hypot(poseDepart.position.x - poseDepart.cible.x, poseDepart.position.y - poseDepart.cible.y, poseDepart.position.z - poseDepart.cible.z);
     const o: Orbite = orbite.current ?? {
@@ -847,7 +866,7 @@ function Camera({
       const direction = Math.hypot(dx, dz) > 1e-9 ? { x: dx, z: dz } : { x: Math.sin(o.azimut), z: Math.cos(o.azimut) };
       const cadre = toile.getBoundingClientRect();
       const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
-      const arrivee = boite === null ? (meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART)?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
+      const arrivee = boite === null ? (meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
       if (arrivee === null) return;
       const vol = demarrerVol(depart, arrivee, mouvementReduit());
       enVol.current = { vol, debut: performance.now(), cible: cible.sorte === 'ferme' ? 'ferme' : cible.id };
@@ -1178,6 +1197,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // T59 : lecture de la saison (Lecture / Pause), à 1 ou 4 semaines par seconde ; arrêt en fin de saison.
   const [enLecture, setEnLecture] = useState(false);
   const [vitesse, setVitesse] = useState<VitesseDeroule>(VITESSE_DEROULE_PAR_DEFAUT);
+  // T113 : l'invitation de la démo se ferme d'un tap et ne mange plus la scène.
+  const [invitationFermee, setInvitationFermee] = useState(false);
   const lecteur = useRef<PiloteDeroule | null>(null);
   const arreterLecture = useCallback(() => {
     lecteur.current?.arreter();
@@ -1199,8 +1220,6 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const coucheEnEchec = echecPour?.porte === porte && echecPour?.fermeId === fermeId;
   /** Dernière zone choisie par « Aller à » : citée dans l'encart, que les lecteurs d'écran annoncent (T28g). */
   const [zoneChoisie, setZoneChoisie] = useState<string | null>(null);
-  const idCurseur = useId();
-  const idHeure = useId();
   const idListe = useId();
   const idBatiments = useId();
   const idPanneau = useId();
@@ -1512,10 +1531,12 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const etiquettes = useMemo(() => (geometrie === null ? [] : etiquettesScene(geometrie)), [geometrie]);
   // Étiquettes ouvertes ou fermées : replacées tout de suite (nouvelle liste, pour que la pose ne soit pas sautée).
   useLayoutEffect(() => {
-    pointsEtiquettes.current = etiquettesOuvertes ? etiquettes.map((e) => ({ pastille: { x: e.x, z: e.z } })) : [];
+    // T113 : l'étiquette d'un bâtiment se pose au-dessus de son toit, jamais dessus.
+    const hauteurs = new Map((geometrie?.batiments ?? []).map((b) => [b.id, b.hauteur]));
+    pointsEtiquettes.current = etiquettesOuvertes ? etiquettes.map((e) => { const h = e.sorte === 'batiment' ? hauteurs.get(e.id) : undefined; return { pastille: h === undefined ? { x: e.x, z: e.z } : { x: e.x, z: e.z, hauteur: h + 0.3 } }; }) : [];
     const taille = derniereTaille.current;
     if (coucheEtiquettes.current !== null && derniereCamera.current !== null && taille !== null) placerPastilles(coucheEtiquettes.current, derniereCamera.current, taille.width, taille.height, pointsEtiquettes.current);
-  }, [etiquettes, etiquettesOuvertes]);
+  }, [etiquettes, etiquettesOuvertes, geometrie]);
   const surEtatRangement = useCallback((e: EtatRangement3d) => {
     reperesRangement.current = e.points;
     const taille = derniereTaille.current;
@@ -1704,142 +1725,59 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
 
   return (
     <section ref={vueRef} data-testid="vue-3d" data-etat={prete ? 'pret' : 'chargement'} data-semaine={semaineBornee} data-lecture={enLecture ? 'lecture' : 'pause'} data-calculs-plants={0} data-soleil-mode={soleil.mode} data-soleil-hauteur={soleil.hauteurDeg.toFixed(1)} data-soleil-nuit={lumiere.nuit ? 'oui' : 'non'} data-ciel-haut={lumiere.ciel.haut} data-qualite={qualite.qualite} data-qualite-reglage={qualite.reglage} data-qualite-mesure={qualite.mesure} className="plan3d" aria-label="Vue 3D">
-      <div className="plan3d-outils">
-        <button type="button" data-testid="retour-2d" className="plan3d-retour" onClick={surRetour}>
+      <div className="plan3d-tete">
+        <button type="button" data-testid="retour-2d" className="plan3d-retour" aria-label="Retour au plan" onClick={surRetour}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M15 5l-7 7 7 7" />
           </svg>
-          Retour au plan
+          <span className="plan3d-retour-court">Plan</span>
+          <span className="plan3d-retour-long">Retour au plan</span>
         </button>
-        <label htmlFor={idCurseur} className="plan3d-etiquette">
-          Semaine
-        </label>
-        <input
-          id={idCurseur}
-          data-testid="curseur-semaine"
-          type="range"
-          className="plan3d-curseur"
-          min={0}
-          max={Math.max(0, nbSemaines - 1)}
-          step={1}
-          value={semaineBornee}
-          aria-valuetext={libelle}
-          disabled={nbSemaines === 0}
-          onChange={(e) => {
+        <Commandes3d
+          libelleSemaine={libelle}
+          semaine={semaineBornee}
+          nbSemaines={nbSemaines}
+          surSemaine={(n) => {
             // T59 : toucher le curseur reprend la main, la lecture se met en pause.
             arreterLecture();
-            setSemaine(Number(e.target.value));
+            setSemaine(n);
           }}
-        />
-        <output data-testid="semaine-3d" htmlFor={idCurseur} className="plan3d-semaine">
-          {libelle}
-        </output>
-        <div className="plan3d-soleil">
-          <button type="button" data-testid="soleil-maintenant" className="plan3d-lecture plan3d-maintenant" aria-pressed={soleil.mode === 'maintenant'} onClick={soleil.maintenant}>
-            Maintenant
-          </button>
-          <label htmlFor={idHeure} className="plan3d-etiquette">
-            Heure
-          </label>
-          <input
-            id={idHeure}
-            data-testid="curseur-heure"
-            type="range"
-            className="plan3d-curseur plan3d-curseur-heure"
-            min={0}
-            max={QUARTS_PAR_JOUR}
-            step={1}
-            value={soleil.quarts}
-            aria-valuetext={libelleHeure(soleil.quarts)}
-            onChange={(e) => {
-              soleil.choisirHeure(Number(e.target.value));
-            }}
-          />
-          <output data-testid="heure-3d" htmlFor={idHeure} className="plan3d-semaine">
-            {libelleHeure(soleil.quarts)}
-          </output>
-        </div>
-        <div className="plan3d-deroule">
-          <button
-            type="button"
-            data-testid="lecture-3d"
-            className="plan3d-lecture"
-            aria-pressed={enLecture}
-            disabled={nbSemaines < 2}
-            onClick={enLecture ? arreterLecture : lancerLecture}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              {enLecture ? <path d="M6 5h4v14H6zM14 5h4v14h-4z" /> : <path d="M7 4.5v15l12.5-7.5z" />}
-            </svg>
-            {enLecture ? 'Pause' : 'Lecture'}
-          </button>
-          <select
-            data-testid="vitesse-3d"
-            className="plan3d-vitesse"
-            aria-label="Vitesse de lecture"
-            value={String(vitesse)}
-            onChange={(e) => {
-              const v = VITESSES_DEROULE.find((x) => String(x) === e.target.value) ?? VITESSE_DEROULE_PAR_DEFAUT;
-              setVitesse(v);
-              lecteur.current?.changerVitesse(v);
-            }}
-          >
-            {VITESSES_DEROULE.map((v) => (
-              <option key={v} value={String(v)}>
-                {v === 1 ? '1 sem./s' : `${String(v)} sem./s`}
-              </option>
-            ))}
-          </select>
-          <label className="plan3d-prevu">
-            <input
-              type="checkbox"
-              data-testid="prevu-seul-3d"
-              checked={prevuSeul}
-              onChange={(e) => {
-                setPrevuSeul(e.target.checked);
-              }}
-            />
-            Prévu seul
-          </label>
-        </div>
-        <button
-          type="button"
-          data-testid="vue-ensemble-3d"
-          className="plan3d-bouton"
-          disabled={nbSemaines === 0}
-          onClick={() => {
+          enLecture={enLecture}
+          surLecture={enLecture ? arreterLecture : lancerLecture}
+          soleil={{ mode: soleil.mode, quarts: soleil.quarts, quartsMax: QUARTS_PAR_JOUR, libelle: libelleHeure(soleil.quarts), surMaintenant: soleil.maintenant, surHeure: soleil.choisirHeure }}
+          vitesse={vitesse}
+          vitesses={VITESSES_DEROULE}
+          surVitesse={(n) => {
+            const v = VITESSES_DEROULE.find((x) => x === n) ?? VITESSE_DEROULE_PAR_DEFAUT;
+            setVitesse(v);
+            lecteur.current?.changerVitesse(v);
+          }}
+          prevuSeul={prevuSeul}
+          surPrevuSeul={setPrevuSeul}
+          surVueEnsemble={() => {
             aller({ sorte: 'ferme' });
           }}
-        >
-          Vue d’ensemble
-        </button>
-        <button
-          type="button"
-          data-testid="filtres-bouton-3d"
-          className="plan3d-bouton plan3d-filtres-bouton"
-          aria-expanded={filtresOuverts}
-          aria-controls={idPanneau}
-          onClick={() => {
+          filtresOuverts={filtresOuverts}
+          idPanneau={idPanneau}
+          surFiltres={() => {
             setFiltresOuverts((o) => !o);
           }}
-        >
-          Filtres
-        </button>
-        {peutModifier && !sansPlacement && (
-          <button type="button" data-testid="modifier-plan" className="plan3d-bouton" onClick={() => { surModifierPlan(); }}>
-            Modifier le plan
-          </button>
-        )}
-        <APlacer zones={geometrie?.aPlacer ?? []} gerant={peutModifier} surOuvrir={(id) => { surModifierPlan?.(id); }} />
+          peutModifier={peutModifier && !sansPlacement}
+          surModifierPlan={() => {
+            surModifierPlan?.();
+          }}
+          qualite={{ reglage: qualite.reglage, libelleAuto: `Auto (${qualite.qualite === 'belle' ? 'Belle' : 'Champ'})`, surChoisir: (r) => { qualite.choisir(r as ReglageQualite); } }}
+          enfantsTiroir={<APlacer zones={geometrie?.aPlacer ?? []} gerant={peutModifier} surOuvrir={(id) => { surModifierPlan?.(id); }} />}
+        />
       </div>
       {qualite.message !== null && (
         <p data-testid="message-qualite-3d" role="status" className="plan3d-message-qualite">
           {qualite.message}
         </p>
       )}
-      {invitation(invitationDemo)}
       <div className="plan3d-corps">
         <div className="plan3d-scene" style={{ background: cielDe(lumiere).css }}>
+          {invitationDemo && !invitationFermee && invitation(true, () => { setInvitationFermee(true); })}
           {sansPlacement && (
             <div data-testid="encart-placement" role="status" className="plan3d-encart">
               {peutModifier ? (
@@ -1874,21 +1812,6 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <aside id={idPanneau} data-testid="panneau-3d" className={filtresOuverts ? 'plan3d-cote' : 'plan3d-cote plan3d-cote-replie'} aria-label="Légende, filtres et liste des planches">
           {/* T37c : replié au téléphone, le panneau n'a plus de taille mais la liste des planches (l'alternative texte de la toile) reste lisible au lecteur d'écran : seul le reste est `hidden`. */}
           <div hidden={!filtresOuverts} className="plan3d-cote-reste">
-          <label className="plan3d-qualite plan3d-groupe">
-            Qualité
-            <select
-              data-testid="qualite-3d"
-              className="plan3d-vitesse"
-              value={qualite.reglage}
-              onChange={(e) => {
-                qualite.choisir(e.target.value as ReglageQualite);
-              }}
-            >
-              <option value="auto">{`Auto (${qualite.qualite === 'belle' ? 'Belle' : 'Champ'})`}</option>
-              <option value="belle">Belle</option>
-              <option value="champ">Champ</option>
-            </select>
-          </label>
           <div className="plan3d-filtres">
             <details open data-testid="legende-3d" className="plan3d-groupe">
               <summary>

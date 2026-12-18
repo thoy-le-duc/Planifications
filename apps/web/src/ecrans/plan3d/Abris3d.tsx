@@ -43,6 +43,8 @@ export interface ProprietesAbris3d {
   readonly maintenant?: () => Date;
 }
 
+/** T113 : l'étiquette d'une serre flotte à cette hauteur au-dessus de son toit (m). */
+const HAUTEUR_AU_DESSUS_TOIT_M = 0.3;
 const horloge = (): Date => new Date();
 
 const STYLE_OUVERT = { background: COULEURS_SERRES_3D.ouverte, color: COULEURS_SERRES_3D.texte, minHeight: 44, minWidth: 44 } as const;
@@ -73,7 +75,7 @@ export function Abris3d({ porte, fermeId, batiments, couche, surEtat, aujourdhui
 
   useEffect(() => {
     surEtat({
-      reperes: reperes.map(({ b }) => ({ pastille: { x: b.x, z: b.z } })),
+      reperes: reperes.map(({ b }) => ({ pastille: { x: b.x, z: b.z, hauteur: b.hauteur + HAUTEUR_AU_DESSUS_TOIT_M } })),
       etats,
       filtre,
       poser: (scene) => poserOuvertures(scene, etats),
@@ -90,7 +92,7 @@ export function Abris3d({ porte, fermeId, batiments, couche, surEtat, aujourdhui
 
   return (
     <>
-      <div ref={couche} data-testid="abris-3d" className="plan3d-abris">
+      <div ref={couche} data-testid="abris-3d" data-sans-chevauchement="oui" className="plan3d-abris">
         {reperes.map(({ b, e }) => (
           <button
             key={b.id}
