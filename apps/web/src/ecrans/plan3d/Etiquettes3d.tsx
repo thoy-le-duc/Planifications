@@ -18,7 +18,7 @@ export function Etiquettes3d({ etiquettes, couche, surBascule }: ProprietesEtiqu
   const [ouvertes, setOuvertes] = useState(false);
   return (
     <>
-      <div ref={couche} data-testid="etiquettes-3d" className="plan3d-vannes" aria-hidden={!ouvertes}>
+      <div ref={couche} data-testid="etiquettes-3d" data-sans-chevauchement="oui" className="plan3d-vannes" aria-hidden={!ouvertes}>
         {ouvertes &&
           etiquettes.map((e) => (
             <span key={`${e.sorte}-${e.id}`} data-testid="etiquette-3d" data-id={e.id} data-sorte={e.sorte} data-x={e.x} data-z={e.z} className="plan3d-etiquette">

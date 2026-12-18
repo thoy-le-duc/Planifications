@@ -11,11 +11,62 @@
   gap: var(--espace-s);
 }
 
+.plan3d-tete {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-m);
+}
+
 .plan3d-outils {
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   gap: var(--espace-m);
   font-weight: 700;
+}
+
+/* T113 : sur ordinateur, le tiroir se déploie dans la barre et « Plus » n'a pas lieu d'être. */
+.plan3d-tiroir {
+  display: contents;
+}
+
+.plan3d-plus,
+.plan3d-retour-court {
+  display: none;
+}
+
+.plan3d-invitation {
+  position: absolute;
+  top: var(--espace-s);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  max-width: calc(100% - 2 * var(--espace-s));
+  display: flex;
+  align-items: center;
+  border-radius: var(--rayon-bouton);
+  overflow: hidden;
+  background: var(--couleur-foret);
+  box-shadow: var(--ombre-carte);
+}
+
+.plan3d-invitation .demo-invitation {
+  padding: 6px 4px 6px 14px;
+  font-size: 14px;
+  background: transparent;
+  text-align: left;
+}
+
+.plan3d-invitation-fermer {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--couleur-sur-foret);
 }
 
 .plan3d-retour {
@@ -34,7 +85,7 @@
   white-space: nowrap;
 }
 
-.plan3d-etiquette {
+.plan3d-libelle {
   margin-left: var(--espace-s);
 }
 
@@ -601,7 +652,7 @@
     min-width: 120px;
   }
 
-  .plan3d-etiquette {
+  .plan3d-libelle {
     margin-left: 0;
   }
 
@@ -760,5 +811,274 @@
 
   .plan3d-maintenant {
     min-height: 48px;
+  }
+}
+
+/*
+ * T113 : la 3D plein écran au téléphone. Ni bandeau « Planches » ni commandes du plan : la scène prend toute la
+ * hauteur entre le haut de l'écran et la barre d'onglets. « ‹ Plan » flotte en haut à gauche ; une barre fine,
+ * semi-transparente, flotte en bas (Lecture, semaine, Plus) ; le tiroir qu'ouvre « Plus » garde le reste.
+ * --barre-3d : hauteur de la barre, dont s'écartent les commandes qui flottent sur la scène (Serres, Étiquettes, travaux).
+ */
+@media (max-width: 1023px) {
+  .coquille-plan:has(.plan3d) > .entete {
+    display: none;
+  }
+
+  .coquille-plan:has(.plan3d) > .coquille-contenu {
+    padding: 0;
+    gap: 0;
+  }
+
+  .plan:has(> .plan3d) {
+    gap: 0;
+  }
+
+  .plan:has(> .plan3d) > .plan-outils {
+    display: none;
+  }
+
+  .plan3d {
+    --barre-3d: calc(64px + env(safe-area-inset-bottom, 0px));
+    position: relative;
+    gap: 0;
+  }
+
+  .plan3d-tete {
+    display: contents;
+  }
+
+  .plan3d-scene {
+    min-height: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .plan3d-retour {
+    position: absolute;
+    top: var(--espace-s);
+    left: var(--espace-s);
+    z-index: 6;
+    min-height: 48px;
+    padding: 0 16px 0 8px;
+    border: 1px solid var(--couleur-trait);
+    background: color-mix(in srgb, var(--couleur-surface) 82%, transparent);
+    backdrop-filter: blur(8px);
+    box-shadow: var(--ombre-carte);
+  }
+
+  .plan3d-retour-long {
+    display: none;
+  }
+
+  .plan3d-retour-court {
+    display: inline;
+  }
+
+  .plan3d-outils {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 6;
+    flex-wrap: nowrap;
+    gap: var(--espace-s);
+    padding: var(--espace-s) var(--espace-m) calc(var(--espace-s) + env(safe-area-inset-bottom, 0px));
+    background: color-mix(in srgb, var(--couleur-surface) 78%, transparent);
+    backdrop-filter: blur(10px);
+    border-top: 1px solid var(--couleur-trait);
+  }
+
+  .plan3d-outils .plan3d-lecture,
+  .plan3d-plus {
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 48px;
+    padding: 0 12px;
+  }
+
+  .plan3d-plus {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--couleur-foret);
+    border-radius: var(--rayon-etiquette);
+    background: var(--couleur-surface);
+    color: var(--couleur-foret);
+    font: inherit;
+  }
+
+  .plan3d-plus[aria-expanded='true'] {
+    background: var(--couleur-foret);
+    color: var(--couleur-sur-foret);
+  }
+
+  /* Le mot « Semaine » reste lu par les lecteurs d'écran, mais ne prend pas de place dans la barre. */
+  .plan3d-libelle-semaine {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .plan3d-outils > .plan3d-curseur {
+    flex: 1 1 60px;
+    min-width: 60px;
+    height: 44px;
+  }
+
+  .plan3d-outils > .plan3d-semaine {
+    flex: 0 0 auto;
+    min-width: 2.6em;
+    font-size: 17px;
+  }
+
+  .plan3d-tiroir {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    max-height: calc(100dvh - 220px);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--espace-s);
+    padding: var(--espace-m);
+    border-radius: var(--rayon-carte) var(--rayon-carte) 0 0;
+    border-top: 1px solid var(--couleur-trait);
+    background: var(--couleur-surface);
+    backdrop-filter: blur(10px);
+    flex-flow: row wrap;
+    align-items: center;
+  }
+
+  .plan3d-tiroir[data-ouvert='non'] {
+    display: none;
+  }
+
+  .plan3d-tiroir .plan3d-soleil {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+  }
+
+  .plan3d-tiroir .plan3d-curseur-heure {
+    flex: 1 1 80px;
+    min-width: 80px;
+    height: 44px;
+  }
+
+  .plan3d-tiroir .plan3d-deroule {
+    flex-wrap: wrap;
+  }
+
+  .plan3d-tiroir .plan3d-bouton {
+    flex: 1 1 auto;
+    min-height: 48px;
+    margin-left: 0;
+    text-align: center;
+    font-size: 15px;
+  }
+
+  .plan3d-tiroir .plan3d-qualite {
+    flex: 1 1 100%;
+    margin: 0;
+    justify-content: space-between;
+  }
+
+  .plan3d-tiroir .plan3d-a-placer-liste {
+    bottom: 100%;
+    top: auto;
+  }
+
+  /* Ce qui flotte sur la scène se pose au-dessus de la barre. */
+  .plan3d-bascule-etiquettes {
+    bottom: calc(var(--barre-3d) + var(--espace-s));
+  }
+
+  .plan3d-abris-outils {
+    bottom: calc(var(--barre-3d) + var(--espace-s));
+  }
+
+  .plan3d-travaux,
+  .plan3d-encart {
+    bottom: calc(var(--barre-3d) + var(--espace-s));
+  }
+
+  .plan3d-invitation {
+    top: 64px;
+    left: var(--espace-s);
+    right: var(--espace-s);
+    transform: none;
+    max-width: none;
+  }
+
+  /* Les filtres, la légende et la liste des planches : une feuille au-dessus de la barre, jamais sous la scène. */
+  .plan3d-cote:not(.plan3d-cote-replie) {
+    position: absolute;
+    left: var(--espace-s);
+    right: var(--espace-s);
+    bottom: calc(var(--barre-3d) + var(--espace-s));
+    z-index: 5;
+    max-height: 55%;
+  }
+}
+
+/*
+ * T113 : étiquettes de serres petites, posées au-dessus du toit (la vue place le bas de l'étiquette sur le toit) ; la zone
+ * qui répond au doigt reste de 44 px (pseudo-élément). Les styles en ligne de 44 px sont repris ici, d'où !important.
+ */
+@media (max-width: 1023px) {
+  .plan3d-abris .plan3d-repere-abri {
+    min-width: 0 !important;
+    min-height: 0 !important;
+    height: 26px;
+    padding: 0 8px;
+    border-width: 2px;
+    border-radius: 13px;
+    font-size: 12px;
+    gap: 4px;
+  }
+
+  .plan3d-abris .plan3d-repere-abri::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+
+  /* Travaux du jour : une feuille basse qui laisse voir la ferme (deux lignes, le reste défile). */
+  .plan3d-travaux {
+    left: var(--espace-s);
+    right: var(--espace-s);
+  }
+
+  .plan3d-travaux-titre {
+    font-size: 16px;
+  }
+
+  .plan3d-travaux-bouton {
+    min-height: 48px;
+    font-size: 15px;
+    padding: 0 12px;
+  }
+
+  .plan3d-travaux-replier {
+    min-width: 48px;
+  }
+
+  .plan3d-travaux-liste {
+    max-height: 92px;
+  }
+
+  .plan3d-travail-aller {
+    min-height: 48px;
+    font-size: 15px;
+    padding: 6px 10px;
   }
 }

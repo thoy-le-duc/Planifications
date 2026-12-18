@@ -33,6 +33,7 @@ async function ouvrirFiltres(page: Page): Promise<void> {
   await expect(page.getByTestId('barre').first()).toBeVisible({ timeout: DELAI_MS });
   await page.getByTestId(TESTID_3D.bouton).tap();
   await expect(page.getByTestId(TESTID_3D.vue)).toHaveAttribute('data-etat', 'pret', { timeout: DELAI_MS });
+  await page.getByTestId('plus-3d').tap();
   await page.getByTestId(T.filtres).tap();
   await expect(page.getByTestId(T.panneauFiltres)).toBeVisible();
 }

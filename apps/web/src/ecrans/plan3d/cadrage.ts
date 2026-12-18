@@ -325,16 +325,59 @@ export function cadragePoints(points: readonly Point3[], champVertical: number, 
   return { position: { x: cible.x + recul * v.x, y: cible.y + recul * v.y, z: cible.z + recul * v.z }, cible };
 }
 
+/** T113 : parts de la hauteur de la toile masquées par des commandes qui flottent dessus (bouton du haut, barre du bas). */
+export interface Reserve {
+  readonly haut: number;
+  readonly bas: number;
+}
+/** Part minimale de la toile qui reste libre : une réserve absurde ne réduit pas la ferme à un point. */
+const LIBRE_MIN = 0.3;
+
+/**
+ * La même pose que `cadragePoints`, mais la ferme tient dans la partie libre de l'écran (hors `reserve`) : on cadre
+ * pour une toile plus basse (champ et rapport réduits à la partie libre), puis on décale la caméra pour que le résultat
+ * soit centré dans cette partie libre et non au milieu de la toile entière.
+ */
+function cadragePointsReserve(points: readonly Point3[], champVertical: number, rapportEcran: number, direction: Direction, reserve: Reserve): Pose | null {
+  const haut = Math.max(0, reserve.haut);
+  const bas = Math.max(0, reserve.bas);
+  const libre = Math.max(LIBRE_MIN, 1 - haut - bas);
+  if (libre >= 1) return cadragePoints(points, champVertical, rapportEcran, direction);
+  const t = Math.tan((champVertical * Math.PI) / 360);
+  const champReduit = (2 * Math.atan(t * libre) * 180) / Math.PI;
+  const pose = cadragePoints(points, champReduit, rapportEcran / libre, direction);
+  if (pose === null) return null;
+  // Repère de la caméra : avant (vers la cible) et haut de l'écran ; décalage le long de ce haut, au plan de la cible.
+  const ax = pose.cible.x - pose.position.x;
+  const ay = pose.cible.y - pose.position.y;
+  const az = pose.cible.z - pose.position.z;
+  const dist = Math.hypot(ax, ay, az);
+  const [fx, fy, fz] = [ax / dist, ay / dist, az / dist];
+  // droite = avant × y ; haut = droite × avant
+  let [rx, rz] = [-fz, fx];
+  const nr = Math.hypot(rx, rz);
+  rx /= nr;
+  rz /= nr;
+  const hx = -rz * fy;
+  const hy = rz * fx - rx * fz;
+  const hz = rx * fy;
+  const decalage = (bas - haut) * dist * t;
+  const bouge = (p: Point3): Point3 => ({ x: p.x - hx * decalage, y: p.y - hy * decalage, z: p.z - hz * decalage });
+  return { position: bouge(pose.position), cible: bouge(pose.cible) };
+}
+
 /**
  * La vue de départ d'une ferme : parmi 16 azimuts, celui qui la fait remplir le plus l'écran (recul le plus court) ;
  * à 2 % près, celui de `azimutPrefere` (radians). Une ferme tout en longueur se montre ainsi par son côté.
  * Rend l'azimut (direction horizontale de la cible vers la caméra : x = sin, z = cos) et la pose.
+ * `reserve` (T113) : la part de la toile cachée par les commandes flottantes ; la ferme tient dans le reste.
  */
-export function meilleureVueDeFerme(points: readonly Point3[], champVertical: number, rapportEcran: number, azimutPrefere: number): { readonly azimut: number; readonly pose: Pose } | null {
+export function meilleureVueDeFerme(points: readonly Point3[], champVertical: number, rapportEcran: number, azimutPrefere: number, reserve?: Reserve): { readonly azimut: number; readonly pose: Pose } | null {
   let meilleure: { azimut: number; pose: Pose; recul: number } | null = null;
   const essais = [azimutPrefere, ...Array.from({ length: 16 }, (_, k) => (k * Math.PI) / 8)];
   for (const azimut of essais) {
-    const pose = cadragePoints(points, champVertical, rapportEcran, { x: Math.sin(azimut), z: Math.cos(azimut) });
+    const direction = { x: Math.sin(azimut), z: Math.cos(azimut) };
+    const pose = reserve === undefined ? cadragePoints(points, champVertical, rapportEcran, direction) : cadragePointsReserve(points, champVertical, rapportEcran, direction, reserve);
     if (pose === null) return null;
     const recul = distance3(pose.position, pose.cible);
     if (meilleure === null || recul < meilleure.recul * 0.98) meilleure = { azimut, pose, recul };
