@@ -64,7 +64,7 @@ export interface ZoneDuModule {
 export interface ModuleCree {
   /** Le module : id et zoneId donnés, orientation des serres, dimensions englobantes, la plus grande hauteur, grille déduite. */
   readonly batiment: BatimentPourModule;
-  /** La zone abritée par le module (nouvelle, sans parente). */
+  /** La zone abritée par le module (nouvelle), sous la parente commune des zones des serres regroupées, ou sans parente. */
   readonly zoneModule: ZonePourModule;
   /** Les zones gardées (même id), sous la zone du module, tronçon par tronçon puis chapelle par chapelle. */
   readonly zones: readonly ZoneDuModule[];
@@ -88,7 +88,8 @@ const TOLERANCE_DEG = 0.01;
 /** Au millimètre ; `+ 0` efface le zéro négatif. */
 const mm = (v: number): number => Math.round(v * 1000) / 1000 + 0;
 const proches = (a: number, b: number, tol = TOLERANCE_M): boolean => Math.abs(a - b) <= tol;
-const fr = (v: number): string => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace('.', ','));
+/** Au centième, format français (virgule) ; `+ 0` efface le zéro négatif (jamais « -0 »). */
+const fr = (v: number): string => String(Math.round(v * 100) / 100 + 0).replace('.', ',');
 const pluriel = (n: number, un: string, plusieurs = `${un}s`): string => `${String(n)} ${n > 1 ? plusieurs : un}`;
 const refuser = (refus: string): ResultatModule => ({ ok: false, refus });
 
@@ -97,6 +98,8 @@ function ecartAngulaire(a: number, b: number): number {
   const d = (((a - b) % 180) + 180) % 180;
   return Math.min(d, 180 - d);
 }
+
+const nomme = (s: Serre): string => `« ${s.b.nom} »`;
 
 interface Serre {
   readonly b: BatimentPourModule;
@@ -210,8 +213,38 @@ export function regrouperEnModule(
 
   // ── Les zones gardées ──
   const enfants = new Map<string, ZonePourModule[]>();
-  for (const z of ferme.zones) if (z.parentId !== null) enfants.set(z.parentId, [...(enfants.get(z.parentId) ?? []), z]);
+  for (const z of ferme.zones) {
+    if (z.parentId === null) continue;
+    const liste = enfants.get(z.parentId);
+    if (liste === undefined) enfants.set(z.parentId, [z]);
+    else liste.push(z);
+  }
   const parZone = new Map(ferme.zones.map((z) => [z.id, z]));
+  // Une zone n'est abritée que par un bâtiment : deux serres choisies sur la même zone, c'est un plan à corriger d'abord.
+  const abriteePar = new Map<string, Serre>();
+  for (const s of serres) {
+    if (s.b.zoneId === null) continue;
+    const autre = abriteePar.get(s.b.zoneId);
+    if (autre !== undefined) {
+      const nom = parZone.get(s.b.zoneId)?.nom ?? s.b.zoneId;
+      return refuser(`${nomme(autre)} et ${nomme(s)} abritent la même zone « ${nom} » : corrigez le plan avant de les regrouper.`);
+    }
+    abriteePar.set(s.b.zoneId, s);
+  }
+  // La zone du module prend la parente commune des zones abritées (sinon aucune) ; des parentes différentes : refus.
+  const parentes = new Set<string | null>();
+  for (const id of abriteePar.keys()) {
+    const z = parZone.get(id);
+    if (z !== undefined) parentes.add(z.parentId);
+  }
+  if (parentes.size > 1) {
+    const noms = [...parentes].map((p) => (p === null ? 'aucune' : `« ${parZone.get(p)?.nom ?? p} »`));
+    return refuser(`Les zones de ces serres n’ont pas la même zone parente (${noms.join(', ')}) : rangez-les sous la même avant de les regrouper.`);
+  }
+  const [parenteModule = null] = [...parentes];
+  if (parenteModule !== null && abriteePar.has(parenteModule)) {
+    return refuser('La zone d’une des serres contient celle d’une autre : rangez-les sous la même parente avant de les regrouper.');
+  }
   const zones: ZoneDuModule[] = [];
   const zonesRetirees: string[] = [];
   const deplacees: ZonePourModule[] = [];
@@ -255,13 +288,13 @@ export function regrouperEnModule(
   }
   zones.sort((a, b) => a.troncon - b.troncon || a.chapelleDebut - b.chapelleDebut || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-  const allee = grille.troncons > 1 && grille.allee > 0 ? `, allées de ${grille.allee.toFixed(2).replace('.', ',')} m` : '';
+  const allee = grille.troncons > 1 && grille.allee > 0 ? `, allées de ${fr(grille.allee)} m` : '';
   const resume = `${String(serres.length)} serres regroupées : ${pluriel(grille.chapelles, 'chapelle')} × ${pluriel(grille.troncons, 'tronçon')}${allee}, ${pluriel(zones.length, 'zone')}`;
   const retirees = new Set(zonesRetirees);
   return {
     ok: true,
     batiment,
-    zoneModule: { id: module.zoneId, nom: module.nom, parentId: null },
+    zoneModule: { id: module.zoneId, nom: module.nom, parentId: parenteModule },
     zones,
     batimentsRetires: serres.map((s) => s.b.id),
     zonesRetirees,
@@ -282,8 +315,6 @@ interface GrilleModule {
   /** Centre du module dans le repère de la première serre choisie. */
   readonly centre: PointModule;
 }
-
-const nomme = (s: Serre): string => `« ${s.b.nom} »`;
 
 /** Serres l'une derrière l'autre dans la longueur : les tronçons s'ajoutent, les écarts deviennent les allées. */
 function boutABout(serres: readonly Serre[]): GrilleModule | { readonly refus: string } {
