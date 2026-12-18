@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { lignesDeLaDemo } from '../../demo/remplir.ts';
 import { AZIMUT_DEPART } from './test/contrat-camera.ts';
 import { projeter } from './test/projection.ts';
-import { meilleureVueDeFerme, pointsDeFerme, type Point3, type Pose } from './cadrage.ts';
+import { meilleureVueDeFerme, pointsDeFerme, type Point3 } from './cadrage.ts';
 
 const CHAMP = 40;
 /** Toile d'un Pixel 7 en vue 3D plein écran : 412 × ~800 px. */
