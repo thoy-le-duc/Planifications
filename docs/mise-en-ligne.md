@@ -145,12 +145,19 @@ PowerSync lit la base avec un compte à part, qui ne peut rien écrire. Cette pa
     GRANT SELECT ON ALL TABLES IN SCHEMA public TO powersync_role;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO powersync_role;
     REVOKE SELECT ON code_connexion, jeton_renouvellement FROM powersync_role;
+    DO $$
+    DECLARE f regprocedure;
+    BEGIN
+      FOR f IN SELECT oid FROM pg_proc WHERE pronamespace = 'pg_catalog'::regnamespace AND proname = 'pg_logical_emit_message' LOOP
+        EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO powersync_role', f);
+      END LOOP;
+    END $$;
     ```
 
-    Les deux premières lignes sont celles de la documentation PowerSync (lecture seule). La dernière retire l'accès aux codes de connexion et aux jetons, que la synchro n'utilise jamais. Les droits de réplication suffisent pour le reste : la publication `powersync` a déjà été créée par les migrations.
+    Les deux premières lignes sont celles de la documentation PowerSync (lecture seule). La troisième retire l'accès aux codes de connexion et aux jetons, que la synchro n'utilise jamais. Le bloc `DO` rend à PowerSync le droit d'écrire ses repères dans le journal de la base (`pg_logical_emit_message`), que les migrations retirent à tout le monde pour que l'agent ne puisse pas s'en servir (étape 9) : **sans lui, la synchro ne marche pas.** Les droits de réplication suffisent pour le reste : la publication `powersync` a déjà été créée par les migrations.
 
 19. Clique sur **Run**.
-20. Ce que tu dois voir : un message de réussite, sans ligne rouge. Si `role "powersync_role" already exists` : le rôle existe déjà ; exécute seulement les trois dernières lignes.
+20. Ce que tu dois voir : un message de réussite, sans ligne rouge. Si `role "powersync_role" already exists` : le rôle existe déjà ; exécute tout sauf la première ligne. Si `GRANT` signale `permission denied` : préviens Claude (sans adresse ni mot de passe), la synchro risque de ne pas marcher.
 
 ### Fermer Codespaces
 
@@ -425,19 +432,22 @@ L'agent (le serveur MCP, `apps/mcp`) lit ta ferme pour répondre à tes question
 
 ### Vérifier que l'agent ne peut rien créer
 
-Les migrations retirent à tout le monde des fonctions de Postgres qui permettraient à l'agent d'écrire malgré tout : créer des « objets binaires » ou des messages dans le journal de la base, de quoi remplir le disque. **Chez Neon, ce retrait peut ne pas prendre** : le compte des migrations (`neondb_owner`) n'est pas forcément propriétaire de ces fonctions. La migration ne s'arrête pas pour autant, elle laisse seulement un avertissement dans le journal du workflow. Seule cette vérification le dit à coup sûr.
+Les migrations retirent à tout le monde des fonctions de Postgres qui permettraient à l'agent d'écrire malgré tout : créer des « objets binaires » ou des messages dans le journal de la base, de quoi remplir le disque. Seuls les comptes de réplication (`powersync_role`) gardent le droit d'écrire dans le journal : PowerSync en a besoin. **Chez Neon, ce retrait peut ne pas prendre** : le compte des migrations (`neondb_owner`) n'est pas forcément propriétaire de ces fonctions. La migration ne s'arrête pas pour autant, elle laisse seulement un avertissement dans le journal du workflow. Seule cette vérification le dit à coup sûr.
 
 8. Toujours dans le **SQL Editor**, colle et lance :
 
     ```sql
-    SELECT p.oid::regprocedure AS fonction, has_function_privilege('agent_lecture', p.oid, 'EXECUTE') AS permis
+    SELECT p.oid::regprocedure AS fonction,
+           has_function_privilege('agent_lecture', p.oid, 'EXECUTE') AS permis,
+           CASE WHEN p.proname = 'pg_logical_emit_message' THEN has_function_privilege('powersync_role', p.oid, 'EXECUTE') END AS synchro
       FROM pg_proc p
      WHERE p.pronamespace = 'pg_catalog'::regnamespace
        AND p.proname IN ('lo_create', 'lo_creat', 'lo_from_bytea', 'lo_put', 'lowrite', 'lo_import', 'pg_logical_emit_message');
     ```
 
-9. Ce que tu dois voir : une ligne par fonction (neuf environ, selon la version de Postgres), **toutes** avec `permis` à `f` (faux).
-10. Si une seule ligne dit `t` (vrai) : le retrait n'a pas pris. Ne mets pas l'agent en service (ne pose pas son mot de passe, ou coupe-le : `ALTER ROLE agent_lecture PASSWORD NULL;`), et préviens Claude en lui recopiant la colonne `fonction` des lignes à `t` (jamais d'adresse ni de mot de passe). Il faudra demander au support Neon de retirer ce droit, ou trouver une autre parade.
+9. Ce que tu dois voir : une ligne par fonction (neuf environ, selon la version de Postgres), **toutes** avec `permis` à `f` (faux). Dans la colonne `synchro`, les lignes `pg_logical_emit_message` disent `t` (vrai) : PowerSync garde son droit ; les autres lignes y sont vides.
+10. Si une ligne `pg_logical_emit_message` dit `f` dans `synchro` : la synchro est cassée ou va l'être. Relance le bloc `DO` de l'étape 2, point 18, puis cette vérification ; si c'est toujours `f`, préviens Claude.
+11. Si une seule ligne dit `t` dans `permis` : le retrait n'a pas pris. Ne mets pas l'agent en service (ne pose pas son mot de passe, ou coupe-le : `ALTER ROLE agent_lecture PASSWORD NULL;`), et préviens Claude en lui recopiant la colonne `fonction` des lignes à `t` (jamais d'adresse ni de mot de passe). Il faudra demander au support Neon de retirer ce droit, ou trouver une autre parade.
 
 Changer ce mot de passe (fuite, doute) : refais les points 1 à 7 avec un nouveau mot de passe. Couper l'accès de l'agent tout de suite : `ALTER ROLE agent_lecture PASSWORD NULL;` dans le **SQL Editor**.
 

@@ -7,7 +7,13 @@
 --    - pg_logical_emit_message (toutes ses signatures, lues dans pg_proc : leur nombre change
 --      d'une version de Postgres à l'autre) : écrit dans le WAL, même en READ ONLY, et le slot
 --      de réplication de PowerSync retiendrait ce WAL.
---    Ni l'API, ni la synchro, ni le serveur MCP ne s'en servent : le droit est retiré à PUBLIC.
+--    Ni l'API ni le serveur MCP ne s'en servent : le droit est retiré à PUBLIC. PowerSync, lui,
+--    appelle pg_logical_emit_message (points de contrôle d'écriture, keepalive) avec son rôle de
+--    réplication (`powersync_role`, non superutilisateur chez Neon) : chaque rôle de réplication
+--    existant (rolreplication, hors superutilisateurs et hors agent_lecture) reçoit donc le droit
+--    sur toutes les signatures, sinon la synchro de toutes les fermes casserait. Un rôle de
+--    réplication créé plus tard reçoit le même droit à sa création (docs/mise-en-ligne.md,
+--    étape 2, « Créer l'utilisateur de synchro »).
 --    Chez un hébergeur où le rôle des migrations n'est pas propriétaire de ces fonctions (Neon :
 --    `neondb_owner`), Postgres peut ne rien retirer : la migration ne s'arrête pas, mais émet un
 --    avertissement explicite (RAISE WARNING, avec l'erreur reçue) pour chaque fonction encore
@@ -23,6 +29,7 @@
 DO $$
 DECLARE
   fonction regprocedure;
+  role_synchro name;
   erreur text;
 BEGIN
   FOR fonction IN
@@ -37,6 +44,22 @@ BEGIN
     EXCEPTION WHEN OTHERS THEN
       erreur := SQLERRM;
     END;
+    IF fonction::oid IN (SELECT oid FROM pg_proc WHERE proname = 'pg_logical_emit_message') THEN
+      FOR role_synchro IN
+        SELECT r.rolname FROM pg_roles r
+         WHERE r.rolreplication AND NOT r.rolsuper AND r.rolname <> 'agent_lecture'
+         ORDER BY r.rolname
+      LOOP
+        BEGIN
+          EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', fonction, role_synchro);
+        EXCEPTION WHEN OTHERS THEN
+          RAISE WARNING 'T107 : droit d''exécuter % non rendu au rôle de réplication % (%). À rendre par le propriétaire du serveur, sinon la synchro PowerSync casse : GRANT EXECUTE ON FUNCTION % TO %', fonction, role_synchro, SQLERRM, fonction, role_synchro;
+        END;
+        IF NOT has_function_privilege(role_synchro, fonction, 'EXECUTE') THEN
+          RAISE WARNING 'T107 : le rôle de réplication % ne peut pas exécuter %, la synchro PowerSync casserait. À rendre par le propriétaire du serveur : GRANT EXECUTE ON FUNCTION % TO %', role_synchro, fonction, fonction, role_synchro;
+        END IF;
+      END LOOP;
+    END IF;
     IF has_function_privilege('agent_lecture', fonction, 'EXECUTE') THEN
       RAISE WARNING 'T107 : le rôle agent_lecture peut encore exécuter % (%). À retirer par le propriétaire du serveur : REVOKE EXECUTE ON FUNCTION % FROM PUBLIC', fonction, erreur, fonction;
     END IF;
