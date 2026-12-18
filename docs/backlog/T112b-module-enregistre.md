@@ -30,3 +30,9 @@ Des **colonnes explicites** sur la zone plutôt qu'un rangement déduit des cont
 - [ ] Annuler remet les bâtiments d'avant, y compris sur un second téléphone après synchro.
 - [ ] Un plan avec `chapelles` se réimporte directement en module.
 - [ ] `pnpm verif` et `pnpm e2e:synchro` passent.
+
+## Reprises de la relecture de T112
+
+- Avant de retirer la zone qui abritait une serre, vérifier qu'elle ne porte ni planche ni historique (le cœur ne voit pas les planches) : refuser ou déplacer, jamais de planche sans zone.
+- À l'import, `chapelles` et `troncon` sont lus puis ignorés tant que T112b n'est pas fait : les appliquer, et d'ici là un avertissement dans l'aperçu.
+- Aligner `chapelles` (null si absent) et `troncon` (omis si absent) dans le plan lu, en mettant à jour l'exemple attendu de T95 dans un commit justifié.
