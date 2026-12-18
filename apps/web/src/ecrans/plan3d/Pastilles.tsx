@@ -62,9 +62,9 @@ const tailles = new WeakMap<HTMLElement, { readonly cle: string; readonly l: num
 const PAS_MASQUAGE_MS = 150;
 
 function tailleDe(el: HTMLElement, largeurCouche: number): { readonly l: number; readonly h: number } {
-  const cle = `${largeurCouche}|${el.textContent}`;
+  const cle = `${String(largeurCouche)}|${el.textContent}`;
   const connue = tailles.get(el);
-  if (connue !== undefined && connue.cle === cle) return connue;
+  if (connue?.cle === cle) return connue;
   const mesuree = { cle, l: el.offsetWidth, h: el.offsetHeight };
   tailles.set(el, mesuree);
   return mesuree;
