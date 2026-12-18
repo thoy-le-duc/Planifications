@@ -53,13 +53,14 @@ interface Pose {
   largeur: number;
   hauteur: number;
   pastilles: readonly PointPose[];
-  /** T113 : dernier masquage des étiquettes (ids à cacher) et son heure ; au plus un recalcul toutes les `PAS_MASQUAGE_MS`. */
-  masquage: { t: number; cachees: ReadonlySet<string> };
+  /** T113 : nombre de poses faites (une simple incrémentation par pose) et minuterie du masquage, armée une fois, jamais à chaque image. */
+  poses: number;
   minuterie: ReturnType<typeof setTimeout> | null;
 }
 /** Taille mesurée de chaque étiquette, une fois (clé : texte et largeur de la couche) : aucune lecture de mise en page dans la boucle d'images. */
 const tailles = new WeakMap<HTMLElement, { readonly cle: string; readonly l: number; readonly h: number }>();
-const PAS_MASQUAGE_MS = 150;
+/** Le masquage ne se calcule qu'à l'arrêt : après ce délai sans nouvelle pose. */
+const ARRET_MASQUAGE_MS = 150;
 
 function tailleDe(el: HTMLElement, largeurCouche: number): { readonly l: number; readonly h: number } {
   const cle = `${String(largeurCouche)}|${el.textContent}`;
@@ -97,51 +98,57 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
   camera.updateMatrixWorld();
   let pose = poses.get(couche);
   if (pose === undefined) {
-    pose = { vue: new Float64Array(32).fill(Number.NaN), largeur, hauteur, pastilles, masquage: { t: -Infinity, cachees: new Set() }, minuterie: null };
+    pose = { vue: new Float64Array(32).fill(Number.NaN), largeur, hauteur, pastilles, poses: 0, minuterie: null };
     poses.set(couche, pose);
   } else if (!cameraChangee(pose.vue, camera) && pose.largeur === largeur && pose.hauteur === hauteur && pose.pastilles === pastilles) return;
   cameraChangee(pose.vue, camera);
-  if (pose.pastilles !== pastilles || pose.largeur !== largeur || pose.hauteur !== hauteur) pose.masquage = { t: -Infinity, cachees: new Set() };
   pose.largeur = largeur;
   pose.hauteur = hauteur;
   pose.pastilles = pastilles;
-  // T113 : une couche `data-sans-chevauchement="oui"` cache, parmi deux éléments qui se recouvrent, le plus lointain.
-  const sansChevauchement = couche.dataset.sansChevauchement === 'oui';
-  const candidates: (EtiquetteEcran & { readonly el: HTMLElement })[] = [];
-  // Le masquage n'est recalculé (tailles, rectangles, tri) qu'au plus toutes les 150 ms ; entre-temps, seule une lecture d'ensemble sert.
-  const maintenant = performance.now();
-  const recalcul = sansChevauchement && maintenant - pose.masquage.t >= PAS_MASQUAGE_MS;
+  pose.poses += 1;
   pastilles.forEach(({ pastille }, i) => {
     const el = couche.children[i];
     if (!(el instanceof HTMLElement)) return;
     point.set(pastille.x, pastille.hauteur ?? HAUTEUR_PASTILLE_M, pastille.z).project(camera);
     const visible = point.z > -1 && point.z < 1 && Math.abs(point.x) <= 1.05 && Math.abs(point.y) <= 1.05;
     el.style.visibility = visible ? 'visible' : 'hidden';
-    if (!visible) return;
-    const px = ((point.x + 1) / 2) * largeur;
-    const py = ((1 - point.y) / 2) * hauteur;
-    const dessus = pastille.hauteur !== undefined;
-    el.style.transform = `translate(${String(px)}px, ${String(py)}px) translate(-50%, ${dessus ? '-100%' : '-50%'})`;
-    if (recalcul) {
-      const { l, h } = tailleDe(el, largeur);
-      candidates.push({ id: String(i), el, x: px, y: dessus ? py - h / 2 : py, largeur: l, hauteur: h, profondeur: point.z });
+    if (visible) el.style.transform = `translate(${String(((point.x + 1) / 2) * largeur)}px, ${String(((1 - point.y) / 2) * hauteur)}px) translate(-50%, ${pastille.hauteur === undefined ? '-50%' : '-100%'})`;
+  });
+  // T113 : une couche `data-sans-chevauchement="oui"` cache, parmi deux éléments qui se recouvrent, le plus lointain, mais seulement à l'arrêt : aucun travail de plus pendant que la caméra bouge.
+  if (couche.dataset.sansChevauchement === 'oui' && pose.minuterie === null) armerMasquage(couche, camera, pose);
+}
+
+function armerMasquage(couche: HTMLElement, camera: Camera, pose: Pose): void {
+  let vues = pose.poses;
+  const verifier = (): void => {
+    if (pose.poses !== vues) {
+      vues = pose.poses;
+      pose.minuterie = setTimeout(verifier, ARRET_MASQUAGE_MS);
+      return;
     }
-  });
-  if (!sansChevauchement) return;
-  // Entre deux recalculs on rejoue le dernier masquage ; un dernier calcul a lieu à l'arrêt de la caméra.
-  if (recalcul) pose.masquage = { t: maintenant, cachees: etiquettesACacher(candidates) };
-  else if (pose.minuterie === null) {
-    const enCours = pose;
-    enCours.minuterie = setTimeout(() => {
-      enCours.minuterie = null;
-      enCours.vue.fill(Number.NaN);
-      placerPastilles(couche, camera, enCours.largeur, enCours.hauteur, enCours.pastilles);
-    }, PAS_MASQUAGE_MS);
-  }
-  const { cachees } = pose.masquage;
-  if (cachees.size === 0) return;
-  pastilles.forEach((_, i) => {
+    pose.minuterie = null;
+    masquer(couche, camera, pose);
+  };
+  pose.minuterie = setTimeout(verifier, ARRET_MASQUAGE_MS);
+}
+
+/** À l'arrêt : mesure les étiquettes visibles (une fois chacune) et cache la plus lointaine de chaque paire qui se chevauche. */
+function masquer(couche: HTMLElement, camera: Camera, pose: Pose): void {
+  const candidates: EtiquetteEcran[] = [];
+  const elements = new Map<string, HTMLElement>();
+  pose.pastilles.forEach(({ pastille }, i) => {
     const el = couche.children[i];
-    if (el instanceof HTMLElement && el.style.visibility === 'visible' && cachees.has(String(i))) el.style.visibility = 'hidden';
+    if (!(el instanceof HTMLElement) || el.style.visibility !== 'visible') return;
+    point.set(pastille.x, pastille.hauteur ?? HAUTEUR_PASTILLE_M, pastille.z).project(camera);
+    const px = ((point.x + 1) / 2) * pose.largeur;
+    const py = ((1 - point.y) / 2) * pose.hauteur;
+    const { l, h } = tailleDe(el, pose.largeur);
+    const id = String(i);
+    elements.set(id, el);
+    candidates.push({ id, x: px, y: pastille.hauteur === undefined ? py : py - h / 2, largeur: l, hauteur: h, profondeur: point.z });
   });
+  for (const id of etiquettesACacher(candidates)) {
+    const el = elements.get(id);
+    if (el !== undefined) el.style.visibility = 'hidden';
+  }
 }
