@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-18 — T114 : pastilles de travaux sans chevauchement, panneau replié
+
+- **Fait** : au téléphone, les pastilles de travaux qui se touchent se regroupent (« 6 travaux »), les noms des serres passent au-dessus, plus aucun chevauchement ; « Travaux du jour » s'ouvre replié en une ligne (« 10 travaux aujourd'hui », Suivant, flèche), suit la rotation. Une relecture, sans bloquant, remarques corrigées.
+- **Décidé** : leçon de T113 (quatre CI rouges sur la fluidité de la grande ferme, ordinateur) : au bureau, la 3D reste strictement celle d'avant ; regroupement, masquage et mesures ne tournent qu'au téléphone et à l'arrêt de la caméra. `jsVue3dGzKio` 215,7 → 217 Kio (mesuré 212,5 + marge T71). « 11 pastilles pour 10 travaux » n'est pas un écart : un travail sur plusieurs planches a une pastille par planche.
+- **Bloquant** : rien. À voir : les tests de fluidité de la 3D sont très sensibles à la charge de la CI ; la cause exacte des saccades de T113 n'est pas démontrée (corrigé par retour à l'identique au bureau).
+
 ## 2026-12-18 — T113 : la 3D en plein écran
 
 - **Fait** : au téléphone, la ferme occupe l'écran (au moins 75 % de la hauteur) ; « ‹ Plan » en haut à gauche ; une barre fine en bas (Lecture, semaine, « Plus ») et un tiroir pour le reste (heure, vitesse, Prévu seul, Vue d'ensemble, Filtres, Modifier le plan, Qualité) ; vue de trois quarts qui montre toute la ferme ; noms des serres petits, sans chevauchement entre eux ; bulle « Heure ne » supprimée (collision de nom CSS) ; invitation de la démo fermable. Bureau inchangé. Une relecture, sans bloquant.
