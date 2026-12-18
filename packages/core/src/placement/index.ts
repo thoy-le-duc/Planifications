@@ -143,6 +143,7 @@ export {
   type PlanPose,
   type PlanPrepare,
   type PlanZone,
+  type ChapellesPlan,
   type Repere,
   type ResultatDeuxPoints,
   type PoseDuPlan,
@@ -151,3 +152,16 @@ export {
 } from './plan-prepare.ts';
 // T97 : retirer un bâtiment, vider le plan (ce qui est retiré, ce qui est gardé et pourquoi).
 export { calculerRetrait, type ComptesRetrait, type FermePourRetrait, type PorteeRetrait, type Retrait, type TableRetrait } from './retrait.ts';
+// T112 : regrouper des serres alignées en un module (un seul bâtiment, ses zones sur des chapelles), et l'annuler.
+export {
+  appliquerModule,
+  defaireModule,
+  rectanglesDeZones,
+  regrouperEnModule,
+  type BatimentPourModule,
+  type FermePourModule,
+  type ModuleCree,
+  type ResultatModule,
+  type ZoneDuModule,
+  type ZonePourModule,
+} from './module.ts';
