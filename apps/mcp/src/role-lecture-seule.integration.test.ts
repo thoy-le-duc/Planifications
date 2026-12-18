@@ -127,7 +127,14 @@ decrireAvecBase('T107')('T107 : rôle Postgres agent_lecture, SELECT seul', { ti
     await base.pool.query(`CREATE TABLE t107_future (id int PRIMARY KEY)`);
     await base.pool.query(`INSERT INTO t107_future VALUES (1)`);
     expect(await codeErreur(agent, `SELECT * FROM t107_future`)).toBe('');
-    expect(await codeErreur(agent, `INSERT INTO t107_future VALUES (2)`)).toBe('42501');
+    // La lecture seule par défaut est contrôlée avant les droits (25006) : on la lève pour atteindre le droit manquant.
+    const c = await agent.connect();
+    try {
+      await c.query(`SET default_transaction_read_only = off`);
+      expect(await codeErreur(c, `INSERT INTO t107_future VALUES (2)`)).toBe('42501');
+    } finally {
+      c.release();
+    }
     await base.pool.query(`DROP TABLE t107_future`);
   });
 
