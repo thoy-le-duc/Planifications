@@ -65,6 +65,7 @@ Racine : `format` (toujours `"planifications/plan"`), `version` (toujours `1`), 
 | | `parent` | non | `ref` de la zone parente, sans boucle |
 | | `contour` | oui | 3 à 200 points `[x, y]`, sans répéter le premier à la fin, sans croisement |
 | | `chapelles` | non | texte `"N"` ou `"N-M"` (chapelles comptées de 1, N ≤ M), par exemple `"4-7"` ; seulement sur une sous-zone d'une serre qui a une `grille` (son `parent` est la zone abritée par la serre), M au plus `nb_chapelles` |
+| | `troncon` | non | entier de 1 à `nb_troncons` de la grille de la serre ; mêmes conditions que `chapelles` (sous-zone d'une serre qui a une `grille`) |
 | Planche | `zone` | oui | `ref` de sa zone |
 | | `code` | oui | texte unique dans sa zone (casse et espaces autour ignorés) |
 | | `x`, `y` | oui | −5 000 à 5 000 m |
@@ -81,7 +82,7 @@ Deux zones du plan ne portent pas le même nom, deux bâtiments non plus (un bâ
 - **Type d'abri absent.** Il est repris de la serre qui abrite la zone, ou de la zone parente. Sinon, la zone est de plein champ.
 - **Planches.** Elles sont placées dans le repère de leur zone, comme celles d'une serre créée par sa fiche : le repère du bâtiment pour une case de serre, celui du contour pour une parcelle, celui de la zone racine pour une sous-zone sans contour. Une planche dont la zone n'a ni contour ni bâtiment (ni zone racine qui en ait) est créée sans placement : on la place ensuite dans l'éditeur.
 - **Grille.** Elle est écrite sur le bâtiment comme pour une serre créée par sa fiche, l'allée arrondie au millimètre.
-- **Chapelles (T112).** Une serre-module (plusieurs cultures sous une même structure) se décrit comme un seul bâtiment avec sa grille ; chaque culture est une sous-zone de sa zone abritée qui déclare ses chapelles : `"chapelles": "1-2"` pour les pivoines, `"3"` pour la chapelle en attente, `"4-7"` pour Asperges 1. Deux zones peuvent couvrir les mêmes chapelles (sur des tronçons différents). La clé est lue et vérifiée dès l'aperçu (texte « N » ou « N-M », serre à grille, dernière chapelle dans la grille) ; dans cette version, la pose range encore les sous-zones case par case dans l'ordre de leurs noms, comme une serre créée par sa fiche.
+- **Chapelles (T112).** Une serre-module (plusieurs cultures sous une même structure) se décrit comme un seul bâtiment avec sa grille ; chaque culture est une sous-zone de sa zone abritée qui déclare ses chapelles : `"chapelles": "1-2"` pour les pivoines, `"3"` pour la chapelle en attente, `"4-7"` pour Asperges 1. Dans un module à plusieurs tronçons (la serre à légumes : F, M, E), `"troncon": 2` dit le tronçon de la zone, compté de 1 comme les chapelles. Deux zones peuvent couvrir les mêmes chapelles (sur des tronçons différents). Les deux clés sont lues et vérifiées dès l'aperçu (texte « N » ou « N-M », entier pour le tronçon, serre à grille, dans la grille) ; dans cette version, la pose range encore les sous-zones case par case dans l'ordre de leurs noms, comme une serre créée par sa fiche.
 - **Surface des zones.** Une zone abritée prend l'aire du bâtiment, une case ou une bande de serre son aire dans la serre, une parcelle l'aire de son contour.
 
 ## Ce qui est déjà dans la ferme
