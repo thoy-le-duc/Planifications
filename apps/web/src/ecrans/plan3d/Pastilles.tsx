@@ -56,7 +56,11 @@ interface Pose {
   hauteur: number;
   pastilles: readonly PointPose[];
   version: number;
+  /** T113 : dernier masquage des étiquettes (ids à cacher) et son heure ; au plus un recalcul toutes les `PAS_MASQUAGE_MS`. */
+  masquage: { t: number; cachees: ReadonlySet<string> };
+  minuterie: ReturnType<typeof setTimeout> | null;
 }
+const PAS_MASQUAGE_MS = 150;
 const poses = new WeakMap<HTMLElement, Pose>();
 
 /** Recopie les matrices de la caméra dans `vue` ; rend vrai si l'une a changé. */
@@ -85,10 +89,11 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
   camera.updateMatrixWorld();
   let pose = poses.get(couche);
   if (pose === undefined) {
-    pose = { vue: new Float64Array(32).fill(Number.NaN), largeur, hauteur, pastilles, version: versionPastilles };
+    pose = { vue: new Float64Array(32).fill(Number.NaN), largeur, hauteur, pastilles, version: versionPastilles, masquage: { t: -Infinity, cachees: new Set() }, minuterie: null };
     poses.set(couche, pose);
   } else if (!cameraChangee(pose.vue, camera) && pose.largeur === largeur && pose.hauteur === hauteur && pose.pastilles === pastilles && (couche.dataset.evitePastilles !== 'oui' || pose.version === versionPastilles)) return;
   cameraChangee(pose.vue, camera);
+  if (pose.pastilles !== pastilles || pose.largeur !== largeur || pose.hauteur !== hauteur) pose.masquage = { t: -Infinity, cachees: new Set() };
   pose.largeur = largeur;
   pose.hauteur = hauteur;
   pose.pastilles = pastilles;
@@ -129,8 +134,18 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
     const { l, h } = taille(p.el);
     return { id: p.id, el: p.el, x: p.px, y: p.dessus ? p.py - h / 2 : p.py, largeur: l, hauteur: h, profondeur: p.profondeur };
   });
-  const cachees = etiquettesACacher(candidates);
-  for (const c of candidates) if (cachees.has(c.id)) c.el.style.visibility = 'hidden';
+  // Le masquage n'est recalculé qu'au plus toutes les 150 ms ; entre-temps on rejoue le dernier, et un dernier calcul a lieu à l'arrêt.
+  const maintenant = performance.now();
+  if (maintenant - pose.masquage.t >= PAS_MASQUAGE_MS) pose.masquage = { t: maintenant, cachees: etiquettesACacher(candidates) };
+  else if (pose.minuterie === null) {
+    const enCours = pose;
+    enCours.minuterie = setTimeout(() => {
+      enCours.minuterie = null;
+      enCours.vue.fill(Number.NaN);
+      placerPastilles(couche, camera, enCours.largeur, enCours.hauteur, enCours.pastilles);
+    }, PAS_MASQUAGE_MS);
+  }
+  for (const c of candidates) if (pose.masquage.cachees.has(c.id)) c.el.style.visibility = 'hidden';
 }
 
 interface Posee {
