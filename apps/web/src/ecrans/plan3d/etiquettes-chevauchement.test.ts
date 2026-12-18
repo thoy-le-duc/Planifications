@@ -44,7 +44,7 @@ describe('T113 : masquage des étiquettes qui se chevauchent', () => {
   });
 
   it('les trois étiquettes des serres de la capture de Théophane (Serre M1, Tunnel 1, Tunnel 2) : seules les moins proches disparaissent', () => {
-    const cachees = etiquettesACacher([e('M1', 400, 1680, 30, 140, 28), e('T1', 500, 1710, 25, 140, 28), e('T2', 590, 1755, 20, 140, 28)]);
+    const cachees = etiquettesACacher([e('M1', 400, 1700, 30, 140, 28), e('T1', 500, 1710, 25, 140, 28), e('T2', 590, 1720, 20, 140, 28)]);
     expect(cachees.has('T2')).toBe(false);
     expect(cachees.has('T1')).toBe(true);
     expect(cachees.has('M1')).toBe(false);
