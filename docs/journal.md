@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-18 — T107 : l'agent se connecte avec un rôle Postgres en lecture seule
+
+- **Fait** : rôle `agent_lecture` (migrations 0050 et 0051) : SELECT seul sur `public`, rien sur `securite` (mots de passe), ni sur les codes et jetons de connexion, lecture seule par défaut, 3 connexions, requêtes de 10 s au plus, sans mot de passe dans le dépôt (Théophane le crée : `docs/mise-en-ligne.md`, étape 9). Retirés à tous : création d'objets binaires et écriture dans le WAL (`pg_logical_emit_message`), rendue aux rôles de réplication pour que PowerSync continue. `trouver_emplacement` : 200 lignes par page planches comprises, coupe à 2 000 dite (texte et structure) ; codes œ, æ, ß comparés comme dans l'appli. Tests rouges du testeur d'abord ; quatre relectures critiques, trois failles corrigées (objets binaires, WAL, et le correctif du WAL qui aurait cassé PowerSync en production).
+- **Décidé** : un test du testeur corrigé par lui-même sur arbitrage (l'écriture était refusée par la lecture seule, 25006, avant le droit, 42501 : le test lève d'abord la lecture seule, il est plus strict). Sur Neon, le retrait des fonctions peut ne pas prendre (le rôle des migrations n'en est pas propriétaire) : seul un avertissement est émis.
+- **Bloquant** : **à faire par Théophane avant de brancher l'agent** : lancer la requête de vérification de l'étape 9 sur Neon (colonne `synchro` à t pour `powersync_role`, les autres à f). Restent des limites connues (verrous consultatifs, TEMP) : T107b, avant T105.
+
 ## 2026-12-18 — T112 : regrouper des serres en un module (cœur)
 
 - **Fait** : le cœur regroupe des serres alignées en un seul bâtiment (`regrouperEnModule`, annulable à l'identique) : serre à légumes F, M, E → 6 chapelles × 3 tronçons, allée de 4,70 m déduite, 18 zones gardées avec leurs planches ; grande serre → 13 chapelles, « Asperges 1 » sur les chapelles 4 à 7. Refus clairs (orientation, largeur de chapelle, décalage, écarts inégaux, zones partagées, parentes différentes). Le fichier de plan accepte `chapelles: "4-7"` et `troncon`. Tests rouges du testeur d'abord ; relecture et contre-relecture critiques sans bloquant, remarques corrigées.
