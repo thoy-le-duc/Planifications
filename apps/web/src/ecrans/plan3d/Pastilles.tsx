@@ -53,6 +53,21 @@ interface Pose {
   largeur: number;
   hauteur: number;
   pastilles: readonly PointPose[];
+  /** T113 : dernier masquage des étiquettes (ids à cacher) et son heure ; au plus un recalcul toutes les `PAS_MASQUAGE_MS`. */
+  masquage: { t: number; cachees: ReadonlySet<string> };
+  minuterie: ReturnType<typeof setTimeout> | null;
+}
+/** Taille mesurée de chaque étiquette, une fois (clé : texte et largeur de la couche) : aucune lecture de mise en page dans la boucle d'images. */
+const tailles = new WeakMap<HTMLElement, { readonly cle: string; readonly l: number; readonly h: number }>();
+const PAS_MASQUAGE_MS = 150;
+
+function tailleDe(el: HTMLElement, largeurCouche: number): { readonly l: number; readonly h: number } {
+  const cle = `${largeurCouche}|${el.textContent}`;
+  const connue = tailles.get(el);
+  if (connue !== undefined && connue.cle === cle) return connue;
+  const mesuree = { cle, l: el.offsetWidth, h: el.offsetHeight };
+  tailles.set(el, mesuree);
+  return mesuree;
 }
 const poses = new WeakMap<HTMLElement, Pose>();
 
@@ -82,10 +97,11 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
   camera.updateMatrixWorld();
   let pose = poses.get(couche);
   if (pose === undefined) {
-    pose = { vue: new Float64Array(32).fill(Number.NaN), largeur, hauteur, pastilles };
+    pose = { vue: new Float64Array(32).fill(Number.NaN), largeur, hauteur, pastilles, masquage: { t: -Infinity, cachees: new Set() }, minuterie: null };
     poses.set(couche, pose);
   } else if (!cameraChangee(pose.vue, camera) && pose.largeur === largeur && pose.hauteur === hauteur && pose.pastilles === pastilles) return;
   cameraChangee(pose.vue, camera);
+  if (pose.pastilles !== pastilles || pose.largeur !== largeur || pose.hauteur !== hauteur) pose.masquage = { t: -Infinity, cachees: new Set() };
   pose.largeur = largeur;
   pose.hauteur = hauteur;
   pose.pastilles = pastilles;
@@ -104,12 +120,21 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
     const dessus = pastille.hauteur !== undefined;
     el.style.transform = `translate(${String(px)}px, ${String(py)}px) translate(-50%, ${dessus ? '-100%' : '-50%'})`;
     if (sansChevauchement) {
-      const l = el.offsetWidth;
-      const h = el.offsetHeight;
+      const { l, h } = tailleDe(el, largeur);
       candidates.push({ id: String(i), el, x: px, y: dessus ? py - h / 2 : py, largeur: l, hauteur: h, profondeur: point.z });
     }
   });
   if (!sansChevauchement) return;
-  const cachees = etiquettesACacher(candidates);
-  for (const c of candidates) if (cachees.has(c.id)) c.el.style.visibility = 'hidden';
+  // Le masquage n'est recalculé qu'au plus toutes les 150 ms ; entre-temps on rejoue le dernier, et un dernier calcul a lieu à l'arrêt.
+  const maintenant = performance.now();
+  if (maintenant - pose.masquage.t >= PAS_MASQUAGE_MS) pose.masquage = { t: maintenant, cachees: etiquettesACacher(candidates) };
+  else if (pose.minuterie === null) {
+    const enCours = pose;
+    enCours.minuterie = setTimeout(() => {
+      enCours.minuterie = null;
+      enCours.vue.fill(Number.NaN);
+      placerPastilles(couche, camera, enCours.largeur, enCours.hauteur, enCours.pastilles);
+    }, PAS_MASQUAGE_MS);
+  }
+  for (const c of candidates) if (pose.masquage.cachees.has(c.id)) c.el.style.visibility = 'hidden';
 }
