@@ -212,6 +212,9 @@ export interface Plancher {
   readonly medianeMs: number;
   /** Au-delà de cet intervalle (ms), une image est « fautive » : max(plancher de 60 Hz de T27, 2 × plancher mesuré). */
   readonly seuilFautifMs: number;
+  /** T115 : intervalles de la toile « clear » au-delà de 58,3 ms, sur `imagesMesurees` : le bruit de la machine, sans la scène. */
+  readonly bruitFautifs: number;
+  readonly imagesMesurees: number;
 }
 
 /** Plafond du seuil d'un intervalle fautif (ms). */
@@ -299,7 +302,8 @@ export async function mesurerPlancher(page: Page, largeur: number, hauteur: numb
     const utiles = intervalles.slice(IMAGES_PLANCHER_IGNOREES);
     const medianeMs = centile(utiles, 0.5);
     if (!(medianeMs <= PLANCHER_MAX_MS)) throw new Error(`machine trop chargée pour mesurer la fluidité (plancher ${medianeMs.toFixed(1)} ms), relancer`);
-    return { medianeMs, seuilFautifMs: seuilFautif(medianeMs, imagesPerduesMax) };
+    const seuil = seuilFautif(medianeMs, imagesPerduesMax);
+    return { medianeMs, seuilFautifMs: seuil, bruitFautifs: utiles.filter((i) => i > seuil).length, imagesMesurees: utiles.length };
   } finally {
     await onglet.close();
     await page.bringToFront();
@@ -351,10 +355,12 @@ export function jugerDefilementRelatif(passages: readonly PassageRelatif[], seui
   };
 }
 
-export function decrireRelatif(libelle: string, plancher: Plancher, v: VerdictRelatif): string {
+export function decrireRelatif(libelle: string, plancher: Plancher, v: VerdictRelatif, passages: readonly PassageRelatif[] = []): string {
+  const tous = passages.flatMap((p) => [...p.intervalles]);
+  const scene = tous.length === 0 ? '' : ` ; scène : médiane ${centile(tous, 0.5).toFixed(1)} ms, 90e centile ${centile(tous, 0.9).toFixed(1)} ms ; bruit de la toile seule : ${String(plancher.bruitFautifs)} fautif(s) sur ${String(plancher.imagesMesurees)}`;
   return (
     `${libelle} : plancher ${plancher.medianeMs.toFixed(1)} ms → intervalle fautif au-delà de ${v.seuilFautifMs.toFixed(1)} ms ; pire intervalle ${v.pireMsParPassage.map((x) => x.toFixed(1)).join(', ')} ms ;` +
     ` fautifs ${v.fautifsParPassage.join(', ')} sur ${String(v.intervallesParPassage[0] ?? 0)} → ${String(v.passagesSaccades)} passage(s) saccadé(s) (échec à ${String(v.passagesPourEchec)}),` +
-    ` ${String(v.fautifsTotal)} intervalle(s) fautif(s) au total (échec au-delà de ${String(v.fautifsTotalMax)})`
+    ` ${String(v.fautifsTotal)} intervalle(s) fautif(s) au total (échec au-delà de ${String(v.fautifsTotalMax)})${scene}`
   );
 }

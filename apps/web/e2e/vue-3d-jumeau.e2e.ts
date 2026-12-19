@@ -289,7 +289,7 @@ test('jumeau 3D : grande ferme de T07 placée, ordinateur, WebGL', async ({ page
     for (let i = 0; i < REPETITIONS_MESURE; i += 1) passages.push(await glisserUneFois(page, i % 2 === 0 ? 1 : -1));
     verifierGardeFous('navigation du jumeau 3D', await arreterImages(page), BORNES_JUMEAU_T07, IMAGES_PAR_PASSAGE);
     const verdict = jugerDefilementRelatif(passages, plancher.seuilFautifMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX);
-    console.log(decrireRelatif('navigation du jumeau 3D', plancher, verdict));
+    console.log(decrireRelatif('navigation du jumeau 3D', plancher, verdict, passages));
     for (const [i, p] of passages.entries()) expect(p.rendus, `passage ${String(i + 1)} : la caméra a bougé`).toBeGreaterThan(IMAGES_PAR_PASSAGE / 4);
     expect(verdict.passagesSaccades, 'passages dont un intervalle dépasse le seuil relatif au plancher').toBeLessThan(PASSAGES_SACCADES_ECHEC);
     expect(verdict.fautifsTotal, 'intervalles au-delà du seuil').toBeLessThanOrEqual(RAFALES_TOTAL_MAX);

@@ -515,7 +515,7 @@ test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', 
     verifierGardeFous('vol de caméra 3D', await arreterImages(page), BORNES_JUMEAU_T07, VOLS_MESURES * 3);
     expect(attendus, 'intervalles mesurés').toBeGreaterThan(VOLS_MESURES * 5);
     const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX);
-    console.log(decrireRelatif('vol de caméra 3D', plancher, verdict));
+    console.log(decrireRelatif('vol de caméra 3D', plancher, verdict, passages));
     console.log(`T34 durée max des vols ${dureeMax.toFixed(0)} ms, plancher ${plancher.medianeMs.toFixed(1)} ms, marge ${margeVol.toFixed(1)} ms, borne ${(DUREE_VOL_MAX_MS + margeVol).toFixed(0)} ms`);
     expect(verdict.passagesSaccades, 'vols dont un intervalle dépasse le seuil relatif au plancher').toBeLessThan(PASSAGES_SACCADES_ECHEC);
     expect(verdict.fautifsTotal).toBeLessThanOrEqual(RAFALES_TOTAL_MAX);
@@ -533,7 +533,7 @@ test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', 
     await expect(toile(page)).toHaveAttribute('data-vol', 'non');
     expect(distance((await lirePose(page)).position, avant.position), 'la caméra a bougé').toBeGreaterThan(tolerance(avant));
     const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX);
-    console.log(decrireRelatif('navigation 3D après les vols', plancher, verdict));
+    console.log(decrireRelatif('navigation 3D après les vols', plancher, verdict, passages));
     for (const [i, p] of passages.entries()) expect(p.rendus, `passage ${String(i + 1)} : images dessinées`).toBeGreaterThan(IMAGES_PAR_PASSAGE / 4);
     expect(verdict.fluide).toBe(true);
   });

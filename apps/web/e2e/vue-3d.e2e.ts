@@ -360,7 +360,7 @@ test('vue 3D : grande ferme de T07, ordinateur, WebGL', async ({ page }) => {
     const passages = await glisserCinqFois(page);
     verifierGardeFous('navigation 3D', await arreterImages(page), BORNES_JUMEAU_T07, IMAGES_PAR_PASSAGE);
     const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX);
-    console.log(decrireRelatif('navigation 3D', plancher, verdict));
+    console.log(decrireRelatif('navigation 3D', plancher, verdict, passages));
     for (const [i, p] of passages.entries()) {
       expect(p.rendus, `passage ${String(i + 1)} : la caméra a bien bougé (images dessinées)`).toBeGreaterThan(IMAGES_PAR_PASSAGE / 4);
       expect(p.intervalles.length, `passage ${String(i + 1)} : images mesurées`).toBeGreaterThan(IMAGES_PAR_PASSAGE / 2);
@@ -386,7 +386,7 @@ test('vue 3D : grande ferme de T07, ordinateur, WebGL', async ({ page }) => {
     try {
       const passages = await glisserCinqFois(page);
       const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX);
-      console.log(decrireRelatif('témoin saccadé (3D)', plancher, verdict));
+      console.log(decrireRelatif('témoin saccadé (3D)', plancher, verdict, passages));
       expect(verdict.fluide, 'la navigation saccadée doit échouer à la mesure').toBe(false);
     } finally {
       await page.evaluate(() => {
