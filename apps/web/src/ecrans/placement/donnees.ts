@@ -68,7 +68,6 @@ export const TYPES: readonly { readonly valeur: TypeBatiment; readonly libelle: 
 
 const nombre = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const texte = (v: unknown): string | null => (typeof v === 'string' ? v : null);
-const entierOuNul = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) ? v : null);
 
 function json(v: unknown): unknown {
   if (typeof v !== 'string') return v ?? null;
@@ -154,10 +153,7 @@ export const requeteZones = (fermeId: string): RequeteSurveillee<Zone | null> =>
     if (id === null) return null;
     const zone: Zone = { id, nom: texte(l.nom) ?? '', contour: pointsDe(l.contour), parenteId: texte(l.zone_parente_id), typeAbri: texte(l.type_abri) };
     // T112b : la place dans une serre-module, posée seulement si la ligne en a une (une zone d'avant garde sa forme).
-    const debut = entierOuNul(l.chapelle_debut);
-    const fin = entierOuNul(l.chapelle_fin);
-    const troncon = entierOuNul(l.troncon);
-    return debut === null && fin === null && troncon === null ? zone : { ...zone, chapelleDebut: debut, chapelleFin: fin, troncon };
+    return (l.chapelle_debut ?? l.chapelle_fin ?? l.troncon) == null ? zone : { ...zone, chapelleDebut: nombre(l.chapelle_debut), chapelleFin: nombre(l.chapelle_fin), troncon: nombre(l.troncon) };
   },
 });
 
