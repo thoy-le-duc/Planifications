@@ -10,7 +10,7 @@ import { MARQUES_3D, TESTID_3D, type ModuleScene } from '../src/ecrans/plan3d/te
 import { type CibleVol, type ModuleCadrage, TESTID_3D_CAMERA } from '../src/ecrans/plan3d/test/contrat-camera.ts';
 import { TESTID_3D_JUMEAU, type PlanJumeau, type SceneJumeau, type ModuleJumeau } from '../src/ecrans/plan3d/test/contrat-jumeau.ts';
 import { decrireSerie, repeterMesures, REPETITIONS_MESURE, surveillerCsp, type PassageDefilement, jugerSerie } from './outils.ts';
-import { arreterImages, journaliserTachesLongues, lireTachesLongues, MEDIANE_NAVIGATION_MAX_MS, BORNES_DEMO, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, mesurerPlancher, verifierGardeFous } from './fluidite-3d.ts';
+import { arreterImages, journaliserTachesLongues, lireReleveCharge, MEDIANE_NAVIGATION_MAX_MS, BORNES_DEMO, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, mesurerPlancher, verifierGardeFous } from './fluidite-3d.ts';
 
 /**
  * T28c — jumeau 3D, de bout en bout, sur ordinateur (Chromium 1280 × 800, WebGL logiciel).
@@ -166,12 +166,17 @@ async function glisserUneFois(page: Page, sens: 1 | -1): Promise<PassageDefileme
   const rendusAvant = Number(await toile(page).getAttribute('data-rendus'));
   await page.evaluate(() => {
     const intervalles: number[] = [];
-    const f = window as unknown as { __intervalles?: number[]; __arret?: boolean };
+    const fins: number[] = [];
+    const f = window as unknown as { __intervalles?: number[]; __fins?: number[]; __arret?: boolean };
     f.__intervalles = intervalles;
+    f.__fins = fins;
     f.__arret = false;
     let precedent = -1;
     const image = (t: number) => {
-      if (precedent >= 0) intervalles.push(t - precedent);
+      if (precedent >= 0) {
+        intervalles.push(t - precedent);
+        fins.push(t);
+      }
       precedent = t;
       if (f.__arret !== true) requestAnimationFrame(image);
     };
@@ -191,12 +196,12 @@ async function glisserUneFois(page: Page, sens: 1 | -1): Promise<PassageDefileme
     );
   }
   await page.mouse.up();
-  const intervalles = await page.evaluate(() => {
-    const f = window as unknown as { __intervalles?: number[]; __arret?: boolean };
+  const lus = await page.evaluate(() => {
+    const f = window as unknown as { __intervalles?: number[]; __fins?: number[]; __arret?: boolean };
     f.__arret = true;
-    return f.__intervalles ?? [];
+    return { intervalles: f.__intervalles ?? [], fins: f.__fins ?? [] };
   });
-  return { intervalles: intervalles.slice(2), rendus: Number(await toile(page).getAttribute('data-rendus')) - rendusAvant };
+  return { intervalles: lus.intervalles.slice(2), fins: lus.fins.slice(2), rendus: Number(await toile(page).getAttribute('data-rendus')) - rendusAvant };
 }
 
 /** Ce que la toile annonce du jumeau. */
@@ -288,7 +293,7 @@ test('jumeau 3D : grande ferme de T07 placée, ordinateur, WebGL', async ({ page
     await demarrerImages(page);
     for (let i = 0; i < REPETITIONS_MESURE; i += 1) passages.push(await glisserUneFois(page, i % 2 === 0 ? 1 : -1));
     verifierGardeFous('navigation du jumeau 3D', await arreterImages(page), BORNES_JUMEAU_T07, IMAGES_PAR_PASSAGE);
-    const verdict = jugerDefilementRelatif(passages, plancher.seuilFautifMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX, { tachesLongues: (await lireTachesLongues(page)).length, medianeMaxMs: MEDIANE_NAVIGATION_MAX_MS });
+    const verdict = jugerDefilementRelatif(passages, plancher.seuilFautifMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX, { charge: await lireReleveCharge(page), medianeMaxMs: MEDIANE_NAVIGATION_MAX_MS });
     console.log(decrireRelatif('navigation du jumeau 3D', plancher, verdict, passages));
     await journaliserTachesLongues('navigation du jumeau 3D', page);
     for (const [i, p] of passages.entries()) expect(p.rendus, `passage ${String(i + 1)} : la caméra a bougé`).toBeGreaterThan(IMAGES_PAR_PASSAGE / 4);

@@ -8,7 +8,7 @@ import { CLE_SESSION } from '../src/connexion/session.ts';
 import type { ModuleCalculsPlan } from '../src/ecrans/plan/test/contrat.ts';
 import { MARQUES_3D, TESTID_3D, type ModuleScene, type Plan3d, type Scene } from '../src/ecrans/plan3d/test/contrat.ts';
 import { decrireSerie, repeterMesures, REPETITIONS_MESURE, surveillerCsp, type PassageDefilement, jugerSerie } from './outils.ts';
-import { arreterImages, journaliserTachesLongues, lireTachesLongues, MEDIANE_NAVIGATION_MAX_MS, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, mesurerPlancher, verifierGardeFous, type Plancher } from './fluidite-3d.ts';
+import { arreterImages, journaliserTachesLongues, lireReleveCharge, MEDIANE_NAVIGATION_MAX_MS, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, mesurerPlancher, verifierGardeFous, type Plancher } from './fluidite-3d.ts';
 
 /**
  * T27 — vue 3D, de bout en bout, sur ordinateur (Chromium 1280 × 800, sans ralentissement du CPU :
@@ -183,12 +183,17 @@ async function glisserUneFois(page: Page, sens: 1 | -1): Promise<PassageDefileme
   const rendusAvant = Number(await toile(page).getAttribute('data-rendus'));
   await page.evaluate(() => {
     const intervalles: number[] = [];
-    const f = window as unknown as { __intervalles?: number[]; __arret?: boolean };
+    const fins: number[] = [];
+    const f = window as unknown as { __intervalles?: number[]; __fins?: number[]; __arret?: boolean };
     f.__intervalles = intervalles;
+    f.__fins = fins;
     f.__arret = false;
     let precedent = -1;
     const image = (t: number) => {
-      if (precedent >= 0) intervalles.push(t - precedent);
+      if (precedent >= 0) {
+        intervalles.push(t - precedent);
+        fins.push(t);
+      }
       precedent = t;
       if (f.__arret !== true) requestAnimationFrame(image);
     };
@@ -208,14 +213,14 @@ async function glisserUneFois(page: Page, sens: 1 | -1): Promise<PassageDefileme
     );
   }
   await page.mouse.up();
-  const intervalles = await page.evaluate(() => {
-    const f = window as unknown as { __intervalles?: number[]; __arret?: boolean };
+  const lus = await page.evaluate(() => {
+    const f = window as unknown as { __intervalles?: number[]; __fins?: number[]; __arret?: boolean };
     f.__arret = true;
-    return f.__intervalles ?? [];
+    return { intervalles: f.__intervalles ?? [], fins: f.__fins ?? [] };
   });
   const rendusApres = Number(await toile(page).getAttribute('data-rendus'));
   // Les deux premiers intervalles comptent le démarrage de la mesure, pas la navigation (comme plan.e2e.ts).
-  return { intervalles: intervalles.slice(2), rendus: rendusApres - rendusAvant };
+  return { intervalles: lus.intervalles.slice(2), fins: lus.fins.slice(2), rendus: rendusApres - rendusAvant };
 }
 
 async function glisserCinqFois(page: Page): Promise<(PassageDefilement & { rendus: number })[]> {
@@ -359,7 +364,7 @@ test('vue 3D : grande ferme de T07, ordinateur, WebGL', async ({ page }) => {
     await demarrerImages(page);
     const passages = await glisserCinqFois(page);
     verifierGardeFous('navigation 3D', await arreterImages(page), BORNES_JUMEAU_T07, IMAGES_PAR_PASSAGE);
-    const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX, { tachesLongues: (await lireTachesLongues(page)).length, medianeMaxMs: MEDIANE_NAVIGATION_MAX_MS });
+    const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX, { charge: await lireReleveCharge(page), medianeMaxMs: MEDIANE_NAVIGATION_MAX_MS });
     console.log(decrireRelatif('navigation 3D', plancher, verdict, passages));
     await journaliserTachesLongues('navigation 3D', page);
     for (const [i, p] of passages.entries()) {
@@ -388,7 +393,7 @@ test('vue 3D : grande ferme de T07, ordinateur, WebGL', async ({ page }) => {
       await demarrerImages(page);
       const passages = await glisserCinqFois(page);
       await arreterImages(page);
-      const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX, { tachesLongues: (await lireTachesLongues(page)).length, medianeMaxMs: MEDIANE_NAVIGATION_MAX_MS });
+      const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX, { charge: await lireReleveCharge(page), medianeMaxMs: MEDIANE_NAVIGATION_MAX_MS });
       console.log(decrireRelatif('témoin saccadé (3D)', plancher, verdict, passages));
       await journaliserTachesLongues('témoin saccadé (3D)', page);
       expect(verdict.fluide, 'la navigation saccadée doit échouer à la mesure').toBe(false);
