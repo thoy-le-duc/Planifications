@@ -315,6 +315,25 @@ decrireAvecBase('T112b')('T112b : zones d’une serre-module dans POST /sync/upl
       expect(reponse.refus.length).toBeGreaterThan(0);
       expect(await ligne('zone', z.id)).toMatchObject({ chapelle_debut: null });
     });
+
+    // Relecture de T112b : déplacer une zone à chapelles d'un module à l'autre, c'est la placer, même sans toucher à ses chapelles.
+    it('un équipier ne déplace pas une zone à chapelles sous un autre module en ne changeant que sa parente : refusé, zone inchangée', async () => {
+      const autreModule = await zoneEn(ferme, 'Autre module');
+      await batimentSur(autreModule, [13, 1, null], 40, 124.8);
+      const z = putZone({ chapelle_debut: 4, chapelle_fin: 7 });
+      await accepte([z]);
+      const reponse = await envoyer([patchZone(z.id, { zone_parente_id: autreModule })], equipier.jeton);
+      expect(reponse.refus.map((r) => r.id)).toContain(z.id);
+      expect(await ligne('zone', z.id)).toMatchObject({ zone_parente_id: grande, chapelle_debut: 4, chapelle_fin: 7 });
+    });
+
+    it('un équipier ne sort pas non plus une zone de son module (parente changée, chapelles remises à nul) : refusé', async () => {
+      const z = putZone({ chapelle_debut: 2, chapelle_fin: 3 });
+      await accepte([z]);
+      const reponse = await envoyer([patchZone(z.id, { zone_parente_id: champ, chapelle_debut: null, chapelle_fin: null })], equipier.jeton);
+      expect(reponse.refus.map((r) => r.id)).toContain(z.id);
+      expect(await ligne('zone', z.id)).toMatchObject({ zone_parente_id: grande, chapelle_debut: 2 });
+    });
   });
 
   describe('retirer une zone : jamais de planche sans zone', () => {
