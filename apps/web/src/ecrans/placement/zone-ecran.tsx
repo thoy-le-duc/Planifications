@@ -16,6 +16,7 @@ import type { TypeBatiment } from '@planif/core';
 import { RAISON_BROUILLON, type EditeurDuBouton } from './dupliquer-bouton.tsx';
 import type * as ModuleImport from './import-plan.tsx';
 import type * as ModuleRetrait from './retrait.tsx';
+import type * as ModuleRegrouper from './regrouper-module.tsx';
 import { TYPES_BATIMENT, versRepereZone, type PorteeRetrait, type RepereZone } from '@planif/core/placement';
 import { bandesDeLaZone, decouperSerres, type InfoBande, type RangementBandes, rangerDansBandes } from './bandes-serre.ts';
 import type { MouvementBloc } from './bloc.ts';
@@ -317,6 +318,26 @@ export function CoucheBandes({ bandes, zones, batiments, versEcran, choisie, sur
           </button>
         );
       })}
+      {[...bandes.values()].flatMap((b) =>
+        // T112b : les autres chapelles d'une zone qui en couvre plusieurs, repérées comme ses cases (le bouton est sur la première).
+        b.cases.slice(1).map(({ case: c, centre }) => (
+          <span
+            key={`${b.zoneId}-${String(c.chapelle)}-${String(c.troncon)}`}
+            aria-hidden="true"
+            data-testid="case-serre"
+            data-id={b.zoneId}
+            data-chapelle={c.chapelle}
+            data-troncon={c.troncon}
+            data-x={centre.x}
+            data-y={centre.y}
+            data-longueur={c.longueurM}
+            data-largeur={c.largeurM}
+            data-vide="false"
+            className="pl-case-vide-repere"
+            style={{ left: versEcran(centre).x, top: versEcran(centre).y }}
+          />
+        )),
+      )}
       {vides.map((v) => (
         <span
           key={`${v.racineId}-${String(v.case.chapelle)}-${String(v.case.troncon)}`}
@@ -674,6 +695,9 @@ export function MenuAjouter({ raison: raisonEditeur, idRaison, outils, surPoser,
   }, []);
   // T97 : « Vider le plan » et sa confirmation, chargée à la demande (la portée est gardée telle quelle : la confirmation relit la ferme si elle change).
   const [retrait, setRetrait] = useState<{ readonly m: typeof ModuleRetrait; readonly portee: PorteeRetrait } | null>(null);
+  // T112b : « Regrouper en un module », chargé à la demande ; refusé tant que l'éditeur a un état non enregistré.
+  const [mModule, setMModule] = useState<typeof ModuleRegrouper | null>(null);
+  const [refusModule, setRefusModule] = useState(false);
   // Les fenêtres du menu (« Nouveau bâtiment », « Importer un plan ») se rendent dans la feuille de l'éditeur, hors de la barre : les
   // règles de la barre du téléphone (`.pl-barre:not(.pl-barre-colonne) .pl-bouton`, `… .pl-aide`) ne les atteignent pas.
   const [feuille, setFeuille] = useState<Element | null>(null);
@@ -746,6 +770,21 @@ export function MenuAjouter({ raison: raisonEditeur, idRaison, outils, surPoser,
           >
             Importer un plan
           </button>
+          <button
+            type="button"
+            className="pl-bouton"
+            onClick={() => {
+              fermer();
+              setEchecImport(false);
+              setRefusModule(brouillonOuvert);
+              if (brouillonOuvert) return;
+              import('./regrouper-module.tsx').then(setMModule, () => {
+                setEchecImport(true);
+              });
+            }}
+          >
+            Regrouper en un module
+          </button>
           {parcelle && (
             <p role="status" className="pl-aide">
               Choisissez la zone dans la liste « Zones » : « Dessiner depuis les planches » la dessine d’un tap, ou « Tracer le contour » sommet par sommet.
@@ -782,6 +821,23 @@ export function MenuAjouter({ raison: raisonEditeur, idRaison, outils, surPoser,
       >
         Vider le plan
       </button>
+      {refusModule && brouillonOuvert && (
+        <p role="alert" className="pl-message pl-erreur">
+          {RAISON_BROUILLON}
+        </p>
+      )}
+      {mModule !== null &&
+        horsDeLaBarre(
+          <mModule.FicheModule
+            porte={porte}
+            fermeId={fermeId}
+            nouvelId={nouvelId}
+            ecrire={ecrire}
+            fermer={() => {
+              setMModule(null);
+            }}
+          />,
+        )}
       {refusVider && brouillonOuvert && (
         <p role="alert" className="pl-message pl-erreur">
           {RAISON_BROUILLON}

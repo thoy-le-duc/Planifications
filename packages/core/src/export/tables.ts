@@ -406,6 +406,9 @@ export const TABLES_EXPORTEES: Readonly<Record<string, DescriptionTable>> = /* @
       equipements_abri: json(
         'équipements de l’abri dont l’état se note au journal, en JSON : liste parmi ouvrants_lateraux, ouvrants_faitage, portes, chauffage, voile ; vide : la liste par défaut du type d’abri (serre : les cinq ; tunnel et hors-sol : ouvrants latéraux, portes, voile ; plein champ : aucun)',
       ),
+      chapelle_debut: entier('première chapelle de la zone dans la serre qui abrite sa zone parente (serre-module), comptée de 1 ; vide : rangée dans l’ordre des noms'),
+      chapelle_fin: entier('dernière chapelle de la zone dans cette serre, de chapelle_debut à 100 ; vide avec chapelle_debut'),
+      troncon: entier('tronçon de la zone dans cette serre, compté de 1 (1 à 50) ; vide : le premier, ou rangée dans l’ordre des noms'),
       ...HORODATAGE,
     }),
   };

@@ -120,6 +120,18 @@ Validée par Théophane le 2026-10-07 (réponses à Q30 et Q31), posée par T28a
 - Les sous-zones remplissent les cases dans l'ordre naturel de leurs noms, tronçon par tronçon (tronçon 1 chapelles 1 à C, puis tronçon 2…) ; les surnuméraires n'ont pas de case (avertissement).
 - Mêmes règles dans `validerPlacement` (cœur), la porte du téléphone et `POST /sync/upload` (gérant seulement) ; l'allée est écrite arrondie au millimètre. Synchro par `SELECT *` (aucune règle PowerSync changée) ; l'export complet inclut les trois colonnes.
 
+**Zones d'une serre-module** (T112b, migration 0052) : trois colonnes facultatives de `zone` disent où tombe une sous-zone dans la grille de la serre qui abrite sa zone parente, pour qu'une zone couvre plusieurs chapelles (« Asperges 1 » = chapelles 4 à 7) et que les tronçons ne se mélangent pas.
+
+| Colonne | Type | Règle |
+| --- | --- | --- |
+| `chapelle_debut` | entier, nul permis | 1 à 100 ; avec `chapelle_fin`, ou aucun des deux |
+| `chapelle_fin` | entier, nul permis | 1 à 100, ≥ `chapelle_debut` |
+| `troncon` | entier, nul permis | 1 à 50 ; nul : le premier tronçon |
+
+- Contraintes CHECK : les bornes, début et fin ensemble, fin ≥ début. Nulles : rangement de T88 (cases libres, ordre des noms). Migration générée, sans perte (trois colonnes nullables, aucune ligne réécrite).
+- Serveur et porte du téléphone (gérant seulement) : les chapelles tiennent dans la grille du bâtiment non supprimé qui abrite la zone parente (fin ≤ `nb_chapelles`, tronçon ≤ `nb_troncons`, 1 si nul) ; une zone dont la parente n'a pas de serre à grille n'en a pas. La zone parente d'une zone existante peut changer, dans la même ferme seulement, sans boucle (regroupement en module, T112b).
+- Synchro par `SELECT *` (règles PowerSync inchangées) ; un téléphone d'avant la mise à jour n'envoie pas ces colonnes (création : nulles ; modification : gardées). Export : `zone.csv`.
+
 ## 1 ter. Chemins, repères et rangement des outils — v1.x (T61, Q44)
 
 Un nouvel ouvrier trouve son chemin et l'outil de sa consigne sans demander. Cinq tables de ferme (`ferme_id`, horodatages, `supprime_le`, UUID v7) ; une ferme qui n'en a pas ne change pas.

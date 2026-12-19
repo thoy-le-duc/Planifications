@@ -28,6 +28,7 @@ import {
   identifiantNormalise,
   instantNormalise,
   BORNES_CONTENANTS,
+  GRILLE_SERRE,
   LIMITES_SAISIE,
   painsParDefaut,
   PLAFONDS_VANNES,
@@ -85,7 +86,9 @@ export const COLONNES_PLACEMENT_VANNE = ['placement_x_m', 'placement_y_m'] as co
 export const COLONNES_STRUCTURE: Readonly<Record<TableEcrite, readonly string[]>> = {
   // T58 : equipements_abri, liste d'équipements de l'abri ; un téléphone d'avant T58 ne l'envoie pas
   // (PUT : nulle, défaut du type d'abri ; PATCH : la valeur en base est gardée).
-  zone: ['id', 'ferme_id', 'nom', 'zone_parente_id', 'type_abri', 'surface_m2', 'contour', 'equipements_abri', 'supprime_le'],
+  // T112b : chapelle_debut, chapelle_fin, troncon, place de la zone dans la serre de sa parente (serre-module) ; un téléphone
+  // d'avant T112b ne les envoie pas (PUT : nulles ; PATCH : la valeur en base est gardée).
+  zone: ['id', 'ferme_id', 'nom', 'zone_parente_id', 'type_abri', 'surface_m2', 'contour', 'equipements_abri', 'chapelle_debut', 'chapelle_fin', 'troncon', 'supprime_le'],
   emplacement: [
     'id',
     'ferme_id',
@@ -375,6 +378,12 @@ const LIRE: Readonly<Record<TableEcrite, (lire: Lecteurs, id: string, entree: Li
   zone: (lire, id) => {
     const parente = lire.id('zone_parente_id', false);
     if (parente === id) arreter('incoherent', 'zone_parente_id', 'une zone ne se contient pas elle-même');
+    // T112b : début et fin ensemble, début ≤ fin (CHECK de la base) ; la grille de la serre de la parente est vue en base (structure.ts).
+    const chapelleDebut = lire.entier('chapelle_debut', false, 1, GRILLE_SERRE.chapellesMax);
+    const chapelleFin = lire.entier('chapelle_fin', false, 1, GRILLE_SERRE.chapellesMax);
+    if ((chapelleDebut === null) !== (chapelleFin === null)) arreter('incoherent', 'chapelle_fin', 'chapelles : début et fin ensemble');
+    if (chapelleDebut !== null && chapelleFin !== null && chapelleFin < chapelleDebut) arreter('incoherent', 'chapelle_fin', 'chapelles : fin avant début');
+    const troncon = lire.entier('troncon', false, 1, GRILLE_SERRE.tronconsMax);
     return {
       nom: lire.texte('nom', true),
       zone_parente_id: parente,
@@ -383,6 +392,9 @@ const LIRE: Readonly<Record<TableEcrite, (lire: Lecteurs, id: string, entree: Li
       // T28s : la règle « zone abritée sans contour » demande la base (structure.ts).
       contour: lire.contour('contour'),
       equipements_abri: lire.equipementsAbri('equipements_abri'),
+      chapelle_debut: chapelleDebut,
+      chapelle_fin: chapelleFin,
+      troncon,
     };
   },
   emplacement: (lire, id, entree) => {
