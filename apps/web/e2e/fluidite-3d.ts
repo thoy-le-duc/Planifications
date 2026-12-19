@@ -351,22 +351,50 @@ export interface VerdictRelatif {
   readonly passagesPourEchec: number;
   readonly fautifsTotal: number;
   readonly fautifsTotalMax: number;
+  /** Intervalles fautifs avant imputation aux tâches longues. */
+  readonly fautifsBruts: number;
+  readonly tachesLongues: number | null;
+  readonly medianeMs: number;
   readonly fluide: boolean;
+}
+
+/** T115 : au-delà de cet intervalle médian (ms), la navigation est lente en continu (plus de 2 images perdues en médiane), même sans à-coup. */
+export const MEDIANE_NAVIGATION_MAX_MS = 50;
+
+export interface OptionsJugement {
+  /**
+   * T115 : nombre de tâches longues (> 50 ms) du fil principal relevées pendant les passages (`lireTachesLongues`).
+   * Un intervalle fautif sans tâche longue ne vient pas du code de la page (JavaScript, mise en page) mais du rendu logiciel
+   * ou de la machine : mesuré sur les CI rouges de T114 (36 à 78 intervalles fautifs, 0 tâche longue, toile « clear » seule
+   * sans aucun fautif). Au plus autant d'intervalles et de passages saccadés que de tâches longues sont donc imputés au code.
+   * `null` : tous les intervalles fautifs comptent (comportement de T27 et T29).
+   */
+  readonly tachesLongues?: number | null;
+  /** T115 : si donné, l'intervalle médian de l'ensemble des passages ne doit pas dépasser cette valeur (lenteur continue : un rendu qui s'alourdit). */
+  readonly medianeMaxMs?: number;
 }
 
 /**
  * Même logique que `jugerDefilement` (outils.ts), mais « fautif » = intervalle au-delà de `seuilMs`
  * (relatif au plancher mesuré) au lieu d'un nombre d'images perdues à 60 Hz. Un passage est saccadé
  * s'il a au moins un intervalle fautif ; échec à `passagesPourEchec` passages saccadés, ou au-delà de
- * `fautifsTotalMax` intervalles fautifs au total.
+ * `fautifsTotalMax` intervalles fautifs au total. Voir `OptionsJugement` pour l'imputation aux tâches longues.
  */
-export function jugerDefilementRelatif(passages: readonly PassageRelatif[], seuilMs: number, passagesPourEchec: number, fautifsTotalMax: number): VerdictRelatif {
+export function jugerDefilementRelatif(passages: readonly PassageRelatif[], seuilMs: number, passagesPourEchec: number, fautifsTotalMax: number, options: OptionsJugement = {}): VerdictRelatif {
   if (passages.length === 0) throw new Error('jugerDefilementRelatif : aucun passage');
   if (passagesPourEchec < 1 || passagesPourEchec > passages.length) throw new Error('jugerDefilementRelatif : seuil de passages hors bornes');
+  const tachesLongues = options.tachesLongues ?? null;
   const pireMsParPassage = passages.map((p) => Math.max(0, ...p.intervalles));
   const fautifsParPassage = passages.map((p) => p.intervalles.filter((i) => i > seuilMs).length);
-  const passagesSaccades = fautifsParPassage.filter((n) => n > 0).length;
-  const fautifsTotal = fautifsParPassage.reduce((t, n) => t + n, 0);
+  const passagesSaccadesBruts = fautifsParPassage.filter((n) => n > 0).length;
+  const fautifsBruts = fautifsParPassage.reduce((t, n) => t + n, 0);
+  const passagesSaccades = tachesLongues === null ? passagesSaccadesBruts : Math.min(passagesSaccadesBruts, tachesLongues);
+  const fautifsTotal = tachesLongues === null ? fautifsBruts : Math.min(fautifsBruts, tachesLongues);
+  const medianeMs = centile(
+    passages.flatMap((p) => [...p.intervalles]),
+    0.5,
+  );
+  const lente = options.medianeMaxMs !== undefined && !(medianeMs <= options.medianeMaxMs);
   return {
     seuilFautifMs: seuilMs,
     pireMsParPassage,
@@ -376,7 +404,10 @@ export function jugerDefilementRelatif(passages: readonly PassageRelatif[], seui
     passagesPourEchec,
     fautifsTotal,
     fautifsTotalMax,
-    fluide: passagesSaccades < passagesPourEchec && fautifsTotal <= fautifsTotalMax,
+    fautifsBruts,
+    tachesLongues,
+    medianeMs,
+    fluide: passagesSaccades < passagesPourEchec && fautifsTotal <= fautifsTotalMax && !lente,
   };
 }
 
@@ -386,6 +417,6 @@ export function decrireRelatif(libelle: string, plancher: Plancher, v: VerdictRe
   return (
     `${libelle} : plancher ${plancher.medianeMs.toFixed(1)} ms → intervalle fautif au-delà de ${v.seuilFautifMs.toFixed(1)} ms ; pire intervalle ${v.pireMsParPassage.map((x) => x.toFixed(1)).join(', ')} ms ;` +
     ` fautifs ${v.fautifsParPassage.join(', ')} sur ${String(v.intervallesParPassage[0] ?? 0)} → ${String(v.passagesSaccades)} passage(s) saccadé(s) (échec à ${String(v.passagesPourEchec)}),` +
-    ` ${String(v.fautifsTotal)} intervalle(s) fautif(s) au total (échec au-delà de ${String(v.fautifsTotalMax)})${scene}`
+    ` ${String(v.fautifsTotal)} intervalle(s) fautif(s) au total (échec au-delà de ${String(v.fautifsTotalMax)}) ; ${String(v.fautifsBruts)} intervalle(s) au-delà du seuil avant imputation, ${v.tachesLongues === null ? 'tâches longues non relevées' : `${String(v.tachesLongues)} tâche(s) longue(s)`}${scene}`
   );
 }

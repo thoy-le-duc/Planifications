@@ -8,7 +8,7 @@ import { CLE_SESSION } from '../src/connexion/session.ts';
 import type { ModuleCalculsPlan } from '../src/ecrans/plan/test/contrat.ts';
 import { MARQUES_3D, TESTID_3D, type ModuleScene, type Plan3d, type Scene } from '../src/ecrans/plan3d/test/contrat.ts';
 import { decrireSerie, repeterMesures, REPETITIONS_MESURE, surveillerCsp, type PassageDefilement, jugerSerie } from './outils.ts';
-import { arreterImages, journaliserTachesLongues, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, mesurerPlancher, verifierGardeFous, type Plancher } from './fluidite-3d.ts';
+import { arreterImages, journaliserTachesLongues, lireTachesLongues, MEDIANE_NAVIGATION_MAX_MS, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, mesurerPlancher, verifierGardeFous, type Plancher } from './fluidite-3d.ts';
 
 /**
  * T27 — vue 3D, de bout en bout, sur ordinateur (Chromium 1280 × 800, sans ralentissement du CPU :
@@ -359,7 +359,7 @@ test('vue 3D : grande ferme de T07, ordinateur, WebGL', async ({ page }) => {
     await demarrerImages(page);
     const passages = await glisserCinqFois(page);
     verifierGardeFous('navigation 3D', await arreterImages(page), BORNES_JUMEAU_T07, IMAGES_PAR_PASSAGE);
-    const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX);
+    const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX, { tachesLongues: (await lireTachesLongues(page)).length, medianeMaxMs: MEDIANE_NAVIGATION_MAX_MS });
     console.log(decrireRelatif('navigation 3D', plancher, verdict, passages));
     await journaliserTachesLongues('navigation 3D', page);
     for (const [i, p] of passages.entries()) {
@@ -385,8 +385,10 @@ test('vue 3D : grande ferme de T07, ordinateur, WebGL', async ({ page }) => {
       [TEMOIN_BLOCAGE_MS, TEMOIN_PERIODE_MS] as const,
     );
     try {
+      await demarrerImages(page);
       const passages = await glisserCinqFois(page);
-      const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX);
+      await arreterImages(page);
+      const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX, { tachesLongues: (await lireTachesLongues(page)).length, medianeMaxMs: MEDIANE_NAVIGATION_MAX_MS });
       console.log(decrireRelatif('témoin saccadé (3D)', plancher, verdict, passages));
       await journaliserTachesLongues('témoin saccadé (3D)', page);
       expect(verdict.fluide, 'la navigation saccadée doit échouer à la mesure').toBe(false);
