@@ -44,6 +44,14 @@ export function zonesAvec(lues: readonly Zone[] | null, c: CreationSerre | null)
   return [...lues, ...c.zones.filter((z) => !lues.some((l) => l.id === z.id))];
 }
 
+/** T112b : la place d'une zone dans une serre-module (import d'un plan à `chapelles`), seulement quand elle en a une. */
+function placeDans(z: Zone): { chapelle_debut?: number | null; chapelle_fin?: number | null; troncon?: number | null } {
+  const debut = z.chapelleDebut ?? null;
+  const fin = z.chapelleFin ?? null;
+  const troncon = z.troncon ?? null;
+  return debut === null && fin === null && troncon === null ? {} : { chapelle_debut: debut, chapelle_fin: fin, troncon };
+}
+
 /**
  * Les changements du brouillon, créations en tête : zones (la serre, puis ses sous-zones), planches créées (après leur zone), puis
  * le reste du brouillon, dont le bâtiment (qui reçoit sa grille) et le placement des planches reprises. Le placement d'une planche
@@ -56,7 +64,7 @@ export function avecCreation(c: CreationSerre | null, changements: ChangementPla
     (z): ChangementPlacement => ({
       sorte: 'zone_creation',
       id: z.id,
-      valeurs: { nom: z.nom, zone_parente_id: z.parenteId ?? null, type_abri: z.typeAbri ?? null, surface_m2: c.surfaces[z.id] ?? null },
+      valeurs: { nom: z.nom, zone_parente_id: z.parenteId ?? null, type_abri: z.typeAbri ?? null, surface_m2: c.surfaces[z.id] ?? null, ...placeDans(z) },
     }),
   );
   const planches = c.planches.map((p): ChangementPlacement => {
@@ -86,7 +94,13 @@ export function avecCreation(c: CreationSerre | null, changements: ChangementPla
       const grille = ch.sorte === 'batiment' ? c.grilles[ch.id] : undefined;
       return ch.sorte === 'batiment' && grille !== undefined ? { ...ch, valeurs: { ...ch.valeurs, ...grille } } : ch;
     });
-  return [...zones, ...planches, ...reste, ...reprises];
+  // T112b : une zone posée sur des chapelles se vérifie contre la grille de la serre de sa parente : cette serre s'écrit avant elle
+  // (après sa propre zone abritée). Sans zone de module, l'ordre de T89 est inchangé.
+  const placees = new Set(c.zones.filter((z) => Object.keys(placeDans(z)).length > 0).map((z) => z.id));
+  if (placees.size === 0) return [...zones, ...planches, ...reste, ...reprises];
+  const estPlacee = (ch: ChangementPlacement): boolean => ch.sorte === 'zone_creation' && placees.has(ch.id);
+  const batiments = reste.filter((ch) => ch.sorte === 'batiment');
+  return [...zones.filter((ch) => !estPlacee(ch)), ...batiments, ...zones.filter(estPlacee), ...planches, ...reste.filter((ch) => ch.sorte !== 'batiment'), ...reprises];
 }
 
 /** Ce que l'éditeur affiche tant que le brouillon contient des créations (et les compte, pour les tests). */
