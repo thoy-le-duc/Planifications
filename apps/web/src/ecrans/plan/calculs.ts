@@ -118,6 +118,10 @@ export interface SousZonePlan {
   readonly parenteId: string;
   /** T91 : contour de la sous-zone (repère de la ferme), s'il y en a un : c'est le repère de ses planches hors serre. */
   readonly contour?: readonly PointPlan[] | null;
+  /** T112b : place de la sous-zone dans la grille de la serre de sa parente (serre-module), comptée de 1 ; absente : rangée par nom. */
+  readonly chapelleDebut?: number | null;
+  readonly chapelleFin?: number | null;
+  readonly troncon?: number | null;
 }
 
 /** Bâtiment non supprimé de la ferme (T28a), recopié de la base sans calcul (T28c). */
@@ -235,6 +239,13 @@ type Valeur = string | number | null | undefined;
 
 const texte = (v: Valeur): string => (typeof v === 'string' ? v : v === null || v === undefined ? '' : String(v));
 const texteOuNul = (v: Valeur): string | null => (v === null || v === undefined ? null : texte(v));
+const entierOuNul = (v: Valeur): number | null => (typeof v === 'number' && Number.isInteger(v) ? v : null);
+
+/** T112b : chapelles et tronçon d'une sous-zone de serre-module, posés seulement quand la ligne en a (une zone d'avant garde sa forme). */
+function placeDansLaSerre(z: LigneLocale): { chapelleDebut?: number | null; chapelleFin?: number | null; troncon?: number | null } {
+  const [chapelleDebut, chapelleFin, troncon] = [entierOuNul(z.chapelle_debut), entierOuNul(z.chapelle_fin), entierOuNul(z.troncon)];
+  return chapelleDebut === null && chapelleFin === null && troncon === null ? {} : { chapelleDebut, chapelleFin, troncon };
+}
 const nombre = (v: Valeur): number => (typeof v === 'number' ? v : Number(v));
 const nombreOuNul = (v: Valeur): number | null => (v === null || v === undefined ? null : nombre(v));
 
@@ -653,7 +664,8 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
       const parenteId = texteOuNul(z.zone_parente_id);
       if (z.supprime_le != null || parenteId === null) return [];
       const contour = lireContour(z.contour);
-      return [{ id: texte(z.id), nom: texte(z.nom), parenteId, ...(contour === null ? {} : { contour }) }];
+      const place = placeDansLaSerre(z);
+      return [{ id: texte(z.id), nom: texte(z.nom), parenteId, ...(contour === null ? {} : { contour }), ...place }];
     })
     .sort((a, b) => comparerTexte(a.nom, a.id, b.nom, b.id));
   return {
@@ -685,7 +697,7 @@ type OccupationsPlan = Pick<DonneesPlan, 'occupation' | 'serie' | 'plantation'>;
 
 /** Colonnes lues : seules celles dont le plan se sert (moins de données à faire passer du worker). */
 const COLONNES = {
-  zone: 'id, nom, zone_parente_id, contour, supprime_le',
+  zone: 'id, nom, zone_parente_id, contour, chapelle_debut, chapelle_fin, troncon, supprime_le',
   emplacement:
     'id, ferme_id, zone_id, code, sorte, longueur_m, largeur_m, nombre_places, nombre_pains, actif_du, actif_au, supprime_le, placement_x_m, placement_y_m, orientation_deg',
   batiment: 'id, nom, type, longueur_m, largeur_m, hauteur_m, centre_x_m, centre_y_m, orientation_deg, zone_id, nb_chapelles, nb_troncons, largeur_allee_m, supprime_le',
@@ -869,10 +881,10 @@ export async function lireDebutDePlan(
   // Peu de requêtes : chacune coûte un aller-retour vers le worker de la base.
   const [petites, emplacementsLus, batimentsLus] = await Promise.all([
     porte.lire<LigneLocale>(
-      `SELECT 'zone' AS t, id, nom, zone_parente_id AS lien, contour, supprime_le FROM zone WHERE ferme_id = ?1
-       UNION ALL SELECT 'espece', id, nom, famille_id, NULL, NULL FROM espece WHERE ferme_id = ?1 OR ferme_id IS NULL
-       UNION ALL SELECT 'variete', id, nom, NULL, NULL, NULL FROM variete WHERE ferme_id = ?1 OR ferme_id IS NULL
-       UNION ALL SELECT 'famille', id, nom, NULL, NULL, NULL FROM famille WHERE ferme_id = ?1 OR ferme_id IS NULL`,
+      `SELECT 'zone' AS t, id, nom, zone_parente_id AS lien, contour, supprime_le, chapelle_debut, chapelle_fin, troncon FROM zone WHERE ferme_id = ?1
+       UNION ALL SELECT 'espece', id, nom, famille_id, NULL, NULL, NULL, NULL, NULL FROM espece WHERE ferme_id = ?1 OR ferme_id IS NULL
+       UNION ALL SELECT 'variete', id, nom, NULL, NULL, NULL, NULL, NULL, NULL FROM variete WHERE ferme_id = ?1 OR ferme_id IS NULL
+       UNION ALL SELECT 'famille', id, nom, NULL, NULL, NULL, NULL, NULL, NULL FROM famille WHERE ferme_id = ?1 OR ferme_id IS NULL`,
       [fermeId],
     ),
     lireEmplacements(porte, fermeId, decoupe),
@@ -884,7 +896,16 @@ export async function lireDebutDePlan(
     emplacement: tous,
     batiment,
   } = sansZonesSupprimees(
-    de('zone').map((l) => ({ id: l.id ?? null, nom: l.nom ?? null, zone_parente_id: l.lien ?? null, contour: l.contour ?? null, supprime_le: l.supprime_le ?? null })),
+    de('zone').map((l) => ({
+      id: l.id ?? null,
+      nom: l.nom ?? null,
+      zone_parente_id: l.lien ?? null,
+      contour: l.contour ?? null,
+      supprime_le: l.supprime_le ?? null,
+      chapelle_debut: l.chapelle_debut ?? null,
+      chapelle_fin: l.chapelle_fin ?? null,
+      troncon: l.troncon ?? null,
+    })),
     emplacementsLus,
     batimentsLus,
   );

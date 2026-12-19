@@ -12,6 +12,13 @@ import { parcelleDepuisPlanches, type PlancheDeParcelle, type PlancheRangee } fr
 export interface SousZoneDeSerre {
   readonly id: string;
   readonly nom: string;
+  /**
+   * T112b : place de la sous-zone dans la grille de la serre (serre-module), comptée de 1 : chapelles de début et de fin, tronçon
+   * (absent ou nul : le premier). Lues par `casesDeSerre` seulement ; les bandes (T86) les ignorent.
+   */
+  readonly chapelleDebut?: number | null;
+  readonly chapelleFin?: number | null;
+  readonly troncon?: number | null;
 }
 
 export interface BandeSerre {

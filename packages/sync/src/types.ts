@@ -198,6 +198,13 @@ export interface ValeursZoneCreation {
   readonly type_abri?: string | null;
   readonly surface_m2?: number | null;
   readonly supprime_le?: string | null;
+  /**
+   * T112b : place de la zone dans la grille de la serre qui abrite sa parente (serre-module), comptée de 1 ; début et fin ensemble,
+   * tronçon nul = le premier. Sur une zone déjà enregistrée, la parente et ces trois colonnes peuvent changer (regroupement).
+   */
+  readonly chapelle_debut?: number | null;
+  readonly chapelle_fin?: number | null;
+  readonly troncon?: number | null;
 }
 
 /**

@@ -208,10 +208,23 @@ export const zone = pgTable(
      * de EQUIPEMENTS_ABRI sans doublon ; nul = liste par défaut du type d'abri (`equipementsParDefaut`).
      */
     equipementsAbri: jsonb('equipements_abri').$type<readonly EquipementAbri[]>(),
+    /**
+     * T112b : place d'une zone dans la grille de la serre qui abrite sa zone parente (serre-module) : chapelles de début et de fin
+     * (comptées de 1, côté x négatif du bâtiment), tronçon (compté de 1, côté y négatif ; nul = le premier). Nulles : rangement de
+     * T88, une case par sous-zone dans l'ordre des noms. Que les chapelles tiennent dans la grille, le serveur le vérifie.
+     */
+    chapelleDebut: integer('chapelle_debut'),
+    chapelleFin: integer('chapelle_fin'),
+    troncon: integer('troncon'),
     ...horodatages(),
   },
   (t) => [
     verif('zone', 'type_abri', parmi(t.typeAbri, TYPES_ABRI)),
+    verif('zone', 'chapelle_debut', sql`${t.chapelleDebut} >= 1 AND ${t.chapelleDebut} <= 100`),
+    verif('zone', 'chapelle_fin', sql`${t.chapelleFin} >= 1 AND ${t.chapelleFin} <= 100`),
+    verif('zone', 'troncon', sql`${t.troncon} >= 1 AND ${t.troncon} <= 50`),
+    // Début et fin ensemble, ou aucun des deux ; la fin ne précède pas le début.
+    verif('zone', 'chapelles', sql`(${t.chapelleDebut} IS NULL) = (${t.chapelleFin} IS NULL) AND (${t.chapelleDebut} IS NULL OR ${t.chapelleDebut} <= ${t.chapelleFin})`),
     verif('zone', 'equipements_abri', listeSansDoublon(t.equipementsAbri, EQUIPEMENTS_ABRI)),
     verif('zone', 'surface_positive', sql`${t.surfaceM2} IS NULL OR ${t.surfaceM2} > 0`),
     verif('zone', 'pas_sa_propre_parente', sql`${t.zoneParenteId} IS DISTINCT FROM ${t.id}`),

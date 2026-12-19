@@ -185,7 +185,11 @@ export function preparerImport(plan: PlanPrepare, posee: PlanPose, nouvelId: () 
     const id = idDe(z.ref) ?? '';
     // Le contour tel que l'éditeur l'écrira (au millimètre ; ignoré pour une zone abritée ou une case de serre).
     if (!sansContour.has(z.ref)) contours.set(id, (posee.zones[parRef.get(z.ref)?.i ?? -1]?.contour ?? []).map((p) => ({ x: mm(p.x), y: mm(p.y) })));
-    return { id, nom: z.nom.trim(), contour: null, parenteId: idDe(z.parent), typeAbri: types.get(z.ref) ?? null };
+    const zone: Zone = { id, nom: z.nom.trim(), contour: null, parenteId: idDe(z.parent), typeAbri: types.get(z.ref) ?? null };
+    // T112b : un plan qui déclare `chapelles` et `troncon` se pose directement en module (le cœur a vérifié la grille).
+    const chapelles = z.chapelles ?? null;
+    if (chapelles === null && z.troncon === undefined) return zone;
+    return { ...zone, chapelleDebut: chapelles?.debut ?? null, chapelleFin: chapelles?.fin ?? null, troncon: z.troncon ?? null };
   });
   // Les cases (ou bandes) des serres, comme l'éditeur les dessinera (T86, T88).
   const bandes = decouperSerres(zones, batiments).bandes;

@@ -36,6 +36,10 @@ export interface Zone {
   readonly parenteId?: string | null;
   /** Type d'abri de la zone (plein_champ, tunnel, serre, hors_sol) ; absent : inconnu. */
   readonly typeAbri?: string | null;
+  /** T112b : place de la zone dans la grille de la serre de sa parente (serre-module), comptée de 1 ; nulles ou absentes : rangée par nom. */
+  readonly chapelleDebut?: number | null;
+  readonly chapelleFin?: number | null;
+  readonly troncon?: number | null;
 }
 
 export interface Planche {
@@ -141,12 +145,15 @@ export const requeteBatiments = (fermeId: string): RequeteSurveillee<Batiment | 
 });
 
 export const requeteZones = (fermeId: string): RequeteSurveillee<Zone | null> => ({
-  sql: 'SELECT id, nom, contour, zone_parente_id, type_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY nom, id',
+  sql: 'SELECT id, nom, contour, zone_parente_id, type_abri, chapelle_debut, chapelle_fin, troncon FROM zone WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY nom, id',
   parametres: [fermeId],
   tables: ['zone'],
   convertir: (l: Ligne) => {
     const id = texte(l.id);
-    return id === null ? null : { id, nom: texte(l.nom) ?? '', contour: pointsDe(l.contour), parenteId: texte(l.zone_parente_id), typeAbri: texte(l.type_abri) };
+    if (id === null) return null;
+    const zone: Zone = { id, nom: texte(l.nom) ?? '', contour: pointsDe(l.contour), parenteId: texte(l.zone_parente_id), typeAbri: texte(l.type_abri) };
+    // T112b : la place dans une serre-module, posée seulement si la ligne en a une (une zone d'avant garde sa forme).
+    return (l.chapelle_debut ?? l.chapelle_fin ?? l.troncon) == null ? zone : { ...zone, chapelleDebut: nombre(l.chapelle_debut), chapelleFin: nombre(l.chapelle_fin), troncon: nombre(l.troncon) };
   },
 });
 

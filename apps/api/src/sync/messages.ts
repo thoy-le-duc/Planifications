@@ -51,6 +51,15 @@ export const PRECISION_ZONE_A_UN_CONTOUR = 'cette zone a ses propres contours : 
 export const PRECISION_ZONE_DEJA_ABRITEE = 'cette zone est déjà abritée par un autre bâtiment';
 export const PRECISION_ZONE_ABRITEE_SUPPRIMEE = 'cette zone est abritée par un bâtiment : supprimez le bâtiment ou détachez-le de la zone d’abord';
 
+/** T112b : chapelles et tronçon d'une zone de serre-module, de mauvaise forme, ou hors de la serre de sa zone parente. */
+export const PRECISION_CHAPELLES_ZONE = 'les chapelles d’une zone se donnent ensemble, de la première à la dernière, en nombres entiers de 1 à 100';
+export const PRECISION_TRONCON_ZONE = 'le tronçon d’une zone est un nombre entier de 1 à 50';
+export const PRECISION_CHAPELLES_SANS_PARENTE = 'une zone posée sur des chapelles se range dans une serre : donnez-lui pour zone parente celle d’une serre à grille';
+export const PRECISION_PARENTE_SANS_GRILLE = 'la zone parente n’est pas abritée par une serre à grille : une zone n’y a ni chapelles ni tronçon';
+export const precisionChapellesHorsSerre = (debut: number, fin: number, nb: number): string =>
+  `les chapelles ${String(debut)} à ${String(fin)} sortent de la serre, qui en a ${String(nb)}`;
+export const precisionTronconHorsSerre = (troncon: number, nb: number): string => `le tronçon ${String(troncon)} sort de la serre, qui en a ${String(nb)}`;
+
 /** T35a : disposition des rangs inconnue dans la densité d'un itinéraire ou d'une série. */
 export const PRECISION_DISPOSITION_RANGS = 'la disposition des rangs se choisit entre alignés et en quinconce';
 
@@ -189,6 +198,10 @@ const LIBELLES_DES_CHAMPS: Readonly<Record<string, string>> = {
   nb_chapelles: 'nombre de chapelles',
   nb_troncons: 'nombre de tronçons',
   largeur_allee_m: 'largeur des allées',
+  // T112b : place d'une zone dans une serre-module.
+  chapelle_debut: 'chapelles de la zone',
+  chapelle_fin: 'chapelles de la zone',
+  troncon: 'tronçon de la zone',
   origine_plan: 'point de départ du plan',
   // T32a : profil de croissance d'une espèce (structure-lignes.ts).
   profil_croissance: 'profil de croissance',
@@ -216,6 +229,8 @@ export function precisionDuCoeur(erreur: ErreurSaisie): string {
     return PRECISION_ECART_HORS_BORNES;
   }
   if (erreur.raison === 'contenants_hors_gouttiere') return PRECISION_CONTENANTS_HORS_GOUTTIERE;
+  if (erreur.champ === 'chapelle_debut' || erreur.champ === 'chapelle_fin') return PRECISION_CHAPELLES_ZONE;
+  if (erreur.champ === 'troncon') return PRECISION_TRONCON_ZONE;
   const libelle = libelleDuChamp(erreur.champ);
   return libelle === null ? texte : `${texte} (${libelle})`;
 }

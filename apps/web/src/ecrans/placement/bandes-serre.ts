@@ -26,8 +26,13 @@ export interface InfoBande {
   /** Nom de la serre. */
   readonly serre: string;
   readonly bande: BandeSerre;
-  /** T88 : la case de la sous-zone quand la serre a une grille (la bande en reprend le centre et les dimensions), sinon null. */
+  /**
+   * T88 : la case de la sous-zone quand la serre a une grille (la bande en reprend le centre et les dimensions), sinon null.
+   * T112b : une zone sur plusieurs chapelles a une seule case, qui les couvre toutes (chapelle = la première).
+   */
   readonly case: CaseSerre | null;
+  /** T112b : les cases de la grille que couvre la sous-zone, une par chapelle, et leur centre dans le repère de la ferme (vide sans grille). */
+  readonly cases: readonly { readonly case: CaseSerre; readonly centre: Point }[];
   /** Repère de la serre, où les planches de la bande gardent leur placement. */
   readonly repere: RepereZone;
   /** Les 4 coins de la bande dans le repère de la ferme, sens antihoraire. */
@@ -82,6 +87,16 @@ export interface SerresDecoupees {
   readonly avertissements: readonly AvertissementSerre[];
 }
 
+/** T112b : les cases contiguës d'une zone (même tronçon, chapelles qui se suivent) en une seule, de la première à la dernière. */
+function reunir(liste: readonly CaseSerre[]): CaseSerre | null {
+  const [premiere] = liste;
+  if (premiere === undefined || liste.length === 1) return premiere ?? null;
+  const derniere = liste[liste.length - 1] ?? premiere;
+  const gauche = premiere.centre.x - premiere.largeurM / 2;
+  const droite = derniere.centre.x + derniere.largeurM / 2;
+  return { ...premiere, centre: { x: mm((gauche + droite) / 2), y: premiere.centre.y }, largeurM: mm(droite - gauche) };
+}
+
 /** Bandes (T86) ou cases (T88) des serres qui abritent une zone à sous-zones. */
 export function decouperSerres(zones: readonly Zone[], batiments: readonly Batiment[]): SerresDecoupees {
   const bandes = new Map<string, InfoBande>();
@@ -103,7 +118,15 @@ export function decouperSerres(zones: readonly Zone[], batiments: readonly Batim
     const grille = grilleDe(serre);
     const enGrille = aUneGrille(grille);
     const { cases, avertissement } = casesDeSerre(grille, filles);
-    const occupees = cases.filter((c) => c.id !== null);
+    // T112b : une sous-zone sur plusieurs chapelles occupe plusieurs cases contiguës d'un tronçon ; elles se dessinent d'un tenant.
+    const parZone = new Map<string, CaseSerre[]>();
+    for (const c of cases) {
+      if (c.id === null) continue;
+      const liste = parZone.get(c.id);
+      if (liste === undefined) parZone.set(c.id, [c]);
+      else liste.push(c);
+    }
+    const occupees = [...parZone.values()].flatMap((l) => reunir(l) ?? []);
     occupees.forEach((c, i) => {
       const zone = filles.find((z) => z.id === c.id);
       if (zone === undefined) return;
@@ -117,6 +140,7 @@ export function decouperSerres(zones: readonly Zone[], batiments: readonly Batim
         serre: serre.nom,
         bande: { id: zone.id, nom: zone.nom, rang: i + 1, total: occupees.length, centre: c.centre, longueurM: c.longueurM, largeurM: c.largeurM },
         case: enGrille ? c : null,
+        cases: enGrille ? (parZone.get(zone.id) ?? []).map((k) => ({ case: k, centre: coin(k.centre.x, k.centre.y) })) : [],
         repere,
         contour: [coin(x - l, y - L), coin(x + l, y - L), coin(x + l, y + L), coin(x - l, y + L)],
         centre: coin(x, y),

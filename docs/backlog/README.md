@@ -239,7 +239,9 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T108](T108-chapelles-fideles.md) | 3D : les chapelles d'une serre sont celles du plan, serre-module reconnaissable | T88, T91 | fait |
 | [T110](T110-refaire-planches-zone.md) | Refaire les planches d'une zone ou d'une serre | T89, T97, T108 | à préciser (Q62) |
 | [T112](T112-serre-module.md) | Serre-module : un seul bâtiment pour plusieurs cultures (grande serre, serre à légumes) | T88, T108, T96 | fait |
-| [T112b](T112b-module-enregistre.md) | Serre-module : écran « Regrouper en un module » et enregistrement (base, synchro) — **critique** | T112 | à faire |
+| [T112b](T112b-module-enregistre.md) | Serre-module : écran « Regrouper en un module » et enregistrement (base, synchro) — **critique** | T112 | fait |
+| [T112c](T112c-module-suites.md) | Serre-module : suites des relectures de T112b (grille réduite, rétablissement, historique d'abri) — **critique** | T112b | à faire |
+| [T115](T115-main-verte-3d.md) | Main verte : tests de fluidité de la 3D stables en CI (bug) | T113, T114 | en revue |
 | [T101](T101-rendu-belle.md) | Jumeau 2.0 : rendu « jeu vidéo propre », qualités « Champ » et « Belle » (sans photo au sol) | T100, T108 | fait (accord de Théophane le 2026-12-18) |
 | [T113](T113-3d-plein-ecran.md) | 3D plein écran : la ferme occupe l'écran, commandes dans une barre fine, vue cadrée, étiquettes lisibles | T101 | fait |
 | [T114](T114-3d-pastilles-panneau.md) | 3D : pastilles de travaux sans chevauchement, panneau « Travaux du jour » replié | T113 | fait |
@@ -252,7 +254,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T111](T111-arbres-haies-bassins.md) | Arbres, haies, bassins et cours : plan, import et 3D — **critique** | T95, T61, T101 | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
-**Ordre du 2026-12-18 (méthode allégée)** : d'abord ce que Théophane répond à Q63 (ce qui l'empêche d'utiliser l'appli chaque jour). Sinon : **T113 (3D plein écran, demandé le 18 décembre : « la 3D est dégueulasse »)**, **T114** (pastilles, panneau replié), puis **T112b** (le regroupement des serres à l'écran), T102, T103. T107b attend que l'agent soit branché (T105). Chaque ticket doit changer quelque chose de visible dans l'appli.
+**Ordre du 2026-12-18 (méthode allégée)** : d'abord ce que Théophane répond à Q63 (ce qui l'empêche d'utiliser l'appli chaque jour). Sinon : **T113 (3D plein écran, demandé le 18 décembre : « la 3D est dégueulasse »)**, **T114** (pastilles, panneau replié), puis **T112b** (le regroupement des serres à l'écran, fait le 19 décembre), T102, T103, T112c. T107b attend que l'agent soit branché (T105). Chaque ticket doit changer quelque chose de visible dans l'appli.
 
 **Chantier « jumeau 2.0 » et « Jarvis »** (demande de Théophane du 2026-12-17 : un clone numérique beau, qui suit le jour et la nuit, et intelligent) : T100 et T104 d'abord, en parallèle (fichiers disjoints) ; puis T101, T102, T103 dans l'ordre. **T108 d'abord** (bogue vu par Théophane le 17 décembre : chapelles inventées), puis T101, T102, T103. T107 en parallèle (fichiers disjoints), puis T105 (DeepSeek, voix du téléphone). T106 après T103 (l'application d'irrigation envoie, rien n'est stocké côté Planifications pour la piloter).
 
