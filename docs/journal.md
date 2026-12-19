@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-19 — T115 : main verte, fluidité de la 3D jugée sur le fil principal
+
+- **Fait** : « Tests unitaires » rouge de main : un test de T10k cherchait « 4821 » dans un résumé qui contient des identifiants tirés au sort (« …800482136491 » le contenait) ; le code se cherche maintenant comme mot entier. Trois tests de fluidité 3D rouges : le même code (main 4b785b86) passe à 0 intervalle fautif sur un coureur de CI et échoue à 29 à 78 sur un autre ; sur quatre mauvais coureurs, 0 tâche longue du fil principal, la toile « clear » seule sans aucun fautif, JavaScript par image et appels de dessin dans les bornes : le rendu logiciel ou la machine, pas le code de T113 ni de T114 (le bureau n'a pas bougé).
+- **Décidé** : un intervalle fautif ne compte contre le code que s'il y a une tâche longue (> 50 ms) du fil principal ; la navigation lente en continu (médiane > 50 ms) échoue toujours ; seuils de 58,3 ms, 4 passages, 6 intervalles inchangés ; le témoin saccadé (32 tâches longues) échoue toujours (tests unitaires dans `scripts/fluidite-3d.test.ts`).
+- **Bloquant** : rien. Une régression de rendu seule (sans JavaScript) reste couverte par les bornes d'appels de dessin et de triangles, pas par les intervalles.
+
 ## 2026-12-18 — T114 : pastilles de travaux sans chevauchement, panneau replié
 
 - **Fait** : au téléphone, les pastilles de travaux qui se touchent se regroupent (« 6 travaux »), les noms des serres passent au-dessus, plus aucun chevauchement ; « Travaux du jour » s'ouvre replié en une ligne (« 10 travaux aujourd'hui », Suivant, flèche), suit la rotation. Une relecture, sans bloquant, remarques corrigées.
