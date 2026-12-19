@@ -530,7 +530,7 @@ decrireAvecBase('T10k')('T10k : résumé de la saisie refusée', { timeout: 60_0
         for (const champ of [r.saisie_type, r.saisie_culture, r.saisie_date, r.saisie_unite]) {
           expect(champ ?? '').not.toContain('portail');
         }
-        expect(await ligneQuiDescend(e.id)).not.toMatch(/portail|4821|Marie/);
+        expect(await ligneQuiDescend(e.id)).not.toMatch(/portail|\b4821\b|Marie/);
       }
     });
 

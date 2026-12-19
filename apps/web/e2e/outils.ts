@@ -161,6 +161,8 @@ export function imagesPerdues(intervalleMs: number): number {
 /** Un passage de défilement : intervalles entre images (ms), démarrage de la mesure exclu. */
 export interface PassageDefilement {
   readonly intervalles: readonly number[];
+  /** T115 : instant (ms) où finit chaque intervalle, quand le test le relève (imputation aux tâches longues, fluidite-3d.ts). */
+  readonly fins?: readonly number[];
 }
 
 /** Verdict sur plusieurs passages de défilement. */

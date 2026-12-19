@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-19 — T115 : main verte, fluidité de la 3D jugée sur le fil principal
+
+- **Fait** : « Tests unitaires » rouge de main : un test de T10k cherchait « 4821 » dans un résumé qui contient des identifiants tirés au sort (« …800482136491 » le contenait) ; le code se cherche maintenant comme mot entier. Trois tests de fluidité 3D rouges : le même code (main 4b785b86) passe à 0 intervalle fautif sur un coureur de CI et échoue à 29 à 78 sur un autre ; sur le mauvais coureur mesuré, 0 tâche longue du fil principal, la toile « clear » seule sans aucun fautif, JavaScript par image et appels de dessin dans les bornes : le rendu logiciel ou la machine, pas le code de T113 ni de T114 (le bureau n'a pas bougé).
+- **Décidé** : un intervalle fautif n'est excusé que si AUCUNE tâche longue (> 50 ms) ni image longue chargée en script (LoAF, ≥ 25 ms de script) ne le recouvre, à une demi-image près, passage par passage ; si le relevé est impossible, règle stricte (aucun fautif excusé, journal « tâches longues non mesurées ») ; la navigation lente en continu (médiane > 50 ms) échoue toujours ; seuils de 58,3 ms, 4 passages, 6 intervalles inchangés ; le témoin saccadé (31 tâches longues) échoue toujours. Tests unitaires dans `scripts/fluidite-3d.test.ts`.
+- **Bloquant** : rien. Limites : une régression de rendu seule (sans JavaScript) reste couverte par les bornes d'appels de dessin et de triangles, pas par les intervalles ; sur un Chromium sans images longues (LoAF), un script de 42 à 50 ms (sous le seuil des tâches longues) ne serait pas vu (le journal le dit).
+
 ## 2026-12-19 — T112b : regrouper les serres en un module, à l'écran et enregistré
 
 - **Fait** : dans l'éditeur, « Ajouter » → « Regrouper en un module » (choix des serres, aperçu « 3 serres regroupées : 6 chapelles × 3 tronçons, 18 zones », un seul enregistrement, annulable) ; en 3D, une zone sur plusieurs chapelles devient une seule bande (« Asperges 1 » sur les chapelles 4 à 7) ; un plan avec `chapelles` s'importe directement en module. Colonnes `chapelle_debut`, `chapelle_fin`, `troncon` (migration 0052), contrôlées sur le téléphone et le serveur, isolement entre fermes testé. Relecture critique : une faille de droits corrigée (un équipier pouvait déplacer une zone de module en ne changeant que sa parente) ; contre-relecture sans bloquant.

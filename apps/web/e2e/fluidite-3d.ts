@@ -80,10 +80,45 @@ function scriptMesure(): void {
     courante: Courante | null;
     appels: number;
     triangles: number;
+    /** T115 : tâches longues (> 50 ms) du fil principal : début et durée, dans l'origine des temps des images. */
+    longues: { debut: number; duree: number }[];
+    /** T115 : images longues (LoAF) : début, durée et temps de script. */
+    frames: { debut: number; duree: number; script: number }[];
+    /** Les deux observateurs sont actifs : sans eux, le relevé est « non mesuré » (null), jamais « zéro tâche ». */
+    supportLongtask: boolean;
+    supportLoaf: boolean;
   }
   const w = window as unknown as { __fluidite?: Etat; __fluiditeDemarrer?: () => void; __fluiditeArreter?: () => Courante[] };
   if (w.__fluidite !== undefined) return;
-  const etat: Etat = { actif: false, images: [], courante: null, appels: 0, triangles: 0 };
+  const etat: Etat = { actif: false, images: [], courante: null, appels: 0, triangles: 0, longues: [], frames: [], supportLongtask: false, supportLoaf: false };
+  // T115 : un intervalle fautif n'est imputé au code de la page que si une tâche longue (> 50 ms) ou une image longue chargée en script
+  // (LoAF, scriptDuration) le recouvre ; sinon il vient du rendu logiciel ou de la machine.
+  let observateurLongtask: PerformanceObserver | null = null;
+  let observateurLoaf: PerformanceObserver | null = null;
+  const enregistrer = (entrees: PerformanceEntryList): void => {
+    for (const e of entrees) {
+      if (e.entryType === 'longtask') etat.longues.push({ debut: e.startTime, duree: e.duration });
+      else if (e.entryType === 'long-animation-frame') etat.frames.push({ debut: e.startTime, duree: e.duration, script: (e as unknown as { scriptDuration?: number }).scriptDuration ?? 0 });
+    }
+  };
+  try {
+    observateurLongtask = new PerformanceObserver((liste) => {
+      enregistrer(liste.getEntries());
+    });
+    observateurLongtask.observe({ type: 'longtask', buffered: false });
+    etat.supportLongtask = true;
+  } catch {
+    // navigateur sans tâches longues : le relevé sera « non mesuré »
+  }
+  try {
+    observateurLoaf = new PerformanceObserver((liste) => {
+      enregistrer(liste.getEntries());
+    });
+    observateurLoaf.observe({ type: 'long-animation-frame', buffered: false });
+    etat.supportLoaf = true;
+  } catch {
+    // pas d'images longues : seules les tâches longues imputent (limite notée dans le journal)
+  }
   w.__fluidite = etat;
 
   const trianglesDe = (mode: number, n: number): number => (mode === 4 ? Math.floor(n / 3) : mode === 5 || mode === 6 ? Math.max(0, n - 2) : 0);
@@ -131,10 +166,15 @@ function scriptMesure(): void {
     });
   w.__fluiditeDemarrer = () => {
     etat.images = [];
+    etat.longues = [];
+    etat.frames = [];
     etat.courante = null;
     etat.actif = true;
   };
   w.__fluiditeArreter = () => {
+    // Les entrées arrivent en différé : on vide la file avant d'arrêter.
+    if (observateurLongtask !== null) enregistrer(observateurLongtask.takeRecords());
+    if (observateurLoaf !== null) enregistrer(observateurLoaf.takeRecords());
     etat.actif = false;
     return etat.images;
   };
@@ -157,6 +197,37 @@ export async function arreterImages(page: Page): Promise<ImageMesuree[]> {
   const toutes = await page.evaluate(() => (window as unknown as { __fluiditeArreter?: () => ImageMesuree[] }).__fluiditeArreter?.() ?? null);
   if (toutes === null) throw new Error('page non instrumentée : instrumenter3d(page) avant le premier goto');
   return toutes.filter((i) => i.appels > 0).map((i) => ({ js: i.js, appels: i.appels, triangles: i.triangles }));
+}
+
+/** Ce que le fil principal a subi pendant le relevé (depuis `demarrerImages`), dans l'origine des temps des images. */
+export interface ReleveCharge {
+  readonly taches: readonly { readonly debut: number; readonly duree: number }[];
+  readonly frames: readonly { readonly debut: number; readonly duree: number; readonly script: number }[];
+  /** Les images longues (LoAF) sont-elles relevées ? Sinon, une régression de 42 à 50 ms de script (sous le seuil des tâches longues) n'est pas vue. */
+  readonly loaf: boolean;
+}
+
+/** Le relevé, ou `null` s'il n'a pas pu être fait (page non instrumentée, tâches longues non prises en charge) : le jugement est alors strict. */
+export async function lireReleveCharge(page: Page): Promise<ReleveCharge | null> {
+  return page.evaluate(() => {
+    const e = (window as unknown as { __fluidite?: { longues: { debut: number; duree: number }[]; frames: { debut: number; duree: number; script: number }[]; supportLongtask: boolean; supportLoaf: boolean } }).__fluidite;
+    if (!e?.supportLongtask) return null;
+    return { taches: e.longues, frames: e.frames, loaf: e.supportLoaf };
+  });
+}
+
+/** Ligne de journal : tâches longues et images longues pendant la mesure, ou « non mesurées ». */
+export async function journaliserTachesLongues(libelle: string, page: Page): Promise<void> {
+  const r = await lireReleveCharge(page);
+  if (r === null) {
+    console.log(`${libelle} : tâches longues non mesurées : aucun intervalle fautif n'est excusé`);
+    return;
+  }
+  const lourdes = r.frames.filter((f) => f.script >= SCRIPT_LOAF_MIN_MS);
+  console.log(
+    `${libelle} : ${String(r.taches.length)} tâche(s) longue(s) du fil principal (> 50 ms) : ${r.taches.slice(0, 30).map((t) => Math.round(t.duree)).join(', ')} ms ; ` +
+      (r.loaf ? `${String(lourdes.length)} image(s) longue(s) avec au moins ${String(SCRIPT_LOAF_MIN_MS)} ms de script` : 'images longues (LoAF) non prises en charge : une régression de script sous 50 ms n\u2019est pas vue'),
+  );
 }
 
 function centile(valeurs: readonly number[], p: number): number {
@@ -212,6 +283,9 @@ export interface Plancher {
   readonly medianeMs: number;
   /** Au-delà de cet intervalle (ms), une image est « fautive » : max(plancher de 60 Hz de T27, 2 × plancher mesuré). */
   readonly seuilFautifMs: number;
+  /** T115 : intervalles de la toile « clear » au-delà de 58,3 ms, sur `imagesMesurees` : le bruit de la machine, sans la scène. */
+  readonly bruitFautifs: number;
+  readonly imagesMesurees: number;
 }
 
 /** Plafond du seuil d'un intervalle fautif (ms). */
@@ -299,7 +373,8 @@ export async function mesurerPlancher(page: Page, largeur: number, hauteur: numb
     const utiles = intervalles.slice(IMAGES_PLANCHER_IGNOREES);
     const medianeMs = centile(utiles, 0.5);
     if (!(medianeMs <= PLANCHER_MAX_MS)) throw new Error(`machine trop chargée pour mesurer la fluidité (plancher ${medianeMs.toFixed(1)} ms), relancer`);
-    return { medianeMs, seuilFautifMs: seuilFautif(medianeMs, imagesPerduesMax) };
+    const seuil = seuilFautif(medianeMs, imagesPerduesMax);
+    return { medianeMs, seuilFautifMs: seuil, bruitFautifs: utiles.filter((i) => i > seuil).length, imagesMesurees: utiles.length };
   } finally {
     await onglet.close();
     await page.bringToFront();
@@ -311,6 +386,8 @@ export async function mesurerPlancher(page: Page, largeur: number, hauteur: numb
 /** Un passage : intervalles entre images (ms), démarrage de la mesure exclu. */
 export interface PassageRelatif {
   readonly intervalles: readonly number[];
+  /** T115 : instant (ms, origine des temps des images) où finit chaque intervalle, même longueur que `intervalles`. Sans lui, aucun intervalle n'est excusé. */
+  readonly fins?: readonly number[];
 }
 
 export interface VerdictRelatif {
@@ -322,22 +399,71 @@ export interface VerdictRelatif {
   readonly passagesPourEchec: number;
   readonly fautifsTotal: number;
   readonly fautifsTotalMax: number;
+  /** Intervalles fautifs avant imputation aux tâches longues. */
+  readonly fautifsBruts: number;
+  /** Le relevé de charge a-t-il pu se faire ? Sinon règle stricte. */
+  readonly chargeMesuree: boolean;
+  readonly medianeMs: number;
   readonly fluide: boolean;
+}
+
+/** T115 : au-delà de cet intervalle médian (ms), la navigation est lente en continu (plus de 2 images perdues en médiane), même sans à-coup. */
+export const MEDIANE_NAVIGATION_MAX_MS = 50;
+/** T115 : marge (ms) autour d'un intervalle fautif pour y rattacher une tâche longue ou une image longue (une demi-image). */
+export const MARGE_RECOUVREMENT_MS = 8;
+/** T115 : une image longue (LoAF) dont le script dure au moins autant (ms) compte contre le code, même sous les 50 ms d'une tâche longue. */
+export const SCRIPT_LOAF_MIN_MS = 25;
+
+export interface OptionsJugement {
+  /**
+   * T115 : ce que le fil principal a subi pendant les passages (`lireReleveCharge`). Un intervalle fautif n'est excusé que si
+   * AUCUNE tâche longue (> 50 ms) ni image longue chargée en script (LoAF, `SCRIPT_LOAF_MIN_MS`) ne le recouvre, à `MARGE_RECOUVREMENT_MS`
+   * près : il vient alors du rendu logiciel ou de la machine, pas du code de la page (mesuré sur les CI rouges de T114 : 29 à 78 intervalles
+   * fautifs, aucune tâche longue, toile « clear » seule sans fautif). `null` ou absent (relevé impossible), ou passage sans `fins` :
+   * tous les intervalles fautifs comptent (règle stricte de T27 et T29).
+   */
+  readonly charge?: ReleveCharge | null | undefined;
+  /** T115 : si donné, l'intervalle médian de l'ensemble des passages ne doit pas dépasser cette valeur (lenteur continue : un rendu qui s'alourdit). */
+  readonly medianeMaxMs?: number;
+}
+
+function recouvre(debut: number, fin: number, d: number, f: number): boolean {
+  return d < fin + MARGE_RECOUVREMENT_MS && f > debut - MARGE_RECOUVREMENT_MS;
+}
+
+/** Vrai si une tâche longue ou une image longue lourde en script recouvre l'intervalle [debut, fin]. */
+function expliqueParLeCode(charge: ReleveCharge, debut: number, fin: number): boolean {
+  return charge.taches.some((t) => recouvre(debut, fin, t.debut, t.debut + t.duree)) || charge.frames.some((f) => f.script >= SCRIPT_LOAF_MIN_MS && recouvre(debut, fin, f.debut, f.debut + f.duree));
 }
 
 /**
  * Même logique que `jugerDefilement` (outils.ts), mais « fautif » = intervalle au-delà de `seuilMs`
  * (relatif au plancher mesuré) au lieu d'un nombre d'images perdues à 60 Hz. Un passage est saccadé
- * s'il a au moins un intervalle fautif ; échec à `passagesPourEchec` passages saccadés, ou au-delà de
- * `fautifsTotalMax` intervalles fautifs au total.
+ * s'il a au moins un intervalle fautif imputé au code ; échec à `passagesPourEchec` passages saccadés, ou au-delà de
+ * `fautifsTotalMax` intervalles fautifs au total. Voir `OptionsJugement` pour l'imputation.
  */
-export function jugerDefilementRelatif(passages: readonly PassageRelatif[], seuilMs: number, passagesPourEchec: number, fautifsTotalMax: number): VerdictRelatif {
+export function jugerDefilementRelatif(passages: readonly PassageRelatif[], seuilMs: number, passagesPourEchec: number, fautifsTotalMax: number, options: OptionsJugement = {}): VerdictRelatif {
   if (passages.length === 0) throw new Error('jugerDefilementRelatif : aucun passage');
   if (passagesPourEchec < 1 || passagesPourEchec > passages.length) throw new Error('jugerDefilementRelatif : seuil de passages hors bornes');
+  const charge = options.charge ?? null;
   const pireMsParPassage = passages.map((p) => Math.max(0, ...p.intervalles));
   const fautifsParPassage = passages.map((p) => p.intervalles.filter((i) => i > seuilMs).length);
-  const passagesSaccades = fautifsParPassage.filter((n) => n > 0).length;
-  const fautifsTotal = fautifsParPassage.reduce((t, n) => t + n, 0);
+  const imputesParPassage = passages.map((p) =>
+    p.intervalles.filter((duree, k) => {
+      if (duree <= seuilMs) return false;
+      const fin = p.fins?.[k];
+      if (charge === null || fin === undefined) return true;
+      return expliqueParLeCode(charge, fin - duree, fin);
+    }).length,
+  );
+  const passagesSaccades = imputesParPassage.filter((n) => n > 0).length;
+  const fautifsBruts = fautifsParPassage.reduce((t, n) => t + n, 0);
+  const fautifsTotal = imputesParPassage.reduce((t, n) => t + n, 0);
+  const medianeMs = centile(
+    passages.flatMap((p) => [...p.intervalles]),
+    0.5,
+  );
+  const lente = options.medianeMaxMs !== undefined && !(medianeMs <= options.medianeMaxMs);
   return {
     seuilFautifMs: seuilMs,
     pireMsParPassage,
@@ -347,14 +473,19 @@ export function jugerDefilementRelatif(passages: readonly PassageRelatif[], seui
     passagesPourEchec,
     fautifsTotal,
     fautifsTotalMax,
-    fluide: passagesSaccades < passagesPourEchec && fautifsTotal <= fautifsTotalMax,
+    fautifsBruts,
+    chargeMesuree: charge !== null,
+    medianeMs,
+    fluide: passagesSaccades < passagesPourEchec && fautifsTotal <= fautifsTotalMax && !lente,
   };
 }
 
-export function decrireRelatif(libelle: string, plancher: Plancher, v: VerdictRelatif): string {
+export function decrireRelatif(libelle: string, plancher: Plancher, v: VerdictRelatif, passages: readonly PassageRelatif[] = []): string {
+  const tous = passages.flatMap((p) => [...p.intervalles]);
+  const scene = tous.length === 0 ? '' : ` ; scène : médiane ${centile(tous, 0.5).toFixed(1)} ms, 90e centile ${centile(tous, 0.9).toFixed(1)} ms ; bruit de la toile seule : ${String(plancher.bruitFautifs)} fautif(s) sur ${String(plancher.imagesMesurees)}`;
   return (
     `${libelle} : plancher ${plancher.medianeMs.toFixed(1)} ms → intervalle fautif au-delà de ${v.seuilFautifMs.toFixed(1)} ms ; pire intervalle ${v.pireMsParPassage.map((x) => x.toFixed(1)).join(', ')} ms ;` +
     ` fautifs ${v.fautifsParPassage.join(', ')} sur ${String(v.intervallesParPassage[0] ?? 0)} → ${String(v.passagesSaccades)} passage(s) saccadé(s) (échec à ${String(v.passagesPourEchec)}),` +
-    ` ${String(v.fautifsTotal)} intervalle(s) fautif(s) au total (échec au-delà de ${String(v.fautifsTotalMax)})`
+    ` ${String(v.fautifsTotal)} intervalle(s) fautif(s) au total (échec au-delà de ${String(v.fautifsTotalMax)}) ; ${String(v.fautifsBruts)} intervalle(s) au-delà du seuil avant imputation, ${v.chargeMesuree ? 'charge du fil principal relevée' : 'tâches longues non mesurées : aucun intervalle excusé'}${scene}`
   );
 }

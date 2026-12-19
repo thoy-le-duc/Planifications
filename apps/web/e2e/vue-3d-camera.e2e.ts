@@ -10,7 +10,7 @@ import { TESTID_3D, type ModuleScene, type Plan3d, type Scene, type SocleScene }
 import { DUREE_VOL_MAX_MS, MARQUES_3D_CAMERA, TESTID_3D_CAMERA as T, AZIMUT_DEPART, type CibleVol, type Direction, type ModuleCadrage, type ModuleVueFerme, type Pose } from '../src/ecrans/plan3d/test/contrat-camera.ts';
 import { distance, projeter, versPixel } from '../src/ecrans/plan3d/test/projection.ts';
 import { surveillerCsp, type PassageDefilement } from './outils.ts';
-import { arreterImages, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, margeVolMs, mesurerPlancher, messageDureeVol, verifierGardeFous, type Plancher } from './fluidite-3d.ts';
+import { arreterImages, journaliserTachesLongues, lireReleveCharge, MEDIANE_NAVIGATION_MAX_MS, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, type PassageRelatif, margeVolMs, mesurerPlancher, messageDureeVol, verifierGardeFous, type Plancher } from './fluidite-3d.ts';
 
 /**
  * T29 — vue 3D : la caméra vole vers une zone, de bout en bout, sur ordinateur (Chromium
@@ -288,9 +288,9 @@ function posesIntermediaires(v: Vol, depart: Pose): Echantillon[] {
 }
 
 /** Intervalles entre images pendant le vol (le premier, qui suit le clic, est écarté). */
-function intervallesDuVol(v: Vol): number[] {
+function intervallesDuVol(v: Vol): { intervalles: number[]; fins: number[] } {
   const ts = v.echantillons.filter((e) => e.t >= v.clic.t && e.t <= v.fin + 50).map((e) => e.t);
-  return ts.slice(1).map((t, i) => t - (ts[i] ?? t)).slice(1);
+  return { intervalles: ts.slice(1).map((t, i) => t - (ts[i] ?? t)).slice(1), fins: ts.slice(2) };
 }
 
 // ── Cibles à cliquer ─────────────────────────────────────────────────────────────────────────
@@ -338,12 +338,17 @@ async function glisserUneFois(page: Page, sens: 1 | -1): Promise<PassageDefileme
   const rendusAvant = await lireNombre(page, 'data-rendus');
   await page.evaluate(() => {
     const intervalles: number[] = [];
-    const f = window as unknown as { __intervalles?: number[]; __arret?: boolean };
+    const fins: number[] = [];
+    const f = window as unknown as { __intervalles?: number[]; __fins?: number[]; __arret?: boolean };
     f.__intervalles = intervalles;
+    f.__fins = fins;
     f.__arret = false;
     let precedent = -1;
     const image = (t: number) => {
-      if (precedent >= 0) intervalles.push(t - precedent);
+      if (precedent >= 0) {
+        intervalles.push(t - precedent);
+        fins.push(t);
+      }
       precedent = t;
       if (f.__arret !== true) requestAnimationFrame(image);
     };
@@ -356,12 +361,12 @@ async function glisserUneFois(page: Page, sens: 1 | -1): Promise<PassageDefileme
     await page.evaluate(() => new Promise<void>((fini) => { requestAnimationFrame(() => { fini(); }); }));
   }
   await page.mouse.up();
-  const intervalles = await page.evaluate(() => {
-    const f = window as unknown as { __intervalles?: number[]; __arret?: boolean };
+  const lus = await page.evaluate(() => {
+    const f = window as unknown as { __intervalles?: number[]; __fins?: number[]; __arret?: boolean };
     f.__arret = true;
-    return f.__intervalles ?? [];
+    return { intervalles: f.__intervalles ?? [], fins: f.__fins ?? [] };
   });
-  return { intervalles: intervalles.slice(2), rendus: (await lireNombre(page, 'data-rendus')) - rendusAvant };
+  return { intervalles: lus.intervalles.slice(2), fins: lus.fins.slice(2), rendus: (await lireNombre(page, 'data-rendus')) - rendusAvant };
 }
 
 // ── Le test ──────────────────────────────────────────────────────────────────────────────────
@@ -495,7 +500,7 @@ test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', 
 
 
   await test.step(`${String(VOLS_MESURES)} vols : 600 ms au plus, aucun intervalle au-delà du seuil relatif au plancher (4 vols saccadés ou plus de 6 intervalles : échec)`, async () => {
-    const passages: PassageDefilement[] = [];
+    const passages: PassageRelatif[] = [];
     let attendus = 0;
     await demarrerImages(page);
     for (let i = 0; i < VOLS_MESURES; i += 1) {
@@ -509,13 +514,15 @@ test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', 
       verifierDuree(v.fin - v.clic.t, `vol ${String(i + 1)} : durée`);
       expect((await lireNombre(page, 'data-rendus')) - rendusAvant, `vol ${String(i + 1)} : images dessinées`).toBeGreaterThanOrEqual(3);
       expect(posesIntermediaires(v, depart).length, `vol ${String(i + 1)} : poses intermédiaires`).toBeGreaterThanOrEqual(3);
-      passages.push({ intervalles: intervallesDuVol(v) });
-      attendus += intervallesDuVol(v).length;
+      const vol = intervallesDuVol(v);
+      passages.push(vol);
+      attendus += vol.intervalles.length;
     }
     verifierGardeFous('vol de caméra 3D', await arreterImages(page), BORNES_JUMEAU_T07, VOLS_MESURES * 3);
     expect(attendus, 'intervalles mesurés').toBeGreaterThan(VOLS_MESURES * 5);
-    const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX);
-    console.log(decrireRelatif('vol de caméra 3D', plancher, verdict));
+    const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX, { charge: await lireReleveCharge(page) });
+    console.log(decrireRelatif('vol de caméra 3D', plancher, verdict, passages));
+    await journaliserTachesLongues('vol de caméra 3D', page);
     console.log(`T34 durée max des vols ${dureeMax.toFixed(0)} ms, plancher ${plancher.medianeMs.toFixed(1)} ms, marge ${margeVol.toFixed(1)} ms, borne ${(DUREE_VOL_MAX_MS + margeVol).toFixed(0)} ms`);
     expect(verdict.passagesSaccades, 'vols dont un intervalle dépasse le seuil relatif au plancher').toBeLessThan(PASSAGES_SACCADES_ECHEC);
     expect(verdict.fautifsTotal).toBeLessThanOrEqual(RAFALES_TOTAL_MAX);
@@ -532,8 +539,9 @@ test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', 
     expect(await toile(page).getAttribute('data-vols'), 'un glissé lance un vol').toBe(vols);
     await expect(toile(page)).toHaveAttribute('data-vol', 'non');
     expect(distance((await lirePose(page)).position, avant.position), 'la caméra a bougé').toBeGreaterThan(tolerance(avant));
-    const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX);
-    console.log(decrireRelatif('navigation 3D après les vols', plancher, verdict));
+    const verdict = jugerDefilementRelatif(passages, seuilMs, PASSAGES_SACCADES_ECHEC, RAFALES_TOTAL_MAX, { charge: await lireReleveCharge(page), medianeMaxMs: MEDIANE_NAVIGATION_MAX_MS });
+    console.log(decrireRelatif('navigation 3D après les vols', plancher, verdict, passages));
+    await journaliserTachesLongues('navigation 3D après les vols', page);
     for (const [i, p] of passages.entries()) expect(p.rendus, `passage ${String(i + 1)} : images dessinées`).toBeGreaterThan(IMAGES_PAR_PASSAGE / 4);
     expect(verdict.fluide).toBe(true);
   });
