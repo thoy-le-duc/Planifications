@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-19 — T112b : regrouper les serres en un module, à l'écran et enregistré
+
+- **Fait** : dans l'éditeur, « Ajouter » → « Regrouper en un module » (choix des serres, aperçu « 3 serres regroupées : 6 chapelles × 3 tronçons, 18 zones », un seul enregistrement, annulable) ; en 3D, une zone sur plusieurs chapelles devient une seule bande (« Asperges 1 » sur les chapelles 4 à 7) ; un plan avec `chapelles` s'importe directement en module. Colonnes `chapelle_debut`, `chapelle_fin`, `troncon` (migration 0052), contrôlées sur le téléphone et le serveur, isolement entre fermes testé. Relecture critique : une faille de droits corrigée (un équipier pouvait déplacer une zone de module en ne changeant que sa parente) ; contre-relecture sans bloquant.
+- **Décidé** : colonnes explicites plutôt que déduites des contours ; écrire des chapelles est réservé au gérant. Trois tests existants alignés sur le nouveau contrat (deux de T89, et le test serveur du testeur dont les cas de refus visaient `undefined`). `jsVue3dGzKio` 217 → 217,5 Kio (mesuré 213,30 + marge T71). La CI de la PR a échoué sur trois tests de fluidité 3D, comme `main` la veille : instabilité du runner, pas de T112b.
+- **Bloquant** : rien. Suites dans T112c (grille réduite d'un module occupé, rétablissement d'une zone par un équipier, historique d'abri de l'ancienne serre). À confirmer par Théophane : un équipier peut-il déplacer une zone sans chapelles d'une serre à une autre ?
+
 ## 2026-12-18 — T114 : pastilles de travaux sans chevauchement, panneau replié
 
 - **Fait** : au téléphone, les pastilles de travaux qui se touchent se regroupent (« 6 travaux »), les noms des serres passent au-dessus, plus aucun chevauchement ; « Travaux du jour » s'ouvre replié en une ligne (« 10 travaux aujourd'hui », Suivant, flèche), suit la rotation. Une relecture, sans bloquant, remarques corrigées.
