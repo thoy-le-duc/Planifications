@@ -167,7 +167,7 @@ function estPlacee(table: TableEcrite, l: Ligne): boolean {
 /**
  * La ligne `l` (validée) touche-t-elle au placement réel par rapport à `avant` (null : création) ?
  * Q31 : réservé au gérant. Un bâtiment est toujours placé : le créer, le modifier ou le supprimer
- * touche au placement. Une zone : son contour ou (T112b) ses chapelles changent. Un emplacement : sa position ou son
+ * touche au placement. Une zone : son contour ou (T112b) ses chapelles changent, ou sa parente quand elle a des chapelles. Un emplacement : sa position ou son
  * orientation change, ou (relecture B2) sa zone change alors qu'il est placé avant ou après : il
  * suit sa zone, donc il se déplace. Relecture B1 : rétablir une ligne placée (elle redevient un
  * placement en vigueur) y touche aussi. Supprimer une zone ou un emplacement placés, ou les
@@ -178,9 +178,13 @@ function touchePlacement(table: TableEcrite, l: Ligne, avant: Ligne | null): boo
   switch (table) {
     case 'batiment':
       return true;
-    case 'zone':
-      // T112b : poser une zone sur des chapelles d'une serre-module est un placement.
-      return !memeValeur(l.contour, avant?.contour) || COLONNES_PLACE_ZONE.some((c) => !memeValeur(l[c], avant?.[c]));
+    case 'zone': {
+      // T112b : poser une zone sur des chapelles d'une serre-module est un placement ; changer la parente d'une zone qui a des
+      // chapelles (avant ou après) aussi : c'est la déplacer d'un module à l'autre, ou l'en sortir.
+      const aDesChapelles = (x: Ligne | null): boolean => x !== null && COLONNES_PLACE_ZONE.some((c) => x[c] != null);
+      if (!memeValeur(l.contour, avant?.contour) || COLONNES_PLACE_ZONE.some((c) => !memeValeur(l[c], avant?.[c]))) return true;
+      return (aDesChapelles(l) || aDesChapelles(avant)) && !memeValeur(l.zone_parente_id, avant?.zone_parente_id);
+    }
     case 'emplacement': {
       if (COLONNES_PLACEMENT_EMPLACEMENT.some((c) => !memeValeur(l[c], avant?.[c]))) return true;
       const place = l.placement_x_m != null || avant?.placement_x_m != null;
