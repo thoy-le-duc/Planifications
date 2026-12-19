@@ -130,6 +130,8 @@ decrireAvecBase('T112b')('T112b : zones d’une serre-module dans POST /sync/upl
     cles = { active: await genererCleSignature('cle-t112b'), precedentes: [] };
     app = creerApp({ db: drizzle(base.pool), expediteur: expediteurMuet, cles, emetteur: EMETTEUR, audience: AUDIENCE, maintenant, envoisMaxParMinute: 1_000_000 });
     ferme = await creerFerme(base.pool, 'Jardins de Garonne');
+    // Le bâtiment du module est un placement : la ferme a son point de départ du plan (T28s).
+    await base.pool.query(`UPDATE ferme SET origine_plan = '{"latitude":44,"longitude":1.5}' WHERE id = $1`, [ferme]);
     fermeVoisine = await creerFerme(base.pool, 'Ferme voisine');
     const g = await creerUtilisateur(base.pool);
     const e = await creerUtilisateur(base.pool);
@@ -230,8 +232,8 @@ decrireAvecBase('T112b')('T112b : zones d’une serre-module dans POST /sync/upl
       ['fin au-delà des 13 chapelles', { chapelle_debut: 12, chapelle_fin: 14 }, /chapelle/iu],
       ['début au-delà (14 à 14)', { chapelle_debut: 14, chapelle_fin: 14 }, /chapelle/iu],
       ['tronçon 2 sur une serre à un tronçon', { chapelle_debut: 1, chapelle_fin: 2, troncon: 2 }, /tronçon/iu],
-      ['tronçon 4 sur 3 tronçons', { zone_parente_id: legumes, chapelle_debut: 1, chapelle_fin: 1, troncon: 4 }, /tronçon/iu],
-      ['chapelle 7 sur 6', { zone_parente_id: legumes, chapelle_debut: 7, chapelle_fin: 7, troncon: 1 }, /chapelle/iu],
+      ['tronçon 4 sur 3 tronçons', { zone_parente_id: '@legumes', chapelle_debut: 1, chapelle_fin: 1, troncon: 4 }, /tronçon/iu],
+      ['chapelle 7 sur 6', { zone_parente_id: '@legumes', chapelle_debut: 7, chapelle_fin: 7, troncon: 1 }, /chapelle/iu],
       ['fin avant début', { chapelle_debut: 7, chapelle_fin: 4 }, /chapelle/iu],
       ['début sans fin', { chapelle_debut: 4, chapelle_fin: null }, /chapelle/iu],
       ['fin sans début', { chapelle_debut: null, chapelle_fin: 4 }, /chapelle/iu],
@@ -239,13 +241,16 @@ decrireAvecBase('T112b')('T112b : zones d’une serre-module dans POST /sync/upl
       ['chapelle 101', { chapelle_debut: 1, chapelle_fin: 101 }, /chapelle/iu],
       ['chapelle décimale', { chapelle_debut: 1.5, chapelle_fin: 2 }, /chapelle/iu],
       ['chapelle en texte', { chapelle_debut: 'quatre', chapelle_fin: 7 }, /chapelle/iu],
-      ['tronçon 0', { zone_parente_id: legumes, chapelle_debut: 1, chapelle_fin: 1, troncon: 0 }, /tronçon/iu],
-      ['tronçon 51', { zone_parente_id: legumes, chapelle_debut: 1, chapelle_fin: 1, troncon: 51 }, /tronçon/iu],
-      ['parente abritée par un tunnel sans grille', { zone_parente_id: tunnel, chapelle_debut: 1, chapelle_fin: 2 }, /grille|chapelle|serre/iu],
-      ['parente sans bâtiment (plein champ)', { zone_parente_id: champ, chapelle_debut: 1, chapelle_fin: 2 }, /grille|chapelle|serre/iu],
+      ['tronçon 0', { zone_parente_id: '@legumes', chapelle_debut: 1, chapelle_fin: 1, troncon: 0 }, /tronçon/iu],
+      ['tronçon 51', { zone_parente_id: '@legumes', chapelle_debut: 1, chapelle_fin: 1, troncon: 51 }, /tronçon/iu],
+      ['parente abritée par un tunnel sans grille', { zone_parente_id: '@tunnel', chapelle_debut: 1, chapelle_fin: 2 }, /grille|chapelle|serre/iu],
+      ['parente sans bâtiment (plein champ)', { zone_parente_id: '@champ', chapelle_debut: 1, chapelle_fin: 2 }, /grille|chapelle|serre/iu],
       ['zone sans parente', { zone_parente_id: null, chapelle_debut: 1, chapelle_fin: 2 }, /parente|chapelle|serre/iu],
     ])('%s', async (_cas, colonnes, message) => {
-      const z = putZone(colonnes);
+      // Les zones de la ferme n'existent qu'après beforeAll : « @legumes » se lit ici, au moment du test.
+      const parentes: Readonly<Record<string, string>> = { '@legumes': legumes, '@tunnel': tunnel, '@champ': champ };
+      const parente = colonnes.zone_parente_id;
+      const z = putZone(typeof parente === 'string' && parente in parentes ? { ...colonnes, zone_parente_id: parentes[parente] } : colonnes);
       await refuse([z], z, message);
       expect(await ligne('zone', z.id)).toBeNull();
     });
