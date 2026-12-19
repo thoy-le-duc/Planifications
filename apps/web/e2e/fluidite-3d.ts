@@ -80,10 +80,21 @@ function scriptMesure(): void {
     courante: Courante | null;
     appels: number;
     triangles: number;
+    longues: number[];
   }
   const w = window as unknown as { __fluidite?: Etat; __fluiditeDemarrer?: () => void; __fluiditeArreter?: () => Courante[] };
   if (w.__fluidite !== undefined) return;
-  const etat: Etat = { actif: false, images: [], courante: null, appels: 0, triangles: 0 };
+  const etat: Etat = { actif: false, images: [], courante: null, appels: 0, triangles: 0, longues: [] };
+  // T115 : tâches longues du fil principal (> 50 ms) pendant le relevé : un intervalle fautif sans tâche longue vient du rendu ou de la machine, pas du JavaScript de la page.
+  let observateur: PerformanceObserver | null = null;
+  try {
+    observateur = new PerformanceObserver((liste) => {
+      if (etat.actif) for (const e of liste.getEntries()) etat.longues.push(Math.round(e.duration));
+    });
+    observateur.observe({ type: 'longtask', buffered: false });
+  } catch {
+    // navigateur sans tâches longues : le relevé reste vide
+  }
   w.__fluidite = etat;
 
   const trianglesDe = (mode: number, n: number): number => (mode === 4 ? Math.floor(n / 3) : mode === 5 || mode === 6 ? Math.max(0, n - 2) : 0);
@@ -131,10 +142,13 @@ function scriptMesure(): void {
     });
   w.__fluiditeDemarrer = () => {
     etat.images = [];
+    etat.longues = [];
     etat.courante = null;
     etat.actif = true;
   };
   w.__fluiditeArreter = () => {
+    // Les entrées arrivent en différé : on vide la file avant d'arrêter.
+    if (observateur !== null) for (const e of observateur.takeRecords()) etat.longues.push(Math.round(e.duration));
     etat.actif = false;
     return etat.images;
   };
@@ -157,6 +171,17 @@ export async function arreterImages(page: Page): Promise<ImageMesuree[]> {
   const toutes = await page.evaluate(() => (window as unknown as { __fluiditeArreter?: () => ImageMesuree[] }).__fluiditeArreter?.() ?? null);
   if (toutes === null) throw new Error('page non instrumentée : instrumenter3d(page) avant le premier goto');
   return toutes.filter((i) => i.appels > 0).map((i) => ({ js: i.js, appels: i.appels, triangles: i.triangles }));
+}
+
+/** Durées (ms) des tâches longues du fil principal relevées depuis `demarrerImages`. */
+export async function lireTachesLongues(page: Page): Promise<number[]> {
+  return page.evaluate(() => (window as unknown as { __fluidite?: { longues: number[] } }).__fluidite?.longues ?? []);
+}
+
+/** Ligne de journal : combien de tâches longues pendant la mesure, et leurs durées. */
+export async function journaliserTachesLongues(libelle: string, page: Page): Promise<void> {
+  const l = await lireTachesLongues(page);
+  console.log(`${libelle} : ${String(l.length)} tâche(s) longue(s) du fil principal (> 50 ms) : ${l.slice(0, 30).join(', ')} ms`);
 }
 
 function centile(valeurs: readonly number[], p: number): number {
