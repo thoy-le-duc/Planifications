@@ -26,7 +26,7 @@ const INSTANT = new Date('2026-10-22T07:00:00.000Z');
 describe('T58 : schéma local et règles de synchro', () => {
   it('zone gagne equipements_abri (texte JSON, facultatif) sans perdre ses colonnes', () => {
     const zone = (TABLES_LOCALES as unknown as Record<string, Record<string, string>>).zone;
-    expect(zone).toEqual({ ferme_id: 'texte', nom: 'texte', zone_parente_id: 'texte', type_abri: 'texte', surface_m2: 'reel', contour: 'texte', equipements_abri: 'texte', cree_le: 'texte', modifie_le: 'texte', supprime_le: 'texte' });
+    expect(zone).toEqual({ ferme_id: 'texte', nom: 'texte', zone_parente_id: 'texte', type_abri: 'texte', surface_m2: 'reel', contour: 'texte', equipements_abri: 'texte', chapelle_debut: 'entier', chapelle_fin: 'entier', troncon: 'entier', cree_le: 'texte', modifie_le: 'texte', supprime_le: 'texte' });
     expect(SCHEMA_LOCAL.tables.some((t) => t.name === 'zone')).toBe(true);
   });
 

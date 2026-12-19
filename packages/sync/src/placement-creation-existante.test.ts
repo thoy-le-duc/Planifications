@@ -1,7 +1,7 @@
 /**
  * T89, relecture critique (point 2) : sur une ligne déjà enregistrée, `zone_creation` et `emplacement_creation` ne servent qu'à
- * l'annulation et au rétablissement (supprime_le), et au placement d'une planche. Renommer, déplacer de zone, changer le code ou
- * les mesures : refusé, la ligne ne bouge pas. Annuler puis rétablir une création marche toujours.
+ * l'annulation et au rétablissement (supprime_le), et au placement d'une planche. T112b : une zone peut aussi changer de zone parente.
+ * Renommer, déplacer une planche de zone, changer le code ou les mesures : refusé, la ligne ne bouge pas. Annuler puis rétablir une création marche toujours.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Id } from '@planif/core';
@@ -44,12 +44,18 @@ describe('T89 : une ligne déjà enregistrée ne se modifie pas par les sortes d
 
   it.each<[string, Record<string, unknown>]>([
     ['renommer', { nom: 'Renommée' }],
-    ['changer de parente', { zone_parente_id: AUTRE_ZONE }],
     ['changer de type d’abri', { type_abri: 'serre' }],
     ['changer de surface', { surface_m2: 12 }],
   ])('zone : %s est refusé, la zone ne bouge pas', async (_cas, valeurs) => {
     await expect(placer([zone(ZONE, valeurs)])).rejects.toThrow(/déjà enregistrée/);
     expect(ligne('zone', ZONE)).toMatchObject({ nom: 'Serre', zone_parente_id: null, type_abri: 'tunnel', surface_m2: null });
+  });
+
+  // T112b : changer de zone parente (dans la même ferme) est désormais permis, pour le regroupement en serre-module. Le refus vers
+  // une zone d'une autre ferme, supprimée ou introuvable, et la boucle sont couverts par zone-module.test.ts.
+  it('zone : changer de parente dans la même ferme est accepté (T112b), le reste de la zone ne bouge pas', async () => {
+    await placer([zone(ZONE, { zone_parente_id: AUTRE_ZONE })]);
+    expect(ligne('zone', ZONE)).toMatchObject({ nom: 'Serre', zone_parente_id: AUTRE_ZONE, type_abri: 'tunnel', surface_m2: null });
   });
 
   it.each<[string, Record<string, unknown>]>([
