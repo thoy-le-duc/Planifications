@@ -79,6 +79,10 @@ import {
   PRECISION_ZONE_A_UN_CONTOUR,
   PRECISION_ZONE_ABRITEE_SUPPRIMEE,
   PRECISION_ZONE_DEJA_ABRITEE,
+  PRECISION_CHAPELLES_SANS_PARENTE,
+  PRECISION_PARENTE_SANS_GRILLE,
+  precisionChapellesHorsSerre,
+  precisionTronconHorsSerre,
   refusDuCoeur,
   refusDuPlacement,
   refusDuProfil,
@@ -139,6 +143,9 @@ function refusDeLigne(v: Extract<ResultatStructure, { ok: false }>, fermeId: str
 const COLONNES_TEXTE_JSON: ReadonlySet<string> = new Set(['contour', 'profil_croissance', 'equipements_abri']);
 
 /** Deux valeurs de placement (nombres, contours) égales, quelle que soit leur provenance (reçue, ou to_jsonb de Postgres). */
+/** T112b : place d'une zone dans la serre de sa parente (serre-module). */
+const COLONNES_PLACE_ZONE = ['chapelle_debut', 'chapelle_fin', 'troncon'] as const;
+
 const memeValeur = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** La ligne `l` (validée) est-elle un placement en vigueur (bâtiment, contour, emplacement placé, non supprimés) ? */
@@ -160,7 +167,7 @@ function estPlacee(table: TableEcrite, l: Ligne): boolean {
 /**
  * La ligne `l` (validée) touche-t-elle au placement réel par rapport à `avant` (null : création) ?
  * Q31 : réservé au gérant. Un bâtiment est toujours placé : le créer, le modifier ou le supprimer
- * touche au placement. Une zone : son contour change. Un emplacement : sa position ou son
+ * touche au placement. Une zone : son contour ou (T112b) ses chapelles changent. Un emplacement : sa position ou son
  * orientation change, ou (relecture B2) sa zone change alors qu'il est placé avant ou après : il
  * suit sa zone, donc il se déplace. Relecture B1 : rétablir une ligne placée (elle redevient un
  * placement en vigueur) y touche aussi. Supprimer une zone ou un emplacement placés, ou les
@@ -172,7 +179,8 @@ function touchePlacement(table: TableEcrite, l: Ligne, avant: Ligne | null): boo
     case 'batiment':
       return true;
     case 'zone':
-      return !memeValeur(l.contour, avant?.contour);
+      // T112b : poser une zone sur des chapelles d'une serre-module est un placement.
+      return !memeValeur(l.contour, avant?.contour) || COLONNES_PLACE_ZONE.some((c) => !memeValeur(l[c], avant?.[c]));
     case 'emplacement': {
       if (COLONNES_PLACEMENT_EMPLACEMENT.some((c) => !memeValeur(l[c], avant?.[c]))) return true;
       const place = l.placement_x_m != null || avant?.placement_x_m != null;
@@ -407,6 +415,29 @@ async function verifierZoneAbritee(tx: TransactionDb, zoneId: string, batimentId
 }
 
 /**
+ * T112b : chapelles et tronçon d'une zone (déjà de bonne forme, structure-lignes.ts) dans la grille du bâtiment non supprimé, de la
+ * ferme, qui abrite sa zone parente : fin ≤ nb_chapelles, tronçon ≤ nb_troncons (1 si nul). Sans parente, ou parente sans serre à
+ * grille : ni chapelles ni tronçon. null si tout va bien (ou si la zone n'a pas de place).
+ */
+async function verifierPlaceDansLaSerre(tx: TransactionDb, l: Ligne, parente: string | null, fermeId: string): Promise<Refus | null> {
+  const nombre = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+  const debut = nombre(l.chapelle_debut);
+  const fin = nombre(l.chapelle_fin);
+  const troncon = nombre(l.troncon);
+  if (debut === null && fin === null && troncon === null) return null;
+  if (parente === null) return invalide(PRECISION_CHAPELLES_SANS_PARENTE, fermeId);
+  const r = await tx.execute<{ nb_chapelles: number | null; nb_troncons: number | null }>(
+    sql`SELECT b.nb_chapelles, b.nb_troncons FROM batiment b
+        WHERE b.zone_id = ${parente}::uuid AND b.ferme_id = ${fermeId}::uuid AND b.supprime_le IS NULL FOR SHARE`,
+  );
+  const serre = r.rows[0];
+  if (serre?.nb_chapelles == null) return invalide(PRECISION_PARENTE_SANS_GRILLE, fermeId);
+  if (debut !== null && fin !== null && fin > serre.nb_chapelles) return invalide(precisionChapellesHorsSerre(debut, fin, serre.nb_chapelles), fermeId);
+  const troncons = serre.nb_troncons ?? 1;
+  return troncon !== null && troncon > troncons ? invalide(precisionTronconHorsSerre(troncon, troncons), fermeId) : null;
+}
+
+/**
  * Suppression douce (décisions du chef) : refusée tant que la ligne sert encore. null si elle est
  * libre, sinon le refus qui dit pourquoi.
  */
@@ -534,6 +565,11 @@ async function verifierEnBase(tx: TransactionDb, table: TableEcrite, l: Ligne, a
       const parente = valeur('zone_parente_id');
       if (refus === null && avant !== null && parente !== null && change('zone_parente_id') && (await boucleDeZones(tx, String(l.id), parente, f))) {
         refus = invalide('une zone ne se range pas dans l’une de ses sous-zones', f);
+      }
+      // T112b : la place de la zone dans la serre de sa parente, revue à la création, au rétablissement, ou quand la parente ou la
+      // place change (la serre d'un module créée plus haut dans le même lot compte).
+      if (refus === null && l.supprime_le === null && ['zone_parente_id', 'chapelle_debut', 'chapelle_fin', 'troncon'].some(change)) {
+        refus = await verifierPlaceDansLaSerre(tx, l, parente, f);
       }
       if (refus === null && l.contour !== null && change('contour')) {
         // T28s : la règle complète du cœur, avec ce que la base seule sait (un bâtiment abrite la zone).
