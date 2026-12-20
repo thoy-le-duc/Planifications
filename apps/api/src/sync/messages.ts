@@ -60,6 +60,20 @@ export const precisionChapellesHorsSerre = (debut: number, fin: number, nb: numb
   `les chapelles ${String(debut)} à ${String(fin)} sortent de la serre, qui en a ${String(nb)}`;
 export const precisionTronconHorsSerre = (troncon: number, nb: number): string => `le tronçon ${String(troncon)} sort de la serre, qui en a ${String(nb)}`;
 
+/** T112c (constat 1) : une écriture de bâtiment laisserait une zone fille hors de la grille de la serre. */
+export const precisionFilleSansSerre = (nom: string): string =>
+  `la zone « ${nom} » est posée sur des chapelles de cette serre : replacez-la ou sortez-la de la serre d’abord`;
+export const precisionFilleHorsChapelles = (nom: string, debut: number, fin: number, nb: number): string =>
+  `la serre n’aurait plus que ${String(nb)} ${nb > 1 ? 'chapelles' : 'chapelle'}, mais la zone « ${nom} » est sur les chapelles ${String(debut)} à ${String(fin)} : replacez-la d’abord`;
+export const precisionFilleHorsTroncons = (nom: string, troncon: number, nb: number): string =>
+  `la serre n’aurait plus que ${String(nb)} ${nb > 1 ? 'tronçons' : 'tronçon'}, mais la zone « ${nom} » est au tronçon ${String(troncon)} : replacez-la d’abord`;
+/** T112c (constat 2) : deux zones d'une même serre sur les mêmes chapelles du même tronçon. */
+export const precisionChevauchement = (nom: string, debut: number, fin: number): string =>
+  `cette zone chevauche « ${nom} », qui tient les chapelles ${String(debut)} à ${String(fin)} de ce tronçon : choisissez d’autres chapelles`;
+/** T112c (constat 3) : l'historique d'état d'abri d'une serre la retient. */
+export const PRECISION_HISTORIQUE_ETAT_ABRI =
+  'cette zone a un historique d’état d’abri (ouvrants, portes, chauffage, voile) au journal : elle ne se retire pas, pour garder cet historique';
+
 /** T35a : disposition des rangs inconnue dans la densité d'un itinéraire ou d'une série. */
 export const PRECISION_DISPOSITION_RANGS = 'la disposition des rangs se choisit entre alignés et en quinconce';
 

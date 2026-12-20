@@ -26,6 +26,11 @@
  * supprime pas tant que son bâtiment n'est pas supprimé ou détaché. L'origine du plan :
  * structure-origine.ts.
  *
+ * T112c (contrat : en-tête de module-suites.integration.test.ts) : un bâtiment ne laisse jamais une zone fille hors de sa grille
+ * (réduire la grille, supprimer, détacher ou ré-abriter le bâtiment est refusé tant qu'une fille vivante y a une place) ; rétablir une
+ * zone qui a des chapelles ou un tronçon est un placement (gérant) ; deux zones vivantes d'une même parente ne se chevauchent pas ;
+ * une zone dont un événement d'état d'abri de la ferme désigne l'identifiant ne se retire pas (le journal garde son historique).
+ *
  * T32c (Q35) : le profil de croissance d'une espèce (`profil_croissance`) se règle par le GÉRANT
  * seulement (droitsDuProfil) : le profil après l'écriture est comparé à celui relu en base, sous
  * le verrou de la ligne, dans la transaction du lot ; un renvoi de la même valeur reste ouvert à
@@ -81,7 +86,12 @@ import {
   PRECISION_ZONE_DEJA_ABRITEE,
   PRECISION_CHAPELLES_SANS_PARENTE,
   PRECISION_PARENTE_SANS_GRILLE,
+  PRECISION_HISTORIQUE_ETAT_ABRI,
   precisionChapellesHorsSerre,
+  precisionChevauchement,
+  precisionFilleHorsChapelles,
+  precisionFilleHorsTroncons,
+  precisionFilleSansSerre,
   precisionTronconHorsSerre,
   refusDuCoeur,
   refusDuPlacement,
@@ -182,6 +192,8 @@ function touchePlacement(table: TableEcrite, l: Ligne, avant: Ligne | null): boo
       // T112b : poser une zone sur des chapelles d'une serre-module est un placement ; changer la parente d'une zone qui a des
       // chapelles (avant ou après) aussi : c'est la déplacer d'un module à l'autre, ou l'en sortir.
       const aDesChapelles = (x: Ligne | null): boolean => x !== null && COLONNES_PLACE_ZONE.some((c) => x[c] != null);
+      // T112c (constat 2a) : rétablir une zone qui a des chapelles ou un tronçon, même sans contour, la repose dans sa serre (B1).
+      if (avant?.supprime_le != null && l.supprime_le == null && aDesChapelles(l)) return true;
       if (!memeValeur(l.contour, avant?.contour) || COLONNES_PLACE_ZONE.some((c) => !memeValeur(l[c], avant?.[c]))) return true;
       return (aDesChapelles(l) || aDesChapelles(avant)) && !memeValeur(l.zone_parente_id, avant?.zone_parente_id);
     }
@@ -441,6 +453,72 @@ async function verifierPlaceDansLaSerre(tx: TransactionDb, l: Ligne, parente: st
   return troncon !== null && troncon > troncons ? invalide(precisionTronconHorsSerre(troncon, troncons), fermeId) : null;
 }
 
+const nombreOuNul = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+
+/**
+ * T112c (constat 2b) : deux zones vivantes de la même parente, de la ferme, ne se chevauchent pas (mêmes chapelles sur le même
+ * tronçon, nul = 1). Une zone sans chapelles ne chevauche rien ; une zone écrite plus haut dans le même lot compte. null si tout va bien.
+ */
+async function verifierSansChevauchement(tx: TransactionDb, l: Ligne, parente: string | null, fermeId: string): Promise<Refus | null> {
+  const debut = nombreOuNul(l.chapelle_debut);
+  const fin = nombreOuNul(l.chapelle_fin);
+  if (parente === null || debut === null || fin === null) return null;
+  const troncon = nombreOuNul(l.troncon) ?? 1;
+  const r = await tx.execute<{ nom: string; chapelle_debut: number; chapelle_fin: number }>(
+    sql`SELECT z.nom, z.chapelle_debut, z.chapelle_fin FROM zone z
+        WHERE z.zone_parente_id = ${parente}::uuid AND z.ferme_id = ${fermeId}::uuid AND z.supprime_le IS NULL AND z.id <> ${String(l.id)}::uuid
+          AND z.chapelle_debut IS NOT NULL AND z.chapelle_fin IS NOT NULL
+          AND z.chapelle_debut <= ${fin} AND z.chapelle_fin >= ${debut} AND COALESCE(z.troncon, 1) = ${troncon}
+        ORDER BY z.chapelle_debut, z.nom LIMIT 1`,
+  );
+  const autre = r.rows[0];
+  return autre === undefined ? null : invalide(precisionChevauchement(autre.nom, autre.chapelle_debut, autre.chapelle_fin), fermeId);
+}
+
+/** Grille d'une serre : nombre de chapelles et de tronçons (1 si nul) ; null quand la serre ne donne plus de grille. */
+type Grille = { readonly chapelles: number; readonly troncons: number } | null;
+
+/**
+ * T112c (constat 1) : les zones filles vivantes de `zoneId` (de la ferme) qui ont une place tiennent-elles dans `grille` ? Sans grille
+ * (bâtiment supprimé, détaché, abrité ailleurs, grille effacée), toute fille placée retient. Une fille sans chapelles ni tronçon
+ * (téléphone d'avant la mise à jour) ne retient rien ; une fille replacée ou supprimée plus haut dans le même lot non plus.
+ */
+async function verifierFillesDansLaGrille(tx: TransactionDb, zoneId: string, grille: Grille, fermeId: string): Promise<Refus | null> {
+  const r = await tx.execute<{ nom: string; chapelle_debut: number | null; chapelle_fin: number | null; troncon: number | null }>(
+    sql`SELECT z.nom, z.chapelle_debut, z.chapelle_fin, z.troncon FROM zone z
+        WHERE z.zone_parente_id = ${zoneId}::uuid AND z.ferme_id = ${fermeId}::uuid AND z.supprime_le IS NULL
+          AND (z.chapelle_debut IS NOT NULL OR z.chapelle_fin IS NOT NULL OR z.troncon IS NOT NULL)
+        ORDER BY z.chapelle_debut NULLS LAST, z.nom`,
+  );
+  for (const f of r.rows) {
+    if (grille === null) return invalide(precisionFilleSansSerre(f.nom), fermeId);
+    if (f.chapelle_debut !== null && f.chapelle_fin !== null && f.chapelle_fin > grille.chapelles) {
+      return invalide(precisionFilleHorsChapelles(f.nom, f.chapelle_debut, f.chapelle_fin, grille.chapelles), fermeId);
+    }
+    if ((f.troncon ?? 1) > grille.troncons) return invalide(precisionFilleHorsTroncons(f.nom, f.troncon ?? 1, grille.troncons), fermeId);
+  }
+  return null;
+}
+
+/**
+ * T112c (constat 1) : un bâtiment ne laisse jamais une zone fille hors de sa grille. La zone qu'il abritait (vivant, avant) et qu'il
+ * n'abrite plus garde des filles sans place ; la zone qu'il abrite après garde des filles dans la nouvelle grille.
+ */
+async function verifierGrilleDuBatiment(tx: TransactionDb, l: Ligne, avant: Ligne | null, fermeId: string): Promise<Refus | null> {
+  const zoneDe = (x: Ligne | null): string | null => (x !== null && x.supprime_le == null && typeof x.zone_id === 'string' ? x.zone_id : null);
+  const ancienne = zoneDe(avant);
+  const nouvelle = zoneDe(l);
+  if (ancienne !== null && ancienne !== nouvelle) {
+    const refus = await verifierFillesDansLaGrille(tx, ancienne, null, fermeId);
+    if (refus !== null) return refus;
+  }
+  if (nouvelle === null) return null;
+  const grilleChange = ancienne !== nouvelle || !memeValeur(l.nb_chapelles, avant?.nb_chapelles) || !memeValeur(l.nb_troncons, avant?.nb_troncons);
+  if (!grilleChange) return null;
+  const chapelles = nombreOuNul(l.nb_chapelles);
+  return verifierFillesDansLaGrille(tx, nouvelle, chapelles === null ? null : { chapelles, troncons: nombreOuNul(l.nb_troncons) ?? 1 }, fermeId);
+}
+
 /**
  * Suppression douce (décisions du chef) : refusée tant que la ligne sert encore. null si elle est
  * libre, sinon le refus qui dit pourquoi.
@@ -472,6 +550,13 @@ async function verifierLibre(tx: TransactionDb, table: TableEcrite, id: string, 
         (await existe(tx, sql`SELECT 1 FROM emplacement e WHERE e.zone_id = ${id}::uuid AND e.ferme_id = ${fermeId}::uuid AND e.supprime_le IS NULL`)) ||
         (await existe(tx, sql`SELECT 1 FROM zone z WHERE z.zone_parente_id = ${id}::uuid AND z.ferme_id = ${fermeId}::uuid AND z.supprime_le IS NULL`));
       if (pleine) return invalide('cette zone contient encore des emplacements ou des sous-zones : supprimez-les d’abord', fermeId);
+      // T112c (constat 3) : un événement d'état d'abri de la ferme qui désigne la zone (annulations et corrections comprises) est un
+      // historique : la zone ne se retire pas (le journal ne se réécrit pas). Un événement d'une autre ferme ne compte pas.
+      const historique = await existe(
+        tx,
+        sql`SELECT 1 FROM evenement e WHERE e.ferme_id = ${fermeId}::uuid AND e.type = 'etat_abri' AND lower(e.detail ->> 'zoneId') = lower(${id})`,
+      );
+      if (historique) return invalide(PRECISION_HISTORIQUE_ETAT_ABRI, fermeId);
       // T10t : un assolement actif d'une saison non terminée la retient aussi.
       const n = await compter(tx, assolementsActifs('zone_id', id, fermeId, maintenant, true));
       return n > 0 ? invalide(`cette zone est encore prévue dans ${assolementsDuPlan(n)} : retirez-la d’abord du plan de la saison`, fermeId) : null;
@@ -573,7 +658,7 @@ async function verifierEnBase(tx: TransactionDb, table: TableEcrite, l: Ligne, a
       // T112b : la place de la zone dans la serre de sa parente, revue à la création, au rétablissement, ou quand la parente ou la
       // place change (la serre d'un module créée plus haut dans le même lot compte).
       if (refus === null && l.supprime_le === null && ['zone_parente_id', 'chapelle_debut', 'chapelle_fin', 'troncon'].some(change)) {
-        refus = await verifierPlaceDansLaSerre(tx, l, parente, f);
+        refus = (await verifierPlaceDansLaSerre(tx, l, parente, f)) ?? (await verifierSansChevauchement(tx, l, parente, f));
       }
       if (refus === null && l.contour !== null && change('contour')) {
         // T28s : la règle complète du cœur, avec ce que la base seule sait (un bâtiment abrite la zone).
@@ -585,6 +670,7 @@ async function verifierEnBase(tx: TransactionDb, table: TableEcrite, l: Ligne, a
     case 'batiment': {
       const zone = valeur('zone_id');
       if (zone !== null && l.supprime_le === null && change('zone_id')) refus = await verifierZoneAbritee(tx, zone, String(l.id), f);
+      refus ??= await verifierGrilleDuBatiment(tx, l, avant, f);
       break;
     }
     case 'emplacement': {
