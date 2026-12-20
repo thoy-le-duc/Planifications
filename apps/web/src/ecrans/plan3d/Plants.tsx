@@ -22,8 +22,7 @@ import { FORMES, FRUITS_MAX_TOTAL, instancesParForme, piedsDeGouttiere, PLANTS_M
 import type { Scene, SceneFiltree } from './scene.ts';
 import type { DetailPlant } from './geometries-plants.ts';
 
-/** T102 : en « Belle », une image tous les 80 ms au plus pour le balancement des plants en détail (la vue ne dessine rien d'autre au repos). */
-const PAS_BALANCEMENT_MS = 80;
+import { balancementEncore, imageDeBalancement, PAS_BALANCEMENT_MS } from './balancement.ts';
 
 /**
  * T102 : un matériau de feuillage qui se balance (vertex shader, sans coût sur le processeur) : le haut des plants bouge d'autant plus
@@ -69,9 +68,8 @@ export function Plants({
   /** T102 : « belle » : silhouettes plus détaillées et léger balancement ; « champ » : la silhouette simple, immobile. */
   readonly qualite?: DetailPlant;
 }) {
-  // La géométrie de chaque forme dépend du niveau de détail : il est fixé avant que les maillages soient créés.
-  rendu.fixerQualite(qualite);
   const enDetail = useRef(false);
+  const derniereActivite = useRef<number | null>(null);
   const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
   const materiau = useMemo(() => materiauFeuillage(qualite === 'belle'), [qualite]);
   useEffect(
@@ -111,6 +109,7 @@ export function Plants({
 
   // La semaine, le plan, un filtre ou les plants ont changé : le détail est refait, tous les plants visibles sont reposés.
   useLayoutEffect(() => {
+    rendu.fixerQualite(qualite);
     rendu.fixerAppelsHorsPlants(appelsHorsPlants);
     rendu.fixerPlancheActive(plancheActive);
     const { camera, size } = lireEtat();
@@ -131,11 +130,16 @@ export function Plants({
       // Les balises grandissent de loin pour rester lisibles : reposées seulement quand un cran est franchi.
       rendu.ajusterBalises();
     }
-    // Balancement (Belle seulement) : le temps avance, et une image est redemandée tant que des plants se voient en détail.
-    if (qualite === 'belle' && enDetail.current) {
-      TEMPS.value = performance.now() / 1000;
+    // Balancement (Belle seulement) : seulement pendant un geste ou une animation de caméra et 2 s après (images qui ne sont pas les siennes),
+    // jamais page cachée. Ses propres images ne comptent pas pour la qualité (balancement.ts).
+    const maintenant = performance.now();
+    if (!imageDeBalancement.attendue) derniereActivite.current = maintenant;
+    if (qualite === 'belle' && enDetail.current && balancementEncore(derniereActivite.current, maintenant, document.hidden)) {
+      TEMPS.value = maintenant / 1000;
       minuteur.current ??= setTimeout(() => {
         minuteur.current = null;
+        if (!balancementEncore(derniereActivite.current, performance.now(), document.hidden)) return;
+        imageDeBalancement.attendue = true;
         invalider();
       }, PAS_BALANCEMENT_MS);
     }
@@ -152,7 +156,7 @@ export function Plants({
             ref={(m: InstancedMesh | null) => {
               rendu.lierMaillage(forme, m);
             }}
-            args={[rendu.geometrie(forme), undefined, capacite(n)]}
+            args={[rendu.geometrie(forme, qualite), undefined, capacite(n)]}
             frustumCulled={false}
             count={0}
           >

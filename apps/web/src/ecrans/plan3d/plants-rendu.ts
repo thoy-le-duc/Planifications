@@ -238,11 +238,11 @@ export class RenduPlants {
     return this.detail === 'belle' ? TRIANGLES_BELLE[forme] : TRIANGLES_PAR_FORME[forme];
   }
 
-  geometrie(forme: FormePlant): BufferGeometry {
-    const cle = `${forme}/${this.detail}`;
+  geometrie(forme: FormePlant, detail: DetailPlant = this.detail): BufferGeometry {
+    const cle = `${forme}/${detail}`;
     let g = this.geometries.get(cle);
     if (g === undefined) {
-      g = geometriePlant(forme, this.detail);
+      g = geometriePlant(forme, detail);
       this.geometries.set(cle, g);
     }
     return g;

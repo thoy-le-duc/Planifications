@@ -27,6 +27,7 @@ import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
 import { COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
 import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
+import { imageANoter } from './balancement.ts';
 import { opaciteBache, piecesDetail } from './detail-abris.ts';
 import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limitesDeBandes } from './formes.ts';
 import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
@@ -1498,7 +1499,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       if (s.dernier >= 0) s.intervalles.push(t - s.dernier);
       s.dernier = t;
     }
-    noterImageRef.current(invalidate);
+    if (imageANoter()) noterImageRef.current(invalidate);
   }, []);
 
   const toileRef = useRef<HTMLCanvasElement>(null);
