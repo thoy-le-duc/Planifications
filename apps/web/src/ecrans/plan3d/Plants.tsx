@@ -13,13 +13,37 @@
  * tourne hors des images que la vue demande.
  */
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useMemo } from 'react';
-import type { InstancedMesh } from 'three';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { MeshLambertMaterial, type InstancedMesh } from 'three';
 import type { FormePlant } from '@planif/core/croissance';
 import { seRecolte } from './recolte.ts';
 import { capacite, type BilanPlants, type RenduPlants } from './plants-rendu.ts';
 import { FORMES, FRUITS_MAX_TOTAL, instancesParForme, piedsDeGouttiere, PLANTS_MAX_TOTAL, type PlantsPlanche } from './plants.ts';
 import type { Scene, SceneFiltree } from './scene.ts';
+import type { DetailPlant } from './geometries-plants.ts';
+
+import { balancementEncore, imageDeBalancement, PAS_BALANCEMENT_MS } from './balancement.ts';
+
+/**
+ * T102 : un matériau de feuillage qui se balance (vertex shader, sans coût sur le processeur) : le haut des plants bouge d'autant plus
+ * qu'il est haut, chaque instance dans sa propre phase. `temps` est le seul uniforme.
+ */
+const TEMPS = { value: 0 };
+function materiauFeuillage(balance: boolean): MeshLambertMaterial {
+  const m = new MeshLambertMaterial({ vertexColors: true });
+  if (!balance) return m;
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uTemps = TEMPS;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTemps;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n#ifdef USE_INSTANCING\nfloat phase = instanceMatrix[3].x * 0.9 + instanceMatrix[3].z * 0.7;\n#else\nfloat phase = 0.0;\n#endif\ntransformed.x += sin(uTemps * 1.4 + phase) * 0.04 * position.y * position.y;\ntransformed.z += cos(uTemps * 1.1 + phase) * 0.03 * position.y * position.y;',
+      );
+  };
+  m.customProgramCacheKey = () => 'feuillage-balance';
+  return m;
+}
 
 export function Plants({
   scene,
@@ -29,6 +53,7 @@ export function Plants({
   surBilan,
   appelsHorsPlants = 0,
   plancheActive = null,
+  qualite = 'champ',
 }: {
   readonly scene: Scene;
   readonly filtree: SceneFiltree;
@@ -40,7 +65,25 @@ export function Plants({
   readonly appelsHorsPlants?: number;
   /** Planche visée par « Suivant » (id) : au téléphone, sa forme passe d'abord en détail. */
   readonly plancheActive?: string | null;
+  /** T102 : « belle » : silhouettes plus détaillées et léger balancement ; « champ » : la silhouette simple, immobile. */
+  readonly qualite?: DetailPlant;
 }) {
+  const enDetail = useRef(false);
+  const derniereActivite = useRef<number | null>(null);
+  const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const materiau = useMemo(() => materiauFeuillage(qualite === 'belle'), [qualite]);
+  useEffect(
+    () => () => {
+      materiau.dispose();
+    },
+    [materiau],
+  );
+  useEffect(
+    () => () => {
+      if (minuteur.current !== null) clearTimeout(minuteur.current);
+    },
+    [],
+  );
   const invalider = useThree((s) => s.invalidate);
   const lireEtat = useThree((s) => s.get);
   const besoin = useMemo(() => {
@@ -66,19 +109,40 @@ export function Plants({
 
   // La semaine, le plan, un filtre ou les plants ont changé : le détail est refait, tous les plants visibles sont reposés.
   useLayoutEffect(() => {
+    rendu.fixerQualite(qualite);
     rendu.fixerAppelsHorsPlants(appelsHorsPlants);
     rendu.fixerPlancheActive(plancheActive);
     const { camera, size } = lireEtat();
     rendu.choisirDetail(scene, plants, camera.position.x, camera.position.y, camera.position.z, size.height, size.width);
-    surBilan(rendu.poser(scene, filtree, plants));
+    const bilan = rendu.poser(scene, filtree, plants);
+    enDetail.current = bilan.plants > 0;
+    surBilan(bilan);
     invalider();
-  }, [rendu, scene, filtree, plants, besoin, nbAccessoires, appelsHorsPlants, plancheActive, lireEtat, invalider, surBilan]);
+  }, [rendu, qualite, scene, filtree, plants, besoin, nbAccessoires, appelsHorsPlants, plancheActive, lireEtat, invalider, surBilan]);
 
   // Avant chaque image (après le vol de la caméra, avant le dessin) : le détail change-t-il ?
   useFrame(({ camera, size }) => {
-    if (rendu.choisirDetail(scene, plants, camera.position.x, camera.position.y, camera.position.z, size.height, size.width)) surBilan(rendu.poser(scene, filtree, plants));
-    // Les balises grandissent de loin pour rester lisibles : reposées seulement quand un cran est franchi.
-    else rendu.ajusterBalises();
+    if (rendu.choisirDetail(scene, plants, camera.position.x, camera.position.y, camera.position.z, size.height, size.width)) {
+      const bilan = rendu.poser(scene, filtree, plants);
+      enDetail.current = bilan.plants > 0;
+      surBilan(bilan);
+    } else {
+      // Les balises grandissent de loin pour rester lisibles : reposées seulement quand un cran est franchi.
+      rendu.ajusterBalises();
+    }
+    // Balancement (Belle seulement) : seulement pendant un geste ou une animation de caméra et 2 s après (images qui ne sont pas les siennes),
+    // jamais page cachée. Ses propres images ne comptent pas pour la qualité (balancement.ts).
+    const maintenant = performance.now();
+    if (!imageDeBalancement.attendue) derniereActivite.current = maintenant;
+    if (qualite === 'belle' && enDetail.current && balancementEncore(derniereActivite.current, maintenant, document.hidden)) {
+      TEMPS.value = maintenant / 1000;
+      minuteur.current ??= setTimeout(() => {
+        minuteur.current = null;
+        if (!balancementEncore(derniereActivite.current, performance.now(), document.hidden)) return;
+        imageDeBalancement.attendue = true;
+        invalider();
+      }, PAS_BALANCEMENT_MS);
+    }
   }, 0.5);
 
   return (
@@ -88,15 +152,15 @@ export function Plants({
         if (n === undefined) return null;
         return (
           <instancedMesh
-            key={`${forme}${String(capacite(n))}`}
+            key={`${forme}${String(capacite(n))}${qualite}`}
             ref={(m: InstancedMesh | null) => {
               rendu.lierMaillage(forme, m);
             }}
-            args={[rendu.geometrie(forme), undefined, capacite(n)]}
+            args={[rendu.geometrie(forme, qualite), undefined, capacite(n)]}
             frustumCulled={false}
             count={0}
           >
-            <meshLambertMaterial vertexColors />
+            <primitive object={materiau} attach="material" />
           </instancedMesh>
         );
       })}

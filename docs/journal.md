@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-20 — T102 : serres et plants crédibles en 3D (accord de Théophane)
+
+- **Fait** : les tunnels ont leurs arceaux tous les 2 m (21 pour 40 m), une bâche translucide qui s'éclaircit quand on s'approche, et une porte à chaque pignon. Les serres chapelles ont une chapelle par travée de la grille, avec faîtières et lisses. Les plants ont une silhouette par grande famille (feuilles, fruits palissés, racines, fraisiers), avec une seule géométrie par silhouette. En « Belle », plus de facettes et un léger balancement, seulement pendant un geste et 2 s après. Captures : `docs/suivi/T102-champ.png` et `docs/suivi/T102-belle.png`.
+- **Décidé** : l'emprise est testée au centimètre (rien d'inventé, T91). La bâche et ses bouts sont fusionnés en une seule géométrie, pour garder les bornes d'appels de dessin. `jsVue3dGzKio` passe de 217,5 à 218,5 Kio (214,03 mesurés + 4 Kio de marge T71). La relecture a trouvé un bloquant, corrigé : le balancement redessinait sans fin et faisait retomber « Belle » en « Champ » au bout de 3 s. Un e2e le garde maintenant.
+- **Bloquant** : rien. Accord de Théophane le 20 décembre (« C'est mieux »), fusionné. Restent ouverts : les lisses ne changent pas de couleur sous le filtre « Serres » ; la bâche reste continue au-dessus des allées d'une serre à plusieurs tronçons ; `vue-3d-qualite` échoue parfois en local, aussi sans T102.
+
 ## 2026-12-20 — T112c : serre-module, le plan reste cohérent quand on le retouche
 
 - **Fait** : sur le téléphone comme sur le serveur, refus avec un message qui nomme la zone quand on réduit la grille d'un module occupé, retire, détache ou ré-abrite son bâtiment, quand deux zones d'un module se chevauchent, ou quand un équipier rétablit une zone à chapelles (réservé au gérant). « Regrouper » est désactivé, avec un message, si une serre à retirer a un historique d'état d'abri. Le comportement actuel des équipiers sur les zones sans chapelles est figé par des tests. Relecture critique sans bloquant, donc pas de contre-relecture.

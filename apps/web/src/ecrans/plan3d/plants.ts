@@ -73,6 +73,30 @@ export const TRIANGLES_PAR_FORME: Readonly<Record<FormePlant, number>> = {
   'arbre-ou-liane': 50,
   'bulbe-ou-racine': 40,
 };
+/**
+ * T102 : triangles de chaque silhouette en « Belle » (folioles, lobes, fanes en plus), vérifiés sur les géométries par
+ * silhouettes-plants.test.ts ; jamais plus du double de la silhouette simple.
+ */
+export const TRIANGLES_BELLE: Readonly<Record<FormePlant, number>> = {
+  'erige-tuteure': 80,
+  rosette: 74,
+  touffe: 80,
+  rampant: 99,
+  buisson: 86,
+  'arbre-ou-liane': 86,
+  'bulbe-ou-racine': 64,
+};
+/** T102 : les quatre grandes familles de silhouettes, et les formes de croissance (T32a) que chacune regroupe. */
+export const FAMILLES_SILHOUETTE: Readonly<Record<'feuilles' | 'fruits-palisses' | 'racines' | 'fraisiers', readonly FormePlant[]>> = {
+  feuilles: ['rosette', 'touffe', 'buisson'],
+  'fruits-palisses': ['erige-tuteure', 'arbre-ou-liane'],
+  racines: ['bulbe-ou-racine'],
+  fraisiers: ['rampant'],
+};
+export function familleDeSilhouette(forme: FormePlant): keyof typeof FAMILLES_SILHOUETTE {
+  const famille = (Object.keys(FAMILLES_SILHOUETTE) as (keyof typeof FAMILLES_SILHOUETTE)[]).find((f) => FAMILLES_SILHOUETTE[f].includes(forme));
+  return famille ?? 'feuilles';
+}
 /** Les formes, dans un ordre fixe (un InstancedMesh chacune, 7 au plus). */
 export const FORMES: readonly FormePlant[] = ['erige-tuteure', 'rosette', 'touffe', 'rampant', 'buisson', 'arbre-ou-liane', 'bulbe-ou-racine'];
 

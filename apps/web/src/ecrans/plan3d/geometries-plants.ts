@@ -138,8 +138,59 @@ const CONSTRUCTEURS: Readonly<Record<FormePlant, () => Facettes>> = {
   'bulbe-ou-racine': () => lames(10, 0.1, 0.07, 0.25, [1, 0.75]),
 };
 
-export function geometriePlant(forme: FormePlant): BufferGeometry {
-  return CONSTRUCTEURS[forme]().geometrie();
+/** Niveau de détail d'une silhouette : « champ », la silhouette simple ; « belle » (T102), quelques facettes de plus (folioles, lobes, fanes). */
+export type DetailPlant = 'champ' | 'belle';
+
+/** T102 — ce que « Belle » ajoute à chaque silhouette, dans le même cube de 1 m de haut et 1 m de large. */
+const AJOUTS_BELLE: Readonly<Record<FormePlant, (f: Facettes) => void>> = {
+  // Folioles : une seconde haie, plus étroite, qui donne du relief au feuillage palissé.
+  'erige-tuteure': (f) => {
+    f.haie(4, [[0.2, 0.4], [0.55, 0.34], [0.85, 0.14]], 0.9);
+  },
+  // Feuilles du cœur, dressées au centre de la rosette.
+  rosette: (f) => {
+    for (let i = 0; i < 8; i += 1) {
+      const a = (2 * Math.PI * i) / 8;
+      f.tronc(4, 0, 0.08, 0.5, 0, 0.9, 0.12 * Math.cos(a), 0.12 * Math.sin(a), 0.2 * Math.cos(a), 0.2 * Math.sin(a));
+    }
+  },
+  touffe: (f) => {
+    for (let i = 0; i < 8; i += 1) {
+      const a = (2 * Math.PI * i) / 8 + Math.PI / 8;
+      f.tronc(4, 0, 0.07, 0.6, 0, 0.9, 0.18 * Math.cos(a), 0.18 * Math.sin(a), 0.21 * Math.cos(a), 0.21 * Math.sin(a));
+    }
+  },
+  // Trois petits lobes d'appoint entre les grands : le fraisier s'étale en couronne.
+  rampant: (f) => {
+    for (let i = 0; i < 3; i += 1) {
+      const a = (2 * Math.PI * i) / 3 + Math.PI / 3;
+      f.tronc(5, 0, 0.12, 0.7, 0.07, 0.9, 0.36 * Math.cos(a), 0.36 * Math.sin(a), 0, 0, true);
+    }
+  },
+  // Deux lobes sur les flancs du dôme.
+  buisson: (f) => {
+    for (const sens of [-1, 1]) f.tronc(6, 0, 0.15, 0.6, 0.1, 0.9, 0.3 * sens, 0, 0, 0, true);
+  },
+  // Trois grappes de feuillage qui pendent sous la couronne.
+  'arbre-ou-liane': (f) => {
+    for (let i = 0; i < 3; i += 1) {
+      const a = (2 * Math.PI * i) / 3;
+      f.tronc(6, 0.25, 0.12, 0.45, 0.2, 0.9, 0.28 * Math.cos(a), 0.28 * Math.sin(a));
+    }
+  },
+  // Fanes plus fournies.
+  'bulbe-ou-racine': (f) => {
+    for (let i = 0; i < 6; i += 1) {
+      const a = (2 * Math.PI * i) / 6 + Math.PI / 6;
+      f.tronc(4, 0, 0.05, 0.55, 0, 0.9, 0.2 * Math.cos(a), 0.2 * Math.sin(a), 0.11 * Math.cos(a), 0.11 * Math.sin(a));
+    }
+  },
+};
+
+export function geometriePlant(forme: FormePlant, detail: DetailPlant = 'champ'): BufferGeometry {
+  const f = CONSTRUCTEURS[forme]();
+  if (detail === 'belle') AJOUTS_BELLE[forme](f);
+  return f.geometrie();
 }
 
 /**

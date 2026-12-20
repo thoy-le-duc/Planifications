@@ -27,7 +27,9 @@ import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
 import { COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
 import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
-import { empreinteDe, geometrieArceau, geometrieBache, geometrieBout, geometrieMurs, limitesDeBandes } from './formes.ts';
+import { imageANoter } from './balancement.ts';
+import { opaciteBache, piecesDetail } from './detail-abris.ts';
+import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limitesDeBandes } from './formes.ts';
 import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
 import type { Lumiere } from './lumiere.ts';
 import { BACHE, GRAVIER, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
@@ -372,9 +374,9 @@ export function appelsHorsPlants(scene: Scene): number {
   const chemins = (scene.chemins ?? []).some((c) => c.segments.length > 0) ? 1 : 0;
   // T58 : ouvrants relevés et portes ouvertes des serres, un InstancedMesh.
   const ouvrants = panneauxOuverts(serres).length > 0 ? 1 : 0;
-  // T108 : poteaux et gouttières des serres en grille, un InstancedMesh.
-  const structure = piecesDeStructure(serres).length > 0 ? 1 : 0;
-  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 2 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants;
+  // T108, T102 : poteaux, gouttières, faîtières, lisses et portes des serres, un InstancedMesh.
+  const structure = serres.length > 0 ? 1 : 0;
+  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants;
 }
 
 /** T61 : les chemins au sol, une bande plate par segment, en UN InstancedMesh (géométrie unique, échelle par bande). */
@@ -492,8 +494,7 @@ const PART_MURS = 0.72;
 const arceauEpais = (largeurNef: number, hauteurArc: number): number => Math.sqrt(largeurNef * hauteurArc);
 
 /**
- * Les bâtiments. Serres : une bâche par chapelle (demi-cylindre translucide), un bout à chaque
- * extrémité et un arceau tous les 2 m environ, chacun en UN InstancedMesh ; volumes simples (hangar,
+ * Les bâtiments. Serres : une bâche fermée par chapelle (demi-cylindre translucide et ses deux bouts, T102) et un arceau tous les 2 m environ, chacun en UN InstancedMesh ; volumes simples (hangar,
  * magasin…) : murs et toit, chacun en un InstancedMesh. Les géométries sont uniques ; seule l'échelle
  * de l'instance change d'un bâtiment à l'autre. Les matrices se posent quand le plan change.
  */
@@ -503,7 +504,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const volumes = useMemo(() => scene.batiments.filter((b) => b.forme === 'volume'), [scene.batiments]);
   const nefs = serres.reduce((n, b) => n + b.nefs, 0);
   const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
-  const formes = useMemo(() => ({ arceau: geometrieArceau(), bache: geometrieBache(), bout: geometrieBout(), murs: geometrieMurs(), mursBatis: geometrieMursBatis(), toit: geometrieToitJeu() }), []);
+  const formes = useMemo(() => ({ arceau: geometrieArceau(), bache: geometrieBacheFermee(), murs: geometrieMurs(), mursBatis: geometrieMursBatis(), toit: geometrieToitJeu() }), []);
   useEffect(
     () => () => {
       for (const g of Object.values(formes)) g.dispose();
@@ -513,10 +514,11 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const opacite = serres[0]?.opacite ?? 0.2;
   const mArceaux = useRef<InstancedMesh>(null);
   const mBaches = useRef<InstancedMesh>(null);
-  const mBouts = useRef<InstancedMesh>(null);
   const mMurs = useRef<InstancedMesh>(null);
   const mStructure = useRef<InstancedMesh>(null);
-  const structure = useMemo(() => piecesDeStructure(serres), [serres]);
+  const structure = useMemo(() => [...piecesDeStructure(serres), ...piecesDetail(serres)], [serres]);
+  // T102 : la bâche s'éclaircit quand la caméra approche (sauf sous le filtre « Serres », qui a besoin d'une teinte lisible).
+  const matBache = useRef<MeshStandardMaterial>(null);
   const mToits = useRef<InstancedMesh>(null);
 
   useLayoutEffect(() => {
@@ -530,7 +532,6 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
     };
     let iArceau = 0;
     let iBache = 0;
-    let iBout = 0;
     for (const b of serres) {
       const cos = Math.cos(b.angle);
       const sin = Math.sin(b.angle);
@@ -541,11 +542,6 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       for (let j = 0; j < b.nefs; j += 1) {
         poser(mBaches.current, iBache, b.x + lx(j) * cos, 0, b.z - lx(j) * sin, b.angle, largeurNef, hauteurArc, b.profondeur);
         iBache += 1;
-        for (const sens of [1, -1]) {
-          const lz = (sens * b.profondeur) / 2;
-          poser(mBouts.current, iBout, b.x + lx(j) * cos + lz * sin, 0, b.z - lx(j) * sin + lz * cos, sens === 1 ? b.angle : b.angle + Math.PI, largeurNef, hauteurArc, 1);
-          iBout += 1;
-        }
         for (const lz of b.arceaux) {
           poser(mArceaux.current, iArceau, b.x + lx(j) * cos + lz * sin, 0, b.z - lx(j) * sin + lz * cos, b.angle, largeurNef, hauteurArc, arceauEpais(largeurNef, hauteurArc));
           iArceau += 1;
@@ -560,15 +556,11 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
     // T58 : filtre « Serres » : chaque bâche prend la couleur de son abri (ouvert, fermé, estompé).
     if (couleurs !== null) {
       let iB = 0;
-      let iE = 0;
       for (const b of serres) {
         couleur.set(couleurs.get(b.id) ?? b.couleur);
         for (let j = 0; j < b.nefs; j += 1) {
           mBaches.current?.setColorAt(iB, couleur);
           iB += 1;
-          mBouts.current?.setColorAt(iE, couleur);
-          mBouts.current?.setColorAt(iE + 1, couleur);
-          iE += 2;
         }
       }
     }
@@ -579,7 +571,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       poser(mToits.current, i, b.x, murs, b.z, b.angle, b.largeur + 1.2, b.hauteur - murs, b.profondeur + 1);
       mToits.current?.setColorAt(i, couleur.set(teinteToit(b.type)));
     });
-    for (const m of [mStructure.current, mArceaux.current, mBaches.current, mBouts.current, mMurs.current, mToits.current]) {
+    for (const m of [mStructure.current, mArceaux.current, mBaches.current, mMurs.current, mToits.current]) {
       if (m === null) continue;
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor !== null) m.instanceColor.needsUpdate = true;
@@ -587,6 +579,17 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
     }
     invalider();
   }, [serres, volumes, structure, couleurs, invalider]);
+
+  useFrame(({ camera }) => {
+    if (couleurs !== null || serres.length === 0) return;
+    let distance = Infinity;
+    for (const b of serres) {
+      const horizontale = Math.max(0, Math.hypot(camera.position.x - b.x, camera.position.z - b.z) - Math.max(b.largeur, b.profondeur) / 2);
+      distance = Math.min(distance, Math.hypot(horizontale, camera.position.y));
+    }
+    const o = opaciteBache(Math.max(opacite, OPACITE_BACHE_RENDUE), distance);
+    if (matBache.current !== null) matBache.current.opacity = o;
+  });
 
   // T58 : filtre « Serres » allumé : bâches teintées par instance (matériau blanc), plus opaques ;
   // la clé change avec lui, pour que l'éteindre rende des maillages sans teinte.
@@ -609,10 +612,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       {nefs > 0 && (
         <>
           <instancedMesh key={`b${String(nefs)}${teinte}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false} renderOrder={1}>
-            <meshStandardMaterial color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
-          </instancedMesh>
-          <instancedMesh key={`e${String(nefs)}${teinte}`} ref={mBouts} args={[formes.bout, undefined, 2 * nefs]} frustumCulled={false} renderOrder={1}>
-            <meshStandardMaterial color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
+            <meshStandardMaterial ref={matBache} color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
           </instancedMesh>
         </>
       )}
@@ -1499,7 +1499,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       if (s.dernier >= 0) s.intervalles.push(t - s.dernier);
       s.dernier = t;
     }
-    noterImageRef.current(invalidate);
+    if (imageANoter()) noterImageRef.current(invalidate);
   }, []);
 
   const toileRef = useRef<HTMLCanvasElement>(null);
@@ -1718,7 +1718,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         <Chemins scene={geometrie} />
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
-        {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} />}
+        {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
         <Camera rayon={rayon} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} surGlisse={surGlisse} />
         <Rendu surImage={surImage} />
       </GardeErreur>,

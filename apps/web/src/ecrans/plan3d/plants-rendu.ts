@@ -6,7 +6,7 @@
  */
 import { Color, Object3D, type BufferGeometry, type InstancedMesh } from 'three';
 import type { FormePlant } from '@planif/core/croissance';
-import { geometrieFruit, geometriePlant } from './geometries-plants.ts';
+import { geometrieFruit, geometriePlant, type DetailPlant } from './geometries-plants.ts';
 import {
   ENVELOPPE_TRIANGLES_PLANTS,
   ENVELOPPE_TRIANGLES_PLANTS_ETROIT,
@@ -17,6 +17,7 @@ import {
   piedsDeGouttiere,
   plantsVisibles,
   PLANTS_MAX_TOTAL,
+  TRIANGLES_BELLE,
   TRIANGLES_PAR_FORME,
   type PlantsPlanche,
 } from './plants.ts';
@@ -156,7 +157,9 @@ export class RenduPlants {
   /** Rang de la première balise dans son maillage (derrière les fruits quand ils partagent le même). */
   private decalageBalises = 0;
   private camera: { readonly x: number; readonly y: number; readonly z: number } | null = null;
-  private readonly geometries = new Map<FormePlant, BufferGeometry>();
+  private readonly geometries = new Map<string, BufferGeometry>();
+  /** T102 : « belle » dessine des silhouettes plus détaillées (une seule géométrie par forme et par niveau, partagée par toutes les instances). */
+  private detail: DetailPlant = 'champ';
   private readonly temporaire = new Object3D();
   private readonly couleur = new Color();
   private readonly melangeFeuillage = new Color();
@@ -226,11 +229,21 @@ export class RenduPlants {
     return this.geometrieFruit();
   }
 
-  geometrie(forme: FormePlant): BufferGeometry {
-    let g = this.geometries.get(forme);
+  /** T102 : la qualité de la vue (« belle » : silhouettes détaillées). Le choix du détail est refait par la vue au changement. */
+  fixerQualite(q: DetailPlant): void {
+    this.detail = q;
+  }
+
+  private triangles(forme: FormePlant): number {
+    return this.detail === 'belle' ? TRIANGLES_BELLE[forme] : TRIANGLES_PAR_FORME[forme];
+  }
+
+  geometrie(forme: FormePlant, detail: DetailPlant = this.detail): BufferGeometry {
+    const cle = `${forme}/${detail}`;
+    let g = this.geometries.get(cle);
     if (g === undefined) {
-      g = geometriePlant(forme);
-      this.geometries.set(forme, g);
+      g = geometriePlant(forme, detail);
+      this.geometries.set(cle, g);
     }
     return g;
   }
@@ -259,7 +272,7 @@ export class RenduPlants {
       const d = Math.hypot(v.x - x, y, v.z - z);
       // Un fruit se voit de plus loin que son plant n'est large : il reste affiché sur la masse de la planche (T32e).
       if (p.fruitsParPlant > 0 && plantsVisibles(p.tailleFruitM, d, hauteurPx, CHAMP_DEGRES, FRUIT_VISIBLE_PX)) fruitables.push({ i, d, n: p.nombre });
-      if (plantsVisibles(Math.max(p.echelleHorizontale, p.echelleVerticale / HAUTEUR_POUR_LARGEUR), d, hauteurPx, CHAMP_DEGRES)) candidates.push({ i, d, n: p.nombre, t: p.nombre * TRIANGLES_PAR_FORME[p.forme], forme: p.forme });
+      if (plantsVisibles(Math.max(p.echelleHorizontale, p.echelleVerticale / HAUTEUR_POUR_LARGEUR), d, hauteurPx, CHAMP_DEGRES)) candidates.push({ i, d, n: p.nombre, t: p.nombre * this.triangles(p.forme), forme: p.forme });
     });
     // La planche active d'abord, puis la distance ; à distance égale, l'ordre de la scène départage.
     const active = this.plancheActive === null ? -1 : scene.volumes.findIndex((v) => v.id === this.plancheActive);
