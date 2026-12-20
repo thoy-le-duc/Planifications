@@ -91,7 +91,7 @@ import {
   precisionChevauchement,
   precisionFilleHorsChapelles,
   precisionFilleHorsTroncons,
-  precisionFilleSansSerre,
+  precisionFillesSansSerre,
   precisionTronconHorsSerre,
   refusDuCoeur,
   refusDuPlacement,
@@ -453,17 +453,22 @@ async function verifierPlaceDansLaSerre(tx: TransactionDb, l: Ligne, parente: st
   return troncon !== null && troncon > troncons ? invalide(precisionTronconHorsSerre(troncon, troncons), fermeId) : null;
 }
 
-const nombreOuNul = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+/** T112c : lignes notées par le lot pour sa fin (id de zone → index de sa dernière écriture et ferme). */
+export type ZonesNotees = Map<string, { readonly index: number; readonly fermeId: string }>;
 
 /**
- * T112c (constat 2b) : zones posées, déplacées ou rétablies dans un lot (id → index de sa dernière écriture et ferme), dont le
- * chevauchement se vérifie une fois tout le lot écrit (verifierChevauchementsFinDeLot).
+ * T112c : ce que le lot vérifie une fois tout écrit (verifierStructureFinDeLot). `zones` : zones posées, déplacées ou rétablies dans
+ * une serre (constat 2b, chevauchement) ; `modules` : zones dont un bâtiment a changé la grille, ou qu'il a cessé d'abriter (constat 1).
+ * Vérifier en fin de lot laisse le téléphone écrire dans l'ordre qu'il veut (retrait d'une serre et de ses zones, permutation de zones),
+ * pourvu que l'état final soit cohérent.
  */
-export type ZonesPlacees = Map<string, { readonly index: number; readonly fermeId: string }>;
+export interface FinDeLotStructure {
+  readonly zones: ZonesNotees;
+  readonly modules: ZonesNotees;
+}
 
-/** Ce qu'une écriture de structure note pour la fin du lot : la table des zones placées et l'index de l'écriture. */
-export interface SuiviDuLot {
-  readonly zones: ZonesPlacees;
+/** Ce qu'une écriture de structure note pour la fin du lot, et son index dans le lot. */
+export interface SuiviDuLot extends FinDeLotStructure {
   readonly index: number;
 }
 
@@ -475,15 +480,73 @@ function zonePlacee(table: TableEcrite, l: Ligne, avant: Ligne | null): boolean 
 }
 
 /**
- * T112c (constat 2b) : deux zones vivantes de la même parente, de la ferme, ne se chevauchent pas (mêmes chapelles sur le même
- * tronçon, nul = 1), une fois tout le lot écrit : un regroupement qui permute des zones passe par des états intermédiaires sans
- * compter. Seules les zones posées, déplacées ou rétablies par le lot sont examinées (un chevauchement d'avant T112c ne bloque pas un
- * simple renommage), la dernière écrite d'abord : c'est elle qui est refusée. Une zone sans chapelles ne chevauche rien. null si tout
- * va bien, sinon l'index de l'écriture fautive et le refus.
+ * Zones dont les filles sont à revoir après l'écriture du bâtiment `l` (`avant` : null à la création) : celle qu'il abritait, vivant,
+ * et n'abrite plus (supprimé, détaché, abrité ailleurs) ; celle qu'il abrite après, si sa grille change pour elle.
  */
-export async function verifierChevauchementsFinDeLot(tx: TransactionDb, zones: ZonesPlacees): Promise<{ readonly index: number; readonly refus: Refus } | null> {
-  const ordre = [...zones.entries()].sort(([, a], [, b]) => b.index - a.index);
-  for (const [id, { index, fermeId }] of ordre) {
+function modulesTouches(table: TableEcrite, l: Ligne, avant: Ligne | null): string[] {
+  if (table !== 'batiment') return [];
+  const zoneDe = (x: Ligne | null): string | null => (x !== null && x.supprime_le == null && typeof x.zone_id === 'string' ? x.zone_id : null);
+  const ancienne = zoneDe(avant);
+  const nouvelle = zoneDe(l);
+  const grilleChange = ancienne !== nouvelle || !memeValeur(l.nb_chapelles, avant?.nb_chapelles) || !memeValeur(l.nb_troncons, avant?.nb_troncons);
+  return [...(ancienne !== null && ancienne !== nouvelle ? [ancienne] : []), ...(nouvelle !== null && grilleChange ? [nouvelle] : [])];
+}
+
+/** Note dans `suivi` ce que l'écriture de `l` (après `avant`) demande de vérifier en fin de lot. */
+function noter(suivi: SuiviDuLot, table: TableEcrite, l: Ligne, avant: Ligne | null, fermeId: string): void {
+  const note = { index: suivi.index, fermeId };
+  if (zonePlacee(table, l, avant)) suivi.zones.set(String(l.id), note);
+  for (const z of modulesTouches(table, l, avant)) suivi.modules.set(z, note);
+}
+
+/** « « A » », « « A » et « B » », « « A », « B », « C » et 2 autres » : les noms des zones, trois au plus. */
+function nomsDeZones(noms: readonly string[]): string {
+  const cites = noms.slice(0, 3).map((n) => `« ${n} »`);
+  const reste = noms.length - cites.length;
+  return enumerer(reste > 0 ? [...cites, `${String(reste)} ${reste > 1 ? 'autres' : 'autre'}`] : cites);
+}
+
+/**
+ * T112c (constat 1) : les zones filles vivantes de `zoneId`, de la ferme, qui ont une place tiennent dans la grille du bâtiment
+ * vivant qui abrite `zoneId` APRÈS le lot ; sans bâtiment, ou sans grille, aucune fille ne garde de place. Une fille sans chapelles ni
+ * tronçon (téléphone d'avant la mise à jour) ne retient rien. null si tout va bien.
+ */
+async function verifierFillesDansLaGrille(tx: TransactionDb, zoneId: string, fermeId: string): Promise<Refus | null> {
+  const b = await tx.execute<{ nb_chapelles: number | null; nb_troncons: number | null }>(
+    sql`SELECT b.nb_chapelles, b.nb_troncons FROM batiment b WHERE b.zone_id = ${zoneId}::uuid AND b.ferme_id = ${fermeId}::uuid AND b.supprime_le IS NULL`,
+  );
+  const serre = b.rows[0];
+  const r = await tx.execute<{ nom: string; chapelle_debut: number | null; chapelle_fin: number | null; troncon: number | null }>(
+    sql`SELECT z.nom, z.chapelle_debut, z.chapelle_fin, z.troncon FROM zone z
+        WHERE z.zone_parente_id = ${zoneId}::uuid AND z.ferme_id = ${fermeId}::uuid AND z.supprime_le IS NULL
+          AND (z.chapelle_debut IS NOT NULL OR z.chapelle_fin IS NOT NULL OR z.troncon IS NOT NULL)
+        ORDER BY z.chapelle_debut NULLS LAST, z.nom`,
+  );
+  if (r.rows.length === 0) return null;
+  if (serre?.nb_chapelles == null) return invalide(precisionFillesSansSerre(nomsDeZones(r.rows.map((f) => f.nom)), r.rows.length), fermeId);
+  const troncons = serre.nb_troncons ?? 1;
+  for (const f of r.rows) {
+    if (f.chapelle_debut !== null && f.chapelle_fin !== null && f.chapelle_fin > serre.nb_chapelles) {
+      return invalide(precisionFilleHorsChapelles(f.nom, f.chapelle_debut, f.chapelle_fin, serre.nb_chapelles), fermeId);
+    }
+    if ((f.troncon ?? 1) > troncons) return invalide(precisionFilleHorsTroncons(f.nom, f.troncon ?? 1, troncons), fermeId);
+  }
+  return null;
+}
+
+/**
+ * T112c : vérifications de fin de lot (FinDeLotStructure), la dernière écriture notée d'abord : c'est elle qui est refusée. D'abord la
+ * grille des modules (constat 1), puis le chevauchement des zones (constat 2b : mêmes chapelles sur le même tronçon, nul = 1, sous la
+ * même parente ; seules les zones posées, déplacées ou rétablies par le lot sont examinées, si bien qu'un chevauchement d'avant T112c
+ * ne bloque pas un simple renommage). null si tout va bien, sinon l'index de l'écriture fautive et le refus.
+ */
+export async function verifierStructureFinDeLot(tx: TransactionDb, fin: FinDeLotStructure): Promise<{ readonly index: number; readonly refus: Refus } | null> {
+  const parIndex = (m: ZonesNotees) => [...m.entries()].sort(([, a], [, b]) => b.index - a.index);
+  for (const [zoneId, { index, fermeId }] of parIndex(fin.modules)) {
+    const refus = await verifierFillesDansLaGrille(tx, zoneId, fermeId);
+    if (refus !== null) return { index, refus };
+  }
+  for (const [id, { index, fermeId }] of parIndex(fin.zones)) {
     const r = await tx.execute<{ nom: string; chapelle_debut: number; chapelle_fin: number }>(
       sql`SELECT a.nom, a.chapelle_debut, a.chapelle_fin FROM zone z JOIN zone a
             ON a.zone_parente_id = z.zone_parente_id AND a.ferme_id = z.ferme_id AND a.id <> z.id AND a.supprime_le IS NULL
@@ -497,50 +560,6 @@ export async function verifierChevauchementsFinDeLot(tx: TransactionDb, zones: Z
     if (autre !== undefined) return { index, refus: invalide(precisionChevauchement(autre.nom, autre.chapelle_debut, autre.chapelle_fin), fermeId) };
   }
   return null;
-}
-
-/** Grille d'une serre : nombre de chapelles et de tronçons (1 si nul) ; null quand la serre ne donne plus de grille. */
-type Grille = { readonly chapelles: number; readonly troncons: number } | null;
-
-/**
- * T112c (constat 1) : les zones filles vivantes de `zoneId` (de la ferme) qui ont une place tiennent-elles dans `grille` ? Sans grille
- * (bâtiment supprimé, détaché, abrité ailleurs, grille effacée), toute fille placée retient. Une fille sans chapelles ni tronçon
- * (téléphone d'avant la mise à jour) ne retient rien ; une fille replacée ou supprimée plus haut dans le même lot non plus.
- */
-async function verifierFillesDansLaGrille(tx: TransactionDb, zoneId: string, grille: Grille, fermeId: string): Promise<Refus | null> {
-  const r = await tx.execute<{ nom: string; chapelle_debut: number | null; chapelle_fin: number | null; troncon: number | null }>(
-    sql`SELECT z.nom, z.chapelle_debut, z.chapelle_fin, z.troncon FROM zone z
-        WHERE z.zone_parente_id = ${zoneId}::uuid AND z.ferme_id = ${fermeId}::uuid AND z.supprime_le IS NULL
-          AND (z.chapelle_debut IS NOT NULL OR z.chapelle_fin IS NOT NULL OR z.troncon IS NOT NULL)
-        ORDER BY z.chapelle_debut NULLS LAST, z.nom`,
-  );
-  for (const f of r.rows) {
-    if (grille === null) return invalide(precisionFilleSansSerre(f.nom), fermeId);
-    if (f.chapelle_debut !== null && f.chapelle_fin !== null && f.chapelle_fin > grille.chapelles) {
-      return invalide(precisionFilleHorsChapelles(f.nom, f.chapelle_debut, f.chapelle_fin, grille.chapelles), fermeId);
-    }
-    if ((f.troncon ?? 1) > grille.troncons) return invalide(precisionFilleHorsTroncons(f.nom, f.troncon ?? 1, grille.troncons), fermeId);
-  }
-  return null;
-}
-
-/**
- * T112c (constat 1) : un bâtiment ne laisse jamais une zone fille hors de sa grille. La zone qu'il abritait (vivant, avant) et qu'il
- * n'abrite plus garde des filles sans place ; la zone qu'il abrite après garde des filles dans la nouvelle grille.
- */
-async function verifierGrilleDuBatiment(tx: TransactionDb, l: Ligne, avant: Ligne | null, fermeId: string): Promise<Refus | null> {
-  const zoneDe = (x: Ligne | null): string | null => (x !== null && x.supprime_le == null && typeof x.zone_id === 'string' ? x.zone_id : null);
-  const ancienne = zoneDe(avant);
-  const nouvelle = zoneDe(l);
-  if (ancienne !== null && ancienne !== nouvelle) {
-    const refus = await verifierFillesDansLaGrille(tx, ancienne, null, fermeId);
-    if (refus !== null) return refus;
-  }
-  if (nouvelle === null) return null;
-  const grilleChange = ancienne !== nouvelle || !memeValeur(l.nb_chapelles, avant?.nb_chapelles) || !memeValeur(l.nb_troncons, avant?.nb_troncons);
-  if (!grilleChange) return null;
-  const chapelles = nombreOuNul(l.nb_chapelles);
-  return verifierFillesDansLaGrille(tx, nouvelle, chapelles === null ? null : { chapelles, troncons: nombreOuNul(l.nb_troncons) ?? 1 }, fermeId);
 }
 
 /**
@@ -694,7 +713,6 @@ async function verifierEnBase(tx: TransactionDb, table: TableEcrite, l: Ligne, a
     case 'batiment': {
       const zone = valeur('zone_id');
       if (zone !== null && l.supprime_le === null && change('zone_id')) refus = await verifierZoneAbritee(tx, zone, String(l.id), f);
-      refus ??= await verifierGrilleDuBatiment(tx, l, avant, f);
       break;
     }
     case 'emplacement': {
@@ -904,7 +922,7 @@ async function creer(
     return invalide(PRECISION_EXISTE_DEJA, (await deLaFerme(tx, e.table, id, fermeId)) ? fermeId : null);
   }
   await historiser(tx, ctx, e.table, id, fermeId, auteurId, maintenant, 'creation', null);
-  if (zonePlacee(e.table, ligne, null)) suivi.zones.set(id, { index: suivi.index, fermeId });
+  noter(suivi, e.table, ligne, null, fermeId);
   return null;
 }
 
@@ -981,7 +999,7 @@ async function modifier(
   );
   const suppression = avant.supprime_le == null && ligne.supprime_le !== null;
   await historiser(tx, ctx, e.table, id, fermeId, auteurId, maintenant, suppression ? 'suppression' : 'modification', existante.texte);
-  if (zonePlacee(e.table, ligne, avant)) suivi.zones.set(id, { index: suivi.index, fermeId });
+  noter(suivi, e.table, ligne, avant, fermeId);
   return null;
 }
 
@@ -989,7 +1007,7 @@ async function modifier(
  * Écriture sur une table de structure (PUT ou PATCH), dans la transaction du lot : null si
  * acceptée, sinon le refus. `fermeDonnee` : ferme déclarée par les données (déjà vérifiée parmi
  * celles de l'utilisateur pour un PUT). `gerees` : fermes dont l'auteur est gérant actif, relues
- * en base pour ce lot (T28s, Q31 : seul le gérant place). `suivi` : ce que le lot vérifie une fois écrit (T112c, chevauchements).
+ * en base pour ce lot (T28s, Q31 : seul le gérant place). `suivi` : ce que le lot vérifie une fois écrit (T112c : grille des modules, chevauchements).
  */
 export async function ecrireStructure(
   tx: TransactionDb,

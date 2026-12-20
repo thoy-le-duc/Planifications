@@ -99,7 +99,7 @@ import { verifierCorrection, verifierReferences, verifierRemplacementRecolte, ty
 import { ecrireItineraire, estTableItineraire, TABLES_ITINERAIRE } from './itineraire.ts';
 import { ecrireSerie, fermesDesLignesVisees, TABLES_SERIE, verifierFinDeLot, type SeriesTouchees } from './serie.ts';
 import { RESUME_VIDE, resumerSaisies, type ResumeSaisie } from './resume.ts';
-import { ecrireStructure, estTableStructure, TABLES_STRUCTURE, verifierChevauchementsFinDeLot, type ZonesPlacees } from './structure.ts';
+import { ecrireStructure, estTableStructure, TABLES_STRUCTURE, verifierStructureFinDeLot, type FinDeLotStructure } from './structure.ts';
 import { ecrireOrigine, fermesDesOrigines, fermesGerees } from './structure-origine.ts';
 import { ecrireProduitPhyto, TABLE_PHYTO } from './phyto.ts';
 import { ecrireProduitFertilisant, TABLE_FERTILISANT } from './fertilisation.ts';
@@ -471,7 +471,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
     touchees: SeriesTouchees,
     index: number,
     remplacements: RemplacementEcrit[],
-    zonesPlacees: ZonesPlacees,
+    finStructure: FinDeLotStructure,
   ): Promise<Refus | null> {
     const fermeDonnee = fermeDesDonnees(e);
     // T10l : seul l'archivage de ses propres refus (archiver-refus.ts).
@@ -499,7 +499,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
     if (e.op === 'PATCH' && estTableStructure(e.table)) {
       // T10s : une ligne du parcellaire ou du catalogue de la ferme se modifie (suppression douce comprise).
       return ecrireStructure(tx, ctx, { op: 'PATCH', table: e.table, id: e.id, donnees: e.donnees ?? {} }, fermeDonnee, fermes, gerees, utilisateurId, {
-        zones: zonesPlacees,
+        ...finStructure,
         index,
       });
     }
@@ -544,7 +544,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
     if (estTableEquipe(e.table)) return ecrireEquipe(tx, ctx, { op: 'PUT', table: e.table, id: e.id, donnees }, fermeDonnee, fermes, gerees);
     if (estTablePlan(e.table)) return ecrirePlan(tx, ctx, { op: 'PUT', table: e.table, id: e.id, donnees }, fermeDonnee, fermes, gerees);
     if (estTableStructure(e.table)) {
-      return ecrireStructure(tx, ctx, { op: 'PUT', table: e.table, id: e.id, donnees }, fermeDonnee, fermes, gerees, utilisateurId, { zones: zonesPlacees, index });
+      return ecrireStructure(tx, ctx, { op: 'PUT', table: e.table, id: e.id, donnees }, fermeDonnee, fermes, gerees, utilisateurId, { ...finStructure, index });
     }
     // Stock : la ferme, validée par le cœur, est forcément celle de fermeDonnee (UUID de la ferme du jeton).
     const ferme = fermeDonnee ?? '';
@@ -565,8 +565,8 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
     let courante = 0;
     const touchees: SeriesTouchees = new Map();
     const remplacements: RemplacementEcrit[] = [];
-    // T112c : zones posées, déplacées ou rétablies par le lot ; leur chevauchement se vérifie une fois tout le lot écrit.
-    const zonesPlacees: ZonesPlacees = new Map();
+    // T112c : grille des modules et chevauchement des zones, vérifiés une fois tout le lot écrit (structure.ts).
+    const finStructure: FinDeLotStructure = { zones: new Map(), modules: new Map() };
     try {
       await db.transaction(async (tx) => {
         // Un seul verrou par ferme visée (relecture T10c, T10e), pris avant toute écriture, fermes
@@ -593,7 +593,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
         const gerees = tout.length > 0 ? await fermesGerees(tx, utilisateurId, fermes) : new Set<string>();
         for (const [i, e] of ecritures.entries()) {
           courante = i;
-          const refus = await traiter(tx, e, utilisateurId, fermes, gerees, touchees, i, remplacements, zonesPlacees);
+          const refus = await traiter(tx, e, utilisateurId, fermes, gerees, touchees, i, remplacements, finStructure);
           if (refus !== null) throw new RefusDansLot(i, refus);
         }
         // T10g, décision 8 : écart de stock des remplacements de récolte envoyés sans mouvement.
@@ -604,9 +604,9 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
         // T10e, décision 1 : la cohérence série ↔ occupations se vérifie une fois tout le lot écrit.
         const incoherence = await verifierFinDeLot(tx, touchees, fermes);
         if (incoherence !== null) throw new RefusDansLot(incoherence.index, incoherence.refus);
-        // T112c (constat 2b) : deux zones d'une même serre ne se chevauchent pas, une fois tout le lot écrit.
-        const chevauchement = await verifierChevauchementsFinDeLot(tx, zonesPlacees);
-        if (chevauchement !== null) throw new RefusDansLot(chevauchement.index, chevauchement.refus);
+        // T112c : aucune zone hors de la grille de sa serre, aucune zone sur la place d'une autre, une fois tout le lot écrit.
+        const incoherenceStructure = await verifierStructureFinDeLot(tx, finStructure);
+        if (incoherenceStructure !== null) throw new RefusDansLot(incoherenceStructure.index, incoherenceStructure.refus);
       });
       return null;
     } catch (erreur) {

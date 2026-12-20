@@ -61,8 +61,10 @@ export const precisionChapellesHorsSerre = (debut: number, fin: number, nb: numb
 export const precisionTronconHorsSerre = (troncon: number, nb: number): string => `le tronçon ${String(troncon)} sort de la serre, qui en a ${String(nb)}`;
 
 /** T112c (constat 1) : une écriture de bâtiment laisserait une zone fille hors de la grille de la serre. */
-export const precisionFilleSansSerre = (nom: string): string =>
-  `la zone « ${nom} » est posée sur des chapelles de cette serre : replacez-la ou sortez-la de la serre d’abord`;
+export const precisionFillesSansSerre = (noms: string, nombre: number): string =>
+  nombre > 1
+    ? `les zones ${noms} sont posées sur des chapelles de cette serre : replacez-les ou sortez-les de la serre d’abord`
+    : `la zone ${noms} est posée sur des chapelles de cette serre : replacez-la ou sortez-la de la serre d’abord`;
 export const precisionFilleHorsChapelles = (nom: string, debut: number, fin: number, nb: number): string =>
   `la serre n’aurait plus que ${String(nb)} ${nb > 1 ? 'chapelles' : 'chapelle'}, mais la zone « ${nom} » est sur les chapelles ${String(debut)} à ${String(fin)} : replacez-la d’abord`;
 export const precisionFilleHorsTroncons = (nom: string, troncon: number, nb: number): string =>
