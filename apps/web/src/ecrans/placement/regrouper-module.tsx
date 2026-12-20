@@ -40,12 +40,14 @@ export interface FermePourRegrouper {
   readonly planches: readonly PlancheLue[];
   /** Zones qui ont des assolements (historique de culture), non supprimés. */
   readonly zonesAvecHistorique: ReadonlySet<string>;
+  /** T112c : zones qu'un événement d'état d'abri de la ferme désigne (annulations comprises) ; absent : aucune. */
+  readonly zonesAvecEtatAbri?: ReadonlySet<string>;
 }
 
 /** Les lignes de la ferme `fermeId` dont le regroupement a besoin, non supprimées. Chaque requête filtre la ferme. */
 export async function lireFermePourRegrouper(porte: Pick<PorteDonnees, 'lire'>, fermeId: string): Promise<FermePourRegrouper> {
   const lire = (sql: string): Promise<Ligne[]> => porte.lire<Ligne>(sql, [fermeId]);
-  const [batiments, zones, emplacements, assolements] = await Promise.all([
+  const [batiments, zones, emplacements, assolements, etatsAbri] = await Promise.all([
     lire(
       `SELECT id, nom, type, centre_x_m, centre_y_m, orientation_deg, longueur_m, largeur_m, hauteur_m, nb_chapelles, nb_troncons, largeur_allee_m, zone_id
          FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL AND type IN ('serre_tunnel', 'serre_chapelle') AND nb_chapelles IS NOT NULL ORDER BY nom, id`,
@@ -53,6 +55,11 @@ export async function lireFermePourRegrouper(porte: Pick<PorteDonnees, 'lire'>, 
     lire('SELECT id, nom, zone_parente_id FROM zone WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     lire('SELECT id, zone_id, placement_x_m, placement_y_m, orientation_deg FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     lire('SELECT DISTINCT zone_id FROM assolement WHERE ferme_id = ? AND supprime_le IS NULL AND zone_id IS NOT NULL'),
+    // T112c : l'historique d'état d'abri (le détail illisible ne désigne rien : json_extract n'est jamais appelé sur un texte qui n'est pas du JSON).
+    lire(
+      `SELECT DISTINCT lower(CASE WHEN json_valid(detail) THEN json_extract(detail, '$.zoneId') END) AS zone_id
+         FROM evenement WHERE ferme_id = ? AND type = 'etat_abri'`,
+    ),
   ]);
   const serres = batiments.flatMap((b): SerreLue[] => {
     const [id, nom, type] = [texte(b.id), texte(b.nom), texte(b.type)];
@@ -85,7 +92,13 @@ export async function lireFermePourRegrouper(porte: Pick<PorteDonnees, 'lire'>, 
     const [x, y, o] = [nombre(e.placement_x_m), nombre(e.placement_y_m), nombre(e.orientation_deg)];
     return [{ id, zoneId, placement: x === null || y === null || o === null ? null : { x, y, orientation_deg: o } }];
   });
-  return { serres, zones: zonesLues, planches, zonesAvecHistorique: new Set(assolements.flatMap((a) => texte(a.zone_id) ?? [])) };
+  return {
+    serres,
+    zones: zonesLues,
+    planches,
+    zonesAvecHistorique: new Set(assolements.flatMap((a) => texte(a.zone_id) ?? [])),
+    zonesAvecEtatAbri: new Set(etatsAbri.flatMap((e) => texte(e.zone_id) ?? [])),
+  };
 }
 
 const pluriel = (n: number, un: string): string => `${String(n)} ${un}${n > 1 ? 's' : ''}`;
@@ -98,9 +111,16 @@ export function apercuDuModule(r: ModuleCree): string {
   return `${tete}${allee}.`;
 }
 
-/** Le refus de l'écran : une zone qui disparaît porte encore des planches ou un historique de culture, ou null. */
+/**
+ * Le refus de l'écran : une zone qui disparaît porte encore des planches ou un historique de culture, ou (T112c) un historique d'état
+ * d'abri au journal (la porte et le serveur refusent de la retirer), ou null.
+ */
 export function refusDesZonesRetirees(ferme: FermePourRegrouper, r: ModuleCree): string | null {
   for (const id of r.zonesRetirees) {
+    if (ferme.zonesAvecEtatAbri?.has(id.toLowerCase()) === true) {
+      const nom = ferme.zones.find((z) => z.id === id)?.nom ?? 'Une zone';
+      return `« ${nom} » a un historique d’état d’abri au journal (ouvrants, portes, chauffage, voile) : elle ne peut pas disparaître dans un regroupement, pour garder cet historique.`;
+    }
     if (!ferme.planches.some((p) => p.zoneId === id) && !ferme.zonesAvecHistorique.has(id)) continue;
     const nom = ferme.zones.find((z) => z.id === id)?.nom ?? 'Une zone';
     return `« ${nom} » porte encore des planches ou un historique de culture à elle : rangez-les dans l’une de ses sous-zones avant de regrouper (jamais de planche sans zone).`;

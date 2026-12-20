@@ -12,6 +12,8 @@
  * L'annulation rendue remet les valeurs d'avant ; annuler une création est une suppression douce, à l'instant de la porte.
  * T112b : une zone déjà enregistrée peut changer de zone parente (de la même ferme, active, sans boucle) et de place dans la serre de
  * sa parente (chapelles, tronçon), pour le regroupement en serre-module ; le reste de la zone ne change toujours pas ici.
+ * T112c (contrat : en-tête de module-suites.test.ts) : une fois l'appel écrit, aucune zone fille hors de la grille de sa serre et aucune
+ * zone sur la place d'une autre (exigerFinDAppel) ; une zone qu'un événement d'état d'abri de la ferme désigne ne se retire pas.
  */
 import { identifiantNormalise, instantNormalise, validerPlacement } from '@planif/core';
 import type { ChangementPlacement, TransactionLocale, ValeursEmplacementCreation, ValeursZoneCreation } from './types.ts';
@@ -168,6 +170,118 @@ async function exigerPlaceDansLaSerre(tx: TransactionLocale, ctx: ContexteCreati
   if (troncon !== null && troncon > troncons) throw new Error(`Le tronçon ${String(troncon)} sort de la serre, qui en a ${String(troncons)}.`);
 }
 
+/**
+ * T112c (constat 2b) : deux zones vivantes de la même parente, de la ferme, ne se chevauchent pas (mêmes chapelles sur le même
+ * tronçon, nul = 1). Vérifié UNE fois l.appel écrit, comme le serveur en fin de lot (verifierStructureFinDeLot) : un regroupement
+ * qui permute des zones passe par des états intermédiaires sans compter. `zones` : les zones posées, déplacées ou rétablies par
+ * l'appel, dans l'ordre ; la dernière est examinée en premier. Une zone sans chapelles ne chevauche rien.
+ */
+async function exigerSansChevauchements(tx: TransactionLocale, ctx: ContexteCreation, zones: readonly string[]): Promise<void> {
+  for (const id of [...new Set([...zones].reverse())]) {
+    const [z] = await lire<Ligne>(tx, 'SELECT zone_parente_id, chapelle_debut, chapelle_fin, troncon FROM zone WHERE id = ? AND ferme_id = ? AND supprime_le IS NULL', [id, ctx.fermeId]);
+    const parente = z?.zone_parente_id ?? null;
+    const debut = z?.chapelle_debut ?? null;
+    const fin = z?.chapelle_fin ?? null;
+    if (typeof parente !== 'string' || typeof debut !== 'number' || typeof fin !== 'number') continue;
+    const troncon = typeof z?.troncon === 'number' ? z.troncon : 1;
+    const [autre] = await lire<{ nom: unknown; chapelle_debut: unknown; chapelle_fin: unknown }>(
+      tx,
+      `SELECT nom, chapelle_debut, chapelle_fin FROM zone
+        WHERE ferme_id = ? AND zone_parente_id = ? AND supprime_le IS NULL AND id <> ? AND chapelle_debut IS NOT NULL AND chapelle_fin IS NOT NULL
+          AND chapelle_debut <= ? AND chapelle_fin >= ? AND COALESCE(troncon, 1) = ?
+        ORDER BY chapelle_debut, nom LIMIT 1`,
+      [ctx.fermeId, parente, id, fin, debut, troncon],
+    );
+    if (autre === undefined) continue;
+    throw new Error(
+      `Cette zone chevauche « ${String(autre.nom)} », qui tient les chapelles ${String(autre.chapelle_debut)} à ${String(autre.chapelle_fin)} de ce tronçon : choisissez d’autres chapelles.`,
+    );
+  }
+}
+
+/** « « A » », « « A » et « B » », « « A », « B », « C » et 2 autres » : les noms des zones, trois au plus (comme le serveur). */
+function nomsDeZones(noms: readonly string[]): string {
+  const cites = noms.slice(0, 3).map((n) => `« ${n} »`);
+  const reste = noms.length - cites.length;
+  const parties = reste > 0 ? [...cites, `${String(reste)} ${reste > 1 ? 'autres' : 'autre'}`] : cites;
+  return parties.length <= 1 ? parties.join('') : `${parties.slice(0, -1).join(', ')} et ${parties.at(-1) ?? ''}`;
+}
+
+/**
+ * T112c (constat 1) : les zones filles vivantes de `zoneId` (de la ferme) qui ont une place tiennent dans la grille du bâtiment vivant
+ * qui abrite `zoneId` une fois l'appel écrit ; sans bâtiment, ou sans grille, aucune fille ne garde de place. Une fille sans chapelles
+ * ni tronçon ne retient rien. Comme le serveur (verifierFillesDansLaGrille).
+ */
+async function exigerFillesDansLaGrille(tx: TransactionLocale, ctx: ContexteCreation, zoneId: string): Promise<void> {
+  const [serre] = await lire<{ nb_chapelles: unknown; nb_troncons: unknown }>(
+    tx,
+    'SELECT nb_chapelles, nb_troncons FROM batiment WHERE zone_id = ? AND ferme_id = ? AND supprime_le IS NULL',
+    [zoneId, ctx.fermeId],
+  );
+  const filles = await lire<{ nom: unknown; chapelle_debut: unknown; chapelle_fin: unknown; troncon: unknown }>(
+    tx,
+    `SELECT nom, chapelle_debut, chapelle_fin, troncon FROM zone
+      WHERE zone_parente_id = ? AND ferme_id = ? AND supprime_le IS NULL AND (chapelle_debut IS NOT NULL OR chapelle_fin IS NOT NULL OR troncon IS NOT NULL)
+      ORDER BY chapelle_debut IS NULL, chapelle_debut, nom`,
+    [zoneId, ctx.fermeId],
+  );
+  if (filles.length === 0) return;
+  const chapelles = serre?.nb_chapelles;
+  if (typeof chapelles !== 'number') {
+    const noms = nomsDeZones(filles.map((f) => String(f.nom)));
+    throw new Error(
+      filles.length > 1
+        ? `Les zones ${noms} sont posées sur des chapelles de cette serre : replacez-les ou sortez-les de la serre d’abord.`
+        : `La zone ${noms} est posée sur des chapelles de cette serre : replacez-la ou sortez-la de la serre d’abord.`,
+    );
+  }
+  const troncons = typeof serre?.nb_troncons === 'number' ? serre.nb_troncons : 1;
+  for (const f of filles) {
+    const nom = String(f.nom);
+    if (typeof f.chapelle_debut === 'number' && typeof f.chapelle_fin === 'number' && f.chapelle_fin > chapelles) {
+      throw new Error(
+        `La serre n’aurait plus que ${String(chapelles)} ${chapelles > 1 ? 'chapelles' : 'chapelle'}, mais la zone « ${nom} » est sur les chapelles ${String(f.chapelle_debut)} à ${String(f.chapelle_fin)} : replacez-la d’abord.`,
+      );
+    }
+    const troncon = typeof f.troncon === 'number' ? f.troncon : 1;
+    if (troncon > troncons) {
+      throw new Error(`La serre n’aurait plus que ${String(troncons)} ${troncons > 1 ? 'tronçons' : 'tronçon'}, mais la zone « ${nom} » est au tronçon ${String(troncon)} : replacez-la d’abord.`);
+    }
+  }
+}
+
+/**
+ * T112c (constat 1) : zones dont les filles sont à revoir après l'écriture d'un bâtiment (`existant` avant, `ligne` après) : celle
+ * qu'il abritait, vivant, et n'abrite plus (supprimé, détaché, abrité ailleurs) ; celle qu'il abrite après, si sa grille change pour
+ * elle. Placement.ts les vérifie une fois l'appel écrit (exigerFinDAppel), comme le serveur en fin de lot.
+ */
+export function modulesTouches(ligne: Ligne, existant: Ligne | undefined): string[] {
+  const zoneDe = (x: Ligne | undefined): string | null => (x !== undefined && (x.supprime_le ?? null) === null && typeof x.zone_id === 'string' ? x.zone_id : null);
+  const ancienne = zoneDe(existant);
+  const nouvelle = zoneDe(ligne);
+  const grilleChange =
+    ancienne !== nouvelle || (ligne.nb_chapelles ?? null) !== (existant?.nb_chapelles ?? null) || (ligne.nb_troncons ?? null) !== (existant?.nb_troncons ?? null);
+  return [...(ancienne !== null && ancienne !== nouvelle ? [ancienne] : []), ...(nouvelle !== null && grilleChange ? [nouvelle] : [])];
+}
+
+/** T112c : ce qu'un appel de `placer` vérifie une fois tout écrit, dans l'ordre des changements (le dernier noté est vu en premier). */
+export interface FinDAppel {
+  /** Zones posées, déplacées ou rétablies dans une serre (constat 2b). */
+  readonly zones: string[];
+  /** Zones dont un bâtiment a changé la grille ou qu'il a cessé d'abriter (constat 1). */
+  readonly modules: string[];
+}
+
+/**
+ * T112c : la grille des modules touchés (constat 1), puis le chevauchement des zones placées (constat 2b), une fois l'appel écrit.
+ * Rejet au premier défaut : la transaction locale est annulée, rien n'est écrit.
+ */
+export async function exigerFinDAppel(tx: TransactionLocale, ctx: ContexteCreation, fin: FinDAppel): Promise<void> {
+  const derniersDabord = (ids: readonly string[]): string[] => [...new Set([...ids].reverse())];
+  for (const zoneId of derniersDabord(fin.modules)) await exigerFillesDansLaGrille(tx, ctx, zoneId);
+  await exigerSansChevauchements(tx, ctx, fin.zones);
+}
+
 /** Assolements non supprimés d'une saison pas terminée (fin ≥ jour de la ferme) dont `colonne` vaut `id`. */
 async function assolementsEnCours(tx: TransactionLocale, ctx: ContexteCreation, colonne: 'zone_id' | 'emplacement_id', id: string): Promise<number> {
   const jour = await jourDeLaFerme(tx, ctx);
@@ -192,6 +306,17 @@ async function exigerZoneLibre(tx: TransactionLocale, ctx: ContexteCreation, id:
   );
   if (pleine.length > 0) throw new Error('Cette zone contient encore des emplacements ou des sous-zones : retirez-les d’abord.');
   if ((await assolementsEnCours(tx, ctx, 'zone_id', id)) > 0) throw new Error('Cette zone est encore prévue dans le plan d’une saison en cours ou à venir.');
+  // T112c (constat 3) : un événement d'état d'abri de la ferme qui désigne la zone (annulations comprises) est un historique ; un détail
+  // illisible ne désigne rien (CASE : json_extract n'est jamais appelé sur un texte qui n'est pas du JSON).
+  const historique = await lire(
+    tx,
+    `SELECT 1 AS n FROM evenement WHERE ferme_id = ? AND type = 'etat_abri'
+        AND lower(CASE WHEN json_valid(detail) THEN json_extract(detail, '$.zoneId') END) = lower(?) LIMIT 1`,
+    [ctx.fermeId, id],
+  );
+  if (historique.length > 0) {
+    throw new Error('Cette zone a un historique d’état d’abri (ouvrants, portes, chauffage, voile) au journal : elle ne se retire pas, pour garder cet historique.');
+  }
 }
 
 /** Retirer un emplacement : aucune occupation d'une série active ou d'une plantation en place, aucun assolement en cours. */
@@ -211,8 +336,17 @@ async function exigerEmplacementLibre(tx: TransactionLocale, ctx: ContexteCreati
   if ((await assolementsEnCours(tx, ctx, 'emplacement_id', id)) > 0) throw new Error('Cet emplacement est encore prévu dans le plan d’une saison en cours ou à venir.');
 }
 
-/** Crée (ou, pour une annulation, modifie) une zone de la ferme de la porte ; rend son annulation. */
-export async function placerZoneCreation(tx: TransactionLocale, ctx: ContexteCreation, id: string, valeurs: ValeursZoneCreation): Promise<ChangementPlacement> {
+/**
+ * Crée (ou, pour une annulation, modifie) une zone de la ferme de la porte ; rend son annulation. `placees` reçoit la zone si elle est
+ * posée, déplacée ou rétablie (T112c : chevauchement vérifié en fin d'appel).
+ */
+export async function placerZoneCreation(
+  tx: TransactionLocale,
+  ctx: ContexteCreation,
+  id: string,
+  valeurs: ValeursZoneCreation,
+  placees: string[],
+): Promise<ChangementPlacement> {
   const [existante] = await lire<Ligne>(tx, `SELECT ferme_id, ${COLONNES_ZONE.join(', ')} FROM zone WHERE id = ?`, [id]);
   if (existante !== undefined && existante.ferme_id !== ctx.fermeId) throw new Error('Zone introuvable dans cette ferme.');
   const donnees = recues(valeurs as Ligne, COLONNES_ZONE, existante, 'zone');
@@ -247,6 +381,8 @@ export async function placerZoneCreation(tx: TransactionLocale, ctx: ContexteCre
   // T112b : la place dans la serre de la parente, revue à la création, au rétablissement, ou quand la parente ou la place change.
   const placeChange = existante === undefined || retablie || COLONNES_PLACE_ZONE.some((c) => (ligne[c] ?? null) !== (existante[c] ?? null));
   await exigerPlaceDansLaSerre(tx, ctx, ligne, active && placeChange);
+  // T112c : le chevauchement se vérifie une fois l'appel écrit (exigerSansChevauchements, placement.ts).
+  if (active && placeChange) placees.push(id);
   if (!active && existante?.supprime_le === null) await exigerZoneLibre(tx, ctx, id);
 
   const instant = ctx.maintenant().toISOString();

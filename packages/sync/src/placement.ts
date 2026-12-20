@@ -16,7 +16,7 @@
  * DELETE). Les messages de rejet sont en français (ceux du cœur pour ses règles).
  */
 import { identifiantNormalise, instantNormalise, TAILLE_MAX_PAR_LOT, TYPES_BATIMENT, validerPlacement, validerPositionVanne } from '@planif/core';
-import { placerEmplacementCreation, placerZoneCreation } from './placement-creation.ts';
+import { exigerFinDAppel, modulesTouches, placerEmplacementCreation, placerZoneCreation, type FinDAppel } from './placement-creation.ts';
 import { exigerRangementVide, placerElementPlan } from './plan-chemins.ts';
 import type { BaseLocale, ChangementPlacement, PointPlacement, TransactionLocale, ValeursBatiment } from './types.ts';
 
@@ -114,7 +114,7 @@ async function verifierZoneAbritee(tx: TransactionLocale, ctx: ContextePlacement
   if (autre.length > 0) throw new Error('Cette zone est déjà abritée par un autre bâtiment.');
 }
 
-async function placerBatiment(tx: TransactionLocale, ctx: ContextePlacement, id: string, valeurs: ValeursBatiment): Promise<ChangementPlacement> {
+async function placerBatiment(tx: TransactionLocale, ctx: ContextePlacement, id: string, valeurs: ValeursBatiment, fin: FinDAppel): Promise<ChangementPlacement> {
   const colonnes = Object.keys(valeurs);
   if (colonnes.some((c) => !estColonneBatiment(c))) throw new Error('Ce changement du bâtiment contient une information inconnue.');
   const [existant] = await lire<LigneBatiment>(tx, `SELECT ferme_id, ${COLONNES_BATIMENT.join(', ')} FROM batiment WHERE id = ?`, [id]);
@@ -144,6 +144,8 @@ async function placerBatiment(tx: TransactionLocale, ctx: ContextePlacement, id:
   const zoneChange = existant?.zone_id !== zone || existant.supprime_le !== null;
   if (zone !== null && supprime === null && zoneChange) await verifierZoneAbritee(tx, ctx, zone, id);
   if (supprime === null) await exigerOrigine(tx, ctx);
+  // T112c : la grille ne se réduit pas sous ses zones filles, et la serre ne les quitte pas tant qu'elles y ont une place (vu en fin d'appel).
+  fin.modules.push(...modulesTouches(ligne, existant));
   // Relecture T61 : un bâtiment qui range encore des outils ou des places ne se retire pas.
   if (supprime !== null && existant?.supprime_le === null) await exigerRangementVide(tx, ctx.fermeId, 'batiment_id', id);
 
@@ -260,12 +262,12 @@ function fautif(message: string): never {
   throw new Error(message);
 }
 
-function appliquer(tx: TransactionLocale, ctx: ContextePlacement, c: ChangementPlacement): Promise<ChangementPlacement> {
+function appliquer(tx: TransactionLocale, ctx: ContextePlacement, c: ChangementPlacement, fin: FinDAppel): Promise<ChangementPlacement> {
   // Comme le serveur : un identifiant est un UUID, rangé en minuscules (la même ligne, quelle que soit la casse).
   const id = c.sorte === 'origine' ? '' : (identifiantNormalise(c.id) ?? fautif('Identifiant invalide : rien n’est écrit.'));
   switch (c.sorte) {
     case 'batiment':
-      return placerBatiment(tx, ctx, id, c.valeurs);
+      return placerBatiment(tx, ctx, id, c.valeurs, fin);
     case 'zone':
       return placerZone(tx, ctx, id, c.contour);
     case 'emplacement':
@@ -282,7 +284,7 @@ function appliquer(tx: TransactionLocale, ctx: ContextePlacement, c: ChangementP
       return placerElementPlan(tx, ctx, id, c);
     // T89 : zones, sous-zones et planches créées avec la serre, dans le même enregistrement.
     case 'zone_creation':
-      return placerZoneCreation(tx, ctx, id, c.valeurs);
+      return placerZoneCreation(tx, ctx, id, c.valeurs, fin.zones);
     case 'emplacement_creation':
       return placerEmplacementCreation(tx, ctx, id, c.valeurs);
   }
@@ -299,7 +301,10 @@ export async function ecrirePlacement(base: BaseLocale, ctx: ContextePlacement, 
   return base.writeTransaction(async (tx) => {
     await verifierGerant(tx, ctx);
     const annulation: ChangementPlacement[] = [];
-    for (const c of changements) annulation.unshift(await appliquer(tx, ctx, c));
+    // T112c : grille des modules et chevauchement des zones, vérifiés une fois tout l'appel écrit, comme le serveur en fin de lot.
+    const fin: FinDAppel = { zones: [], modules: [] };
+    for (const c of changements) annulation.unshift(await appliquer(tx, ctx, c, fin));
+    await exigerFinDAppel(tx, ctx, fin);
     return annulation;
   });
 }

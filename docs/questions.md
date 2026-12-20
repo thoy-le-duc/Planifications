@@ -603,3 +603,7 @@ Le chantier est lancé (T100 à T104). Pour écrire T105 (dicter au champ) et T1
 ## Q63 — Qu'est-ce qui t'empêche d'utiliser l'appli chaque matin ? (2026-12-18)
 
 La phase 1 se termine quand tu t'en sers chaque jour pendant un mois. Depuis le changement de méthode, la boucle a surtout produit du travail invisible (tu l'as dit le 18 décembre). Pour que les prochains tickets te servent, dis ce qui te bloque aujourd'hui : le placement des serres, le plan de culture, la saisie au champ, la vitesse, autre chose ? Même une liste en vrac suffit : la boucle en fera des tickets visibles, en tête du backlog.
+
+## Q64 — Serre-module : retirer une serre qui a un historique d'ouvrants (2026-12-20)
+
+Depuis T112c, une serre qui a déjà un historique « état d'abri » (ouvrants, bâche…) ne peut plus être retirée ni regroupée dans un module : sinon cet historique deviendrait invisible. Conséquence : si F, M ou E ont un historique, la serre à légumes ne se regroupe pas. Préfères-tu (a) garder ce refus, (b) autoriser le retrait en gardant l'historique consultable sur l'ancienne serre, ou (c) rattacher l'historique au module lors du regroupement ? Et (question de T112c) un équipier doit-il pouvoir déplacer une zone sans chapelles d'une serre à une autre ? Aujourd'hui le serveur l'accepte et le téléphone le réserve au gérant.
