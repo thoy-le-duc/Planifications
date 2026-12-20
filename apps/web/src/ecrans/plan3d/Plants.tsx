@@ -13,13 +13,37 @@
  * tourne hors des images que la vue demande.
  */
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useMemo } from 'react';
-import type { InstancedMesh } from 'three';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { MeshLambertMaterial, type InstancedMesh } from 'three';
 import type { FormePlant } from '@planif/core/croissance';
 import { seRecolte } from './recolte.ts';
 import { capacite, type BilanPlants, type RenduPlants } from './plants-rendu.ts';
 import { FORMES, FRUITS_MAX_TOTAL, instancesParForme, piedsDeGouttiere, PLANTS_MAX_TOTAL, type PlantsPlanche } from './plants.ts';
 import type { Scene, SceneFiltree } from './scene.ts';
+import type { DetailPlant } from './geometries-plants.ts';
+
+/** T102 : en « Belle », une image tous les 80 ms au plus pour le balancement des plants en détail (la vue ne dessine rien d'autre au repos). */
+const PAS_BALANCEMENT_MS = 80;
+
+/**
+ * T102 : un matériau de feuillage qui se balance (vertex shader, sans coût sur le processeur) : le haut des plants bouge d'autant plus
+ * qu'il est haut, chaque instance dans sa propre phase. `temps` est le seul uniforme.
+ */
+function materiauFeuillage(balance: boolean, temps: { value: number }): MeshLambertMaterial {
+  const m = new MeshLambertMaterial({ vertexColors: true });
+  if (!balance) return m;
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms['uTemps'] = temps;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTemps;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n#ifdef USE_INSTANCING\nfloat phase = instanceMatrix[3].x * 0.9 + instanceMatrix[3].z * 0.7;\n#else\nfloat phase = 0.0;\n#endif\ntransformed.x += sin(uTemps * 1.4 + phase) * 0.04 * position.y * position.y;\ntransformed.z += cos(uTemps * 1.1 + phase) * 0.03 * position.y * position.y;',
+      );
+  };
+  m.customProgramCacheKey = () => 'feuillage-balance';
+  return m;
+}
 
 export function Plants({
   scene,
@@ -29,6 +53,7 @@ export function Plants({
   surBilan,
   appelsHorsPlants = 0,
   plancheActive = null,
+  qualite = 'champ',
 }: {
   readonly scene: Scene;
   readonly filtree: SceneFiltree;
@@ -40,7 +65,27 @@ export function Plants({
   readonly appelsHorsPlants?: number;
   /** Planche visée par « Suivant » (id) : au téléphone, sa forme passe d'abord en détail. */
   readonly plancheActive?: string | null;
+  /** T102 : « belle » : silhouettes plus détaillées et léger balancement ; « champ » : la silhouette simple, immobile. */
+  readonly qualite?: DetailPlant;
 }) {
+  // La géométrie de chaque forme dépend du niveau de détail : il est fixé avant que les maillages soient créés.
+  rendu.fixerQualite(qualite);
+  const temps = useRef({ value: 0 });
+  const enDetail = useRef(false);
+  const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const materiau = useMemo(() => materiauFeuillage(qualite === 'belle', temps.current), [qualite]);
+  useEffect(
+    () => () => {
+      materiau.dispose();
+    },
+    [materiau],
+  );
+  useEffect(
+    () => () => {
+      if (minuteur.current !== null) clearTimeout(minuteur.current);
+    },
+    [],
+  );
   const invalider = useThree((s) => s.invalidate);
   const lireEtat = useThree((s) => s.get);
   const besoin = useMemo(() => {
@@ -70,15 +115,30 @@ export function Plants({
     rendu.fixerPlancheActive(plancheActive);
     const { camera, size } = lireEtat();
     rendu.choisirDetail(scene, plants, camera.position.x, camera.position.y, camera.position.z, size.height, size.width);
-    surBilan(rendu.poser(scene, filtree, plants));
+    const bilan = rendu.poser(scene, filtree, plants);
+    enDetail.current = bilan.plants > 0;
+    surBilan(bilan);
     invalider();
-  }, [rendu, scene, filtree, plants, besoin, nbAccessoires, appelsHorsPlants, plancheActive, lireEtat, invalider, surBilan]);
+  }, [rendu, qualite, scene, filtree, plants, besoin, nbAccessoires, appelsHorsPlants, plancheActive, lireEtat, invalider, surBilan]);
 
   // Avant chaque image (après le vol de la caméra, avant le dessin) : le détail change-t-il ?
   useFrame(({ camera, size }) => {
-    if (rendu.choisirDetail(scene, plants, camera.position.x, camera.position.y, camera.position.z, size.height, size.width)) surBilan(rendu.poser(scene, filtree, plants));
-    // Les balises grandissent de loin pour rester lisibles : reposées seulement quand un cran est franchi.
-    else rendu.ajusterBalises();
+    if (rendu.choisirDetail(scene, plants, camera.position.x, camera.position.y, camera.position.z, size.height, size.width)) {
+      const bilan = rendu.poser(scene, filtree, plants);
+      enDetail.current = bilan.plants > 0;
+      surBilan(bilan);
+    } else {
+      // Les balises grandissent de loin pour rester lisibles : reposées seulement quand un cran est franchi.
+      rendu.ajusterBalises();
+    }
+    // Balancement (Belle seulement) : le temps avance, et une image est redemandée tant que des plants se voient en détail.
+    if (qualite === 'belle' && enDetail.current) {
+      temps.current.value = performance.now() / 1000;
+      minuteur.current ??= setTimeout(() => {
+        minuteur.current = null;
+        invalider();
+      }, PAS_BALANCEMENT_MS);
+    }
   }, 0.5);
 
   return (
@@ -88,7 +148,7 @@ export function Plants({
         if (n === undefined) return null;
         return (
           <instancedMesh
-            key={`${forme}${String(capacite(n))}`}
+            key={`${forme}${String(capacite(n))}${qualite}`}
             ref={(m: InstancedMesh | null) => {
               rendu.lierMaillage(forme, m);
             }}
@@ -96,7 +156,7 @@ export function Plants({
             frustumCulled={false}
             count={0}
           >
-            <meshLambertMaterial vertexColors />
+            <primitive object={materiau} attach="material" />
           </instancedMesh>
         );
       })}

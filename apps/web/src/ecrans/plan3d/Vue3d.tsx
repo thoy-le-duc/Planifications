@@ -27,6 +27,7 @@ import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
 import { COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
 import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
+import { opaciteBache, piecesDetail } from './detail-abris.ts';
 import { empreinteDe, geometrieArceau, geometrieBache, geometrieBout, geometrieMurs, limitesDeBandes } from './formes.ts';
 import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
 import type { Lumiere } from './lumiere.ts';
@@ -372,8 +373,8 @@ export function appelsHorsPlants(scene: Scene): number {
   const chemins = (scene.chemins ?? []).some((c) => c.segments.length > 0) ? 1 : 0;
   // T58 : ouvrants relevés et portes ouvertes des serres, un InstancedMesh.
   const ouvrants = panneauxOuverts(serres).length > 0 ? 1 : 0;
-  // T108 : poteaux et gouttières des serres en grille, un InstancedMesh.
-  const structure = piecesDeStructure(serres).length > 0 ? 1 : 0;
+  // T108, T102 : poteaux, gouttières, faîtières, lisses et portes des serres, un InstancedMesh.
+  const structure = serres.length > 0 ? 1 : 0;
   return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 2 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants;
 }
 
@@ -516,7 +517,10 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const mBouts = useRef<InstancedMesh>(null);
   const mMurs = useRef<InstancedMesh>(null);
   const mStructure = useRef<InstancedMesh>(null);
-  const structure = useMemo(() => piecesDeStructure(serres), [serres]);
+  const structure = useMemo(() => [...piecesDeStructure(serres), ...piecesDetail(serres)], [serres]);
+  // T102 : la bâche s'éclaircit quand la caméra approche (sauf sous le filtre « Serres », qui a besoin d'une teinte lisible).
+  const matBache = useRef<MeshStandardMaterial>(null);
+  const matBout = useRef<MeshStandardMaterial>(null);
   const mToits = useRef<InstancedMesh>(null);
 
   useLayoutEffect(() => {
@@ -588,6 +592,17 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
     invalider();
   }, [serres, volumes, structure, couleurs, invalider]);
 
+  useFrame(({ camera }) => {
+    if (couleurs !== null || serres.length === 0) return;
+    let distance = Infinity;
+    for (const b of serres) {
+      const horizontale = Math.max(0, Math.hypot(camera.position.x - b.x, camera.position.z - b.z) - Math.max(b.largeur, b.profondeur) / 2);
+      distance = Math.min(distance, Math.hypot(horizontale, camera.position.y));
+    }
+    const o = opaciteBache(Math.max(opacite, OPACITE_BACHE_RENDUE), distance);
+    for (const m of [matBache.current, matBout.current]) if (m !== null) m.opacity = o;
+  });
+
   // T58 : filtre « Serres » allumé : bâches teintées par instance (matériau blanc), plus opaques ;
   // la clé change avec lui, pour que l'éteindre rende des maillages sans teinte.
   const teinte = couleurs === null ? '' : 's';
@@ -609,10 +624,10 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       {nefs > 0 && (
         <>
           <instancedMesh key={`b${String(nefs)}${teinte}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false} renderOrder={1}>
-            <meshStandardMaterial color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
+            <meshStandardMaterial ref={matBache} color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
           </instancedMesh>
           <instancedMesh key={`e${String(nefs)}${teinte}`} ref={mBouts} args={[formes.bout, undefined, 2 * nefs]} frustumCulled={false} renderOrder={1}>
-            <meshStandardMaterial color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
+            <meshStandardMaterial ref={matBout} color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
           </instancedMesh>
         </>
       )}
@@ -1718,7 +1733,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         <Chemins scene={geometrie} />
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
-        {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} />}
+        {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
         <Camera rayon={rayon} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} surGlisse={surGlisse} />
         <Rendu surImage={surImage} />
       </GardeErreur>,
