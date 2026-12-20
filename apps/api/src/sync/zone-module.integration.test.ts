@@ -124,6 +124,15 @@ decrireAvecBase('T112b')('T112b : zones d’une serre-module dans POST /sync/upl
     );
     return id;
   }
+  /**
+   * T112c : deux zones d'un même module ne se chevauchent plus (constat 2b). Les tests qui posaient une zone sur des chapelles déjà
+   * prises de la grande serre (ou de la serre à légumes) par un test précédent ont désormais leur propre module, de même grille.
+   */
+  async function moduleNeuf(grille: readonly [number, number, number | null] = [13, 1, null]): Promise<string> {
+    const zone = await zoneEn(ferme, 'Module');
+    await batimentSur(zone, grille, grille[1] > 1 ? 133.9 : 40, grille[1] > 1 ? 57.6 : 124.8);
+    return zone;
+  }
 
   beforeAll(async () => {
     base = await creerBaseJetable('t112b_zone_module');
@@ -186,21 +195,23 @@ decrireAvecBase('T112b')('T112b : zones d’une serre-module dans POST /sync/upl
     });
 
     it('bornes comprises : 1 à 13 sur 13 chapelles, tronçon 3 sur 3', async () => {
-      await accepte([putZone({ chapelle_debut: 1, chapelle_fin: 13 }), putZone({ zone_parente_id: legumes, chapelle_debut: 1, chapelle_fin: 6, troncon: 3 })]);
+      const [m13, m6x3] = [await moduleNeuf(), await moduleNeuf([6, 3, 4.7])];
+      await accepte([putZone({ zone_parente_id: m13, chapelle_debut: 1, chapelle_fin: 13 }), putZone({ zone_parente_id: m6x3, chapelle_debut: 1, chapelle_fin: 6, troncon: 3 })]);
     });
 
     it('PATCH d’une zone existante qui change de parente et prend ses chapelles : accepté, historique « modification » avec parente et colonnes', async () => {
+      const m = await moduleNeuf();
       const z = putZone({ zone_parente_id: champ });
       await accepte([z]);
-      await accepte([patchZone(z.id, { zone_parente_id: grande, chapelle_debut: 4, chapelle_fin: 7, troncon: 1 })]);
-      expect(await ligne('zone', z.id)).toMatchObject({ zone_parente_id: grande, chapelle_debut: 4, chapelle_fin: 7, troncon: 1 });
+      await accepte([patchZone(z.id, { zone_parente_id: m, chapelle_debut: 4, chapelle_fin: 7, troncon: 1 })]);
+      expect(await ligne('zone', z.id)).toMatchObject({ zone_parente_id: m, chapelle_debut: 4, chapelle_fin: 7, troncon: 1 });
       const r = await base.pool.query<{ operation: string; avant: Ligne | null; apres: Ligne | null }>(
         `SELECT operation, avant, apres FROM modification WHERE ligne_id = $1 ORDER BY horodatage, id`,
         [z.id],
       );
       expect(r.rows.map((x) => x.operation)).toEqual(['creation', 'modification']);
       expect(r.rows[1]?.avant).toMatchObject({ zone_parente_id: champ, chapelle_debut: null });
-      expect(r.rows[1]?.apres).toMatchObject({ zone_parente_id: grande, chapelle_debut: 4, chapelle_fin: 7, troncon: 1 });
+      expect(r.rows[1]?.apres).toMatchObject({ zone_parente_id: m, chapelle_debut: 4, chapelle_fin: 7, troncon: 1 });
     });
 
     it('annuler (retour à la parente d’avant, colonnes à null) : accepté', async () => {
@@ -212,7 +223,7 @@ decrireAvecBase('T112b')('T112b : zones d’une serre-module dans POST /sync/upl
     });
 
     it('renvoi identique (réponse perdue) : accepté, aucun historique de plus', async () => {
-      const z = putZone({ chapelle_debut: 4, chapelle_fin: 7 });
+      const z = putZone({ zone_parente_id: await moduleNeuf(), chapelle_debut: 4, chapelle_fin: 7 });
       await accepte([z]);
       await accepte([z]);
       const r = await base.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM modification WHERE ligne_id = $1`, [z.id]);
@@ -320,11 +331,12 @@ decrireAvecBase('T112b')('T112b : zones d’une serre-module dans POST /sync/upl
     it('un équipier ne déplace pas une zone à chapelles sous un autre module en ne changeant que sa parente : refusé, zone inchangée', async () => {
       const autreModule = await zoneEn(ferme, 'Autre module');
       await batimentSur(autreModule, [13, 1, null], 40, 124.8);
-      const z = putZone({ chapelle_debut: 4, chapelle_fin: 7 });
+      const depart = await moduleNeuf();
+      const z = putZone({ zone_parente_id: depart, chapelle_debut: 4, chapelle_fin: 7 });
       await accepte([z]);
       const reponse = await envoyer([patchZone(z.id, { zone_parente_id: autreModule })], equipier.jeton);
       expect(reponse.refus.map((r) => r.id)).toContain(z.id);
-      expect(await ligne('zone', z.id)).toMatchObject({ zone_parente_id: grande, chapelle_debut: 4, chapelle_fin: 7 });
+      expect(await ligne('zone', z.id)).toMatchObject({ zone_parente_id: depart, chapelle_debut: 4, chapelle_fin: 7 });
     });
 
     it('un équipier ne sort pas non plus une zone de son module (parente changée, chapelles remises à nul) : refusé', async () => {
@@ -341,7 +353,7 @@ decrireAvecBase('T112b')('T112b : zones d’une serre-module dans POST /sync/upl
       const z = putZone({ zone_parente_id: champ });
       await accepte([z]);
       await base.pool.query(`INSERT INTO emplacement (id, ferme_id, zone_id, code, sorte, longueur_m, actif_du) VALUES ($1, $2, $3, 'A1-1', 'planche', 38, '2026-01-01')`, [randomUUID(), ferme, z.id]);
-      await accepte([patchZone(z.id, { zone_parente_id: grande, chapelle_debut: 4, chapelle_fin: 7 })]);
+      await accepte([patchZone(z.id, { zone_parente_id: await moduleNeuf(), chapelle_debut: 4, chapelle_fin: 7 })]);
       const p = patchZone(z.id, { supprime_le: MAINTENANT.toISOString() });
       await refuse([p], p, /emplacements ou des sous-zones/iu);
     });

@@ -66,7 +66,7 @@ const tous = (testid: string): HTMLElement[] => [...document.querySelectorAll<HT
 const lignes = (sql: string, p: readonly unknown[] = []): Ligne[] => base?.lireDirect<Ligne>(sql, p) ?? [];
 const compte = (sql: string, p: readonly unknown[] = []): number => Number(lignes(sql, p)[0]?.n ?? -1);
 
-function semer(b: BaseMemoire, options: { orientationDeM?: number; plancheSurAbritante?: boolean; serreDeTravers?: boolean } = {}): void {
+function semer(b: BaseMemoire, options: { orientationDeM?: number; plancheSurAbritante?: boolean; serreDeTravers?: boolean; etatAbriSurAbritante?: boolean } = {}): void {
   const r = (sql: string, p: readonly unknown[]): boolean => {
     b.recevoir(sql, p);
     return true;
@@ -94,6 +94,14 @@ function semer(b: BaseMemoire, options: { orientationDeM?: number; plancheSurAbr
     }
   });
   if (options.plancheSurAbritante === true) emplacement(uuid(0x450), zoneAbritante('M'), 'M-vrac');
+  // T112c : un historique d'état d'abri (ouvrants) de la serre M, que le regroupement laisserait sur une zone retirée.
+  if (options.etatAbriSurAbritante === true) {
+    r(
+      `INSERT INTO evenement (id, ferme_id, type, date, horodatage, auteur_id, source, serie_id, campagne_id, emplacement_ids, note, photos, remplace_sorte, remplace_evenement_id, detail, cree_le, origine_id)
+       VALUES (?, ?, 'etat_abri', '2026-10-22', '2026-10-22T06:00:00.000Z', ?, 'tap', NULL, NULL, '[]', NULL, '[]', NULL, NULL, ?, '2026-10-22T06:00:00.000Z', NULL)`,
+      [uuid(0x460), FERME, UTILISATEUR, JSON.stringify({ zoneId: zoneAbritante('M'), equipement: 'ouvrants_lateraux', actif: true })],
+    );
+  }
   if (options.serreDeTravers === true) {
     zone(Z_AUTRE, 'Serre de travers', null);
     batiment(B_AUTRE, 'Serre de travers', 200, Z_AUTRE, 90);
@@ -283,5 +291,26 @@ describe('T112b : refus clairs, rien n’est écrit', () => {
     await cocher(batId('F'));
     expect(desactive(bouton(BM.confirmer, fiche()))).toBe(true);
     expect(placements).toEqual([]);
+  });
+});
+
+describe('T112c : un historique d’état d’abri retient le regroupement', () => {
+  it('« Serre M » a des ouvrants ouverts au journal : le refus parle de l’état d’abri, « Regrouper » est désactivé, rien n’est retiré ni écrit', async () => {
+    await ouvrir({ etatAbriSurAbritante: true });
+    await ouvrirLaFiche();
+    await cocher(...lesTrois());
+    await attendre(() => un(TM.refus) !== null, 'refus');
+    expect(texte(un(TM.refus))).toMatch(/état d’abri|historique/i);
+    expect(desactive(bouton(BM.confirmer, fiche()))).toBe(true);
+    expect(placements).toEqual([]);
+    expect(lignes('SELECT supprime_le FROM zone WHERE id = ?', [zoneAbritante('M')])[0]?.supprime_le).toBeNull();
+  });
+
+  it('sans historique d’état d’abri, le même choix n’est pas refusé (comportement de T112b)', async () => {
+    await ouvrir();
+    await ouvrirLaFiche();
+    await cocher(...lesTrois());
+    await attendre(() => un(TM.apercu) !== null, 'aperçu');
+    expect(un(TM.refus)).toBeNull();
   });
 });
