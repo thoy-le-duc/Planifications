@@ -1,7 +1,6 @@
 import { devices, expect, test, type Page } from '@playwright/test';
 import { CLE_SESSION } from '../src/connexion/session.ts';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
-import { ATTRIBUTS_QUALITE, TESTID_QUALITE } from '../src/ecrans/plan3d/test/contrat-qualite.ts';
 import { CLE_QUALITE_AUTO } from '../src/ecrans/plan3d/qualite-3d.ts';
 
 /**
