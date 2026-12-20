@@ -174,6 +174,37 @@ export function geometrieBout(): BufferGeometry {
 }
 
 /**
+ * T102 : la bâche d'une chapelle avec ses deux bouts fermés, en UNE géométrie (un seul appel de dessin pour toutes les bâches : celui
+ * que le détail des serres ajoute au maillage de structure est ainsi compensé). Le demi-cylindre de `geometrieBache` et, à z = ±0,5, le
+ * demi-disque de `geometrieBout` (face vers l'extérieur : +z au bout nord, −z au bout sud). L'échelle (largeur, 2 × hauteur, profondeur)
+ * place les bouts aux pignons.
+ */
+export function geometrieBacheFermee(): BufferGeometry {
+  const bache = geometrieBache();
+  const bout = geometrieBout();
+  const positions = [...bache.getAttribute('position').array];
+  const normales = [...bache.getAttribute('normal').array];
+  const index = [...(bache.getIndex()?.array ?? [])];
+  const pb = bout.getAttribute('position').array;
+  const ib = [...(bout.getIndex()?.array ?? [])];
+  for (const sens of [1, -1]) {
+    const debut = positions.length / 3;
+    for (let i = 0; i < pb.length; i += 3) {
+      positions.push(pb[i] ?? 0, pb[i + 1] ?? 0, sens * 0.5);
+      normales.push(0, 0, sens);
+    }
+    // Vers −z, le sens des triangles est inversé pour que la face regarde vers l'extérieur.
+    for (let k = 0; k < ib.length; k += 3) {
+      const [a = 0, b = 0, c = 0] = [ib[k], ib[k + 1], ib[k + 2]];
+      index.push(...(sens === 1 ? [a, b, c] : [a, c, b]).map((v) => v + debut));
+    }
+  }
+  bache.dispose();
+  bout.dispose();
+  return geometrieDe(positions, normales, index);
+}
+
+/**
  * Une planche : le cube unité centré de BoxGeometry (mêmes matrices d'instance) sans la face du
  * dessous, que la caméra ne voit jamais (au-dessus du sol) : 10 triangles au lieu de 12, normales
  * par face comme le cube.

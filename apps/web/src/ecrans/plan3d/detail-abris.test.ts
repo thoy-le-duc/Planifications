@@ -141,3 +141,21 @@ describe('T102 : la bâche s’éclaircit quand la caméra approche', () => {
     for (let i = 1; i < o.length; i += 1) expect(o[i] ?? 0).toBeGreaterThanOrEqual(o[i - 1] ?? 0);
   });
 });
+
+describe('T102 : la bâche fermée est une seule géométrie (un appel de dessin pour les bâches)', () => {
+  it('demi-cylindre et deux bouts : les bouts sont aux pignons, tournés vers l’extérieur', async () => {
+    const { geometrieBacheFermee } = await import('./formes.ts');
+    const g = geometrieBacheFermee();
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    let nord = 0;
+    let sud = 0;
+    for (let i = 0; i < p.count; i += 1) {
+      if (Math.abs(p.getZ(i) - 0.5) < 1e-9 && n.getZ(i) === 1) nord += 1;
+      if (Math.abs(p.getZ(i) + 0.5) < 1e-9 && n.getZ(i) === -1) sud += 1;
+    }
+    expect(nord).toBe(12);
+    expect(sud).toBe(12);
+    expect(g.getIndex()?.count).toBe(10 * 6 + 2 * 30);
+  });
+});
