@@ -29,11 +29,12 @@ const PAS_BALANCEMENT_MS = 80;
  * T102 : un matériau de feuillage qui se balance (vertex shader, sans coût sur le processeur) : le haut des plants bouge d'autant plus
  * qu'il est haut, chaque instance dans sa propre phase. `temps` est le seul uniforme.
  */
-function materiauFeuillage(balance: boolean, temps: { value: number }): MeshLambertMaterial {
+const TEMPS = { value: 0 };
+function materiauFeuillage(balance: boolean): MeshLambertMaterial {
   const m = new MeshLambertMaterial({ vertexColors: true });
   if (!balance) return m;
   m.onBeforeCompile = (shader) => {
-    shader.uniforms['uTemps'] = temps;
+    shader.uniforms.uTemps = TEMPS;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uTemps;')
       .replace(
@@ -70,10 +71,9 @@ export function Plants({
 }) {
   // La géométrie de chaque forme dépend du niveau de détail : il est fixé avant que les maillages soient créés.
   rendu.fixerQualite(qualite);
-  const temps = useRef({ value: 0 });
   const enDetail = useRef(false);
   const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const materiau = useMemo(() => materiauFeuillage(qualite === 'belle', temps.current), [qualite]);
+  const materiau = useMemo(() => materiauFeuillage(qualite === 'belle'), [qualite]);
   useEffect(
     () => () => {
       materiau.dispose();
@@ -133,7 +133,7 @@ export function Plants({
     }
     // Balancement (Belle seulement) : le temps avance, et une image est redemandée tant que des plants se voient en détail.
     if (qualite === 'belle' && enDetail.current) {
-      temps.current.value = performance.now() / 1000;
+      TEMPS.value = performance.now() / 1000;
       minuteur.current ??= setTimeout(() => {
         minuteur.current = null;
         invalider();
