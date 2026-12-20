@@ -245,7 +245,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T101](T101-rendu-belle.md) | Jumeau 2.0 : rendu « jeu vidéo propre », qualités « Champ » et « Belle » (sans photo au sol) | T100, T108 | fait (accord de Théophane le 2026-12-18) |
 | [T113](T113-3d-plein-ecran.md) | 3D plein écran : la ferme occupe l'écran, commandes dans une barre fine, vue cadrée, étiquettes lisibles | T101 | fait |
 | [T114](T114-3d-pastilles-panneau.md) | 3D : pastilles de travaux sans chevauchement, panneau « Travaux du jour » replié | T113 | fait |
-| [T102](T102-serres-plants-credibles.md) | Jumeau 2.0 : des serres et des plants crédibles | T101, T91, T35b, T46 | en revue (attend l'accord de Théophane sur les captures) |
+| [T102](T102-serres-plants-credibles.md) | Jumeau 2.0 : des serres et des plants crédibles | T101, T91, T35b, T46 | fait (accord de Théophane le 2026-12-20 : « C'est mieux ») |
 | [T103](T103-ferme-vivante.md) | Jumeau 2.0 : la ferme vit, de jour comme de nuit (équipements, arrosage, DAR) | T100, T102, T57, T58, T56 | à faire |
 | [T105](T105-jarvis-dictee.md) | « Jarvis » : dicter au champ, valider en un tap — **critique** | T104, T107, T107b, T12, T13 | à faire |
 | [T107](T107-agent-role-lecture-seule.md) | L'agent : rôle Postgres en lecture seule, suites de la relecture T104 — **critique** | T104 | fait |
