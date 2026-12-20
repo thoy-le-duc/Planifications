@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-20 — T112c : serre-module, le plan reste cohérent quand on le retouche
+
+- **Fait** : sur le téléphone comme sur le serveur, refus avec un message qui nomme la zone quand on réduit la grille d'un module occupé, retire, détache ou ré-abrite son bâtiment, quand deux zones d'un module se chevauchent, ou quand un équipier rétablit une zone à chapelles (réservé au gérant). « Regrouper » est désactivé, avec un message, si une serre à retirer a un historique d'état d'abri. Le comportement actuel des équipiers sur les zones sans chapelles est figé par des tests. Relecture critique sans bloquant, donc pas de contre-relecture.
+- **Décidé** : grille et chevauchement vérifiés une fois le lot écrit (serveur) ou à la fin de l'appel (téléphone), parce que « Retirer ce bâtiment » retire la serre avant ses zones. Historique d'état d'abri : refus pur, car le journal ne se réécrit pas. Cinq tests de `zone-module.integration.test.ts` ont reçu un module neuf, assertions inchangées.
+- **Bloquant** : rien. Suites possibles : une serre qui a un historique d'état d'abri ne peut plus être retirée (Q64) ; une annulation peut être refusée si la place a été prise entre-temps ; pas d'index sur les événements d'état d'abri ; les incohérences antérieures ne sont pas repérées. `e2e:synchro` n'a pas été joué en local (Docker Hub en 429), c'est la CI qui le joue.
+
 ## 2026-12-19 — T115 : main verte, fluidité de la 3D jugée sur le fil principal
 
 - **Fait** : « Tests unitaires » rouge de main : un test de T10k cherchait « 4821 » dans un résumé qui contient des identifiants tirés au sort (« …800482136491 » le contenait) ; le code se cherche maintenant comme mot entier. Trois tests de fluidité 3D rouges : le même code (main 4b785b86) passe à 0 intervalle fautif sur un coureur de CI et échoue à 29 à 78 sur un autre ; sur le mauvais coureur mesuré, 0 tâche longue du fil principal, la toile « clear » seule sans aucun fautif, JavaScript par image et appels de dessin dans les bornes : le rendu logiciel ou la machine, pas le code de T113 ni de T114 (le bureau n'a pas bougé).
