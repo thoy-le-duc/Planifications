@@ -65,8 +65,6 @@ describe('T118 : chemins de la ferme de démo', () => {
       ...s.volumes.filter((v) => v.placee).map((v) => coinsRectScene(v.x, v.z, v.longueur, v.largeur, v.angle)),
     ];
     const dedans = (px: number, pz: number, c: readonly { x: number; z: number }[]): boolean => {
-      const xs = c.map((p) => p.x);
-      const zs = c.map((p) => p.z);
       // Rectangle tourné : repère local par les deux premiers côtés.
       const [a, b, , d] = c as [{ x: number; z: number }, { x: number; z: number }, unknown, { x: number; z: number }];
       const ux = b.x - a.x;
@@ -77,8 +75,6 @@ describe('T118 : chemins de la ferme de démo', () => {
       const lv = Math.hypot(vx, vz);
       const s1 = ((px - a.x) * ux + (pz - a.z) * uz) / lu;
       const s2 = ((px - a.x) * vx + (pz - a.z) * vz) / lv;
-      void xs;
-      void zs;
       return s1 > 0.5 && s1 < lu - 0.5 && s2 > 0.5 && s2 < lv - 0.5;
     };
     for (const ch of s.chemins ?? []) {
