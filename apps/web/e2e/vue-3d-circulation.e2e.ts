@@ -7,7 +7,7 @@ import { ouvrirAfficher, fermerAfficher } from './calques-3d.ts';
 /**
  * T118 — la ferme s'anime, sur la démo (`pnpm e2e:demo`, E2E_DEMO=1). La toile porte :
  *   `data-vehicules`   nombre de véhicules dessinés (0 si le calque « Circulation » est décoché) ;
- *   `data-vehicule-x`  position x (m) du premier véhicule, réécrite à chaque image dessinée ;
+ *   `data-vehicule`    position « x,z » (m) du dernier véhicule, réécrite à chaque image dessinée ;
  *   `data-animation`   'active' tant que l'animation tourne, 'figee' 10 s après le dernier geste (ou calque décoché) ;
  *   `data-eclairages`  'allumes' de nuit, 'eteints' de jour ; `data-lampadaires`, `data-fenetres` : leur nombre.
  * Sobriété : une fois figée, plus aucune image redessinée.
@@ -54,7 +54,7 @@ test('T118 : des véhicules circulent pendant un geste, l’animation se fige 10
   if (boite === null) throw new Error('toile sans boîte');
   await page.mouse.move(boite.x + boite.width / 2, boite.y + boite.height / 2);
   await page.mouse.down();
-  const x0 = await nombre(page, 'data-vehicule-x');
+  const p0 = await toile.getAttribute('data-vehicule');
   const rendus0 = await nombre(page, 'data-rendus');
   for (let i = 0; i < 12; i += 1) {
     await page.mouse.move(boite.x + boite.width / 2 + i * 4, boite.y + boite.height / 2);
@@ -62,7 +62,7 @@ test('T118 : des véhicules circulent pendant un geste, l’animation se fige 10
   }
   await page.mouse.up();
   expect(await nombre(page, 'data-rendus'), 'images dessinées pendant le geste').toBeGreaterThan(rendus0 + 10);
-  expect(await nombre(page, 'data-vehicule-x'), 'le premier véhicule a bougé').not.toBe(x0);
+  expect(await toile.getAttribute('data-vehicule'), 'le dernier véhicule a bougé').not.toBe(p0);
   await expect(toile).toHaveAttribute('data-animation', 'active');
 
   // 10 s après le dernier geste : figée, et plus aucune image.

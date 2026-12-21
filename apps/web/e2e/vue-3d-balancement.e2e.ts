@@ -2,6 +2,7 @@ import { devices, expect, test, type Page } from '@playwright/test';
 import { CLE_SESSION } from '../src/connexion/session.ts';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { CLE_QUALITE_AUTO } from '../src/ecrans/plan3d/qualite-3d.ts';
+import { attendreFigee } from './animation-3d.ts';
 
 /**
  * T102 (relecture) — le balancement des plants en « Belle » ne maintient pas la vue éveillée : en Belle auto, des plants en détail,
@@ -78,7 +79,9 @@ test('T102 : Belle auto, plants en détail, à l’arrêt : reste Belle après 4
   await page.waitForTimeout(4000);
   await expect(vue(page)).toHaveAttribute('data-qualite', 'belle');
   await expect(page.getByTestId('message-qualite-3d')).toHaveCount(0);
-  // Le délai de balancement est passé : plus aucune image n'est redemandée.
+  // Le délai de balancement est passé : plus aucune image n'est redemandée. T118 : une fois les véhicules figés (10 s après le dernier geste).
+  await attendreFigee(page);
+  await page.waitForTimeout(2500);
   const avant = await toile.getAttribute('data-rendus');
   await page.waitForTimeout(1500);
   expect(await toile.getAttribute('data-rendus')).toBe(avant);

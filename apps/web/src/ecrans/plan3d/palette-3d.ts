@@ -19,6 +19,9 @@ export const HERBE_PROFONDE = 0x3a8c3e;
 /** Sol des zones et allées : sable chaud ; gravier clair des chemins et des limites de bandes. */
 export const SABLE = 0xecd79a;
 export const GRAVIER = 0xf4e6bd;
+/** T118 : la route du bord, en asphalte bleuté, et ses tirets centraux. */
+export const ASPHALTE = 0x4d535c;
+export const MARQUAGE_ROUTE = 0xf6efc8;
 /** Terre travaillée : claire sous une planche vide, sombre sous une planche occupée ; flancs des zones. */
 export const TERRE_VIDE = 0x8a6544;
 export const TERRE_OCCUPEE = 0x4a3424;

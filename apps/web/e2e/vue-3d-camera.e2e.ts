@@ -11,6 +11,7 @@ import { DUREE_VOL_MAX_MS, MARQUES_3D_CAMERA, TESTID_3D_CAMERA as T, AZIMUT_DEPA
 import { distance, projeter, versPixel } from '../src/ecrans/plan3d/test/projection.ts';
 import { surveillerCsp, type PassageDefilement } from './outils.ts';
 import { arreterImages, journaliserTachesLongues, lireReleveCharge, MEDIANE_NAVIGATION_MAX_MS, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, type PassageRelatif, margeVolMs, mesurerPlancher, messageDureeVol, verifierGardeFous, type Plancher } from './fluidite-3d.ts';
+import { attendreFigee } from './animation-3d.ts';
 
 /**
  * T29 — vue 3D : la caméra vole vers une zone, de bout en bout, sur ordinateur (Chromium
@@ -444,6 +445,8 @@ test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', 
   });
 
   await test.step('rendu à la demande : au repos une fois arrivé, plus aucune image dessinée', async () => {
+    // T118 : les véhicules s'animent jusqu'à 10 s après le dernier geste ; le repos commence quand l'animation est figée.
+    await attendreFigee(page);
     await page.waitForTimeout(500);
     const avant = await lireNombre(page, 'data-rendus');
     await page.waitForTimeout(1_000);

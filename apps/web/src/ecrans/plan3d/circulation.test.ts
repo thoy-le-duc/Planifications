@@ -15,7 +15,7 @@
  * planche ; une voiture fait l'aller-retour jusqu'au bâtiment « magasin » s'il existe ; le mouvement suit le temps écoulé.
  */
 import { describe, expect, it } from 'vitest';
-import { appelsCirculation, etatDuVehicule, genererCirculation, type Circulation, type EntreeCirculation, type Vehicule } from './circulation.ts';
+import { appelsCirculation, el, etatDuVehicule, genererCirculation, type Circulation, type EntreeCirculation, type Vehicule } from './circulation.ts';
 import type { CheminScene, PointScene } from './scene.ts';
 
 const dansRect = (p: PointScene, cx: number, cz: number, ex: number, ez: number, angle: number, marge = 0): boolean => {
@@ -33,7 +33,7 @@ function chemin(id: string, pts: readonly PointScene[], largeur = 3): CheminScen
     largeur,
     epaisseur: 0.02,
     segments: pts.slice(1).map((b, i) => {
-      const a = pts[i] as PointScene;
+      const a = el(pts, i);
       return { cx: (a.x + b.x) / 2, cz: (a.z + b.z) / 2, longueur: Math.hypot(b.x - a.x, b.z - a.z), angle: Math.atan2(b.x - a.x, b.z - a.z) };
     }),
   };
@@ -122,7 +122,8 @@ describe('T118 : effectifs et vitesses', () => {
         parcouru += d;
         prec = e;
       }
-      expect(parcouru, `${v.id} avance`).toBeGreaterThan(v.vitesse * 120 * 0.4);
+      // Un aller-retour court (la voiture du magasin) s'arrête longuement à ses bouts : il avance, sans parcourir la moitié du temps.
+      expect(parcouru, `${v.id} avance`).toBeGreaterThan(v.versMagasin ? 20 : v.vitesse * 120 * 0.4);
     }
   });
 });
@@ -171,7 +172,7 @@ describe('T118 : déterminisme (graine fixe par ferme)', () => {
 
   it('l’état d’un véhicule ne dépend que du temps (même instant, même position)', () => {
     const c = genererCirculation(ferme(true), 'ferme-1');
-    const v = c.vehicules[0] as Vehicule;
+    const v = el(c.vehicules, 0);
     expect(etatDuVehicule(c, v, 123.4)).toEqual(etatDuVehicule(c, v, 123.4));
   });
 });
@@ -220,10 +221,11 @@ describe('T118 : la voiture du magasin', () => {
     const c = genererCirculation(e, 'ferme-1');
     const vers = c.vehicules.filter((v) => v.versMagasin);
     expect(vers.length).toBe(1);
-    const v = vers[0] as Vehicule;
+    const v = el(vers, 0);
     expect(v.sorte).toBe('voiture');
     expect(c.trajets.find((t) => t.id === v.trajet)?.sorte).toBe('magasin');
-    const m = e.batiments.find((b) => b.type === 'magasin') as Batiment;
+    const m = e.batiments.find((b) => b.type === 'magasin');
+    if (m === undefined) throw new Error('magasin absent');
     const proche = echantillons(c, v, 900, 0.25).map((p) => ({ p, dedans: dansRect(p, m.x, m.z, m.largeur, m.profondeur, m.angle), proche: dansRect(p, m.x, m.z, m.largeur, m.profondeur, m.angle, 5) }));
     expect(proche.some((x) => x.proche), 'arrive devant le magasin').toBe(true);
     expect(proche.some((x) => x.dedans)).toBe(false);

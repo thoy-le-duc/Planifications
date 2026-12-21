@@ -1,6 +1,7 @@
 /**
  * T117 (règle 2) — le seul bouton de la scène : « Afficher », petit, dans un coin. Il ouvre une liste à cocher
- * (Noms, Travaux, Vannes, Arrosage et chauffage) ; à l'ouverture rien n'est coché, la ferme est seule à l'écran.
+ * (Noms, Travaux, Vannes, Arrosage et chauffage, et T118 : Circulation) ; à l'ouverture rien n'est coché, sauf « Circulation » :
+ * la ferme est seule à l'écran, avec ses véhicules.
  * Présentation seule : la vue donne les calques et retient le choix. La liste offre deux emplacements où se rangent
  * le bouton « Irrigation » (Vannes) et le filtre « Serres » (Arrosage et chauffage), à la place des coins qu'ils
  * occupaient. Contrat : calques-3d.test.tsx.
@@ -25,6 +26,7 @@ const LIGNES: readonly { readonly cle: keyof Calques; readonly libelle: string; 
   { cle: 'travaux', libelle: 'Travaux' },
   { cle: 'vannes', libelle: 'Vannes', emplacement: 'vannes' },
   { cle: 'arrosage', libelle: 'Arrosage et chauffage', emplacement: 'etat' },
+  { cle: 'circulation', libelle: 'Circulation' },
 ];
 
 export function Calques3d({ calques, surChange, surEmplacements }: ProprietesCalques3d): ReactElement {

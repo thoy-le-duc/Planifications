@@ -6,8 +6,8 @@
  *     entree : { socles, volumes, batiments, chemins? } (une `Scene` convient) ;
  *     route       : l'anneau de la route du bord (points, fermé sans répéter le premier), ou rien ;
  *     lampadaires : le long des chemins et de la route du bord, un tous les 25 à 40 m environ, posés au bord (jamais dans une emprise) ;
- *     fenetres    : sur les façades des bâtiments « volume » (magasin, hangar, local…), pas sur les serres ; `angle` = celui du
- *                   bâtiment, (x, z) au ras de la façade, `y` hauteur du centre.
+ *     fenetres    : sur les façades des bâtiments « volume » (magasin, hangar, local…), pas sur les serres ; `angle` = celui de la
+ *                   façade (plan de la fenêtre), (x, z) au ras de la façade, `y` hauteur du centre.
  *   `eclairagesAllumes(lumiere)` : vrai de nuit, faux de jour (la lumière vient du soleil de T100 : heure réelle ou curseur).
  *   `feuxDuVehicule(sorte, etat)` → { phares: {x, y, z}[2], feux: {x, y, z}[2] } : phares devant, feux arrière derrière.
  *   `appelsEclairages(eclairages, allumes, vehiculesAllumes)` : appels de dessin des éclairages (2 au plus : émissifs et halos).
@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { instantAffiche, lieuDeLaFerme, positionQuantifiee, soleilA } from './soleil-3d.ts';
 import { lumiereDe } from './lumiere.ts';
 import { appelsEclairages, eclairagesAllumes, feuxDuVehicule, genererEclairages } from './eclairages.ts';
-import type { EntreeCirculation } from './circulation.ts';
+import { el, type EntreeCirculation } from './circulation.ts';
 import type { CheminScene, PointScene } from './scene.ts';
 
 const chemin = (id: string, pts: readonly PointScene[], largeur = 3): CheminScene => ({
@@ -25,7 +25,7 @@ const chemin = (id: string, pts: readonly PointScene[], largeur = 3): CheminScen
   largeur,
   epaisseur: 0.02,
   segments: pts.slice(1).map((b, i) => {
-    const a = pts[i] as PointScene;
+    const a = el(pts, i);
     return { cx: (a.x + b.x) / 2, cz: (a.z + b.z) / 2, longueur: Math.hypot(b.x - a.x, b.z - a.z), angle: Math.atan2(b.x - a.x, b.z - a.z) };
   }),
 });
@@ -44,6 +44,12 @@ const dansRect = (p: PointScene, cx: number, cz: number, ex: number, ez: number,
   const c = Math.cos(angle);
   const s = Math.sin(angle);
   return Math.abs((p.x - cx) * c - (p.z - cz) * s) < ex / 2 + marge && Math.abs((p.x - cx) * s + (p.z - cz) * c) < ez / 2 + marge;
+};
+
+const distanceSegment = (p: PointScene, a: PointScene, b: PointScene): number => {
+  const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
+  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / l2));
+  return Math.hypot(p.x - (a.x + t * (b.x - a.x)), p.z - (a.z + t * (b.z - a.z)));
 };
 
 describe('T118 : éclairages allumés de nuit, éteints de jour (selon l’heure affichée)', () => {
@@ -87,7 +93,7 @@ describe('T118 : lampadaires le long des chemins', () => {
     expect(lampadaires.length).toBeGreaterThanOrEqual(20);
     expect(lampadaires.length).toBeLessThanOrEqual(32);
     for (const l of lampadaires) {
-      const d = Math.min(Math.abs(Math.abs(l.x) - 100) + (Math.abs(l.z) <= 106 ? 0 : 1e9), Math.abs(Math.abs(l.z) - 100) + (Math.abs(l.x) <= 106 ? 0 : 1e9));
+      const d = Math.min(...anneau.map((p, i) => distanceSegment(l, p, el(anneau, (i + 1) % anneau.length))));
       expect(d).toBeGreaterThanOrEqual(2);
       expect(d).toBeLessThanOrEqual(6);
     }
@@ -102,9 +108,9 @@ describe('T118 : fenêtres éclairées des bâtiments', () => {
   it('au moins deux fenêtres au magasin et au hangar, collées à leur façade, aucune sur la serre', () => {
     const { fenetres } = genererEclairages(ENTREE);
     const proches = (b: Batiment) => fenetres.filter((f) => dansRect(f, b.x, b.z, b.largeur, b.profondeur, b.angle, 0.6) && !dansRect(f, b.x, b.z, b.largeur, b.profondeur, b.angle, -0.05));
-    expect(proches(ENTREE.batiments[2] as Batiment).length).toBeGreaterThanOrEqual(2);
-    expect(proches(ENTREE.batiments[1] as Batiment).length).toBeGreaterThanOrEqual(2);
-    const serre = ENTREE.batiments[0] as Batiment;
+    expect(proches(el(ENTREE.batiments, 2)).length).toBeGreaterThanOrEqual(2);
+    expect(proches(el(ENTREE.batiments, 1)).length).toBeGreaterThanOrEqual(2);
+    const serre = el(ENTREE.batiments, 0);
     expect(fenetres.some((f) => dansRect(f, serre.x, serre.z, serre.largeur, serre.profondeur, serre.angle, 1))).toBe(false);
     for (const f of fenetres) {
       expect(f.y).toBeGreaterThan(0.5);

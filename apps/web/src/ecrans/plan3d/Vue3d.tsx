@@ -27,13 +27,15 @@ import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
 import { COULEUR_LUEUR_CHAUFFAGE_3D, COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
 import { lueursChauffage, opaciteLueur, voilesTires } from './vivante.ts';
+import type { Circulation } from './circulation.ts';
+import type { Eclairages } from './eclairages.ts';
 import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
 import { imageANoter } from './balancement.ts';
 import { opaciteBache, piecesDetail } from './detail-abris.ts';
 import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limitesDeBandes } from './formes.ts';
 import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
 import type { Lumiere } from './lumiere.ts';
-import { BACHE, GRAVIER, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
+import { ASPHALTE, BACHE, GRAVIER, MARQUAGE_ROUTE, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
 import { geometrieTerrain } from './terrain-3d.ts';
 import { useQualite3d } from './qualite-hook.ts';
 import type { ReglageQualite } from './qualite-3d.ts';
@@ -56,6 +58,7 @@ import {
   type BatimentScene,
   type DimensionFiltre,
   type FiltresScene,
+  type PointScene,
   type Scene,
   type SceneFiltree,
 
@@ -346,26 +349,72 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres }: { readonly sc
  * Appels de dessin de la ferme sans ses plants (T37b) : le sol, les planches, et pour les bâtiments les
  * maillages que dessine <Batiments> (arceaux, bâches et bouts des serres ; murs et toits des volumes).
  */
-export function appelsHorsPlants(scene: Scene, avecEtats = true): number {
+export function appelsHorsPlants(scene: Scene, avecEtats = true, supplement = 0, avecRoute = false): number {
   const serres = scene.batiments.filter((b) => b.forme !== 'volume');
   const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
   const nefs = serres.reduce((n, b) => n + b.nefs, 0);
   const volumes = scene.batiments.length - serres.length;
   // T61 : les bandes des chemins, un InstancedMesh.
-  const chemins = (scene.chemins ?? []).some((c) => c.segments.length > 0) ? 1 : 0;
+  // T118 : la route du bord est dans le même maillage.
+  const chemins = avecRoute || (scene.chemins ?? []).some((c) => c.segments.length > 0) ? 1 : 0;
   // T58 : ouvrants relevés et portes ouvertes des serres, un InstancedMesh.
   const ouvrants = panneauxOuverts(serres).length > 0 ? 1 : 0;
   // T103 : lueur du chauffage et voile tiré, un seul InstancedMesh, seulement s'il y en a.
   const vivante = avecEtats && lueursChauffage(serres).length + voilesTires(serres).length > 0 ? 1 : 0;
   // T108, T102 : poteaux, gouttières, faîtières, lisses et portes des serres, un InstancedMesh.
   const structure = serres.length > 0 ? 1 : 0;
-  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante;
+  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante + supplement;
 }
 
-/** T61 : les chemins au sol, une bande plate par segment, en UN InstancedMesh (géométrie unique, échelle par bande). */
-function Chemins({ scene }: { readonly scene: Scene }) {
+/** Largeur (m) de la route du bord et pas de ses tirets centraux. */
+const LARGEUR_ROUTE_M = 7.2;
+const PAS_TIRETS_M = 6;
+const LONGUEUR_TIRET_M = 2.6;
+
+/** Une bande posée au sol : milieu, longueur, orientation, largeur, épaisseur et couleur. */
+interface BandeSol {
+  readonly cx: number;
+  readonly cz: number;
+  readonly longueur: number;
+  readonly angle: number;
+  readonly largeur: number;
+  readonly epaisseur: number;
+  readonly y: number;
+  readonly couleur: number;
+  /** Les bandes d'un chemin débordent d'une demi-largeur à leurs bouts pour se rejoindre. */
+  readonly rejoint: boolean;
+}
+
+/** T118 : la route du bord (asphalte et tirets centraux) en bandes, à la suite des chemins. */
+function bandesDeRoute(route: readonly PointScene[]): BandeSol[] {
+  const bandes: BandeSol[] = [];
+  route.forEach((a, i) => {
+    const b = route[(i + 1) % route.length] ?? a;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const l = Math.hypot(dx, dz);
+    if (l < 0.05) return;
+    const angle = Math.atan2(dx, dz);
+    bandes.push({ cx: (a.x + b.x) / 2, cz: (a.z + b.z) / 2, longueur: l, angle, largeur: LARGEUR_ROUTE_M, epaisseur: 0.04, y: 0.02, couleur: ASPHALTE, rejoint: true });
+    const n = Math.max(1, Math.floor(l / PAS_TIRETS_M));
+    for (let k = 0; k < n; k += 1) {
+      const t = ((k + 0.5) / n) * l;
+      bandes.push({ cx: a.x + (dx / l) * t, cz: a.z + (dz / l) * t, longueur: LONGUEUR_TIRET_M, angle, largeur: 0.22, epaisseur: 0.03, y: 0.045, couleur: MARQUAGE_ROUTE, rejoint: false });
+    }
+  });
+  return bandes;
+}
+
+/** T61 : les chemins au sol, une bande plate par segment, en UN InstancedMesh (géométrie unique, échelle par bande) ; T118 : et la route du bord. */
+function Chemins({ scene, route }: { readonly scene: Scene; readonly route: readonly PointScene[] | null }) {
   const invalider = useThree((s) => s.invalidate);
-  const bandes = useMemo(() => (scene.chemins ?? []).flatMap((c) => c.segments.map((g) => ({ c, g }))), [scene.chemins]);
+  const bandes = useMemo<readonly BandeSol[]>(
+    () => [
+      ...(scene.chemins ?? []).flatMap((c) => c.segments.map((g) => ({ cx: g.cx, cz: g.cz, longueur: g.longueur, angle: g.angle, largeur: c.largeur, epaisseur: c.epaisseur, y: c.epaisseur / 2, couleur: GRAVIER, rejoint: true }))),
+      ...(route === null ? [] : bandesDeRoute(route)),
+    ],
+    [scene.chemins, route],
+  );
   const forme = useMemo(() => geometrieMurs(), []);
   useEffect(() => () => {
     forme.dispose();
@@ -374,22 +423,24 @@ function Chemins({ scene }: { readonly scene: Scene }) {
   useLayoutEffect(() => {
     const mesh = m.current;
     if (mesh === null) return;
-    bandes.forEach(({ c, g }, i) => {
-      temporaire.position.set(g.cx, c.epaisseur / 2, g.cz);
-      temporaire.rotation.set(0, g.angle, 0);
-      // Les bandes se rejoignent : chaque segment déborde d'une demi-largeur à ses bouts.
-      temporaire.scale.set(c.largeur, c.epaisseur, g.longueur + c.largeur);
+    const teinte = new Color();
+    bandes.forEach((b, i) => {
+      temporaire.position.set(b.cx, b.y, b.cz);
+      temporaire.rotation.set(0, b.angle, 0);
+      temporaire.scale.set(b.largeur, b.epaisseur, b.rejoint ? b.longueur + b.largeur : b.longueur);
       temporaire.updateMatrix();
       mesh.setMatrixAt(i, temporaire.matrix);
+      mesh.setColorAt(i, teinte.set(b.couleur));
     });
     mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor !== null) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
     invalider();
   }, [bandes, invalider]);
   if (bandes.length === 0) return null;
   return (
     <instancedMesh key={`c${String(bandes.length)}`} ref={m} args={[forme, undefined, bandes.length]} frustumCulled={false}>
-      <meshLambertMaterial color={GRAVIER} />
+      <meshLambertMaterial />
     </instancedMesh>
   );
 }
@@ -475,6 +526,18 @@ function Ouvrants({ serres }: { readonly serres: readonly BatimentScene[] }) {
 const PART_VOILE = 0.75;
 const COULEUR_VOILE = 0xf4f1e6;
 const AUCUN_BATIMENT: readonly BatimentScene[] = [];
+/** T118 : la ferme animée (véhicules, éclairages de nuit), demandée après la première image, une seule fois. */
+type FermeAnimee = typeof import('./ferme-animee.ts');
+let fermeAnimee: Promise<FermeAnimee> | null = null;
+function chargerFermeAnimee(): Promise<FermeAnimee> {
+  fermeAnimee ??= import('./ferme-animee.ts').catch((erreur: unknown) => {
+    fermeAnimee = null;
+    throw erreur;
+  });
+  return fermeAnimee;
+}
+const CIRCULATION_VIDE: Circulation = { trajets: [], vehicules: [], route: null };
+const ECLAIRAGES_VIDES: Eclairages = { lampadaires: [], fenetres: [] };
 
 /**
  * T103 : l'état saisi des serres se voit. Chauffage en marche : une lueur chaude sur toute la serre, franche la nuit, discrète le
@@ -1819,7 +1882,33 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   }, [filtree]);
 
   const nbVolumes = geometrie?.volumes.length ?? 0;
-  const appelsFerme = useMemo(() => (batimentsDessines === null ? 0 : appelsHorsPlants(batimentsDessines, calques.arrosage)), [batimentsDessines, calques.arrosage]);
+  // T118 : les véhicules et les éclairages de nuit (graine fixe par ferme : mêmes trajets à chaque ouverture).
+  // Le morceau de la ferme animée se charge après la première image (le morceau de la vue garde son budget de poids).
+  const [animee, setAnimee] = useState<FermeAnimee | null>(null);
+  useEffect(() => {
+    if (!premiereImage) return undefined;
+    let actif = true;
+    chargerFermeAnimee()
+      .then((m) => {
+        if (actif) setAnimee(m);
+      })
+      .catch(() => {
+        /* Sans le morceau (hors ligne avant tout précache), la ferme reste sans véhicules ni éclairages de nuit : le décor attend. */
+      });
+    return () => {
+      actif = false;
+    };
+  }, [premiereImage]);
+  const circulation = useMemo<Circulation>(() => (geometrie === null || animee === null ? CIRCULATION_VIDE : animee.genererCirculation(geometrie, fermeId ?? 'ferme')), [geometrie, animee, fermeId]);
+  const eclairages = useMemo<Eclairages>(() => (geometrie === null || animee === null ? ECLAIRAGES_VIDES : animee.genererEclairages(geometrie, circulation.route?.points ?? null)), [geometrie, animee, circulation]);
+  const nbVehicules = calques.circulation ? circulation.vehicules.length : 0;
+  const appelsFerme = useMemo(
+    () =>
+      batimentsDessines === null
+        ? 0
+        : appelsHorsPlants(batimentsDessines, calques.arrosage, animee === null ? 0 : animee.appelsCirculation(circulation, calques.circulation) + animee.appelsEclairages(eclairages, lumiere.nuit, nbVehicules > 0), circulation.route !== null),
+    [batimentsDessines, calques.arrosage, calques.circulation, animee, circulation, eclairages, lumiere.nuit, nbVehicules],
+  );
   // Ce que le jumeau dessine, lu par les tests : bâtiments, arceaux (tous bâtiments), planches placées. La géométrie ne dépend pas de la semaine.
   const nbBatiments = geometrie?.batiments.length ?? 0;
   const nbArceaux = geometrie?.batiments.reduce((n, b) => n + b.arceaux.length, 0) ?? 0;
@@ -1849,7 +1938,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Sol scene={geometrie} semaine={scene} rayon={rayon} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         <Vivante serres={calques.arrosage ? (batimentsDessines ?? geometrie).batiments : AUCUN_BATIMENT} nuit={lumiere.nuit} />
-        <Chemins scene={geometrie} />
+        <Chemins scene={geometrie} route={circulation.route?.points ?? null} />
+        {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} ombres={qualite.parametres.ombres} />}
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
         {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
         <Camera rayon={rayon} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} surGlisse={surGlisse} />
@@ -1932,7 +2022,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
               {zoneChoisie !== null && <p>Vue sur la zone {zoneChoisie}</p>}
             </div>
           )}
-          <canvas key={qualite.qualite} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
+          <canvas key={qualite.qualite} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-vehicules={nbVehicules} data-vehicule="" data-animation="figee" data-eclairages={lumiere.nuit ? 'allumes' : 'eteints'} data-lampadaires={eclairages.lampadaires.length} data-fenetres={eclairages.fenetres.length} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
           <CouchePastilles pastilles={pastillesAffichees} actif={plancheActive} couche={couchePastilles} />
           {calques.travaux && <PanneauTravaux3d travaux={jour.travaux} actif={travailActif} surChoisir={choisirTravail} erreur={erreurTravaux} />}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && <Suspense><VannesDifferees porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheVannes} surEtat={surEtatVannes} jour={lundi} instant={soleil.instantMs} afficherVannes={calques.vannes} afficherDar={calques.travaux} afficherArrosage={calques.arrosage} emplacementFiltre={emplacements.vannes} /></Suspense>}
