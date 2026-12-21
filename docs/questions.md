@@ -607,3 +607,7 @@ La phase 1 se termine quand tu t'en sers chaque jour pendant un mois. Depuis le 
 ## Q64 — Serre-module : retirer une serre qui a un historique d'ouvrants (2026-12-20)
 
 Depuis T112c, une serre qui a déjà un historique « état d'abri » (ouvrants, bâche…) ne peut plus être retirée ni regroupée dans un module : sinon cet historique deviendrait invisible. Conséquence : si F, M ou E ont un historique, la serre à légumes ne se regroupe pas. Préfères-tu (a) garder ce refus, (b) autoriser le retrait en gardant l'historique consultable sur l'ancienne serre, ou (c) rattacher l'historique au module lors du regroupement ? Et (question de T112c) un équipier doit-il pouvoir déplacer une zone sans chapelles d'une serre à une autre ? Aujourd'hui le serveur l'accepte et le téléphone le réserve au gérant.
+
+## Q65 — Arrosage en 3D : heure de début d'un apport (2026-12-21)
+
+Depuis T103, une vanne s'allume dans la 3D pendant un apport. Comme la saisie d'un apport n'a pas d'heure de début, l'appli prend l'heure à laquelle tu l'as saisi. Si tu saisis après avoir arrosé, la vanne s'allume au mauvais moment (ou pas du tout). Veux-tu (a) garder ça, (b) un champ « commencé à » dans la saisie d'apport (prérempli avec l'heure actuelle), ou (c) attendre l'irrigation en direct (T106) ?

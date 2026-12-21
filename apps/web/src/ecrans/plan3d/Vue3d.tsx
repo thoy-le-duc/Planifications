@@ -22,10 +22,11 @@
  */
 import { createRoot, extend, flushSync, useFrame, useThree, type ReconcilerRoot, type RootState } from '@react-three/fiber';
 import { Component, lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type RefObject, type ReactNode } from 'react';
-import { ACESFilmicToneMapping, Color, DirectionalLight, DoubleSide, Fog, HemisphereLight, InstancedMesh, Mesh, MeshLambertMaterial, MeshStandardMaterial, Object3D, Vector2 } from 'three';
+import { ACESFilmicToneMapping, Color, DirectionalLight, DoubleSide, Fog, HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, Vector2 } from 'three';
 import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
-import { COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
+import { COULEUR_LUEUR_CHAUFFAGE_3D, COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
+import { lueursChauffage, opaciteLueur, voilesTires } from './vivante.ts';
 import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
 import { imageANoter } from './balancement.ts';
 import { opaciteBache, piecesDetail } from './detail-abris.ts';
@@ -211,7 +212,7 @@ const MESSAGE_ERREUR = 'La vue 3D s’est arrêtée (carte graphique indisponibl
  * Seuls objets three déclarés à fiber : pas de `<Canvas>`, qui déclare tout l'espace de noms
  * THREE (morceau plus lourd). La toile est la nôtre, fiber y monte sa racine (`createRoot`).
  */
-extend({ DirectionalLight, Fog, HemisphereLight, InstancedMesh, Mesh, MeshLambertMaterial, MeshStandardMaterial });
+extend({ DirectionalLight, Fog, HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial });
 
 /** Nom affiché de chaque famille (légende et cases), dans l'ordre des clés. */
 const NOMS_FAMILLES: Readonly<Record<CleFamille, string>> = {
@@ -374,9 +375,11 @@ export function appelsHorsPlants(scene: Scene): number {
   const chemins = (scene.chemins ?? []).some((c) => c.segments.length > 0) ? 1 : 0;
   // T58 : ouvrants relevés et portes ouvertes des serres, un InstancedMesh.
   const ouvrants = panneauxOuverts(serres).length > 0 ? 1 : 0;
+  // T103 : lueur du chauffage et voile tiré, un seul InstancedMesh, seulement s'il y en a.
+  const vivante = lueursChauffage(serres).length + voilesTires(serres).length > 0 ? 1 : 0;
   // T108, T102 : poteaux, gouttières, faîtières, lisses et portes des serres, un InstancedMesh.
   const structure = serres.length > 0 ? 1 : 0;
-  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants;
+  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante;
 }
 
 /** T61 : les chemins au sol, une bande plate par segment, en UN InstancedMesh (géométrie unique, échelle par bande). */
@@ -484,6 +487,58 @@ function Ouvrants({ serres }: { readonly serres: readonly BatimentScene[] }) {
   return (
     <instancedMesh key={`o${String(panneaux.length)}`} ref={m} args={[forme, undefined, panneaux.length]} frustumCulled={false}>
       <meshLambertMaterial color={COULEURS_SERRES_3D.ouverte} />
+    </instancedMesh>
+  );
+}
+
+/** Part de la largeur d'une serre que prend le voile : plus étroit que la bâche, car il est tiré sous l'arrondi. */
+const PART_VOILE = 0.75;
+const COULEUR_VOILE = 0xf4f1e6;
+
+/**
+ * T103 : l'état saisi des serres se voit. Chauffage en marche : une lueur chaude sur toute la serre, franche la nuit, discrète le
+ * jour ; voile tiré : une nappe claire sous la bâche. Les deux sont UN SEUL InstancedMesh (une couleur par instance), absent
+ * (aucun appel de dessin) sans état saisi ; aucune animation : l'image ne change qu'avec l'état, l'heure ou la caméra.
+ */
+function Vivante({ serres, nuit }: { readonly serres: readonly BatimentScene[]; readonly nuit: boolean }) {
+  const invalider = useThree((s) => s.invalidate);
+  const lueurs = useMemo(() => lueursChauffage(serres), [serres]);
+  const voiles = useMemo(() => voilesTires(serres), [serres]);
+  const forme = useMemo(() => geometrieMurs(), []);
+  useEffect(() => () => {
+    forme.dispose();
+  }, [forme]);
+  const m = useRef<InstancedMesh>(null);
+  const n = lueurs.length + voiles.length;
+  useLayoutEffect(() => {
+    const mesh = m.current;
+    if (mesh === null) return;
+    const lueur = new Color(COULEUR_LUEUR_CHAUFFAGE_3D);
+    // La nuit, le voile (sans lumière propre) s'assombrit : il ne brille pas comme le chauffage.
+    const voile = new Color(COULEUR_VOILE).multiplyScalar(nuit ? 0.45 : 1);
+    const poser = (i: number, c: Color, x: number, y: number, z: number, angle: number, ex: number, ey: number, ez: number): void => {
+      temporaire.position.set(x, y, z);
+      temporaire.rotation.set(0, angle, 0);
+      temporaire.scale.set(ex, ey, ez);
+      temporaire.updateMatrix();
+      mesh.setMatrixAt(i, temporaire.matrix);
+      mesh.setColorAt(i, c);
+    };
+    lueurs.forEach((l, i) => {
+      poser(i, lueur, l.x, l.y, l.z, l.angle, l.largeur * 0.9, 0.04, l.profondeur * 0.95);
+    });
+    voiles.forEach((v, i) => {
+      poser(lueurs.length + i, voile, v.x, v.y, v.z, v.angle, v.largeur * PART_VOILE, 0.03, v.profondeur * 0.97);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor !== null) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    invalider();
+  }, [lueurs, voiles, nuit, invalider]);
+  if (n === 0) return null;
+  return (
+    <instancedMesh key={`v${String(n)}`} ref={m} args={[forme, undefined, n]} frustumCulled={false}>
+      <meshBasicMaterial transparent opacity={opaciteLueur(nuit)} depthWrite={false} />
     </instancedMesh>
   );
 }
@@ -1519,7 +1574,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     const taille = derniereTaille.current;
     if (coucheAbris.current !== null && derniereCamera.current !== null && taille !== null) placerPastilles(coucheAbris.current, derniereCamera.current, taille.width, taille.height, e.reperes);
     // Aucun rendu tant que rien n'est ni n'était à dessiner : ni ouvrant, ni porte ouverte, ni filtre.
-    const actifs = e.filtre || [...e.etats.values()].some((x) => x.ouvertures.lateraux || x.ouvertures.faitage || x.ouvertures.portes);
+    const actifs = e.filtre || [...e.etats.values()].some((x) => x.ouvertures.lateraux || x.ouvertures.faitage || x.ouvertures.portes || x.ouvertures.chauffage || x.ouvertures.voile);
     if (!actifs && !abrisActifs.current) return;
     abrisActifs.current = actifs;
     setAbris(actifs ? { poser: e.poser, colorer: e.colorer, filtre: e.filtre } : null);
@@ -1696,6 +1751,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const nbBatiments = geometrie?.batiments.length ?? 0;
   const nbArceaux = geometrie?.batiments.reduce((n, b) => n + b.arceaux.length, 0) ?? 0;
   const nbPlacees = geometrie?.volumes.filter((v) => v.placee).length ?? 0;
+  // T103 : états des serres dessinés (lueur du chauffage, voile tiré), lus par les tests.
+  const nbLueurs = batimentsDessines === null ? 0 : lueursChauffage(batimentsDessines.batiments).length;
+  const nbVoiles = batimentsDessines === null ? 0 : voilesTires(batimentsDessines.batiments).length;
   const libelleCourant = plan.semaines[semaineBornee]?.libelle ?? '';
   // Récolte (T32e) : les planches à récolter (non estompées), annoncées dans le panneau et l'alternative texte de la toile.
   // T55 : comptées sur la scène colorée, comme les balises dessinées (une planche sous DAR n'en a pas).
@@ -1716,6 +1774,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Lumieres lumiere={lumiere} rayon={rayon} centre={centre} ombres={qualite.parametres.ombres} definition={qualite.parametres.definitionOmbres} />
         <Sol scene={geometrie} semaine={scene} rayon={rayon} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
+        <Vivante serres={(batimentsDessines ?? geometrie).batiments} nuit={lumiere.nuit} />
         <Chemins scene={geometrie} />
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
         {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
@@ -1797,10 +1856,10 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
               {zoneChoisie !== null && <p>Vue sur la zone {zoneChoisie}</p>}
             </div>
           )}
-          <canvas key={qualite.qualite} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
+          <canvas key={qualite.qualite} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
           <CouchePastilles pastilles={pastillesDessinees} actif={plancheActive} couche={couchePastilles} />
           <PanneauTravaux3d travaux={jour.travaux} actif={travailActif} surChoisir={choisirTravail} erreur={erreurTravaux} />
-          {porte !== undefined && fermeId !== undefined && geometrie !== null && <Suspense><VannesDifferees porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheVannes} surEtat={surEtatVannes} jour={lundi} /></Suspense>}
+          {porte !== undefined && fermeId !== undefined && geometrie !== null && <Suspense><VannesDifferees porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheVannes} surEtat={surEtatVannes} jour={lundi} instant={soleil.instantMs} /></Suspense>}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && abritees && (
             <Suspense>
               <AbrisDifferes porte={porte} fermeId={fermeId} batiments={geometrie.batiments} couche={coucheAbris} surEtat={surEtatAbris} />
