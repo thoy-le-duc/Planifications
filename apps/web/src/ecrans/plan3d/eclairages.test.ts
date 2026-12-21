@@ -46,12 +46,6 @@ const dansRect = (p: PointScene, cx: number, cz: number, ex: number, ez: number,
   return Math.abs((p.x - cx) * c - (p.z - cz) * s) < ex / 2 + marge && Math.abs((p.x - cx) * s + (p.z - cz) * c) < ez / 2 + marge;
 };
 
-const distanceSegment = (p: PointScene, a: PointScene, b: PointScene): number => {
-  const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
-  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / l2));
-  return Math.hypot(p.x - (a.x + t * (b.x - a.x)), p.z - (a.z + t * (b.z - a.z)));
-};
-
 describe('T118 : éclairages allumés de nuit, éteints de jour (selon l’heure affichée)', () => {
   const lieu = lieuDeLaFerme(null);
   const lumiereA = (quarts: number) => lumiereDe(positionQuantifiee(soleilA(lieu, instantAffiche({ mode: 'curseur', lundi: '2026-12-21', quarts }))));

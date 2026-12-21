@@ -281,7 +281,7 @@ describe('T118 : marges, rognage, voies et virages des chemins', () => {
       ...e.volumes.map((v) => (p: PointScene) => dansRect(p, v.x, v.z, v.longueur, v.largeur, v.angle, 0.9)),
     ];
     for (const v of c.vehicules) for (const p of echantillons(c, v, 600, 0.5)) expect(rects.some((f) => f(p)), `${v.id} en (${String(p.x)}, ${String(p.z)})`).toBe(false);
-    const m = e.batiments[2] as Batiment;
+    const m = el(e.batiments, 2);
     const vers = c.vehicules.find((v) => v.versMagasin);
     expect(vers, 'voiture du magasin').toBeDefined();
     if (vers === undefined) return;
@@ -379,7 +379,8 @@ describe('T118 : la voiture du magasin', () => {
     const axes = (e.chemins ?? []).flatMap((ch) => ch.segments.map((g) => ({ a: { x: g.cx - (g.longueur / 2) * Math.sin(g.angle), z: g.cz - (g.longueur / 2) * Math.cos(g.angle) }, b: { x: g.cx + (g.longueur / 2) * Math.sin(g.angle), z: g.cz + (g.longueur / 2) * Math.cos(g.angle) } })));
     expect(Math.min(...axes.map((s) => distanceSegment(premier, s.a, s.b)))).toBeLessThan(0.05);
     const dernier = el(t?.points ?? [], (t?.points.length ?? 1) - 1);
-    const m = e.batiments.find((b) => b.type === 'magasin') as Batiment;
+    const m = e.batiments.find((b) => b.type === 'magasin');
+    if (m === undefined) throw new Error('magasin absent');
     expect(dansRect(dernier, m.x, m.z, m.largeur, m.profondeur, m.angle, 5)).toBe(true);
   });
 

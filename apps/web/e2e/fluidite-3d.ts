@@ -66,17 +66,18 @@ export const BORNES_JUMEAU_T07: BornesDessin = { appelsMax: 12, trianglesMax: 35
  * pour le jumeau seul. Avant T91 ce test mesurait la ferme non placée (BORNES_FERME_T07) : la même scène placée porte
  * les serres, d'où un appel de plus et 258 triangles de plus ; bornes de temps (JavaScript par image) inchangées.
  */
-/** T118 : 14 appels (9 + 4 de la ferme animée, voir BORNES_JUMEAU_T07, + 1 mesuré en fin de glissé : 14 au plus sur trois exécutions). */
-export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 14, trianglesMax: 38_000 };
+/** T118 : 13 appels (9 + 4 de la ferme animée, voir BORNES_JUMEAU_T07) ; mesuré 13, de nuit (heure fixée par instrumenter3d). */
+export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 13, trianglesMax: 38_000 };
 /**
  * Démo : 8 appels avant T32d ; 9 depuis (mesuré : 9 au plus en glissé, 6 974 triangles sur 8 000) : l'InstancedMesh des tuteurs de la tomate ajoute un appel.
  * T103 : 10 : la démo montre un chauffage en marche et un voile tiré, qui se dessinent ensemble en UN InstancedMesh (lueur et voile, 24 triangles) ; mesuré 11 avec deux appels séparés.
  */
 /**
- * T118 : 14 appels (10 + 4 de la ferme animée, voir BORNES_JUMEAU_T07) et 11 500 triangles (mesuré 10 928 contre 7 970 avant : la route du bord et
- * ses tirets en cubes plats, une dizaine de véhicules de 150 à 300 triangles, lampadaires et fenêtres ; la démo est petite, ce décor pèse relativement plus).
+ * T118 : 14 appels, de nuit (heure fixée par instrumenter3d) : la démo a désormais ses chemins (un maillage) et la ferme animée ajoute
+ * 4 appels au plus (2 de véhicules, 2 d'éclairages) ; mesuré 14. Triangles : 9 300 pour 9 098 mesurés (7 970 avant : chemins, une dizaine
+ * de véhicules de moins de 200 triangles, mâts, têtes de lampadaires et fenêtres en cubes ; plus de route ni de tirets).
  */
-export const BORNES_DEMO: BornesDessin = { appelsMax: 14, trianglesMax: 11_500 };
+export const BORNES_DEMO: BornesDessin = { appelsMax: 14, trianglesMax: 9_300 };
 
 /** Script injecté dans chaque document, avant son code (page.addInitScript). Sans dépendance. */
 function scriptMesure(): void {
@@ -195,6 +196,25 @@ function scriptMesure(): void {
 /** À appeler au début du test, avant le premier `goto` : la page est instrumentée à chaque chargement. */
 export async function instrumenter3d(page: Page): Promise<void> {
   await page.addInitScript(scriptMesure);
+  // T118 : l'heure de la machine ne doit pas changer la mesure. Les éclairages de nuit (halos, feux) ajoutent des appels de dessin : on mesure
+  // toujours le pire cas, à 22 h (heure de Paris, 21 h UTC : de nuit en hiver comme en été), le même jour que la machine.
+  // L'horloge de Playwright est évitée (elle remplace aussi requestAnimationFrame) : seule `Date` est décalée, le temps continue de couler.
+  const nuit = new Date();
+  nuit.setUTCHours(21, 0, 0, 0);
+  await page.addInitScript((cible: number) => {
+    const Reelle = Date;
+    const decalage = cible - Reelle.now();
+    class Decalee extends Reelle {
+      constructor(...a: unknown[]) {
+        if (a.length === 0) super(Reelle.now() + decalage);
+        else super(...(a as [number]));
+      }
+      static override now(): number {
+        return Reelle.now() + decalage;
+      }
+    }
+    window.Date = Decalee as unknown as DateConstructor;
+  }, nuit.getTime());
 }
 
 /** Commence à relever les images (efface le relevé précédent). */

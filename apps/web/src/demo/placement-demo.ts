@@ -7,7 +7,7 @@
  * Disposition, dans un repère de la ferme tourné de 12° (toutes les serres sont parallèles, comme
  * sur une vraie exploitation) : de gauche à droite la serre à chapelles, deux tunnels et la serre
  * des fraises ; le magasin et le hangar devant ; le champ au nord. Une planche du tunnel 2 reste
- * sans placement, pour montrer le rangement automatique. Valeurs arrondies au millimètre : ce
+ * sans placement, pour montrer le rangement automatique. T118 : et des chemins (route, allée, accès au magasin et au hangar, piste). Valeurs arrondies au millimètre : ce
  * sont celles du moteur (`validerPlacement`, `validerContour`) qui font foi, tests à l'appui.
  *
  * Ces lignes sont des lignes de la démo, jamais envoyées nulle part (la synchro n'est pas branchée).
@@ -83,6 +83,19 @@ const PLANCHES_ABRITEES: Readonly<Record<string, readonly (readonly [string, num
 
 /** Le champ : un L de 26 m sur 36 m dans le repère des serres, centré 52 m au nord, et ses rangs (u, de gauche à droite). */
 const CHAMP = { zone: 'Plein champ', u: 0, v: 52, forme: [[-13, -18], [13, -18], [13, 2], [4, 2], [4, 18], [-13, 18]] as const, rangs: [['PC-P01', -11], ['PC-P02', -8.5], ['PC-P03', -6], ['PC-P04', -3.5]] as const };
+
+/**
+ * T118 (relecture) : les chemins de la ferme de démo, en points (u, v) du repère des serres : une route à l'ouest, une allée devant les
+ * serres (entre elles et le magasin), un accès au magasin et un au hangar, une piste à l'est qui remonte vers le champ. Aucun ne traverse
+ * un bâtiment ni une planche ; les accès finissent à la façade (la circulation décorative les rogne à la marge d'un véhicule).
+ */
+const CHEMINS: readonly { readonly id: number; readonly nom: string; readonly largeurM: number; readonly points: readonly (readonly [number, number])[] }[] = [
+  { id: 0xc1, nom: 'Route', largeurM: 6, points: [[-50, -70], [-50, 85]] },
+  { id: 0xc2, nom: 'Allée des serres', largeurM: 4, points: [[-50, -25], [36, -25]] },
+  { id: 0xc3, nom: 'Accès au magasin', largeurM: 3, points: [[-6, -25], [-6, -32]] },
+  { id: 0xc4, nom: 'Accès au hangar', largeurM: 3, points: [[18, -25], [18, -33.5]] },
+  { id: 0xc5, nom: 'Piste est', largeurM: 3, points: [[36, -25], [36, 30], [18, 30]] },
+];
 
 const texte = (v: string | number | null | undefined): string => (v === null || v === undefined ? '' : String(v));
 
@@ -167,6 +180,20 @@ export function placerLaDemo(tables: Tables): Map<string, Ligne[]> {
       const p = placements.get(texte(l.code));
       return p === undefined ? l : { ...l, placement_x_m: p.x, placement_y_m: p.y, orientation_deg: p.orientationDeg };
     }),
+  );
+  // Chemins (T61) : lignes ouvertes dans le repère de la ferme.
+  sortie.set(
+    'chemin',
+    CHEMINS.map((c) => ({
+      id: `0192f0c1-ce00-7000-8000-${c.id.toString(16).padStart(12, '0')}`,
+      ferme_id: texte(ferme.id),
+      nom: c.nom,
+      points: JSON.stringify(c.points.map(([u, v]) => dansLaFerme(u, v))),
+      largeur_m: c.largeurM,
+      cree_le: horodatage,
+      modifie_le: horodatage,
+      supprime_le: null,
+    })),
   );
   return sortie;
 }

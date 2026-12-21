@@ -96,7 +96,7 @@ describe('T118 : chemins de la ferme de démo', () => {
 
   it('la circulation de la démo roule sur ces chemins : aucune route du bord, une voiture jusqu’au magasin', () => {
     const s = sceneDemo();
-    const c = genererCirculation(s, 'demo');
+    const c = genererCirculation({ ...s, chemins: (s.chemins ?? []).map((ch) => ({ ...ch, epaisseur: 0.02 })) }, 'demo');
     expect(c.route).toBeNull();
     expect(c.vehicules.length).toBeGreaterThanOrEqual(4);
     for (const v of c.vehicules) expect(['chemin', 'magasin']).toContain(c.trajets.find((t) => t.id === v.trajet)?.sorte);

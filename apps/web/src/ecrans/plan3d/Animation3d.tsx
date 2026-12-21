@@ -4,16 +4,16 @@
  *   - un InstancedMesh par modèle de véhicule (tracteur, voiture) : au plus 2 appels ;
  *   - un InstancedMesh de cubes émissifs (mâts et feux des lampadaires, vitres, phares et feux arrière : matériau sans lumière, la
  *     couleur de chaque instance dit « éteint » le jour et « allumé » la nuit) et un InstancedMesh de halos (carrés qui regardent la
- *     caméra, dégradé additif), la nuit seulement : au plus 2 appels. Aucune vraie source de lumière.
+ *     caméra, dégradé doux, en une seule passe), la nuit seulement : au plus 2 appels. Aucune vraie source de lumière.
  * L'animation suit le temps écoulé (pas les images) et se fige 10 s après le dernier geste : ensuite, aucune image n'est plus demandée
  * (rendu à la demande). Contrats : ./circulation.ts, ./eclairages.ts, ./animation.ts.
  */
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactElement } from 'react';
-import { AdditiveBlending, BoxGeometry, CanvasTexture, Color, DoubleSide, type InstancedMesh, Object3D, type WebGLProgramParametersWithUniforms } from 'three';
+import { BoxGeometry, CanvasTexture, Color, type InstancedMesh, Object3D, type WebGLProgramParametersWithUniforms } from 'three';
 import { animationEncore, PAS_ANIMATION_MS, tempsEcoule } from './animation.ts';
 import { imageDeBalancement } from './balancement.ts';
-import { etatDuVehicule, type Circulation, type SorteVehicule, type Vehicule } from './circulation.ts';
+import { etatVehiculeDans, type Circulation, type EtatVehicule, type SorteVehicule, type Vehicule } from './circulation.ts';
 import { HAUTEUR_LAMPADAIRE_M, feuxDuVehicule, type Eclairages } from './eclairages.ts';
 import { ASPHALTE, MARQUAGE_ROUTE } from './palette-3d.ts';
 import type { PointScene } from './scene.ts';
@@ -33,11 +33,14 @@ const VITRE_NUIT: readonly [number, number, number] = [1.6, 1.15, 0.55];
 const PHARE: readonly [number, number, number] = [2.0, 1.9, 1.6];
 const FEU: readonly [number, number, number] = [1.8, 0.1, 0.06];
 
-const HALO_LAMPE: readonly [number, number, number] = [1, 0.78, 0.42];
-const HALO_FENETRE: readonly [number, number, number] = [1, 0.7, 0.34];
-const HALO_PHARE: readonly [number, number, number] = [1, 0.95, 0.8];
-const HALO_FEU: readonly [number, number, number] = [1, 0.1, 0.05];
-const TAILLE_HALO = { lampe: 10, fenetre: 3.4, phare: 5, feu: 2.2 } as const;
+/** Halos en mélange normal (pas additif : l'herbe ne les fait pas virer au vert) : jaune chaud franc, rouge pour les feux. */
+const HALO_LAMPE: readonly [number, number, number] = [1, 0.74, 0.22];
+const HALO_FENETRE: readonly [number, number, number] = [1, 0.7, 0.2];
+const HALO_PHARE: readonly [number, number, number] = [1, 0.9, 0.55];
+const HALO_FEU: readonly [number, number, number] = [1, 0.08, 0.04];
+/** Les halos des fenêtres restent petits et collés à la façade : ils ne débordent pas autour des toits. */
+const TAILLE_HALO = { lampe: 11, fenetre: 2.2, phare: 6, feu: 2.6 } as const;
+const DECOLLE_FENETRE_M = 0.3;
 
 const temp = new Object3D();
 const couleur = new Color();
@@ -62,26 +65,22 @@ const ASPHALTE_JOUR = rvb(ASPHALTE);
 const ASPHALTE_NUIT = rvb(ASPHALTE, 0.55);
 const TIRET_JOUR = rvb(MARQUAGE_ROUTE);
 const TIRET_NUIT = rvb(MARQUAGE_ROUTE, 0.3);
-const LARGEUR_ROUTE_M = 7.2;
-const PAS_TIRETS_M = 6;
-const LONGUEUR_TIRET_M = 2.6;
+/** Largeur (m) de la route droite : deux voies de voitures et deux de tracteurs, plus un bord. */
+const LARGEUR_ROUTE_M = 11.6;
 
-/** La route du bord : asphalte et tirets centraux, en cubes plats du maillage des éclairages (aucun appel de dessin de plus). */
+/** La route droite : asphalte et une ligne centrale, en cubes plats du maillage des éclairages (aucun appel de dessin de plus). */
 function cubesRoute(route: readonly PointScene[]): Cube[] {
   const cubes: Cube[] = [];
-  route.forEach((a, i) => {
-    const b = route[(i + 1) % route.length] ?? a;
+  route.slice(1).forEach((b, i) => {
+    const a = route[i] ?? b;
     const dx = b.x - a.x;
     const dz = b.z - a.z;
     const l = Math.hypot(dx, dz);
     if (l < 0.05) return;
     const angle = Math.atan2(dx, dz);
-    cubes.push({ x: (a.x + b.x) / 2, y: 0.02, z: (a.z + b.z) / 2, angle, sx: LARGEUR_ROUTE_M, sy: 0.04, sz: l + LARGEUR_ROUTE_M, jour: ASPHALTE_JOUR, nuit: ASPHALTE_NUIT });
-    const n = Math.max(1, Math.floor(l / PAS_TIRETS_M));
-    for (let k = 0; k < n; k += 1) {
-      const t = ((k + 0.5) / n) * l;
-      cubes.push({ x: a.x + (dx / l) * t, y: 0.045, z: a.z + (dz / l) * t, angle, sx: 0.22, sy: 0.03, sz: LONGUEUR_TIRET_M, jour: TIRET_JOUR, nuit: TIRET_NUIT });
-    }
+    const milieu = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+    cubes.push({ x: milieu.x, y: 0.02, z: milieu.z, angle, sx: LARGEUR_ROUTE_M, sy: 0.04, sz: l, jour: ASPHALTE_JOUR, nuit: ASPHALTE_NUIT });
+    cubes.push({ x: milieu.x, y: 0.045, z: milieu.z, angle, sx: 0.25, sy: 0.03, sz: l, jour: TIRET_JOUR, nuit: TIRET_NUIT });
   });
   return cubes;
 }
@@ -147,9 +146,37 @@ export interface ProprietesAnimation3d {
   readonly circulationAffichee: boolean;
   readonly eclairages: Eclairages;
   readonly nuit: boolean;
+  /** La lecture de la saison tourne : les véhicules sont suspendus (aucune image d'animation en plus de celles du déroulé). */
+  readonly suspendu: boolean;
 }
 
-export function Animation3d({ circulation, circulationAffichee, eclairages, nuit }: ProprietesAnimation3d): ReactElement | null {
+/** Positions locales (latéral, longitudinal, hauteur) des quatre feux d'un modèle : phares puis feux arrière, calculées une fois. */
+const FEUX_LOCAUX: Partial<Record<SorteVehicule, Float64Array>> = {};
+function feuxLocaux(sorte: SorteVehicule): Float64Array {
+  let f = FEUX_LOCAUX[sorte];
+  if (f === undefined) {
+    const { phares, feux } = feuxDuVehicule(sorte, { x: 0, z: 0, cap: 0 });
+    f = new Float64Array([...phares, ...feux].flatMap((p) => [p.x, p.z, p.y]));
+    FEUX_LOCAUX[sorte] = f;
+  }
+  return f;
+}
+
+/** Ne renvoie à la carte graphique que `n` instances à partir de `debut` (les matrices des autres n'ont pas changé). */
+function envoyerPlage(m: InstancedMesh | null, debut: number, n: number): void {
+  if (m === null) return;
+  m.instanceMatrix.clearUpdateRanges();
+  m.instanceMatrix.addUpdateRange(debut * 16, n * 16);
+  m.instanceMatrix.needsUpdate = true;
+}
+
+/** Échelle (m) des cubes des phares puis des feux. */
+const CUBE_PHARE: readonly [number, number, number] = [0.4, 0.24, 0.12];
+const CUBE_FEU: readonly [number, number, number] = [0.36, 0.2, 0.1];
+/** Écart minimal (ms) entre deux écritures de la position témoin sur la toile (lue par les tests). */
+const ECART_TEMOIN_MS = 250;
+
+export function Animation3d({ circulation, circulationAffichee, eclairages, nuit, suspendu }: ProprietesAnimation3d): ReactElement | null {
   const invalider = useThree((s) => s.invalidate);
   const toile = useThree((s) => s.gl.domElement);
   const vehicules = useMemo<readonly Vehicule[]>(() => (circulationAffichee ? circulation.vehicules : []), [circulation, circulationAffichee]);
@@ -171,31 +198,35 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
   const mCubes = useRef<InstancedMesh>(null);
   const mHalos = useRef<InstancedMesh>(null);
   const feuxVehicules = nuit && vehicules.length > 0;
+  const nFixesHalos = eclairages.lampadaires.length + eclairages.fenetres.length;
   const nCubes = fixes.length + (feuxVehicules ? 4 * vehicules.length : 0);
   // Le maillage des halos reste monté le jour (aucune instance dessinée) : son programme et sa texture sont prêts à la tombée de la nuit, sans tâche longue au passage de l'heure.
-  const nHalos = nuit ? eclairages.lampadaires.length + eclairages.fenetres.length + (feuxVehicules ? 4 * vehicules.length : 0) : 0;
+  const nHalos = nuit ? nFixesHalos + (feuxVehicules ? 4 * vehicules.length : 0) : 0;
   const capCubes = fixes.length + 4 * vehicules.length;
-  const capHalos = eclairages.lampadaires.length + eclairages.fenetres.length + 4 * vehicules.length;
+  const capHalos = nFixesHalos + 4 * vehicules.length;
 
   // L'horloge de l'animation : avance au temps écoulé, jamais pendant la pause.
   const horloge = useRef(0);
+  const horlogePosee = useRef(-1);
   const dernierImage = useRef<number | null>(null);
   const dernierGeste = useRef(0);
   const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
   const figee = useRef(true);
+  const dernierTemoin = useRef(-Infinity);
+  const etat = useRef<EtatVehicule>({ x: 0, z: 0, cap: 0 });
+  const temoin = useRef<EtatVehicule>({ x: 0, z: 0, cap: 0 });
   const actif = vehicules.length > 0;
 
-  /** Pose tout ce qui dépend de l'horloge : les véhicules, leurs feux et leurs halos. */
+  /** Pose tout ce qui dépend de l'horloge : les véhicules, leurs feux et leurs halos. Aucune allocation, et seules les instances qui bougent sont renvoyées à la carte. */
   const poser = (t: number): void => {
+    const e = etat.current;
     let iT = 0;
     let iV = 0;
-    let iCube = fixes.length;
-    let iHalo = eclairages.lampadaires.length + eclairages.fenetres.length;
-    let temoin: string | null = null;
-    for (const v of vehicules) {
-      const e = etatDuVehicule(circulation, v, t);
-      // Le dernier véhicule sert de témoin aux tests : il roule sur la route (la voiture du magasin, première, s'y arrête longuement).
-      temoin = `${e.x.toFixed(2)},${e.z.toFixed(2)}`;
+    const baseCube = fixes.length;
+    for (let k = 0; k < vehicules.length; k += 1) {
+      const v = vehicules[k];
+      if (v === undefined) continue;
+      etatVehiculeDans(circulation, v, t, e);
       const m = v.sorte === 'tracteur' ? mTracteurs.current : mVoitures.current;
       const i = v.sorte === 'tracteur' ? iT++ : iV++;
       if (m !== null) {
@@ -206,38 +237,44 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
         m.setMatrixAt(i, temp.matrix);
       }
       if (!feuxVehicules) continue;
-      const { phares, feux } = feuxDuVehicule(v.sorte, e);
-      const pose = (liste: typeof phares, cubeScale: readonly [number, number, number], rgb: readonly [number, number, number], rgbHalo: readonly [number, number, number], taille: number): void => {
-        for (const p of liste) {
-          if (mCubes.current !== null) {
-            temp.position.set(p.x, p.y, p.z);
-            temp.rotation.set(0, e.cap, 0);
-            temp.scale.set(...cubeScale);
-            temp.updateMatrix();
-            mCubes.current.setMatrixAt(iCube, temp.matrix);
-            mCubes.current.setColorAt(iCube, couleur.setRGB(rgb[0], rgb[1], rgb[2]));
-          }
-          if (mHalos.current !== null) {
-            temp.position.set(p.x, p.y, p.z);
-            temp.rotation.set(0, 0, 0);
-            temp.scale.set(taille, taille, taille);
-            temp.updateMatrix();
-            mHalos.current.setMatrixAt(iHalo, temp.matrix);
-            mHalos.current.setColorAt(iHalo, couleur.setRGB(rgbHalo[0], rgbHalo[1], rgbHalo[2]));
-          }
-          iCube += 1;
-          iHalo += 1;
+      const f = feuxLocaux(v.sorte);
+      const cos = Math.cos(e.cap);
+      const sin = Math.sin(e.cap);
+      for (let j = 0; j < 4; j += 1) {
+        const lat = f[3 * j] ?? 0;
+        const lon = f[3 * j + 1] ?? 0;
+        const y = f[3 * j + 2] ?? 0;
+        const x = e.x + sin * lon + cos * lat;
+        const z = e.z + cos * lon - sin * lat;
+        const echelle = j < 2 ? CUBE_PHARE : CUBE_FEU;
+        if (mCubes.current !== null) {
+          temp.position.set(x, y, z);
+          temp.rotation.set(0, e.cap, 0);
+          temp.scale.set(echelle[0], echelle[1], echelle[2]);
+          temp.updateMatrix();
+          mCubes.current.setMatrixAt(baseCube + 4 * k + j, temp.matrix);
         }
-      };
-      pose(phares, [0.34, 0.2, 0.1], PHARE, HALO_PHARE, TAILLE_HALO.phare);
-      pose(feux, [0.3, 0.16, 0.08], FEU, HALO_FEU, TAILLE_HALO.feu);
+        if (mHalos.current !== null) {
+          const taille = j < 2 ? TAILLE_HALO.phare : TAILLE_HALO.feu;
+          temp.position.set(x, y, z);
+          temp.rotation.set(0, 0, 0);
+          temp.scale.set(taille, taille, taille);
+          temp.updateMatrix();
+          mHalos.current.setMatrixAt(nFixesHalos + 4 * k + j, temp.matrix);
+        }
+      }
     }
-    for (const m of [mTracteurs.current, mVoitures.current, mCubes.current, mHalos.current]) {
-      if (m === null) continue;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor !== null) m.instanceColor.needsUpdate = true;
+    if (vehicules.length > 0) {
+      temoin.current.x = e.x;
+      temoin.current.z = e.z;
     }
-    if (temoin !== null) ecrireDonnee(toile, 'vehicule', temoin);
+    for (const m of [mTracteurs.current, mVoitures.current]) if (m !== null) m.instanceMatrix.needsUpdate = true;
+    // Les cubes et les halos fixes ne bougent pas : seule la part des feux de véhicules repart à la carte graphique.
+    if (feuxVehicules) {
+      envoyerPlage(mCubes.current, baseCube, 4 * vehicules.length);
+      envoyerPlage(mHalos.current, nFixesHalos, 4 * vehicules.length);
+    }
+    horlogePosee.current = t;
   };
 
   // Les instances fixes et les couleurs : à chaque changement du plan, de l'heure (jour ou nuit) ou des calques.
@@ -253,7 +290,15 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
         const rvb = nuit ? c.nuit : c.jour;
         cubes.setColorAt(i, couleur.setRGB(rvb[0], rvb[1], rvb[2]));
       });
+      // Les couleurs des feux de véhicules ne changent jamais : posées ici, une fois.
+      vehicules.forEach((_, k) => {
+        for (let j = 0; j < 4; j += 1) {
+          const rvb = j < 2 ? PHARE : FEU;
+          cubes.setColorAt(fixes.length + 4 * k + j, couleur.setRGB(rvb[0], rvb[1], rvb[2]));
+        }
+      });
       cubes.count = nCubes;
+      cubes.instanceMatrix.clearUpdateRanges();
       cubes.instanceMatrix.needsUpdate = true;
       if (cubes.instanceColor !== null) cubes.instanceColor.needsUpdate = true;
       cubes.computeBoundingSphere();
@@ -271,7 +316,7 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
         i += 1;
       }
       for (const f of eclairages.fenetres) {
-        temp.position.set(f.x + f.nx * 0.7, f.y, f.z + f.nz * 0.7);
+        temp.position.set(f.x + f.nx * DECOLLE_FENETRE_M, f.y, f.z + f.nz * DECOLLE_FENETRE_M);
         temp.rotation.set(0, 0, 0);
         temp.scale.set(TAILLE_HALO.fenetre, TAILLE_HALO.fenetre, TAILLE_HALO.fenetre);
         temp.updateMatrix();
@@ -279,7 +324,16 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
         halos.setColorAt(i, couleur.setRGB(HALO_FENETRE[0], HALO_FENETRE[1], HALO_FENETRE[2]));
         i += 1;
       }
+      vehicules.forEach((_, k) => {
+        for (let j = 0; j < 4; j += 1) {
+          const rvb = j < 2 ? HALO_PHARE : HALO_FEU;
+          halos.setColorAt(nFixesHalos + 4 * k + j, couleur.setRGB(rvb[0], rvb[1], rvb[2]));
+        }
+      });
       halos.count = nHalos;
+      halos.instanceMatrix.clearUpdateRanges();
+      halos.instanceMatrix.needsUpdate = true;
+      if (halos.instanceColor !== null) halos.instanceColor.needsUpdate = true;
       halos.computeBoundingSphere();
     }
     const palette = (m: InstancedMesh | null, liste: readonly Vehicule[]): void => {
@@ -330,21 +384,34 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
     };
   }, [actif, invalider]);
 
+  // La lecture de la saison s'arrête : les véhicules repartent si le dernier geste est récent (une image les relance).
+  useEffect(() => {
+    if (!suspendu) invalider();
+  }, [suspendu, invalider]);
+
   useFrame(() => {
     if (minuteur.current !== null) {
       clearTimeout(minuteur.current);
       minuteur.current = null;
     }
     const maintenant = performance.now();
-    const encore = actif && animationEncore(dernierGeste.current, maintenant, document.hidden);
+    const encore = actif && animationEncore(dernierGeste.current, maintenant, document.hidden, suspendu);
     if (actif) {
-      if (encore) horloge.current += tempsEcoule(dernierImage.current, maintenant);
+      if (encore) {
+        horloge.current += tempsEcoule(dernierImage.current, maintenant);
+        poser(horloge.current);
+      } else if (horlogePosee.current !== horloge.current) {
+        poser(horloge.current);
+      }
       dernierImage.current = encore ? maintenant : null;
-      poser(horloge.current);
+      // La position témoin (lue par les tests) n'est réécrite qu'à quelques images d'écart, et à l'arrêt.
+      if (!encore || maintenant - dernierTemoin.current >= ECART_TEMOIN_MS) {
+        ecrireDonnee(toile, 'vehicule', `${temoin.current.x.toFixed(2)},${temoin.current.z.toFixed(2)}`);
+        dernierTemoin.current = maintenant;
+      }
     }
     figee.current = !encore;
-    const etat = encore ? 'active' : 'figee';
-    ecrireDonnee(toile, 'animation', etat);
+    ecrireDonnee(toile, 'animation', encore ? 'active' : 'figee');
     if (!encore) return;
     // Prochaine image : environ 30 par seconde, jamais comptée pour la qualité (comme le balancement des plants).
     minuteur.current = setTimeout(() => {
@@ -373,7 +440,7 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
       )}
       {capHalos > 0 && texture !== null && (
         <instancedMesh key={`ha${String(capHalos)}`} ref={mHalos} args={[formes.halo, undefined, capHalos]} frustumCulled={false} renderOrder={3}>
-          <meshBasicMaterial map={texture} transparent depthWrite={false} blending={AdditiveBlending} side={DoubleSide} fog={false} onBeforeCompile={billboard} customProgramCacheKey={() => 'halo-t118'} />
+          <meshBasicMaterial map={texture} transparent depthWrite={false} fog={false} onBeforeCompile={billboard} customProgramCacheKey={() => 'halo-t118'} />
         </instancedMesh>
       )}
     </>

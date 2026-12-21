@@ -9,9 +9,9 @@ export const PAUSE_ANIMATION_MS = 10_000;
 /** Écart (ms) entre deux images d'animation : environ 30 images par seconde, assez pour un décor lent. */
 export const PAS_ANIMATION_MS = 33;
 
-/** Vrai si l'animation doit encore demander une image : geste récent, page visible. */
-export function animationEncore(dernierGesteMs: number | null, maintenantMs: number, pageCachee: boolean): boolean {
-  if (pageCachee || dernierGesteMs === null) return false;
+/** Vrai si l'animation doit encore demander une image : geste récent, page visible, lecture de la saison à l'arrêt (`suspendu` : elle tourne). */
+export function animationEncore(dernierGesteMs: number | null, maintenantMs: number, pageCachee: boolean, suspendu = false): boolean {
+  if (pageCachee || suspendu || dernierGesteMs === null) return false;
   return maintenantMs - dernierGesteMs < PAUSE_ANIMATION_MS;
 }
 

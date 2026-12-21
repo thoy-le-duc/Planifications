@@ -2,7 +2,7 @@ import { devices, expect, test, type Page } from '@playwright/test';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { ATTRIBUTS_SOLEIL, TESTID_SOLEIL } from '../src/ecrans/plan3d/test/contrat-soleil.ts';
 import { attendreFigee } from './animation-3d.ts';
-import { ouvrirAfficher, fermerAfficher } from './calques-3d.ts';
+import { deplierBarre, fermerAfficher, ouvrirAfficher } from './calques-3d.ts';
 
 /**
  * T118 — la ferme s'anime, sur la démo (`pnpm e2e:demo`, E2E_DEMO=1). La toile porte :
@@ -75,6 +75,15 @@ test('T118 : des véhicules circulent pendant un geste, l’animation se fige 10
   await page.mouse.wheel(0, 120);
   await expect.poll(() => nombre(page, 'data-rendus'), { timeout: 10_000 }).toBeGreaterThan(Number(figees) + 3);
   await expect(toile).toHaveAttribute('data-animation', 'active');
+
+  // La lecture de la saison suspend les véhicules : tant qu'elle tourne, l'animation est figée (même juste après un geste).
+  await deplierBarre(page);
+  await page.getByTestId('lecture-3d').click();
+  await expect(page.getByTestId(TESTID_3D.vue)).toHaveAttribute('data-lecture', 'lecture');
+  await page.waitForTimeout(600);
+  await expect(toile).toHaveAttribute('data-animation', 'figee');
+  await page.getByTestId('lecture-3d').click();
+  await expect(page.getByTestId(TESTID_3D.vue)).toHaveAttribute('data-lecture', 'pause');
 
   // « Circulation » décoché : aucun véhicule, aucune animation.
   await ouvrirAfficher(page);

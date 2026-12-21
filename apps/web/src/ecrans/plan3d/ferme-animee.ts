@@ -4,5 +4,5 @@
  * véhicules arrivent).
  */
 export { Animation3d } from './Animation3d.tsx';
-export { appelsCirculation, genererCirculation, type Circulation } from './circulation.ts';
+export { appelsCirculation, cleCirculation, genererCirculation, type Circulation } from './circulation.ts';
 export { appelsEclairages, genererEclairages, type Eclairages } from './eclairages.ts';

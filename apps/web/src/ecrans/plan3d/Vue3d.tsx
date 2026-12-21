@@ -489,6 +489,11 @@ function chargerFermeAnimee(): Promise<FermeAnimee> {
 }
 const CIRCULATION_VIDE: Circulation = { trajets: [], vehicules: [], route: null };
 const ECLAIRAGES_VIDES: Eclairages = { lampadaires: [], fenetres: [] };
+interface FermeVivante {
+  readonly circulation: Circulation;
+  readonly eclairages: Eclairages;
+}
+const FERME_VIDE: FermeVivante = { circulation: CIRCULATION_VIDE, eclairages: ECLAIRAGES_VIDES };
 
 /**
  * T103 : l'état saisi des serres se voit. Chauffage en marche : une lueur chaude sur toute la serre, franche la nuit, discrète le
@@ -1850,8 +1855,19 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       actif = false;
     };
   }, [premiereImage]);
-  const circulation = useMemo<Circulation>(() => (geometrie === null || animee === null ? CIRCULATION_VIDE : animee.genererCirculation(geometrie, fermeId ?? 'ferme')), [geometrie, animee, fermeId]);
-  const eclairages = useMemo<Eclairages>(() => (geometrie === null || animee === null ? ECLAIRAGES_VIDES : animee.genererEclairages(geometrie, circulation.route?.points ?? null)), [geometrie, animee, circulation]);
+  // Le moteur de trajets n'est relancé que si les chemins, les emprises ou la graine changent (clé de ce qui le détermine), pas à chaque
+  // recalcul du plan.
+  const cleFerme = useMemo(() => (geometrie === null || animee === null ? '' : animee.cleCirculation(geometrie, fermeId ?? 'ferme')), [geometrie, animee, fermeId]);
+  const { circulation, eclairages } = useMemo<FermeVivante>(
+    () => {
+      if (geometrie === null || animee === null) return FERME_VIDE;
+      const c = animee.genererCirculation(geometrie, fermeId ?? 'ferme');
+      return { circulation: c, eclairages: animee.genererEclairages(geometrie, c.route?.points ?? null) };
+    },
+    // La clé résume ce qui détermine la circulation : le moteur ne repart que si elle change, pas à chaque recalcul du plan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cleFerme, animee],
+  );
   const nbVehicules = calques.circulation ? circulation.vehicules.length : 0;
   const appelsFerme = useMemo(
     () =>
@@ -1890,7 +1906,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         <Vivante serres={calques.arrosage ? (batimentsDessines ?? geometrie).batiments : AUCUN_BATIMENT} nuit={lumiere.nuit} />
         <Chemins scene={geometrie} />
-        {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} />}
+        {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
         {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
         <Camera rayon={rayon} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} surGlisse={surGlisse} />
