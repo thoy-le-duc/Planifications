@@ -78,7 +78,7 @@ describe('T117 : le bouton « Afficher » et sa liste à cocher', () => {
     expect(bouton().getAttribute('aria-expanded')).toBe('true');
     expect(bouton().getAttribute('aria-controls')).toBe(id('calques-3d')?.id);
     expect(cases().length).toBe(4);
-    const libelles = cases().map((c) => c.closest('label')?.textContent?.trim());
+    const libelles = cases().map((c) => c.closest('label')?.textContent.trim());
     expect(libelles).toEqual(['Noms', 'Travaux', 'Vannes', 'Arrosage et chauffage']);
     expect(cases().map((c) => c.checked)).toEqual([false, false, false, false]);
   });

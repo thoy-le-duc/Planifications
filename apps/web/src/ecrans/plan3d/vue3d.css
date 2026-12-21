@@ -31,42 +31,10 @@
 }
 
 .plan3d-plus,
-.plan3d-retour-court {
+.plan3d-retour-court,
+.plan3d-ligne,
+.plan3d-poignee {
   display: none;
-}
-
-.plan3d-invitation {
-  position: absolute;
-  top: var(--espace-s);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 3;
-  max-width: calc(100% - 2 * var(--espace-s));
-  display: flex;
-  align-items: center;
-  border-radius: var(--rayon-bouton);
-  overflow: hidden;
-  background: var(--couleur-foret);
-  box-shadow: var(--ombre-carte);
-}
-
-.plan3d-invitation .demo-invitation {
-  padding: 6px 4px 6px 14px;
-  font-size: 14px;
-  background: transparent;
-  text-align: left;
-}
-
-.plan3d-invitation-fermer {
-  flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  color: var(--couleur-sur-foret);
 }
 
 .plan3d-retour {
@@ -1004,11 +972,80 @@
     top: auto;
   }
 
-  /* Ce qui flotte sur la scène se pose au-dessus de la barre. */
-  .plan3d-bascule-etiquettes {
-    bottom: calc(var(--barre-3d) + var(--espace-s));
+  /*
+   * T117 : repliées, les commandes ne sont plus qu'une ligne fine au bas de la scène (la semaine et une flèche) ; le panneau
+   * des travaux se replie avec elles. Dépliée, la barre garde sa poignée pour se replier.
+   */
+  .plan3d[data-replie='oui'] {
+    --barre-3d: calc(40px + env(safe-area-inset-bottom, 0px));
   }
 
+  .plan3d-outils[data-replie='oui'],
+  .plan3d[data-replie='oui'] .plan3d-travaux {
+    display: none;
+  }
+
+  .plan3d-ligne {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: calc(40px + env(safe-area-inset-bottom, 0px));
+    padding: 0 var(--espace-m) env(safe-area-inset-bottom, 0px);
+    border: 0;
+    border-top: 1px solid var(--couleur-trait);
+    background: color-mix(in srgb, var(--couleur-surface) 74%, transparent);
+    backdrop-filter: blur(10px);
+    color: var(--couleur-encre);
+    font: inherit;
+    font-weight: 700;
+    font-size: 15px;
+  }
+
+  .plan3d-ligne::before {
+    /* La ligne est fine, la zone qui répond au doigt monte à 48 px. */
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: -8px;
+  }
+
+  .plan3d-ligne-semaine {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .plan3d-poignee {
+    position: absolute;
+    left: 50%;
+    top: -26px;
+    transform: translateX(-50%);
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 88px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .plan3d-poignee span {
+    width: 44px;
+    height: 5px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--couleur-encre) 45%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--couleur-surface) 70%, transparent);
+  }
+
+  /* Ce qui flotte sur la scène se pose au-dessus de la barre. */
   .plan3d-abris-outils {
     bottom: calc(var(--barre-3d) + var(--espace-s));
   }
@@ -1016,14 +1053,6 @@
   .plan3d-travaux,
   .plan3d-encart {
     bottom: calc(var(--barre-3d) + var(--espace-s));
-  }
-
-  .plan3d-invitation {
-    top: 64px;
-    left: var(--espace-s);
-    right: var(--espace-s);
-    transform: none;
-    max-width: none;
   }
 
   /* Les filtres, la légende et la liste des planches : une feuille au-dessus de la barre, jamais sous la scène. */

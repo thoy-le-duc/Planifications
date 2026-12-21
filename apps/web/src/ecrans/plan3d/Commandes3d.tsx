@@ -4,6 +4,8 @@
  * (soleil, vitesse, « Prévu seul », « Vue d'ensemble », « Filtres », « Modifier le plan », qualité, « À placer »).
  * Présentation seule : la vue donne l'état et les actions. Le tiroir est toujours dans le DOM ; au téléphone la feuille
  * de style le masque fermé (`data-ouvert="non"`), sur ordinateur il se déploie dans la barre. Contrat : commandes-3d.test.tsx.
+ * T117 : au téléphone, la barre s'ouvre repliée en une ligne fine (la semaine affichée et un bouton pour déplier) ;
+ * dépliée, une poignée la replie. Sur ordinateur la barre reste dans l'en-tête : la ligne et la poignée n'y sont pas montrées.
  */
 import { useId, useState, type ReactElement } from 'react';
 
@@ -35,6 +37,10 @@ export interface ProprietesCommandes3d {
   readonly surModifierPlan: () => void;
   readonly qualite: { readonly reglage: string; readonly libelleAuto: string; readonly surChoisir: (reglage: string) => void };
   readonly enfantsTiroir?: ReactElement;
+  /** T117 : au téléphone, les commandes sont repliées en une ligne fine (semaine + dépliage). Défaut : dépliées. */
+  readonly replie?: boolean;
+  readonly surDeplier?: () => void;
+  readonly surReplier?: () => void;
 }
 
 export function Commandes3d(p: ProprietesCommandes3d): ReactElement {
@@ -42,8 +48,23 @@ export function Commandes3d(p: ProprietesCommandes3d): ReactElement {
   const idHeure = useId();
   const idTiroir = useId();
   const [ouvert, setOuvert] = useState(false);
+  const replie = p.replie ?? false;
   return (
-    <div data-testid="barre-3d" className="plan3d-outils">
+    <>
+    {replie && (
+      <button type="button" data-testid="deplier-3d" className="plan3d-ligne" aria-expanded={false} aria-label="Déplier les commandes" onClick={p.surDeplier}>
+        <span className="plan3d-ligne-semaine">{p.libelleSemaine}</span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m6 15 6-6 6 6" />
+        </svg>
+      </button>
+    )}
+    <div data-testid="barre-3d" data-replie={replie ? 'oui' : 'non'} className="plan3d-outils">
+      {!replie && (
+        <button type="button" data-testid="replier-3d" className="plan3d-poignee" aria-label="Replier les commandes" onClick={p.surReplier}>
+          <span aria-hidden="true" />
+        </button>
+      )}
       <button type="button" data-testid="lecture-3d" className="plan3d-lecture" aria-pressed={p.enLecture} disabled={p.nbSemaines < 2} onClick={p.surLecture}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           {p.enLecture ? <path d="M6 5h4v14H6zM14 5h4v14h-4z" /> : <path d="M7 4.5v15l12.5-7.5z" />}
@@ -173,5 +194,6 @@ export function Commandes3d(p: ProprietesCommandes3d): ReactElement {
         {p.enfantsTiroir}
       </div>
     </div>
+    </>
   );
 }

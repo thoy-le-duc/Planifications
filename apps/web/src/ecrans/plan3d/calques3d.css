@@ -1,0 +1,109 @@
+/*
+ * T117 — le bouton « Afficher » et sa liste à cocher, posés en haut à droite de la scène (en face de « ‹ Plan »).
+ * Verre dépoli discret : la ferme reste l'image. Jetons seulement ; la cible du doigt reste d'au moins 44 px
+ * (le bouton est un petit pilier de 40 px dont la zone sensible déborde).
+ */
+.plan3d-calques {
+  position: absolute;
+  top: var(--espace-s);
+  right: var(--espace-s);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.plan3d-afficher {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px 0 11px;
+  border: 1px solid var(--couleur-trait);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--couleur-surface) 78%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--ombre-carte);
+  color: var(--couleur-encre);
+  font: inherit;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.plan3d-afficher::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+}
+
+.plan3d-afficher[aria-expanded='true'] {
+  background: var(--couleur-foret);
+  border-color: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+}
+
+.plan3d-calques-liste {
+  min-width: 230px;
+  max-width: min(320px, calc(100vw - 2 * var(--espace-s)));
+  padding: 6px;
+  border: 1px solid var(--couleur-trait);
+  border-radius: var(--rayon-carte);
+  background: color-mix(in srgb, var(--couleur-surface) 90%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--ombre-carte);
+  color: var(--couleur-encre);
+}
+
+.plan3d-calque {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 10px;
+  font-weight: 600;
+  font-size: 15px;
+  border-radius: var(--rayon-case);
+}
+
+.plan3d-calque input {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--couleur-foret);
+}
+
+.plan3d-calque-outil:empty {
+  display: none;
+}
+
+.plan3d-calque-outil {
+  padding: 0 10px 8px 44px;
+}
+
+.plan3d-calque-outil .plan3d-bouton {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 15px;
+}
+
+.plan3d-calque-outil .plan3d-bouton[aria-pressed='true'] {
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+}
+
+/*
+ * Noms loin : quand la caméra s'éloigne au-delà de 1,5 fois la vue d'ouverture, les noms disparaissent (la vue pose
+ * `data-loin` sur la scène). Pendant un geste (glisser, pincer), les couches se fondent pour que la zone sous le doigt
+ * reste lisible (`data-geste`) ; aucune animation en dehors du geste.
+ */
+.plan3d-scene[data-loin='oui'] .plan3d-repere-abri,
+.plan3d-scene[data-loin='oui'] .plan3d-noms .plan3d-etiquette {
+  visibility: hidden !important;
+}
+
+.plan3d-scene[data-geste='oui'] :is(.plan3d-abris, .plan3d-vannes, .plan3d-pastilles) {
+  opacity: 0.18;
+}

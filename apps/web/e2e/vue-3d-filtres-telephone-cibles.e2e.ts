@@ -1,4 +1,5 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
+import { deplierBarre } from './calques-3d.ts';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { TESTID_3D_FILTRES as F } from '../src/ecrans/plan3d/test/contrat-filtres.ts';
 import { HAUTEUR_TACTILE_MIN_PX, TESTID_TELEPHONE as T } from '../src/ecrans/plan3d/test/contrat-telephone.ts';
@@ -33,6 +34,7 @@ async function ouvrirFiltres(page: Page): Promise<void> {
   await expect(page.getByTestId('barre').first()).toBeVisible({ timeout: DELAI_MS });
   await page.getByTestId(TESTID_3D.bouton).tap();
   await expect(page.getByTestId(TESTID_3D.vue)).toHaveAttribute('data-etat', 'pret', { timeout: DELAI_MS });
+  await deplierBarre(page);
   await page.getByTestId('plus-3d').tap();
   await page.getByTestId(T.filtres).tap();
   await expect(page.getByTestId(T.panneauFiltres)).toBeVisible();

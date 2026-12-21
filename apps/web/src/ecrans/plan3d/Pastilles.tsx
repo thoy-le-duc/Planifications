@@ -134,7 +134,8 @@ export function placerPastilles(couche: HTMLElement, camera: Camera, largeur: nu
   });
   // T113 : une couche `data-sans-chevauchement="oui"` cache, parmi deux éléments qui se recouvrent, le plus lointain, mais seulement à l'arrêt : aucun travail de plus pendant que la caméra bouge.
   // T114 (téléphone seulement) : regroupement des pastilles, noms de serres au-dessus d'elles, masquage : tout à l'arrêt.
-  if (pose.telephone && (couche.dataset.sansChevauchement === 'oui' || couche.dataset.groupes === 'oui') && pose.minuterie === null) armerMasquage(couche, camera, pose);
+  // T117 : le masquage des noms qui se chevauchent vaut aussi au bureau ; le regroupement des pastilles reste au téléphone.
+  if ((couche.dataset.sansChevauchement === 'oui' || (pose.telephone && couche.dataset.groupes === 'oui')) && pose.minuterie === null) armerMasquage(couche, camera, pose);
 }
 
 function armerMasquage(couche: HTMLElement, camera: Camera, pose: Pose): void {
@@ -146,7 +147,8 @@ function armerMasquage(couche: HTMLElement, camera: Camera, pose: Pose): void {
       return;
     }
     pose.minuterie = null;
-    if (couche.dataset.groupes === 'oui') grouper(couche, camera, pose);
+    if (couche.dataset.groupes === 'oui' && pose.telephone) grouper(couche, camera, pose);
+    else if (couche.dataset.groupes === 'oui') return;
     else masquer(couche, camera, pose);
   };
   pose.minuterie = setTimeout(verifier, ARRET_MASQUAGE_MS);
@@ -160,14 +162,16 @@ function masquer(couche: HTMLElement, camera: Camera, pose: Pose): void {
   pose.pastilles.forEach(({ pastille }, i) => {
     const el = couche.children[i];
     if (!(el instanceof HTMLElement) || el.style.visibility !== 'visible') return;
-    point.set(pastille.x, pastille.hauteur ?? HAUTEUR_PASTILLE_M, pastille.z).project(camera);
+    // Posé au-dessus du toit au téléphone seulement : au bureau, centré à la hauteur des pastilles.
+    const dessus = pose.telephone && pastille.hauteur !== undefined;
+    point.set(pastille.x, dessus ? (pastille.hauteur ?? HAUTEUR_PASTILLE_M) : HAUTEUR_PASTILLE_M, pastille.z).project(camera);
     const px = ((point.x + 1) / 2) * pose.largeur;
     const py = ((1 - point.y) / 2) * pose.hauteur;
     const { l, h } = tailleDe(el, pose.largeur);
     const id = String(i);
     elements.set(id, el);
     let bas = py;
-    if (pastille.hauteur !== undefined && couche.dataset.evitePastilles === 'oui' && hote !== null) {
+    if (dessus && couche.dataset.evitePastilles === 'oui' && hote !== null) {
       // T114 : le nom monte au-dessus de toute pastille qu'il recouvrirait.
       for (let passe = 0; passe < 4; passe += 1) {
         const nom: Rect = { x: px - l / 2, y: bas - h, largeur: l, hauteur: h };
@@ -177,7 +181,7 @@ function masquer(couche: HTMLElement, camera: Camera, pose: Pose): void {
       }
       if (bas !== py) el.style.transform = `translate(${String(px)}px, ${String(bas)}px) translate(-50%, -100%)`;
     }
-    candidates.push({ id, x: px, y: pastille.hauteur === undefined ? bas : bas - h / 2, largeur: l, hauteur: h, profondeur: point.z });
+    candidates.push({ id, x: px, y: dessus ? bas - h / 2 : bas, largeur: l, hauteur: h, profondeur: point.z });
   });
   for (const id of etiquettesACacher(candidates)) {
     const el = elements.get(id);

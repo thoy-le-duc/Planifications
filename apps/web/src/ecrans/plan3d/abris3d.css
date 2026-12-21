@@ -28,6 +28,7 @@
   white-space: nowrap;
   box-shadow: var(--ombre-carte);
   pointer-events: auto;
+  touch-action: none;
   visibility: hidden;
 }
 

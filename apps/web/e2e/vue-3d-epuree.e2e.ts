@@ -1,4 +1,4 @@
-import { devices, expect, test, type CDPSession, type Locator, type Page } from '@playwright/test';
+import { expect, test, type CDPSession, type Locator, type Page } from '@playwright/test';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { cocherCalques, deplierBarre, lireCamera, ouvrirAfficher } from './calques-3d.ts';
 

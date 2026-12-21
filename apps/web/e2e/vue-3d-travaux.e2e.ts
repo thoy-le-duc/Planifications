@@ -1,4 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
+import { cocherCalques, deplierBarre } from './calques-3d.ts';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import type { Pose } from '../src/ecrans/plan3d/test/contrat-camera.ts';
 import { HAUTEUR_BOUTON_MIN_PX, TESTID_3D_TRAVAUX as T } from '../src/ecrans/plan3d/test/contrat-travaux.ts';
@@ -128,6 +129,9 @@ test('travaux du jour dans la 3D de la démo, au téléphone, hors ligne', async
   await expect(page.getByTestId('barre').first()).toBeVisible({ timeout: DELAI_MS });
   await page.getByTestId(TESTID_3D.bouton).tap();
   await expect(page.getByTestId(TESTID_3D.vue)).toHaveAttribute('data-etat', 'pret', { timeout: DELAI_MS });
+  // T117 : la 3D s'ouvre épurée ; les travaux (pastilles et panneau, qui se déplie avec la barre) et les noms de serres se montrent par les calques.
+  await cocherCalques(page, 'Travaux', 'Noms');
+  await deplierBarre(page);
   const depuisOuverture = requetes.length;
 
   await test.step('le panneau « Travaux du jour » est visible, dans l’ordre de l’écran Aujourd’hui', async () => {

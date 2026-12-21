@@ -15,6 +15,7 @@
  * la vue n'y pose pas la balise « à récolter ». Contrat : ./test/contrat-dar3d.ts.
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactElement, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { derniereIrrigationDe, dernieresIrrigations, type Irrigation, type LienVanne } from '@planif/core/irrigation';
 import type { PorteDonnees } from '@planif/sync';
 import { enVigueur } from '../aujourdhui/index.ts';
@@ -55,7 +56,17 @@ export interface ProprietesVannes3d {
   readonly instant?: number;
   /** T55 : lundi de la semaine choisie au curseur de la 3D (absent : aujourd'hui). */
   readonly jour?: string | undefined;
+  /** T117 : calque « Vannes » (repères numérotés et filtre « Irrigation »). Défaut : vrai. */
+  readonly afficherVannes?: boolean;
+  /** T117 : calque « Travaux » (repères « Ne pas récolter » : la planche sous délai reste marquée, repère ou non). Défaut : vrai. */
+  readonly afficherDar?: boolean;
+  /** T117 : calque « Arrosage et chauffage » (planches en cours d'arrosage colorées). Défaut : vrai. */
+  readonly afficherArrosage?: boolean;
+  /** T117 : où ranger le bouton « Irrigation » (la liste « Afficher ») ; absent : à sa place d'avant, en haut à droite. */
+  readonly emplacementFiltre?: HTMLElement | null;
 }
+const AUCUN: readonly never[] = [];
+const AUCUNE_PLANCHE: ReadonlySet<string> = new Set();
 
 type L = Readonly<Record<string, unknown>>;
 const txt = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -124,13 +135,17 @@ function surveillerIrrigations(porte: PorteDonnees, fermeId: string, bornes: rea
   );
 }
 
-export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui = jourDuTelephone, maintenant = horloge, instant, jour: lundi }: ProprietesVannes3d): ReactElement {
+export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui = jourDuTelephone, maintenant = horloge, instant, jour: lundi, afficherVannes = true, afficherDar = true, afficherArrosage = true, emplacementFiltre }: ProprietesVannes3d): ReactElement {
   const [jour] = useState(aujourdhui);
   const [vannes, setVannes] = useState<readonly VanneLue[]>([]);
   const [liens, setLiens] = useState<readonly LienVanne[]>([]);
   const [irrigations, setIrrigations] = useState<readonly IrrigationLue[]>([]);
-  const [choisie, setChoisie] = useState<string | null>(null);
-  const [filtre, setFiltre] = useState(false);
+  const [choisieVoulue, setChoisie] = useState<string | null>(null);
+  // T117 : sans le calque « Vannes », aucune fiche ouverte sur un repère disparu.
+  const choisie = afficherVannes ? choisieVoulue : null;
+  const [filtreVoulu, setFiltre] = useState(false);
+  // T117 : le bouton « Irrigation » est celui du calque « Vannes » : calque éteint, filtre éteint.
+  const filtre = afficherVannes && filtreVoulu;
   const [saisie, setSaisie] = useState<string | null>(null);
 
   useEffect(
@@ -185,13 +200,18 @@ export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui 
   const cleEnCours = [...couvrants.keys()].sort().join(',');
   const enCours = useMemo(() => new Set(cleEnCours === '' ? [] : cleEnCours.split(',')), [cleEnCours]);
   const arrosage = useMemo(() => planchesEnCours(reperes, enCours), [reperes, enCours]);
+  // T117 : l'arrosage en cours ne colore les planches qu'avec le calque « Arrosage et chauffage ».
+  const arrosageAffiche = afficherArrosage ? arrosage : AUCUNE_PLANCHE;
   const repereChoisi = choisie === null ? undefined : reperes.find((r) => r.id === choisie);
   const evidence = useMemo(() => (repereChoisi === undefined ? null : new Set(repereChoisi.planches)), [repereChoisi]);
 
   // T55 : planches sous délai avant récolte à la date montrée par le curseur.
   const reperesDar = useReperesDar(porte, fermeId, volumes, dateAffichee(lundi, jour), jour);
   const planchesDar = useMemo(() => new Set(reperesDar.map((r) => r.planche)), [reperesDar]);
-  const [darChoisi, setDarChoisi] = useState<string | null>(null);
+  const [darVoulu, setDarChoisi] = useState<string | null>(null);
+  const darChoisi = afficherDar ? darVoulu : null;
+  const reperesAffiches = afficherVannes ? reperes : AUCUN;
+  const reperesDarAffiches = afficherDar ? reperesDar : AUCUN;
   const ficheDar = darChoisi === null ? undefined : reperesDar.find((r) => r.planche === darChoisi);
 
   // Un repère est petit, mais il y en a 60 : un doigt qui glisse depuis un repère fait tourner la vue
@@ -238,20 +258,44 @@ export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui 
 
   useEffect(() => {
     surEtat({
-      reperes: [...reperes, ...reperesDar].map((r) => ({ pastille: { x: r.x, z: r.z } })),
-      colorer: (f) => marquerDar(colorer(f, { irrigation: classes, evidence, arrosage }), planchesDar),
+      reperes: [...reperesAffiches, ...reperesDarAffiches].map((r) => ({ pastille: { x: r.x, z: r.z } })),
+      colorer: (f) => marquerDar(colorer(f, { irrigation: classes, evidence, arrosage: arrosageAffiche }), planchesDar),
       evidence,
       irrigation: filtre,
       enCours,
-      actif: filtre || evidence !== null || planchesDar.size > 0 || arrosage.size > 0,
+      actif: filtre || evidence !== null || planchesDar.size > 0 || arrosageAffiche.size > 0,
     });
-  }, [surEtat, reperes, reperesDar, planchesDar, classes, evidence, filtre, enCours, arrosage]);
+  }, [surEtat, reperesAffiches, reperesDarAffiches, planchesDar, classes, evidence, filtre, enCours, arrosageAffiche]);
   const gesteRepere = { onPointerDown: commencerGeste, onPointerMove: suivreGeste, onPointerUp: finirGeste, onPointerCancel: finirGeste };
+
+  const boutonFiltre = (
+    <button
+      type="button"
+      data-testid="filtre-irrigation-3d"
+      aria-pressed={filtre}
+      className="plan3d-bouton"
+      onClick={() => {
+        setFiltre((f) => !f);
+      }}
+    >
+      Irrigation
+    </button>
+  );
+  const legende = filtre ? (
+    <ul data-testid="legende-irrigation-3d" role="list" aria-label="Dernière irrigation" className="plan3d-legende-irrigation">
+      {LEGENDE.map(([cle, libelle]) => (
+        <li key={cle}>
+          <i aria-hidden="true" style={{ background: COULEURS_IRRIGATION[cle] }} />
+          {libelle}
+        </li>
+      ))}
+    </ul>
+  ) : null;
 
   return (
     <>
       <div ref={couche} data-testid="vannes-3d" className="plan3d-vannes">
-        {reperes.map((r) => (
+        {reperesAffiches.map((r) => (
           <button
             key={r.id}
             type="button"
@@ -274,7 +318,7 @@ export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui 
             {r.nom}
           </button>
         ))}
-        {reperesDar.map((r) => (
+        {reperesDarAffiches.map((r) => (
           <BoutonDar
             key={`dar-${r.planche}`}
             repere={r}
@@ -287,29 +331,18 @@ export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui 
           />
         ))}
       </div>
-      <div className="plan3d-vannes-outils">
-        <button
-          type="button"
-          data-testid="filtre-irrigation-3d"
-          aria-pressed={filtre}
-          className="plan3d-bouton"
-          onClick={() => {
-            setFiltre((f) => !f);
-          }}
-        >
-          Irrigation
-        </button>
-        {filtre && (
-          <ul data-testid="legende-irrigation-3d" role="list" aria-label="Dernière irrigation" className="plan3d-legende-irrigation">
-            {LEGENDE.map(([cle, libelle]) => (
-              <li key={cle}>
-                <i aria-hidden="true" style={{ background: COULEURS_IRRIGATION[cle] }} />
-                {libelle}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {afficherVannes &&
+        (emplacementFiltre === undefined ? (
+          <div className="plan3d-vannes-outils">
+            {boutonFiltre}
+            {legende}
+          </div>
+        ) : (
+          <>
+            {emplacementFiltre !== null && createPortal(boutonFiltre, emplacementFiltre)}
+            {legende !== null && <div className="plan3d-vannes-outils">{legende}</div>}
+          </>
+        ))}
       {repereChoisi !== undefined && (
         <div role="dialog" aria-label={repereChoisi.nom} data-testid="fiche-vanne-3d" className="plan3d-fiche-vanne">
           <p>{phraseVanne(repereChoisi, derniereIrrigationDe(enVigueurs, repereChoisi.id), jour)}{phraseArrosageDe(couvrants.get(repereChoisi.id) ?? null)}</p>
