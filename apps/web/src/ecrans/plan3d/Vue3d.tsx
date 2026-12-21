@@ -77,7 +77,7 @@ import type { EtatAbris3d, ProprietesAbris3d } from './Abris3d.tsx';
 import type { EtatRangement3d, ProprietesRangement3d } from './Rangement3d.tsx';
 import { Commandes3d } from './Commandes3d.tsx';
 import { Etiquettes3d } from './Etiquettes3d.tsx';
-import { Calques3d, type EmplacementsCalques } from './Calques3d.tsx';
+import type { EmplacementsCalques, ProprietesCalques3d } from './Calques3d.tsx';
 import { ecrireCalques, lireCalques, type Calques } from './calques.ts';
 import { distanceApresPincement, nomsLisibles } from './gestes-3d.ts';
 import type { Camera as CameraThree } from 'three';
@@ -1290,6 +1290,11 @@ const AbrisDifferes = lazy(
       .catch(() => ({ default: () => null })),
 );
 
+/** T117 : le bouton « Afficher » et sa liste, chargés à la demande (budget du morceau 3D) ; sans eux la ferme reste entière, seule. */
+const Calques3d = lazy(
+  (): Promise<{ default: (p: ProprietesCalques3d) => ReactNode }> => import('./Calques3d.tsx').then((m) => ({ default: m.Calques3d })).catch(() => ({ default: () => null })),
+);
+
 /** T61 : le lieu de rangement et la planche d'une consigne, chargés à la demande (seulement avec une cible). */
 const RangementDiffere = lazy(
   (): Promise<{ default: (p: ProprietesRangement3d) => ReactNode }> => import('./Rangement3d.tsx').catch(() => ({ default: () => null })),
@@ -1937,7 +1942,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
             </Suspense>
           )}
           {etiquettes.length > 0 && <Etiquettes3d etiquettes={etiquettes} couche={coucheEtiquettes} visibles={calques.noms} />}
-          <Calques3d calques={calques} surChange={changerCalques} surEmplacements={setEmplacements} />
+          <Suspense>
+            <Calques3d calques={calques} surChange={changerCalques} surEmplacements={setEmplacements} />
+          </Suspense>
           {porte !== undefined && fermeId !== undefined && geometrie !== null && rangement !== null && (
             <Suspense>
               <RangementDiffere porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheRangement} cible={rangement} surEtat={surEtatRangement} {...(surFermerRangement === undefined ? {} : { surFermer: surFermerRangement })} />
