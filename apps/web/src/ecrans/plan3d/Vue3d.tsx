@@ -666,7 +666,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       )}
       {nefs > 0 && (
         <>
-          <instancedMesh key={`b${String(nefs)}${teinte}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false}>
+          <instancedMesh key={`b${String(nefs)}${teinte}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false} renderOrder={1}>
             <meshStandardMaterial ref={matBache} color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
           </instancedMesh>
         </>
