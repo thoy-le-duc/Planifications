@@ -36,6 +36,15 @@ describe('T118 : modèles des véhicules', () => {
     expect([...g.getAttribute('normal').array].every(Number.isFinite)).toBe(true);
   });
 
+  it('T118 (relecture) : modèles légers (tracteur ≤ 260 triangles, voiture ≤ 190), agrandis ×1,4 par rapport à T118 initial', () => {
+    expect(geometrieTracteur().getAttribute('position').count / 3).toBeLessThanOrEqual(260);
+    expect(geometrieVoiture().getAttribute('position').count / 3).toBeLessThanOrEqual(190);
+    const t = boite(geometrieTracteur());
+    expect(t.max.x - t.min.x).toBeGreaterThanOrEqual(2.4);
+    const v = boite(geometrieVoiture());
+    expect(v.max.z - v.min.z).toBeGreaterThanOrEqual(5.4);
+  });
+
   it('le halo : un carré unité avec ses coordonnées de texture', () => {
     const g = geometrieHalo();
     expect(g.getAttribute('position').count).toBe(6);

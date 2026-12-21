@@ -6,6 +6,9 @@
  *   `PAUSE_ANIMATION_MS` = 10 000 ;
  *   `animationEncore(dernierGesteMs, maintenantMs, pageCachee)` : vrai tant que le dernier geste date de moins de 10 s et que la
  *     page est visible ; faux sans geste (null) ;
+
+ *   T118 (relecture) : `animationEncore(dernierGesteMs, maintenantMs, pageCachee, suspendu?)` : `suspendu` vrai (lecture de la saison en
+ *     cours) : jamais, même juste après un geste ; faux par défaut.
  *   `tempsEcoule(precedentMs, maintenantMs)` : secondes écoulées depuis l'image précédente, plafonnées à 0,25 s (une reprise après
  *     la pause ne fait pas sauter les véhicules) ; 0 sans image précédente.
  */
@@ -32,6 +35,15 @@ describe('T118 : pause de l’animation', () => {
   it('s’arrête dès que l’onglet est caché, et sans geste ni ouverture', () => {
     expect(animationEncore(1000, 1500, true)).toBe(false);
     expect(animationEncore(null, 1500, false)).toBe(false);
+  });
+});
+
+describe('T118 : suspension pendant la lecture de la saison', () => {
+  it('suspendue : aucune image d’animation, même juste après un geste ; reprise à la fin de la lecture', () => {
+    expect(animationEncore(1000, 1001, false, true)).toBe(false);
+    expect(animationEncore(1000, 1001, false, false)).toBe(true);
+    expect(animationEncore(1000, 1001, false)).toBe(true);
+    expect(animationEncore(1000, 5000, false, true)).toBe(false);
   });
 });
 

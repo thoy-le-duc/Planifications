@@ -4,7 +4,7 @@
  * Contrat (eclairages.ts) :
  *   `genererEclairages(entree, route?)` → { lampadaires: { x, z }[], fenetres: { x, y, z, angle, largeur, hauteur }[] }
  *     entree : { socles, volumes, batiments, chemins? } (une `Scene` convient) ;
- *     route       : l'anneau de la route du bord (points, fermé sans répéter le premier), ou rien ;
+ *     route       : la route droite le long de la ferme (polyligne ouverte, T118 relecture), ou rien ;
  *     lampadaires : le long des chemins et de la route du bord, un tous les 25 à 40 m environ, posés au bord (jamais dans une emprise) ;
  *     fenetres    : sur les façades des bâtiments « volume » (magasin, hangar, local…), pas sur les serres ; `angle` = celui de la
  *                   façade (plan de la fenêtre), (x, z) au ras de la façade, `y` hauteur du centre.
@@ -86,17 +86,20 @@ describe('T118 : lampadaires le long des chemins', () => {
     expect(genererEclairages({ ...ENTREE, chemins: [] }).lampadaires).toEqual([]);
   });
 
-  it('la route du bord est éclairée aussi : un lampadaire tous les 25 à 40 m, à 2 à 6 m de son axe', () => {
-    const anneau: PointScene[] = [{ x: -100, z: -100 }, { x: 100, z: -100 }, { x: 100, z: 100 }, { x: -100, z: 100 }];
-    const { lampadaires } = genererEclairages({ ...ENTREE, chemins: [] }, anneau);
-    // 800 m de route : de 20 à 32 lampadaires.
-    expect(lampadaires.length).toBeGreaterThanOrEqual(20);
-    expect(lampadaires.length).toBeLessThanOrEqual(32);
+  it('la route (droite, ouverte) est éclairée aussi : un lampadaire tous les 25 à 40 m, à 2 à 6 m de son axe', () => {
+    const route: PointScene[] = [{ x: -120, z: 90 }, { x: 120, z: 90 }];
+    const { lampadaires } = genererEclairages({ ...ENTREE, chemins: [] }, route);
+    // 240 m de route : de 6 à 10 lampadaires, tous le long d'elle (pas de retour par la fermeture d'un anneau).
+    expect(lampadaires.length).toBeGreaterThanOrEqual(6);
+    expect(lampadaires.length).toBeLessThanOrEqual(10);
     for (const l of lampadaires) {
-      const d = Math.min(...anneau.map((p, i) => distanceSegment(l, p, el(anneau, (i + 1) % anneau.length))));
-      expect(d).toBeGreaterThanOrEqual(2);
-      expect(d).toBeLessThanOrEqual(6);
+      expect(Math.abs(l.z - 90)).toBeGreaterThanOrEqual(2);
+      expect(Math.abs(l.z - 90)).toBeLessThanOrEqual(6);
+      expect(l.x).toBeGreaterThanOrEqual(-120);
+      expect(l.x).toBeLessThanOrEqual(120);
     }
+    const xs = lampadaires.map((l) => l.x).sort((p, q) => p - q);
+    for (let i = 1; i < xs.length; i += 1) expect(el(xs, i) - el(xs, i - 1)).toBeLessThanOrEqual(42);
   });
 
   it('déterministe : même plan, mêmes éclairages', () => {
