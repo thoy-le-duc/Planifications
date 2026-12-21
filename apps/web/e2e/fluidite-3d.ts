@@ -72,8 +72,11 @@ export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 14, triangle
  * Démo : 8 appels avant T32d ; 9 depuis (mesuré : 9 au plus en glissé, 6 974 triangles sur 8 000) : l'InstancedMesh des tuteurs de la tomate ajoute un appel.
  * T103 : 10 : la démo montre un chauffage en marche et un voile tiré, qui se dessinent ensemble en UN InstancedMesh (lueur et voile, 24 triangles) ; mesuré 11 avec deux appels séparés.
  */
-/** T118 : 14 appels (10 + 4 de la ferme animée, voir BORNES_JUMEAU_T07). */
-export const BORNES_DEMO: BornesDessin = { appelsMax: 14, trianglesMax: 8_000 };
+/**
+ * T118 : 14 appels (10 + 4 de la ferme animée, voir BORNES_JUMEAU_T07) et 11 500 triangles (mesuré 10 928 contre 7 970 avant : la route du bord et
+ * ses tirets en cubes plats, une dizaine de véhicules de 150 à 300 triangles, lampadaires et fenêtres ; la démo est petite, ce décor pèse relativement plus).
+ */
+export const BORNES_DEMO: BornesDessin = { appelsMax: 14, trianglesMax: 11_500 };
 
 /** Script injecté dans chaque document, avant son code (page.addInitScript). Sans dépendance. */
 function scriptMesure(): void {
