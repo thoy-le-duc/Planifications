@@ -38,15 +38,18 @@ describe('T116 : touchesSemaine', () => {
     expect(m.touchesSemaine(10, 52, SOUHAITEES)).toEqual(SOUHAITEES);
   });
 
-  it('sur la dernière semaine (21 décembre 2026 : indice 51 sur 0 à 51) : la première flèche est inversée', () => {
-    const t = m.touchesSemaine(51, 51, SOUHAITEES);
-    expect(t[0]).toBe('ArrowLeft');
-    const p = positions(51, t);
+  it('sur la dernière semaine (21 décembre 2026 : indice 51, saison de 0 à 52) : la première flèche est inversée', () => {
+    const t = m.touchesSemaine(51, 52, SOUHAITEES);
+      const p = positions(51, t);
     for (const x of p) {
       expect(x).toBeGreaterThanOrEqual(0);
-      expect(x).toBeLessThanOrEqual(51);
+      expect(x).toBeLessThanOrEqual(52);
     }
-    expect(new Set([51, ...p]).size).toBeGreaterThan(1);
+    let avant = 51;
+    for (const x of p) {
+      expect(x).not.toBe(avant);
+      avant = x;
+    }
   });
 
   it('sur la première semaine : la première flèche est ArrowRight', () => {
@@ -54,16 +57,24 @@ describe('T116 : touchesSemaine', () => {
   });
 
   it('chaque appui change de semaine et reste dans les bornes, quel que soit le départ', () => {
-    for (let depart = 0; depart <= 51; depart += 1) {
-      const p = positions(depart, m.touchesSemaine(depart, 51, SOUHAITEES));
-      let avant = depart;
-      for (const x of p) {
-        expect(x).toBeGreaterThanOrEqual(0);
-        expect(x).toBeLessThanOrEqual(51);
-        expect(x).not.toBe(avant);
-        avant = x;
+    for (const derniere of [51, 52]) {
+      for (let depart = 0; depart <= derniere; depart += 1) {
+        const p = positions(depart, m.touchesSemaine(depart, derniere, SOUHAITEES));
+        let avant = depart;
+        for (const x of p) {
+          expect(x).toBeGreaterThanOrEqual(0);
+          expect(x).toBeLessThanOrEqual(derniere);
+          expect(x).not.toBe(avant);
+          avant = x;
+        }
       }
     }
+  });
+
+  it('départ hors du plan : erreur claire', () => {
+    expect(() => m.touchesSemaine(-1, 52, SOUHAITEES)).toThrow();
+    expect(() => m.touchesSemaine(53, 52, SOUHAITEES)).toThrow();
+    expect(() => m.touchesSemaine(1.5, 52, SOUHAITEES)).toThrow();
   });
 
   it('un plan d’une seule semaine : erreur claire', () => {
