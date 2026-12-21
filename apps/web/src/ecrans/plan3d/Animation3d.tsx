@@ -15,6 +15,8 @@ import { animationEncore, PAS_ANIMATION_MS, tempsEcoule } from './animation.ts';
 import { imageDeBalancement } from './balancement.ts';
 import { etatDuVehicule, type Circulation, type SorteVehicule, type Vehicule } from './circulation.ts';
 import { HAUTEUR_LAMPADAIRE_M, feuxDuVehicule, type Eclairages } from './eclairages.ts';
+import { ASPHALTE, MARQUAGE_ROUTE } from './palette-3d.ts';
+import type { PointScene } from './scene.ts';
 import { geometrieHalo, geometrieTracteur, geometrieVoiture } from './formes-vehicules.ts';
 
 const PALETTES: Readonly<Record<SorteVehicule, readonly number[]>> = {
@@ -52,9 +54,41 @@ interface Cube {
   readonly nuit: readonly [number, number, number];
 }
 
-function cubesFixes(e: Eclairages): Cube[] {
-  const h = HAUTEUR_LAMPADAIRE_M;
+const rvb = (hex: number, facteur = 1): readonly [number, number, number] => {
+  const c = new Color(hex);
+  return [c.r * facteur, c.g * facteur, c.b * facteur];
+};
+const ASPHALTE_JOUR = rvb(ASPHALTE);
+const ASPHALTE_NUIT = rvb(ASPHALTE, 0.55);
+const TIRET_JOUR = rvb(MARQUAGE_ROUTE);
+const TIRET_NUIT = rvb(MARQUAGE_ROUTE, 0.3);
+const LARGEUR_ROUTE_M = 7.2;
+const PAS_TIRETS_M = 6;
+const LONGUEUR_TIRET_M = 2.6;
+
+/** La route du bord : asphalte et tirets centraux, en cubes plats du maillage des éclairages (aucun appel de dessin de plus). */
+function cubesRoute(route: readonly PointScene[]): Cube[] {
   const cubes: Cube[] = [];
+  route.forEach((a, i) => {
+    const b = route[(i + 1) % route.length] ?? a;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const l = Math.hypot(dx, dz);
+    if (l < 0.05) return;
+    const angle = Math.atan2(dx, dz);
+    cubes.push({ x: (a.x + b.x) / 2, y: 0.02, z: (a.z + b.z) / 2, angle, sx: LARGEUR_ROUTE_M, sy: 0.04, sz: l + LARGEUR_ROUTE_M, jour: ASPHALTE_JOUR, nuit: ASPHALTE_NUIT });
+    const n = Math.max(1, Math.floor(l / PAS_TIRETS_M));
+    for (let k = 0; k < n; k += 1) {
+      const t = ((k + 0.5) / n) * l;
+      cubes.push({ x: a.x + (dx / l) * t, y: 0.045, z: a.z + (dz / l) * t, angle, sx: 0.22, sy: 0.03, sz: LONGUEUR_TIRET_M, jour: TIRET_JOUR, nuit: TIRET_NUIT });
+    }
+  });
+  return cubes;
+}
+
+function cubesFixes(e: Eclairages, route: readonly PointScene[] | null): Cube[] {
+  const h = HAUTEUR_LAMPADAIRE_M;
+  const cubes: Cube[] = route === null ? [] : cubesRoute(route);
   for (const l of e.lampadaires) cubes.push({ x: l.x, y: h / 2, z: l.z, angle: 0, sx: 0.16, sy: h, sz: 0.16, jour: MAT, nuit: MAT });
   for (const l of e.lampadaires) cubes.push({ x: l.x, y: h + 0.06, z: l.z, angle: 0, sx: 0.7, sy: 0.18, sz: 0.7, jour: TETE_JOUR, nuit: TETE_NUIT });
   for (const f of e.fenetres) cubes.push({ x: f.x, y: f.y, z: f.z, angle: f.angle, sx: f.largeur, sy: f.hauteur, sz: 0.08, jour: VITRE_JOUR, nuit: VITRE_NUIT });
@@ -113,16 +147,15 @@ export interface ProprietesAnimation3d {
   readonly circulationAffichee: boolean;
   readonly eclairages: Eclairages;
   readonly nuit: boolean;
-  readonly ombres: boolean;
 }
 
-export function Animation3d({ circulation, circulationAffichee, eclairages, nuit, ombres }: ProprietesAnimation3d): ReactElement | null {
+export function Animation3d({ circulation, circulationAffichee, eclairages, nuit }: ProprietesAnimation3d): ReactElement | null {
   const invalider = useThree((s) => s.invalidate);
   const toile = useThree((s) => s.gl.domElement);
   const vehicules = useMemo<readonly Vehicule[]>(() => (circulationAffichee ? circulation.vehicules : []), [circulation, circulationAffichee]);
   const tracteurs = useMemo(() => vehicules.filter((v) => v.sorte === 'tracteur'), [vehicules]);
   const voitures = useMemo(() => vehicules.filter((v) => v.sorte === 'voiture'), [vehicules]);
-  const fixes = useMemo(() => cubesFixes(eclairages), [eclairages]);
+  const fixes = useMemo(() => cubesFixes(eclairages, circulation.route?.points ?? null), [eclairages, circulation]);
   const formes = useMemo(() => ({ tracteur: geometrieTracteur(), voiture: geometrieVoiture(), cube: new BoxGeometry(1, 1, 1), halo: geometrieHalo() }), []);
   const texture = useMemo(() => (typeof document === 'undefined' ? null : textureHalo()), []);
   useEffect(
@@ -323,12 +356,12 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
   return (
     <>
       {tracteurs.length > 0 && (
-        <instancedMesh key={`tr${String(tracteurs.length)}${ombres ? 'o' : ''}`} ref={mTracteurs} args={[formes.tracteur, undefined, tracteurs.length]} frustumCulled={false} castShadow={ombres}>
+        <instancedMesh key={`tr${String(tracteurs.length)}`} ref={mTracteurs} args={[formes.tracteur, undefined, tracteurs.length]} frustumCulled={false}>
           <meshLambertMaterial vertexColors />
         </instancedMesh>
       )}
       {voitures.length > 0 && (
-        <instancedMesh key={`vo${String(voitures.length)}${ombres ? 'o' : ''}`} ref={mVoitures} args={[formes.voiture, undefined, voitures.length]} frustumCulled={false} castShadow={ombres}>
+        <instancedMesh key={`vo${String(voitures.length)}`} ref={mVoitures} args={[formes.voiture, undefined, voitures.length]} frustumCulled={false}>
           <meshLambertMaterial vertexColors />
         </instancedMesh>
       )}

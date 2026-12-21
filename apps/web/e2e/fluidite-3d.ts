@@ -55,19 +55,25 @@ export interface BornesDessin {
  */
 export const BORNES_FERME_T07: BornesDessin = { appelsMax: 4, trianglesMax: 14_000 };
 /** Jumeau de la ferme T07 placée (bâtiments, arceaux, bâches) : plus de géométrie que la ferme seule. */
-export const BORNES_JUMEAU_T07: BornesDessin = { appelsMax: 8, trianglesMax: 35_000 };
+/**
+ * T118 : 12 appels (8 + 4) : la ferme animée ajoute au plus 2 appels de véhicules (tracteur, voiture, un InstancedMesh par modèle) et 2
+ * d'éclairages (cubes émissifs et route, halos, la nuit seulement) : budget du ticket, sans ombres portées des véhicules (pas d'appel de plus).
+ */
+export const BORNES_JUMEAU_T07: BornesDessin = { appelsMax: 12, trianglesMax: 35_000 };
 /**
  * T91 : jumeau de la ferme T07 placée, en détail serré en pleine récolte (plants, fruits et balises de T32e en plus des
  * serres) : mesuré 9 appels et de 35 258 à 36 218 triangles selon l'exécution (glissé de 60 images, e2e/vue-3d-recolte-ferme-t07.e2e.ts), contre 8 et 35 000
  * pour le jumeau seul. Avant T91 ce test mesurait la ferme non placée (BORNES_FERME_T07) : la même scène placée porte
  * les serres, d'où un appel de plus et 258 triangles de plus ; bornes de temps (JavaScript par image) inchangées.
  */
-export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 9, trianglesMax: 38_000 };
+/** T118 : 14 appels (9 + 4 de la ferme animée, voir BORNES_JUMEAU_T07, + 1 mesuré en fin de glissé : 14 au plus sur trois exécutions). */
+export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 14, trianglesMax: 38_000 };
 /**
  * Démo : 8 appels avant T32d ; 9 depuis (mesuré : 9 au plus en glissé, 6 974 triangles sur 8 000) : l'InstancedMesh des tuteurs de la tomate ajoute un appel.
  * T103 : 10 : la démo montre un chauffage en marche et un voile tiré, qui se dessinent ensemble en UN InstancedMesh (lueur et voile, 24 triangles) ; mesuré 11 avec deux appels séparés.
  */
-export const BORNES_DEMO: BornesDessin = { appelsMax: 10, trianglesMax: 8_000 };
+/** T118 : 14 appels (10 + 4 de la ferme animée, voir BORNES_JUMEAU_T07). */
+export const BORNES_DEMO: BornesDessin = { appelsMax: 14, trianglesMax: 8_000 };
 
 /** Script injecté dans chaque document, avant son code (page.addInitScript). Sans dépendance. */
 function scriptMesure(): void {
