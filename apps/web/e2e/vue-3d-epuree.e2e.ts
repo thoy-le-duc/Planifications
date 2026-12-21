@@ -37,6 +37,7 @@ test('ouverture épurée : la ferme seule, la toile occupe au moins 80 % de la h
     }
     await expect(page.locator('.plan3d-pastille:visible'), 'pastilles de travaux').toHaveCount(0);
     await expect(page.getByTestId('toile-3d')).toHaveAttribute('data-lueurs', '0');
+    await expect(page.getByTestId('toile-3d'), 'aucune balise de récolte').toHaveAttribute('data-balises', '0');
   });
   await test.step('la toile occupe au moins 80 % entre l’en-tête de l’appli et le menu du bas', async () => {
     const entete = await page.getByTestId('demo-bandeau').boundingBox();
@@ -74,6 +75,14 @@ test('un seul bouton « Afficher » ; la liste à cocher ; le choix est retenu �
   await ouvrirAfficher(page);
   await expect(page.getByTestId('calques-3d').getByRole('checkbox', { name: 'Noms', exact: true })).toBeChecked();
   await expect(page.getByTestId('calques-3d').getByRole('checkbox', { name: 'Vannes', exact: true })).not.toBeChecked();
+});
+
+test('Travaux : les pastilles et les balises « à récolter » apparaissent avec le calque', async ({ page }) => {
+  await ouvrirLa3d(page);
+  await expect(page.getByTestId('toile-3d')).toHaveAttribute('data-balises', '0');
+  await cocherCalques(page, 'Travaux');
+  await expect.poll(async () => Number(await page.getByTestId('toile-3d').getAttribute('data-balises')), { timeout: 15_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => page.locator('.plan3d-pastille:visible').count(), { timeout: 10_000 }).toBeGreaterThan(0);
 });
 
 test('Vannes : les repères et le bouton « Irrigation » (rangé dans la liste) apparaissent', async ({ page }) => {
@@ -127,6 +136,9 @@ test('les gestes passent sur un nom : pincer, glisser ; un tap franc ouvre sa fi
     const centre = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     await geste(cdp, [droite(a, { x: centre.x - (b.x - a.x), y: centre.y - (b.y - a.y) }, 12), droite(b, { x: centre.x + (b.x - a.x), y: centre.y + (b.y - a.y) }, 12)]);
     await expect.poll(async () => (await lireCamera(page)).distance, { timeout: 10_000 }).toBeLessThan(avant.distance * 0.8);
+    const apres = await lireCamera(page);
+    expect(Math.abs(apres.azimut - avant.azimut), 'le pincement ne fait pas tourner la vue').toBeLessThan(0.02);
+    expect(Math.abs(apres.plongee - avant.plongee), 'le pincement ne change pas la plongée').toBeLessThan(0.5);
     await expect(page.getByTestId('fiche-abri-3d'), 'un pincement n’ouvre pas la fiche').toHaveCount(0);
   });
 

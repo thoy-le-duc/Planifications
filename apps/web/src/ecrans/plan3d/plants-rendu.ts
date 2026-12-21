@@ -358,13 +358,20 @@ export class RenduPlants {
     return n;
   }
 
+  /** T117 : les balises « à récolter » font partie du calque « Travaux » ; éteintes, la ferme s'ouvre seule. */
+  private balisesVisibles = true;
+
+  fixerBalises(visibles: boolean): void {
+    this.balisesVisibles = visibles;
+  }
+
   /** Une balise par planche à récolter non estompée, au-dessus de son feuillage, grandie de loin pour rester lisible. */
   private poserBalises(scene: Scene, filtree: SceneFiltree, plants: readonly (PlantsPlanche | null)[], debut: number): number {
     this.balisesPosees = [];
     this.decalageBalises = debut;
     plants.forEach((p, i) => {
       const v = scene.volumes[i];
-      if (p === null || v === undefined || !aBalise(p, filtree.volumes[i])) return;
+      if (!this.balisesVisibles || p === null || v === undefined || !aBalise(p, filtree.volumes[i])) return;
       this.balisesPosees.push({ x: v.x, z: v.z, masse: hauteurDeMasse(hauteurRendue(v), p), taille: this.tailleVers(v.x, v.z), couleur: p.recolte.phase === 'fin-de-recolte' ? COULEUR_BALISE_FIN_RECOLTE_3D : COULEUR_BALISE_RECOLTE_3D });
     });
     return this.ecrireBalises();

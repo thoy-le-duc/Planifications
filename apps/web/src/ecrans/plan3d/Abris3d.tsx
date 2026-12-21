@@ -79,6 +79,8 @@ export function Abris3d({ porte, fermeId, batiments, couche, surEtat, afficherNo
       const g = geste.current;
       if (g?.id !== e.pointerId || Math.hypot(e.clientX - g.x, e.clientY - g.y) <= SEUIL_GESTE_PX) return;
       geste.current = null;
+      // Un pincement est en cours (deux doigts) : la caméra le suit déjà, on n'y ajoute pas de rotation.
+      if (couche.current?.parentElement?.dataset.geste === 'oui') return;
       const toile = couche.current?.parentElement?.querySelector('canvas');
       if (toile === null || toile === undefined) return;
       const commun = { pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true, button: 0, buttons: e.buttons, bubbles: true, cancelable: true };

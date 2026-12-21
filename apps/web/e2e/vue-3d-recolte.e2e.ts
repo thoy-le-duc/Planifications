@@ -1,4 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
+import { cocherCalques } from './calques-3d.ts';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { TESTID_3D_FILTRES as F } from '../src/ecrans/plan3d/test/contrat-filtres.ts';
 import { TESTID_3D_RECOLTE as R } from '../src/ecrans/plan3d/test/contrat-recolte.ts';
@@ -101,6 +102,8 @@ test('récolte visible dans la 3D de la démo : balises, fruits et « N planches
   await expect(page.getByTestId('barre').first()).toBeVisible({ timeout: DELAI_MS });
   await page.getByTestId(TESTID_3D.bouton).click();
   await expect(vue(page)).toHaveAttribute('data-etat', 'pret', { timeout: DELAI_MS });
+  // T117 : la 3D s'ouvre épurée ; les balises « à récolter » font partie du calque « Travaux ».
+  await cocherCalques(page, 'Travaux');
   await expect(page.getByTestId(TESTID_3D.repli), 'pas de repli 2D').toHaveCount(0);
   const max = Number(await curseur(page).getAttribute('max'));
   expect(max, 'la démo couvre plusieurs mois').toBeGreaterThan(20);
