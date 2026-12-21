@@ -2,6 +2,7 @@ import { devices, expect, test } from '@playwright/test';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { TESTID_VANNES_3D } from '../src/ecrans/plan3d/test/contrat-vannes.ts';
 import { TESTID_ABRIS_3D } from '../src/ecrans/plan3d/test/contrat-abris.ts';
+import { cocherCalques } from './calques-3d.ts';
 
 /**
  * T103 — la ferme vit, sur la démo (`pnpm e2e:demo`, E2E_DEMO=1) : le chauffage de la serre des fraises est en marche et son voile
@@ -32,6 +33,8 @@ test('T103 : la démo montre le chauffage, le voile et la vanne qui arrose, et l
   await page.getByTestId(TESTID_3D.bouton).click();
   await expect(page.getByTestId(TESTID_3D.vue)).toHaveAttribute('data-etat', 'pret', { timeout: DELAI_MS });
   const toile = page.getByTestId('toile-3d');
+  // T117 : la 3D s'ouvre épurée ; les états de la ferme se montrent avec les calques « Noms », « Vannes » et « Arrosage et chauffage ».
+  await cocherCalques(page, 'Noms', 'Vannes', 'Arrosage et chauffage');
 
   // Les états saisis se voient dans la scène.
   await expect.poll(async () => Number(await toile.getAttribute('data-lueurs')), { timeout: DELAI_MS, message: 'lueur du chauffage dessinée' }).toBeGreaterThanOrEqual(1);

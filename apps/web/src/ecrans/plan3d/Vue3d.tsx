@@ -77,6 +77,9 @@ import type { EtatAbris3d, ProprietesAbris3d } from './Abris3d.tsx';
 import type { EtatRangement3d, ProprietesRangement3d } from './Rangement3d.tsx';
 import { Commandes3d } from './Commandes3d.tsx';
 import { Etiquettes3d } from './Etiquettes3d.tsx';
+import type { EmplacementsCalques, ProprietesCalques3d } from './Calques3d.tsx';
+import { ecrireCalques, lireCalques, type Calques } from './calques.ts';
+import { distanceApresPincement, nomsLisibles } from './gestes-3d.ts';
 import type { Camera as CameraThree } from 'three';
 import type { Masques } from '../aujourdhui/cache.ts';
 import type { LectureTravaux, pourDe, tachesVisibles, travauxDuJour3d, TravauxDuJour3d } from './travaux.ts';
@@ -87,30 +90,7 @@ import type { BilanPlants, RenduPlants } from './plants-rendu.ts';
 import type { PlantsPlanche } from './plants.ts';
 import { mentionRecolte, phrasePlanchesARecolter, planchesARecolter } from './recolte.ts';
 import type { PorteDonnees } from '@planif/sync';
-import { TEXTE_INVITATION } from '../../demo/invitation.ts';
 import './vue3d.css';
-
-/**
- * T28i : l'invitation de la démo n'existe que dans les builds de la démo (et de test) : la condition
- * est fixée au build, le texte n'entre donc pas dans le build de production (scripts/demo.test.ts).
- */
-function invitation(voulue: boolean, surFermer: () => void): ReactNode {
-  if (import.meta.env.MODE === 'demo' || import.meta.env.MODE === 'test') {
-    return voulue ? (
-      <div className="plan3d-invitation">
-        <p data-testid="invitation-demo" className="demo-invitation">
-          {TEXTE_INVITATION}
-        </p>
-        <button type="button" data-testid="invitation-fermer" className="plan3d-invitation-fermer" aria-label="Fermer l’invitation" onClick={surFermer}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
-      </div>
-    ) : null;
-  }
-  return null;
-}
 
 export interface ProprietesVue3d {
   readonly plan: Plan;
@@ -126,8 +106,6 @@ export interface ProprietesVue3d {
   readonly surModifierPlan?: (zoneId?: string) => void;
   /** T28f : l'utilisateur est gérant de la ferme (seul à pouvoir placer). */
   readonly gerant?: boolean;
-  /** T28i : build de la démo, la vue invite à essayer le placement d'une serre. Défaut : faux, rien n'est rendu. */
-  readonly invitationDemo?: boolean;
   /**
    * T32b : la base locale et la ferme, pour lire (en lecture seule) ce que les plants demandent en plus du plan.
    * Absents : la vue s'affiche sans plants.
@@ -198,9 +176,11 @@ const CHAMP_DEGRES = 40;
  */
 const HAUT_RESERVE_PX = 60;
 const BAS_RESERVE_PX = 84;
-function reserveEcran(hauteurToile: number): Reserve | undefined {
+/** T117 : repliées (ouverture), les commandes ne sont qu'une ligne de 40 px. */
+const BAS_RESERVE_REPLIE_PX = 52;
+function reserveEcran(hauteurToile: number, replie: boolean): Reserve | undefined {
   if (!(hauteurToile > 0) || typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 1023px)').matches) return undefined;
-  return { haut: HAUT_RESERVE_PX / hauteurToile, bas: BAS_RESERVE_PX / hauteurToile };
+  return { haut: HAUT_RESERVE_PX / hauteurToile, bas: (replie ? BAS_RESERVE_REPLIE_PX : BAS_RESERVE_PX) / hauteurToile };
 }
 /** Un clic est un appui relâché sans avoir glissé de plus de tant de pixels (T29). */
 const SEUIL_CLIC_PX = 4;
@@ -366,7 +346,7 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres }: { readonly sc
  * Appels de dessin de la ferme sans ses plants (T37b) : le sol, les planches, et pour les bâtiments les
  * maillages que dessine <Batiments> (arceaux, bâches et bouts des serres ; murs et toits des volumes).
  */
-export function appelsHorsPlants(scene: Scene): number {
+export function appelsHorsPlants(scene: Scene, avecEtats = true): number {
   const serres = scene.batiments.filter((b) => b.forme !== 'volume');
   const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
   const nefs = serres.reduce((n, b) => n + b.nefs, 0);
@@ -376,7 +356,7 @@ export function appelsHorsPlants(scene: Scene): number {
   // T58 : ouvrants relevés et portes ouvertes des serres, un InstancedMesh.
   const ouvrants = panneauxOuverts(serres).length > 0 ? 1 : 0;
   // T103 : lueur du chauffage et voile tiré, un seul InstancedMesh, seulement s'il y en a.
-  const vivante = lueursChauffage(serres).length + voilesTires(serres).length > 0 ? 1 : 0;
+  const vivante = avecEtats && lueursChauffage(serres).length + voilesTires(serres).length > 0 ? 1 : 0;
   // T108, T102 : poteaux, gouttières, faîtières, lisses et portes des serres, un InstancedMesh.
   const structure = serres.length > 0 ? 1 : 0;
   return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante;
@@ -494,6 +474,7 @@ function Ouvrants({ serres }: { readonly serres: readonly BatimentScene[] }) {
 /** Part de la largeur d'une serre que prend le voile : plus étroit que la bâche, car il est tiré sous l'arrondi. */
 const PART_VOILE = 0.75;
 const COULEUR_VOILE = 0xf4f1e6;
+const AUCUN_BATIMENT: readonly BatimentScene[] = [];
 
 /**
  * T103 : l'état saisi des serres se voit. Chauffage en marche : une lueur chaude sur toute la serre, franche la nuit, discrète le
@@ -848,10 +829,14 @@ function Camera({
   }, 0);
 
   useEffect(() => {
+    /** La scène qui porte la toile et les couches de noms, pastilles et repères. */
+    const hote = toile.parentElement;
+    // La barre des commandes est-elle repliée (ligne fine) ou dépliée ? Lu à l'instant du cadrage : la vue d'ensemble s'y adapte.
+    const barreRepliee = (): boolean => hote?.closest('.plan3d')?.getAttribute('data-replie') !== 'non';
     // Vue de départ : celle de « Vue d'ensemble » (toute la ferme cadrée, marge de 10 %), vue de biais du côté de l'azimut de départ.
     const cadre = toile.getBoundingClientRect();
     const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
-    const vueDepart = meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height));
+    const vueDepart = meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()));
     const poseDepart = vueDepart?.pose ?? null;
     const distanceDepart = poseDepart === null ? rayon * 3 : Math.hypot(poseDepart.position.x - poseDepart.cible.x, poseDepart.position.y - poseDepart.cible.y, poseDepart.position.z - poseDepart.cible.z);
     const o: Orbite = orbite.current ?? {
@@ -861,6 +846,11 @@ function Camera({
       cible: poseDepart?.cible ?? centre,
     };
     orbite.current = o;
+    const marquerGeste = (en: boolean): void => {
+      if (hote === null) return;
+      if (en) hote.dataset.geste = 'oui';
+      else delete hote.dataset.geste;
+    };
 
     const poseDeOrbite = (): Pose => {
       const horizontal = o.distance * Math.cos(o.elevation);
@@ -890,6 +880,11 @@ function Camera({
       camera.updateProjectionMatrix();
       suiviRef.current.cible = pose.cible;
       suiviRef.current.cameraAEcrire = true;
+      // T117 (règle 6) : caméra loin (au-delà de 1,5 fois la vue d'ouverture), les noms disparaissent (la feuille de style lit `data-loin`).
+      if (hote !== null) {
+        const loin = nomsLisibles(d, distanceDepart) ? 'non' : 'oui';
+        if (hote.dataset.loin !== loin) hote.dataset.loin = loin;
+      }
     };
     const placer = () => {
       appliquer(poseDeOrbite());
@@ -921,7 +916,7 @@ function Camera({
       const direction = Math.hypot(dx, dz) > 1e-9 ? { x: dx, z: dz } : { x: Math.sin(o.azimut), z: Math.cos(o.azimut) };
       const cadre = toile.getBoundingClientRect();
       const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
-      const arrivee = boite === null ? (meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
+      const arrivee = boite === null ? (meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
       if (arrivee === null) return;
       const vol = demarrerVol(depart, arrivee, mouvementReduit());
       enVol.current = { vol, debut: performance.now(), cible: cible.sorte === 'ferme' ? 'ferme' : cible.id };
@@ -974,6 +969,51 @@ function Camera({
       toile.setPointerCapture(e.pointerId);
       surGlisse(true);
     };
+    // T117 (règle 3) : le pincement se suit sur toute la scène, pas sur la seule toile : un doigt posé sur un nom, une pastille
+    // ou un repère compte comme un doigt posé sur la ferme. Les doigts sont suivis à la capture (avant la cible), sans les consommer.
+    const doigts = new Map<number, { x: number; y: number }>();
+    let pince: { readonly ecart: number; readonly distance: number } | null = null;
+    let apresPincement = false;
+    const ecartDesDoigts = (): number => {
+      const [a, b] = [...doigts.values()];
+      return a === undefined || b === undefined ? 0 : Math.hypot(a.x - b.x, a.y - b.y);
+    };
+    const doigtPose = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse') return;
+      if (doigts.size === 0) apresPincement = false;
+      doigts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (doigts.size !== 2) return;
+      arreterVol();
+      pince = { ecart: ecartDesDoigts(), distance: o.distance };
+      apresPincement = true;
+      // Le glissé d'un seul doigt s'arrête : deux doigts ne font plus tourner la vue.
+      if (pointeur !== null) {
+        pointeur = null;
+        surGlisse(false);
+      }
+      marquerGeste(true);
+    };
+    const doigtBouge = (e: PointerEvent) => {
+      const d = doigts.get(e.pointerId);
+      if (d === undefined) return;
+      d.x = e.clientX;
+      d.y = e.clientY;
+      if (pince === null || doigts.size < 2) return;
+      o.distance = distanceApresPincement(pince.distance, pince.ecart, ecartDesDoigts(), { min: Math.min(distanceDepart * 0.15, pince.distance), max: Math.max(distanceDepart * 3, pince.distance) });
+      placer();
+    };
+    const doigtLeve = (e: PointerEvent) => {
+      if (!doigts.delete(e.pointerId)) return;
+      if (doigts.size < 2) pince = null;
+      if (doigts.size === 0) marquerGeste(false);
+    };
+    // Un pincement qui finit sur un nom ne l'ouvre pas.
+    const clicApresPincement = (e: MouseEvent) => {
+      if (!apresPincement) return;
+      apresPincement = false;
+      e.stopPropagation();
+      e.preventDefault();
+    };
     const bouge = (e: PointerEvent) => {
       if (pointeur?.id !== e.pointerId) return;
       if (!pointeur.glisse) {
@@ -981,6 +1021,7 @@ function Camera({
         if (Math.hypot(e.clientX - pointeur.x0, e.clientY - pointeur.y0) <= SEUIL_CLIC_PX) return;
         pointeur.glisse = true;
         arreterVol();
+        marquerGeste(true);
       }
       o.azimut -= (e.clientX - pointeur.x) * RADIANS_PAR_PX;
       o.elevation = Math.min(ELEVATION_MAX, Math.max(ELEVATION_MIN, o.elevation + (e.clientY - pointeur.y) * RADIANS_PAR_PX));
@@ -992,6 +1033,7 @@ function Camera({
       const clic = !pointeur.glisse;
       pointeur = null;
       surGlisse(false);
+      if (doigts.size <= 1) marquerGeste(false);
       if (clic) cliquer(e);
     };
     const molette = (e: WheelEvent) => {
@@ -1028,6 +1070,11 @@ function Camera({
       e.preventDefault();
       placer();
     };
+    hote?.addEventListener('pointerdown', doigtPose, true);
+    hote?.addEventListener('pointermove', doigtBouge, true);
+    hote?.addEventListener('pointerup', doigtLeve, true);
+    hote?.addEventListener('pointercancel', doigtLeve, true);
+    hote?.addEventListener('click', clicApresPincement, true);
     toile.addEventListener('pointerdown', bas);
     toile.addEventListener('pointermove', bouge);
     toile.addEventListener('pointerup', haut);
@@ -1037,6 +1084,12 @@ function Camera({
     return () => {
       piloteRef.current = null;
       imageDuVol.current = null;
+      hote?.removeEventListener('pointerdown', doigtPose, true);
+      hote?.removeEventListener('pointermove', doigtBouge, true);
+      hote?.removeEventListener('pointerup', doigtLeve, true);
+      hote?.removeEventListener('pointercancel', doigtLeve, true);
+      hote?.removeEventListener('click', clicApresPincement, true);
+      marquerGeste(false);
       toile.removeEventListener('pointerdown', bas);
       toile.removeEventListener('pointermove', bouge);
       toile.removeEventListener('pointerup', haut);
@@ -1237,12 +1290,17 @@ const AbrisDifferes = lazy(
       .catch(() => ({ default: () => null })),
 );
 
+/** T117 : le bouton « Afficher » et sa liste, chargés à la demande (budget du morceau 3D) ; sans eux la ferme reste entière, seule. */
+const Calques3d = lazy(
+  (): Promise<{ default: (p: ProprietesCalques3d) => ReactNode }> => import('./Calques3d.tsx').then((m) => ({ default: m.Calques3d })).catch(() => ({ default: () => null })),
+);
+
 /** T61 : le lieu de rangement et la planche d'une consigne, chargés à la demande (seulement avec une cible). */
 const RangementDiffere = lazy(
   (): Promise<{ default: (p: ProprietesRangement3d) => ReactNode }> => import('./Rangement3d.tsx').catch(() => ({ default: () => null })),
 );
 
-export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, invitationDemo = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement }: ProprietesVue3d) {
+export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement }: ProprietesVue3d) {
   // T28k (Q36) : le gérant place la ferme aussi au téléphone, à tout écran.
   const peutModifier = gerant && surModifierPlan !== undefined;
   const sansPlacement = useMemo(() => fermeSansPlacement(plan), [plan]);
@@ -1252,8 +1310,6 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // T59 : lecture de la saison (Lecture / Pause), à 1 ou 4 semaines par seconde ; arrêt en fin de saison.
   const [enLecture, setEnLecture] = useState(false);
   const [vitesse, setVitesse] = useState<VitesseDeroule>(VITESSE_DEROULE_PAR_DEFAUT);
-  // T113 : l'invitation de la démo se ferme d'un tap et ne mange plus la scène.
-  const [invitationFermee, setInvitationFermee] = useState(false);
   const lecteur = useRef<PiloteDeroule | null>(null);
   const arreterLecture = useCallback(() => {
     lecteur.current?.arreter();
@@ -1280,6 +1336,15 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const idPanneau = useId();
   /** T37b : au téléphone, légende, filtres et liste des planches sont derrière « Filtres » (fermé à l'ouverture) ; sur ordinateur, toujours affichés. */
   const [filtresOuverts, setFiltresOuverts] = useState(false);
+  // T117 : la ferme s'ouvre seule ; la liste « Afficher » (retenue sur l'appareil) y pose noms, travaux, vannes, arrosage et chauffage.
+  const [calques, setCalques] = useState<Calques>(lireCalques);
+  const changerCalques = useCallback((c: Calques) => {
+    setCalques(c);
+    ecrireCalques(c);
+  }, []);
+  const [emplacements, setEmplacements] = useState<EmplacementsCalques>({ vannes: null, etat: null });
+  // T117 : au téléphone, la barre des commandes et le panneau des travaux se replient en une ligne fine (dépliés, comme avant).
+  const [replie, setReplie] = useState(true);
 
   // Géométrie : posée par le plan seul (la semaine ne change que les couleurs).
   const geometrie = useMemo(() => (nbSemaines === 0 ? null : versScene(plan, 0)), [plan, nbSemaines]);
@@ -1421,7 +1486,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   );
   const pastillesDessinees = useMemo<readonly PastilleDessinee[]>(() => jour.pastilles.map((pastille) => ({ pastille, retard: jour.travaux.some((t) => t.planche === pastille.planche && t.enRetard) })), [jour]);
   const couchePastilles = useRef<HTMLDivElement>(null);
-  const pastillesRef = useRef(pastillesDessinees);
+  // T117 : les pastilles ne se posent que si le calque « Travaux » est coché.
+  const pastillesAffichees = useMemo<readonly PastilleDessinee[]>(() => (calques.travaux ? pastillesDessinees : []), [calques.travaux, pastillesDessinees]);
+  const pastillesRef = useRef(pastillesAffichees);
   const derniereCamera = useRef<CameraThree | null>(null);
   const derniereTaille = useRef<{ readonly width: number; readonly height: number } | null>(null);
   const plancheActive = travailActif === null ? null : (jour.travaux.find((t) => t.rang === travailActif)?.planche ?? null);
@@ -1436,7 +1503,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // T61 : étiquettes à la demande (chemins nommés, bâtiments), posées sur la toile comme les pastilles.
   const coucheEtiquettes = useRef<HTMLDivElement>(null);
   const pointsEtiquettes = useRef<readonly PointPose[]>([]);
-  const [etiquettesOuvertes, setEtiquettesOuvertes] = useState(false);
+  const etiquettesOuvertes = calques.noms;
   const coucheVannes = useRef<HTMLDivElement>(null);
   const reperesRef = useRef<readonly PointPose[]>([]);
   const colorationActive = useRef(false);
@@ -1583,7 +1650,13 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const batimentsDessines = useMemo(() => (geometrie === null || abris === null ? geometrie : abris.poser(geometrie)), [geometrie, abris]);
   const couleursSerres = useMemo(() => (abris === null || !abris.filtre || filtree === null ? null : new Map(filtree.batiments.map((b) => [b.id, b.couleur]))), [abris, filtree]);
   const abritees = useMemo(() => geometrie?.batiments.some((b) => b.zoneId !== null) ?? false, [geometrie]);
-  const etiquettes = useMemo(() => (geometrie === null ? [] : etiquettesScene(geometrie)), [geometrie]);
+  // T117 : un abri a déjà son nom (le repère de la serre) : son étiquette de bâtiment ferait double emploi et se superposerait.
+  const abrisNommes = porte !== undefined && fermeId !== undefined;
+  const etiquettes = useMemo(() => {
+    if (geometrie === null) return [];
+    const avecAbri = new Set(abrisNommes ? geometrie.batiments.filter((b) => b.zoneId !== null).map((b) => b.id) : []);
+    return etiquettesScene(geometrie).filter((e) => !(e.sorte === 'batiment' && avecAbri.has(e.id)));
+  }, [geometrie, abrisNommes]);
   // Étiquettes ouvertes ou fermées : replacées tout de suite (nouvelle liste, pour que la pose ne soit pas sautée).
   useLayoutEffect(() => {
     // T113 : l'étiquette d'un bâtiment se pose au-dessus de son toit, jamais dessus.
@@ -1605,14 +1678,14 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   }, []);
   // Les pastilles changent (autre jour, autre plan) : replacées tout de suite avec la dernière caméra, sans attendre une image.
   useLayoutEffect(() => {
-    pastillesRef.current = pastillesDessinees;
+    pastillesRef.current = pastillesAffichees;
     const taille = derniereTaille.current;
     if (couchePastilles.current !== null && derniereCamera.current !== null && taille !== null) {
-      placerPastilles(couchePastilles.current, derniereCamera.current, taille.width, taille.height, pastillesDessinees);
+      placerPastilles(couchePastilles.current, derniereCamera.current, taille.width, taille.height, pastillesAffichees);
       // T114 : les noms de bâtiments évitent les pastilles : ils sont replacés juste après elles.
       if (coucheAbris.current !== null) placerPastilles(coucheAbris.current, derniereCamera.current, taille.width, taille.height, reperesAbris.current);
     }
-  }, [pastillesDessinees]);
+  }, [pastillesAffichees]);
 
   // Un travail choisi (tap d'une ligne, « Suivant ») : la caméra vole vers sa planche, qui est mise en évidence.
   const choisirTravail = useCallback(
@@ -1746,14 +1819,15 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   }, [filtree]);
 
   const nbVolumes = geometrie?.volumes.length ?? 0;
-  const appelsFerme = useMemo(() => (batimentsDessines === null ? 0 : appelsHorsPlants(batimentsDessines)), [batimentsDessines]);
+  const appelsFerme = useMemo(() => (batimentsDessines === null ? 0 : appelsHorsPlants(batimentsDessines, calques.arrosage)), [batimentsDessines, calques.arrosage]);
   // Ce que le jumeau dessine, lu par les tests : bâtiments, arceaux (tous bâtiments), planches placées. La géométrie ne dépend pas de la semaine.
   const nbBatiments = geometrie?.batiments.length ?? 0;
   const nbArceaux = geometrie?.batiments.reduce((n, b) => n + b.arceaux.length, 0) ?? 0;
   const nbPlacees = geometrie?.volumes.filter((v) => v.placee).length ?? 0;
   // T103 : états des serres dessinés (lueur du chauffage, voile tiré), lus par les tests.
-  const nbLueurs = batimentsDessines === null ? 0 : lueursChauffage(batimentsDessines.batiments).length;
-  const nbVoiles = batimentsDessines === null ? 0 : voilesTires(batimentsDessines.batiments).length;
+  // T117 : lueurs et voiles ne se dessinent qu'avec le calque « Arrosage et chauffage ».
+  const nbLueurs = batimentsDessines === null || !calques.arrosage ? 0 : lueursChauffage(batimentsDessines.batiments).length;
+  const nbVoiles = batimentsDessines === null || !calques.arrosage ? 0 : voilesTires(batimentsDessines.batiments).length;
   const libelleCourant = plan.semaines[semaineBornee]?.libelle ?? '';
   // Récolte (T32e) : les planches à récolter (non estompées), annoncées dans le panneau et l'alternative texte de la toile.
   // T55 : comptées sur la scène colorée, comme les balises dessinées (une planche sous DAR n'en a pas).
@@ -1774,10 +1848,10 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Lumieres lumiere={lumiere} rayon={rayon} centre={centre} ombres={qualite.parametres.ombres} definition={qualite.parametres.definitionOmbres} />
         <Sol scene={geometrie} semaine={scene} rayon={rayon} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
-        <Vivante serres={(batimentsDessines ?? geometrie).batiments} nuit={lumiere.nuit} />
+        <Vivante serres={calques.arrosage ? (batimentsDessines ?? geometrie).batiments : AUCUN_BATIMENT} nuit={lumiere.nuit} />
         <Chemins scene={geometrie} />
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
-        {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
+        {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
         <Camera rayon={rayon} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} surGlisse={surGlisse} />
         <Rendu surImage={surImage} />
       </GardeErreur>,
@@ -1787,7 +1861,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const libelle = libelleCourant;
 
   return (
-    <section ref={vueRef} data-testid="vue-3d" data-etat={prete ? 'pret' : 'chargement'} data-semaine={semaineBornee} data-lecture={enLecture ? 'lecture' : 'pause'} data-calculs-plants={0} data-soleil-mode={soleil.mode} data-soleil-hauteur={soleil.hauteurDeg.toFixed(1)} data-soleil-nuit={lumiere.nuit ? 'oui' : 'non'} data-ciel-haut={lumiere.ciel.haut} data-qualite={qualite.qualite} data-qualite-reglage={qualite.reglage} data-qualite-mesure={qualite.mesure} className="plan3d" aria-label="Vue 3D">
+    <section ref={vueRef} data-testid="vue-3d" data-etat={prete ? 'pret' : 'chargement'} data-semaine={semaineBornee} data-lecture={enLecture ? 'lecture' : 'pause'} data-calculs-plants={0} data-soleil-mode={soleil.mode} data-soleil-hauteur={soleil.hauteurDeg.toFixed(1)} data-soleil-nuit={lumiere.nuit ? 'oui' : 'non'} data-ciel-haut={lumiere.ciel.haut} data-qualite={qualite.qualite} data-qualite-reglage={qualite.reglage} data-qualite-mesure={qualite.mesure} data-replie={replie ? 'oui' : 'non'} className="plan3d" aria-label="Vue 3D">
       <div className="plan3d-tete">
         <button type="button" data-testid="retour-2d" className="plan3d-retour" aria-label="Retour au plan" onClick={surRetour}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1830,6 +1904,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
             surModifierPlan?.();
           }}
           qualite={{ reglage: qualite.reglage, libelleAuto: `Auto (${qualite.qualite === 'belle' ? 'Belle' : 'Champ'})`, surChoisir: (r) => { qualite.choisir(r as ReglageQualite); } }}
+          replie={replie}
+          surDeplier={() => { setReplie(false); }}
+          surReplier={() => { setReplie(true); }}
           enfantsTiroir={<APlacer zones={geometrie?.aPlacer ?? []} gerant={peutModifier} surOuvrir={(id) => { surModifierPlan?.(id); }} />}
         />
       </div>
@@ -1840,7 +1917,6 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       )}
       <div className="plan3d-corps">
         <div className="plan3d-scene" style={{ background: cielDe(lumiere).css }}>
-          {invitationDemo && !invitationFermee && invitation(true, () => { setInvitationFermee(true); })}
           {sansPlacement && (
             <div data-testid="encart-placement" role="status" className="plan3d-encart">
               {peutModifier ? (
@@ -1857,15 +1933,18 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
             </div>
           )}
           <canvas key={qualite.qualite} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
-          <CouchePastilles pastilles={pastillesDessinees} actif={plancheActive} couche={couchePastilles} />
-          <PanneauTravaux3d travaux={jour.travaux} actif={travailActif} surChoisir={choisirTravail} erreur={erreurTravaux} />
-          {porte !== undefined && fermeId !== undefined && geometrie !== null && <Suspense><VannesDifferees porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheVannes} surEtat={surEtatVannes} jour={lundi} instant={soleil.instantMs} /></Suspense>}
+          <CouchePastilles pastilles={pastillesAffichees} actif={plancheActive} couche={couchePastilles} />
+          {calques.travaux && <PanneauTravaux3d travaux={jour.travaux} actif={travailActif} surChoisir={choisirTravail} erreur={erreurTravaux} />}
+          {porte !== undefined && fermeId !== undefined && geometrie !== null && <Suspense><VannesDifferees porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheVannes} surEtat={surEtatVannes} jour={lundi} instant={soleil.instantMs} afficherVannes={calques.vannes} afficherDar={calques.travaux} afficherArrosage={calques.arrosage} emplacementFiltre={emplacements.vannes} /></Suspense>}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && abritees && (
             <Suspense>
-              <AbrisDifferes porte={porte} fermeId={fermeId} batiments={geometrie.batiments} couche={coucheAbris} surEtat={surEtatAbris} />
+              <AbrisDifferes porte={porte} fermeId={fermeId} batiments={geometrie.batiments} couche={coucheAbris} surEtat={surEtatAbris} afficherNoms={calques.noms} afficherEtat={calques.arrosage} emplacementFiltre={emplacements.etat} />
             </Suspense>
           )}
-          {etiquettes.length > 0 && <Etiquettes3d etiquettes={etiquettes} couche={coucheEtiquettes} surBascule={setEtiquettesOuvertes} />}
+          {etiquettes.length > 0 && <Etiquettes3d etiquettes={etiquettes} couche={coucheEtiquettes} visibles={calques.noms} />}
+          <Suspense>
+            <Calques3d calques={calques} surChange={changerCalques} surEmplacements={setEmplacements} />
+          </Suspense>
           {porte !== undefined && fermeId !== undefined && geometrie !== null && rangement !== null && (
             <Suspense>
               <RangementDiffere porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheRangement} cible={rangement} surEtat={surEtatRangement} {...(surFermerRangement === undefined ? {} : { surFermer: surFermerRangement })} />

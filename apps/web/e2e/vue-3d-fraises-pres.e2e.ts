@@ -1,5 +1,6 @@
 import { devices, expect, test, type Page } from '@playwright/test';
 import { CAMPAGNE, cleTache, EMPLACEMENT } from '../src/ecrans/aujourdhui/test/ferme-du-jour.ts';
+import { cocherCalques, deplierBarre } from './calques-3d.ts';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import type { Pose } from '../src/ecrans/plan3d/test/contrat-camera.ts';
 import { TESTID_3D_TRAVAUX as T } from '../src/ecrans/plan3d/test/contrat-travaux.ts';
@@ -71,6 +72,9 @@ test('« Suivant » jusqu’à la gouttière de fraises (retard de dix jours), v
   await expect(page.getByTestId('barre').first()).toBeVisible({ timeout: DELAI_MS });
   await page.getByTestId(TESTID_3D.bouton).tap();
   await expect(page.getByTestId(TESTID_3D.vue)).toHaveAttribute('data-etat', 'pret', { timeout: DELAI_MS });
+  // T117 : la 3D s'ouvre épurée ; « Suivant » est dans le panneau des travaux (calque « Travaux », barre dépliée).
+  await cocherCalques(page, 'Travaux');
+  await deplierBarre(page);
   await expect(page.getByTestId(T.panneau)).toBeVisible({ timeout: DELAI_MS });
 
   const gouttiere = EMPLACEMENT.s1g01;

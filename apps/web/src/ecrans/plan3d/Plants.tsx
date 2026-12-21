@@ -51,6 +51,7 @@ export function Plants({
   plants,
   rendu,
   surBilan,
+  balises = true,
   appelsHorsPlants = 0,
   plancheActive = null,
   qualite = 'champ',
@@ -61,6 +62,8 @@ export function Plants({
   readonly plants: readonly (PlantsPlanche | null)[];
   readonly rendu: RenduPlants;
   readonly surBilan: (b: BilanPlants) => void;
+  /** T117 : poser les balises « à récolter » (calque « Travaux »). Défaut : oui. */
+  readonly balises?: boolean;
   /** Appels de dessin de la ferme sans ses plants (T37b) : au téléphone, les formes en détail tiennent dans le reste. */
   readonly appelsHorsPlants?: number;
   /** Planche visée par « Suivant » (id) : au téléphone, sa forme passe d'abord en détail. */
@@ -112,13 +115,14 @@ export function Plants({
     rendu.fixerQualite(qualite);
     rendu.fixerAppelsHorsPlants(appelsHorsPlants);
     rendu.fixerPlancheActive(plancheActive);
+    rendu.fixerBalises(balises);
     const { camera, size } = lireEtat();
     rendu.choisirDetail(scene, plants, camera.position.x, camera.position.y, camera.position.z, size.height, size.width);
     const bilan = rendu.poser(scene, filtree, plants);
     enDetail.current = bilan.plants > 0;
     surBilan(bilan);
     invalider();
-  }, [rendu, qualite, scene, filtree, plants, besoin, nbAccessoires, appelsHorsPlants, plancheActive, lireEtat, invalider, surBilan]);
+  }, [rendu, qualite, scene, filtree, plants, besoin, nbAccessoires, appelsHorsPlants, plancheActive, balises, lireEtat, invalider, surBilan]);
 
   // Avant chaque image (après le vol de la caméra, avant le dessin) : le détail change-t-il ?
   useFrame(({ camera, size }) => {

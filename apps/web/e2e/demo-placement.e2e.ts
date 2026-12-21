@@ -173,10 +173,8 @@ test('en ligne : photo IGN, invitation, recherche d’adresse, une serre ajouté
   const avant = await nbBatiments3d(page);
   expect(avant, 'la démo est déjà placée (T28c)').toBeGreaterThanOrEqual(3);
 
-  await test.step('vue 3D : l’invitation « Essayez : ajoutez une serre et posez-la sur la photo »', async () => {
-    await expect(invitation(vue(page))).toHaveCount(1);
-    await expect(invitation(vue(page))).toBeVisible();
-    await expect(invitation(vue(page))).toContainText(TEXTE_INVITATION);
+  await test.step('vue 3D : plus d’invitation (T117, la 3D s’ouvre épurée) ; elle reste dans l’éditeur', async () => {
+    await expect(invitation(vue(page))).toHaveCount(0);
     await expect(page.getByTestId(TESTID_3D_EDITEUR.encart), 'T28f : pas d’encart dans une ferme déjà placée').toHaveCount(0);
   });
 
@@ -216,7 +214,7 @@ test('en ligne : photo IGN, invitation, recherche d’adresse, une serre ajouté
     await ajouterUneSerre(page);
     await fermerEditeur(page);
     await expect.poll(() => nbBatiments3d(page), { timeout: DELAI_MS }).toBe(avant + 1);
-    await expect(invitation(vue(page))).toHaveCount(1);
+    await expect(invitation(vue(page))).toHaveCount(0);
   });
 
   await test.step('« Réinitialiser la démo » : la serre ajoutée a disparu', async () => {
@@ -258,8 +256,7 @@ test('hors ligne : fond neutre, aucune tuile, aucune erreur, invitation ; la ser
 
   await ouvrirLa3d(page);
   const avant = await nbBatiments3d(page);
-  await expect(invitation(vue(page))).toBeVisible();
-  await expect(invitation(vue(page))).toContainText(TEXTE_INVITATION);
+  await expect(invitation(vue(page)), 'T117 : plus d’invitation dans la 3D').toHaveCount(0);
 
   await ouvrirEditeurDepuisLa3d(page);
   await test.step('fond neutre quadrillé et message, aucune tuile, invitation visible', async () => {

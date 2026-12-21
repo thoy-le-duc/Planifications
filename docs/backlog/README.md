@@ -248,12 +248,16 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T114](T114-3d-pastilles-panneau.md) | 3D : pastilles de travaux sans chevauchement, panneau « Travaux du jour » replié | T113 | fait |
 | [T102](T102-serres-plants-credibles.md) | Jumeau 2.0 : des serres et des plants crédibles | T101, T91, T35b, T46 | fait (accord de Théophane le 2026-12-20 : « C'est mieux ») |
 | [T103](T103-ferme-vivante.md) | Jumeau 2.0 : la ferme vit, de jour comme de nuit (équipements, arrosage, DAR) | T100, T102, T57, T58, T56 | en revue |
+| [T117](T117-3d-epuree.md) | 3D épurée : la ferme d'abord, les informations à la demande (demande du 21 décembre) | T113, T114, T103 | en revue |
+| [T118](T118-ferme-animee.md) | Jumeau 3D : la ferme s'anime (tracteurs, voitures, clients du magasin) | T117 | à préciser (Q66) |
 | [T105](T105-jarvis-dictee.md) | « Jarvis » : dicter au champ, valider en un tap — **critique** | T104, T107, T107b, T12, T13 | à faire |
 | [T107](T107-agent-role-lecture-seule.md) | L'agent : rôle Postgres en lecture seule, suites de la relecture T104 — **critique** | T104 | fait |
 | [T107b](T107b-agent-durcissement.md) | L'agent : durcir le rôle agent_lecture (verrous consultatifs, TEMP, transactions) — **critique** | T107 | à faire |
 | [T106](T106-irrigation-en-direct.md) | Irrigation en direct : l'application d'irrigation envoie, Planifications reçoit — **critique** | T57, T103, T09, T94 | à faire |
 | [T111](T111-arbres-haies-bassins.md) | Arbres, haies, bassins et cours : plan, import et 3D — **critique** | T95, T61, T101 | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
+
+**Ordre du 2026-12-21** : T117 d'abord (« plein d'informations à l'écran qui empêchent de naviguer », Théophane), puis T111.
 
 **Ordre du 2026-12-18 (méthode allégée)** : d'abord ce que Théophane répond à Q63 (ce qui l'empêche d'utiliser l'appli chaque jour). Sinon : **T113 (3D plein écran, demandé le 18 décembre : « la 3D est dégueulasse »)**, **T114** (pastilles, panneau replié), puis **T112b** (le regroupement des serres à l'écran, fait le 19 décembre), T102, T103, T112c. T107b attend que l'agent soit branché (T105). Chaque ticket doit changer quelque chose de visible dans l'appli.
 

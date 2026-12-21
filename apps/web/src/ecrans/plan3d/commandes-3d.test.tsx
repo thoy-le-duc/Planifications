@@ -38,6 +38,9 @@ interface Proprietes {
   readonly surModifierPlan: () => void;
   readonly qualite: { readonly reglage: string; readonly libelleAuto: string; readonly surChoisir: (r: string) => void };
   readonly enfantsTiroir?: ReactElement;
+  readonly replie?: boolean;
+  readonly surDeplier?: () => void;
+  readonly surReplier?: () => void;
 }
 
 let Commandes3d: ComponentType<Proprietes>;
@@ -160,5 +163,42 @@ describe('T113 : la barre et le tiroir', () => {
   it('le libellé de l’heure et du curseur de semaine ne s’appellent plus « étiquette » (la bulle « Heure ne » de la capture)', () => {
     monter();
     expect(document.querySelector('.plan3d-etiquette')).toBeNull();
+  });
+});
+
+describe('T117 : la ligne repliée', () => {
+  it('par défaut (replie non donné), la barre est dépliée : une poignée « Replier » et pas de ligne repliée', () => {
+    const { id } = monter();
+    expect(id('barre-3d')?.getAttribute('data-replie')).toBe('non');
+    expect(id('replier-3d')).not.toBeNull();
+    expect(id('deplier-3d')).toBeNull();
+  });
+
+  it('repliée : une ligne fine (un seul bouton) avec la semaine affichée, qui déplie d’un tap', () => {
+    const surDeplier = vi.fn();
+    const { id } = monter({ replie: true, surDeplier });
+    const ligne = id('deplier-3d');
+    expect(ligne).not.toBeNull();
+    expect(ligne?.tagName).toBe('BUTTON');
+    expect(ligne?.textContent).toContain('S51');
+    expect(ligne?.getAttribute('aria-expanded')).toBe('false');
+    expect(ligne?.getAttribute('aria-label')).toContain('Déplier');
+    expect(id('barre-3d')?.getAttribute('data-replie')).toBe('oui');
+    expect(id('replier-3d')).toBeNull();
+    act(() => { ligne?.click(); });
+    expect(surDeplier).toHaveBeenCalledTimes(1);
+  });
+
+  it('dépliée, la poignée replie la barre ; les commandes d’avant y sont toutes (rien n’est perdu)', () => {
+    const surReplier = vi.fn();
+    const { id } = monter({ replie: false, surReplier });
+    act(() => { id('replier-3d')?.click(); });
+    expect(surReplier).toHaveBeenCalledTimes(1);
+    for (const t of [...DANS_BARRE, ...DANS_TIROIR]) expect(document.querySelector(`[data-testid="${t}"]`), t).not.toBeNull();
+  });
+
+  it('la ligne repliée suit le libellé de la semaine', () => {
+    const { id } = monter({ replie: true, libelleSemaine: 'S12' });
+    expect(id('deplier-3d')?.textContent).toContain('S12');
   });
 });

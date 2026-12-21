@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-21 — T117 : 3D épurée, la ferme d'abord (demande de Théophane)
+
+- **Fait** : la 3D s'ouvre sur la ferme seule, sans noms, pastilles, losanges de récolte, vannes ni lueurs, et sans le bandeau « Essayez… ». Un bouton « Afficher » (Noms, Travaux, Vannes, Arrosage et chauffage) les fait apparaître, et le choix est retenu. Au téléphone, les barres se replient en une ligne fine « S52 ^ ». Le pincement à deux doigts est ajouté et marche même en commençant sur un nom ; un tap franc ouvre toujours la fiche. Les noms sont plus petits, ne se chevauchent plus et disparaissent de loin. Captures : `docs/suivi/T117-avant-*.png`, `T117-apres-*.png`.
+- **Décidé** : « Irrigation » et le filtre « Serres » sont rangés dans « Afficher ». La vue de trois quarts existait déjà (45°, T113). `jsVue3dGzKio` 219 → 220 Kio (215,7 mesurés, marge T71). Les e2e existants cochent d'abord le calque voulu, assertions inchangées. Relecture : un pincement commencé sur un nom faisait aussi tourner la vue, c'est corrigé et testé.
+- **Bloquant** : rien. Suites possibles : sans « Noms », la fiche d'une serre ne s'ouvre pas depuis la 3D (un tap sur le bâtiment lui-même serait mieux) ; sur ordinateur, l'en-tête de l'écran Planches laisse une scène petite. Idée suivante de Théophane : tracteurs et voitures (T118, Q66).
+
 ## 2026-12-21 — T116 : tests e2e « changer de semaine » indépendants de la date (bug)
 
 - **Fait** : depuis le 21 décembre, deux e2e de la 3D (`vue-3d.e2e.ts`, `vue-3d-jumeau.e2e.ts`) échouaient sur toutes les PR : le curseur démarrait sur l'avant-dernière semaine du plan (S52 sur 53) et la séquence de flèches en dur (droite, droite…) butait sur la dernière au deuxième appui. Les tests choisissent maintenant la flèche selon la position du curseur (aide `e2e/touches-semaine.ts`, testée de la première à la dernière semaine).
