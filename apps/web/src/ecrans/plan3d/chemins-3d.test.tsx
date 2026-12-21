@@ -28,11 +28,11 @@
  *   z }] : les chemins NOMMÉS d'abord (au milieu de leur plus long segment ; à égalité de
  *   longueur, le premier), puis les bâtiments (à leur centre), dans l'ordre de la scène ; ni chemin
  *   sans nom, ni nom blanc.
- * Composant `Etiquettes3d.tsx` (export `Etiquettes3d`, props { etiquettes, couche }) : à
- *   l'ouverture, un bouton `bascule-etiquettes-3d` « Étiquettes » (aria-pressed="false", 44 px au
- *   moins) et AUCUNE étiquette dans le DOM ; une fois pressé (aria-pressed="true"), un élément
- *   `etiquette-3d` par étiquette (data-id, data-sorte, data-x, data-z, texte = le nom), dans la
- *   couche `etiquettes-3d` ; un second tap les retire.
+ * Composant `Etiquettes3d.tsx` (export `Etiquettes3d`, props { etiquettes, couche, visibles }) :
+ *   T117 : le bouton « Étiquettes » n'existe plus, c'est le calque « Noms » de la liste « Afficher » qui commande
+ *   `visibles` (faux à l'ouverture) ; faux : AUCUNE étiquette dans le DOM (la couche `etiquettes-3d`, elle, reste) ;
+ *   vrai : un élément `etiquette-3d` par étiquette (data-id, data-sorte, data-x, data-z, texte = le nom), dans la
+ *   couche `etiquettes-3d` ; repassé à faux, elles se retirent.
  */
 import { act, createElement, createRef, type ComponentType, type RefObject } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -278,36 +278,30 @@ describe('T61 : étiquettes à la demande', () => {
       { id: 'b1', sorte: 'batiment', nom: 'Hangar', x: -60, z: -15 },
     ];
     const etiquettes = (): HTMLElement[] => [...conteneur.querySelectorAll<HTMLElement>('[data-testid="etiquette-3d"]')];
-    const bascule = (): HTMLElement => {
-      const b = conteneur.querySelector<HTMLElement>('[data-testid="bascule-etiquettes-3d"]');
-      if (b === null) throw new Error('bouton Étiquettes absent');
-      return b;
-    };
 
-    async function rendre(): Promise<void> {
+    async function rendre(visibles: boolean): Promise<void> {
       let module: Record<string, unknown>;
       try {
         module = (await import(/* @vite-ignore */ CHEMIN_ETIQUETTES)) as Record<string, unknown>;
       } catch {
         throw new Error(`${CHEMIN_ETIQUETTES} n’existe pas encore (T61)`);
       }
-      const Composant = module.Etiquettes3d as ComponentType<{ etiquettes: readonly Etiquette[]; couche: RefObject<HTMLDivElement | null> }>;
+      const Composant = module.Etiquettes3d as ComponentType<{ etiquettes: readonly Etiquette[]; couche: RefObject<HTMLDivElement | null>; visibles: boolean }>;
       await act(async () => {
-        racine.render(createElement(Composant, { etiquettes: ETIQUETTES, couche: createRef<HTMLDivElement>() }));
+        racine.render(createElement(Composant, { etiquettes: ETIQUETTES, couche: createRef<HTMLDivElement>(), visibles }));
         await Promise.resolve();
       });
     }
 
-    it('fermé à l’ouverture (aucune étiquette), ouvert au tap, refermé au second tap', async () => {
-      await rendre();
-      expect(bascule().getAttribute('aria-pressed')).toBe('false');
-      expect(bascule().textContent).toContain('Étiquettes');
+    it('sans le calque « Noms » (visibles faux) : aucune étiquette, et plus aucun bouton « Étiquettes »', async () => {
+      await rendre(false);
       expect(etiquettes()).toEqual([]);
-      await act(async () => {
-        bascule().click();
-        await Promise.resolve();
-      });
-      expect(bascule().getAttribute('aria-pressed')).toBe('true');
+      expect(conteneur.querySelector('[data-testid="bascule-etiquettes-3d"]')).toBeNull();
+      expect(conteneur.querySelector('button')).toBeNull();
+    });
+
+    it('avec le calque « Noms » (visibles vrai) : une étiquette par chemin nommé et par bâtiment, retirées quand il s’éteint', async () => {
+      await rendre(true);
       expect(etiquettes().map((e) => [e.dataset.id, e.dataset.sorte, e.textContent.trim()])).toEqual([
         ['c1', 'chemin', 'Allée centrale'],
         ['b1', 'batiment', 'Hangar'],
@@ -317,10 +311,7 @@ describe('T61 : étiquettes à la demande', () => {
         [-60, -15],
       ]);
       expect(conteneur.querySelector('[data-testid="etiquettes-3d"]')).not.toBeNull();
-      await act(async () => {
-        bascule().click();
-        await Promise.resolve();
-      });
+      await rendre(false);
       expect(etiquettes()).toEqual([]);
     });
   });
