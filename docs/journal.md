@@ -4,7 +4,7 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 
 ## 2026-12-21 — T116 : tests e2e « changer de semaine » indépendants de la date (bug)
 
-- **Fait** : depuis le 21 décembre, deux e2e de la 3D (`vue-3d.e2e.ts`, `vue-3d-jumeau.e2e.ts`) échouaient sur toutes les PR : le curseur démarrait sur la dernière semaine du plan et « flèche droite » ne changeait rien. Les tests choisissent maintenant la flèche selon la position du curseur (aide `e2e/touches-semaine.ts`, testée de la première à la dernière semaine).
+- **Fait** : depuis le 21 décembre, deux e2e de la 3D (`vue-3d.e2e.ts`, `vue-3d-jumeau.e2e.ts`) échouaient sur toutes les PR : le curseur démarrait sur l'avant-dernière semaine du plan (S52 sur 53) et la séquence de flèches en dur (droite, droite…) butait sur la dernière au deuxième appui. Les tests choisissent maintenant la flèche selon la position du curseur (aide `e2e/touches-semaine.ts`, testée de la première à la dernière semaine).
 - **Décidé** : l'appli n'est pas en cause (le curseur est bien borné en fin de saison). Aucun seuil relevé, aucun test désactivé ; la mesure reste « image en moins de 100 ms » (14 ms de médiane en local).
 - **Bloquant** : rien. Pas de date simulée dans le navigateur : la couverture du 31 décembre et du 1er janvier repose sur les tests de l'aide.
 

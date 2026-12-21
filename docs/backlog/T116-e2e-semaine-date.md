@@ -2,7 +2,7 @@
 
 ## Objectif
 
-Depuis le 21 décembre 2026, deux tests e2e échouent sur toutes les PR (vu sur la PR #316, T103) : `e2e/vue-3d.e2e.ts:243` et `e2e/vue-3d-jumeau.e2e.ts:219`, étape « changer de semaine ». Le curseur de semaine de la 3D démarre sur la semaine du jour, qui est déjà la dernière de la saison : `ArrowRight` ne change rien, la marque « image dessinée » n'arrive jamais, délai dépassé. Le 20 décembre, la CI de `main` était verte.
+Depuis le 21 décembre 2026, deux tests e2e échouent sur toutes les PR (vu sur la PR #316, T103) : `e2e/vue-3d.e2e.ts:243` et `e2e/vue-3d-jumeau.e2e.ts:219`, étape « changer de semaine ». Le curseur de semaine de la 3D démarre sur la semaine du jour (S52, avant-dernière des 53 semaines de la saison 2026) : la séquence en dur droite, droite… atteint S53 au premier appui, et le second `ArrowRight` ne change rien : la marque « image dessinée » n'arrive jamais, délai dépassé. Le 20 décembre, la CI de `main` était verte.
 
 ## Dépend de
 
