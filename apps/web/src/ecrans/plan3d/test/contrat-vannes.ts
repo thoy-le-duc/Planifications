@@ -120,6 +120,8 @@ export interface EtatVannes3d {
   readonly evidence: ReadonlySet<string> | null;
   /** Filtre « Irrigation » actif. */
   readonly irrigation: boolean;
+  /** T103 : vannes dont un apport saisi couvre l'heure affichée. */
+  readonly enCours: ReadonlySet<string>;
 }
 
 export interface ProprietesVannes3d {
@@ -131,6 +133,8 @@ export interface ProprietesVannes3d {
   readonly surEtat: (etat: EtatVannes3d) => void;
   readonly aujourdhui?: () => string;
   readonly maintenant?: () => Date;
+  /** T103 : l'heure affichée par la 3D (ms, T100) ; absent : l'heure du téléphone. */
+  readonly instant?: number;
 }
 
 export interface ModuleComposantVannes3d {
