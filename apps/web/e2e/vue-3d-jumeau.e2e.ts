@@ -9,6 +9,7 @@ import type { ModuleCalculsPlan } from '../src/ecrans/plan/test/contrat.ts';
 import { MARQUES_3D, TESTID_3D, type ModuleScene } from '../src/ecrans/plan3d/test/contrat.ts';
 import { type CibleVol, type ModuleCadrage, TESTID_3D_CAMERA } from '../src/ecrans/plan3d/test/contrat-camera.ts';
 import { TESTID_3D_JUMEAU, type PlanJumeau, type SceneJumeau, type ModuleJumeau } from '../src/ecrans/plan3d/test/contrat-jumeau.ts';
+import { touchesSemaine } from './touches-semaine.ts';
 import { decrireSerie, repeterMesures, REPETITIONS_MESURE, surveillerCsp, type PassageDefilement, jugerSerie } from './outils.ts';
 import { arreterImages, journaliserTachesLongues, lireReleveCharge, MEDIANE_NAVIGATION_MAX_MS, BORNES_DEMO, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, mesurerPlancher, verifierGardeFous } from './fluidite-3d.ts';
 
@@ -267,7 +268,7 @@ test('jumeau 3D : grande ferme de T07 placée, ordinateur, WebGL', async ({ page
   await test.step('changer de semaine : image dessinée en moins de 100 ms (médiane de 5, max 150 ms), la géométrie ne bouge pas', async () => {
     await curseur(page).focus();
     const avant = await lireJumeau(page);
-    const touches = ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'ArrowLeft'] as const;
+    const touches = touchesSemaine(await semaineAffichee(page), plan.semaines.length - 1, ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'ArrowLeft']);
     const series = await repeterMesures(touches.length, async (i) => ({ semaine: await changerDeSemaine(page, touches[i] ?? 'ArrowRight') }));
     console.log(decrireSerie('jumeau 3D, changement de semaine', series.semaine, BUDGET_SEMAINE_MS));
     expect(jugerSerie(series.semaine, BUDGET_SEMAINE_MS).raisons, 'changement de semaine').toEqual([]);

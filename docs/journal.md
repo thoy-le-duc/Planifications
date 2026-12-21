@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-21 — T116 : tests e2e « changer de semaine » indépendants de la date (bug)
+
+- **Fait** : depuis le 21 décembre, deux e2e de la 3D (`vue-3d.e2e.ts`, `vue-3d-jumeau.e2e.ts`) échouaient sur toutes les PR : le curseur démarrait sur l'avant-dernière semaine du plan (S52 sur 53) et la séquence de flèches en dur (droite, droite…) butait sur la dernière au deuxième appui. Les tests choisissent maintenant la flèche selon la position du curseur (aide `e2e/touches-semaine.ts`, testée de la première à la dernière semaine).
+- **Décidé** : l'appli n'est pas en cause (le curseur est bien borné en fin de saison). Aucun seuil relevé, aucun test désactivé ; la mesure reste « image en moins de 100 ms » (14 ms de médiane en local).
+- **Bloquant** : rien. Pas de date simulée dans le navigateur : la couverture du 31 décembre et du 1er janvier repose sur les tests de l'aide.
+
 ## 2026-12-20 — T102 : serres et plants crédibles en 3D (accord de Théophane)
 
 - **Fait** : les tunnels ont leurs arceaux tous les 2 m (21 pour 40 m), une bâche translucide qui s'éclaircit quand on s'approche, et une porte à chaque pignon. Les serres chapelles ont une chapelle par travée de la grille, avec faîtières et lisses. Les plants ont une silhouette par grande famille (feuilles, fruits palissés, racines, fraisiers), avec une seule géométrie par silhouette. En « Belle », plus de facettes et un léger balancement, seulement pendant un geste et 2 s après. Captures : `docs/suivi/T102-champ.png` et `docs/suivi/T102-belle.png`.
