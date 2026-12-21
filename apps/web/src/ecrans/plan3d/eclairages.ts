@@ -133,11 +133,18 @@ export function genererEclairages(entree: Entree, route?: readonly PointScene[] 
     const s = Math.sin(b.angle);
     const local = (dx: number, dz: number): PointScene => ({ x: b.x + dx * c + dz * s, z: b.z - dx * s + dz * c });
     // Quatre façades : les deux longues (normale selon z local) puis les deux bouts (normale selon x local).
-    // Les deux façades longues seulement (assez de fenêtres pour la nuit, peu de triangles).
-    const facades: readonly { readonly longueur: number; readonly decal: number; readonly sur: 'x' | 'z'; readonly signe: 1 | -1 }[] = [
-      { longueur: b.largeur, decal: b.profondeur / 2, sur: 'z', signe: 1 },
-      { longueur: b.largeur, decal: b.profondeur / 2, sur: 'z', signe: -1 },
-    ];
+    // Les deux façades longues seulement (assez de fenêtres pour la nuit, peu de triangles). `largeur` est selon x local, `profondeur` (la
+    // longueur du bâtiment dans le plan) selon z local : la façade longue est celle qui s'étend selon la plus grande des deux.
+    const longueSelonZ = b.profondeur >= b.largeur;
+    const facades: readonly { readonly longueur: number; readonly decal: number; readonly sur: 'x' | 'z'; readonly signe: 1 | -1 }[] = longueSelonZ
+      ? [
+          { longueur: b.profondeur, decal: b.largeur / 2, sur: 'x', signe: 1 },
+          { longueur: b.profondeur, decal: b.largeur / 2, sur: 'x', signe: -1 },
+        ]
+      : [
+          { longueur: b.largeur, decal: b.profondeur / 2, sur: 'z', signe: 1 },
+          { longueur: b.largeur, decal: b.profondeur / 2, sur: 'z', signe: -1 },
+        ];
     for (const f of facades) {
       const n = Math.max(1, Math.min(3, Math.floor(f.longueur / 3.5)));
       for (let i = 0; i < n; i += 1) {
