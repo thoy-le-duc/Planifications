@@ -1,15 +1,15 @@
 // @vitest-environment happy-dom
 /**
  * Tests d'acceptation T117 (règle 2) : un seul bouton « Afficher », petit, qui ouvre une liste à cocher
- * (Noms, Travaux, Vannes, Arrosage et chauffage). Composant `Calques3d.tsx` (export `Calques3d`), présentation seule :
+ * (Noms, Travaux, Vannes, Arrosage et chauffage ; T118 : Circulation, cochée par défaut). Composant `Calques3d.tsx` (export `Calques3d`), présentation seule :
  * la vue donne les calques et reçoit chaque changement.
  *
  * Contrat :
- *   props   { calques, surChange(calques), surEmplacements?(e) } ; `calques` : { noms, travaux, vannes, arrosage } ;
+ *   props   { calques, surChange(calques), surEmplacements?(e) } ; `calques` : { noms, travaux, vannes, arrosage, circulation } ;
  *   bouton  `afficher-3d` : texte « Afficher », aria-expanded (« false » à l'ouverture), aria-controls = id de la liste ;
- *   liste   `calques-3d` : absente du DOM tant que le bouton n'est pas pressé ; quatre cases (role checkbox) nommées
- *           « Noms », « Travaux », « Vannes », « Arrosage et chauffage », cochées selon `calques` ;
- *           une case cochée ou décochée appelle `surChange` avec les quatre calques, la seule case changée différente ;
+ *   liste   `calques-3d` : absente du DOM tant que le bouton n'est pas pressé ; cinq cases (role checkbox) nommées
+ *           « Noms », « Travaux », « Vannes », « Arrosage et chauffage », « Circulation », cochées selon `calques` ;
+ *           une case cochée ou décochée appelle `surChange` avec les cinq calques, la seule case changée différente ;
  *   « Échap » ferme la liste (le focus revient au bouton) ; un second appui sur « Afficher » la ferme aussi ;
  *   emplacements : la liste ouverte offre deux éléments `emplacement-vannes-3d` et `emplacement-etat-3d` (le bouton
  *           « Irrigation » et le filtre « Serres » s'y rangent) ; `surEmplacements({ vannes, etat })` les reçoit
@@ -24,6 +24,7 @@ interface Calques {
   readonly travaux: boolean;
   readonly vannes: boolean;
   readonly arrosage: boolean;
+  readonly circulation: boolean;
 }
 interface Proprietes {
   readonly calques: Calques;
@@ -43,7 +44,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-const VIDES: Calques = { noms: false, travaux: false, vannes: false, arrosage: false };
+const VIDES: Calques = { noms: false, travaux: false, vannes: false, arrosage: false, circulation: true };
 
 function monter(calques: Calques = VIDES) {
   const surChange = vi.fn();
@@ -72,30 +73,38 @@ describe('T117 : le bouton « Afficher » et sa liste à cocher', () => {
     expect(id('calques-3d')).toBeNull();
   });
 
-  it('pressé, il ouvre une liste de quatre cases : Noms, Travaux, Vannes, Arrosage et chauffage', () => {
+  it('pressé, il ouvre une liste de cinq cases : Noms, Travaux, Vannes, Arrosage et chauffage, Circulation', () => {
     const { bouton, id, cases } = monter();
     act(() => { bouton().click(); });
     expect(bouton().getAttribute('aria-expanded')).toBe('true');
     expect(bouton().getAttribute('aria-controls')).toBe(id('calques-3d')?.id);
-    expect(cases().length).toBe(4);
+    expect(cases().length).toBe(5);
     const libelles = cases().map((c) => c.closest('label')?.textContent.trim());
-    expect(libelles).toEqual(['Noms', 'Travaux', 'Vannes', 'Arrosage et chauffage']);
-    expect(cases().map((c) => c.checked)).toEqual([false, false, false, false]);
+    expect(libelles).toEqual(['Noms', 'Travaux', 'Vannes', 'Arrosage et chauffage', 'Circulation']);
+    // T118 : la circulation est cochée par défaut, tout le reste est éteint.
+    expect(cases().map((c) => c.checked)).toEqual([false, false, false, false, true]);
   });
 
   it('les cases suivent les calques reçus', () => {
-    const { bouton, cases } = monter({ noms: true, travaux: false, vannes: true, arrosage: false });
+    const { bouton, cases } = monter({ noms: true, travaux: false, vannes: true, arrosage: false, circulation: false });
     act(() => { bouton().click(); });
-    expect(cases().map((c) => c.checked)).toEqual([true, false, true, false]);
+    expect(cases().map((c) => c.checked)).toEqual([true, false, true, false, false]);
   });
 
-  it('cocher une case appelle surChange avec les quatre calques, la seule case changée différente', () => {
-    const { bouton, cases, surChange } = monter({ noms: true, travaux: false, vannes: false, arrosage: true });
+  it('cocher une case appelle surChange avec les cinq calques, la seule case changée différente', () => {
+    const { bouton, cases, surChange } = monter({ noms: true, travaux: false, vannes: false, arrosage: true, circulation: true });
     act(() => { bouton().click(); });
     act(() => { cases()[1]?.click(); });
-    expect(surChange).toHaveBeenLastCalledWith({ noms: true, travaux: true, vannes: false, arrosage: true });
+    expect(surChange).toHaveBeenLastCalledWith({ noms: true, travaux: true, vannes: false, arrosage: true, circulation: true });
     act(() => { cases()[0]?.click(); });
-    expect(surChange).toHaveBeenLastCalledWith({ noms: false, travaux: false, vannes: false, arrosage: true });
+    expect(surChange).toHaveBeenLastCalledWith({ noms: false, travaux: false, vannes: false, arrosage: true, circulation: true });
+  });
+
+  it('T118 : décocher « Circulation » la renvoie éteinte, les autres calques inchangés', () => {
+    const { bouton, cases, surChange } = monter({ noms: true, travaux: false, vannes: false, arrosage: false, circulation: true });
+    act(() => { bouton().click(); });
+    act(() => { cases()[4]?.click(); });
+    expect(surChange).toHaveBeenLastCalledWith({ noms: true, travaux: false, vannes: false, arrosage: false, circulation: false });
   });
 
   it('chaque case a une cible de 44 px au moins (la ligne entière répond)', () => {
