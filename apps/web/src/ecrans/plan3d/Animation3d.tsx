@@ -172,7 +172,8 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
   const mHalos = useRef<InstancedMesh>(null);
   const feuxVehicules = nuit && vehicules.length > 0;
   const nCubes = fixes.length + (feuxVehicules ? 4 * vehicules.length : 0);
-  const nHalos = eclairages.lampadaires.length + eclairages.fenetres.length + (feuxVehicules ? 4 * vehicules.length : 0);
+  // Le maillage des halos reste monté le jour (aucune instance dessinée) : son programme et sa texture sont prêts à la tombée de la nuit, sans tâche longue au passage de l'heure.
+  const nHalos = nuit ? eclairages.lampadaires.length + eclairages.fenetres.length + (feuxVehicules ? 4 * vehicules.length : 0) : 0;
   const capCubes = fixes.length + 4 * vehicules.length;
   const capHalos = eclairages.lampadaires.length + eclairages.fenetres.length + 4 * vehicules.length;
 
@@ -370,7 +371,7 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
           <meshBasicMaterial />
         </instancedMesh>
       )}
-      {nuit && capHalos > 0 && texture !== null && (
+      {capHalos > 0 && texture !== null && (
         <instancedMesh key={`ha${String(capHalos)}`} ref={mHalos} args={[formes.halo, undefined, capHalos]} frustumCulled={false} renderOrder={3}>
           <meshBasicMaterial map={texture} transparent depthWrite={false} blending={AdditiveBlending} side={DoubleSide} fog={false} onBeforeCompile={billboard} customProgramCacheKey={() => 'halo-t118'} />
         </instancedMesh>
