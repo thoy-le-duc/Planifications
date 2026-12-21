@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { IMAGE_60HZ_MS } from './outils.ts';
+import { attendreFigee } from './animation-3d.ts';
 
 /**
  * T29b — mesures de fluidité de la vue 3D qui ne dépendent pas de la charge de la machine.
@@ -368,8 +369,14 @@ export function seuilFautif(medianePlancherMs: number, imagesPerduesMax: number)
  * Mesure le plancher dans un nouvel onglet du même navigateur : une toile WebGL de la taille de la
  * toile 3D, qui ne fait que « clear » à chaque image. À appeler la vue 3D affichée et au repos,
  * avant les mesures de fluidité ; l'onglet est fermé avant de rendre la main.
+ *
+ * T118 : « au repos » veut dire animation figée. Dans les dix secondes qui suivent un geste ou l'ouverture, les véhicules redessinent la
+ * scène (5 à 7 images pendant la mesure, onglet 3D toujours « visible » en Chromium sans tête) et chargent le rendu logiciel que l'on mesure :
+ * le plancher monte et la mesure échoue sur une machine chargée. On attend donc la pause. Les mesures de vol, de navigation et de
+ * défilement, elles, se font animation active (rien ne les fige : leurs gestes la relancent), comme dans l'usage réel.
  */
 export async function mesurerPlancher(page: Page, largeur: number, hauteur: number, imagesPerduesMax: number): Promise<Plancher> {
+  await attendreFigee(page);
   const onglet = await page.context().newPage();
   try {
     await onglet.setViewportSize(page.viewportSize() ?? { width: Math.ceil(largeur), height: Math.ceil(hauteur) });
