@@ -20,7 +20,8 @@ import type { PorteDonnees } from '@planif/sync';
 import { enVigueur } from '../aujourdhui/index.ts';
 import { SaisieIrrigation } from '../aujourdhui/SaisieIrrigation.tsx';
 import type { SceneFiltree, VolumeScene } from './scene.ts';
-import { classesIrrigation, colorer, COULEURS_IRRIGATION, phraseVanne, reperesVannes, type VanneLue } from './vannes.ts';
+import { heureParis } from '@planif/core/soleil';
+import { classesIrrigation, colorer, COULEURS_IRRIGATION, phraseArrosage, phraseVanne, planchesEnCours, reperesVannes, vannesEnCours, type VanneLue } from './vannes.ts';
 import { COULEURS_REPERE_VANNE } from '../../ui/jetons.ts';
 import { BoutonDar, FicheDar, useReperesDar } from './Dar3d.tsx';
 import { dateAffichee, marquerDar } from './dar3d.ts';
@@ -35,6 +36,8 @@ export interface EtatVannes3d {
   readonly evidence: ReadonlySet<string> | null;
   /** Filtre « Irrigation » actif. */
   readonly irrigation: boolean;
+  /** T103 : vannes dont un apport saisi couvre l'heure affichée. */
+  readonly enCours: ReadonlySet<string>;
   /** La vue doit appliquer `colorer` : filtre « Irrigation », vanne choisie, ou planche sous délai avant récolte (T55). */
   readonly actif: boolean;
 }
@@ -48,6 +51,8 @@ export interface ProprietesVannes3d {
   readonly surEtat: (etat: EtatVannes3d) => void;
   readonly aujourdhui?: () => string;
   readonly maintenant?: () => Date;
+  /** T103 : l'heure affichée par la 3D (ms, T100) ; absent : l'heure du téléphone. */
+  readonly instant?: number;
   /** T55 : lundi de la semaine choisie au curseur de la 3D (absent : aujourd'hui). */
   readonly jour?: string | undefined;
 }
@@ -69,7 +74,21 @@ interface IrrigationLue extends Irrigation {
 /** Au-delà de ce déplacement (px), un geste parti d'un repère n'est plus un tap : il fait tourner la vue (comme la toile). */
 const SEUIL_GESTE_PX = 4;
 
+/** « — arrose en ce moment, jusqu’à 11 h » (T103), ou rien. */
+const phraseArrosageDe = (i: IrrigationLue | null): string => {
+  const p = phraseArrosage(i);
+  return p === null ? '' : ` — ${p}`;
+};
+const horloge = (): Date => new Date();
+
+/** Le jour de `jour` ('AAAA-MM-JJ') décalé de `n` jours. */
+function jourDecale(jour: string, n: number): string {
+  const d = new Date(Date.UTC(Number(jour.slice(0, 4)), Number(jour.slice(5, 7)) - 1, Number(jour.slice(8, 10)) + n));
+  return `${String(d.getUTCFullYear())}-${deux(d.getUTCMonth() + 1)}-${deux(d.getUTCDate())}`;
+}
+
 const STYLE_REPERE = { background: COULEURS_REPERE_VANNE.fond, color: COULEURS_REPERE_VANNE.texte } as const;
+const STYLE_REPERE_EN_COURS = { background: COULEURS_REPERE_VANNE.enCours, color: COULEURS_REPERE_VANNE.texteEnCours, boxShadow: COULEURS_REPERE_VANNE.halo } as const;
 
 const LEGENDE: readonly (readonly [keyof typeof COULEURS_IRRIGATION, string])[] = [
   ['aujourdhui', 'Aujourd’hui'],
@@ -78,7 +97,34 @@ const LEGENDE: readonly (readonly [keyof typeof COULEURS_IRRIGATION, string])[] 
   ['jamais', 'Jamais'],
 ];
 
-export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui = jourDuTelephone, jour: lundi }: ProprietesVannes3d): ReactElement {
+/** Surveille le journal d'irrigation en vigueur (corrections et annulations incluses) ; `bornes` limite aux jours de `du` à `au`. */
+function surveillerIrrigations(porte: PorteDonnees, fermeId: string, bornes: readonly [string, string] | null, surChangement: (l: readonly IrrigationLue[]) => void): () => void {
+  return porte.surveiller<IrrigationLue>(
+    {
+      // Seuls la vanne et la durée sont lus du détail ; les chaînes (corrections, annulations) sont jugées par `enVigueur`.
+      sql: `SELECT id, date, horodatage, remplace_sorte, remplace_evenement_id,
+                   json_extract(detail, '$.secteurIrrigationId') AS secteur, json_extract(detail, '$.dureeMinutes') AS duree
+            FROM evenement WHERE ferme_id = ? AND type = 'irrigation' AND json_valid(detail)${bornes === null ? '' : ' AND date >= ? AND date <= ?'}`,
+      parametres: bornes === null ? [fermeId] : [fermeId, ...bornes],
+      tables: ['evenement'],
+      convertir: (l: L) => {
+        const sorte = l.remplace_sorte;
+        return {
+          id: txt(l.id),
+          secteurId: txt(l.secteur).toLowerCase(),
+          date: txt(l.date),
+          horodatage: txt(l.horodatage),
+          dureeMinutes: nbOuNul(l.duree) ?? 0,
+          remplaceSorte: sorte === 'correction' || sorte === 'annulation' ? sorte : null,
+          remplaceEvenementId: typeof l.remplace_evenement_id === 'string' ? l.remplace_evenement_id : null,
+        };
+      },
+    },
+    surChangement,
+  );
+}
+
+export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui = jourDuTelephone, maintenant = horloge, instant, jour: lundi }: ProprietesVannes3d): ReactElement {
   const [jour] = useState(aujourdhui);
   const [vannes, setVannes] = useState<readonly VanneLue[]>([]);
   const [liens, setLiens] = useState<readonly LienVanne[]>([]);
@@ -118,35 +164,27 @@ export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui 
   const besoinIrrigations = filtre || choisie !== null;
   useEffect(() => {
     if (!besoinIrrigations) return undefined;
-    return porte.surveiller<IrrigationLue>(
-      {
-        // Seuls la vanne et la durée sont lus du détail ; les chaînes (corrections, annulations) sont jugées par `enVigueur`.
-        sql: `SELECT id, date, horodatage, remplace_sorte, remplace_evenement_id,
-                     json_extract(detail, '$.secteurIrrigationId') AS secteur, json_extract(detail, '$.dureeMinutes') AS duree
-              FROM evenement WHERE ferme_id = ? AND type = 'irrigation' AND json_valid(detail)`,
-        parametres: [fermeId],
-        tables: ['evenement'],
-        convertir: (l: L) => {
-          const sorte = l.remplace_sorte;
-          return {
-            id: txt(l.id),
-            secteurId: txt(l.secteur).toLowerCase(),
-            date: txt(l.date),
-            horodatage: txt(l.horodatage),
-            dureeMinutes: nbOuNul(l.duree) ?? 0,
-            remplaceSorte: sorte === 'correction' || sorte === 'annulation' ? sorte : null,
-            remplaceEvenementId: typeof l.remplace_evenement_id === 'string' ? l.remplace_evenement_id : null,
-          };
-        },
-      },
-      setIrrigations,
-      );
+    return surveillerIrrigations(porte, fermeId, null, setIrrigations);
   }, [porte, fermeId, besoinIrrigations]);
+  // T103 : « en cours » ne demande que la veille, le jour et le lendemain de l'heure affichée (un apport dure quelques heures).
+  const instantMs = instant ?? maintenant().getTime();
+  const jourAffiche = heureParis(instantMs).jour;
+  const [recentes, setRecentes] = useState<readonly IrrigationLue[]>([]);
+  useEffect(() => surveillerIrrigations(porte, fermeId, [jourDecale(jourAffiche, -1), jourDecale(jourAffiche, 1)], setRecentes), [porte, fermeId, jourAffiche]);
 
   const reperes = useMemo(() => reperesVannes(vannes, liens, volumes, jour), [vannes, liens, volumes, jour]);
   const enVigueurs = useMemo(() => enVigueur(irrigations), [irrigations]);
   const dernieres = useMemo(() => dernieresIrrigations(enVigueurs, liens), [enVigueurs, liens]);
   const classes = useMemo(() => (filtre ? classesIrrigation(volumes, dernieres, jour) : null), [filtre, volumes, dernieres, jour]);
+  // T103 : l'apport qui couvre l'heure affichée, par vanne ; l'ensemble ne change d'identité que si son contenu change.
+  const couvrants = useMemo(() => {
+    const parVanne = new Map<string, IrrigationLue>();
+    for (const i of enVigueur(recentes)) if (vannesEnCours([i], instantMs).size > 0) parVanne.set(i.secteurId, i);
+    return parVanne;
+  }, [recentes, instantMs]);
+  const cleEnCours = [...couvrants.keys()].sort().join(',');
+  const enCours = useMemo(() => new Set(cleEnCours === '' ? [] : cleEnCours.split(',')), [cleEnCours]);
+  const arrosage = useMemo(() => planchesEnCours(reperes, enCours), [reperes, enCours]);
   const repereChoisi = choisie === null ? undefined : reperes.find((r) => r.id === choisie);
   const evidence = useMemo(() => (repereChoisi === undefined ? null : new Set(repereChoisi.planches)), [repereChoisi]);
 
@@ -201,12 +239,13 @@ export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui 
   useEffect(() => {
     surEtat({
       reperes: [...reperes, ...reperesDar].map((r) => ({ pastille: { x: r.x, z: r.z } })),
-      colorer: (f) => marquerDar(colorer(f, { irrigation: classes, evidence }), planchesDar),
+      colorer: (f) => marquerDar(colorer(f, { irrigation: classes, evidence, arrosage }), planchesDar),
       evidence,
       irrigation: filtre,
-      actif: filtre || evidence !== null || planchesDar.size > 0,
+      enCours,
+      actif: filtre || evidence !== null || planchesDar.size > 0 || arrosage.size > 0,
     });
-  }, [surEtat, reperes, reperesDar, planchesDar, classes, evidence, filtre]);
+  }, [surEtat, reperes, reperesDar, planchesDar, classes, evidence, filtre, enCours, arrosage]);
   const gesteRepere = { onPointerDown: commencerGeste, onPointerMove: suivreGeste, onPointerUp: finirGeste, onPointerCancel: finirGeste };
 
   return (
@@ -218,10 +257,11 @@ export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui 
             type="button"
             data-testid="repere-vanne-3d"
             data-vanne={r.id}
-            aria-label={`Vanne ${r.nom}`}
+            data-en-cours={enCours.has(r.id) ? 'oui' : 'non'}
+            aria-label={enCours.has(r.id) ? `Vanne ${r.nom}, en cours d’arrosage` : `Vanne ${r.nom}`}
             aria-pressed={choisie === r.id}
             className={choisie === r.id ? 'plan3d-repere-vanne plan3d-repere-vanne-choisi' : 'plan3d-repere-vanne'}
-            style={STYLE_REPERE}
+            style={enCours.has(r.id) ? STYLE_REPERE_EN_COURS : STYLE_REPERE}
             onClick={() => {
               setDarChoisi(null);
               setChoisie((c) => (c === r.id ? null : r.id));
@@ -272,7 +312,7 @@ export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui 
       </div>
       {repereChoisi !== undefined && (
         <div role="dialog" aria-label={repereChoisi.nom} data-testid="fiche-vanne-3d" className="plan3d-fiche-vanne">
-          <p>{phraseVanne(repereChoisi, derniereIrrigationDe(enVigueurs, repereChoisi.id), jour)}</p>
+          <p>{phraseVanne(repereChoisi, derniereIrrigationDe(enVigueurs, repereChoisi.id), jour)}{phraseArrosageDe(couvrants.get(repereChoisi.id) ?? null)}</p>
           <div className="plan3d-fiche-vanne-actions">
             <button
               type="button"

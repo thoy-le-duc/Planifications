@@ -7,8 +7,9 @@
  * Aucune règle réécrite : ce qu'une vanne arrose et la classe d'une irrigation viennent du cœur
  * (`@planif/core/irrigation`) ; seule la disposition (où poser le repère) est calculée ici.
  */
+import { heureParis } from '@planif/core/soleil';
 import { classeIrrigation, emplacementsArroses, type ClasseIrrigation, type Irrigation, type LienVanne } from '@planif/core/irrigation';
-import { COULEUR_ESTOMPEE, COULEURS_IRRIGATION_3D } from '../../ui/jetons.ts';
+import { COULEUR_ESTOMPEE, COULEURS_IRRIGATION_3D, COULEUR_EAU_3D } from '../../ui/jetons.ts';
 import type { SceneFiltree, VolumeScene } from './scene.ts';
 
 export type { ClasseIrrigation };
@@ -85,18 +86,69 @@ export function classesIrrigation(volumes: readonly Pick<VolumeScene, 'id'>[], d
  */
 export const COULEURS_IRRIGATION: Readonly<Record<ClasseIrrigation, string>> = COULEURS_IRRIGATION_3D;
 
-/** Ne change que `couleur` et `estompe` des volumes : filtre « Irrigation », planches de la vanne choisie. */
-export function colorer(filtree: SceneFiltree, options: { readonly irrigation: ReadonlyMap<string, ClasseIrrigation> | null; readonly evidence: ReadonlySet<string> | null }): SceneFiltree {
-  const { irrigation, evidence } = options;
-  if (irrigation === null && evidence === null) return filtree;
+/** Part de la teinte d'eau mêlée à la couleur d'une planche en cours d'arrosage : visible, sans effacer la culture. */
+const PART_EAU = 0.4;
+
+/** Mélange de deux couleurs « #rrggbb » ; `t` = 0 donne `a`, 1 donne `b`. Une couleur illisible est rendue telle quelle. */
+function melangerCouleurs(a: string, b: string, t: number): string {
+  const lire = (c: string): [number, number, number] | null => (/^#[0-9a-f]{6}$/i.test(c) ? [Number.parseInt(c.slice(1, 3), 16), Number.parseInt(c.slice(3, 5), 16), Number.parseInt(c.slice(5, 7), 16)] : null);
+  const x = lire(a);
+  const y = lire(b);
+  if (x === null || y === null) return a;
+  return `#${x.map((v, i) => Math.round(v + ((y[i] ?? v) - v) * t).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/**
+ * Ne change que `couleur` et `estompe` des volumes : filtre « Irrigation », planches de la vanne choisie, et (T103) planches
+ * qu'une vanne arrose en ce moment, teintées d'eau (statique : aucune animation).
+ */
+export function colorer(
+  filtree: SceneFiltree,
+  options: { readonly irrigation: ReadonlyMap<string, ClasseIrrigation> | null; readonly evidence: ReadonlySet<string> | null; readonly arrosage?: ReadonlySet<string> | null },
+): SceneFiltree {
+  const { irrigation, evidence, arrosage = null } = options;
+  const eau = arrosage !== null && arrosage.size > 0 ? arrosage : null;
+  if (irrigation === null && evidence === null && eau === null) return filtree;
   return {
     ...filtree,
     volumes: filtree.volumes.map((v) => {
       if (evidence !== null && !evidence.has(v.id)) return { ...v, estompe: true, couleur: COULEUR_ESTOMPEE };
-      if (irrigation === null) return v;
-      return { ...v, estompe: false, couleur: COULEURS_IRRIGATION[irrigation.get(v.id) ?? 'jamais'] };
+      const base = irrigation === null ? v : { ...v, estompe: false, couleur: COULEURS_IRRIGATION[irrigation.get(v.id) ?? 'jamais'] };
+      return eau?.has(v.id) === true ? { ...base, couleur: melangerCouleurs(base.couleur, COULEUR_EAU_3D, PART_EAU) } : base;
     }),
   };
+}
+
+const MS_PAR_MINUTE = 60_000;
+
+/**
+ * T103 — vannes « en cours » à l'instant `instantMs` : celles dont un apport saisi (début `horodatage`, durée en minutes)
+ * couvre cet instant ; le début est compris, la fin ne l'est pas. Sans apport saisi, aucune : rien n'est inventé.
+ */
+export function vannesEnCours(irrigations: readonly Pick<Irrigation, 'secteurId' | 'horodatage' | 'dureeMinutes'>[], instantMs: number): Set<string> {
+  const en = new Set<string>();
+  for (const i of irrigations) {
+    const debut = Date.parse(i.horodatage);
+    if (Number.isNaN(debut) || !(i.dureeMinutes > 0)) continue;
+    if (instantMs >= debut && instantMs < debut + i.dureeMinutes * MS_PAR_MINUTE) en.add(i.secteurId);
+  }
+  return en;
+}
+
+/** Les planches arrosées par les vannes `enCours`. */
+export function planchesEnCours(reperes: readonly Pick<Repere3d, 'id' | 'planches'>[], enCours: ReadonlySet<string>): Set<string> {
+  return new Set(reperes.filter((r) => enCours.has(r.id)).flatMap((r) => r.planches));
+}
+
+/** « arrose en ce moment, jusqu’à 11 h 30 » (heure de Paris) d'après l'apport qui couvre l'instant ; nul sans apport. */
+export function phraseArrosage(irrigation: Pick<Irrigation, 'horodatage' | 'dureeMinutes'> | null): string | null {
+  if (irrigation === null) return null;
+  const debut = Date.parse(irrigation.horodatage);
+  if (Number.isNaN(debut)) return null;
+  const { minutes } = heureParis(debut + irrigation.dureeMinutes * MS_PAR_MINUTE);
+  const h = Math.floor(minutes / 60) % 24;
+  const m = minutes % 60;
+  return `arrose en ce moment, jusqu’à ${String(h)} h${m === 0 ? '' : ` ${deux(m)}`}`;
 }
 
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'] as const;

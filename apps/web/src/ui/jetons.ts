@@ -370,7 +370,7 @@ export function couleur(cle: CleCouleur): string {
  * (bleu de l'eau, chiffre blanc). Une seule valeur pour les deux thèmes, comme la scène.
  */
 export const COULEURS_IRRIGATION_3D = { aujourdhui: '#1F6FB2', hier: '#8EC0E8', ancienne: '#D9A441', jamais: '#9C9A92' } as const;
-export const COULEURS_REPERE_VANNE = { fond: '#1F6FB2', texte: '#FFFFFF' } as const;
+export const COULEURS_REPERE_VANNE = { fond: '#1F6FB2', texte: '#FFFFFF', enCours: '#7FD4FF', texteEnCours: '#06293D', halo: '0 0 0 3px #7FD4FF8C, 0 0 14px 4px #7FD4FFB3' } as const;
 
 /**
  * Vue 3D (T58) : filtre « Serres » et repères des abris. Ouverte : orange vif, ce qui reste à
@@ -380,3 +380,7 @@ export const COULEURS_REPERE_VANNE = { fond: '#1F6FB2', texte: '#FFFFFF' } as co
  * thèmes, comme la scène.
  */
 export const COULEURS_SERRES_3D = { ouverte: '#F2542D', fermee: '#4F8A62', texte: '#FFFFFF', chauffage: '#C62828', voile: '#F4F1E6' } as const;
+
+/** T103 : teinte d'eau mêlée aux planches qu'une vanne arrose en ce moment (statique), et lueur chaude du chauffage en marche (3D). */
+export const COULEUR_EAU_3D = '#2A8FD6';
+export const COULEUR_LUEUR_CHAUFFAGE_3D = '#FF9A3C';

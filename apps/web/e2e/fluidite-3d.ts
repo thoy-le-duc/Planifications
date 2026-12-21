@@ -63,8 +63,11 @@ export const BORNES_JUMEAU_T07: BornesDessin = { appelsMax: 8, trianglesMax: 35_
  * les serres, d'où un appel de plus et 258 triangles de plus ; bornes de temps (JavaScript par image) inchangées.
  */
 export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 9, trianglesMax: 38_000 };
-/** Démo : 8 appels avant T32d ; 9 depuis (mesuré : 9 au plus en glissé, 6 974 triangles sur 8 000) : l'InstancedMesh des tuteurs de la tomate ajoute un appel. */
-export const BORNES_DEMO: BornesDessin = { appelsMax: 9, trianglesMax: 8_000 };
+/**
+ * Démo : 8 appels avant T32d ; 9 depuis (mesuré : 9 au plus en glissé, 6 974 triangles sur 8 000) : l'InstancedMesh des tuteurs de la tomate ajoute un appel.
+ * T103 : 10 : la démo montre un chauffage en marche et un voile tiré, qui se dessinent ensemble en UN InstancedMesh (lueur et voile, 24 triangles) ; mesuré 11 avec deux appels séparés.
+ */
+export const BORNES_DEMO: BornesDessin = { appelsMax: 10, trianglesMax: 8_000 };
 
 /** Script injecté dans chaque document, avant son code (page.addInitScript). Sans dépendance. */
 function scriptMesure(): void {

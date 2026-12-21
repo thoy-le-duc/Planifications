@@ -27,6 +27,8 @@ export interface EtatSoleil {
   /** Position du curseur d'heure, en quarts d'heure (0 à 96) ; en « Maintenant », l'heure réelle. */
   readonly quarts: number;
   readonly hauteurDeg: number;
+  /** T103 : l'instant (ms) dont on montre la lumière : l'heure de la 3D, que les vannes lisent pour savoir si elles arrosent. */
+  readonly instantMs: number;
   readonly lumiere: Lumiere;
   readonly choisirHeure: (quarts: number) => void;
   readonly maintenant: () => void;
@@ -81,5 +83,5 @@ export function useSoleil(porte: PorteDonnees | undefined, fermeId: string | und
     setCurseur(null);
   }, []);
 
-  return { mode: enMaintenant ? 'maintenant' : 'curseur', quarts: curseur ?? quartsDe(maintenantMs), hauteurDeg: position.hauteurDeg, lumiere, choisirHeure, maintenant };
+  return { mode: enMaintenant ? 'maintenant' : 'curseur', quarts: curseur ?? quartsDe(maintenantMs), hauteurDeg: position.hauteurDeg, instantMs: instant, lumiere, choisirHeure, maintenant };
 }

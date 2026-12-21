@@ -16,7 +16,7 @@ interface ModuleEnCours {
 
 let m: ModuleEnCours;
 beforeAll(async () => {
-  m = (await import(/* @vite-ignore */ './vannes.ts')) as unknown as ModuleEnCours;
+  m = await import(/* @vite-ignore */ './vannes.ts');
 });
 
 const T = (h: number, mn = 0): number => Date.UTC(2026, 9, 19, h, mn);
