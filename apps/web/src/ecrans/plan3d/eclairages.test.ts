@@ -145,3 +145,23 @@ describe('T118 : appels de dessin des éclairages (règle 4 : au plus 2 de plus)
     expect(appelsEclairages({ lampadaires: [], fenetres: [] }, true, false)).toBe(0);
   });
 });
+
+describe('T118 : fenêtres sur les façades longues, quel que soit le sens du bâtiment', () => {
+  // `largeur` : selon x local ; `profondeur` : selon z local (la longueur du bâtiment dans le plan).
+  const cas: readonly [string, number, number][] = [['plus large que profond', 20, 8], ['plus profond que large', 8, 20]];
+  it.each(cas)('bâtiment %s, tourné de 0,4 rad : au moins deux fenêtres par façade longue, aucune sur les petits côtés', (_, largeur, profondeur) => {
+    const b = bat('h', 'hangar', 10, 20, largeur, profondeur, 0.4);
+    const { fenetres } = genererEclairages({ ...ENTREE, batiments: [b], chemins: [] });
+    const c = Math.cos(b.angle);
+    const s = Math.sin(b.angle);
+    // Coordonnées locales de chaque fenêtre : distance à l'axe x local et à l'axe z local.
+    const locales = fenetres.map((f) => ({ dx: (f.x - b.x) * c - (f.z - b.z) * s, dz: (f.x - b.x) * s + (f.z - b.z) * c }));
+    const longueSelonX = largeur > profondeur;
+    // Façades longues : celles dont la normale est selon l'axe court.
+    const surLongues = locales.filter((p) => (longueSelonX ? Math.abs(Math.abs(p.dz) - profondeur / 2) < 0.2 : Math.abs(Math.abs(p.dx) - largeur / 2) < 0.2));
+    expect(surLongues.length, 'fenêtres sur les façades longues').toBe(fenetres.length);
+    for (const signe of [1, -1]) {
+      expect(surLongues.filter((p) => Math.sign(longueSelonX ? p.dz : p.dx) === signe).length, `façade longue ${String(signe)}`).toBeGreaterThanOrEqual(2);
+    }
+  });
+});
