@@ -2,11 +2,16 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-21 — T116 : tests e2e « changer de semaine » indépendants de la date (bug)
+
+- **Fait** : depuis le 21 décembre, deux e2e de la 3D (`vue-3d.e2e.ts`, `vue-3d-jumeau.e2e.ts`) échouaient sur toutes les PR : le curseur démarrait sur l'avant-dernière semaine du plan (S52 sur 53) et la séquence de flèches en dur (droite, droite…) butait sur la dernière au deuxième appui. Les tests choisissent maintenant la flèche selon la position du curseur (aide `e2e/touches-semaine.ts`, testée de la première à la dernière semaine).
+- **Décidé** : l'appli n'est pas en cause (le curseur est bien borné en fin de saison). Aucun seuil relevé, aucun test désactivé ; la mesure reste « image en moins de 100 ms » (14 ms de médiane en local).
+- **Bloquant** : rien. Pas de date simulée dans le navigateur : la couverture du 31 décembre et du 1er janvier repose sur les tests de l'aide.
 ## 2026-12-21 — T103 : la ferme vit, de jour comme de nuit
 
 - **Fait** : dans la 3D, une serre chauffée a une lueur chaude (plus forte la nuit), un voile tiré se voit sous la bâche, une vanne dont un apport saisi couvre l'heure affichée s'allume et teinte ses planches en bleu d'eau ; sa fiche dit « arrose en ce moment, jusqu'à 11 h ». Sans saisie, rien n'est dessiné. La démo montre les trois états. Capture : `docs/suivi/T103-nuit.png`.
 - **Décidé** : pas de scintillement animé mais une teinte fixe (règle 5 : rien ne se redessine quand rien ne change, vérifié par un e2e de 2 s). Début d'un apport = heure de la saisie (Q65). Chauffage et voile suivent l'état saisi, les vannes l'heure du curseur. `jsVue3dGzKio` 218,5 → 219 Kio (214,7 mesurés), appels de dessin de la démo 9 → 10 (lueur et voile en un seul maillage). Relecture sans bloquant ; un `renderOrder` retiré par erreur a été rétabli.
-- **Bloquant** : rien pour T103. À vérifier : en local le 21 décembre, deux e2e « changer de semaine » (`vue-3d.e2e.ts`, `vue-3d-jumeau.e2e.ts`) échouent car le curseur démarre sur la dernière semaine de l'année ; si la CI les voit aussi, c'est un bogue de date dans les tests, à corriger en ticket.
+- **Bloquant** : rien pour T103. À vérifier : en local le 21 décembre, deux e2e « changer de semaine » (`vue-3d.e2e.ts`, `vue-3d-jumeau.e2e.ts`) échouent car le curseur démarre sur la dernière semaine de l'année ; la CI les voyait aussi : bogue de date dans les tests, corrigé par T116 (fusionné avant T103).
 
 ## 2026-12-20 — T102 : serres et plants crédibles en 3D (accord de Théophane)
 

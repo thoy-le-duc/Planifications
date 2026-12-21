@@ -7,6 +7,7 @@ import { placerJeuT07 } from '../../../packages/sync/src/test/placement-t07.ts';
 import { CLE_SESSION } from '../src/connexion/session.ts';
 import type { ModuleCalculsPlan } from '../src/ecrans/plan/test/contrat.ts';
 import { MARQUES_3D, TESTID_3D, type ModuleScene, type Plan3d, type Scene } from '../src/ecrans/plan3d/test/contrat.ts';
+import { touchesSemaine } from './touches-semaine.ts';
 import { decrireSerie, repeterMesures, REPETITIONS_MESURE, surveillerCsp, type PassageDefilement, jugerSerie } from './outils.ts';
 import { arreterImages, journaliserTachesLongues, lireReleveCharge, MEDIANE_NAVIGATION_MAX_MS, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, mesurerPlancher, verifierGardeFous, type Plancher } from './fluidite-3d.ts';
 
@@ -302,7 +303,7 @@ test('vue 3D : grande ferme de T07, ordinateur, WebGL', async ({ page }) => {
       (window as unknown as { __memePage?: boolean }).__memePage = true;
     });
     await curseur(page).focus();
-    const touches = ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'ArrowLeft'] as const;
+    const touches = touchesSemaine(await semaineAffichee(page), plan.semaines.length - 1, ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'ArrowLeft']);
     const series = await repeterMesures(touches.length, async (i) => {
       const t = touches[i] ?? 'ArrowRight';
       const { ms, semaine } = await changerDeSemaine(page, t);

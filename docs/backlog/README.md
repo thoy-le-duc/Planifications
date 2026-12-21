@@ -242,6 +242,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T112b](T112b-module-enregistre.md) | Serre-module : écran « Regrouper en un module » et enregistrement (base, synchro) — **critique** | T112 | fait |
 | [T112c](T112c-module-suites.md) | Serre-module : suites des relectures de T112b (grille réduite, rétablissement, historique d'abri) — **critique** | T112b | fait |
 | [T115](T115-main-verte-3d.md) | Main verte : tests de fluidité de la 3D stables en CI (bug) | T113, T114 | fait |
+| [T116](T116-e2e-semaine-date.md) | Tests e2e « changer de semaine » : ne plus dépendre de la date du jour (bug) | — | fait |
 | [T101](T101-rendu-belle.md) | Jumeau 2.0 : rendu « jeu vidéo propre », qualités « Champ » et « Belle » (sans photo au sol) | T100, T108 | fait (accord de Théophane le 2026-12-18) |
 | [T113](T113-3d-plein-ecran.md) | 3D plein écran : la ferme occupe l'écran, commandes dans une barre fine, vue cadrée, étiquettes lisibles | T101 | fait |
 | [T114](T114-3d-pastilles-panneau.md) | 3D : pastilles de travaux sans chevauchement, panneau « Travaux du jour » replié | T113 | fait |
