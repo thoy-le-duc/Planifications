@@ -32,6 +32,10 @@ const onglet = (page: Page, nom: string) => page.getByRole('navigation', { name:
 
 test('T105 : exemple fictif, valider, voir dans la 3D, dicter ici (hors ligne)', async ({ page, context }) => {
   test.setTimeout(240_000);
+  // En plein jour : la 3D suit le vrai soleil.
+  const midi = new Date();
+  midi.setHours(12, 30, 0, 0);
+  await page.clock.setFixedTime(midi);
   await page.goto('/');
   await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: DELAI_MS });
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: DELAI_MS });

@@ -221,6 +221,26 @@
   contain-intrinsic-size: auto 24px;
 }
 
+/* T119 : chaque ligne ouvre la fiche de sa planche. */
+.plan3d-liste li > button {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--espace-s);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+@media (max-width: 1023px) {
+  .plan3d-liste li > button {
+    min-height: 48px;
+  }
+}
+
 .plan3d-liste i {
   flex: 0 0 10px;
   height: 10px;

@@ -23,16 +23,33 @@ export interface ContenuFiche {
 
 const culture = (b: BarrePlan): CultureFiche => ({ occupationId: b.occupationId, serieId: b.serieId, libelle: b.libelle, du: b.du, au: b.au, etat: b.etat });
 
-export function contenuFiche(plan: Plan, plancheId: string, semaine: number, occupationId: string | null): ContenuFiche | null {
+/** La barre qui couvre le plus de jours de la semaine qui commence au jour `debut`. */
+function principale(barres: readonly BarrePlan[], debut: number): BarrePlan | null {
+  const jours = (b: BarrePlan) => Math.min(debut + 7, b.finJour) - Math.max(debut, b.debutJour);
+  return barres.reduce<BarrePlan | null>((m, b) => (m === null || jours(b) > jours(m) ? b : m), null);
+}
+
+function lignePlanche(plan: Plan, plancheId: string) {
   const ligne = plan.lignes.find((l) => l.sorte === 'emplacement' && l.id === plancheId);
-  if (ligne?.sorte !== 'emplacement') return null;
+  return ligne?.sorte === 'emplacement' ? ligne : null;
+}
+
+export function contenuFiche(plan: Plan, plancheId: string, semaine: number, occupationId: string | null): ContenuFiche | null {
+  const ligne = lignePlanche(plan, plancheId);
+  if (ligne === null) return null;
   const nomDe = (id: string | null): string[] => plan.lignes.flatMap((l) => (l.sorte !== 'emplacement' && l.id === id ? [l.nom] : []));
   const debut = 7 * semaine;
-  const actuelle = ligne.barres.find((b) => b.occupationId === occupationId) ?? null;
-  const aussi = actuelle === null ? [] : ligne.barres.filter((b) => b !== actuelle && b.debutJour < debut + 7 && b.finJour > debut);
-  // Libre : la prochaine à venir ; occupée : la première qui s'installe quand celle-ci part. Les barres sont triées.
-  const depuis = actuelle === null ? debut + 7 : actuelle.finJour;
-  const suivante = ligne.barres.find((b) => b !== actuelle && !aussi.includes(b) && b.debutJour >= depuis) ?? null;
+  const cetteSemaine = ligne.barres.filter((b) => b.debutJour < debut + 7 && b.finJour > debut);
+  // La culture que la scène montre ; à défaut (« Prévu seul ») celle qui est là : une planche occupée n'est pas dite libre.
+  const actuelle = cetteSemaine.find((b) => b.occupationId === occupationId) ?? principale(cetteSemaine, debut);
+  // Les barres sont triées : libre, la référence est la prochaine à venir.
+  const reference = actuelle ?? ligne.barres.find((b) => b.debutJour >= debut + 7) ?? null;
+  // Ce qui partage la planche avec elle (demi-planche, chevauchement), même si cela ne démarre que plus tard.
+  const aussi =
+    reference === null
+      ? []
+      : ligne.barres.filter((b) => b !== reference && b.finJour > debut && (cetteSemaine.includes(b) || (b.debutJour < reference.finJour && b.finJour > reference.debutJour)));
+  const suivante = actuelle === null ? reference : (ligne.barres.find((b) => b !== actuelle && !aussi.includes(b) && b.debutJour >= actuelle.finJour) ?? null);
   return {
     code: ligne.code,
     zone: [...nomDe(ligne.zoneId), ...nomDe(ligne.chapelleId)].join(' · '),
@@ -40,4 +57,30 @@ export function contenuFiche(plan: Plan, plancheId: string, semaine: number, occ
     aussi: aussi.map(culture),
     suivante: suivante === null ? null : culture(suivante),
   };
+}
+
+/**
+ * La première semaine, à partir de `depuis`, où il reste de la place sur la planche, tous les jours
+ * de la semaine, et combien (mètres ou pains) ; `null` : aucune dans la saison. `quantites` : ce que
+ * chaque occupation prend (inconnu : toute la planche).
+ */
+export function premierCreneau(
+  plan: Plan,
+  plancheId: string,
+  depuis: number,
+  quantites: ReadonlyMap<string, number | null>,
+  capacite: number,
+): { readonly semaine: number; readonly libre: number } | null {
+  const ligne = lignePlanche(plan, plancheId);
+  if (ligne === null) return null;
+  for (let semaine = depuis; semaine < plan.semaines.length; semaine += 1) {
+    let pris = 0;
+    for (let jour = 7 * semaine; jour < 7 * semaine + 7; jour += 1) {
+      const ceJour = ligne.barres.reduce((t, b) => (b.debutJour <= jour && jour < b.finJour ? t + (quantites.get(b.occupationId) ?? capacite) : t), 0);
+      pris = Math.max(pris, ceJour);
+    }
+    const libre = Math.round((capacite - pris) * 100) / 100;
+    if (libre > 0) return { semaine, libre };
+  }
+  return null;
 }

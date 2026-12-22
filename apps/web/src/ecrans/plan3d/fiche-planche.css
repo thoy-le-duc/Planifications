@@ -1,5 +1,5 @@
 /* T119 : la fiche d'une planche, en bas de la 3D, au-dessus de la barre des commandes (qui tient déjà la zone sûre
-   de l'iPhone). Au plus 42 % de la scène : la planche choisie reste visible au-dessus. */
+   de l'iPhone). Au plus 52 % de la scène : la planche choisie reste visible au-dessus. */
 .plan3d-fiche-planche {
   position: absolute;
   left: var(--espace-s);
@@ -10,7 +10,7 @@
   flex-direction: column;
   gap: var(--espace-s);
   max-width: 420px;
-  max-height: 42%;
+  max-height: 52%;
   margin-inline: auto;
   padding: var(--espace-m);
   border: 1px solid var(--couleur-trait);
@@ -56,9 +56,11 @@
 }
 
 .fiche-corps {
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding-bottom: 2px;
 }
 
 .fiche-corps p {
@@ -155,11 +157,12 @@
 }
 
 .fiche-actions .fiche-planter {
-  flex: 1 1 55%;
+  flex: 1 1 auto;
 }
 
 .fiche-dicter {
-  flex: 1 1 45%;
+  flex: 0 0 auto;
+  padding: 0 14px;
   min-height: 52px;
   border: 2px solid var(--couleur-foret);
   border-radius: var(--rayon-etiquette);
@@ -168,6 +171,44 @@
   font: inherit;
   font-size: 1.05rem;
   font-weight: 700;
+}
+
+.fiche-planter[data-secondaire='oui'] {
+  border: 2px solid var(--couleur-foret);
+  background: transparent;
+  color: var(--couleur-foret);
+}
+
+.fiche-reste {
+  font-weight: 700;
+}
+
+/* Le panneau des travaux, replié, garde sa ligne au bas de la scène : la fiche se pose au-dessus. */
+.plan3d-scene:has(.plan3d-travaux) .plan3d-fiche-planche {
+  bottom: calc(var(--barre-3d, 0px) + var(--espace-s) + 76px);
+}
+
+@media (max-width: 1023px) {
+  /* Commandes repliées : le panneau des travaux est masqué avec elles. */
+  .plan3d[data-replie='oui'] .plan3d-scene:has(.plan3d-travaux) .plan3d-fiche-planche {
+    bottom: calc(var(--barre-3d) + var(--espace-s));
+  }
+}
+
+/* Annonce de l'ouverture, pour les lecteurs d'écran. */
+.plan3d-annonce-fiche {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Ouverte depuis la liste, feuille des filtres dépliée au téléphone : la fiche passe devant elle. */
+.plan3d-corps:has(.plan3d-cote:not(.plan3d-cote-replie)) .plan3d-fiche-planche {
+  z-index: 6;
 }
 
 /* La fiche occupe le bas : « Série enregistrée · Annuler » passe en haut, sous « ‹ Plan » et « Afficher ». */

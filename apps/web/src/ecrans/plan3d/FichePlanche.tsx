@@ -3,19 +3,21 @@
  * jusqu'à quand), ce qui vient après, ce qu'il faut prévoir (graines, plants), et « Planter ici ».
  * DOM seul (ni three ni fiber), chargée à la demande. Contrat : ./test/contrat-planche.ts.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
 import type { Plan } from '../plan/calculs.ts';
 import { lireBesoinsSerie, type BesoinsDeSerie } from '../serie/besoins-serie.ts';
-import { dateCourte, semaineDe } from '../serie/calculs.ts';
-import { contenuFiche, type CultureFiche } from './fiche-planche.ts';
+import { dateCourte, nombreLisible, semaineDe } from '../serie/calculs.ts';
+import { contenuFiche, premierCreneau, type CultureFiche } from './fiche-planche.ts';
 import './fiche-planche.css';
 
 export interface DemandePlantation {
   readonly emplacementId: string;
-  /** 'AAAA-Www' : la semaine affichée. */
-  readonly semaine: string;
+  /** 'AAAA-Www' : la semaine affichée, ou la première libre ; absente : aucune de la saison ne l'est. */
+  readonly semaine?: string;
   readonly saisonId: string;
+  /** Ce qui reste libre (mètres ou pains), quand la planche ne l'est qu'en partie. */
+  readonly quantite?: number;
 }
 
 /** Ce que la scène sait déjà de la culture dessinée (moteur de croissance) : son stade et sa récolte. */
@@ -35,6 +37,8 @@ export interface ProprietesFichePlanche {
   /** T105 : « Dicter ici » : l'onglet Dicter, avec cette planche. */
   readonly surDicter?: ((emplacementId: string) => void) | undefined;
   readonly surFermer: () => void;
+  /** Ouverte au clavier depuis la liste : le focus vient dans la fiche. */
+  readonly prendreFocus?: boolean;
 }
 
 const RECOLTES: Readonly<Record<string, string | undefined>> = { 'fruits-en-formation': 'Récolte proche', 'a-recolter': 'À récolter', 'fin-de-recolte': 'Dernières récoltes' };
@@ -48,28 +52,56 @@ const STADES: Readonly<Record<string, string | undefined>> = {
   repos: 'Au repos',
 };
 
-/** « 5 avr. (S14) ». */
-const quand = (date: string): string => `${dateCourte(date)} (S${semaineDe(date).slice(6)})`;
+/** « 5 avr. (S14) » ; « 1 avr. 2024 (S14) » quand l'année n'est pas celle de la semaine affichée. */
+const quand = (date: string, annee: string): string => `${dateCourte(date)}${date.startsWith(annee) ? '' : ` ${date.slice(0, 4)}`} (S${semaineDe(date).slice(6)})`;
 /** Une occupation sans fin prévue porte une date lointaine : on ne l'écrit pas. */
 const finie = (au: string | null): au is string => au !== null && !au.startsWith('9999');
 
-function periode(c: CultureFiche): string {
-  const debut = c.etat === 'reel' ? `En place depuis le ${quand(c.du)}` : `Prévue à partir du ${quand(c.du)}`;
-  return finie(c.au) ? `${debut}, jusqu’au ${quand(c.au)}` : debut;
+function periode(c: CultureFiche, annee: string): string {
+  const debut = c.etat === 'reel' ? `En place depuis le ${quand(c.du, annee)}` : `Prévue à partir du ${quand(c.du, annee)}`;
+  return finie(c.au) ? `${debut}, jusqu’au ${quand(c.au, annee)}` : debut;
 }
 
-export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surDicter, surFermer }: ProprietesFichePlanche) {
+/** Ce que la planche offre et ce que chaque occupation y prend : lu quand elle est occupée. */
+interface Place {
+  readonly plancheId: string;
+  readonly plan: Plan;
+  readonly quantites: ReadonlyMap<string, number | null>;
+  readonly capacite: number;
+  readonly unite: 'm' | 'pains';
+}
+
+async function lirePlace(porte: PorteDonnees, plan: Plan, plancheId: string): Promise<Place | null> {
+  const lignes = await porte.lire<Readonly<Record<string, string | number | null>>>(
+    'SELECT e.sorte, e.longueur_m AS capacite_m, e.nombre_pains, o.id, o.longueur_m, o.nombre_places FROM emplacement e LEFT JOIN occupation o ON o.emplacement_id = e.id AND o.supprime_le IS NULL WHERE e.id = ?',
+    [plancheId],
+  );
+  const [premiere] = lignes;
+  if (premiere === undefined) return null;
+  const pains = premiere.sorte === 'gouttiere' && typeof premiere.nombre_pains === 'number';
+  const nombre = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+  return {
+    plancheId,
+    plan,
+    quantites: new Map(lignes.flatMap((l): [string, number | null][] => (typeof l.id === 'string' ? [[l.id, nombre(pains ? l.nombre_places : (l.longueur_m ?? l.nombre_places))]] : []))),
+    capacite: nombre(pains ? premiere.nombre_pains : premiere.capacite_m) ?? 0,
+    unite: pains ? 'pains' : 'm',
+  };
+}
+
+export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surDicter, surFermer, prendreFocus = false }: ProprietesFichePlanche) {
   const contenu = contenuFiche(plan, plancheId, semaine, occupationId);
-  // La culture à prévoir : celle de la planche si elle est encore prévue, sinon la suivante.
-  const aPrevoir = [contenu?.actuelle, contenu?.suivante].find((c) => c?.etat === 'prevu' && c.serieId !== null) ?? null;
-  const serieId = aPrevoir?.serieId ?? null;
-  const [lus, setLus] = useState<{ readonly serieId: string; readonly besoins: BesoinsDeSerie } | null>(null);
+  // Les cultures à prévoir : toutes celles encore prévues sur la planche, une fois par série.
+  const aPrevoir = new Map<string, string>();
+  for (const c of [contenu?.actuelle, ...(contenu?.aussi ?? []), contenu?.suivante]) if (c?.etat === 'prevu' && c.serieId !== null) aPrevoir.set(c.serieId, c.libelle);
+  const series = [...aPrevoir.keys()].join(' ');
+  const [lus, setLus] = useState<ReadonlyMap<string, BesoinsDeSerie>>(() => new Map());
   useEffect(() => {
-    if (serieId === null) return undefined;
+    if (series === '') return undefined;
     let actif = true;
-    lireBesoinsSerie(porte, serieId).then(
-      (besoins) => {
-        if (actif && besoins !== null) setLus({ serieId, besoins });
+    Promise.all(series.split(' ').map(async (id) => [id, await lireBesoinsSerie(porte, id)] as const)).then(
+      (l) => {
+        if (actif) setLus(new Map(l.flatMap(([id, b]): [string, BesoinsDeSerie][] => (b === null ? [] : [[id, b]]))));
       },
       (erreur: unknown) => {
         console.error('Fiche de planche : besoins illisibles', erreur);
@@ -78,12 +110,45 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
     return () => {
       actif = false;
     };
-  }, [porte, serieId, plan]);
+  }, [porte, series, plan]);
+  const occupee = contenu?.actuelle != null;
+  const [place, setPlace] = useState<Place | null>(null);
+  useEffect(() => {
+    if (!occupee) return undefined;
+    let actif = true;
+    lirePlace(porte, plan, plancheId).then(
+      (p) => {
+        if (actif) setPlace(p);
+      },
+      (erreur: unknown) => {
+        console.error('Fiche de planche : place illisible', erreur);
+      },
+    );
+    return () => {
+      actif = false;
+    };
+  }, [porte, plan, plancheId, occupee]);
+  const fermer = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (prendreFocus) fermer.current?.focus();
+  }, [prendreFocus, plancheId]);
+
   if (contenu === null) return null;
   const { actuelle, suivante, aussi } = contenu;
-  const prevoir = lus !== null && lus.serieId === serieId ? lus.besoins : null;
-  const etat = stade == null ? null : (RECOLTES[stade.recolte.phase] ?? STADES[stade.stade] ?? null);
+  const etat = stade == null || actuelle?.occupationId !== occupationId ? null : (RECOLTES[stade.recolte.phase] ?? STADES[stade.stade] ?? null);
   const lundi = plan.semaines[semaine]?.lundi;
+  const annee = lundi?.slice(0, 4) ?? '';
+  const finDeSemaine = plan.semaines[semaine + 1]?.lundi ?? '9999';
+  const avec = aussi.map((c) => (c.du < finDeSemaine ? c.libelle : `${c.libelle} à partir du ${quand(c.du, annee)}`)).join(', ');
+
+  // « Planter ici » : la semaine affichée si la planche est libre ; sinon la première où il reste de la place.
+  const connue = place !== null && place.plancheId === plancheId && place.plan === plan ? place : null;
+  const creneau = actuelle === null || connue === null ? null : premierCreneau(plan, plancheId, semaine, connue.quantites, connue.capacite);
+  const semaineLibre = actuelle === null ? semaine : creneau?.semaine;
+  const lundiLibre = semaineLibre === undefined ? undefined : plan.semaines[semaineLibre]?.lundi;
+  const partielle = creneau !== null && connue !== null && creneau.libre < connue.capacite ? creneau.libre : null;
+  const plusTard = lundiLibre !== undefined && semaineLibre !== semaine;
+  const dans = (n: number): string => `${nombreLisible(n)} ${connue?.unite === 'pains' ? 'pains' : 'm'}`;
 
   return (
     <section
@@ -102,7 +167,7 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
             {contenu.zone} · {plan.semaines[semaine]?.libelle}
           </span>
         </h2>
-        <button type="button" data-testid="fiche-fermer" className="fiche-fermer" aria-label="Fermer la fiche" onClick={surFermer}>
+        <button ref={fermer} type="button" data-testid="fiche-fermer" className="fiche-fermer" aria-label="Fermer la fiche" onClick={surFermer}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
@@ -112,43 +177,52 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
         {actuelle === null ? (
           <p data-testid="fiche-libre" className="fiche-libre">
             <strong>Libre</strong>
-            <span>{suivante === null ? 'Rien de prévu jusqu’à la fin de la saison' : `jusqu’au ${quand(suivante.du)}`}</span>
+            <span>{suivante === null ? 'Rien de prévu jusqu’à la fin de la saison' : `jusqu’au ${quand(suivante.du, annee)}`}</span>
           </p>
         ) : (
           <p data-testid="fiche-culture" className="fiche-culture">
             <strong>{actuelle.libelle}</strong>
             {etat !== null && <em>{etat}</em>}
-            <span>{periode(actuelle)}</span>
-            {aussi.length > 0 && <span>Aussi sur la planche : {aussi.map((c) => c.libelle).join(', ')}</span>}
+            <span>{periode(actuelle, annee)}</span>
+            {avec !== '' && <span>Aussi sur la planche : {avec}</span>}
+            {partielle !== null && !plusTard && connue !== null && (
+              <span className="fiche-reste">
+                Libre en partie : {dans(partielle)} sur {dans(connue.capacite)}
+              </span>
+            )}
           </p>
         )}
         {suivante !== null && (
           <p data-testid="fiche-suivante" className="fiche-suivante">
-            Ensuite : <strong>{suivante.libelle}</strong> à partir du {quand(suivante.du)}
+            Ensuite : <strong>{suivante.libelle}</strong> à partir du {quand(suivante.du, annee)}
+            {actuelle === null && avec !== '' && `, avec ${avec}`}
           </p>
         )}
-        {aPrevoir !== null && prevoir !== null && (
-          <div className="fiche-prevoir">
-            <h3>
-              À prévoir : {aPrevoir.libelle}
-              {prevoir.nbEmplacements > 1 && <small> · toute la série, {prevoir.nbEmplacements} emplacements</small>}
-            </h3>
-            {prevoir.besoins.length > 0 && (
-              <ul data-testid="fiche-besoins">
-                {prevoir.besoins.map((b) => (
-                  <li key={b.cle} data-testid="besoin" data-cle={b.cle} data-valeur={b.valeur}>
-                    {b.texte}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {prevoir.manques.length > 0 && (
-              <p data-testid="fiche-manque" className="fiche-manque">
-                {prevoir.manques.join(' ')}
-              </p>
-            )}
-          </div>
-        )}
+        {[...aPrevoir].map(([id, libelle]) => {
+          const prevoir = lus.get(id);
+          return prevoir === undefined ? null : (
+            <div key={id} className="fiche-prevoir">
+              <h3>
+                À prévoir : {libelle}
+                {prevoir.nbEmplacements > 1 && <small> · toute la série, {prevoir.nbEmplacements} emplacements</small>}
+              </h3>
+              {prevoir.besoins.length > 0 && (
+                <ul data-testid="fiche-besoins">
+                  {prevoir.besoins.map((b) => (
+                    <li key={b.cle} data-testid="besoin" data-cle={b.cle} data-valeur={b.valeur}>
+                      {b.texte}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {prevoir.manques.length > 0 && (
+                <p data-testid="fiche-manque" className="fiche-manque">
+                  {prevoir.manques.join(' ')}
+                </p>
+              )}
+            </div>
+          );
+        })}
       </div>
       <div className="fiche-actions">
         {surDicter !== undefined && (
@@ -163,16 +237,22 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
             Dicter ici
           </button>
         )}
-        {surPlanter !== undefined && lundi !== undefined && (
+        {surPlanter !== undefined && (actuelle === null || connue !== null) && (
           <button
             type="button"
             data-testid="planter-ici"
+            data-secondaire={lundiLibre === undefined ? 'oui' : undefined}
             className="fiche-planter"
             onClick={() => {
-              surPlanter({ emplacementId: plancheId, semaine: semaineDe(lundi), saisonId: plan.saison.id });
+              surPlanter({
+                emplacementId: plancheId,
+                saisonId: plan.saison.id,
+                ...(lundiLibre === undefined ? {} : { semaine: semaineDe(lundiLibre) }),
+                ...(partielle === null ? {} : { quantite: partielle }),
+              });
             }}
           >
-            Planter ici
+            {plusTard ? `Planter ici dès S${semaineDe(lundiLibre).slice(6)}${lundiLibre.startsWith(annee) ? '' : ` ${lundiLibre.slice(0, 4)}`}` : 'Planter ici'}
           </button>
         )}
       </div>
