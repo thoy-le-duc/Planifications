@@ -69,8 +69,8 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
     const attendre = (): void => {
       attente = window.setTimeout(refaire, ATTENTE_CONTEXTE_MS);
     };
-    const perdu = (e: Event): void => {
-      e.preventDefault();
+    // three demande déjà au navigateur de rendre le contexte (`preventDefault`).
+    const perdu = (): void => {
       const t = performance.now();
       pertes.current = [...pertes.current.filter((x) => t - x < FENETRE_PERTES_MS), t];
       if (pertes.current.length > 2) {
