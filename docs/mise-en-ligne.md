@@ -273,6 +273,8 @@ Si l'étape de validation est rouge avec « mal formé » ou « absent », c'est
 
 ## Étape 4 — Brevo : l'envoi du code par courriel (facultatif)
 
+**Ne la fais pas sans prévenir Claude** : une protection manque encore pour les anciennes invitations par code (`docs/modele-donnees.md`, 7 ter).
+
 **Tu peux sauter cette étape.** Depuis décembre 2026, on se connecte avec son adresse et un mot de passe, sans aucun courriel (étape 7). Brevo ne servira que le jour où l'appli enverra de nouveau des messages ; sans `SMTP_HOTE`, l'API démarre normalement.
 
 1. Ouvre https://www.brevo.com et clique sur **Sign up free**.
@@ -397,6 +399,8 @@ Aucun mail ne part : tu crées un lien et tu l'envoies toi-même (SMS, WhatsApp�
 
 - **Il a déjà un compte avec cette adresse** : l'appli lui demande son mot de passe actuel. S'il ne le connaît pas, invite-le avec une autre adresse.
 - **Lien envoyé à la mauvaise personne** : **Révoquer**, dans « Liens en attente ».
+- **Il voit « Session expirée »** (mot de passe changé, ou il a rejoint une autre ferme) : onglet **Ferme**, **Se reconnecter** tout en haut. Surtout pas « Se déconnecter » : ses saisies pas encore envoyées seraient perdues.
+- **Avant un nouveau mot de passe** : si son appli s'ouvre encore, demande-lui d'attendre « À jour » en haut de l'écran. Sur iPhone, le lien s'ouvre dans Safari ; dans l'appli installée, il devra ensuite se reconnecter comme ci-dessus.
 - **Mot de passe oublié** : dans « Qui a accès », touche **Nouveau mot de passe** à côté de son adresse et envoie-lui le lien (24 h). L'utiliser déconnecte ses autres téléphones ; un téléphone déjà ouvert peut encore recevoir les données pendant 1 h au plus. Impossible pour toi-même, pour un autre gérant et pour quelqu'un qui travaille aussi dans une autre ferme de l'appli.
 
 ---
