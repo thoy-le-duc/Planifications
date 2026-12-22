@@ -141,6 +141,7 @@ export {
   centreDuPlan,
   decorDejaPresent,
   ecartDeTailleCalage,
+  echelleDuCalage,
   elementsDejaPresents,
   elementsTropLoin,
   lirePlanPrepare,

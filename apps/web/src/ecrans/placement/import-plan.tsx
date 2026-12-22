@@ -23,6 +23,7 @@ import {
   decorDejaPresent,
   depuisRepereZone,
   ecartDeTailleCalage,
+  echelleDuCalage,
   elementsDejaPresents,
   elementsTropLoin,
   lirePlanPrepare,
@@ -421,7 +422,10 @@ function attendreDeuxPoints(
     const refus = refusDeLAppli(reste);
     if (refus.length > 0) return `${refus.join(' ')} Recommencez.`;
     if (elementsTropLoin(pose, reste) > 0) return 'Le plan posé sortirait des 5\u00a0000 m autour de l’origine de la ferme : recommencez.';
-    if (ecrituresDuPlan(reste) + deja > ECRITURES_MAX) return `Trop d’écritures pour un seul enregistrement (${String(ECRITURES_MAX)} au plus) : enregistrez d’abord, puis recommencez.`;
+    if (ecrituresDuPlan(reste) + deja > ECRITURES_MAX) {
+      const suite = deja > 0 ? 'enregistrez d’abord, puis recommencez.' : 'coupez le fichier en deux, ou calez-le sur un bâtiment déjà dans la ferme.';
+      return `Trop d’écritures pour un seul enregistrement (${String(ECRITURES_MAX)} au plus) : ${suite}`;
+    }
     // T111 : tout peut être déjà là une fois l'échelle connue (les arbres se reconnaissent à leur place).
     if (elements(reste) === 0) return 'Tout ce plan est déjà dans la ferme : il n’y a rien à créer. Abandonnez.';
     if (tropDArbres(reste, decor)) return `${TROP_D_ARBRES} Abandonnez, puis retirez des arbres.`;
@@ -621,7 +625,12 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
       : poserPlanCale(accepte.plan, { batiment: calage.i, centre: calage.deLaFerme.centre, orientationDeg: calage.deLaFerme.orientationDeg, quartDeTour: calage.quartDeTour }, retourne);
   }, [accepte, orientationValide, enDeuxPoints, calage, cap0, retourne, p.centre]);
   // T111 : un arbre se reconnaît à la place où le plan le pose, une surface à son nom : ce qui sera créé dépend donc de la pose.
-  const decorExclu = useMemo(() => (accepte === null ? DECOR_GARDE : decorDejaPresent(accepte.plan, entiere ?? { batiments: [], zones: [], planches: [] }, decorDeLaFerme(decor))), [accepte, entiere, decor]);
+  // Calé, il se reconnaît aussi à l'échelle du bâtiment : le premier import a pu se faire en deux points. Ce qui est créé garde sa place (T96).
+  const decorExclu = useMemo(() => {
+    if (accepte === null) return DECOR_GARDE;
+    const echelle = calage === null ? undefined : { centre: calage.deLaFerme.centre, k: echelleDuCalage(calage.duPlan, calage.deLaFerme) };
+    return decorDejaPresent(accepte.plan, entiere ?? { batiments: [], zones: [], planches: [] }, decorDeLaFerme(decor), echelle);
+  }, [accepte, entiere, decor, calage]);
   const cree = useMemo(() => (accepte === null ? null : ceQuiSeraCree(accepte.plan, entiere ?? { batiments: [], zones: [], planches: [] }, accepte.presents.exclus, decorExclu)), [accepte, entiere, decorExclu]);
   const pose = entiere === null ? null : (cree?.pose ?? null);
   // Le dessin n'est refait que si ce qui est écarté change vraiment, pas à chaque chiffre de l'orientation.
@@ -853,6 +862,11 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
             {risqueDoublons && (
               <p role="status" data-testid="avertissement-arbres-import-plan" className="pl-message pl-message-info">
                 {`La ferme a déjà des arbres : posé à la main, le plan ne les reconnaît qu’à moins de 50 cm de leur place. Les arbres déjà là peuvent être créés en double.${calages.length > 0 ? ' Pour l’éviter, calez le plan sur un bâtiment.' : ''}`}
+              </p>
+            )}
+            {calage !== null && fermeAvecArbres && arbresCrees > 0 && (
+              <p role="status" data-testid="avertissement-arbres-import-plan" className="pl-message pl-message-info">
+                {`La ferme a déjà des arbres, et ${arbresCrees > 1 ? `${pluriel(arbresCrees, 'arbre')} du plan n’y ont pas été reconnus. S’ils sont nouveaux, posez le plan. Sinon, ils seraient créés en double` : '1 arbre du plan n’y a pas été reconnu. S’il est nouveau, posez le plan. Sinon, il serait créé en double'} : vérifiez le bâtiment de calage et son sens.`}
               </p>
             )}
             {plafondIncertain && raison === null && (

@@ -852,37 +852,61 @@ export interface DecorDeLaFerme {
 
 /** Un arbre de même sorte à moins de cette distance de sa place posée est le même arbre. */
 const MEME_ARBRE_M = 0.5;
+type ArbreDeLaFerme = DecorDeLaFerme['arbres'][number];
+const AUCUN_ARBRE: ReadonlySet<ArbreDeLaFerme> = new Set();
 
 /**
  * T111 : les indices (dans le plan, croissants) des arbres et des surfaces du plan déjà dans la ferme : une surface de même genre et de
  * même nom (`nomDePlan`), un arbre de même sorte à MOINS de 50 cm de la place où le plan le pose. Les arbres de la ferme sont rangés par
  * carreaux de 50 cm : 1 000 arbres contre 2 000 restent immédiats. Pur, sans mutation.
+ *
+ * `echelle` (`echelleDuCalage`, autour du centre du bâtiment de calage) : le plan a pu être posé en deux points, donc à une autre échelle.
+ * Un arbre se reconnaît d'abord à sa place à cette échelle, puis à sa place posée ; un arbre de la ferme reconnu la première fois ne sert
+ * plus la seconde. Elle ne sert qu'à reconnaître : la place de ce qui est créé reste celle de `pose`.
  */
-export function decorDejaPresent(plan: PlanPrepare, pose: PlanPose, ferme: DecorDeLaFerme): { readonly arbres: readonly number[]; readonly surfaces: readonly number[] } {
+export function decorDejaPresent(
+  plan: PlanPrepare,
+  pose: PlanPose,
+  ferme: DecorDeLaFerme,
+  echelle?: { readonly centre: PointLocal; readonly k: number },
+): { readonly arbres: readonly number[]; readonly surfaces: readonly number[] } {
   const carreau = (v: number): number => Math.floor(v / MEME_ARBRE_M);
-  const parCarreau = new Map<string, DecorDeLaFerme['arbres'][number][]>();
+  const parCarreau = new Map<string, ArbreDeLaFerme[]>();
   for (const a of ferme.arbres) {
     const cle = `${a.sorte} ${String(carreau(a.x))} ${String(carreau(a.y))}`;
     const liste = parCarreau.get(cle);
     if (liste === undefined) parCarreau.set(cle, [a]);
     else liste.push(a);
   }
-  const dejaPlante = (sorte: string, p: PointLocal): boolean => {
+  /** L'arbre de la ferme le plus proche de `p`, de cette sorte et à moins de 50 cm, hors de `sauf`. */
+  const planteEn = (sorte: string, p: PointLocal, sauf: ReadonlySet<ArbreDeLaFerme>): ArbreDeLaFerme | null => {
+    let [proche, distance]: [ArbreDeLaFerme | null, number] = [null, MEME_ARBRE_M];
     for (let i = -1; i <= 1; i++) {
       for (let j = -1; j <= 1; j++) {
-        const voisins = parCarreau.get(`${sorte} ${String(carreau(p.x) + i)} ${String(carreau(p.y) + j)}`) ?? [];
-        if (voisins.some((a) => Math.hypot(a.x - p.x, a.y - p.y) < MEME_ARBRE_M)) return true;
+        for (const a of parCarreau.get(`${sorte} ${String(carreau(p.x) + i)} ${String(carreau(p.y) + j)}`) ?? []) {
+          const d = Math.hypot(a.x - p.x, a.y - p.y);
+          if (d < distance && !sauf.has(a)) [proche, distance] = [a, d];
+        }
       }
     }
-    return false;
+    return proche;
   };
+  const centres = (plan.arbres ?? []).map((a, i) => ({ sorte: a.sorte, centre: pose.arbres?.[i]?.centre }));
+  const reconnus = new Set<number>();
+  const pris = new Set<ArbreDeLaFerme>();
+  if (echelle !== undefined && echelle.k !== 1) {
+    const { centre: o, k } = echelle;
+    centres.forEach(({ sorte, centre }, i) => {
+      const a = centre === undefined ? null : planteEn(sorte, { x: o.x + (centre.x - o.x) * k, y: o.y + (centre.y - o.y) * k }, AUCUN_ARBRE);
+      if (a === null) return;
+      reconnus.add(i);
+      pris.add(a);
+    });
+  }
   const cleSurface = (s: { readonly genre: string; readonly nom: string }): string => `${s.genre} ${nomDePlan(s.nom)}`;
   const surfaces = new Set(ferme.surfaces.map(cleSurface));
   return {
-    arbres: (plan.arbres ?? []).flatMap((a, i) => {
-      const centre = pose.arbres?.[i]?.centre;
-      return centre !== undefined && dejaPlante(a.sorte, centre) ? [i] : [];
-    }),
+    arbres: centres.flatMap(({ sorte, centre }, i) => (reconnus.has(i) || (centre !== undefined && planteEn(sorte, centre, pris) !== null) ? [i] : [])),
     surfaces: (plan.surfaces ?? []).flatMap((s, i) => (surfaces.has(cleSurface(s)) ? [i] : [])),
   };
 }
@@ -941,6 +965,27 @@ export function ecartDeTailleCalage(
     plan: { longueurM: batimentDuPlan.longueurM, largeurM: batimentDuPlan.largeurM },
     ferme: { longueurM: batimentDeLaFerme.longueurM, largeurM: batimentDeLaFerme.largeurM },
   };
+}
+
+/** Les tailles de la ferme sont gardées au millimètre : deux tailles à la même échelle peuvent s'écarter d'autant. */
+const ARRONDI_TAILLE_M = 0.001 + 1e-9;
+
+/**
+ * T111 : l'échelle à laquelle le bâtiment de calage a été posé dans la ferme (T99, deux points) : le rapport ferme / plan, s'il est le même
+ * en longueur et en largeur (inversées si `quartDeTourCalage`) et dans les bornes de T99 ; 1 sinon (bâtiment mesuré ou modifié autrement).
+ */
+export function echelleDuCalage(
+  batimentDuPlan: Pick<PlanBatiment, 'longueurM' | 'largeurM'>,
+  batimentDeLaFerme: { readonly longueurM: number; readonly largeurM: number },
+): number {
+  const { longueurM: a, largeurM: b } = batimentDuPlan;
+  const [fa, fb] = quartDeTourCalage(batimentDuPlan, batimentDeLaFerme)
+    ? [batimentDeLaFerme.largeurM, batimentDeLaFerme.longueurM]
+    : [batimentDeLaFerme.longueurM, batimentDeLaFerme.largeurM];
+  // Le plus grand côté donne l'échelle la plus précise.
+  const k = a >= b ? fa / a : fb / b;
+  const memeRapport = Math.abs(fa - k * a) <= ARRONDI_TAILLE_M && Math.abs(fb - k * b) <= ARRONDI_TAILLE_M;
+  return memeRapport && k >= ECHELLE_MIN && k <= ECHELLE_MAX ? k : 1;
 }
 
 const auMm = (p: PointLocal): PointLocal => ({ x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 });
