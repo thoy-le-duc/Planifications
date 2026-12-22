@@ -58,6 +58,8 @@ export default function AideIos({ surFermer }: ProprietesAide) {
             </span>
           </li>
         </ol>
+        {/* T124 : sur iPhone, l'appli installée ne reprend pas la session de Safari. */}
+        <p>Ouvrez ensuite l’appli par son icône et connectez-vous avec votre adresse et votre mot de passe.</p>
         <button ref={bouton} type="button" className="installation-aide-compris" onClick={surFermer}>
           Compris
         </button>

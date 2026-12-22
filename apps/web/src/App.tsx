@@ -192,6 +192,19 @@ export function App() {
   /** Morceau de l'export (T15e), donné par l'écran Ferme une fois chargé : il porte le bandeau. */
   const [exportCharge, setExportCharge] = useState<ModuleExport | null>(null);
 
+  // T124 : lien d'accès (« #lien=… ») à l'ouverture, ou tapé alors que l'appli est déjà ouverte.
+  // Accueil le retire de la barre d'adresse ; il ne reste qu'en mémoire, jusqu'à la fin.
+  const [lien, setLien] = useState(() => (typeof location === 'undefined' ? '' : location.hash));
+  useEffect(() => {
+    const suivre = () => {
+      setLien(location.hash);
+    };
+    addEventListener('hashchange', suivre);
+    return () => {
+      removeEventListener('hashchange', suivre);
+    };
+  }, []);
+
   // Connecté : la coquille est le premier écran. Sinon, la carte de connexion pose la marque.
   const connecte = session !== null;
   useEffect(() => {
@@ -222,6 +235,7 @@ export function App() {
     let ouverte: PoigneeDonnees | null = null;
     const p: PoigneeDonnees = {
       compterEnAttente: () => ouverte?.compterEnAttente() ?? Promise.resolve(null),
+      estGerant: (f) => ouverte?.estGerant?.(f) ?? Promise.resolve(false),
       async fermer() {
         fermee = true;
         await ouverte?.fermer();
@@ -264,6 +278,7 @@ export function App() {
     () => ({
       compterEnAttente: () => poignee.current?.compterEnAttente() ?? Promise.resolve(null),
       fermer: () => poignee.current?.fermer() ?? Promise.resolve(),
+      estGerant: (f) => poignee.current?.estGerant?.(f) ?? Promise.resolve(false),
     }),
     [],
   );
@@ -281,7 +296,7 @@ export function App() {
     });
   }, [utilisateurId]);
 
-  if (session === null) {
+  if (session === null || (!demo && lien.startsWith('#lien='))) {
     // Maquette « Connexion » : bandeau vert, carte claire en bas. Le motif des planches est dessiné
     // par Accueil (T11b : hors du JavaScript de démarrage ; Accueil est chargé avant le premier rendu sans session).
     return (
@@ -290,7 +305,15 @@ export function App() {
           <h1>Planifications</h1>
           <p>Ta ferme dans la poche, même sans réseau.</p>
         </div>
-        <accueil.Composant erreur={erreur} surConnexion={setSession} />
+        <accueil.Composant
+          erreur={erreur}
+          surConnexion={setSession}
+          lien={lien}
+          dejaConnecte={session?.email}
+          surFinLien={() => {
+            setLien('');
+          }}
+        />
       </main>
     );
   }

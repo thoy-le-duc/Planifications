@@ -10,6 +10,8 @@ import { ETAT_DONNEES_INITIAL, type EtatDonnees, type PoigneeDonnees } from './e
 import { suivreFermeActive } from './ferme-active.ts';
 import { compterEcrituresEnAttente, ouvrirBaseLocale, synchroniser } from './ouvrir.ts';
 
+const SQL_GERANT = `SELECT 1 AS n FROM membre WHERE utilisateur_id = ? AND ferme_id = ? AND role = 'gerant' AND etat = 'accepte' AND supprime_le IS NULL`;
+
 export interface OptionsBaseAppli {
   readonly session: SessionConnexion;
   readonly urlApi: string;
@@ -78,6 +80,7 @@ export function ouvrirBaseAppli(o: OptionsBaseAppli, surEtat: (e: EtatDonnees) =
 
   return {
     compterEnAttente: () => (prete && !fermee ? compterEcrituresEnAttente(base) : Promise.resolve(null)),
+    estGerant: async (fermeId) => prete && !fermee && (await base.getAll(SQL_GERANT, [utilisateurId, fermeId])).length > 0,
     async fermer() {
       fermee = true;
       for (const arreter of arrets.splice(0)) arreter();

@@ -49,6 +49,9 @@
  * Équipe (T60) : carte « Équipe », ligne « Équipe de la ferme », active comme « Mes itinéraires ».
  * Un tap charge l'écran (`import('./equipe/index.ts')`, jamais un import statique).
  *
+ * Accès à la ferme (T124) : ligne de la même carte, pour le gérant seul (rôle lu dans la base du
+ * téléphone ; le serveur le revérifie). Un tap charge l'écran (`import('./acces/index.ts')`).
+ *
  * Saisies refusées (T10i) : les refus de synchro de l'utilisateur (porte.surveillerRefus), en
  * tête de l'écran quand il y en a (./Refus.tsx). Marque MARQUE_REFUS_AFFICHES une fois par
  * ouverture, quand la liste est lue et dessinée (même vide).
@@ -136,6 +139,13 @@ type ModulePhyto = Awaited<ReturnType<typeof chargerPhyto>>;
 /** L'équipe de la ferme (T60), chargée à la demande (morceau à part). */
 const chargerEquipe = () => import('./equipe/index.ts');
 type EcranEquipeCharge = Awaited<ReturnType<typeof chargerEquipe>>['EcranEquipe'];
+
+/** Accès à la ferme (T124), chargé à la demande (morceau à part). */
+const chargerAcces = () => import('./acces/index.ts');
+interface AccesCharge {
+  readonly Ecran: Awaited<ReturnType<typeof chargerAcces>>['EcranAcces'];
+  readonly appeler: ReturnType<Awaited<ReturnType<typeof chargerAcces>>['appelerAvecSession']>;
+}
 
 /** L'écran d'import d'un tableur (T14b), chargé à la demande (morceau à part). */
 const chargerImport = () => import('../import/index.ts');
@@ -410,6 +420,35 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
     );
   }
 
+  // Accès à la ferme (T124) : gérant seul, jamais dans la démo (sans serveur).
+  const fermeOuverte = itinerairesPossibles ? ouverte.fermeId : null;
+  const [gerantDe, setGerantDe] = useState<string | null>(null);
+  useEffect(() => {
+    if (DEMO || fermeOuverte === null) return undefined;
+    let actif = true;
+    baseLocale.estGerant?.(fermeOuverte).then(
+      (gerant) => {
+        if (actif) setGerantDe(gerant ? fermeOuverte : null);
+      },
+      () => undefined, // Base fermée ou illisible : la ligne ne se montre pas.
+    );
+    return () => {
+      actif = false;
+    };
+  }, [baseLocale, fermeOuverte]);
+  const [acces, setAcces] = useState<AccesCharge | null>(null);
+  function ouvrirAcces(): void {
+    if (!itinerairesPossibles) return;
+    chargerAcces().then(
+      (m) => {
+        setAcces({ Ecran: m.EcranAcces, appeler: m.appelerAvecSession(session) });
+      },
+      (e: unknown) => {
+        console.error('Écran des accès introuvable', e);
+      },
+    );
+  }
+
   // Traitements phyto (T52) : chargés au tap, montrés avec la porte du contexte.
   const [phyto, setPhyto] = useState<{ readonly module: ModulePhyto; readonly ecran: 'produits' | 'registre' } | null>(null);
   function ouvrirPhyto(ecran: 'produits' | 'registre'): void {
@@ -656,7 +695,28 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
           desactivee={!itinerairesPossibles}
           surTap={ouvrirEquipe}
         />
+        {gerantDe !== null && gerantDe === ouverte?.fermeId && (
+          <Ligne
+            nom="Accès à la ferme"
+            detail="Inviter un salarié par un lien, ou lui redonner un mot de passe."
+            signe="›"
+            couleur="var(--couleur-foret)"
+            desactivee={!itinerairesPossibles}
+            surTap={ouvrirAcces}
+          />
+        )}
       </Carte>
+      {acces !== null && ouverte !== null && (
+        <acces.Ecran
+          key={`acces-${ouverte.fermeId}`}
+          fermeId={ouverte.fermeId}
+          appeler={acces.appeler}
+          origine={location.origin}
+          surFermer={() => {
+            setAcces(null);
+          }}
+        />
+      )}
       {EcranEquipe !== null && ouverte !== null && (
         <EcranEquipe
           key={ouverte.fermeId}
