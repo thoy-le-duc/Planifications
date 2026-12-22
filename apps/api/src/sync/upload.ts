@@ -105,7 +105,7 @@ import { ecrireProduitPhyto, TABLE_PHYTO } from './phyto.ts';
 import { ecrireProduitFertilisant, TABLE_FERTILISANT } from './fertilisation.ts';
 import { ecrireRecetteFertirrigation, TABLE_RECETTE } from './fertirrigation.ts';
 import { ecrireEquipe, estTableEquipe, fermesDesLignesEquipe, TABLES_EQUIPE } from './equipe.ts';
-import { ecrirePlan, estTablePlan, fermesDesLignesPlan, TABLES_PLAN } from './plan-chemins.ts';
+import { ecrirePlan, estTablePlan, fermesDesLignesPlan, TABLES_PLAN, verifierPlafondArbres } from './plan-chemins.ts';
 import { completerStock, ecrireArticle, ecrireMouvement, type RemplacementEcrit } from './stock.ts';
 
 export type { MotifRefus } from './motifs.ts';
@@ -607,6 +607,9 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
         // T112c : aucune zone hors de la grille de sa serre, aucune zone sur la place d'une autre, une fois tout le lot écrit.
         const incoherenceStructure = await verifierStructureFinDeLot(tx, finStructure);
         if (incoherenceStructure !== null) throw new RefusDansLot(incoherenceStructure.index, incoherenceStructure.refus);
+        // T111 : 2 000 arbres au plus par ferme, comptés sous le verrou, une fois tout le lot écrit.
+        const arbres = await verifierPlafondArbres(tx, ecritures, gerees);
+        if (arbres !== null) throw new RefusDansLot(arbres.index, arbres.refus);
       });
       return null;
     } catch (erreur) {

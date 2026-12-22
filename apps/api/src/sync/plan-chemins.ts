@@ -20,6 +20,10 @@
  * - Pas d'historique dans `modification` (comme l'équipe) : ce sont des repères du plan, pas des
  *   données de culture. Rien ne s'efface : retirer = `supprime_le`.
  *
+ * T111 : les arbres et les surfaces (bassins, cours) suivent les règles des chemins (gérant seul, origine exigée puis figée, contour en
+ * texte JSON borné). Une ferme a 2 000 arbres non supprimés au plus, comptés une fois tout le lot écrit (`verifierPlafondArbres`),
+ * sous le verrou de la ferme : deux envois en même temps ne dépassent pas ensemble.
+ *
  * Les précisions des refus disent « chemin » et « outil », mots français que le filet des messages
  * (test/jargon.ts) permet.
  *
@@ -29,10 +33,13 @@ import {
   identifiantNormalise,
   instantNormalise,
   nomDeChemin,
+  validerArbre,
   validerChemin,
   validerOutil,
   validerPlaceRangement,
   validerPointPlan,
+  validerSurfacePlan,
+  ARBRES_MAX_PAR_FERME,
   type CodeErreurPlacement,
   type ErreurPlacement,
 } from '@planif/core';
@@ -51,7 +58,7 @@ import {
 import type { Refus } from './motifs.ts';
 import type { TransactionDb } from './references.ts';
 
-export const TABLES_PLAN = ['chemin', 'point_plan', 'lieu_rangement', 'place_rangement', 'outil'] as const;
+export const TABLES_PLAN = ['chemin', 'point_plan', 'arbre', 'surface_plan', 'lieu_rangement', 'place_rangement', 'outil'] as const;
 type TablePlan = (typeof TABLES_PLAN)[number];
 
 export const estTablePlan = (table: string): table is TablePlan => (TABLES_PLAN as readonly string[]).includes(table);
@@ -74,6 +81,25 @@ export const PRECISION_REPERE_NOM = 'un repère du plan a un nom, de 80 caractè
 export const PRECISION_REPERE_SORTE = 'la sorte d’un repère du plan est inconnue : point d’eau ou autre repère';
 export const PRECISION_REPERE_POSITION = 'la position du repère doit être un nombre de mètres';
 export const PRECISION_REPERE_TROP_LOIN = 'le repère est trop loin de l’origine du plan (5 km au plus)';
+/** T111 : arbres, bassins et cours. */
+// Les précisions disent « arbres » et « tracé », jamais « arbre », « groupe », « genre » ni « contour » : ce sont des noms du schéma (test/jargon.ts).
+export const PRECISION_DECOR_SANS_ORIGINE = 'posez d’abord l’origine du plan de la ferme (son point de départ), avant d’y poser des arbres, un bassin ou une cour';
+export const PRECISION_ARBRE_POSITION = 'la position des arbres doit être un nombre de mètres';
+export const PRECISION_ARBRE_TROP_LOIN = 'un des arbres est trop loin de l’origine du plan (5 km au plus)';
+export const PRECISION_ARBRE_RAYON = 'le rayon de couronne des arbres va de 0,3 à 15 m';
+export const PRECISION_ARBRE_HAUTEUR = 'la hauteur des arbres va de 0,5 à 40 m';
+export const PRECISION_ARBRE_SORTE = 'la sorte des arbres est inconnue : feuillu, conifère, fruitier, noyer ou arbuste';
+export const PRECISION_ARBRE_GROUPE = 'le nom donné à plusieurs arbres (haie, bosquet) a de 1 à 80 caractères, ou pas de nom du tout';
+export const PRECISION_ARBRES_MAX = 'une ferme a 2 000 arbres au plus : retirez-en avant d’en ajouter';
+export const PRECISION_SURFACE_GENRE = 'cette surface du plan est inconnue : un bassin ou une cour';
+export const PRECISION_SURFACE_NOM = 'un bassin ou une cour a un nom, de 80 caractères au plus';
+export const PRECISION_SURFACE_ILLISIBLE = 'le tracé du bassin ou de la cour est illisible : une liste de repères en mètres est attendue';
+export const PRECISION_SURFACE_TROP_LONGUE = 'le tracé du bassin ou de la cour est trop long';
+export const PRECISION_SURFACE_COTES = 'le tracé d’un bassin ou d’une cour a de 3 à 200 côtés';
+export const PRECISION_SURFACE_CROISEE = 'le tracé du bassin ou de la cour se croise ou se touche';
+export const PRECISION_SURFACE_CONFONDUE = 'deux coins qui se suivent dans le tracé du bassin ou de la cour sont au même endroit';
+export const PRECISION_SURFACE_PETITE = 'le bassin ou la cour est trop petit (0,1 m² au moins)';
+export const PRECISION_SURFACE_TROP_LOIN = 'un coin du bassin ou de la cour est trop loin de l’origine du plan (5 km au plus)';
 export const PRECISION_PLACE_NOM = 'une place de rangement a un nom, de 60 caractères au plus';
 export const PRECISION_OUTIL_NOM = 'un outil a un nom, de 80 caractères au plus';
 export const PRECISION_OUTIL_SANS_LIEU = 'un outil se range toujours quelque part : choisissez son lieu de rangement';
@@ -98,6 +124,8 @@ export const PRECISION_REFERENCE_ILLISIBLE = 'un élément choisi est illisible'
 const COLONNES: Readonly<Record<TablePlan, readonly string[]>> = {
   chemin: ['id', 'ferme_id', 'nom', 'points', 'largeur_m', 'supprime_le'],
   point_plan: ['id', 'ferme_id', 'nom', 'sorte', 'x_m', 'y_m', 'supprime_le'],
+  arbre: ['id', 'ferme_id', 'x_m', 'y_m', 'rayon_m', 'hauteur_m', 'sorte', 'groupe', 'supprime_le'],
+  surface_plan: ['id', 'ferme_id', 'genre', 'nom', 'contour', 'supprime_le'],
   lieu_rangement: ['id', 'ferme_id', 'batiment_id', 'point_plan_id', 'supprime_le'],
   place_rangement: ['id', 'ferme_id', 'lieu_rangement_id', 'nom', 'supprime_le'],
   outil: ['id', 'ferme_id', 'nom', 'lieu_rangement_id', 'place_rangement_id', 'supprime_le'],
@@ -133,8 +161,40 @@ const PRECISIONS_TRACE: Readonly<Partial<Record<CodeErreurPlacement, string>>> =
   plafond_depasse: PRECISION_LARGEUR_CHEMIN_MAX,
 };
 
+/** T111 : précision d'une règle du contour d'un bassin ou d'une cour (validerSurfacePlan). */
+const PRECISIONS_CONTOUR: Readonly<Partial<Record<CodeErreurPlacement, string>>> = {
+  trop_peu_de_sommets: PRECISION_SURFACE_COTES,
+  trop_de_sommets: PRECISION_SURFACE_COTES,
+  trop_loin: PRECISION_SURFACE_TROP_LOIN,
+  sommets_confondus: PRECISION_SURFACE_CONFONDUE,
+  auto_intersection: PRECISION_SURFACE_CROISEE,
+  aire_nulle: PRECISION_SURFACE_PETITE,
+};
+
+function precisionDuDecor(e: ErreurPlacement): string {
+  switch (e.champ) {
+    case 'rayon_m':
+      return PRECISION_ARBRE_RAYON;
+    case 'hauteur_m':
+      return PRECISION_ARBRE_HAUTEUR;
+    case 'sorte':
+      return PRECISION_ARBRE_SORTE;
+    case 'groupe':
+      return PRECISION_ARBRE_GROUPE;
+    case 'genre':
+      return PRECISION_SURFACE_GENRE;
+    case 'nom':
+      return PRECISION_SURFACE_NOM;
+    case 'contour':
+      return PRECISIONS_CONTOUR[e.code] ?? PRECISION_SURFACE_ILLISIBLE;
+    default:
+      return e.code === 'trop_loin' ? PRECISION_ARBRE_TROP_LOIN : PRECISION_ARBRE_POSITION;
+  }
+}
+
 function precisionDuPlan(table: TablePlan, e: ErreurPlacement): string {
   if (table === 'chemin') return PRECISIONS_TRACE[e.code] ?? PRECISION_TRACE_ILLISIBLE;
+  if (table === 'arbre' || table === 'surface_plan') return precisionDuDecor(e);
   if (table === 'point_plan') {
     if (e.champ === 'nom') return PRECISION_REPERE_NOM;
     if (e.champ === 'sorte') return PRECISION_REPERE_SORTE;
@@ -178,6 +238,20 @@ function lire(table: TablePlan, l: Ligne, recues: ReadonlySet<string>, fermeId: 
     }
     case 'point_plan': {
       const r = validerPointPlan(l);
+      if (!r.ok) return refuse(precisionDuPlan(table, r.erreur), fermeId, detailDuPlan(r.erreur));
+      return { ok: true, ligne: { ...base, ...r.valeur } };
+    }
+    case 'arbre': {
+      const r = validerArbre(l);
+      if (!r.ok) return refuse(precisionDuPlan(table, r.erreur), fermeId, detailDuPlan(r.erreur));
+      return { ok: true, ligne: { ...base, ...r.valeur } };
+    }
+    case 'surface_plan': {
+      const recu = recues.has('contour');
+      if (recu && typeof l.contour === 'string' && l.contour.length > POINTS_CARACTERES_MAX) return refuse(PRECISION_SURFACE_TROP_LONGUE, fermeId, 'plan contour trop long');
+      const contour = lirePoints(l.contour, recu);
+      if (contour === undefined) return refuse(PRECISION_SURFACE_ILLISIBLE, fermeId, 'plan contour illisible');
+      const r = validerSurfacePlan({ genre: l.genre, nom: l.nom, contour });
       if (!r.ok) return refuse(precisionDuPlan(table, r.erreur), fermeId, detailDuPlan(r.erreur));
       return { ok: true, ligne: { ...base, ...r.valeur } };
     }
@@ -295,9 +369,11 @@ async function verifierEnBase(tx: TransactionDb, table: TablePlan, l: Ligne, fer
   const relire = (c: string): boolean => avant === null || avant.supprime_le != null || (avant[c] ?? null) !== (l[c] ?? null);
   switch (table) {
     case 'chemin':
-    case 'point_plan': {
+    case 'point_plan':
+    case 'arbre':
+    case 'surface_plan': {
       const sansOrigine = await existe(tx, sql`SELECT 1 FROM ferme f WHERE f.id = ${fermeId}::uuid AND f.origine_plan IS NULL`);
-      return sansOrigine ? invalide(PRECISION_PLAN_SANS_ORIGINE, fermeId) : null;
+      return sansOrigine ? invalide(table === 'arbre' || table === 'surface_plan' ? PRECISION_DECOR_SANS_ORIGINE : PRECISION_PLAN_SANS_ORIGINE, fermeId) : null;
     }
     case 'lieu_rangement': {
       if (!relire('batiment_id') && !relire('point_plan_id')) return null;
@@ -406,7 +482,7 @@ async function modifier(tx: TransactionDb, ctx: Contexte, e: EcriturePlanRecue, 
 }
 
 /**
- * Écriture sur l'une des cinq tables (PUT ou PATCH), dans la transaction du lot : null si
+ * Écriture sur l'une des sept tables (PUT ou PATCH), dans la transaction du lot : null si
  * acceptée, sinon le refus. `fermeDonnee` : ferme déclarée par les données (déjà vérifiée parmi
  * celles de l'utilisateur pour un PUT) ; `gerees` : fermes dont l'auteur est gérant actif.
  */
@@ -420,6 +496,38 @@ export function ecrirePlan(
 ): Promise<Refus | null> {
   if (e.op === 'PATCH') return modifier(tx, ctx, e, fermes, gerees);
   return creer(tx, ctx, e, fermeDonnee, gerees);
+}
+
+/**
+ * T111 : fin du lot, sous le verrou de chaque ferme : 2 000 arbres non supprimés au plus. Seules comptent les fermes gérées où le lot
+ * a créé ou modifié un arbre ; le refus désigne la dernière écriture d'arbre de cette ferme. Le compte est relu en base, lot compris :
+ * retirer puis poser dans le même lot passe.
+ */
+export async function verifierPlafondArbres(
+  tx: TransactionDb,
+  ecritures: readonly { readonly table: string; readonly id: string }[],
+  gerees: ReadonlySet<string>,
+): Promise<{ readonly index: number; readonly refus: Refus } | null> {
+  const rangs = new Map<string, number>();
+  ecritures.forEach((e, i) => {
+    if (e.table === 'arbre' && estUuid(e.id)) rangs.set(e.id.toLowerCase(), i);
+  });
+  if (rangs.size === 0) return null;
+  const r = await tx.execute<{ id: string; ferme_id: string }>(
+    sql`WITH touches AS (
+          SELECT id, ferme_id FROM arbre WHERE id = ANY(${sql.param([...rangs.keys()])}::uuid[]) AND ferme_id = ANY(${sql.param([...gerees])}::uuid[]) AND supprime_le IS NULL
+        ), pleines AS (
+          SELECT a.ferme_id FROM arbre a WHERE a.ferme_id IN (SELECT ferme_id FROM touches) AND a.supprime_le IS NULL
+          GROUP BY a.ferme_id HAVING count(*) > ${ARBRES_MAX_PAR_FERME}::int
+        )
+        SELECT t.id::text AS id, t.ferme_id::text AS ferme_id FROM touches t JOIN pleines USING (ferme_id)`,
+  );
+  let dernier: { readonly index: number; readonly refus: Refus } | null = null;
+  for (const l of r.rows) {
+    const index = rangs.get(l.id) ?? 0;
+    if (dernier === null || index > dernier.index) dernier = { index, refus: invalide(PRECISION_ARBRES_MAX, l.ferme_id) };
+  }
+  return dernier;
 }
 
 /** Fermes des lignes visées par un PATCH (parmi celles de l'utilisateur), pour le verrou du lot. */

@@ -9,10 +9,13 @@
  * autour), aucun chemin ni point sans origine du plan. Le gérant est vérifié par placement.ts,
  * une fois par appel, avant tout changement.
  *
+ * T111 : aussi les arbres et les surfaces (bassins, cours), mêmes règles que les chemins (validerArbre, validerSurfacePlan), et
+ * 2 000 arbres vivants au plus par ferme, comptés en fin d'appel (exigerPlafondArbres).
+ *
  * L'annulation rendue remet les valeurs d'avant, lues dans la base locale ; annuler une création
  * est une suppression douce.
  */
-import { identifiantNormalise, instantNormalise, nomDeChemin, validerChemin, validerOutil, validerPlaceRangement, validerPointPlan } from '@planif/core';
+import { ARBRES_MAX_PAR_FERME, identifiantNormalise, instantNormalise, nomDeChemin, validerArbre, validerChemin, validerOutil, validerPlaceRangement, validerPointPlan, validerSurfacePlan } from '@planif/core';
 import type { ChangementPlacement, PointPlacement, TransactionLocale } from './types.ts';
 
 /** Ce que la porte sait d'elle-même (comme ContextePlacement de placement.ts). */
@@ -21,24 +24,28 @@ export interface ContextePlan {
   readonly maintenant: () => Date;
 }
 
-export type SortePlan = 'chemin' | 'point_plan' | 'lieu_rangement' | 'place_rangement' | 'outil';
+export type SortePlan = 'chemin' | 'point_plan' | 'arbre' | 'surface_plan' | 'lieu_rangement' | 'place_rangement' | 'outil';
 type ChangementPlan = Extract<ChangementPlacement, { readonly sorte: SortePlan }>;
 
 /** Colonnes que `placer` écrit, par table (sans ferme_id ni horodatages techniques). */
 const COLONNES: Readonly<Record<SortePlan, readonly string[]>> = {
   chemin: ['nom', 'points', 'largeur_m', 'supprime_le'],
   point_plan: ['nom', 'sorte', 'x_m', 'y_m', 'supprime_le'],
+  arbre: ['x_m', 'y_m', 'rayon_m', 'hauteur_m', 'sorte', 'groupe', 'supprime_le'],
+  surface_plan: ['genre', 'nom', 'contour', 'supprime_le'],
   lieu_rangement: ['batiment_id', 'point_plan_id', 'supprime_le'],
   place_rangement: ['lieu_rangement_id', 'nom', 'supprime_le'],
   outil: ['nom', 'lieu_rangement_id', 'place_rangement_id', 'supprime_le'],
 };
 
 /** Valeur de chaque colonne quand une création ne la donne pas. */
-const DEFAUTS: Readonly<Record<string, null>> = { nom: null, supprime_le: null, batiment_id: null, point_plan_id: null, place_rangement_id: null };
+const DEFAUTS: Readonly<Record<string, null>> = { nom: null, groupe: null, supprime_le: null, batiment_id: null, point_plan_id: null, place_rangement_id: null };
 
 const QUOI: Readonly<Record<SortePlan, string>> = {
   chemin: 'Chemin',
   point_plan: 'Point du plan',
+  arbre: 'Arbre',
+  surface_plan: 'Bassin ou cour',
   lieu_rangement: 'Lieu de rangement',
   place_rangement: 'Place de rangement',
   outil: 'Outil',
@@ -56,18 +63,26 @@ const lire = <T>(tx: TransactionLocale, sql: string, parametres: readonly unknow
 const nomEnBase = (nom: string): string => nom.trim().toLowerCase();
 
 /** Le tracé rangé (texte JSON) relu en points ; illisible : rejet, rien n'est écrit. */
-function pointsLus(v: unknown): unknown {
+function pointsLus(v: unknown, quoi = 'Le tracé du chemin'): unknown {
   if (typeof v !== 'string') return v;
   try {
     return JSON.parse(v) as unknown;
   } catch {
-    return fautif('Le tracé du chemin enregistré est illisible : rien n’est modifié.');
+    return fautif(`${quoi} enregistré est illisible : rien n’est modifié.`);
   }
 }
 
+const QUOI_CONTOUR = 'Le contour du bassin ou de la cour';
+
 async function exigerOrigine(tx: TransactionLocale, ctx: ContextePlan): Promise<void> {
   const [ferme] = await lire<{ o: unknown }>(tx, 'SELECT origine_plan AS o FROM ferme WHERE id = ?', [ctx.fermeId]);
-  if (ferme === undefined || ferme.o === null) throw new Error('Posez d’abord le point de départ du plan (son origine), avant d’y tracer un chemin ou d’y poser un point.');
+  if (ferme === undefined || ferme.o === null) throw new Error('Posez d’abord le point de départ du plan (son origine), avant d’y tracer un chemin ou d’y poser un point, un arbre ou un bassin.');
+}
+
+/** T111 : 2 000 arbres non supprimés au plus dans la ferme de la porte, l'appel compris ; au-delà, tout l'appel est rejeté. */
+export async function exigerPlafondArbres(tx: TransactionLocale, ctx: ContextePlan): Promise<void> {
+  const [l] = await lire<{ n: number }>(tx, 'SELECT count(*) AS n FROM arbre WHERE ferme_id = ? AND supprime_le IS NULL', [ctx.fermeId]);
+  if ((l?.n ?? 0) > ARBRES_MAX_PAR_FERME) throw new Error('Une ferme a 2 000 arbres au plus : retirez-en avant d’en ajouter. Rien n’est écrit.');
 }
 
 /**
@@ -147,6 +162,18 @@ async function ligneValidee(tx: TransactionLocale, ctx: ContextePlan, table: Sor
       if (active) await exigerOrigine(tx, ctx);
       return { ...r.valeur, supprime_le: ligne.supprime_le };
     }
+    case 'arbre': {
+      const r = validerArbre(ligne);
+      if (!r.ok) throw new Error(r.erreur.message);
+      if (active) await exigerOrigine(tx, ctx);
+      return { ...r.valeur, supprime_le: ligne.supprime_le };
+    }
+    case 'surface_plan': {
+      const r = validerSurfacePlan({ ...ligne, contour: pointsLus(ligne.contour, QUOI_CONTOUR) });
+      if (!r.ok) throw new Error(r.erreur.message);
+      if (active) await exigerOrigine(tx, ctx);
+      return { ...r.valeur, contour: JSON.stringify(r.valeur.contour), supprime_le: ligne.supprime_le };
+    }
     case 'lieu_rangement': {
       const batiment = ligne.batiment_id;
       const point = ligne.point_plan_id;
@@ -194,10 +221,10 @@ async function ligneValidee(tx: TransactionLocale, ctx: ContextePlan, table: Sor
   return fautif('Changement inconnu.');
 }
 
-/** Valeur d'avant d'une colonne, telle que l'appelant la donne (le tracé en tableau de points). */
+/** Valeur d'avant d'une colonne, telle que l'appelant la donne (le tracé ou le contour en tableau de points). */
 function valeurRendue(colonne: string, v: unknown): unknown {
-  if (colonne !== 'points') return v ?? null;
-  const p = pointsLus(v);
+  if (colonne !== 'points' && colonne !== 'contour') return v ?? null;
+  const p = pointsLus(v, colonne === 'contour' ? QUOI_CONTOUR : undefined);
   return Array.isArray(p) ? (p as PointPlacement[]) : null;
 }
 
@@ -207,6 +234,8 @@ export async function placerElementPlan(tx: TransactionLocale, ctx: ContextePlan
   const valeurs = c.valeurs as Ligne;
   const existante = await ligneDeLaFerme(tx, ctx, table, id);
   const donnees = recues(table, valeurs, existante);
+  // T111 : un arbre ou une surface se retire à l'instant de la porte (l'éditeur n'a pas d'horloge à lui).
+  if ((table === 'arbre' || table === 'surface_plan') && existante?.supprime_le === null && typeof donnees.supprime_le === 'string') donnees.supprime_le = ctx.maintenant().toISOString();
   const ligne = await ligneValidee(tx, ctx, table, id, { ...DEFAUTS, ...existante, ...donnees }, existante);
   const colonnes = COLONNES[table];
   const instant = ctx.maintenant().toISOString();

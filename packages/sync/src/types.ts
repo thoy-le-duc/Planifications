@@ -8,7 +8,7 @@
  * (`toISOString()`), jsonb et tableaux en texte JSON. C'est aussi le format des `donnees`
  * envoyées à POST /sync/upload.
  */
-import type { Evenement, GenerateurId, Id, TypeBatiment } from '@planif/core';
+import type { Evenement, GenerateurId, GenreSurface, Id, SorteArbre, TypeBatiment } from '@planif/core';
 
 export interface TransactionLocale {
   getAll<T>(sql: string, parametres?: readonly unknown[]): Promise<T[]>;
@@ -177,6 +177,10 @@ export type ChangementPlacement =
   | { readonly sorte: 'chemin'; readonly id: string; readonly valeurs: ValeursChemin }
   /** T61 : un point du plan (point d'eau, repère), créé ou modifié. */
   | { readonly sorte: 'point_plan'; readonly id: string; readonly valeurs: ValeursPointPlan }
+  /** T111 : un arbre du plan, créé, déplacé ou retiré. */
+  | { readonly sorte: 'arbre'; readonly id: string; readonly valeurs: ValeursArbre }
+  /** T111 : un bassin ou une cour du plan, créé, modifié ou retiré. */
+  | { readonly sorte: 'surface_plan'; readonly id: string; readonly valeurs: ValeursSurfacePlan }
   /** T61 : un lieu de rangement (un bâtiment ou un point du plan), créé ou retiré. */
   | { readonly sorte: 'lieu_rangement'; readonly id: string; readonly valeurs: ValeursLieuRangement }
   /** T61 : une place nommée dans un lieu de rangement, créée, renommée ou retirée. */
@@ -238,6 +242,23 @@ export interface ValeursPointPlan {
   readonly sorte?: 'point_eau' | 'repere';
   readonly x_m?: number;
   readonly y_m?: number;
+  readonly supprime_le?: string | null;
+}
+/** T111 : `groupe` absent d'une création : null. */
+export interface ValeursArbre {
+  readonly x_m?: number;
+  readonly y_m?: number;
+  readonly rayon_m?: number;
+  readonly hauteur_m?: number;
+  readonly sorte?: SorteArbre;
+  readonly groupe?: string | null;
+  readonly supprime_le?: string | null;
+}
+export interface ValeursSurfacePlan {
+  readonly genre?: GenreSurface;
+  readonly nom?: string;
+  /** Contour en mètres du repère de la ferme ; rangé en texte JSON `[{x, y}]`. */
+  readonly contour?: readonly PointPlacement[];
   readonly supprime_le?: string | null;
 }
 export interface ValeursLieuRangement {
