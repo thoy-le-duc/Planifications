@@ -3,8 +3,6 @@
  * Contrat : ./test/contrat-planche.ts. Seules les planches comptent : ni la bâche d'une serre, ni un
  * arbre, ni un nom ne les cachent.
  */
-import { coinsRectScene } from './scene.ts';
-
 /** Sur la planche ou à moins de tant de pixels d'elle : une cible d'au moins 44 px, même pour une planche fine. */
 export const RAYON_DOIGT_PX = 22;
 /** Plus étroite que ça à l'écran, la planche est « de loin » : le tap vole vers la zone. */
@@ -39,7 +37,19 @@ function distanceAuSegment(p: PointEcran, a: PointEcran, b: PointEcran): number 
 export function plancheAuDoigt(doigt: PointEcran, volumes: readonly VolumeTouchable[], projeter: Projeter): string | null {
   let meilleure: { id: string; distance: number; axe: number } | null = null;
   for (const v of volumes) {
-    const coins = coinsRectScene(v.x, v.z, v.longueur, v.largeur, v.angle).flatMap((c) => projeter(c.x, v.hauteur, c.z) ?? []);
+    // Les quatre coins (convention de three, comme `coinsRectScene` ; refaits ici : importer la scène découperait le morceau 3D).
+    const cos = Math.cos(v.angle);
+    const sin = Math.sin(v.angle);
+    const coins = [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ].flatMap(([sx = 0, sz = 0]) => {
+      const dx = (sx * v.longueur) / 2;
+      const dz = (sz * v.largeur) / 2;
+      return projeter(v.x + dx * cos + dz * sin, v.hauteur, v.z - dx * sin + dz * cos) ?? [];
+    });
     const [a, b, c, d] = coins;
     if (a === undefined || b === undefined || c === undefined || d === undefined) continue;
     const cotes = [

@@ -381,6 +381,8 @@ export const COULEURS_REPERE_VANNE = { fond: '#1F6FB2', texte: '#FFFFFF', enCour
  */
 export const COULEURS_SERRES_3D = { ouverte: '#F2542D', fermee: '#4F8A62', texte: '#FFFFFF', chauffage: '#C62828', voile: '#F4F1E6' } as const;
 
+/** T119 : la planche choisie dans la 3D (voile et liseré). */
+export const COULEUR_CHOIX_3D = '#FFD21F';
 /** T103 : teinte d'eau mêlée aux planches qu'une vanne arrose en ce moment (statique), et lueur chaude du chauffage en marche (3D). */
 export const COULEUR_EAU_3D = '#2A8FD6';
 export const COULEUR_LUEUR_CHAUFFAGE_3D = '#FF9A3C';
