@@ -600,24 +600,24 @@ Le chantier est lancé (T100 à T104). Pour écrire T105 (dicter au champ) et T1
 - Cible de lancement : maraîchage diversifié seul, ou aussi hors-sol et serre dès le départ ?
 - Fourchette de prix visée par ferme et par mois.
 
-## Q63 — Qu'est-ce qui t'empêche d'utiliser l'appli chaque matin ? (2026-12-18)
+### Q63 — Qu'est-ce qui t'empêche d'utiliser l'appli chaque matin ? (posée le 2026-12-18)
 
 La phase 1 se termine quand tu t'en sers chaque jour pendant un mois. Depuis le changement de méthode, la boucle a surtout produit du travail invisible (tu l'as dit le 18 décembre). Pour que les prochains tickets te servent, dis ce qui te bloque aujourd'hui : le placement des serres, le plan de culture, la saisie au champ, la vitesse, autre chose ? Même une liste en vrac suffit : la boucle en fera des tickets visibles, en tête du backlog.
 
-## Q64 — Serre-module : retirer une serre qui a un historique d'ouvrants (2026-12-20)
+### Q64 — Serre-module : retirer une serre qui a un historique d'ouvrants (posée le 2026-12-20)
 
 Depuis T112c, une serre qui a déjà un historique « état d'abri » (ouvrants, bâche…) ne peut plus être retirée ni regroupée dans un module : sinon cet historique deviendrait invisible. Conséquence : si F, M ou E ont un historique, la serre à légumes ne se regroupe pas. Préfères-tu (a) garder ce refus, (b) autoriser le retrait en gardant l'historique consultable sur l'ancienne serre, ou (c) rattacher l'historique au module lors du regroupement ? Et (question de T112c) un équipier doit-il pouvoir déplacer une zone sans chapelles d'une serre à une autre ? Aujourd'hui le serveur l'accepte et le téléphone le réserve au gérant.
 
-## Q65 — Arrosage en 3D : heure de début d'un apport (2026-12-21)
+### Q65 — Arrosage en 3D : heure de début d'un apport (posée le 2026-12-21)
 
 Depuis T103, une vanne s'allume dans la 3D pendant un apport. Comme la saisie d'un apport n'a pas d'heure de début, l'appli prend l'heure à laquelle tu l'as saisi. Si tu saisis après avoir arrosé, la vanne s'allume au mauvais moment (ou pas du tout). Veux-tu (a) garder ça, (b) un champ « commencé à » dans la saisie d'apport (prérempli avec l'heure actuelle), ou (c) attendre l'irrigation en direct (T106) ?
 
-## Q66 — La ferme s'anime : d'où viennent les chiffres du magasin ? (2026-12-21)
+### Q66 — La ferme s'anime : d'où viennent les chiffres du magasin ? (posée le 2026-12-21)
 
 Pour T118 (tracteurs et voitures dans la 3D) : (1) les voitures « selon le chiffre d'affaires et le nombre de clients » demandent ces chiffres, que l'appli n'a pas. D'où viendraient-ils : ta caisse (laquelle ?), un tableur importé, une saisie du soir ? (2) Les tracteurs : simple décor qui circule sur les chemins, ou les vrais travaux du jour (un tracteur va vers la planche à travailler) ? (3) D'accord pour que tout s'arrête après 10 s sans toucher l'écran et en qualité « Champ », pour la batterie au champ ?
 
-**Réponse (2026-12-21)** : « magasin plus tard, tu mettras des aléatoires pour le moment en circulation. C'est de l'artifice pour le moment. La nuit, il faut des éclairages. » Point (3) sans réponse : la boucle garde la pause après 10 s sans geste, et l'animation reste aussi en qualité « Champ ».
+Réponse (2026-12-21) : « magasin plus tard, tu mettras des aléatoires pour le moment en circulation. C'est de l'artifice pour le moment. La nuit, il faut des éclairages. » Point (3) sans réponse : la boucle garde la pause après 10 s sans geste, et l'animation reste aussi en qualité « Champ ».
 
-## Q67 — Tes arbres, bassins et cours : le fichier de plan (2026-12-22)
+### Q67 — Tes arbres, bassins et cours : le fichier de plan (posée le 2026-12-22)
 
 L'appli sait maintenant importer les arbres, les bassins et les cours (T111). Le relevé de ta ferme (171 arbres, 3 bassins, 3 cours) a été fait dans une autre conversation : la boucle n'a pas ce fichier. Peux-tu demander là-bas un fichier au format de `docs/plan-prepare.md`, avec les clés `arbres` et `surfaces`, puis l'importer (« Ajouter → Importer un plan ») ? Garde les bâtiments dans le fichier : l'import s'en sert pour se caler, sans rien recréer.
