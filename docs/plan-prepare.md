@@ -17,6 +17,8 @@ Le fichier se lit sur l'appareil : il n'est ni envoyé ni gardé en dehors du br
 - **Calé sur un bâtiment déjà placé** (par défaut, quand un bâtiment du plan est déjà dans la ferme sous le même nom) : le plan tourne de « cap dans la ferme − cap dans le plan » autour de ce bâtiment, qui va à sa place dans la ferme. Tout le reste tombe à sa place. Un bâtiment étant le même retourné, « Retourner de 180° » ajoute un demi-tour autour du même point.
 - **Au centre de la vue** : le centre du rectangle englobant le plan va au centre de la vue, et le plan tourne de l'orientation choisie (0 à 359°, sens horaire) autour de ce centre.
 
+**Si la ferme a déjà des arbres** (T111), et qu'un bâtiment du plan y est reconnu, le calage sur ce bâtiment est choisi par défaut, même quand le fichier a une clé `reperes` : un arbre ne se reconnaît qu'à sa place, et deux touchers décalés de 50 cm les doubleraient tous. Si l'on choisit quand même « 2 points sur la photo » ou « Centre de la vue », la fiche avertit que les arbres déjà là peuvent être créés en double, sans bloquer.
+
 Dans tous les cas, le plan se pose en entier, puis on retire ce qui est déjà dans la ferme (voir plus bas).
 
 ## Exemple (fictif)
@@ -122,6 +124,7 @@ Rien n'est importé tant qu'il reste une erreur. Les erreurs sont listées en un
 - Un fichier de plus de 1 Mo est refusé sans être lu.
 - Un plan de plus de 500 éléments (bâtiments + zones + planches) est refusé avant d'en lire un seul : coupez-le en deux fichiers. Les arbres et les surfaces ont leur propre limite : 1 000 en tout par fichier.
 - Une ferme a 2 000 arbres au plus, ceux déjà présents compris. Au-delà, « Poser » reste désactivé.
+- En deux points, dans une ferme qui a déjà des arbres, on ne sait qu'après les deux touchers lesquels sont déjà là : la fiche avertit d'abord, puis les limites de 500 écritures et de 2 000 arbres sont vérifiées, et rien n'est posé si elles sont dépassées.
 - Un plan vide (ni bâtiment, ni zone, ni planche, ni arbre, ni surface) est refusé.
 - À la pose, l'enregistrement compte une écriture par élément (arbres et surfaces compris) et une par contour de zone. Au-delà de 500 avec ce qui est déjà au brouillon, « Poser » reste désactivé et le compte s'affiche.
 - Un plan dont tout est déjà dans la ferme ne pose rien : il n'y a rien à créer.
