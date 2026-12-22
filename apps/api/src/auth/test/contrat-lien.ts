@@ -55,8 +55,9 @@
  *   acceptée, même retirée, ou une session). Alors le mot de passe n'est JAMAIS écrit, il doit
  *   correspondre. Sinon (adresse inconnue, ou compte créé par la seule ancienne invitation) : le
  *   mot de passe saisi devient le sien. Ensuite : membre accepté de la ferme avec le rôle du
- *   lien (ligne invitée ou retirée reprise). Déjà membre actif : son rôle ne change pas. Ne
- *   ferme aucune session, n'accepte aucune autre invitation.
+ *   lien (ligne invitée ou retirée reprise). Déjà membre actif : son rôle ne change pas et
+ *   ses sessions restent. Compte existant qui REJOINT la ferme : ses autres sessions sont fermées
+ *   (relecture). N'accepte aucune autre invitation.
  * REMISE À ZÉRO. Écrit le mot de passe (créé ou remplacé), révoque toutes les sessions du
  *   compte, efface les échecs de l'adresse, puis ouvre une session neuve. Rôle inchangé.
  * Accepter est atomique : un lien sert au plus une fois, même en parallèle.

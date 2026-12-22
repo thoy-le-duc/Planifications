@@ -99,4 +99,17 @@ describe('T124 : ouvrir un lien dans l’appli', () => {
     expect(conteneur.querySelector('input[type="password"]')).toBeNull();
     expect(localStorage.getItem(CLE_SESSION)).toBe('session-du-gerant');
   });
+
+  it('lien mort : dit aussi quoi faire si le mot de passe est déjà choisi (réponse perdue au champ)', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(json(410, { erreur: 'lien_invalide' })));
+    await ouvrir();
+    expect(conteneur.textContent).toContain('Si vous avez déjà choisi votre mot de passe, connectez-vous.');
+  });
+
+  it('compte existant : prévenu que ses autres téléphones devront se reconnecter, et du mot de passe connu d’un autre', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(json(200, { ...vu, compteExistant: true })));
+    await ouvrir();
+    expect(conteneur.textContent).toContain('autres téléphones');
+    expect(conteneur.textContent).toContain('choisissez-en un nouveau');
+  });
 });

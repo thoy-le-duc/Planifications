@@ -9,6 +9,7 @@ import { creerApp } from '../app.ts';
 import { ajouterMembre, creerBaseJetable, decrireAvecBase, type BaseJetable } from '../sync/test/base-jetable.ts';
 import { genererCleSignature } from './index.ts';
 import { LIENS_PAR_HEURE } from './liens.ts';
+import { empreinteCode } from './secrets.ts';
 import type { LienCree } from './test/contrat-lien.ts';
 
 const MDP = 'cheval-de-labour-42';
@@ -84,6 +85,85 @@ decrireAvecBase('T124')('T124 : liens d’accès, compléments', { timeout: 60_0
     const [premier, second] = [await f.remise(), await f.remise()];
     expect((await poster('/liens/accepter', { jeton: premier.jeton, motDePasse: 'nouveau-mot-de-passe' })).status).toBe(200);
     expect((await poster('/liens/accepter', { jeton: second.jeton, motDePasse: 'encore-un-autre-mot' })).status).toBe(410);
+  });
+
+  const adresseDe = async (id: string): Promise<string> =>
+    (await base.pool.query<{ email: string }>(`SELECT email FROM utilisateur WHERE id = $1`, [id])).rows[0]?.email ?? '';
+
+  it('déjà membre actif : un lien accepté ne ferme pas ses autres sessions', async () => {
+    const f = await fermeEtSalarie();
+    const email = await adresseDe(f.salarie.utilisateurId);
+    const lien = (await (await poster(`/fermes/${f.fermeId}/liens`, { email, role: 'equipier' }, f.gerant.jetonAcces)).json()) as LienCree;
+    expect((await poster('/liens/accepter', { jeton: lien.jeton, motDePasse: MDP })).status).toBe(200);
+    expect((await poster('/auth/renouveler', { jetonRenouvellement: f.salarie.jetonRenouvellement })).status).toBe(200);
+  });
+
+  /**
+   * Ordre des verrous : le compte d'abord. Une autre transaction tient le compte `tenu` ; `action`
+   * doit attendre SANS tenir déjà d'adhésion, sinon deux demandes croisées s'interbloquent.
+   */
+  async function attendSansTenirAdhesion(tenu: string, adhesionsDe: string, action: () => Promise<Response>): Promise<Response> {
+    const [bloqueur, temoin] = [await base.pool.connect(), await base.pool.connect()];
+    let reponse: Promise<Response> | null = null;
+    try {
+      await bloqueur.query('BEGIN');
+      await bloqueur.query(`SELECT 1 FROM utilisateur WHERE id = $1 FOR UPDATE`, [tenu]);
+      reponse = action();
+      const attend = async (): Promise<boolean> =>
+        (await temoin.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rows.length > 0;
+      for (let i = 0; i < 100 && !(await attend()); i++) await new Promise((fin) => setTimeout(fin, 50));
+      expect(await attend(), 'la demande attend le compte').toBe(true);
+      await expect(temoin.query(`SELECT 1 FROM membre WHERE utilisateur_id = $1 FOR UPDATE NOWAIT`, [adhesionsDe]), 'aucune adhésion tenue').resolves.toBeDefined();
+    } finally {
+      await bloqueur.query('ROLLBACK');
+      bloqueur.release();
+      temoin.release();
+      await reponse;
+    }
+    return reponse;
+  }
+
+  it('/auth/verifier prend le compte avant les adhésions, comme /liens/accepter', async () => {
+    const f = await fermeEtSalarie();
+    const invite = await session();
+    await ajouterMembre(base.pool, invite.utilisateurId, f.fermeId, { etat: 'invite', invitePar: f.gerant.utilisateurId });
+    const email = await adresseDe(invite.utilisateurId);
+    const code = '123456';
+    await base.pool.query(`INSERT INTO code_connexion (id, email, code_hache, expire_le, cree_le) VALUES ($1, $2, $3, now() + interval '5 minutes', now())`, [
+      randomUUID(),
+      email,
+      empreinteCode(code),
+    ]);
+    const res = await attendSansTenirAdhesion(invite.utilisateurId, invite.utilisateurId, () => poster('/auth/verifier', { email, code }));
+    expect(res.status).toBe(200);
+  });
+
+  it('/liens/accepter prend les comptes avant l’adhésion du gérant créateur', async () => {
+    const f = await fermeEtSalarie();
+    const lien = await f.remise();
+    const res = await attendSansTenirAdhesion(f.salarie.utilisateurId, f.gerant.utilisateurId, () =>
+      poster('/liens/accepter', { jeton: lien.jeton, motDePasse: 'nouveau-mot-de-passe' }),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it('sans relais d’e-mail, l’ancienne invitation ne s’accepte jamais par code : aucun code n’existe', async () => {
+    const f = await fermeEtSalarie();
+    const email = `t124-${randomUUID()}@ferme.fr`;
+    expect((await poster(`/fermes/${f.fermeId}/membres`, { email }, f.gerant.jetonAcces)).status).toBe(201);
+    // Un gérant voisin a posé le mot de passe de ce compte par un lien qu'il a ouvert lui-même.
+    const voisin = await fermeEtSalarie();
+    const lien = (await (await poster(`/fermes/${voisin.fermeId}/liens`, { email, role: 'equipier' }, voisin.gerant.jetonAcces)).json()) as LienCree;
+    const pose = (await (await poster('/liens/accepter', { jeton: lien.jeton, motDePasse: MDP })).json()) as Session;
+
+    expect((await poster('/auth/code', { email })).status).toBe(503);
+    expect((await base.pool.query(`SELECT 1 FROM code_connexion WHERE email = $1`, [email])).rows).toEqual([]);
+    expect((await poster('/auth/verifier', { email, code: '123456' })).status).toBe(401);
+    expect((await poster('/auth/mot-de-passe', { email, motDePasse: MDP })).status).toBe(200);
+    const { rows } = await base.pool.query<{ etat: string }>(`SELECT etat FROM membre WHERE ferme_id = $1 AND utilisateur_id = $2`, [f.fermeId, pose.utilisateurId]);
+    expect(rows).toEqual([{ etat: 'invite' }]);
+    const lue = await app.request(`/fermes/${f.fermeId}`, { headers: { authorization: `Bearer ${pose.jetonAcces}` } });
+    expect(lue.status).toBe(404);
   });
 
   it('au plus 50 liens par gérant et par heure', async () => {

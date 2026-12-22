@@ -379,7 +379,7 @@ decrireAvecBase('T124')('T124 : liens d’accès (API)', { timeout: 60_000 }, ()
   // --- Règle 3 : un lien ne change jamais le mot de passe d'un compte existant --------------
 
   describe('règle 3 : adresse qui a déjà un compte', () => {
-    it('mot de passe faux : 401, rien ne change, le lien reste ; le bon : il rejoint, mot de passe et sessions intacts', async () => {
+    it('mot de passe faux : 401, rien ne change, le lien reste ; le bon : il rejoint, mot de passe intact, ses autres sessions fermées', async () => {
       const a = await nouvelleFerme();
       const b = await nouvelleFerme('Voisine');
       const salarie = await membre(b);
@@ -395,7 +395,9 @@ decrireAvecBase('T124')('T124 : liens d’accès (API)', { timeout: 60_000 }, ()
       expect(s.utilisateurId).toBe(salarie.utilisateurId);
       expect(await empreinte(salarie.email)).toBe(avant);
       expect((await adhesions(salarie.email)).map((m) => m.ferme_id).sort()).toEqual([a.fermeId, b.fermeId].sort());
-      expect((await renouveler(salarie)).status).toBe(200);
+      // Relecture : une session gardée par le gérant de B ne doit pas lire la ferme A.
+      await refuse(await renouveler(salarie), 401, 'jeton_invalide');
+      expect((await renouveler(s)).status).toBe(200);
     });
 
     it('compte d’une autre ferme sans mot de passe (d’avant T94) : le lien ne lui en pose jamais un', async () => {
