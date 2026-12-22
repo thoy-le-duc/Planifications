@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# T123 : restaure une sauvegarde dans une base VIDE.
+#   DATABASE_URL_RESTAURATION=… bash scripts/sauvegarde/restaurer.sh <fichier.dump.age> <fichier-cle-privee>
+#
+# - La cible vient de DATABASE_URL_RESTAURATION seule : jamais de DATABASE_URL ni de
+#   DATABASE_URL_PRODUCTION. Une base qui contient déjà une table est refusée.
+# - Le fichier est déchiffré en entier avant toute écriture : age refuse une copie abîmée, tronquée
+#   ou modifiée. Tables et données passent en une transaction : tout, ou rien.
+# - Rôles : une copie de base ne contient pas les comptes du serveur. Les deux que l'appli connaît
+#   (agent_lecture, powersync_role), s'ils manquent, sont créés SANS connexion ni mot de passe : la
+#   restauration aboutit sur un serveur neuf et personne n'entre tant que Théophane n'a pas reposé
+#   leurs mots de passe (docs/mise-en-ligne.md, étape 10). Un rôle existant n'est pas modifié. Tout
+#   autre rôle absent arrête le script, avant toute écriture, en le nommant : on ne crée pas un
+#   compte que l'on ne connaît pas.
+# - Droits repris à part, car ils dépendent du serveur : les droits par défaut (tables à venir) sont
+#   posés au nom du compte qui restaure ; ceux des fonctions de Postgres (pg_catalog) sont tentés,
+#   et le script dit s'ils ne sont pas passés (compte non superutilisateur, comme chez Neon).
+#
+# Aucune adresse ni clé affichée. La copie en clair reste dans un dossier temporaire, effacé à la fin.
+set -euo pipefail
+set +x
+umask 077
+
+ici="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=scripts/sauvegarde/commun.sh
+source "$ici/commun.sh"
+
+abandonner() {
+  echo "RESTAURATION NON FAITE : $1" >&2
+  exit 1
+}
+
+if [ $# -ne 2 ]; then
+  echo "usage : bash scripts/sauvegarde/restaurer.sh <fichier.dump.age> <fichier-cle-privee>" >&2
+  exit 2
+fi
+fichier="$1"
+cle_privee="$2"
+cible="${DATABASE_URL_RESTAURATION:-}"
+unset DATABASE_URL DATABASE_URL_PRODUCTION DATABASE_URL_RESTAURATION
+
+[ -n "$cible" ] || abandonner "DATABASE_URL_RESTAURATION absente (l'adresse d'une base VIDE, jamais celle de la production)"
+[ -f "$fichier" ] || abandonner "fichier de sauvegarde introuvable"
+[ -f "$cle_privee" ] || abandonner "fichier de la clé privée introuvable"
+exiger_outils pg_restore psql || abandonner "outils manquants"
+
+dossier="$(mktemp -d "${TMPDIR:-/tmp}/planif-restauration.XXXXXX")"
+trap 'rm -rf "$dossier"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+erreurs="$dossier/erreurs"
+export PGCONNECT_TIMEOUT=30
+
+requete() { # psql sans fichier de réglages personnel, arrêt à la première erreur
+  pg psql --no-psqlrc --no-password --quiet --tuples-only --no-align --set=ON_ERROR_STOP=1 "$@" --dbname="$cible" 2>"$erreurs"
+}
+
+# ── La cible doit être vide.
+nombre="$(requete --command="
+  SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE c.relkind IN ('r', 'p', 'f', 'v', 'm', 'S')
+     AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'
+     AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')")" ||
+  abandonner "base cible inaccessible, $(cause_postgres "$erreurs")"
+[ "$nombre" = 0 ] || abandonner "la base cible n'est pas vide : rien n'a été modifié. Créer une base neuve et recommencer"
+
+# ── Déchiffrement complet et contrôle, avant toute écriture.
+copie="$dossier/copie.dump"
+age --decrypt --identity "$cle_privee" --output "$copie" "$fichier" 2>/dev/null ||
+  abandonner "déchiffrement refusé : mauvaise clé privée, ou fichier abîmé, incomplet ou modifié. La base cible est intacte"
+pg pg_restore --list "$copie" >"$dossier/sommaire" 2>"$erreurs" ||
+  abandonner "copie illisible, $(cause_postgres "$erreurs")"
+
+# ── Tri du sommaire : le gros de la copie, les droits par défaut, les droits des fonctions système.
+entree='^[0-9]+; [0-9]+ [0-9]+ '
+grep -E "${entree}DEFAULT ACL " "$dossier/sommaire" >"$dossier/defaut.liste" || true
+grep -E "${entree}ACL (pg_catalog|information_schema) " "$dossier/sommaire" >"$dossier/systeme.liste" || true
+grep -Ev "${entree}(DEFAULT ACL|ACL (pg_catalog|information_schema)) " "$dossier/sommaire" >"$dossier/principal.liste" || true
+grep -E "${entree}ACL " "$dossier/principal.liste" >"$dossier/droits.liste" || true
+grep -Eq "${entree}TABLE " "$dossier/principal.liste" || abandonner "la copie ne contient aucune table"
+
+en_sql() { # <nom> : les entrées de <nom>.liste écrites en SQL dans <nom>.sql
+  : >"$dossier/$1.sql"
+  [ ! -s "$dossier/$1.liste" ] ||
+    pg pg_restore --no-owner --use-list="$dossier/$1.liste" --file="$dossier/$1.sql" "$copie" 2>"$erreurs" ||
+    abandonner "copie illisible, $(cause_postgres "$erreurs")"
+}
+en_sql defaut
+en_sql systeme
+en_sql droits
+
+# Droits par défaut : seuls ceux des deux comptes de l'appli, au nom du compte qui restaure. Ceux que
+# l'hébergeur pose pour lui (cloud_admin chez Neon) seraient refusés, et ne servent pas à l'appli.
+sed -nE 's/^ALTER DEFAULT PRIVILEGES FOR ROLE ("([^"]|"")+"|[^ ]+) (.* TO (agent_lecture|powersync_role);)$/ALTER DEFAULT PRIVILEGES \3/p' \
+  "$dossier/defaut.sql" >"$dossier/defaut-appli.sql"
+
+# ── Rôles cités par la copie et absents du serveur.
+{
+  sed -nE 's/^(GRANT .* TO|REVOKE .* FROM) ("([^"]|"")+"|[^" ;]+)( WITH GRANT OPTION)?;$/\2/p' "$dossier/droits.sql"
+  sed -nE 's/.* TO (agent_lecture|powersync_role)( WITH GRANT OPTION)?;$/\1/p' "$dossier/systeme.sql" "$dossier/defaut-appli.sql"
+} | grep -vx PUBLIC | sort -u >"$dossier/roles" || true
+a_creer=""
+inconnus=""
+while IFS= read -r role; do
+  existe="$(requete --command="SELECT to_regrole('$(printf '%s' "$role" | sed "s/'/''/g")') IS NOT NULL" </dev/null)" ||
+    abandonner "lecture des rôles impossible, $(cause_postgres "$erreurs")"
+  [ "$existe" = t ] && continue
+  case "$role" in
+    agent_lecture | powersync_role) a_creer="$a_creer $role" ;;
+    *) inconnus="$inconnus $role" ;;
+  esac
+done <"$dossier/roles"
+[ -z "$inconnus" ] || abandonner "rôles cités par la copie et absents de ce serveur :$inconnus. Rien n'a été modifié. Les créer (CREATE ROLE … NOLOGIN;) si on les reconnaît, puis recommencer"
+
+for role in $a_creer; do
+  reglages=""
+  # Mêmes réglages que les migrations 0050 et 0051, notées comme déjà passées dans la copie.
+  [ "$role" != agent_lecture ] || reglages="
+    ALTER ROLE agent_lecture CONNECTION LIMIT 3;
+    ALTER ROLE agent_lecture SET default_transaction_read_only = on;
+    ALTER ROLE agent_lecture SET statement_timeout = '10s';
+    ALTER ROLE agent_lecture SET idle_in_transaction_session_timeout = '30s';
+    ALTER ROLE agent_lecture SET idle_session_timeout = '10min';"
+  requete --single-transaction --command="
+    CREATE ROLE $role NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;$reglages" ||
+    abandonner "création du rôle $role impossible, $(cause_postgres "$erreurs")"
+done
+
+# ── Restauration, en une transaction.
+if ! pg pg_restore --no-password --no-owner --exit-on-error --single-transaction \
+  --use-list="$dossier/principal.liste" --dbname="$cible" "$copie" >/dev/null 2>"$erreurs"; then
+  abandonner "$(cause_postgres "$erreurs"). La base cible est restée vide"
+fi
+requete --single-transaction --file="$dossier/defaut-appli.sql" >/dev/null ||
+  { echo "RESTAURATION INCOMPLÈTE : données restaurées, mais droits par défaut non posés, $(cause_postgres "$erreurs"). Recommencer dans une base neuve" >&2; exit 1; }
+
+refus=0
+if [ -s "$dossier/systeme.sql" ]; then
+  requete --set=ON_ERROR_STOP=0 --file="$dossier/systeme.sql" >/dev/null ||
+    { echo "RESTAURATION INCOMPLÈTE : données restaurées, puis $(cause_postgres "$erreurs"). Recommencer dans une base neuve" >&2; exit 1; }
+  refus="$(grep -Ec '(ERROR|WARNING|ERREUR|ATTENTION):' "$erreurs" || true)"
+fi
+
+echo "Restauration terminée : $(grep -Ec "${entree}TABLE DATA " "$dossier/principal.liste" || true) tables."
+if [ -n "$a_creer" ]; then
+  echo "Rôles créés sans connexion ni mot de passe :$a_creer. Les rouvrir : docs/mise-en-ligne.md, étape 10, « Si la vraie base est perdue »."
+fi
+if [ "$refus" -gt 0 ]; then
+  echo "Droits de fonctions de Postgres non repris par ce serveur : $refus. Données non concernées. Faire la vérification de l'étape 9 du guide avant de rouvrir la synchro et l'agent."
+fi
