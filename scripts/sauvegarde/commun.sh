@@ -87,19 +87,17 @@ compter_lignes() {
       END { printf "ferme=%d serie=%d evenement=%d emplacement=%d", n["ferme"], n["serie"], n["evenement"], n["emplacement"] }'
 }
 
-# Pied de fichier : 128 octets en clair après la partie chiffrée, des nombres et rien d'autre. La
-# sauvegarde de la nuit n'a pas la clé privée : c'est le seul moyen pour elle de relire les anciens
-# comptages. Il n'est pas signé, mais la restauration recompte et refuse s'il ne dit pas la vérité.
-TAILLE_PIED=128
-ecrire_pied() { printf '\n%-126s\n' "planif-lignes 1 $1"; }
+# Fichier voisin « <copie>.lignes » : une ligne de texte en clair, des nombres et rien d'autre. La
+# sauvegarde de la nuit n'a pas la clé privée : elle ne peut relire les anciens comptages qu'ainsi. La
+# copie, elle, reste un fichier age ordinaire. Le comptage n'est pas signé : la restauration recompte.
+ecrire_comptage() { printf 'planif-lignes 1 %s\n' "$1"; }
 
-# lire_pied <fichier> <brouillon> : le comptage, ou échec si le fichier n'en porte pas (copie d'avant
-# T123b). Lecture stricte : les 128 octets doivent être exactement ceux qu'écrirait ecrire_pied.
-lire_pied() {
+# lire_comptage <fichier> : « ferme=… emplacement=… », ou échec. Lecture stricte : le fichier doit être
+# exactement celui qu'écrirait ecrire_comptage.
+lire_comptage() {
   local lignes
-  tail -c "$TAILLE_PIED" "$1" >"$2"
-  lignes="$(LC_ALL=C sed -nE 's/^planif-lignes 1 (ferme=[0-9]{1,10} serie=[0-9]{1,10} evenement=[0-9]{1,10} emplacement=[0-9]{1,10}) *$/\1/p' "$2" 2>/dev/null)" || return 1
+  lignes="$(LC_ALL=C sed -nE 's/^planif-lignes 1 (ferme=[0-9]{1,10} serie=[0-9]{1,10} evenement=[0-9]{1,10} emplacement=[0-9]{1,10})$/\1/p' "$1" 2>/dev/null)" || return 1
   [ -n "$lignes" ] || return 1
-  ecrire_pied "$lignes" | cmp -s - "$2" || return 1
+  ecrire_comptage "$lignes" | cmp -s - "$1" || return 1
   printf '%s' "$lignes"
 }

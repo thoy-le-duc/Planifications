@@ -48,7 +48,7 @@ export type Lignes = Readonly<Record<Table, number>>;
 export interface Objet {
   readonly nom: string;
   readonly taille: number;
-  /** Lignes comptées dans la copie ; absent des copies d'avant T123b. */
+  /** Lignes comptées dans la copie ; absent si son fichier de comptage manque ou est illisible. */
   readonly lignes?: Lignes | undefined;
 }
 
@@ -114,8 +114,13 @@ export function prevoirMenage(objets: readonly Objet[], nouvelle: string, mainte
   const bonnes: typeof copies = [];
   const suspectes: typeof copies = [];
   for (const copie of copies) {
-    const debut = Math.max((bonnes.at(-1)?.instant ?? 0) - JOURS_GARDES * JOUR_MS, copie.instant >= depuis ? depuis : -Infinity);
-    const references = bonnes.filter(({ instant }) => instant >= debut);
+    const recentes = (liste: typeof copies): typeof copies => {
+      const debut = Math.max((liste.at(-1)?.instant ?? 0) - JOURS_GARDES * JOUR_MS, copie.instant >= depuis ? depuis : -Infinity);
+      return liste.filter(({ instant }) => instant >= debut);
+    };
+    const references = recentes(bonnes);
+    // Des nuits sans comptage ne font pas oublier les derniers nombres connus.
+    const comptees = recentes(bonnes.filter((b) => b.lignes !== undefined));
     let lourde: (typeof copies)[number] | null = null;
     for (const r of references) if (lourde === null || r.taille >= lourde.taille) lourde = r;
     const baisse = lourde !== null && copie.taille * 2 < lourde.taille ? { nom: lourde.nom, taille: lourde.taille } : null;
@@ -123,7 +128,7 @@ export function prevoirMenage(objets: readonly Objet[], nouvelle: string, mainte
     const pertes =
       lignes === undefined
         ? []
-        : TABLES.map((table) => ({ table, avant: Math.max(0, ...references.map((r) => r.lignes?.[table] ?? 0)), maintenant: lignes[table] })).filter(
+        : TABLES.map((table) => ({ table, avant: Math.max(0, ...comptees.map((r) => r.lignes?.[table] ?? 0)), maintenant: lignes[table] })).filter(
             (p) => tropPerdu(p.table, p.avant, p.maintenant),
           );
     if (baisse === null && pertes.length === 0) {
@@ -139,6 +144,32 @@ export function prevoirMenage(objets: readonly Objet[], nouvelle: string, mainte
     baisse: null,
     aEffacer: [...sauvegardesAEffacer(noms(bonnes), maintenant), ...noms(suspectes.filter(({ instant }) => instant < limite))].sort(),
   };
+}
+
+const COMPTAGE = '.lignes';
+
+/**
+ * Fichiers de comptage à effacer : ceux des copies effacées, et les orphelins (copie disparue) de plus
+ * de 30 jours. Un orphelin n'est jamais une sauvegarde : il ne compte ni parmi les 7 dernières, ni
+ * comme référence.
+ */
+export function comptagesAEffacer(noms: readonly string[], copiesEffacees: readonly string[], maintenant: Date): string[] {
+  const limite = maintenant.getTime() - JOURS_GARDES * JOUR_MS;
+  return noms
+    .filter((nom) => {
+      if (!nom.endsWith(COMPTAGE)) return false;
+      const copie = nom.slice(0, -COMPTAGE.length);
+      const instant = instantDe(copie);
+      if (instant === null) return false;
+      return copiesEffacees.includes(copie) || (!noms.includes(copie) && instant < limite);
+    })
+    .sort();
+}
+
+/** « -100 % » ; jamais les nombres : les journaux des workflows sont publics. */
+function enPourcentage({ avant, maintenant }: Perte): string {
+  const baisse = Math.floor(((avant - maintenant) / avant) * 100);
+  return baisse === 0 ? 'moins de 1 % perdu' : `-${String(baisse)} %`;
 }
 
 /** Comptages relevés par sauvegarder.sh : « <nom> ferme=1 serie=2 evenement=3 emplacement=4 » par ligne. */
@@ -170,11 +201,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const objets = lireListe(readFileSync(0, 'utf8')).map((objet) => ({ ...objet, lignes: comptages.get(objet.nom) }));
   const { baisse, pertes = [], aEffacer } = prevoirMenage(objets, nouvelle, new Date());
   if (baisse !== null || pertes.length > 0) {
-    const causes = pertes.map((p) => `lignes de ${p.table} : ${String(p.avant)} → ${String(p.maintenant)}`);
-    if (baisse !== null) causes.push(`moins de la moitié du poids de ${baisse.nom} (${String(baisse.taille)} octets)`);
+    const causes = pertes.map((perte) => `${perte.table} : ${enPourcentage(perte)}`);
+    if (baisse !== null) causes.push(`moins de la moitié du poids de ${baisse.nom}`);
     console.log(causes.join(' ; '));
     process.exitCode = 3;
   } else {
-    for (const nom of aEffacer) console.log(nom);
+    // Les copies d'abord : coupé en route, il ne reste que des comptages orphelins, effacés plus tard.
+    const noms = objets.map(({ nom }) => nom);
+    for (const nom of [...aEffacer, ...comptagesAEffacer(noms, aEffacer, new Date())]) console.log(nom);
   }
 }

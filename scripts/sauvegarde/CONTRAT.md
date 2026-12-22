@@ -49,7 +49,8 @@ sur une machine sans lui s'il est installé par `installer-outils.sh`.
 ## Fichiers rangés
 
 - Nom : `planif-AAAAMMJJTHHMMSSZ.dump.age` (UTC), à la racine de l'espace.
-- Contenu : `pg_dump` au format personnalisé, chiffré par `age`, puis le comptage (ci-dessous). Rien d'autre n'est envoyé.
+- Contenu : `pg_dump` au format personnalisé, chiffré par `age` : un fichier `age` ordinaire, lisible par l'outil standard.
+- À côté, `<copie>.lignes` : le comptage (ci-dessous). Rien d'autre n'est envoyé.
 - Taille relue différente de la taille envoyée : sortie non nulle, l'objet qui vient d'être envoyé
   est effacé (il compterait sinon parmi les 7 dernières réussies), rien d'autre.
 - Base sans aucune ferme (lue dans la copie) : échec, rien n'est envoyé ni effacé.
@@ -73,15 +74,22 @@ aujourd'hui : une alerte ignorée ne s'éteint pas seule). Suspecte si :
 - `serie` ou `emplacement` a perdu plus d'un quart ET au moins 10 lignes, ou tombe à zéro depuis 5 au moins.
 
 Elle est alors gardée, sortie non nulle, rien n'est effacé, les nuits suivantes aussi (elle ne sert pas de
-référence). Copie sans comptage (avant T123b) : seul le poids est comparé. Reprise : les nombres reviennent, ou un
+référence). Copie sans comptage : seul le poids est comparé.
+Le message nomme la table et le pourcentage de baisse, jamais les nombres (journaux publics). Reprise : les nombres reviennent, ou un
 fichier témoin `planif-baisse-voulue-AAAAMMJJ`, avec ou sans extension (même `.txt.txt`), posé à la main dans l'espace, dit que les copies d'avant
 ce jour (UTC) ne servent plus de référence. Témoin daté du futur ou mal daté : ignoré.
 
-Comptage : les 128 derniers octets du fichier, en clair, soit une ligne vide, puis
-`planif-lignes 1 ferme=N serie=N evenement=N emplacement=N` complété par des espaces, et un retour à la ligne.
-Que des nombres. Toutes les lignes comptent, y compris celles marquées supprimées. La sauvegarde le relit
-dans les copies gardées ; la restauration recompte dans la copie et refuse si les nombres diffèrent, ou dit
-« sans comptage » s'il manque. Sans le script : retirer ces 128 octets, puis `age --decrypt`.
+Comptage : le fichier voisin `<copie>.lignes` contient une ligne de texte en clair,
+`planif-lignes 1 ferme=N serie=N evenement=N emplacement=N`. Toutes les lignes comptent, y compris celles
+marquées supprimées.
+
+- Envoyé après la copie vérifiée, puis relu à l'identique ; raté : sortie non nulle, la copie reste, rien n'est effacé.
+- Absent ou illisible : ignoré par la sauvegarde (signalé s'il est illisible), qui garde pour référence les
+  derniers comptages connus.
+- Effacé juste après sa copie. Orphelin (copie disparue) : jamais compté comme une sauvegarde ni comme une
+  référence, effacé passé 30 jours.
+- Restauration : recompte et compare. Conforme, différent, absent ou illisible : elle le dit, sans jamais
+  s'arrêter pour cela, car la copie elle-même a été vérifiée par `age`.
 
 Ce que ces règles ne voient PAS :
 

@@ -595,18 +595,18 @@ Ils vont dans un environnement **à part**, `sauvegarde`. Ne touche pas à `prod
 
 25. Onglet **Actions**, à gauche **Sauvegarde de production**, **Run workflow**, branche `main`, **Run workflow**.
 26. Au bout de deux à trois minutes, ouvre la ligne : l'étape « Sauvegarde chiffrée, ou arrêt propre si les réglages sont absents » doit dire **`Sauvegarde rangée et vérifiée : planif-….dump.age`**. Vert avec `AUCUNE SAUVEGARDE FAITE` : les réglages ne sont pas posés, ou pas dans l'environnement `sauvegarde`.
-27. Dans Scaleway, ouvre l'espace : le fichier y est.
+27. Dans Scaleway, ouvre l'espace : la copie `….dump.age` y est, avec son petit voisin `….dump.age.lignes`.
 
 Ensuite, tout est automatique. Claude regarde le dernier passage au début de chaque session et te prévient s'il est rouge ou vieux de plus de 48 heures. Jette aussi un œil toi-même **une fois par mois** : GitHub n'envoie ses alertes d'échec qu'à la dernière personne qui a modifié l'horaire (pas forcément toi), et sur un dépôt public il arrête les tâches de nuit après 60 jours sans activité (bouton **Enable workflow** pour relancer).
 
-**De temps en temps** (par exemple chaque début de mois), télécharge depuis Scaleway la copie la plus récente et garde-la sur ton ordinateur ou une clé USB. Elle est chiffrée, donc sans risque, et elle te reste même si le compte Scaleway est fermé ou sa clé volée. Ne la range pas à côté de la clé privée.
+**De temps en temps** (par exemple chaque début de mois), télécharge depuis Scaleway la copie la plus récente (`….dump.age` et son voisin `….lignes`) et garde-la sur ton ordinateur ou une clé USB. Elle est chiffrée, donc sans risque, et elle te reste même si le compte Scaleway est fermé ou sa clé volée. Ne la range pas à côté de la clé privée.
 
 ### Essayer une restauration
 
 Une sauvegarde jamais essayée n'est pas une sauvegarde. Fais-le une fois maintenant, puis une fois par an. On restaure dans un projet Neon **neuf et vide**, jamais dans `planifications`. Le script refuse de toute façon une base qui contient déjà des tables.
 
 28. Dans Neon, **New project**, nom `essai-restauration`, région **Europe (Frankfurt)**, la **même version de Postgres** qu'au point 12, ou plus récente. **Connect**, décoche **Connection pooling**, et copie l'adresse. Vérifie bien le nom du projet en haut.
-29. Dans Scaleway, télécharge le fichier `planif-….dump.age` le plus récent. Remets aussi `cle-privee.txt` dans le dossier `cles-ferme`, depuis ton gestionnaire.
+29. Dans Scaleway, télécharge le fichier `planif-….dump.age` le plus récent et, dans le même dossier, son petit voisin `planif-….dump.age.lignes` (il contient seulement quatre nombres, qui servent à vérifier la copie ; sans lui, la restauration marche aussi). Remets aussi `cle-privee.txt` dans le dossier `cles-ferme`, depuis ton gestionnaire.
 30. Prépare la fenêtre de commandes. Garde-la ouverte jusqu'au point 32.
 
     **Sur Windows**, il faut un petit Linux, une seule fois : ouvre PowerShell **en administrateur**, écris `wsl --install -d Ubuntu-24.04`, redémarre, puis ouvre **Ubuntu** depuis le menu Démarrer et choisis un nom et un mot de passe. Dans Ubuntu :
@@ -644,12 +644,24 @@ Une sauvegarde jamais essayée n'est pas une sauvegarde. Fais-le une fois mainte
 
 ### La copie a fondu
 
-Le workflow est rouge avec « elle a trop baissé » : la copie du jour est rangée, mais elle a perdu beaucoup par rapport au mois écoulé, en poids ou en nombre de fermes, de séries, d'événements ou d'emplacements (le message dit quoi, par exemple `lignes de serie : 120 → 0`). Supprimer une série ou une vieille saison **dans l'appli** ne déclenche jamais ce message : l'appli les marque supprimées sans les effacer. Aucune ancienne copie n'est effacée tant que ce n'est pas réglé, et chaque nuit reste rouge.
+Le workflow est rouge avec « elle a trop baissé » : la copie du jour est rangée, mais elle a perdu beaucoup par rapport au mois écoulé, en poids ou en nombre de fermes, de séries, d'événements ou d'emplacements (le message dit quoi, par exemple `serie : -100 %`). Supprimer une série ou une vieille saison **dans l'appli** ne déclenche jamais ce message : l'appli les marque supprimées sans les effacer. Aucune ancienne copie n'est effacée tant que ce n'est pas réglé, et chaque nuit reste rouge.
 
 - **Tu n'as rien supprimé de gros** : c'est peut-être une perte de données. Ne supprime rien, note l'heure, et préviens Claude tout de suite.
 - **C'est voulu** (gros ménage fait directement dans la base, avec Claude) : crée sur ton ordinateur un fichier texte dont le **nom** est `planif-baisse-voulue-AAAAMMJJ.txt`, avec la date de la **première nuit rouge** (par exemple `planif-baisse-voulue-20270115.txt` ; si Windows en fait `.txt.txt`, ça marche aussi), écris-y un mot (« voulu »), et dépose-le dans l'espace Scaleway (**Files**, glisser-déposer). Relance le workflow (point 25) : il redevient vert, et les anciennes copies s'effacent de nouveau à 30 jours. Laisse ce fichier en place. S'il reste rouge et qu'une grosse copie a été faite ce jour-là avant la suppression, mets la date du lendemain et relance le lendemain.
 
 **Ce que cette alerte ne voit pas** : des données changées ou marquées supprimées par erreur (leur nombre ne bouge pas), une petite perte (moins d'un quart des séries ou des emplacements), une perte lente, ou une perte dans une autre table (stock, équipe…) si le poids change peu. Vert veut dire « la copie est faite et n'a pas fondu », pas « tout est juste ». Si quelque chose manque dans l'appli, préviens Claude sans attendre : les copies ne remontent qu'à 30 jours.
+
+### Voie de secours, sans nos scripts
+
+Une copie est un fichier `age` ordinaire. Si le dépôt ou ses scripts ne sont plus là, deux outils standard suffisent sur n'importe quel ordinateur : `age` (https://github.com/FiloSottile/age) et le client PostgreSQL 17 ou plus récent. Dans la fenêtre du point 30, après avoir donné l'adresse d'une base **neuve et vide** (point 31) :
+
+```
+age --decrypt -i CHEMIN/cle-privee.txt -o copie.dump CHEMIN/planif-….dump.age
+"$PG_BIN/pg_restore" --no-owner --no-privileges --single-transaction --exit-on-error --dbname="$DATABASE_URL_RESTAURATION" copie.dump
+rm copie.dump
+```
+
+La première ligne refuse une copie abîmée ou une mauvaise clé. La deuxième ne dit rien si tout va bien, et n'écrit rien si elle échoue. Toutes les données reviennent, mais pas les comptes ni leurs droits : demande à Claude de les reposer avant de rebrancher la synchro et l'agent. `copie.dump` contient ta ferme **en clair** : efface-le bien, c'est la troisième ligne.
 
 ### Si la vraie base est perdue
 

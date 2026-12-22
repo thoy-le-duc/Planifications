@@ -107,9 +107,8 @@ bien_forme "$lignes" '^ferme=[1-9]' || abandonner "la base ne contient aucune fe
 # ── Chiffrement. Seul ce fichier quitte la machine.
 age --encrypt --recipients-file "$dossier/destinataire" --output "$chiffre" "$clair" 2>/dev/null || abandonner "chiffrement en échec"
 rm -f "$clair"
-[ -s "$chiffre" ] || abandonner "le fichier chiffré est vide"
-ecrire_pied "$lignes" >>"$chiffre"
 taille="$(wc -c <"$chiffre" | tr -d ' ')"
+[ "$taille" -gt 0 ] || abandonner "le fichier chiffré est vide"
 
 # ── Stockage. s3 <chemin> [options de curl] : requête signée (SigV4) ; écrit dans $statut ce que
 # demande --write-out. Les clés passent par l'entrée standard, pas par la ligne de commande.
@@ -147,6 +146,16 @@ if [ "${statut#* }" != "$taille" ]; then
   fi
   abandonner "le stockage n'a pas gardé le fichier entier, et $nom n'a pas pu être effacé : l'effacer à la main"
 fi
+# Le comptage, dans un fichier voisin : après la copie, qui se suffit à elle-même s'il manque.
+comptage_rate() {
+  echo "::error::Sauvegarde du jour faite et vérifiée ($nom), mais son comptage n'a pas pu être rangé : $1. Rien n'a été effacé ; relancer le workflow." >&2
+  exit 1
+}
+ecrire_comptage "$lignes" >"$dossier/comptage"
+empreinte="$(sha256sum "$dossier/comptage" | cut -d ' ' -f 1)"
+s3 "/$nom.lignes" --upload-file "$dossier/comptage" --header "x-amz-content-sha256: $empreinte" || comptage_rate "$(cause_s3)"
+s3 "/$nom.lignes" || comptage_rate "relecture impossible, $(cause_s3)"
+cmp -s "$dossier/comptage" "$dossier/reponse" || comptage_rate "le stockage ne rend pas ce qui a été envoyé"
 echo "Sauvegarde rangée et vérifiée : $nom ($tables tables, $taille octets chiffrés)."
 
 # ── Ménage, une fois la nouvelle copie sûre.
@@ -160,20 +169,21 @@ grep -q '<ListBucketResult' "$dossier/reponse" || menage_rate "liste illisible"
 grep -q '<IsTruncated>true</IsTruncated>' "$dossier/reponse" && menage_rate "plus de 1000 sauvegardes dans l'espace"
 mv "$dossier/reponse" "$dossier/liste"
 
-# Comptage de chaque copie gardée : ses 128 derniers octets. Absent des copies d'avant T123b.
+# Comptage de chaque copie gardée qui a son fichier voisin. Absent (copie d'avant T123b, envoi coupé) :
+# seul le poids de cette copie compte.
 printf '%s %s\n' "$nom" "$lignes" >"$dossier/comptages"
-{ grep -oE '<Key>planif-[0-9]{8}T[0-9]{6}Z\.dump\.age</Key>' "$dossier/liste" || true; } | sed -e 's/^<Key>//' -e 's/<\/Key>$//' >"$dossier/copies"
-while IFS= read -r ancien; do
-  [ "$ancien" != "$nom" ] || continue
-  s3 "/$ancien" --range "-$TAILLE_PIED" || {
-    # 416 : fichier vide, il n'a pas de fin à lire.
-    [ "${statut%% *}" = 416 ] || menage_rate "relecture de $ancien refusée, $(cause_s3)"
-    continue
-  }
-  [ -f "$dossier/reponse" ] || continue
-  if anciennes="$(lire_pied "$dossier/reponse" "$dossier/pied")"; then printf '%s %s\n' "$ancien" "$anciennes" >>"$dossier/comptages"; fi
+{ grep -oE '<Key>planif-[0-9]{8}T[0-9]{6}Z\.dump\.age(\.lignes)?</Key>' "$dossier/liste" || true; } | sed -e 's/^<Key>//' -e 's/<\/Key>$//' >"$dossier/noms"
+while IFS= read -r voisin; do
+  ancien="${voisin%.lignes}"
+  if [ "$voisin" = "$ancien" ] || [ "$ancien" = "$nom" ] || ! grep -qxF "$ancien" "$dossier/noms"; then continue; fi
   rm -f "$dossier/reponse"
-done <"$dossier/copies"
+  s3 "/$voisin" || menage_rate "relecture de $voisin refusée, $(cause_s3)"
+  if [ -f "$dossier/reponse" ] && anciennes="$(lire_comptage "$dossier/reponse")"; then
+    printf '%s %s\n' "$ancien" "$anciennes" >>"$dossier/comptages"
+  else
+    echo "::warning::Comptage illisible, ignoré : $voisin"
+  fi
+done <"$dossier/noms"
 
 code=0
 node "$ici/effacement.ts" "$nom" "$dossier/comptages" <"$dossier/liste" >"$dossier/a-effacer" 2>/dev/null || code=$?
@@ -184,8 +194,8 @@ fi
 [ "$code" = 0 ] || menage_rate "liste illisible, ou sans la nouvelle copie"
 effaces=0
 while IFS= read -r ancien; do
-  bien_forme "$ancien" '^planif-[0-9]{8}T[0-9]{6}Z\.dump\.age$' || menage_rate "nom inattendu"
+  bien_forme "$ancien" '^planif-[0-9]{8}T[0-9]{6}Z\.dump\.age(\.lignes)?$' || menage_rate "nom inattendu"
   s3 "/$ancien" --request DELETE || menage_rate "effacement refusé, $(cause_s3)"
-  effaces=$((effaces + 1))
+  [ "$ancien" != "${ancien%.lignes}" ] || effaces=$((effaces + 1))
 done <"$dossier/a-effacer"
 echo "Anciennes sauvegardes effacées (plus de 30 jours, hors 7 dernières) : $effaces."

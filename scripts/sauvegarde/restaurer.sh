@@ -80,21 +80,22 @@ nombre="$(requete --command="
 
 # ── Déchiffrement complet et contrôle, avant toute écriture.
 copie="$dossier/copie.dump"
-chiffre="$fichier"
-annonce=""
-if annonce="$(lire_pied "$fichier" "$dossier/pied")"; then
-  chiffre="$dossier/copie.age"
-  head -c "$(($(wc -c <"$fichier") - TAILLE_PIED))" "$fichier" >"$chiffre"
-fi
-age --decrypt --identity "$cle_privee" --output "$copie" "$chiffre" 2>/dev/null ||
+age --decrypt --identity "$cle_privee" --output "$copie" "$fichier" 2>/dev/null ||
   abandonner "déchiffrement refusé : mauvaise clé privée, ou fichier abîmé, incomplet ou modifié. La base cible est intacte"
 pg pg_restore --list "$copie" >"$dossier/sommaire" 2>"$erreurs" ||
   abandonner "copie illisible, $(cause_postgres "$erreurs")"
 
-# ── Comptage recompté : un nombre changé dans le fichier aurait pu cacher une perte aux sauvegardes.
+# ── Comptage : recompté, et comparé au fichier voisin s'il est là. Jamais bloquant : la copie, elle, est
+# intacte (age l'a vérifié), et un petit fichier abîmé ne doit pas empêcher de sauver la ferme.
 lignes="$(compter_lignes "$copie")" || abandonner "copie illisible"
-if [ -n "$annonce" ] && [ "$annonce" != "$lignes" ]; then
-  abandonner "le comptage écrit à la fin du fichier ne correspond pas à la copie (annoncé : $annonce ; trouvé : $lignes). Quelqu'un l'a modifié : essayer une autre copie, et prévenir Claude. La base cible est intacte"
+if [ ! -f "$fichier.lignes" ]; then
+  constat="Copie sans comptage à côté d'elle ($(basename "$fichier").lignes). Trouvé : $lignes. À comparer avec ce qu'on attend."
+elif ! annonce="$(lire_comptage "$fichier.lignes")"; then
+  constat="ATTENTION : comptage illisible, ignoré. Trouvé dans la copie : $lignes. À comparer avec ce qu'on attend."
+elif [ "$annonce" != "$lignes" ]; then
+  constat="ATTENTION : le comptage rangé à côté ne correspond pas à la copie (annoncé : $annonce ; trouvé : $lignes). Mauvais fichier, ou quelqu'un l'a modifié pour cacher une perte : prévenir Claude, et regarder aussi une copie plus ancienne."
+else
+  constat="Comptage conforme à celui de la sauvegarde : $lignes."
 fi
 
 # ── Tri du sommaire : le gros de la copie, les droits par défaut, les droits des fonctions système.
@@ -173,11 +174,7 @@ if [ -s "$dossier/systeme.sql" ]; then
 fi
 
 echo "Restauration terminée : $(grep -Ec "${entree}TABLE DATA " "$dossier/principal.liste" || true) tables."
-if [ -n "$annonce" ]; then
-  echo "Comptage conforme à celui de la sauvegarde : $lignes."
-else
-  echo "Copie sans comptage (faite avant qu'il existe, ou il a été retiré). Trouvé : $lignes. À comparer avec ce qu'on attend."
-fi
+echo "$constat"
 [ -z "$crees" ] || echo "Rôles créés sans connexion ni mot de passe :$crees."
 [ -z "$crees$fermes" ] || echo "$rouvrir$crees$fermes."
 if [ "$refus" -gt 0 ]; then
