@@ -507,7 +507,7 @@ La sauvegarde lit la base avec un compte à elle, `sauvegarde_lecture`, qui ne p
     DO $$
     DECLARE s text;
     BEGIN
-      FOR s IN SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema' LOOP
+      FOR s IN SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema' AND pg_has_role(nspowner, 'USAGE') LOOP
         EXECUTE format('GRANT USAGE ON SCHEMA %I TO sauvegarde_lecture', s);
         EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO sauvegarde_lecture', s);
         EXECUTE format('GRANT SELECT ON ALL SEQUENCES IN SCHEMA %I TO sauvegarde_lecture', s);
@@ -515,7 +515,7 @@ La sauvegarde lit la base avec un compte à elle, `sauvegarde_lecture`, qui ne p
     END $$;
     ```
 
-    Il lit toutes les tables d'aujourd'hui et celles que les prochaines mises à jour créeront. Si Neon affiche une erreur : ne force pas, préviens Claude (sans mot de passe), et en attendant utilise au point 15 l'adresse directe habituelle : la sauvegarde marche aussi avec elle. Efface ensuite le texte de l'éditeur.
+    Il lit toutes les tables de ton compte, celles d'aujourd'hui et celles que les prochaines mises à jour créeront. Si Neon répond `role "sauvegarde_lecture" already exists` : le compte existe déjà ; sur la première ligne, remplace `CREATE` par `ALTER` et relance tout le bloc (le mot de passe devient celui que tu viens d'écrire). Si Neon affiche une autre erreur : ne force pas, préviens Claude (sans mot de passe), et en attendant utilise au point 15 l'adresse directe habituelle : la sauvegarde marche aussi avec elle. Efface ensuite le texte de l'éditeur.
 15. Reprends l'adresse **directe** de Neon (`Neon directe`, sans `-pooler`) et remplace l'utilisateur et le mot de passe : `postgresql://sauvegarde_lecture:MOT_DE_PASSE_ICI@ep-xxxx.eu-central-1.aws.neon.tech/neondb?sslmode=require`. Enregistre-la sous `Adresse sauvegarde_lecture`.
 
 ### Créer ta paire de clés
@@ -638,16 +638,18 @@ Une sauvegarde jamais essayée n'est pas une sauvegarde. Fais-le une fois mainte
     bash scripts/sauvegarde/restaurer.sh CHEMIN/planif-….dump.age CHEMIN/cle-privee.txt
     ```
 
-33. Ce que tu dois voir : **`Restauration terminée : … tables.`**, puis la liste des comptes fermés, à rouvrir (rien à faire pour un essai) et peut-être une ligne sur des droits non repris (normal aussi). Si c'est un échec, corrige ce que dit le message, puis recommence dans une base neuve ; les comptes qu'il dit avoir créés peuvent rester.
+33. Ce que tu dois voir : **`Restauration terminée : … tables.`**, puis **`Comptage conforme à celui de la sauvegarde`** avec le nombre de fermes, de séries, d'événements et d'emplacements, la liste des comptes fermés, à rouvrir (rien à faire pour un essai) et peut-être une ligne sur des droits non repris (normal aussi). Si c'est un échec, corrige ce que dit le message, puis recommence dans une base neuve ; les comptes qu'il dit avoir créés peuvent rester.
 34. Dans Neon, projet `essai-restauration`, menu **Tables** : ouvre `ferme` et `serie`, tu dois retrouver ta ferme et tes cultures.
 35. Range : supprime le projet `essai-restauration` (**Settings**, **Delete**, en relisant bien le nom), et `cle-privee.txt` de l'ordinateur.
 
 ### La copie a fondu
 
-Le workflow est rouge avec « moins de la moitié de la dernière bonne copie » : la copie du jour est rangée, mais elle est bien plus petite que d'habitude. Aucune ancienne copie n'est effacée tant que ce n'est pas réglé, et chaque nuit reste rouge.
+Le workflow est rouge avec « elle a trop baissé » : la copie du jour est rangée, mais elle a perdu beaucoup par rapport au mois écoulé, en poids ou en nombre de fermes, de séries, d'événements ou d'emplacements (le message dit quoi, par exemple `lignes de serie : 120 → 0`). Supprimer une série ou une vieille saison **dans l'appli** ne déclenche jamais ce message : l'appli les marque supprimées sans les effacer. Aucune ancienne copie n'est effacée tant que ce n'est pas réglé, et chaque nuit reste rouge.
 
 - **Tu n'as rien supprimé de gros** : c'est peut-être une perte de données. Ne supprime rien, note l'heure, et préviens Claude tout de suite.
-- **C'est voulu** (gros ménage, ancienne ferme effacée) : crée sur ton ordinateur un fichier texte dont le **nom** est `planif-baisse-voulue-AAAAMMJJ.txt`, avec la date de la **première nuit rouge** (par exemple `planif-baisse-voulue-20270115.txt`), écris-y un mot (« voulu »), et dépose-le dans l'espace Scaleway (**Files**, glisser-déposer). Relance le workflow (point 25) : il redevient vert, et les anciennes copies s'effacent de nouveau à 30 jours. Laisse ce fichier en place. S'il reste rouge et qu'une grosse copie a été faite ce jour-là avant la suppression, mets la date du lendemain et relance le lendemain.
+- **C'est voulu** (gros ménage fait directement dans la base, avec Claude) : crée sur ton ordinateur un fichier texte dont le **nom** est `planif-baisse-voulue-AAAAMMJJ.txt`, avec la date de la **première nuit rouge** (par exemple `planif-baisse-voulue-20270115.txt` ; si Windows en fait `.txt.txt`, ça marche aussi), écris-y un mot (« voulu »), et dépose-le dans l'espace Scaleway (**Files**, glisser-déposer). Relance le workflow (point 25) : il redevient vert, et les anciennes copies s'effacent de nouveau à 30 jours. Laisse ce fichier en place. S'il reste rouge et qu'une grosse copie a été faite ce jour-là avant la suppression, mets la date du lendemain et relance le lendemain.
+
+**Ce que cette alerte ne voit pas** : des données changées ou marquées supprimées par erreur (leur nombre ne bouge pas), une petite perte (moins d'un quart des séries ou des emplacements), une perte lente, ou une perte dans une autre table (stock, équipe…) si le poids change peu. Vert veut dire « la copie est faite et n'a pas fondu », pas « tout est juste ». Si quelque chose manque dans l'appli, préviens Claude sans attendre : les copies ne remontent qu'à 30 jours.
 
 ### Si la vraie base est perdue
 
@@ -736,7 +738,7 @@ Tant que tu es seul à tester avec ta ferme, tu n'approcheras aucune de ces limi
 1. Ouvre-le : le message rouge donne la cause, sans adresse ni clé. « réglages manquants » ou « mal formée » : recolle le réglage nommé (étape 10, points 23 et 24), puis **Re-run jobs**.
 2. « compte ou mot de passe refusé par la base » : `DATABASE_URL_PRODUCTION` de l'environnement `sauvegarde` n'est plus à jour (étape 10, point 15). « accès refusé par le stockage » : la clé Scaleway ou ses droits (étape 10, points 7 à 11).
 3. « contient une clé PRIVÉE » : tu as collé la mauvaise clé, considère-la comme connue de tous (tant que le dépôt est public, ses journaux le sont aussi). Dans l'ordre : ouvre ce passage dans **Actions**, bouton **…** en haut à droite, **Delete all logs** ; refais une paire de clés (étape 10, points 16 à 20) et remplace `SAUVEGARDE_CLE_PUBLIQUE` ; relance le workflow. Les **anciennes copies** faites avec cette clé sont à considérer comme ouvrables : garde l'ancienne clé privée le temps d'avoir 7 nouvelles copies réussies, puis efface les anciennes de Scaleway et de ton ordinateur. Change aussi la clé d'accès Scaleway (points 10 et 11).
-4. « aucune ferme » : ta base est vide, ou l'adresse n'est pas la bonne. Rien n'a été effacé : ne touche à rien et préviens Claude. « moins de la moitié » : étape 10, « La copie a fondu ».
+4. « aucune ferme » : ta base est vide, ou l'adresse n'est pas la bonne. Rien n'a été effacé : ne touche à rien et préviens Claude. « a trop baissé » : étape 10, « La copie a fondu ».
 5. « la base est passée à PostgreSQL … » : demande à Claude de relever la version de l'outil de copie.
 6. « mais le ménage des anciennes a échoué » : la copie du jour est bien faite, rien ne presse.
 7. Autre message : transmets-le à Claude. Une nuit rouge n'efface aucune ancienne sauvegarde.

@@ -7,7 +7,7 @@
 # - Jamais de repli sur DATABASE_URL (en CI, c'est la base jetable des tests).
 # - La copie en clair n'existe que dans un dossier temporaire de cette machine, effacé à la sortie.
 # - Le ménage (30 jours, jamais les 7 dernières : effacement.ts) ne vient qu'après une copie
-#   envoyée, relue à la bonne taille, qui contient une ferme et n'a pas fondu de plus de moitié.
+#   envoyée, relue à la bonne taille, qui contient une ferme et n'a pas fondu (poids, nombre de lignes).
 # - Aucune valeur de réglage n'est affichée : journaux publics. Ni traçage du shell, ni message brut
 #   de Postgres (il cite l'hôte et le compte), d'age ou du stockage.
 set -euo pipefail
@@ -100,17 +100,16 @@ if [ ! -s "$clair" ] || ! pg pg_restore --list "$clair" >"$dossier/sommaire" 2>/
 fi
 tables="$(grep -c ' TABLE DATA ' "$dossier/sommaire" || true)"
 [ "$tables" -gt 0 ] || abandonner "la copie ne contient aucune table (DATABASE_URL_PRODUCTION désigne-t-elle la bonne base ?)"
-# Des tables sans aucune ferme : base neuve ou vidée. Lu dans la copie elle-même, une ligne par ferme.
-pg pg_restore --data-only --schema=public --table=ferme --file="$dossier/fermes.sql" "$clair" 2>/dev/null || abandonner "la copie est illisible"
-fermes="$(awk '/^COPY public\.ferme /{dans=1; next} dans && /^\\\.$/{dans=0} dans{n++} END{print n+0}' "$dossier/fermes.sql")"
-rm -f "$dossier/fermes.sql"
-[ "$fermes" -gt 0 ] || abandonner "la base ne contient aucune ferme : elle a été vidée, ou DATABASE_URL_PRODUCTION désigne une autre base. Les anciennes sauvegardes sont intactes ; prévenir Claude avant toute autre action"
+# Des tables sans aucune ferme : base neuve ou vidée. Compté dans la copie elle-même.
+lignes="$(compter_lignes "$clair")" || abandonner "la copie est illisible"
+bien_forme "$lignes" '^ferme=[1-9]' || abandonner "la base ne contient aucune ferme : elle a été vidée, ou DATABASE_URL_PRODUCTION désigne une autre base. Les anciennes sauvegardes sont intactes ; prévenir Claude avant toute autre action"
 
 # ── Chiffrement. Seul ce fichier quitte la machine.
 age --encrypt --recipients-file "$dossier/destinataire" --output "$chiffre" "$clair" 2>/dev/null || abandonner "chiffrement en échec"
 rm -f "$clair"
+[ -s "$chiffre" ] || abandonner "le fichier chiffré est vide"
+ecrire_pied "$lignes" >>"$chiffre"
 taille="$(wc -c <"$chiffre" | tr -d ' ')"
-[ "$taille" -gt 0 ] || abandonner "le fichier chiffré est vide"
 
 # ── Stockage. s3 <chemin> [options de curl] : requête signée (SigV4) ; écrit dans $statut ce que
 # demande --write-out. Les clés passent par l'entrée standard, pas par la ligne de commande.
@@ -159,11 +158,27 @@ s3 "/?list-type=2&prefix=planif-" || menage_rate "liste refusée, $(cause_s3)"
 grep -q '<ListBucketResult' "$dossier/reponse" || menage_rate "liste illisible"
 # Une page contient 1000 noms, on en garde une trentaine : plus, c'est anormal, on n'efface rien.
 grep -q '<IsTruncated>true</IsTruncated>' "$dossier/reponse" && menage_rate "plus de 1000 sauvegardes dans l'espace"
+mv "$dossier/reponse" "$dossier/liste"
+
+# Comptage de chaque copie gardée : ses 128 derniers octets. Absent des copies d'avant T123b.
+printf '%s %s\n' "$nom" "$lignes" >"$dossier/comptages"
+{ grep -oE '<Key>planif-[0-9]{8}T[0-9]{6}Z\.dump\.age</Key>' "$dossier/liste" || true; } | sed -e 's/^<Key>//' -e 's/<\/Key>$//' >"$dossier/copies"
+while IFS= read -r ancien; do
+  [ "$ancien" != "$nom" ] || continue
+  s3 "/$ancien" --range "-$TAILLE_PIED" || {
+    # 416 : fichier vide, il n'a pas de fin à lire.
+    [ "${statut%% *}" = 416 ] || menage_rate "relecture de $ancien refusée, $(cause_s3)"
+    continue
+  }
+  [ -f "$dossier/reponse" ] || continue
+  if anciennes="$(lire_pied "$dossier/reponse" "$dossier/pied")"; then printf '%s %s\n' "$ancien" "$anciennes" >>"$dossier/comptages"; fi
+  rm -f "$dossier/reponse"
+done <"$dossier/copies"
 
 code=0
-node "$ici/effacement.ts" "$nom" <"$dossier/reponse" >"$dossier/a-effacer" 2>/dev/null || code=$?
+node "$ici/effacement.ts" "$nom" "$dossier/comptages" <"$dossier/liste" >"$dossier/a-effacer" 2>/dev/null || code=$?
 if [ "$code" = 3 ]; then
-  echo "::error::Sauvegarde du jour faite, mais elle fait moins de la moitié de la dernière bonne copie, $(cat "$dossier/a-effacer"). Probable perte de données, ou grosse suppression voulue. Rien n'a été effacé, et rien ne le sera avant une réponse : docs/mise-en-ligne.md, étape 10, « La copie a fondu »." >&2
+  echo "::error::Sauvegarde du jour faite, mais elle a trop baissé par rapport aux 30 jours de bonnes copies : $(cat "$dossier/a-effacer"). Probable perte de données, ou grosse suppression voulue. Rien n'a été effacé, et rien ne le sera avant une réponse : docs/mise-en-ligne.md, étape 10, « La copie a fondu »." >&2
   exit 1
 fi
 [ "$code" = 0 ] || menage_rate "liste illisible, ou sans la nouvelle copie"

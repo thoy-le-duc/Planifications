@@ -75,3 +75,31 @@ cause_postgres() {
     echo "cause non reconnue (détail non affiché : il pourrait contenir une adresse ou des données)"
   fi
 }
+
+# ── Comptage (T123b). Quatre tables, lues dans la copie elle-même.
+# compter_lignes <copie en clair> : « ferme=1 serie=2 evenement=3 emplacement=4 ».
+compter_lignes() {
+  pg pg_restore --data-only --schema=public --table=ferme --table=serie --table=evenement --table=emplacement --file=- "$1" 2>/dev/null |
+    awk '
+      dans != "" && /^\\\.$/ { dans = ""; next }
+      dans != "" { n[dans]++; next }
+      /^COPY public\.(ferme|serie|evenement|emplacement) / { dans = $2; sub(/^public\./, "", dans) }
+      END { printf "ferme=%d serie=%d evenement=%d emplacement=%d", n["ferme"], n["serie"], n["evenement"], n["emplacement"] }'
+}
+
+# Pied de fichier : 128 octets en clair après la partie chiffrée, des nombres et rien d'autre. La
+# sauvegarde de la nuit n'a pas la clé privée : c'est le seul moyen pour elle de relire les anciens
+# comptages. Il n'est pas signé, mais la restauration recompte et refuse s'il ne dit pas la vérité.
+TAILLE_PIED=128
+ecrire_pied() { printf '\n%-126s\n' "planif-lignes 1 $1"; }
+
+# lire_pied <fichier> <brouillon> : le comptage, ou échec si le fichier n'en porte pas (copie d'avant
+# T123b). Lecture stricte : les 128 octets doivent être exactement ceux qu'écrirait ecrire_pied.
+lire_pied() {
+  local lignes
+  tail -c "$TAILLE_PIED" "$1" >"$2"
+  lignes="$(LC_ALL=C sed -nE 's/^planif-lignes 1 (ferme=[0-9]{1,10} serie=[0-9]{1,10} evenement=[0-9]{1,10} emplacement=[0-9]{1,10}) *$/\1/p' "$2" 2>/dev/null)" || return 1
+  [ -n "$lignes" ] || return 1
+  ecrire_pied "$lignes" | cmp -s - "$2" || return 1
+  printf '%s' "$lignes"
+}

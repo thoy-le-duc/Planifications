@@ -2,8 +2,8 @@
  * T123 : règle d'effacement des sauvegardes. Un fichier part s'il porte un nom de sauvegarde, a
  * PLUS de 30 jours et n'est pas parmi les 7 plus récentes. Tout autre fichier est ignoré.
  *
- * En ligne de commande (sauvegarder.sh) : `effacement.ts <nouvelle copie>`, la liste XML du stockage
- * sur l'entrée ; en sortie les noms à effacer, ou, code 3, la copie dont la nouvelle est trop loin.
+ * En ligne de commande (sauvegarder.sh) : `effacement.ts <nouvelle copie> <fichier des comptages>`, la
+ * liste XML du stockage sur l'entrée ; en sortie les noms à effacer, ou, code 3, ce qui a trop baissé.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -41,25 +41,58 @@ export function sauvegardesAEffacer(noms: readonly string[], maintenant: Date): 
     .map(({ nom }) => nom);
 }
 
+const TABLES = ['ferme', 'serie', 'evenement', 'emplacement'] as const;
+type Table = (typeof TABLES)[number];
+export type Lignes = Readonly<Record<Table, number>>;
+
 export interface Objet {
   readonly nom: string;
   readonly taille: number;
+  /** Lignes comptées dans la copie ; absent des copies d'avant T123b. */
+  readonly lignes?: Lignes | undefined;
+}
+
+export interface Perte {
+  readonly table: Table;
+  readonly avant: number;
+  readonly maintenant: number;
 }
 
 export interface Menage {
-  /** La bonne copie à laquelle la nouvelle, plus petite de plus de moitié, a été comparée. */
-  readonly baisse: Objet | null;
+  /** La bonne copie à laquelle la nouvelle, plus légère de plus de moitié, a été comparée. */
+  readonly baisse: Pick<Objet, 'nom' | 'taille'> | null;
+  /** Tables qui ont perdu trop de lignes ; absent s'il n'y en a pas. */
+  readonly pertes?: readonly Perte[];
   readonly aEffacer: readonly string[];
 }
 
-const TEMOIN = /^planif-baisse-voulue-(\d{8})(?:\.txt)?$/;
+// Windows cache l'extension et en ajoute parfois une seconde : « .txt.txt ».
+const TEMOIN = /^planif-baisse-voulue-(\d{8})(?:\.[A-Za-z0-9]{1,5}){0,3}$/;
 
 /**
- * Ce que le ménage doit faire après la copie `nouvelle`. Une copie de moins de la moitié de la
- * dernière bonne copie est suspecte : on n'efface rien, et elle ne sert pas de référence aux nuits
- * suivantes (sinon une seule nuit rouge suffirait à perdre les bonnes copies). Une baisse voulue se
- * déclare par un fichier témoin, posé par Théophane dans l'espace : les copies d'avant ce jour ne
- * servent plus de référence.
+ * Trop de lignes perdues ? L'appli n'efface jamais une ligne (elle la marque supprimée) : une vieille
+ * saison supprimée à l'écran ne fait donc rien baisser ici. Une baisse vient d'une intervention à la
+ * main dans la base, d'une panne ou d'un défaut.
+ * - `ferme` et `evenement` (journal en ajout seul) : une seule ligne de moins alerte.
+ * - `serie` et `emplacement` : plus d'un quart ET au moins 10 lignes perdues (6 séries puis 4 :
+ *   rien), ou plus une seule alors qu'il y en avait au moins 5.
+ */
+function tropPerdu(table: Table, avant: number, maintenant: number): boolean {
+  if (table === 'ferme' || table === 'evenement') return maintenant < avant;
+  if (maintenant === 0) return avant >= 5;
+  return avant - maintenant >= 10 && maintenant * 4 < avant * 3;
+}
+
+/**
+ * Ce que le ménage doit faire après la copie `nouvelle`. Une copie est suspecte si elle pèse moins de
+ * la moitié de la plus lourde des bonnes copies, ou si elle a perdu trop de lignes par rapport à leur
+ * maximum. On n'efface alors rien, et elle ne sert pas de référence aux nuits suivantes.
+ *
+ * Référence : les 30 jours qui finissent à la DERNIÈRE BONNE copie, pas à aujourd'hui. Sinon une
+ * alerte ignorée un mois s'éteindrait d'elle-même, et les bonnes copies partiraient.
+ *
+ * Une baisse voulue se déclare par un fichier témoin, posé par Théophane dans l'espace : les copies
+ * d'avant ce jour ne servent plus de référence.
  */
 export function prevoirMenage(objets: readonly Objet[], nouvelle: string, maintenant: Date): Menage {
   const depuis = Math.max(
@@ -78,28 +111,47 @@ export function prevoirMenage(objets: readonly Objet[], nouvelle: string, mainte
     .sort((a, b) => a.instant - b.instant);
   if (!copies.some(({ nom }) => nom === nouvelle)) throw new Error('La nouvelle copie n’est pas dans la liste.');
 
-  const bonnes: string[] = [];
+  const bonnes: typeof copies = [];
   const suspectes: typeof copies = [];
-  let reference: Objet | null = null;
-  let baisseDeclaree = depuis !== -Infinity;
   for (const copie of copies) {
-    if (baisseDeclaree && copie.instant >= depuis) {
-      reference = null;
-      baisseDeclaree = false;
-    }
-    if (reference !== null && copie.taille * 2 < reference.taille) {
-      if (copie.nom === nouvelle) return { baisse: reference, aEffacer: [] };
-      suspectes.push(copie);
+    const debut = Math.max((bonnes.at(-1)?.instant ?? 0) - JOURS_GARDES * JOUR_MS, copie.instant >= depuis ? depuis : -Infinity);
+    const references = bonnes.filter(({ instant }) => instant >= debut);
+    let lourde: (typeof copies)[number] | null = null;
+    for (const r of references) if (lourde === null || r.taille >= lourde.taille) lourde = r;
+    const baisse = lourde !== null && copie.taille * 2 < lourde.taille ? { nom: lourde.nom, taille: lourde.taille } : null;
+    const { lignes } = copie;
+    const pertes =
+      lignes === undefined
+        ? []
+        : TABLES.map((table) => ({ table, avant: Math.max(0, ...references.map((r) => r.lignes?.[table] ?? 0)), maintenant: lignes[table] })).filter(
+            (p) => tropPerdu(p.table, p.avant, p.maintenant),
+          );
+    if (baisse === null && pertes.length === 0) {
+      bonnes.push(copie);
       continue;
     }
-    reference = { nom: copie.nom, taille: copie.taille };
-    bonnes.push(copie.nom);
+    if (copie.nom === nouvelle) return { baisse, ...(pertes.length === 0 ? {} : { pertes }), aEffacer: [] };
+    suspectes.push(copie);
   }
   const limite = maintenant.getTime() - JOURS_GARDES * JOUR_MS;
+  const noms = (liste: typeof copies): string[] => liste.map(({ nom }) => nom);
   return {
     baisse: null,
-    aEffacer: [...sauvegardesAEffacer(bonnes, maintenant), ...suspectes.filter(({ instant }) => instant < limite).map(({ nom }) => nom)].sort(),
+    aEffacer: [...sauvegardesAEffacer(noms(bonnes), maintenant), ...noms(suspectes.filter(({ instant }) => instant < limite))].sort(),
   };
+}
+
+/** Comptages relevés par sauvegarder.sh : « <nom> ferme=1 serie=2 evenement=3 emplacement=4 » par ligne. */
+function lireComptages(texte: string): Map<string, Lignes> {
+  const comptages = new Map<string, Lignes>();
+  for (const ligne of texte.split('\n')) {
+    if (ligne === '') continue;
+    const lu = /^(\S+) ferme=(\d+) serie=(\d+) evenement=(\d+) emplacement=(\d+)$/.exec(ligne);
+    if (lu === null) throw new Error('Comptage illisible.');
+    const [, nom = '', ferme, serie, evenement, emplacement] = lu;
+    comptages.set(nom, { ferme: Number(ferme), serie: Number(serie), evenement: Number(evenement), emplacement: Number(emplacement) });
+  }
+  return comptages;
 }
 
 /** Objets d'une réponse S3 « ListObjectsV2 ». Taille illisible : erreur. */
@@ -113,9 +165,14 @@ function lireListe(xml: string): Objet[] {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { baisse, aEffacer } = prevoirMenage(lireListe(readFileSync(0, 'utf8')), process.argv[2] ?? '', new Date());
-  if (baisse !== null) {
-    console.log(`${baisse.nom} (${String(baisse.taille)} octets)`);
+  const [, , nouvelle = '', fichierComptages = ''] = process.argv;
+  const comptages = lireComptages(readFileSync(fichierComptages, 'utf8'));
+  const objets = lireListe(readFileSync(0, 'utf8')).map((objet) => ({ ...objet, lignes: comptages.get(objet.nom) }));
+  const { baisse, pertes = [], aEffacer } = prevoirMenage(objets, nouvelle, new Date());
+  if (baisse !== null || pertes.length > 0) {
+    const causes = pertes.map((p) => `lignes de ${p.table} : ${String(p.avant)} → ${String(p.maintenant)}`);
+    if (baisse !== null) causes.push(`moins de la moitié du poids de ${baisse.nom} (${String(baisse.taille)} octets)`);
+    console.log(causes.join(' ; '));
     process.exitCode = 3;
   } else {
     for (const nom of aEffacer) console.log(nom);
