@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-22 — Session accélérée (décision de Théophane)
+
+- **Fait** : T122 découpé en T122a (cultures), T122b (lumière, iPhone), T122c (caméra) ; T124 écrit (accès des salariés).
+- **Décidé** : Théophane autorise plusieurs agents en parallèle et laisse la boucle trancher (« abattre le travail d'une semaine en 6 heures »). Pour cette session seulement : plus de deux tickets à la fois, pause du mardi levée, et les agents lancent les tests ciblés en local, la CI complète restant obligatoire avant chaque fusion. Vision notée : un jour, des robots recevront leurs tâches depuis la 3D ; rien à construire maintenant, mais garder des positions réelles et des tâches précises.
+- **Bloquant** : rien.
+
 ## 2026-12-22 — T111 : arbres, haies, bassins et cours
 
 - **Fait** : dans l'éditeur, un arbre se pose d'un tap (sorte, hauteur), se déplace et se retire ; un bassin ou une cour se dessine comme une zone. « Importer un plan » lit les clés `arbres` et `surfaces`. La 3D les montre, et la démo en a. Ils sont dans l'export JSON et CSV, et « Vider le plan » les retire aussi. Captures : `docs/suivi/T111-arbres.png`, `docs/suivi/T111-telephone.png`.
