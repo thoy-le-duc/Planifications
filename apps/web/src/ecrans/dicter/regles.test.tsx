@@ -158,6 +158,7 @@ describe('T105 : planche occupée', () => {
     b.remiseAZero();
     await proposer([action({ emplacementIds: [D.planches[0]] })]);
     expect(ligne().dataset.alertes).toContain('conflit');
+    expect(texte(ligne())).toContain('P1 est déjà occupée : Tomate Capriccio.');
     expect(texte(ligne())).toContain('Tomate Capriccio');
     expect(texte(ligne())).toContain('planté aujourd’hui 30/09');
     // Le rappel est à côté de « Valider », même si la ligne est plus haut.
@@ -190,6 +191,30 @@ describe('T105 : redire une partie de ce qui est planté', () => {
     expect(ligne().dataset.alertes).toBe('deja_fait');
     expect(texte(ligne())).toContain('sur P4');
     expect(desactive(valider())).toBe(true);
+  });
+});
+
+describe('T105 : une correction commencée reste ouverte', () => {
+  it('la quantité se tape chiffre après chiffre, les planches se cochent l’une après l’autre, « Terminé » referme', async () => {
+    await ajouterSerieE1();
+    await proposer([action({ type: 'recolter', varieteId: null, emplacementIds: [D.planches[0]], quantite: null, unite: 'kg', problemes: ['quantite_manquante'] })]);
+    for (const valeur of ['1', '12', '12,5']) {
+      const champ = [...ligne().querySelectorAll('input')].find((c) => nomAccessible(c) === 'Quantité');
+      if (champ === undefined) throw new Error('champ « Quantité » fermé en cours de saisie');
+      await remplir(champ, valeur);
+    }
+    expect(texte(ligne())).toContain('12,5 kg');
+    await toucher(bouton('Terminé', ligne()));
+    expect([...ligne().querySelectorAll('input')]).toEqual([]);
+    await toucher(bouton('Abandonner', conteneur));
+
+    await proposer([action({ emplacementIds: [], dit: { espece: 'tomate', variete: null, zone: 'E1' }, problemes: ['rangs_sans_planche'] })]);
+    for (const nom of ['E1 P3', 'E1 P4']) {
+      const caseACocher = [...ligne().querySelectorAll('input')].find((c) => nomAccessible(c) === nom);
+      if (caseACocher === undefined) throw new Error(`case « ${nom} » fermée`);
+      await toucher(caseACocher);
+    }
+    expect(texte(ligne())).toContain('planches P3, P4');
   });
 });
 

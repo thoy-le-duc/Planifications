@@ -262,7 +262,13 @@ function mettreEnPlace({ d, aujourdhui }: ContexteAnalyse, l: Ligne, planches: r
   const redite = prise(calcul);
   if (calcul.conflits.length > 0 || redite !== undefined) {
     alertes.push('conflit');
-    messages.push(...calcul.conflits.map((c) => `${c.texte}.`));
+    messages.push(
+      ...calcul.conflits.map((c) => {
+        const code = reste.find((p) => p.id === c.emplacementId)?.code ?? '';
+        const [, cultures] = c.texte.split(' : ');
+        return cultures !== undefined && (c.sorte === 'surcharge' || c.sorte === 'chevauchement') ? `${code} est déjà occupée : ${cultures}.` : `${c.texte}.`;
+      }),
+    );
     if (redite !== undefined) messages.push(`${redite} est déjà prise par une autre ligne de cette dictée.`);
     // Les mêmes règles, semaine après semaine, tant qu'une saison de la ferme existe (deux ans au plus).
     for (let n = 1; n <= 104 && semaineLibre === null; n++) {

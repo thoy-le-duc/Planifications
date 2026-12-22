@@ -105,7 +105,7 @@ function Planches({ ligne, donnees, surChange }: Pick<ProprietesLigneDictee, 'li
   );
 }
 
-function Dates({ ligne, surChange }: Pick<ProprietesLigneDictee, 'ligne' | 'surChange'>) {
+function Dates({ ligne, surChange, surSaisie }: Pick<ProprietesLigneDictee, 'ligne' | 'surChange'> & { readonly surSaisie: () => void }) {
   const id = useId();
   const choisir = (date: string): void => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(date)) surChange({ date, aCorriger: ligne.aCorriger.filter((p) => !PROBLEMES_DATE.has(p)) });
@@ -133,6 +133,7 @@ function Dates({ ligne, surChange }: Pick<ProprietesLigneDictee, 'ligne' | 'surC
           type="date"
           value={ligne.date}
           onChange={(e) => {
+            surSaisie();
             choisir(e.target.value);
           }}
         />
@@ -145,6 +146,12 @@ export function LigneDictee({ ligne, analyse, donnees, surChange, surRetirer }: 
   const { bib } = donnees;
   const { type, dit } = ligne.action;
   const [ouverte, setOuverte] = useState(false);
+  /** Correction commencée : elle reste ouverte jusqu'à « Terminé » (deuxième planche, deuxième chiffre). */
+  const [entamees, setEntamees] = useState<ReadonlySet<'lieu' | 'quantite' | 'jour'>>(new Set());
+  const entamer = (c: 'lieu' | 'quantite' | 'jour'): void => {
+    setEntamees((e) => new Set([...e, c]));
+  };
+  const enCorrection = ouverte || entamees.size > 0;
   const [saisie, setSaisie] = useState(ligne.quantite === null ? '' : String(ligne.quantite).replace('.', ','));
   const idQuantite = useId();
   const a = (p: ReadonlySet<string>): boolean => analyse.problemes.some((x) => p.has(x));
@@ -208,7 +215,7 @@ export function LigneDictee({ ligne, analyse, donnees, surChange, surRetirer }: 
       />,
     );
   }
-  if (type === 'recolter' && (ouverte || analyse.problemes.includes('quantite_manquante'))) {
+  if (type === 'recolter' && (ouverte || entamees.has('quantite') || analyse.problemes.includes('quantite_manquante'))) {
     corrections.push(
       <div key="quantite" className="dicter-quantite">
         <div className="dicter-champ">
@@ -221,6 +228,7 @@ export function LigneDictee({ ligne, analyse, donnees, surChange, surRetirer }: 
             value={saisie}
             onChange={(e) => {
               setSaisie(e.target.value);
+              entamer('quantite');
               const n = Number(e.target.value.trim().replace(',', '.'));
               const valide = e.target.value.trim() !== '' && Number.isFinite(n) && n > 0;
               surChange({ quantite: valide ? n : null, aCorriger: valide ? sans('quantite_manquante') : [...sans('quantite_manquante'), 'quantite_manquante'] });
@@ -238,12 +246,36 @@ export function LigneDictee({ ligne, analyse, donnees, surChange, surRetirer }: 
       </div>,
     );
   }
-  if (ouverte || a(PROBLEMES_LIEU)) corrections.push(<Planches key="planches" ligne={ligne} donnees={donnees} surChange={surChange} />);
-  if (ouverte || a(PROBLEMES_DATE)) corrections.push(<Dates key="dates" ligne={ligne} surChange={surChange} />);
+  if (ouverte || entamees.has('lieu') || a(PROBLEMES_LIEU)) {
+    corrections.push(
+      <Planches
+        key="planches"
+        ligne={ligne}
+        donnees={donnees}
+        surChange={(c) => {
+          entamer('lieu');
+          surChange(c);
+        }}
+      />,
+    );
+  }
+  if (ouverte || entamees.has('jour') || a(PROBLEMES_DATE)) {
+    corrections.push(
+      <Dates
+        key="dates"
+        ligne={ligne}
+        surChange={surChange}
+        surSaisie={() => {
+          entamer('jour');
+        }}
+      />,
+    );
+  }
 
   const bloquee = analyse.problemes.length > 0;
+  const enAlerte = bloquee || analyse.alertes.includes('conflit') || analyse.alertes.includes('rotation');
   return (
-    <li data-testid="ligne-dictee" data-type={type} data-problemes={analyse.problemes.join(' ')} data-alertes={analyse.alertes.join(' ')} className={bloquee ? 'dicter-ligne dicter-ligne-a-corriger' : 'dicter-ligne'}>
+    <li data-testid="ligne-dictee" data-type={type} data-problemes={analyse.problemes.join(' ')} data-alertes={analyse.alertes.join(' ')} className={enAlerte ? 'dicter-ligne dicter-ligne-a-corriger' : 'dicter-ligne'}>
       <span className="dicter-geste">{VERBES[type]}</span>
       <strong className="dicter-titre">{analyse.titre}</strong>
       <span className="dicter-lieu">{analyse.lieu}</span>
@@ -254,7 +286,7 @@ export function LigneDictee({ ligne, analyse, donnees, surChange, surRetirer }: 
         </p>
       ))}
       {analyse.messages.map((m) => (
-        <p key={m} className={analyse.alertes.includes('conflit') || analyse.alertes.includes('rotation') || analyse.problemes.length > 0 ? 'dicter-alerte' : 'dicter-info'}>
+        <p key={m} className={enAlerte ? 'dicter-alerte' : 'dicter-info'}>
           {m}
         </p>
       ))}
@@ -285,12 +317,13 @@ export function LigneDictee({ ligne, analyse, donnees, surChange, surRetirer }: 
       <div className="dicter-ligne-actions">
         <button
           type="button"
-          aria-expanded={ouverte}
+          aria-expanded={enCorrection}
           onClick={() => {
-            setOuverte((o) => !o);
+            setOuverte(!enCorrection);
+            setEntamees(new Set());
           }}
         >
-          {ouverte ? 'Terminé' : 'Corriger'}
+          {enCorrection ? 'Terminé' : 'Corriger'}
         </button>
         <button type="button" onClick={surRetirer}>
           Retirer
