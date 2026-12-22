@@ -45,6 +45,8 @@ describe.each(['belle', 'champ'] as const)('T122a : rendu des cultures en « %s 
   r.peupler(scene, appliquerFiltres(scene, FILTRES_TOUT), plants);
 
   it('de très loin : aucun plant, un seul maillage pour toute la ferme, sous son enveloppe', () => {
+    // Première image : les silhouettes se préparent ; la suivante n'a plus que le couvert.
+    r.suivre(camera(500), 700, 393);
     const b = r.suivre(camera(400), 700, 393);
     expect(b.plants).toBe(0);
     const m = maillages(r);

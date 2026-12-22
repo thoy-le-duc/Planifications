@@ -17,11 +17,11 @@ import { COULEUR_BOIS_3D } from '../../ui/jetons.ts';
 
 /** Triangles des plants proches, au plus, selon la qualité et la largeur de l'écran. */
 export const ENVELOPPE_PLANTS: Readonly<Record<DetailPlant, { readonly large: number; readonly etroit: number }>> = {
-  belle: { large: 260_000, etroit: 200_000 },
+  belle: { large: 180_000, etroit: 100_000 },
   champ: { large: 30_000, etroit: 20_000 },
 };
 /** Triangles du couvert de toute la ferme, au plus : les tronçons s'allongent pour y tenir. */
-export const ENVELOPPE_COUVERT: Readonly<Record<DetailPlant, number>> = { belle: 48_000, champ: 9_000 };
+export const ENVELOPPE_COUVERT: Readonly<Record<DetailPlant, number>> = { belle: 24_000, champ: 9_000 };
 /** Mailles d'un tronçon du couvert, le long et en travers. */
 const MAILLES: Readonly<Record<DetailPlant, readonly [number, number]>> = { belle: [6, 6], champ: [3, 4] };
 const TRONCON_MIN_M = 4;
@@ -172,6 +172,8 @@ export class RenduCultures {
   private readonly matCouvert = materiauCouvert(this.uniformes);
   private readonly couverts = { belle: this.nouveauCouvert('belle'), champ: this.nouveauCouvert('champ') };
   private readonly lots = new Map<string, Lot>();
+  /** Lots préparés, pas encore passés par une image. */
+  private readonly enChauffe = new Set<string>();
   private readonly matBarreaux = new MeshLambertMaterial();
   private readonly barreau = geometrieBarreau();
   private barreaux: InstancedMesh | null = null;
@@ -232,7 +234,26 @@ export class RenduCultures {
     this.couvert.preparer(troncons.reduce((s, t) => s + t.length, 0) / FLOTTANTS_TRONCON);
     for (const t of troncons) this.couvert.ajouter(t);
     this.couvert.finir();
+    this.chauffer();
     this.palisser();
+  }
+
+  /**
+   * Les silhouettes présentes se préparent à l'image suivante, avec un plant de taille nulle : géométrie envoyée et nuanceur compilé
+   * avant que la caméra n'arrive, pas pendant son vol.
+   */
+  private chauffer(): void {
+    const rien = new Float32Array(FLOTTANTS_PLANT);
+    for (const s of new Set(this.peuplements.map((p) => p.silhouette))) {
+      for (const d of this.detail === 'belle' ? (['belle', 'champ'] as const) : (['champ'] as const)) {
+        const cle = `${s}/${d}`;
+        if (this.lots.has(cle)) continue;
+        const l = this.lot(cle, s, d);
+        l.ajouter(rien);
+        l.finir();
+        this.enChauffe.add(cle);
+      }
+    }
   }
 
   /** Pieds de gouttière, piquets et fils des cultures palissées, poteaux et traverses des pergolas : un seul maillage. */
@@ -403,7 +424,8 @@ export class RenduCultures {
       const proche = Math.max(0, Math.abs(v.pied) - v.p.longueur / 2);
       if (v.ecart2 + proche ** 2 < (Math.min(portee, v.lisible) * PLANTS_ENTIERS) ** 2) enDetail.add(v.p.id);
     }
-    for (const [cle, lot] of this.lots) if (!besoins.has(cle)) lot.vider();
+    for (const [cle, lot] of this.lots) if (!besoins.has(cle) && !this.enChauffe.has(cle)) lot.vider();
+    this.enChauffe.clear();
     for (const { lot, v, k0, k1, d } of morceaux) {
       const l = this.lot(lot, v.p.silhouette, d);
       const n = besoins.get(lot);
@@ -418,7 +440,7 @@ export class RenduCultures {
       }
       l.ajouter(f.subarray(k0 * FLOTTANTS_PLANT, k1 * FLOTTANTS_PLANT));
     }
-    for (const l of this.lots.values()) if (l.n > 0) l.finir();
+    for (const lot of new Set(morceaux.map((m) => m.lot))) this.lots.get(lot)?.finir();
     this.bilan = { plants, fruits, silhouettes: silhouettes.size, portee, enDetail };
   }
 

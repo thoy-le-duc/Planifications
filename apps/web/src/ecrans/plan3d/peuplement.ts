@@ -160,8 +160,8 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
   const pas = Math.min(v.longueur, plafond ? Math.max(g.pasMin, s.ecartM) : Math.max(g.pasMin, s.ecartM));
   const rangs = plafond ? [0] : s.rangs;
   const entreRangs = rangs.length > 1 ? Math.abs((rangs[1] ?? 0) - (rangs[0] ?? 0)) : v.largeur;
-  // Les feuilles d'un adulte débordent un peu sur le plant voisin, sur le rang comme en travers : un couvert, pas des quilles.
-  const adulte = plafond ? Math.max(pas * 1.04, v.largeur) : Math.min(g.largeurMax, Math.max(s.largeurAdulteM, pas) * 1.22, Math.max(entreRangs * 1.12, 0.16));
+  // Les feuilles d'un adulte débordent un peu sur le plant voisin, sur le rang comme en travers : un couvert, pas des quilles ; une courgette ou une courge, davantage.
+  const adulte = plafond ? Math.max(pas * 1.04, v.largeur) : Math.min(g.largeurMax, Math.max(s.largeurAdulteM, pas) * 1.22, Math.max(entreRangs * (g.largeurMax > 1 ? 1.5 : 1.12), 0.16));
   // Un plant s’étale avant de monter.
   const largeurPlantM = adulte * (plafond || turion ? 1 : 0.28 + 0.72 * croissance ** 0.7);
   const nombre = Math.max(1, Math.floor(v.longueur / pas + 1e-6));
