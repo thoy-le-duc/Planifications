@@ -83,7 +83,7 @@ import { Commandes3d } from './Commandes3d.tsx';
 import { Etiquettes3d } from './Etiquettes3d.tsx';
 import type { EmplacementsCalques, ProprietesCalques3d } from './Calques3d.tsx';
 import { ecrireCalques, lireCalques, type Calques } from './calques.ts';
-import { distanceApresPincement, nomsLisibles } from './gestes-3d.ts';
+import { distanceApresPincement, nomsLisibles, seuilDeGlisse } from './gestes-3d.ts';
 import type { ProprietesChoixPlanche, Toucher } from './ChoixPlanche.tsx';
 import type { Camera as CameraThree } from 'three';
 import type { Masques } from '../aujourdhui/cache.ts';
@@ -189,8 +189,6 @@ function reserveEcran(hauteurToile: number, replie: boolean): Reserve | undefine
   if (!(hauteurToile > 0) || typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 1023px)').matches) return undefined;
   return { haut: HAUT_RESERVE_PX / hauteurToile, bas: (replie ? BAS_RESERVE_REPLIE_PX : BAS_RESERVE_PX) / hauteurToile };
 }
-/** Un clic est un appui relâché sans avoir glissé de plus de tant de pixels (T29). */
-const SEUIL_CLIC_PX = 4;
 
 const MESSAGE_TROP_LENTE = 'La vue 3D est trop lente sur cet appareil : retour au plan en 2D.';
 const MESSAGE_ERREUR = 'La vue 3D s’est arrêtée (carte graphique indisponible) : retour au plan en 2D.';
@@ -974,10 +972,11 @@ function Camera({
       else aller({ sorte: 'zone', id: touchee.zoneId });
     };
 
-    let pointeur: { id: number; x: number; y: number; x0: number; y0: number; glisse: boolean } | null = null;
+    let pointeur: { id: number; x: number; y: number; x0: number; y0: number; glisse: boolean; seuil: number } | null = null;
     const bas = (e: PointerEvent) => {
       if (!e.isPrimary || e.button !== 0) return;
-      pointeur = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, glisse: false };
+      // Un clic (T29) est un appui relâché sans avoir glissé de plus que le seuil.
+      pointeur = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, glisse: false, seuil: seuilDeGlisse(e.pointerType, e.isTrusted) };
       toile.setPointerCapture(e.pointerId);
       surGlisse(true);
     };
@@ -1030,7 +1029,7 @@ function Camera({
       if (pointeur?.id !== e.pointerId) return;
       if (!pointeur.glisse) {
         // Sous le seuil, c'est encore un clic : la vue ne bouge pas.
-        if (Math.hypot(e.clientX - pointeur.x0, e.clientY - pointeur.y0) <= SEUIL_CLIC_PX) return;
+        if (Math.hypot(e.clientX - pointeur.x0, e.clientY - pointeur.y0) <= pointeur.seuil) return;
         pointeur.glisse = true;
         arreterVol();
         marquerGeste(true);
@@ -1166,10 +1165,13 @@ const ElementListe = memo(function ElementListe({ id, code, culture, couleur, es
   const mention = mentionRecolte(recolte);
   return (
     <li data-testid="element-liste-3d" data-id={id} data-culture={culture ?? ''} data-estompe={estompe ? 'oui' : 'non'} data-recolte={recolte} className={classes === '' ? undefined : classes}>
-      <i aria-hidden="true" style={{ background: couleur }} />
-      <span className="plan3d-code">{code}</span>
-      <span className="plan3d-culture">{culture ?? 'vide'}</span>
-      {mention !== null && <span className="plan3d-recolte">{mention}</span>}
+      {/* T119 : au clavier aussi, la planche s'ouvre (./ChoixPlanche.tsx écoute ce bouton). */}
+      <button type="button">
+        <i aria-hidden="true" style={{ background: couleur }} />
+        <span className="plan3d-code">{code}</span>
+        <span className="plan3d-culture">{culture ?? 'vide'}</span>
+        {mention !== null && <span className="plan3d-recolte">{mention}</span>}
+      </button>
     </li>
   );
 });
