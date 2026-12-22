@@ -11,6 +11,8 @@ export interface Calques {
   readonly arrosage: boolean;
   /** T118 : les véhicules qui circulent. Cochée par défaut ; décochée, aucun véhicule ni animation. */
   readonly circulation: boolean;
+  /** T122a : les planches à la couleur de leur famille de cultures. Décochée par défaut (ou absente) : la ferme a ses couleurs naturelles. */
+  readonly familles?: boolean;
 }
 
 export const CALQUES_VIDES: Calques = { noms: false, travaux: false, vannes: false, arrosage: false, circulation: true };
@@ -38,7 +40,7 @@ export function lireCalques(stockage: StockageCalques | null = stockageLocal()):
     const lu: unknown = JSON.parse(brut);
     if (typeof lu !== 'object' || lu === null || Array.isArray(lu)) return { ...CALQUES_VIDES };
     const v = lu as Readonly<Record<string, unknown>>;
-    return { noms: v.noms === true, travaux: v.travaux === true, vannes: v.vannes === true, arrosage: v.arrosage === true, circulation: v.circulation !== false };
+    return { noms: v.noms === true, travaux: v.travaux === true, vannes: v.vannes === true, arrosage: v.arrosage === true, circulation: v.circulation !== false, ...(v.familles === true ? { familles: true } : {}) };
   } catch {
     return { ...CALQUES_VIDES };
   }

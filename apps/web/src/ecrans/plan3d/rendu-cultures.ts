@@ -1,0 +1,411 @@
+/**
+ * T122a — le rendu des cultures au naturel, hors de React : de loin, un seul maillage de couvert pour toute la ferme ; autour de la
+ * caméra, de vrais plants à leur écartement réel, un maillage par silhouette. Les plants visibles se choisissent par rang, en
+ * coupant chaque rang par le champ de la caméra et par une sphère : la portée (son rayon) se règle d'elle-même pour que le
+ * nombre de triangles tienne dans une enveloppe. Elle varie continûment, et le passage de l'un à l'autre se fait dans les
+ * nuanceurs : aucun saut à l'image. Un objet par vue ; ./Cultures.tsx le branche à fiber.
+ */
+import { Color, Frustum, Group, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Matrix4, Mesh, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, MeshLambertMaterial, Object3D, type BufferGeometry, type Camera, type Material } from 'three';
+import { geometrieSilhouette, mesureSilhouette } from './geometries-silhouettes.ts';
+import type { DetailPlant } from './geometries-plants.ts';
+import { materiauCouvert, materiauPlants, materiauTerre, uniformes } from './materiaux-cultures.ts';
+import { FLOTTANTS_PLANT, FLOTTANTS_TRONCON, peuplementDe, plantsDuRang, PLANTS_ENTIERS, PROFIL, tronconsDe, type Peuplement } from './peuplement.ts';
+import { LARGEUR_ECRAN_ETROIT_PX, piedsDeGouttiere, type PlantsPlanche } from './plants.ts';
+import type { Scene, SceneFiltree } from './scene.ts';
+import type { Silhouette } from './silhouettes.ts';
+import { COULEUR_BOIS_3D } from '../../ui/jetons.ts';
+
+/** Triangles des plants proches, au plus, selon la qualité et la largeur de l'écran. */
+export const ENVELOPPE_PLANTS: Readonly<Record<DetailPlant, { readonly large: number; readonly etroit: number }>> = {
+  belle: { large: 260_000, etroit: 200_000 },
+  champ: { large: 24_000, etroit: 14_000 },
+};
+/** Triangles du couvert de toute la ferme, au plus : les tronçons s'allongent pour y tenir. */
+export const ENVELOPPE_COUVERT: Readonly<Record<DetailPlant, number>> = { belle: 48_000, champ: 9_000 };
+/** Tronçons du couvert le long et en travers. */
+const MAILLES_LONG = 6;
+const MAILLES_TRAVERS = 6;
+export const TRIANGLES_TRONCON = 2 * MAILLES_LONG * MAILLES_TRAVERS;
+const TRONCON_MIN_M = 4;
+/** Un plant de 30 cm plus petit que ce nombre de pixels ne se dessine plus un à un. */
+const PLANT_LISIBLE_PX = 3;
+const PORTEE_MAX_M = 80;
+/** Les plants se rechoisissent quand la caméra a bougé de cette part de sa distance au sol (m au moins) ou tourné de cet angle. */
+const PAS_CAMERA = 0.03;
+const PAS_CAMERA_MIN_M = 0.4;
+const COS_ROTATION = Math.cos(0.04);
+/** Marge autour du champ de la caméra : de quoi tourner un peu, et garder les ombres qui y entrent. */
+const MARGE_M = 1.2;
+const MARGE_PART = 0.05;
+
+const NOMS = ['iA', 'iB', 'iC', 'iF', 'iE'] as const;
+
+/** Un maillage instancié à attributs entrelacés, dont la place grandit au besoin. */
+class Lot {
+  readonly maillage: Mesh<InstancedBufferGeometry>;
+  private readonly flottants: number;
+  private tampon: InstancedInterleavedBuffer;
+  n = 0;
+
+  constructor(modele: BufferGeometry, materiau: Material, ombre: Material, flottants: number) {
+    this.flottants = flottants;
+    const g = new InstancedBufferGeometry();
+    for (const [nom, a] of Object.entries(modele.attributes)) g.setAttribute(nom, a);
+    g.setIndex(modele.index);
+    g.instanceCount = 0;
+    this.maillage = new Mesh(g, materiau);
+    this.maillage.customDepthMaterial = ombre;
+    this.maillage.frustumCulled = false;
+    this.maillage.visible = false;
+    this.tampon = this.allouer(64);
+  }
+
+  private allouer(places: number): InstancedInterleavedBuffer {
+    const t = new InstancedInterleavedBuffer(new Float32Array(places * this.flottants), this.flottants, 1);
+    t.setUsage(DynamicDrawUsage);
+    NOMS.forEach((nom, i) => this.maillage.geometry.setAttribute(nom, new InterleavedBufferAttribute(t, 4, 4 * i)));
+    return t;
+  }
+
+  /** Vide le lot et lui garantit `n` places. */
+  preparer(n: number): void {
+    this.n = 0;
+    if (n * this.flottants <= this.tampon.array.length) return;
+    // Un tampon de carte graphique ne grandit pas : la géométrie en reçoit un nouveau, l'ancien est rendu.
+    this.maillage.geometry.dispose();
+    this.tampon = this.allouer(2 ** Math.ceil(Math.log2(n)));
+  }
+
+  ajouter(f: Float32Array): void {
+    this.tampon.array.set(f, this.n * this.flottants);
+    this.n += f.length / this.flottants;
+  }
+
+  finir(): void {
+    this.tampon.clearUpdateRanges();
+    this.tampon.addUpdateRange(0, this.n * this.flottants);
+    this.tampon.needsUpdate = true;
+    this.maillage.geometry.instanceCount = this.n;
+    this.maillage.visible = this.n > 0;
+  }
+
+  liberer(): void {
+    this.maillage.geometry.dispose();
+  }
+}
+
+/** La bande du couvert, que son nuanceur met en forme : `position.x` le long (−0,5 à 0,5), `position.y` en travers (−1 à 1). */
+function geometrieBande(): BufferGeometry {
+  const p: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i <= MAILLES_LONG; i += 1) for (let j = 0; j <= MAILLES_TRAVERS; j += 1) p.push(i / MAILLES_LONG - 0.5, (2 * j) / MAILLES_TRAVERS - 1, 0);
+  const l = MAILLES_TRAVERS + 1;
+  for (let i = 0; i < MAILLES_LONG; i += 1) {
+    for (let j = 0; j < MAILLES_TRAVERS; j += 1) {
+      const a = i * l + j;
+      index.push(a, a + 1, a + l, a + 1, a + l + 1, a + l);
+    }
+  }
+  const g = new InstancedBufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(p, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(new Float32Array(p.length).fill(0.577), 3));
+  g.setIndex(index);
+  return g;
+}
+
+/** Un barreau de 1 m (de y = 0 à 1) à six pans : piquets, fils et arceaux de palissage. */
+function geometrieBarreau(): BufferGeometry {
+  const p: number[] = [];
+  const nrm: number[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const [a, b] = [(Math.PI * i) / 3, (Math.PI * (i + 1)) / 3];
+    const [A, B] = [[Math.cos(a) / 2, Math.sin(a) / 2], [Math.cos(b) / 2, Math.sin(b) / 2]] as const;
+    p.push(A[0], 0, A[1], A[0], 1, A[1], B[0], 0, B[1], B[0], 0, B[1], A[0], 1, A[1], B[0], 1, B[1]);
+    nrm.push(A[0], 0, A[1], A[0], 0, A[1], B[0], 0, B[1], B[0], 0, B[1], A[0], 0, A[1], B[0], 0, B[1]);
+  }
+  const g = new InstancedBufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(p, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(nrm.map((x) => 2 * x), 3));
+  return g;
+}
+
+/** Un rang d'une planche, coupé par le champ de la caméra : ce qui peut se dessiner, avant la portée. */
+interface RangVu {
+  readonly p: Peuplement;
+  readonly r: number;
+  /** Bornes dans le champ, le long de la planche (m, depuis son milieu). */
+  readonly u0: number;
+  readonly u1: number;
+  /** Pied de la caméra sur la droite du rang, et carré de la distance qui l'en sépare. */
+  readonly pied: number;
+  readonly ecart2: number;
+  readonly triangles: number;
+}
+
+export interface BilanCultures {
+  readonly plants: number;
+  readonly fruits: number;
+  readonly silhouettes: number;
+  readonly portee: number;
+  /** Planches dont les plants se dessinent un à un, entiers, en leur milieu. */
+  readonly enDetail: ReadonlySet<string>;
+}
+
+const VIDE: BilanCultures = { plants: 0, fruits: 0, silhouettes: 0, portee: 0, enDetail: new Set() };
+
+export class RenduCultures {
+  /** Tout ce que les cultures dessinent. */
+  readonly groupe = new Group();
+  readonly terre = materiauTerre();
+  private readonly uniformes = uniformes();
+  private readonly plantsBelle = materiauPlants(this.uniformes, true);
+  private readonly plantsChamp = materiauPlants(this.uniformes, false);
+  private readonly matCouvert = materiauCouvert(this.uniformes);
+  private readonly couvert = new Lot(geometrieBande(), this.matCouvert.dessin, this.matCouvert.ombre, FLOTTANTS_TRONCON);
+  private readonly lots = new Map<string, Lot>();
+  private readonly matBarreaux = new MeshLambertMaterial();
+  private readonly barreau = geometrieBarreau();
+  private barreaux: InstancedMesh | null = null;
+  private peuplements: readonly Peuplement[] = [];
+  /** Plants d'un rang, calculés à la première approche et gardés jusqu'à la semaine suivante. */
+  private readonly rangs = new Map<string, Float32Array>();
+  private detail: DetailPlant = 'champ';
+  private ombres = false;
+  private bilan: BilanCultures = VIDE;
+  private readonly choix = { x: Infinity, y: 0, z: 0, dx: 0, dy: 0, dz: 0, h: 0 };
+  private readonly champ = new Frustum();
+  private readonly matrice = new Matrix4();
+
+  constructor() {
+    this.groupe.add(this.couvert.maillage);
+  }
+
+  /** L'heure du vent (s), en « Belle ». */
+  vent(t: number): void {
+    this.uniformes.uTemps.value = t;
+  }
+
+  fixerQualite(detail: DetailPlant): void {
+    this.detail = detail;
+    this.ombres = detail === 'belle';
+    this.couvert.maillage.castShadow = this.ombres;
+    this.couvert.maillage.receiveShadow = this.ombres;
+  }
+
+  /** La semaine, un filtre ou la qualité ont changé : le couvert est refait, les plants se rechoisissent à la prochaine image. */
+  peupler(scene: Scene, filtree: SceneFiltree, plants: readonly (PlantsPlanche | null)[]): void {
+    const liste: Peuplement[] = [];
+    plants.forEach((p, i) => {
+      const v = scene.volumes[i];
+      const f = filtree.volumes[i];
+      if (p === null || v === undefined || f === undefined) return;
+      const q = peuplementDe(p, v, f.estompe || f.couleur !== v.couleur ? f.couleur : null);
+      if (q !== null) liste.push(q);
+    });
+    this.peuplements = liste;
+    this.rangs.clear();
+    this.choix.x = Infinity;
+    const metres = liste.reduce((s, p) => s + p.longueur * p.rangs.length, 0);
+    const morceaux = ENVELOPPE_COUVERT[this.detail] / TRIANGLES_TRONCON;
+    // Chaque rang coûte au moins un tronçon : le reste de l'enveloppe se partage au mètre.
+    const rangs = liste.reduce((s, p) => s + p.rangs.length, 0);
+    const longueurMax = Math.max(TRONCON_MIN_M, metres / Math.max(1, morceaux - rangs));
+    const troncons = liste.map((p) => tronconsDe(p, longueurMax));
+    this.couvert.preparer(troncons.reduce((s, t) => s + t.length, 0) / FLOTTANTS_TRONCON);
+    for (const t of troncons) this.couvert.ajouter(t);
+    this.couvert.finir();
+    this.palisser();
+  }
+
+  /** Pieds de gouttière, piquets et fils des cultures palissées, poteaux et traverses des pergolas : un seul maillage. */
+  private palisser(): void {
+    const pieces: { x: number; y: number; z: number; angle: number; long: number; e: number; couche: boolean; couleur: string }[] = [];
+    const BOIS = COULEUR_BOIS_3D;
+    for (const p of this.peuplements) {
+      const cos = Math.cos(p.angle);
+      const sin = Math.sin(p.angle);
+      const lieu = (dx: number, dz: number): { x: number; z: number } => ({ x: p.x + dx * cos + dz * sin, z: p.z - dx * sin + dz * cos });
+      const fil = (dz: number, y: number, e: number, couleur: string): void => {
+        pieces.push({ ...lieu(-p.longueur / 2, dz), y, angle: p.angle, long: p.longueur, e, couche: true, couleur });
+      };
+      const piquets = (n: number, dz: number, h: number, e: number, couleur: string): void => {
+        for (let k = 0; k < n; k += 1) pieces.push({ ...lieu(n === 1 ? 0 : (k / (n - 1) - 0.5) * (p.longueur - 0.1), dz), y: 0, angle: 0, long: h, e, couche: false, couleur });
+      };
+      if (p.surelevationM > 0) for (const dz of [-0.3, 0.3]) piquets(piedsDeGouttiere(p.longueur), dz * p.largeur, p.surelevationM, 0.05, '#C9CDC8');
+      if (p.profil === PROFIL.plafond) {
+        const l = Math.max(p.largeurPlantM, p.largeur) / 2;
+        for (const c of [-0.92, 0.92]) {
+          piquets(Math.max(2, Math.round(p.longueur / 4) + 1), c * l, p.hauteurM * 0.88, 0.09, BOIS);
+          fil(c * l, p.hauteurM * 0.88, 0.05, BOIS);
+        }
+      } else if (p.profil === PROFIL.haie && p.silhouette !== 'mais' && p.silhouette !== 'asperge') {
+        // Le fil est à hauteur de travail tant que la culture n'y est pas, puis la suit.
+        const h = Math.max(1.9, p.hauteurM * 1.02);
+        for (const r of p.rangs) {
+          piquets(Math.max(2, Math.round(p.longueur / 6) + 1), r.dz, h, 0.05, BOIS);
+          fil(r.dz, h, 0.018, '#D9DCD6');
+        }
+      }
+    }
+    if (this.barreaux !== null) {
+      this.groupe.remove(this.barreaux);
+      this.barreaux.dispose();
+      this.barreaux = null;
+    }
+    if (pieces.length === 0) return;
+    const m = new InstancedMesh(this.barreau, this.matBarreaux, pieces.length);
+    m.frustumCulled = false;
+    m.castShadow = this.ombres;
+    const t = new Object3D();
+    const c = new Color();
+    pieces.forEach((q, i) => {
+      t.position.set(q.x, q.y, q.z);
+      t.rotation.set(0, q.angle, q.couche ? -Math.PI / 2 : 0, 'YXZ');
+      t.scale.set(q.e, q.long, q.e);
+      t.updateMatrix();
+      m.setMatrixAt(i, t.matrix);
+      m.setColorAt(i, c.set(q.couleur));
+    });
+    this.barreaux = m;
+    this.groupe.add(m);
+  }
+
+  /** Les rangs que le champ de la caméra croise, avec la part qui s'y trouve. */
+  private rangsVus(ox: number, oy: number, oz: number): RangVu[] {
+    const vus: RangVu[] = [];
+    for (const p of this.peuplements) {
+      const cos = Math.cos(p.angle);
+      const sin = Math.sin(p.angle);
+      const rayon = Math.hypot(p.longueur, p.largeur) / 2;
+      const d = Math.hypot(p.x - ox, p.z - oz);
+      if (d - rayon > PORTEE_MAX_M) continue;
+      const triangles = mesureSilhouette(p.silhouette, this.detail).triangles;
+      const yMilieu = p.surelevationM + p.hauteurM / 2;
+      const marge = MARGE_M + MARGE_PART * Math.max(0, d - rayon) + p.largeurPlantM / 2 + p.hauteurM / 2;
+      p.rangs.forEach((rang, r) => {
+        const cx = p.x + rang.dz * sin;
+        const cz = p.z + rang.dz * cos;
+        // Le rang est un segment : chaque plan du champ en retire un bout.
+        let u0 = -p.longueur / 2;
+        let u1 = p.longueur / 2;
+        for (const plan of this.champ.planes) {
+          const n = plan.normal;
+          const c0 = n.x * cx + n.y * yMilieu + n.z * cz + plan.constant + marge;
+          const pente = n.x * cos - n.z * sin;
+          if (Math.abs(pente) < 1e-9) {
+            if (c0 < 0) u1 = u0 - 1;
+          } else if (pente > 0) u0 = Math.max(u0, -c0 / pente);
+          else u1 = Math.min(u1, -c0 / pente);
+        }
+        if (u1 <= u0) return;
+        const pied = (ox - cx) * cos - (oz - cz) * sin;
+        const px = cx + pied * cos;
+        const pz = cz - pied * sin;
+        vus.push({ p, r, u0, u1, pied, ecart2: (px - ox) ** 2 + (pz - oz) ** 2 + (oy - rang.y) ** 2, triangles });
+      });
+    }
+    return vus;
+  }
+
+  /** Bornes (k0, k1 exclu) des plants du rang à portée `portee`. */
+  private static bornes(v: RangVu, portee: number): readonly [number, number] {
+    const demi = portee * portee - v.ecart2;
+    const rang = v.p.rangs[v.r];
+    if (demi <= 0 || rang === undefined) return [0, 0];
+    const l = Math.sqrt(demi);
+    const k0 = Math.max(0, Math.ceil((Math.max(v.u0, v.pied - l) - rang.debut) / v.p.pas));
+    const k1 = Math.min(rang.nombre, Math.floor((Math.min(v.u1, v.pied + l) - rang.debut) / v.p.pas) + 1);
+    return k1 > k0 ? [k0, k1] : [0, 0];
+  }
+
+  /** Choisit et pose les plants proches si la caméra a assez bougé ; rend le bilan, le même objet tant que rien ne change. */
+  suivre(camera: Camera, hauteurPx: number, largeurPx: number): BilanCultures {
+    const e = camera.matrixWorld.elements;
+    const [ox = 0, oy = 0, oz = 0] = [e[12], e[13], e[14]];
+    const [dx = 0, dy = 0, dz = 0] = [e[8], e[9], e[10]];
+    const c = this.choix;
+    const seuil = Math.max(PAS_CAMERA_MIN_M, PAS_CAMERA * oy);
+    if (c.h === hauteurPx && Math.hypot(ox - c.x, oy - c.y, oz - c.z) < seuil && dx * c.dx + dy * c.dy + dz * c.dz > COS_ROTATION) return this.bilan;
+    Object.assign(c, { x: ox, y: oy, z: oz, dx, dy, dz, h: hauteurPx });
+    this.matrice.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.champ.setFromProjectionMatrix(this.matrice);
+
+    const vus = this.rangsVus(ox, oy, oz);
+    const enveloppe = ENVELOPPE_PLANTS[this.detail][largeurPx < LARGEUR_ECRAN_ETROIT_PX ? 'etroit' : 'large'];
+    const cout = (portee: number): number => vus.reduce((s, v) => {
+      const [k0, k1] = RenduCultures.bornes(v, portee);
+      return s + (k1 - k0) * v.triangles;
+    }, 0);
+    // px par mètre à la distance d : projection[5] × hauteur / 2 / d.
+    const lisible = ((camera.projectionMatrix.elements[5]) * hauteurPx * 0.3) / (2 * PLANT_LISIBLE_PX);
+    let portee = Math.min(PORTEE_MAX_M, lisible);
+    if (cout(portee) > enveloppe) {
+      let bas = 0;
+      for (let i = 0; i < 12; i += 1) {
+        const m = (bas + portee) / 2;
+        if (cout(m) > enveloppe) portee = m;
+        else bas = m;
+      }
+      portee = bas;
+    }
+    this.uniformes.uPortee.value = portee;
+    this.uniformes.uOeil.value.set(ox, oy, oz);
+    this.poser(vus, portee);
+    return this.bilan;
+  }
+
+  private poser(vus: readonly RangVu[], portee: number): void {
+    const besoins = new Map<Silhouette, number>();
+    const choisis = vus.flatMap((v) => {
+      const [k0, k1] = RenduCultures.bornes(v, portee);
+      if (k1 === k0) return [];
+      besoins.set(v.p.silhouette, (besoins.get(v.p.silhouette) ?? 0) + k1 - k0);
+      return [{ v, k0, k1 }];
+    });
+    for (const [cle, lot] of this.lots) if (!cle.endsWith(this.detail) || !besoins.has(cle.split('/')[0] as Silhouette)) lot.maillage.visible = false;
+    for (const [s, n] of besoins) this.lot(s).preparer(n);
+    let plants = 0;
+    let fruits = 0;
+    const enDetail = new Set<string>();
+    for (const { v, k0, k1 } of choisis) {
+      const cle = `${v.p.id}/${String(v.r)}`;
+      let f = this.rangs.get(cle);
+      if (f === undefined) {
+        f = plantsDuRang(v.p, v.r);
+        this.rangs.set(cle, f);
+      }
+      this.lot(v.p.silhouette).ajouter(f.subarray(k0 * FLOTTANTS_PLANT, k1 * FLOTTANTS_PLANT));
+      plants += k1 - k0;
+      if (v.p.tailleFruit > 0 && v.p.eclat > 0) fruits += (k1 - k0) * mesureSilhouette(v.p.silhouette, this.detail).fruits;
+      if (v.ecart2 + v.pied ** 2 < (portee * PLANTS_ENTIERS) ** 2) enDetail.add(v.p.id);
+    }
+    for (const s of besoins.keys()) this.lot(s).finir();
+    this.bilan = { plants, fruits, silhouettes: besoins.size, portee, enDetail };
+  }
+
+  private lot(s: Silhouette): Lot {
+    const cle = `${s}/${this.detail}`;
+    let l = this.lots.get(cle);
+    if (l === undefined) {
+      const m = this.detail === 'belle' ? this.plantsBelle : this.plantsChamp;
+      l = new Lot(geometrieSilhouette(s, this.detail), m.dessin, m.ombre, FLOTTANTS_PLANT);
+      l.maillage.castShadow = this.ombres;
+      l.maillage.receiveShadow = this.ombres;
+      this.lots.set(cle, l);
+      this.groupe.add(l.maillage);
+    }
+    return l;
+  }
+
+  liberer(): void {
+    for (const l of [this.couvert, ...this.lots.values()]) l.liberer();
+    this.barreaux?.dispose();
+    this.barreau.dispose();
+    for (const m of [this.plantsBelle, this.plantsChamp, this.matCouvert]) {
+      m.dessin.dispose();
+      m.ombre.dispose();
+    }
+    this.matBarreaux.dispose();
+    this.terre.dispose();
+  }
+}

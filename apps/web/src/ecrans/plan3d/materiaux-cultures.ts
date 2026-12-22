@@ -1,0 +1,211 @@
+/**
+ * T122a — les trois matériaux des cultures, tous éclairés par la lumière de la scène (Lambert) : aucune couleur n'est pré-éclairée.
+ *   plants   une instance par plant ; il s'efface vers la limite de portée, se balance au vent en « Belle » ;
+ *   couvert  une instance par tronçon de rang : la forme (touffes, haie, plafond) et le motif (feuilles, plants, fruits, terre
+ *            entre eux) se calculent dans les nuanceurs : un seul appel de dessin pour toutes les cultures de la ferme ;
+ *   terre    la butte des planches : mottes et sillons.
+ * Le motif s'estompe quand il devient plus fin qu'un pixel : rien ne scintille de loin.
+ */
+import { DoubleSide, MeshDepthMaterial, MeshLambertMaterial, Vector3, type Material } from 'three';
+import { COUVERT_DEBUT, PLANTS_ENTIERS } from './peuplement.ts';
+
+/** Partagés par tous les matériaux : place de l'œil, portée des plants (m), temps du vent (s). */
+export interface Uniformes {
+  readonly uOeil: { value: Vector3 };
+  readonly uPortee: { value: number };
+  readonly uTemps: { value: number };
+}
+export const uniformes = (): Uniformes => ({ uOeil: { value: new Vector3() }, uPortee: { value: 0 }, uTemps: { value: 0 } });
+
+const n1 = (x: number): string => x.toFixed(3);
+
+const BRUIT = `
+float hacher(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float bruit(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.-2.*f);
+  return mix(mix(hacher(i), hacher(i+vec2(1.,0.)), f.x), mix(hacher(i+vec2(0.,1.)), hacher(i+vec2(1.,1.)), f.x), f.y); }
+`;
+
+/** Normale lissée telle que calculée au sommet : une feuille vue de dos garde la lumière du plant, sans se retourner. */
+const NORMALE = 'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;';
+
+type Nuanceur = Parameters<Material['onBeforeCompile']>[0];
+function brancher(m: Material, cle: string, u: Uniformes, transformer: (s: Nuanceur) => void): void {
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u);
+    transformer(s);
+  };
+  m.customProgramCacheKey = () => cle;
+}
+
+// ── Plants ──────────────────────────────────────────────────────────────────────────────────
+
+const PLANT_ENTETE = `
+attribute vec3 teinte; attribute vec3 ancre; attribute vec4 partie;
+attribute vec4 iA, iB, iC, iF, iE;
+uniform vec3 uOeil; uniform float uPortee; uniform float uTemps;
+varying vec3 vCouleur;
+`;
+const plantCorps = (vent: boolean): string => `
+float sorte = partie.x;
+float montre = 1. - smoothstep(${n1(PLANTS_ENTIERS)}, 1., distance(iA.xyz, uOeil) / max(uPortee, 1e-3));
+float organe = smoothstep(partie.y - .14, partie.y + .02, iB.w);
+if (sorte > .5 && sorte < 1.5) organe *= iF.w * (1. - .35 * partie.z * (1. - iE.x));
+if (sorte > 2.5) organe *= iE.y;
+vec3 ech = vec3(iB.x, iB.y, iB.x);
+vec3 lieu = (ancre * ech + position * mix(ech, vec3(sorte > .5 ? 1. : iB.z), partie.w) * organe) * montre;
+${vent ? 'float pli = lieu.y * lieu.y / (.4 + iB.y); lieu.x += sin(uTemps * 1.4 + iC.w + iA.x * .7) * .05 * pli; lieu.z += cos(uTemps * 1.1 + iC.w + iA.z * .7) * .04 * pli;' : ''}
+float ca = cos(iA.w); float sa = sin(iA.w);
+vec3 transformed = iA.xyz + vec3(lieu.x * ca + lieu.z * sa, lieu.y, lieu.z * ca - lieu.x * sa);
+`;
+const PLANT_NORMALE = `
+vec3 objectNormal = vec3(normal.x * cos(iA.w) + normal.z * sin(iA.w), normal.y, normal.z * cos(iA.w) - normal.x * sin(iA.w));
+`;
+const PLANT_COULEUR = `
+if (sorte < .5) vCouleur = teinte * iC.rgb;
+else if (sorte < 1.5) vCouleur = teinte * mix(mix(vec3(.36, .56, .12), iF.rgb, iE.z), iF.rgb, smoothstep(partie.z * .72, partie.z * .72 + .3, iE.x));
+else vCouleur = mix(teinte, iC.rgb, iE.z);
+`;
+
+export function materiauPlants(u: Uniformes, vent: boolean): { readonly dessin: MeshLambertMaterial; readonly ombre: MeshDepthMaterial } {
+  const dessin = new MeshLambertMaterial({ side: DoubleSide });
+  brancher(dessin, `plants${vent ? '-vent' : ''}`, u, (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>\n${PLANT_ENTETE}`)
+      .replace('#include <beginnormal_vertex>', PLANT_NORMALE)
+      .replace('#include <begin_vertex>', plantCorps(vent) + PLANT_COULEUR);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCouleur;')
+      .replace('#include <color_fragment>', 'diffuseColor.rgb *= vCouleur;')
+      .replace('#include <normal_fragment_begin>', NORMALE);
+  });
+  const ombre = new MeshDepthMaterial();
+  brancher(ombre, `plants-ombre${vent ? '-vent' : ''}`, u, (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${PLANT_ENTETE}`).replace('#include <begin_vertex>', `${plantCorps(vent)}\nvCouleur = teinte;`);
+  });
+  return { dessin, ombre };
+}
+
+// ── Couvert ─────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * La géométrie est une bande de `position.x` (le long, −0,5 à 0,5) et `position.y` (en travers, −1 à 1). Touffes : un dos rond ; haie :
+ * des flancs droits ; plafond : une nappe en l'air. Les creux entre les plants se dessinent au nuanceur de pixels.
+ */
+const COUVERT_CORPS = `
+float le = position.x * iB.x; float t = position.y; float a = t * 1.5708;
+float u = iC.w + le + iB.x * .5;
+float haie = step(.5, iE.x) * step(iE.x, 1.5); float plafond = step(1.5, iE.x);
+float monte = smoothstep(${n1(COUVERT_DEBUT)}, ${n1(PLANTS_ENTIERS)}, distance(iA.xyz + vec3(le * cos(iA.w), iB.y, -le * sin(iA.w)), uOeil) / max(uPortee, 1e-3));
+float forme = mix(.8, .32, haie);
+float cy = pow(max(cos(a), 0.), forme); float cz = sign(t) * pow(abs(sin(a)), mix(1., .55, haie));
+float vague = bruit(vec2(u * 1.7 + iE.w, t * 1.3 + 7.)) - .5;
+vec3 lieu = vec3(le, iB.y * cy * (1. + .22 * vague), iB.z * .5 * cz * (1. + .3 * vague));
+lieu = mix(lieu, vec3(le, iB.y * (.9 + .1 * cos(a) + .06 * vague), iB.z * .5 * t), plafond);
+float presence = step(.02, iE.y);
+lieu.y *= presence * mix(monte, 1., plafond * step(.999, monte));
+lieu.z *= presence * monte;
+float ca = cos(iA.w); float sa = sin(iA.w);
+vec3 transformed = iA.xyz + vec3(lieu.x * ca + lieu.z * sa, lieu.y, lieu.z * ca - lieu.x * sa);
+`;
+const COUVERT_ENTETE = `
+attribute vec4 iA, iB, iC, iF, iE;
+uniform vec3 uOeil; uniform float uPortee;
+varying vec4 vC; varying vec4 vF; varying vec4 vE; varying vec4 vLieu; varying vec3 vRang; varying float vLarge;
+${BRUIT}`;
+const COUVERT_NORMALE = `
+float an = position.y * 1.5708; float mur = step(.5, iE.x) * step(iE.x, 1.5);
+vec3 nl = mix(normalize(vec3(0., cos(an) + .25, sin(an))), vec3(0., 1., 0.), step(1.5, iE.x));
+nl = normalize(mix(nl, vec3(0., .35 + .65 * cos(an), sin(an)), mur));
+vec3 objectNormal = vec3(nl.z * sin(iA.w), nl.y, nl.z * cos(iA.w));
+`;
+/**
+ * Motif : `vLieu` = (long du rang, en travers développé, hauteur 0 à 1, pas), en mètres. Chaque plant est une touffe ronde au milieu de
+ * son pas ; au-delà, la terre (le pixel est rejeté). `net` : 1 quand un plant fait plusieurs pixels, 0 quand il se fond dans le rang.
+ */
+const COUVERT_COULEUR = `
+float pas = vLieu.w;
+vec2 fin = vec2(fwidth(vLieu.x), fwidth(vLieu.y)) + 1e-5;
+float net = 1. - smoothstep(.22, .55, max(fin.x, fin.y) / pas);
+float netFin = 1. - smoothstep(.3, .9, max(fin.x, fin.y) / vE.z);
+float graine = vE.w;
+float c = floor(vLieu.x / pas + .5); float dl = vLieu.x / pas - c;
+float propre = hacher(vec2(c, graine));
+float touffes = 1. - step(.5, vE.x);
+float r = length(vec2(dl * 2., vLieu.y / max(vLarge, .01) * 2.));
+float dentelle = (bruit(vec2(vLieu.x, vLieu.y) / vE.z * 1.1 + graine) - .5);
+float bord = r - vE.y * (1.08 + .12 * propre) - dentelle * .55;
+if (touffes > .5 && bord > 0. && net > .5) discard;
+if (touffes < .5 && vLieu.z > .9 - .5 * (1. - vE.y) && dentelle > .08 && net > .5) discard;
+if (vE.x > 1.5 && dentelle > .28 && netFin > .5) discard;
+float feuillage = bruit(vec2(vLieu.x, vLieu.y) / vE.z + graine * 1.7);
+feuillage = mix(.5, .62 * feuillage + .38 * bruit(vec2(vLieu.x, vLieu.y) / vE.z * 2.3 + 11.), netFin);
+float creux = mix(1., 1. - .42 * smoothstep(.45, 1.05, r), touffes * net);
+float hautE = mix(.62, 1.1, smoothstep(0., .85, vLieu.z));
+vec3 feuille = vC.rgb * (.62 + .76 * feuillage) * creux * hautE * (.92 + .16 * mix(.5, propre, net));
+feuille = mix(feuille, feuille * vec3(1.18, 1.08, .8), smoothstep(.62, .9, feuillage) * .6);
+if (vF.w > .001) {
+  vec2 g = vec2(vLieu.x, vLieu.y) / .17; vec2 cg = floor(g); float sort = hacher(cg + graine);
+  vec2 q = fract(g) - .5 - (vec2(hacher(cg + 3.1), hacher(cg + 7.7)) - .5) * .5;
+  float rond = smoothstep(.3, .22, length(q)) * step(sort, vF.w * 2.2);
+  float netFruit = 1. - smoothstep(.25, .8, max(fin.x, fin.y) / .17);
+  feuille = mix(feuille, vF.rgb * (1.05 - .5 * q.y), mix(vF.w * .55, rond, netFruit));
+}
+// De trop loin pour séparer les plants : la terre se mêle au vert, en proportion.
+diffuseColor.rgb = mix(feuille, vec3(.155, .075, .032), touffes * (1. - net) * (1. - vE.y) * .85);
+`;
+/** Chaque plant est une petite bosse : la normale s'incline de part et d'autre de son milieu ; le feuillage la fait trembler. */
+const COUVERT_BOSSE = `
+float faceDirection = 1.0;
+vec3 normal = normalize(vNormal);
+normal = normalize(normal + vRang * (dl * 1.5 * net * touffes + (feuillage - .5) * .9 * netFin));
+vec3 nonPerturbedNormal = normal;
+`;
+
+export function materiauCouvert(u: Uniformes): { readonly dessin: MeshLambertMaterial; readonly ombre: MeshDepthMaterial } {
+  const dessin = new MeshLambertMaterial({ side: DoubleSide });
+  brancher(dessin, 'couvert', u, (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>\n${COUVERT_ENTETE}`)
+      .replace('#include <beginnormal_vertex>', COUVERT_NORMALE)
+      .replace(
+        '#include <begin_vertex>',
+        `${COUVERT_CORPS}
+vC = iC; vF = iF; vE = iE;
+float dev = mix(iB.z * .5 * cz, sign(t) * (iB.y * (1. - cy) + iB.z * .25 * abs(cz)), haie);
+vLieu = vec4(u, dev, mix(cy, 1., plafond), iB.w);
+vRang = normalize((viewMatrix * vec4(ca, 0., -sa, 0.)).xyz);
+vLarge = iB.z;`,
+      );
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec4 vC; varying vec4 vF; varying vec4 vE; varying vec4 vLieu; varying vec3 vRang; varying float vLarge;\n${BRUIT}`)
+      .replace('#include <color_fragment>', COUVERT_COULEUR)
+      .replace('#include <normal_fragment_begin>', COUVERT_BOSSE);
+  });
+  const ombre = new MeshDepthMaterial();
+  brancher(ombre, 'couvert-ombre', u, (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${COUVERT_ENTETE}`).replace('#include <begin_vertex>', `${COUVERT_CORPS}\nvC = iC; vF = iF; vE = iE; vLieu = vec4(0.); vRang = vec3(0.); vLarge = 0.;`);
+  });
+  return { dessin, ombre };
+}
+
+// ── Terre ───────────────────────────────────────────────────────────────────────────────────
+
+/** La terre des buttes (InstancedMesh de ./Vue3d.tsx, une instance par planche) : mottes, et de fins sillons sur le dessus. */
+export function materiauTerre(): MeshLambertMaterial {
+  const m = new MeshLambertMaterial();
+  brancher(m, 'terre', uniformes(), (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vSol;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSol = vec4(position.x * length(instanceMatrix[0].xyz), position.z * length(instanceMatrix[2].xyz), position.y + .5, instanceMatrix[3].x + instanceMatrix[3].z);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vSol;\n${BRUIT}`).replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+float finSol = max(fwidth(vSol.x), fwidth(vSol.y));
+float mottes = mix(.5, .6 * bruit(vSol.xy * 9. + vSol.w) + .4 * bruit(vSol.xy * 24.), 1. - smoothstep(.03, .12, finSol));
+float nappes = bruit(vSol.xy * vec2(.35, 1.4) + vSol.w);
+float sillon = mix(.5, .5 + .5 * sin(vSol.y * 42. + (mottes - .5) * 2.), 1. - smoothstep(.02, .06, finSol));
+diffuseColor.rgb *= (.74 + .34 * mottes + .16 * nappes) * mix(1., .84 + .26 * sillon, step(.9, vSol.z)) * mix(.72, 1., smoothstep(0., .8, vSol.z));`,
+    );
+  });
+  return m;
+}

@@ -19,6 +19,8 @@ const ECARTEMENT_MAX_M = 6;
 /** Bornes de l'écart entre rangs saisi (cm), celles du cœur (ECART_ENTRE_RANGS_MIN_CM / MAX_CM, T43), recopiées pour ne pas tirer le cœur dans la vue 3D. */
 const ECART_RANGS_MIN_CM = 5;
 const ECART_RANGS_MAX_CM = 200;
+/** Au-delà, une densité illisible plutôt que des rangs. */
+const RANGS_SEMES_MAX = 24;
 
 interface Campagne {
   readonly debut: DateCalendaire | null;
@@ -35,6 +37,8 @@ export interface CultureLue {
   /** T46 : écart entre rangs saisi (m) et rangs de la densité de la série ; absents → bandes égales. */
   readonly ecartEntreRangsM?: number;
   readonly rangsParPlanche?: number;
+  /** T122a : rangs de la densité, avec ou sans écart saisi : la planche au naturel montre le vrai nombre de rangs. */
+  readonly rangsSemes?: number;
   readonly annuelle: DatesCroissance | null;
   readonly perenne: { readonly datePlantation: DateCalendaire; readonly dateArrachage: DateCalendaire | null; readonly campagnes: ReadonlyMap<number, Campagne> } | null;
 }
@@ -88,6 +92,12 @@ function rangsDe(densite: DensiteLue | null): Pick<CultureLue, 'ecartEntreRangsM
   return typeof cm === 'number' && cm >= ECART_RANGS_MIN_CM && cm <= ECART_RANGS_MAX_CM ? { ecartEntreRangsM: cm / 100, ...(typeof n === 'number' && Number.isInteger(n) && n >= 1 ? { rangsParPlanche: n } : {}) } : {};
 }
 
+/** T122a : les rangs de la densité, quand ce sont des rangs (pas à la volée). */
+function rangsSemesDe(densite: DensiteLue | null): Pick<CultureLue, 'rangsSemes'> {
+  const n = densite?.facon === 'volee' ? null : densite?.rangsParPlanche;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= RANGS_SEMES_MAX ? { rangsSemes: n } : {};
+}
+
 /** Les lignes lues → cultures par occupation et emplacements hors-sol. Pur. */
 export function construireCultures(lignes: LignesPlants): CulturesLues {
   const campagnes = new Map<string, Map<number, Campagne>>();
@@ -116,6 +126,7 @@ export function construireCultures(lignes: LignesPlants): CulturesLues {
       ecartementM: ecartementDe(o.s_parametres),
       ...(densite?.disposition === 'quinconce' ? { disposition: 'quinconce' as const } : {}),
       ...rangsDe(densite),
+      ...rangsSemesDe(densite),
       annuelle: {
         miseEnPlace: { prevue: dateOuNulle(o.s_mise_en_place) ?? dateOuNulle(o.prevu_du), reelle: dateOuNulle(o.reel_du) },
         debutRecolte: { prevue: dateOuNulle(o.s_debut_recolte), reelle: null },

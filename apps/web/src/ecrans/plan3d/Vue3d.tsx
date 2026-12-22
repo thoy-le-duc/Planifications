@@ -70,6 +70,8 @@ import { QUARTS_PAR_JOUR, libelleHeure } from './soleil-3d.ts';
 import { useSoleil } from './soleil-hook.ts';
 import { MARQUE_LECTURE, piloterLecture, VITESSE_DEROULE_PAR_DEFAUT, VITESSES_DEROULE, type HorlogeDeroule, type PiloteDeroule, type VitesseDeroule } from './deroule.ts';
 import type { Plants } from './Plants.tsx';
+import type { Cultures } from './Cultures.tsx';
+import type { RenduCultures } from './rendu-cultures.ts';
 import type { ProprietesPanneauTravaux3d } from './PanneauTravaux.tsx';
 import { APlacer } from './APlacer.tsx';
 import { CouchePastilles, placerPastilles, type PastilleDessinee, type PointPose } from './Pastilles.tsx';
@@ -88,7 +90,8 @@ import type { Masques } from '../aujourdhui/cache.ts';
 import type { LectureTravaux, pourDe, tachesVisibles, travauxDuJour3d, TravauxDuJour3d } from './travaux.ts';
 import type { ModeEquipe } from '../aujourdhui/cache.ts';
 import { etatDeLaCouche, vueEstPrete } from './pret-3d.ts';
-import { hauteurDalle, hauteurDeMasse } from './hauteurs-plants.ts';
+import { butteNaturelle, hauteurDalle, hauteurDeMasse } from './hauteurs-plants.ts';
+import { couleurDePlanche, GOUTTIERE } from './couleurs-planches.ts';
 import type { BilanPlants, RenduPlants } from './plants-rendu.ts';
 import type { PlantsPlanche } from './plants.ts';
 import { mentionRecolte, phrasePlanchesARecolter, planchesARecolter } from './recolte.ts';
@@ -682,8 +685,14 @@ function Volumes({
   surGeometrie,
   surCouleurs,
   ombres,
+  familles,
+  terre,
 }: {
   readonly ombres: boolean;
+  /** T122a : calque « Familles » (planches à la couleur de leur famille, à la hauteur du feuillage). Décoché : des buttes de terre. */
+  readonly familles: boolean;
+  /** T122a : la matière des buttes de terre, chargée avec la couche des plants. */
+  readonly terre: RenduCultures['terre'] | null;
   readonly scene: Scene;
   readonly filtres: FiltresScene;
   readonly filtree: SceneFiltree;
@@ -710,9 +719,10 @@ function Volumes({
     scene.volumes.forEach((v, i) => {
       const p = plants?.[i] ?? null;
       const base = hauteurRendue(v);
+      const butte = familles ? null : butteNaturelle(base, p?.surelevationM ?? 0);
       const masse = p !== null && rendu !== null && !rendu.enDetail(i);
-      const h = masse ? hauteurDeMasse(base, p) : hauteurDalle(base, p);
-      const y0 = !masse && p !== null ? p.surelevationM : 0;
+      const h = butte?.h ?? (masse ? hauteurDeMasse(base, p) : hauteurDalle(base, p));
+      const y0 = butte?.y0 ?? (!masse && p !== null ? p.surelevationM : 0);
       temporaire.position.set(v.x, y0 + h / 2, v.z);
       temporaire.rotation.set(0, v.angle, 0);
       temporaire.scale.set(v.longueur, h, v.largeur);
@@ -721,7 +731,7 @@ function Volumes({
     });
     m.instanceMatrix.needsUpdate = true;
     m.computeBoundingSphere();
-  }, [scene, plants, rendu]);
+  }, [scene, plants, rendu, familles]);
   useLayoutEffect(() => {
     rendu?.lierDalles(poserDalles);
     poserDalles();
@@ -742,17 +752,18 @@ function Volumes({
     let estompes = 0;
     filtree.volumes.forEach((v, i) => {
       if (v.estompe) estompes += 1;
-      m.setColorAt(i, couleur.set(v.couleur));
+      const teinte = couleurDePlanche(scene.volumes[i] ?? v, v, familles);
+      m.setColorAt(i, couleur.set(!familles && !v.estompe && (plants?.[i]?.surelevationM ?? 0) > 0 ? GOUTTIERE : teinte));
     });
     if (m.instanceColor !== null) m.instanceColor.needsUpdate = true;
     const avant = precedent.current;
     precedent.current = { scene, filtres };
     surCouleurs({ semaine: scene.semaine, semaineChangee: avant?.scene !== scene, filtresChanges: avant?.filtres !== filtres, estompes });
     invalider();
-  }, [scene, filtres, filtree, surCouleurs, invalider]);
+  }, [scene, filtres, filtree, plants, familles, surCouleurs, invalider]);
   return (
     <instancedMesh ref={maillage} args={[planche, undefined, scene.volumes.length]} frustumCulled={false} castShadow={ombres} receiveShadow={ombres}>
-      <meshLambertMaterial />
+      {familles || terre === null ? <meshLambertMaterial /> : <primitive object={terre} attach="material" />}
     </instancedMesh>
   );
 }
@@ -1131,6 +1142,9 @@ interface CouchePlants {
   readonly avance: AvancePlants;
   readonly Plants: typeof Plants;
   readonly rendu: RenduPlants;
+  /** T122a : les cultures au naturel. */
+  readonly Cultures: typeof Cultures;
+  readonly naturel: RenduCultures;
   readonly cultures: CulturesLues;
 }
 
@@ -1360,6 +1374,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     setCalques(c);
     ecrireCalques(c);
   }, []);
+  const familles = calques.familles === true;
   const [emplacements, setEmplacements] = useState<EmplacementsCalques>({ vannes: null, etat: null });
   // T117 : au téléphone, la barre des commandes et le panneau des travaux se replient en une ligne fine (dépliés, comme avant).
   const [replie, setReplie] = useState(true);
@@ -1406,7 +1421,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         if (!actif) return;
         // Le rendu des plants est créé une fois par ouverture, gardé quand le plan est relu.
         setCoucheEnEchec(null);
-        setCouche((avant) => ({ sceneSelonMode: m.sceneSelonMode, occupationsParPlanche: m.occupationsParPlanche, avance: avant?.avance ?? new m.AvancePlants(), Plants: m.Plants, rendu: avant?.rendu ?? new m.RenduPlants(), cultures }));
+        setCouche((avant) => ({ sceneSelonMode: m.sceneSelonMode, occupationsParPlanche: m.occupationsParPlanche, avance: avant?.avance ?? new m.AvancePlants(), Plants: m.Plants, rendu: avant?.rendu ?? new m.RenduPlants(), Cultures: m.Cultures, naturel: avant?.naturel ?? new m.RenduCultures(), cultures }));
       })
       .catch((erreur: unknown) => {
         console.error('Plants 3D : lecture impossible', erreur);
@@ -1913,8 +1928,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Boites boites={chemins} couleur={GRAVIER} />
         {animee !== null && <animee.Decor3d scene={geometrie} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
-        <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
-        {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
+        <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} familles={familles} terre={couche?.naturel.terre ?? null} />
+        {plants !== null && couche !== null && !familles && <couche.Cultures key={nbVolumes} scene={scene} filtree={filtree} plants={plants} cultures={couche.naturel} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} plancheActive={plancheActive} qualite={qualite.qualite} />}
+        {plants !== null && couche !== null && familles && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
         <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} surGlisse={surGlisse} />
         {surbrillance}
         <Rendu surImage={surImage} />
@@ -2007,7 +2023,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           )}
           {etiquettes.length > 0 && <Etiquettes3d etiquettes={etiquettes} couche={coucheEtiquettes} visibles={calques.noms} />}
           <Suspense>
-            <Calques3d calques={calques} surChange={changerCalques} surEmplacements={setEmplacements} />
+            <Calques3d calques={{ ...calques, familles }} surChange={changerCalques} surEmplacements={setEmplacements} />
           </Suspense>
           {porte !== undefined && filtree !== null && (
             <Suspense>

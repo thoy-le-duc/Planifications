@@ -12,3 +12,6 @@ export { AvancePlants, occupationsParPlanche, plantsDeLaSemaine, sceneSelonMode 
 export { plantsDePlanche } from './plants.ts';
 export { RenduPlants } from './plants-rendu.ts';
 export { Plants } from './Plants.tsx';
+// T122a : les cultures au naturel (calque « Familles » décoché) : couvert de loin, vrais plants de près.
+export { Cultures } from './Cultures.tsx';
+export { RenduCultures } from './rendu-cultures.ts';

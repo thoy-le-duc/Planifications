@@ -1,6 +1,6 @@
 /**
  * T117 (règle 2) — le seul bouton de la scène : « Afficher », petit, dans un coin. Il ouvre une liste à cocher
- * (Noms, Travaux, Vannes, Arrosage et chauffage, et T118 : Circulation) ; à l'ouverture rien n'est coché, sauf « Circulation » :
+ * (Noms, Travaux, Vannes, Arrosage et chauffage, T118 : Circulation, T122a : Familles) ; à l'ouverture rien n'est coché, sauf « Circulation » :
  * la ferme est seule à l'écran, avec ses véhicules.
  * Présentation seule : la vue donne les calques et retient le choix. La liste offre deux emplacements où se rangent
  * le bouton « Irrigation » (Vannes) et le filtre « Serres » (Arrosage et chauffage), à la place des coins qu'ils
@@ -27,6 +27,7 @@ const LIGNES: readonly { readonly cle: keyof Calques; readonly libelle: string; 
   { cle: 'vannes', libelle: 'Vannes', emplacement: 'vannes' },
   { cle: 'arrosage', libelle: 'Arrosage et chauffage', emplacement: 'etat' },
   { cle: 'circulation', libelle: 'Circulation' },
+  { cle: 'familles', libelle: 'Familles' },
 ];
 
 export function Calques3d({ calques, surChange, surEmplacements }: ProprietesCalques3d): ReactElement {
@@ -61,12 +62,13 @@ export function Calques3d({ calques, surChange, surEmplacements }: ProprietesCal
             bouton.current?.focus();
           }}
         >
-          {LIGNES.map((l) => (
+          {/* T122a : « Familles » n'est proposée que si la vue donne ce calque. */}
+          {LIGNES.filter((l) => calques[l.cle] !== undefined).map((l) => (
             <div key={l.cle} className="plan3d-calque-groupe">
               <label className="plan3d-calque">
                 <input
                   type="checkbox"
-                  checked={calques[l.cle]}
+                  checked={calques[l.cle] === true}
                   onChange={() => {
                     surChange({ ...calques, [l.cle]: !calques[l.cle] });
                   }}

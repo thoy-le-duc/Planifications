@@ -19,7 +19,7 @@ const DATES: DatesCroissance = {
   finRecolte: { prevue: d('2027-09-15'), reelle: null },
   arrachage: { prevue: d('2027-10-15'), reelle: null },
 };
-const volume = (autres: Partial<VolumeScene> = {}): VolumeScene => ({ id: 'p1', code: 'P1', zoneId: 'z', x: 10, z: -4, longueur: 30, largeur: 1.2, hauteur: 0.3, angle: 0.4, placee: true, couleur: '#2F80C9', cleFamille: 'asteracees', culture: 'x', occupationId: 'o1', ...autres });
+const volume = (autres: Partial<VolumeScene> = {}): VolumeScene => ({ id: 'p1', code: 'P1', zoneId: 'z', x: 10, z: -4, longueur: 30, largeur: 1.2, hauteur: 0.3, angle: 0.4, placee: true, couleur: '#2F80C9', cleFamille: null, culture: 'x', occupationId: 'o1', ...autres });
 
 function peuplement(espece: string, jour: string, v: VolumeScene = volume(), ecartementM = 0.3): Peuplement {
   const plants = plantsDePlanche({ volume: v, culture: { espece, profil: profilParDefaut(espece).profil, croissance: { sorte: 'annuelle', dates: DATES }, ecartementM }, jour: d(jour), horsSol: false });
@@ -124,5 +124,14 @@ describe('T122a : du couvert aux plants, sans saut', () => {
       expect(Math.abs(poidsPlants(x + 0.005) - poidsPlants(x))).toBeLessThan(0.08);
       expect(Math.abs(poidsCouvert(x + 0.005) - poidsCouvert(x))).toBeLessThan(0.08);
     }
+  });
+});
+
+describe('T122a : les rangs de l’itinéraire', () => {
+  it('trois rangs écrits dans la densité : trois rangs dans la planche, sans écart saisi', () => {
+    const v = volume();
+    const p = plantsDePlanche({ volume: v, culture: { espece: 'Batavia', profil: profilParDefaut('Batavia').profil, croissance: { sorte: 'annuelle', dates: DATES }, ecartementM: 0.3, rangsSemes: 3 }, jour: d('2027-07-10'), horsSol: false });
+    const q = p === null ? null : peuplementDe(p, v);
+    expect(q?.rangs.map((r) => r.dz.toFixed(2))).toEqual(['-0.40', '0.00', '0.40']);
   });
 });
