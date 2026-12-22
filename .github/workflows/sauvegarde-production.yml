@@ -1,0 +1,49 @@
+name: Sauvegarde de production
+
+# T123 : copie de la base Neon chaque nuit, chiffrée sur cette machine avec une clé publique, puis
+# rangée chez un hébergeur S3 en UE. La clé privée n'est ni ici, ni chez GitHub : Théophane l'a.
+# Une planification ne tourne que sur la branche par défaut (main) ; à la main, la garde du job
+# refuse toute autre branche. Jamais sur une PR.
+on:
+  schedule:
+    # Heure UTC : 1 h 43, soit 2 h 43 (hiver) ou 3 h 43 (été) à Paris. Loin de la boucle du matin
+    # et des minutes rondes, où GitHub retarde ou saute des lancements.
+    - cron: '43 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sauvegarde-production
+  cancel-in-progress: false
+
+jobs:
+  sauvegarder:
+    name: Copier, chiffrer et ranger la base de production
+    if: github.ref == 'refs/heads/main'
+    # Secrets et variables de l'environnement « production », réservé à la branche main.
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Sans pnpm install : aucune dépendance du projet n'approche les secrets.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Outils (age, client PostgreSQL)
+        run: bash scripts/sauvegarde/installer-outils.sh
+      - name: Sauvegarde chiffrée, ou arrêt propre si les réglages sont absents
+        env:
+          DATABASE_URL_PRODUCTION: ${{ secrets.DATABASE_URL_PRODUCTION }}
+          SAUVEGARDE_S3_CLE_ID: ${{ secrets.SAUVEGARDE_S3_CLE_ID }}
+          SAUVEGARDE_S3_CLE_SECRETE: ${{ secrets.SAUVEGARDE_S3_CLE_SECRETE }}
+          SAUVEGARDE_CLE_PUBLIQUE: ${{ vars.SAUVEGARDE_CLE_PUBLIQUE }}
+          SAUVEGARDE_S3_ADRESSE: ${{ vars.SAUVEGARDE_S3_ADRESSE }}
+          SAUVEGARDE_S3_ESPACE: ${{ vars.SAUVEGARDE_S3_ESPACE }}
+          SAUVEGARDE_S3_REGION: ${{ vars.SAUVEGARDE_S3_REGION }}
+        run: bash scripts/sauvegarde/sauvegarder.sh
