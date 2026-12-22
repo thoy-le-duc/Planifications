@@ -977,6 +977,10 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const fermerFormulaire = useCallback(() => {
     setFormulaire(null);
   }, []);
+  // T119 : « Planter ici » depuis la 3D : le même formulaire, prérempli ; la 3D reste montée dessous.
+  const planterIci = useCallback((d: { readonly emplacementId: string; readonly semaine?: string; readonly saisonId: string; readonly quantite?: number }) => {
+    setFormulaire({ sorte: 'creation', ...d });
+  }, []);
   const surEnregistree = useCallback((saisie: SaisieSerieAnnulable) => {
     numeroAnnulable.current++;
     setAnnulable({ texte: saisie.texte, annuler: () => saisie.annuler(), numero: numeroAnnulable.current });
@@ -1209,7 +1213,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           {repli3d}
         </p>
       )}
-      {en3d && porte !== null && <vue3d.Vue plan={plan} surRetour={fermer3d} surEchec={echec3d} gerant={gerant} surModifierPlan={modifierPlan} porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} rangement={rangement} {...(surFermerRangement === undefined ? {} : { surFermerRangement })} />}
+      {en3d && porte !== null && <vue3d.Vue plan={plan} surRetour={fermer3d} surEchec={echec3d} gerant={gerant} surModifierPlan={modifierPlan} porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} rangement={rangement} surPlanter={gerant && !lectureSeule ? planterIci : undefined} {...(surFermerRangement === undefined ? {} : { surFermerRangement })} />}
       {EditeurPlacement !== null && utilisateurId !== undefined && porte !== null && (
         <EditeurPlacement
           key={fermeId}
