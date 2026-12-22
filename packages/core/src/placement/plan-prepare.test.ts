@@ -168,7 +168,7 @@ describe('T95 règle 1 : un plan valide est lu exactement', () => {
   it('les clés inconnues sont ignorées, à la racine comme dans les éléments, et n’entrent pas dans le plan', () => {
     const o = exemple();
     o.couleur = 'rouge';
-    o.arbres = [{ x: 1, y: 2 }];
+    o.ruches = [{ x: 1, y: 2 }];
     Object.assign(el(o, 'batiments', 0), { commentaire: 'x' });
     Object.assign(el(o, 'planches', 0), { inconnue: 1 });
     const plan = planDe(o);
