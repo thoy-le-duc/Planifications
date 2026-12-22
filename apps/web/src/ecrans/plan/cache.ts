@@ -34,8 +34,8 @@ import {
   type SaisonPlan,
 } from './calculs.ts';
 
-/** Tables dont le plan dépend. */
-const TABLES_DU_PLAN = ['saison', 'zone', 'batiment', 'emplacement', 'occupation', 'serie', 'plantation', 'espece', 'variete', 'famille'] as const;
+/** Tables dont le plan dépend : toutes celles que ./calculs.ts lit (tables-du-plan.test.ts le vérifie). */
+const TABLES_DU_PLAN = ['saison', 'zone', 'batiment', 'chemin', 'arbre', 'surface_plan', 'emplacement', 'occupation', 'serie', 'plantation', 'espece', 'variete', 'famille'] as const;
 
 /** Emplacements lus pour le début du plan : de quoi remplir la vue d'un téléphone. */
 export const EMPLACEMENTS_DU_DEBUT = 12;

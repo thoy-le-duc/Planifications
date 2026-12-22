@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-22 — T111 : arbres, haies, bassins et cours
+
+- **Fait** : dans l'éditeur, un arbre se pose d'un tap (sorte, hauteur), se déplace et se retire ; un bassin ou une cour se dessine comme une zone. « Importer un plan » lit les clés `arbres` et `surfaces`. La 3D les montre, et la démo en a. Ils sont dans l'export JSON et CSV, et « Vider le plan » les retire aussi. Captures : `docs/suivi/T111-arbres.png`, `docs/suivi/T111-telephone.png`.
+- **Décidé** : 1 000 arbres et surfaces par fichier, 2 000 arbres par ferme ; la limite de 500 écritures par enregistrement reste. Synchro par le flux `emplacement` : deux flux de plus auraient dépassé la limite de PowerSync pour un compte de 14 fermes (les téléphones retéléchargent les emplacements une fois). Démo : 14 → 16 appels de dessin, 9 300 → 10 000 triangles (9 807 mesurés). La relecture a trouvé deux points bloquants, corrigés : un arbre posé restait invisible en 3D jusqu'au rechargement ; réimporter en deux points doublait les arbres. Si la ferme a déjà des arbres, l'import se cale maintenant sur un bâtiment reconnu, sinon il avertit.
+- **Bloquant** : rien. Suite : T111b (retirer un groupe d'arbres, vider un plan de plus de 500 éléments). Les véhicules de décor ne contournent pas les arbres. Pour voir les vrais arbres, il faut un fichier de plan avec les clés `arbres` et `surfaces` (Q67). En local, trois e2e de vitesse ont dépassé leur borne pendant `pnpm verif` : `vue-3d-soleil` échoue aussi sur `main` sur cette machine, les deux autres ne se sont pas reproduits ; la CI est verte.
+
 ## 2026-12-21 — T118 : la ferme s'anime (tracteurs, voitures, éclairages de nuit)
 
 - **Fait** : des tracteurs et des voitures circulent au hasard sur les chemins de la ferme, une voiture fait l'aller-retour au magasin. La nuit, lampadaires, phares et fenêtres s'allument en jaune chaud. Case « Circulation » dans « Afficher », cochée par défaut. La démo a maintenant une route et des accès. Captures : `docs/suivi/T118-jour.png`, `docs/suivi/T118-nuit.png`.

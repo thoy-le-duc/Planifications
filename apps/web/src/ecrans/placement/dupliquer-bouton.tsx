@@ -5,6 +5,7 @@
  */
 import { useState, type ReactElement } from 'react';
 import type { Batiment, Planche } from './donnees.ts';
+import type { BrouillonDecor, Decor } from './decor.tsx';
 import type { ChangementPlacement, PorteDonnees } from '@planif/sync';
 import type { EditeurDeLaDuplication, FicheDuplication, LigneEmplacement } from './duplication.tsx';
 import type * as ModuleRetrait from './retrait.tsx';
@@ -29,7 +30,7 @@ export function cibleDuplication(batiment: Batiment | undefined, zone: ZoneAffic
  * l'enregistrement : `ouvrirFiche` sans zone), puis ce que la fiche reçoit (les brouillons où poser les copies, choisir la première,
  * le nombre de changements déjà au brouillon).
  */
-export type EditeurDuBouton = readonly [charger: () => void, ...ResteDeLaDuplication, ...OutilsDuRetrait, ...OutilsDuCalage, ordinateur: boolean];
+export type EditeurDuBouton = readonly [charger: () => void, ...ResteDeLaDuplication, ...OutilsDuRetrait, ...OutilsDuCalage, ordinateur: boolean, decor: OutilsDuDecor];
 
 /**
  * T99 : ce que l'import reçoit de l'éditeur pour attendre deux touchers sur la photo : installer un module du tracé (celui des chemins, ou celui du
@@ -42,6 +43,9 @@ export type OutilsDuCalage = readonly [
   trace: (b: ModuleChemins.BrouillonChemin | null) => void,
   enCours: ModuleChemins.BrouillonChemin | null,
 ];
+
+/** T111 : le décor affiché (arbres, bassins, cours, brouillon compris), et de quoi le changer au brouillon. */
+export type OutilsDuDecor = readonly [decor: readonly Decor[], maj: (f: (avant: BrouillonDecor) => BrouillonDecor) => void];
 type ResteDeLaDuplication = EditeurDeLaDuplication extends readonly [unknown, ...infer Reste] ? Reste : never;
 
 /**

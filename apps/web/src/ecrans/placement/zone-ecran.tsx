@@ -16,9 +16,11 @@ import type { TypeBatiment } from '@planif/core';
 import { RAISON_BROUILLON, type EditeurDuBouton } from './dupliquer-bouton.tsx';
 import type * as ModuleImport from './import-plan.tsx';
 import type * as ModuleRetrait from './retrait.tsx';
+import type * as ModulePose from './decor-pose.tsx';
 import type * as ModuleRegrouper from './regrouper-module.tsx';
 import { TYPES_BATIMENT, versRepereZone, type PorteeRetrait, type RepereZone } from '@planif/core/placement';
 import { bandesDeLaZone, decouperSerres, type InfoBande, type RangementBandes, rangerDansBandes } from './bandes-serre.ts';
+import type { Decor } from './decor.tsx';
 import type { MouvementBloc } from './bloc.ts';
 import type { ProprietesChamp, ProprietesModale } from './composants.tsx';
 import type { Batiment, EmplacementEnService, Zone } from './donnees.ts';
@@ -35,6 +37,24 @@ export interface Outils {
   readonly types: readonly { readonly valeur: TypeBatiment; readonly libelle: string }[];
 }
 
+// T111 : le décor (arbres, bassins, cours) et les réglages de l'élément choisi, chargés avec l'éditeur hors de son morceau.
+export {
+  changementsDuDecor,
+  ChoixSorte,
+  CoucheDecor,
+  decorAffiche,
+  decorNouveau,
+  deplacerArbre,
+  estSurface,
+  lireDecor,
+  PanneauDecor,
+  surveillerDecor,
+  type Arbre,
+  type BrouillonDecor,
+  type Decor,
+  type Surface,
+} from './decor.tsx';
+export { ChampsElement, positionsPoignees } from './champs-element.tsx';
 export { mouvoirBloc } from './bloc.ts';
 export { typeDeSerrePourZone } from './serre-zone.ts';
 // T89 et T90 : le cumul des créations au brouillon, partagé par la fiche de la serre et la duplication (un morceau de moins à citer).
@@ -82,8 +102,8 @@ interface ElementDuPlan {
   readonly rect: RectanglePlace;
 }
 
-/** L'élément du plan sous ce point (repère de la ferme) : vanne (marqueur de `rayonVanneM`), puis bâtiment, puis planche. */
-export function elementSous(p: Point, elements: { readonly vannes: readonly ElementDuPlan[]; readonly batiments: readonly ElementDuPlan[]; readonly planches: readonly ElementDuPlan[] }, rayonVanneM: number): string | undefined {
+/** L'élément du plan sous ce point (repère de la ferme) : vanne (marqueur de `rayonVanneM`), puis bâtiment, puis planche, puis arbre (T111). */
+export function elementSous(p: Point, elements: { readonly vannes: readonly ElementDuPlan[]; readonly batiments: readonly ElementDuPlan[]; readonly planches: readonly ElementDuPlan[] }, rayonVanneM: number, decor: readonly Decor[] = []): string | undefined {
   const dedans = (o: ElementDuPlan): boolean => {
     const r = o.rect;
     const t = (r.orientationDeg * Math.PI) / 180;
@@ -94,7 +114,8 @@ export function elementSous(p: Point, elements: { readonly vannes: readonly Elem
   return (
     elements.vannes.find((o) => Math.hypot(p.x - o.rect.centre.x, p.y - o.rect.centre.y) <= Math.max(0.5, rayonVanneM))?.id ??
     elements.batiments.find(dedans)?.id ??
-    elements.planches.find(dedans)?.id
+    elements.planches.find(dedans)?.id ??
+    decor.find((d) => 'centre' in d && Math.hypot(p.x - d.centre.x, p.y - d.centre.y) <= d.rayonM)?.id
   );
 }
 
@@ -675,7 +696,7 @@ export type EditeurDuMenu = EditeurDuBouton extends readonly [unknown, ...infer 
  * le seul chemin pour poser un bâtiment (T92) ; Importer un plan (T95, un plan préparé en JSON).
  */
 export function MenuAjouter({ raison: raisonEditeur, idRaison, outils, surPoser, importer: charger, zones, batiments, centre, nouvelId, editeur }: ProprietesMenuAjouter): ReactElement {
-  const [surOuvrir, batimentsB, planchesB, creationB, choisir, deja, contoursB, ecrire, porte, fermeId, brouillonOuvert, installer, trace, enCours, ordinateur] = editeur;
+  const [surOuvrir, batimentsB, planchesB, creationB, choisir, deja, contoursB, ecrire, porte, fermeId, brouillonOuvert, installer, trace, enCours, ordinateur, [decor, majDecor]] = editeur;
   // Relecture T99 : pendant un tracé (un chemin, ou les deux touchers du calage d'un plan), ni « Ajouter » ni un second tracé.
   const raison = raisonEditeur ?? (enCours === null ? null : RAISON_TRACE);
   const bloque = raison !== null;
@@ -705,6 +726,35 @@ export function MenuAjouter({ raison: raisonEditeur, idRaison, outils, surPoser,
   const fermer = (): void => {
     setOuvert(false);
     setParcelle(false);
+  };
+  /** T111 : « Arbre » ou « Bassin ou cour » : l'outil, chargé à la demande, prend les touchers de la photo jusqu'à la pose. */
+  const poserDecor = (outil: (m: typeof ModulePose) => typeof ModulePose.outilArbre): void => {
+    fermer();
+    setEchecImport(false);
+    // Le morceau de la serre dit ce qui est au brouillon.
+    surOuvrir();
+    const id = nouvelId();
+    import('./decor-pose.tsx').then(
+      (m) => {
+        choisir(null);
+        const o = outil(m)(
+          {
+            decor,
+            Champ: outils.Champ,
+            ajouter: (d) => {
+              majDecor((avant) => new Map(avant).set(d.id, d));
+              choisir(d.id);
+            },
+          },
+          id,
+        );
+        installer(o.module);
+        trace(o.trace);
+      },
+      () => {
+        setEchecImport(true);
+      },
+    );
   };
   return (
     <>
@@ -753,6 +803,24 @@ export function MenuAjouter({ raison: raisonEditeur, idRaison, outils, surPoser,
             }}
           >
             Bâtiment
+          </button>
+          <button
+            type="button"
+            className="pl-bouton"
+            onClick={() => {
+              poserDecor((m) => m.outilArbre);
+            }}
+          >
+            Arbre
+          </button>
+          <button
+            type="button"
+            className="pl-bouton"
+            onClick={() => {
+              poserDecor((m) => m.outilSurface);
+            }}
+          >
+            Bassin ou cour
           </button>
           <button
             type="button"
@@ -916,6 +984,7 @@ export function MenuAjouter({ raison: raisonEditeur, idRaison, outils, surPoser,
               contoursB,
             ]}
             calage={[installer, trace, enCours, setEchelle]}
+            decor={[decor, majDecor]}
           />,
         )}
       {echelle !== null && (

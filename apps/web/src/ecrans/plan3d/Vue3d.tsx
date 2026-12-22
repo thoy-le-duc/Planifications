@@ -29,7 +29,7 @@ import { COULEUR_LUEUR_CHAUFFAGE_3D, COULEURS_SERRES_3D, FAMILLES, type CleFamil
 import { lueursChauffage, opaciteLueur, voilesTires } from './vivante.ts';
 import type { Circulation } from './circulation.ts';
 import type { Eclairages } from './eclairages.ts';
-import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
+import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, porteeDe, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
 import { imageANoter } from './balancement.ts';
 import { opaciteBache, piecesDetail } from './detail-abris.ts';
 import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limitesDeBandes } from './formes.ts';
@@ -364,39 +364,11 @@ export function appelsHorsPlants(scene: Scene, avecEtats = true, supplement = 0)
   return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante + supplement;
 }
 
-/** T61 : les chemins au sol, une bande plate par segment, en UN InstancedMesh (géométrie unique, échelle par bande). */
-function Chemins({ scene }: { readonly scene: Scene }) {
-  const invalider = useThree((s) => s.invalidate);
-  const bandes = useMemo(() => (scene.chemins ?? []).flatMap((c) => c.segments.map((g) => ({ c, g }))), [scene.chemins]);
-  const forme = useMemo(() => geometrieMurs(), []);
-  useEffect(() => () => {
-    forme.dispose();
-  }, [forme]);
-  const m = useRef<InstancedMesh>(null);
-  useLayoutEffect(() => {
-    const mesh = m.current;
-    if (mesh === null) return;
-    bandes.forEach(({ c, g }, i) => {
-      temporaire.position.set(g.cx, c.epaisseur / 2, g.cz);
-      temporaire.rotation.set(0, g.angle, 0);
-      // Les bandes se rejoignent : chaque segment déborde d'une demi-largeur à ses bouts.
-      temporaire.scale.set(c.largeur, c.epaisseur, g.longueur + c.largeur);
-      temporaire.updateMatrix();
-      mesh.setMatrixAt(i, temporaire.matrix);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
-    invalider();
-  }, [bandes, invalider]);
-  if (bandes.length === 0) return null;
-  return (
-    <instancedMesh key={`c${String(bandes.length)}`} ref={m} args={[forme, undefined, bandes.length]} frustumCulled={false}>
-      <meshLambertMaterial color={GRAVIER} />
-    </instancedMesh>
-  );
-}
+/** T61 : les chemins au sol, une bande plate par segment ; les bandes se rejoignent : chacune déborde d'une demi-largeur à ses bouts. */
+const bandesDeChemins = (scene: Scene): PanneauOuvert[] =>
+  (scene.chemins ?? []).flatMap((c) => c.segments.map((g) => ({ x: g.cx, y: c.epaisseur / 2, z: g.cz, angle: g.angle, ex: c.largeur, ey: c.epaisseur, ez: g.longueur + c.largeur })));
 
-/** T58 : un panneau d'abri ouvert (ouvrant relevé, porte ouverte), boîte posée dans le repère de la scène. */
+/** Une boîte posée dans le repère de la scène : panneau d'abri ouvert (T58 : ouvrant relevé, porte ouverte), bande de chemin (T61). */
 interface PanneauOuvert {
   readonly x: number;
   readonly y: number;
@@ -442,10 +414,9 @@ function panneauxOuverts(serres: readonly BatimentScene[]): PanneauOuvert[] {
   return panneaux;
 }
 
-/** T58 : les panneaux ouverts des abris, en UN InstancedMesh (géométrie de la boîte unité des murs). */
-function Ouvrants({ serres }: { readonly serres: readonly BatimentScene[] }) {
+/** Des boîtes d'une même couleur (ouvrants des abris, chemins), en UN InstancedMesh (géométrie de la boîte unité des murs). */
+function Boites({ boites: panneaux, couleur }: { readonly boites: readonly PanneauOuvert[]; readonly couleur: string | number }) {
   const invalider = useThree((s) => s.invalidate);
-  const panneaux = useMemo(() => panneauxOuverts(serres), [serres]);
   const forme = useMemo(() => geometrieMurs(), []);
   useEffect(() => () => {
     forme.dispose();
@@ -467,8 +438,8 @@ function Ouvrants({ serres }: { readonly serres: readonly BatimentScene[] }) {
   }, [panneaux, invalider]);
   if (panneaux.length === 0) return null;
   return (
-    <instancedMesh key={`o${String(panneaux.length)}`} ref={m} args={[forme, undefined, panneaux.length]} frustumCulled={false}>
-      <meshLambertMaterial color={COULEURS_SERRES_3D.ouverte} />
+    <instancedMesh key={panneaux.length} ref={m} args={[forme, undefined, panneaux.length]} frustumCulled={false}>
+      <meshLambertMaterial color={couleur} />
     </instancedMesh>
   );
 }
@@ -556,6 +527,7 @@ const arceauEpais = (largeurNef: number, hauteurArc: number): number => Math.sqr
 function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene: Scene; readonly couleurs?: ReadonlyMap<string, string> | null; readonly ombres?: boolean }) {
   const invalider = useThree((s) => s.invalidate);
   const serres = useMemo(() => scene.batiments.filter((b) => b.forme !== 'volume'), [scene.batiments]);
+  const ouvrants = useMemo(() => panneauxOuverts(serres), [serres]);
   const volumes = useMemo(() => scene.batiments.filter((b) => b.forme === 'volume'), [scene.batiments]);
   const nefs = serres.reduce((n, b) => n + b.nefs, 0);
   const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
@@ -681,7 +653,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
           </instancedMesh>
         </>
       )}
-      <Ouvrants serres={serres} />
+      <Boites boites={ouvrants} couleur={COULEURS_SERRES_3D.ouverte} />
     </>
   );
 }
@@ -813,6 +785,7 @@ function mouvementReduit(): boolean {
  */
 function Camera({
   rayon,
+  portee,
   centre,
   scene,
   boites,
@@ -821,6 +794,7 @@ function Camera({
   surGlisse,
 }: {
   readonly rayon: number;
+  readonly portee: number;
   /** Le point regardé au départ : le centre de la ferme (au sol). */
   readonly centre: Point3;
   readonly scene: Scene;
@@ -837,10 +811,12 @@ function Camera({
   const imageDuVol = useRef<(() => void) | null>(null);
   const sceneRef = useRef(scene);
   const boitesRef = useRef(boites);
+  const porteeRef = useRef(portee);
   useLayoutEffect(() => {
+    porteeRef.current = portee;
     sceneRef.current = scene;
     boitesRef.current = boites;
-  }, [scene, boites]);
+  }, [scene, boites, portee]);
 
   // Priorité 0 : avant l'image (priorité 1, ./Rendu), la pose du vol est posée sur la caméra.
   useFrame(() => {
@@ -895,7 +871,7 @@ function Camera({
       camera.position.set(pose.position.x, pose.position.y, pose.position.z);
       camera.lookAt(pose.cible.x, pose.cible.y, pose.cible.z);
       camera.near = Math.max(0.1, d / 100);
-      camera.far = d * 4 + rayon * 2 + Math.hypot(pose.cible.x, pose.cible.z);
+      camera.far = d * 4 + porteeRef.current * 2 + Math.hypot(pose.cible.x, pose.cible.z);
       camera.updateProjectionMatrix();
       suiviRef.current.cible = pose.cible;
       suiviRef.current.cameraAEcrire = true;
@@ -1388,6 +1364,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   }, [semaineBornee, nbSemaines, vitesse]);
   // T59 : la scène de la semaine recolore la géométrie, sans refaire placements ni rangements (lecture fluide).
   const sceneBrute = useMemo(() => (geometrie === null ? null : sceneDeLaSemaine(geometrie, plan, semaineBornee)), [geometrie, plan, semaineBornee]);
+  // T111 : la brume, les ombres et la prairie vont jusqu'au décor ; le cadrage reste sur la ferme (`rayon`).
+  const portee = useMemo(() => (geometrie === null ? 1 : porteeDe(geometrie)), [geometrie]);
+  const chemins = useMemo(() => (geometrie === null ? [] : bandesDeChemins(geometrie)), [geometrie]);
   const { centre, rayon } = useMemo(() => (geometrie === null ? { centre: { x: 0, y: 0, z: 0 }, rayon: 1 } : empriseDe(geometrie)), [geometrie]);
 
   // Plants (T32b) : ce que la 3D lit en plus du plan, une fois, en lecture seule ; sans lui, pas de plants.
@@ -1873,7 +1852,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     () =>
       batimentsDessines === null
         ? 0
-        : appelsHorsPlants(batimentsDessines, calques.arrosage, animee === null ? 0 : animee.appelsCirculation(circulation, calques.circulation) + animee.appelsEclairages(eclairages, lumiere.nuit, nbVehicules > 0)),
+        : appelsHorsPlants(batimentsDessines, calques.arrosage, animee === null ? 0 : animee.appelsDecor(batimentsDessines) + animee.appelsCirculation(circulation, calques.circulation) + animee.appelsEclairages(eclairages, lumiere.nuit, nbVehicules > 0)),
     [batimentsDessines, calques.arrosage, calques.circulation, animee, circulation, eclairages, lumiere.nuit, nbVehicules],
   );
   // Ce que le jumeau dessine, lu par les tests : bâtiments, arceaux (tous bâtiments), planches placées. La géométrie ne dépend pas de la semaine.
@@ -1901,15 +1880,16 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     // T59 : la scène fiber se réconcilie tout de suite (pas dans une tâche à part) : l'image d'une nouvelle semaine part à la prochaine image.
     flushSync(() => r.render(
       <GardeErreur surErreur={surErreur}>
-        <Lumieres lumiere={lumiere} rayon={rayon} centre={centre} ombres={qualite.parametres.ombres} definition={qualite.parametres.definitionOmbres} />
-        <Sol scene={geometrie} semaine={scene} rayon={rayon} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
+        <Lumieres lumiere={lumiere} rayon={portee} centre={centre} ombres={qualite.parametres.ombres} definition={qualite.parametres.definitionOmbres} />
+        <Sol scene={geometrie} semaine={scene} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         <Vivante serres={calques.arrosage ? (batimentsDessines ?? geometrie).batiments : AUCUN_BATIMENT} nuit={lumiere.nuit} />
-        <Chemins scene={geometrie} />
+        <Boites boites={chemins} couleur={GRAVIER} />
+        {animee !== null && <animee.Decor3d scene={geometrie} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
         {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
-        <Camera rayon={rayon} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} surGlisse={surGlisse} />
+        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} surGlisse={surGlisse} />
         <Rendu surImage={surImage} />
       </GardeErreur>,
     ));

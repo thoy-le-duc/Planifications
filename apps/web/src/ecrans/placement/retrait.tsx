@@ -24,7 +24,7 @@ const texte = (v: unknown): string | null => (typeof v === 'string' ? v : null);
  */
 export async function lireFermePourRetrait(porte: Pick<PorteDonnees, 'lire'>, fermeId: string): Promise<FermePourRetrait> {
   const lire = (sql: string): Promise<Ligne[]> => porte.lire<Ligne>(sql, [fermeId]);
-  const [batiments, zones, planches, chemins, points, lieux, places, outils, occupations, assolements, recoltes] = await Promise.all([
+  const [batiments, zones, planches, chemins, points, lieux, places, outils, occupations, assolements, recoltes, arbres, surfaces] = await Promise.all([
     lire('SELECT id, nom, zone_id FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     lire('SELECT id, nom, zone_parente_id FROM zone WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     // Toutes les sortes d'emplacement : planches, rangs et gouttières (T97).
@@ -46,6 +46,9 @@ export async function lireFermePourRetrait(porte: Pick<PorteDonnees, 'lire'>, fe
     ),
     // Les récoltes et les emplacements qu'elles touchent (liste JSON) : de l'historique de culture.
     lire("SELECT emplacement_ids FROM evenement WHERE ferme_id = ? AND type = 'recolte' AND emplacement_ids IS NOT NULL"),
+    // T111 : les arbres, les bassins et les cours.
+    lire('SELECT id FROM arbre WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
+    lire('SELECT id FROM surface_plan WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
   ]);
   const ids = <T,>(liste: readonly Ligne[], lire: (l: Ligne, id: string) => T | null): T[] =>
     liste.flatMap((l) => {
@@ -61,6 +64,8 @@ export async function lireFermePourRetrait(porte: Pick<PorteDonnees, 'lire'>, fe
       return zoneId === null ? null : { id, code: texte(l.code) ?? '', zoneId, sorte: texte(l.sorte) ?? 'planche' };
     }),
     chemins: ids(chemins, (_l, id) => ({ id })),
+    arbres: ids(arbres, (_l, id) => ({ id })),
+    surfaces: ids(surfaces, (_l, id) => ({ id })),
     points: ids(points, (l, id) => ({ id, nom: texte(l.nom) ?? '' })),
     lieux: ids(lieux, (l, id) => ({ id, batimentId: texte(l.batiment_id), pointId: texte(l.point_plan_id) })),
     places: ids(places, (l, id) => {
@@ -132,6 +137,8 @@ export function changementsDuRetrait(retrait: Retrait, instant: string): Changem
       case 'chemin':
       case 'point_plan':
       case 'lieu_rangement':
+      case 'arbre':
+      case 'surface_plan':
         return { sorte: e.table, id: e.id, valeurs };
     }
   });
@@ -205,7 +212,7 @@ export function ConfirmationRetrait(p: ProprietesConfirmationRetrait): ReactElem
         {etat === null && <p role="status">Lecture du plan…</p>}
         {retrait !== null && c !== undefined && (
           <>
-            <p data-testid="comptes-retrait" data-batiments={c.batiments} data-zones={c.zones} data-planches={c.planches} data-chemins={c.chemins} data-points={c.points} data-lieux={c.lieux} className="pl-resume-serre">
+            <p data-testid="comptes-retrait" data-batiments={c.batiments} data-zones={c.zones} data-planches={c.planches} data-chemins={c.chemins} data-points={c.points} data-lieux={c.lieux} data-arbres={c.arbres ?? 0} data-surfaces={c.surfaces ?? 0} className="pl-resume-serre">
               {retrait.resume}
             </p>
             {retrait.gardes.length > 0 && (

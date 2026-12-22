@@ -882,3 +882,51 @@ label.pl-champ > span {
   font-weight: 700;
   color: var(--couleur-secondaire);
 }
+
+/* T111 : arbres, bassins et cours, un calque sous les planches et les bâtiments, posé sur l'origine du plan. */
+.pl-decor {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.pl-decor-inerte,
+.pl-decor-inerte .pl-surface {
+  pointer-events: none;
+}
+
+.pl-decor-surfaces {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.pl-surface {
+  pointer-events: all;
+  touch-action: none;
+  outline: none;
+  stroke: var(--couleur-surface);
+  stroke-width: 2;
+}
+
+/* Le bleu de l'eau vient des jetons (./decor.tsx). */
+.pl-bassin {
+  fill-opacity: 0.55;
+}
+
+.pl-cour {
+  fill: color-mix(in srgb, var(--couleur-surface) 55%, transparent);
+}
+
+.pl-surface:focus-visible {
+  stroke: var(--couleur-orange);
+  stroke-width: 4;
+}
+
+.pl-arbre {
+  border: 2px solid var(--couleur-sur-foret);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--couleur-foret) 65%, transparent);
+}

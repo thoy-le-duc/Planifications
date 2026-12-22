@@ -333,6 +333,8 @@ export const DEBUT_FORMULE = /^[=+\-@\t\r]/;
 
 /** Tables exportées attendues : celles du schéma local, sans `refus_synchro`. */
 export const TABLES_ATTENDUES = [
+  // T111 : arbres du plan (position, couronne, hauteur, sorte, groupe).
+  'arbre',
   'article_stock',
   'assolement',
   // T60 : travaux du jour attribués à une personne de l'équipe.
@@ -373,6 +375,8 @@ export const TABLES_ATTENDUES = [
   'secteur_emplacement',
   'secteur_irrigation',
   'serie',
+  // T111 : bassins et cours du plan.
+  'surface_plan',
   'type_intervention',
   'utilisateur',
   'variete',

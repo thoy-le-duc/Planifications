@@ -617,3 +617,7 @@ Depuis T103, une vanne s'allume dans la 3D pendant un apport. Comme la saisie d'
 Pour T118 (tracteurs et voitures dans la 3D) : (1) les voitures « selon le chiffre d'affaires et le nombre de clients » demandent ces chiffres, que l'appli n'a pas. D'où viendraient-ils : ta caisse (laquelle ?), un tableur importé, une saisie du soir ? (2) Les tracteurs : simple décor qui circule sur les chemins, ou les vrais travaux du jour (un tracteur va vers la planche à travailler) ? (3) D'accord pour que tout s'arrête après 10 s sans toucher l'écran et en qualité « Champ », pour la batterie au champ ?
 
 **Réponse (2026-12-21)** : « magasin plus tard, tu mettras des aléatoires pour le moment en circulation. C'est de l'artifice pour le moment. La nuit, il faut des éclairages. » Point (3) sans réponse : la boucle garde la pause après 10 s sans geste, et l'animation reste aussi en qualité « Champ ».
+
+## Q67 — Tes arbres, bassins et cours : le fichier de plan (2026-12-22)
+
+L'appli sait maintenant importer les arbres, les bassins et les cours (T111). Le relevé de ta ferme (171 arbres, 3 bassins, 3 cours) a été fait dans une autre conversation : la boucle n'a pas ce fichier. Peux-tu demander là-bas un fichier au format de `docs/plan-prepare.md`, avec les clés `arbres` et `surfaces`, puis l'importer (« Ajouter → Importer un plan ») ? Garde les bâtiments dans le fichier : l'import s'en sert pour se caler, sans rien recréer.

@@ -49,6 +49,9 @@ export interface DonneesPlan {
   readonly batiment?: readonly LigneLocale[];
   /** T61 : chemins de la ferme (`points` en texte JSON) : facultatif. */
   readonly chemin?: readonly LigneLocale[];
+  /** T111 : arbres, bassins et cours de la ferme (`contour` en texte JSON) : facultatifs. */
+  readonly arbre?: readonly LigneLocale[];
+  readonly surface_plan?: readonly LigneLocale[];
 }
 
 export interface SaisonPlan {
@@ -179,6 +182,25 @@ export interface Plan {
   readonly chemins?: readonly CheminPlan[];
   /** T86 : zones non supprimées qui ont une zone parente (nom, puis id) ; absent = aucune. */
   readonly sousZones?: readonly SousZonePlan[];
+  /** T111 : arbres, bassins et cours non supprimés (ordre de lecture) ; absents = aucun. Montrés par la 3D seulement. */
+  readonly arbres?: readonly ArbrePlan[];
+  readonly surfaces?: readonly SurfaceDuPlan[];
+}
+
+/** T111 : un arbre (repère de la ferme). */
+export interface ArbrePlan {
+  readonly id: string;
+  readonly sorte: string;
+  readonly x: number;
+  readonly y: number;
+  readonly rayonM: number;
+  readonly hauteurM: number;
+}
+/** T111 : un bassin ou une cour (repère de la ferme). */
+export interface SurfaceDuPlan {
+  readonly id: string;
+  readonly genre: string;
+  readonly contour: readonly PointPlan[];
 }
 
 /** T61 : un chemin, ligne ouverte dans le repère de la ferme. */
@@ -658,6 +680,13 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
     return points === null || typeof largeurM !== 'number' ? [] : [{ id: texte(c.id), nom: texteOuNul(c.nom), points, largeurM }];
   });
   chemins.sort((a, b) => (a.nom === null) !== (b.nom === null) ? (a.nom === null ? 1 : -1) : comparerTexte(a.nom ?? '', a.id, b.nom ?? '', b.id));
+  // T111 : le décor, recopié de même.
+  const vivantes = (l: readonly LigneLocale[] | undefined): readonly LigneLocale[] => (l ?? []).filter((a) => a.supprime_le == null);
+  const arbres = vivantes(donnees.arbre).map((a): ArbrePlan => ({ id: texte(a.id), sorte: texte(a.sorte), x: nombre(a.x_m), y: nombre(a.y_m), rayonM: nombre(a.rayon_m), hauteurM: nombre(a.hauteur_m) }));
+  const surfaces = vivantes(donnees.surface_plan).flatMap((s): SurfaceDuPlan[] => {
+    const contour = lireContour(s.contour);
+    return contour === null ? [] : [{ id: texte(s.id), genre: texte(s.genre), contour }];
+  });
   // T86 : les sous-zones, recopiées de même (la 3D dessine une bande par sous-zone d'une serre, qu'elle ait des planches ou non).
   const sousZones = donnees.zone
     .flatMap((z): SousZonePlan[] => {
@@ -676,6 +705,8 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
     ...(batiments.length === 0 ? {} : { batiments }),
     ...(chemins.length === 0 ? {} : { chemins }),
     ...(sousZones.length === 0 ? {} : { sousZones }),
+    ...(arbres.length === 0 ? {} : { arbres }),
+    ...(surfaces.length === 0 ? {} : { surfaces }),
   };
 }
 
@@ -691,7 +722,7 @@ export async function chargerSaisons(porte: PorteDonnees, fermeId: string): Prom
 }
 
 /** Lignes qui décrivent la ferme : zones, emplacements, bibliothèque (espèces, variétés, familles). */
-type StructurePlan = Pick<DonneesPlan, 'zone' | 'emplacement' | 'espece' | 'variete' | 'famille' | 'chemin'> & { readonly batiment: readonly LigneLocale[] };
+type StructurePlan = Pick<DonneesPlan, 'zone' | 'emplacement' | 'espece' | 'variete' | 'famille' | 'chemin' | 'arbre' | 'surface_plan'> & { readonly batiment: readonly LigneLocale[] };
 /** Ce qui occupe les emplacements : occupations, et les séries et plantations qu'elles portent. */
 type OccupationsPlan = Pick<DonneesPlan, 'occupation' | 'serie' | 'plantation'>;
 
@@ -746,7 +777,7 @@ function sansZonesSupprimees(
 
 /** Zones, emplacements et bibliothèque de la ferme (référence commune comprise : ferme_id nul). */
 async function lireStructure(porte: PorteDonnees, fermeId: string): Promise<StructurePlan> {
-  const [zones, emplacements, espece, variete, famille, batiment, chemin] = await Promise.all([
+  const [zones, emplacements, espece, variete, famille, batiment, chemin, arbre, surface_plan] = await Promise.all([
     porte.lire<LigneLocale>(`SELECT ${COLONNES.zone} FROM zone WHERE ferme_id = ?`, [fermeId]),
     porte.lire<LigneLocale>(`SELECT ${COLONNES.emplacement} FROM emplacement WHERE ferme_id = ?`, [fermeId]),
     porte.lire<LigneLocale>(`SELECT ${COLONNES.reference}, famille_id FROM espece WHERE ferme_id = ? OR ferme_id IS NULL`, [fermeId]),
@@ -754,8 +785,10 @@ async function lireStructure(porte: PorteDonnees, fermeId: string): Promise<Stru
     porte.lire<LigneLocale>(`SELECT ${COLONNES.reference} FROM famille WHERE ferme_id = ? OR ferme_id IS NULL`, [fermeId]),
     porte.lire<LigneLocale>(`SELECT ${COLONNES.batiment} FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL`, [fermeId]),
     porte.lire<LigneLocale>('SELECT id, nom, points, largeur_m, supprime_le FROM chemin WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
+    porte.lire<LigneLocale>('SELECT id, x_m, y_m, rayon_m, hauteur_m, sorte FROM arbre WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
+    porte.lire<LigneLocale>('SELECT id, genre, contour FROM surface_plan WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
   ]);
-  return { ...sansZonesSupprimees(zones, emplacements, batiment), espece, variete, famille, chemin };
+  return { ...sansZonesSupprimees(zones, emplacements, batiment), espece, variete, famille, chemin, arbre, surface_plan };
 }
 
 const marques = (n: number) => Array.from({ length: n }, () => '?').join(', ');

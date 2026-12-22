@@ -17,7 +17,7 @@
  */
 import { identifiantNormalise, instantNormalise, TAILLE_MAX_PAR_LOT, TYPES_BATIMENT, validerPlacement, validerPositionVanne } from '@planif/core';
 import { exigerFinDAppel, modulesTouches, placerEmplacementCreation, placerZoneCreation, type FinDAppel } from './placement-creation.ts';
-import { exigerRangementVide, placerElementPlan } from './plan-chemins.ts';
+import { exigerPlafondArbres, exigerRangementVide, placerElementPlan } from './plan-chemins.ts';
 import type { BaseLocale, ChangementPlacement, PointPlacement, TransactionLocale, ValeursBatiment } from './types.ts';
 
 export const SEUL_LE_GERANT = 'Seul le gérant peut placer les éléments de la ferme.';
@@ -89,7 +89,7 @@ async function exigerOrigine(tx: TransactionLocale, ctx: ContextePlacement): Pro
   if (ferme === undefined || ferme.o === null) throw new Error('Posez d’abord le point de départ du plan de la ferme (son origine), avant d’y placer des éléments.');
 }
 
-/** La ferme de la porte a-t-elle un placement (bâtiment, zone avec contour, emplacement ou vanne placés, chemin ou point du plan (T61), non supprimés) ? */
+/** La ferme de la porte a-t-elle un placement (bâtiment, zone avec contour, emplacement ou vanne placés, chemin ou point du plan (T61), arbre ou surface (T111), non supprimés) ? */
 async function aUnPlacement(tx: TransactionLocale, ctx: ContextePlacement): Promise<boolean> {
   const [p] = await lire<{ existe: number }>(
     tx,
@@ -98,8 +98,10 @@ async function aUnPlacement(tx: TransactionLocale, ctx: ContextePlacement): Prom
           OR EXISTS (SELECT 1 FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL AND placement_x_m IS NOT NULL)
           OR EXISTS (SELECT 1 FROM secteur_irrigation WHERE ferme_id = ? AND supprime_le IS NULL AND placement_x_m IS NOT NULL)
           OR EXISTS (SELECT 1 FROM chemin WHERE ferme_id = ? AND supprime_le IS NULL)
-          OR EXISTS (SELECT 1 FROM point_plan WHERE ferme_id = ? AND supprime_le IS NULL)) AS existe`,
-    [ctx.fermeId, ctx.fermeId, ctx.fermeId, ctx.fermeId, ctx.fermeId, ctx.fermeId],
+          OR EXISTS (SELECT 1 FROM point_plan WHERE ferme_id = ? AND supprime_le IS NULL)
+          OR EXISTS (SELECT 1 FROM arbre WHERE ferme_id = ? AND supprime_le IS NULL)
+          OR EXISTS (SELECT 1 FROM surface_plan WHERE ferme_id = ? AND supprime_le IS NULL)) AS existe`,
+    [ctx.fermeId, ctx.fermeId, ctx.fermeId, ctx.fermeId, ctx.fermeId, ctx.fermeId, ctx.fermeId, ctx.fermeId],
   );
   return p?.existe === 1;
 }
@@ -278,6 +280,8 @@ function appliquer(tx: TransactionLocale, ctx: ContextePlacement, c: ChangementP
       return placerVanne(tx, ctx, id, c.position);
     case 'chemin':
     case 'point_plan':
+    case 'arbre':
+    case 'surface_plan':
     case 'lieu_rangement':
     case 'place_rangement':
     case 'outil':
@@ -305,6 +309,8 @@ export async function ecrirePlacement(base: BaseLocale, ctx: ContextePlacement, 
     const fin: FinDAppel = { zones: [], modules: [] };
     for (const c of changements) annulation.unshift(await appliquer(tx, ctx, c, fin));
     await exigerFinDAppel(tx, ctx, fin);
+    // T111 : le plafond se compte une fois tout l'appel écrit (retirer puis poser dans le même appel est permis), comme le serveur.
+    if (changements.some((c) => c.sorte === 'arbre')) await exigerPlafondArbres(tx, ctx);
     return annulation;
   });
 }

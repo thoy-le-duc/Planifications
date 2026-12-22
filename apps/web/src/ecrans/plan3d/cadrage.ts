@@ -153,6 +153,24 @@ export function boiteDe(scene: SceneCadrable, cible: CibleVol): Boite | null {
   return { min: { x: c.x0, y: 0, z: c.z0 }, max: { x: c.x1, y: c.hauteur, z: c.z1 } };
 }
 
+/** Le décor compte dans la portée jusqu'à ce nombre de rayons de ferme : au-delà, un arbre perdu diluerait les ombres de toute la ferme. */
+const PORTEE_MAX_RAYONS = 3;
+
+/**
+ * T111 : jusqu'où vont la brume, les ombres et la prairie, depuis le centre de la ferme : son rayon, ou le bout de l'arbre ou de la surface le
+ * plus loin, `PORTEE_MAX_RAYONS` rayons au plus. Le cadrage, lui, ne regarde que la ferme (`empriseDe`, `pointsDeFerme`).
+ */
+export function porteeDe(scene: SceneCadrable & Pick<Scene, 'arbres' | 'surfaces'>): number {
+  const { centre, rayon } = empriseDe(scene);
+  let portee = rayon;
+  const jusqua = (p: { readonly x: number; readonly z: number }, r: number): void => {
+    portee = Math.max(portee, Math.hypot(p.x - centre.x, p.z - centre.z) + r);
+  };
+  for (const a of scene.arbres ?? []) jusqua(a, a.rayon);
+  for (const s of scene.surfaces ?? []) for (const p of s.contour) jusqua(p, 0);
+  return Math.min(portee, rayon * PORTEE_MAX_RAYONS);
+}
+
 /**
  * Le centre de la ferme au sol (milieu de son emprise) et son rayon : la plus grande distance d'un
  * coin de socle, de bâtiment ou de planche à ce centre (1 m au moins). La caméra s'y règle au départ.

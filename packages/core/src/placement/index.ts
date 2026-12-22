@@ -60,6 +60,24 @@ export {
   type PointPlanValide,
   type SortePointPlan,
 } from './chemins.ts';
+// T111 : arbres, bassins et cours du plan.
+export {
+  ARBRES_MAX_PAR_FERME,
+  ARBRE_HAUTEUR_MAX_M,
+  ARBRE_HAUTEUR_MIN_M,
+  ARBRE_RAYON_MAX_M,
+  ARBRE_RAYON_MIN_M,
+  GENRES_SURFACE,
+  NOM_GROUPE_ARBRE_MAX,
+  NOM_SURFACE_MAX,
+  SORTES_ARBRE,
+  validerArbre,
+  validerSurfacePlan,
+  type ArbreValide,
+  type GenreSurface,
+  type SorteArbre,
+  type SurfacePlanValide,
+} from './arbres.ts';
 // T85 : la parcelle d'une zone dessinée depuis ses planches.
 export {
   LARGEUR_PLANCHE_PAR_DEFAUT_M,
@@ -114,13 +132,16 @@ export {
 // T95 : un plan préparé (fichier JSON) : lecture stricte, conflits de noms, limites de l'appli, pose.
 export {
   ECRITURES_MAX_PLAN,
+  ELEMENTS_DECOR_MAX_PLAN,
   NOM_PLAN_MAX,
   TAILLE_MAX_PLAN_OCTETS,
   ECHELLE_MAX,
   ECHELLE_MIN,
   REPERES_DISTANCE_MIN_M,
   centreDuPlan,
+  decorDejaPresent,
   ecartDeTailleCalage,
+  echelleDuCalage,
   elementsDejaPresents,
   elementsTropLoin,
   lirePlanPrepare,
@@ -135,6 +156,9 @@ export {
   zonesEnConflit,
   zonesSansContour,
   type CalageDuPlan,
+  type DecorDeLaFerme,
+  type PlanArbre,
+  type PlanSurface,
   type ElementsDejaPresents,
   type FermeDeLImport,
   type GrillePlan,

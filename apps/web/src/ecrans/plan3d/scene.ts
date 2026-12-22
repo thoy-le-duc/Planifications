@@ -124,8 +124,24 @@ export interface Scene {
   readonly aPlacer?: readonly ZoneAPlacer[];
   /** T61 : chemins posés au sol, en bandes plates ; versScene le rend toujours (vide sans chemin). */
   readonly chemins?: readonly CheminScene[];
+  /** T111 : arbres (pied en x, z), bassins et cours, dessinés par ./Decor3d.tsx ; absents : aucun. */
+  readonly arbres?: readonly ArbreScene[];
+  readonly surfaces?: readonly SurfaceScene[];
   /** T86 : les bandes des serres qui abritent une zone à sous-zones ; absent : aucune. */
   readonly bandes?: readonly BandeScene[];
+}
+
+/** T111 : mètres ; `rayon` de la couronne. */
+export interface ArbreScene extends PointScene {
+  readonly id: string;
+  readonly sorte: string;
+  readonly rayon: number;
+  readonly hauteur: number;
+}
+export interface SurfaceScene {
+  readonly id: string;
+  readonly genre: string;
+  readonly contour: readonly PointScene[];
 }
 
 /** T91 : une zone qui n'est pas dans la scène faute de contour et de serre. */
@@ -562,7 +578,10 @@ export function versScene(plan: Plan, semaine: number): Scene {
   }
   // T86 : une bande par sous-zone directe d'une zone abritée par une serre (même sans planche).
   const bandes = bandesDesSerres(batimentDeZone, plan.sousZones ?? []);
-  return { semaine, libelleSemaine, socles: sortieSocles, volumes, batiments, aPlacer, chemins, ...(bandes.length === 0 ? {} : { bandes }) };
+  // T111 : le décor, tel quel (aucune règle ne le range).
+  const arbres = plan.arbres?.map((a) => ({ id: a.id, sorte: a.sorte, x: a.x, z: -a.y, rayon: a.rayonM, hauteur: a.hauteurM }));
+  const surfaces = plan.surfaces?.map((s) => ({ id: s.id, genre: s.genre, contour: s.contour.map((p) => ({ x: p.x, z: -p.y })) }));
+  return { ...(arbres && { arbres }), ...(surfaces && { surfaces }), semaine, libelleSemaine, socles: sortieSocles, volumes, batiments, aPlacer, chemins, ...(bandes.length === 0 ? {} : { bandes }) };
 }
 
 // ── Filtres (T27b) ───────────────────────────────────────────────────────────────────────────

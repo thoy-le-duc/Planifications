@@ -72,6 +72,8 @@ import {
   TABLES_MODIFIABLES,
   TYPES_ABRI,
   TYPES_ANCRE,
+  GENRES_SURFACE,
+  SORTES_ARBRE,
   SORTES_POINT_PLAN,
   TYPES_BATIMENT,
   TYPES_EVENEMENT,
@@ -466,6 +468,57 @@ export const pointPlan = pgTable(
     index('point_plan_ferme_idx').on(t.fermeId),
     /** Cible de la clé étrangère composée de `lieu_rangement`. */
     unique('point_plan_ferme_id_id_unique').on(t.fermeId, t.id),
+  ],
+);
+
+/**
+ * T111 : arbre du plan (décor : ni planche, ni série), dans le repère local. Au plus 2 000 non supprimés par ferme, compté par le
+ * serveur sous le verrou de la ferme (apps/api/src/sync/plan-chemins.ts). Publiée.
+ */
+export const arbre = pgTable(
+  'arbre',
+  {
+    id: uuid('id').primaryKey(),
+    fermeId: fermeId(),
+    xM: decimal('x_m').notNull(),
+    yM: decimal('y_m').notNull(),
+    /** Rayon de la couronne. */
+    rayonM: decimal('rayon_m').notNull(),
+    hauteurM: decimal('hauteur_m').notNull(),
+    sorte: text('sorte', { enum: SORTES_ARBRE }).notNull(),
+    /** Groupe facultatif (« Haie à l'ouest de la route »). */
+    groupe: text('groupe'),
+    ...horodatages(),
+  },
+  (t) => [
+    verif('arbre', 'distance', sql`${t.xM} * ${t.xM} + ${t.yM} * ${t.yM} <= 25000000`),
+    verif('arbre', 'rayon', sql`${t.rayonM} BETWEEN 0.3 AND 15`),
+    verif('arbre', 'hauteur', sql`${t.hauteurM} BETWEEN 0.5 AND 40`),
+    verif('arbre', 'sorte', parmi(t.sorte, SORTES_ARBRE)),
+    verif('arbre', 'groupe', sql`${t.groupe} IS NULL OR length(btrim(${t.groupe})) BETWEEN 1 AND 80`),
+    index('arbre_ferme_idx').on(t.fermeId),
+  ],
+);
+
+/**
+ * T111 : bassin ou cour du plan (ni zone de culture, ni planches). Contour aux bornes simples d'une zone (contour_zone_valide,
+ * migration 0025) ; croisements et aire au cœur (validerSurfacePlan), rejoué par le serveur. Publiée.
+ */
+export const surfacePlan = pgTable(
+  'surface_plan',
+  {
+    id: uuid('id').primaryKey(),
+    fermeId: fermeId(),
+    genre: text('genre', { enum: GENRES_SURFACE }).notNull(),
+    nom: text('nom').notNull(),
+    contour: jsonb('contour').$type<readonly PointLocal[]>().notNull(),
+    ...horodatages(),
+  },
+  (t) => [
+    verif('surface_plan', 'genre', parmi(t.genre, GENRES_SURFACE)),
+    verif('surface_plan', 'nom', sql`length(btrim(${t.nom})) BETWEEN 1 AND 80`),
+    verif('surface_plan', 'contour_valide', sql`contour_zone_valide(${t.contour})`),
+    index('surface_plan_ferme_idx').on(t.fermeId),
   ],
 );
 

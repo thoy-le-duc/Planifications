@@ -28,6 +28,14 @@ export const TERRE_OCCUPEE = 0x4a3424;
 export const TERRE_FLANC = 0x5e432e;
 /** Bord terreux, doux, des zones qui affleurent à l'herbe. */
 export const BORD_TERRE = 0x8e6b43;
+/** T111 : les couronnes par sorte (claires au soleil), le bois des troncs, l'eau d'un bassin et sa berge, le sol d'une cour. */
+export const COURONNES: Readonly<Record<string, number>> = { feuillu: 0x57b544, conifere: 0x2f8a5b, fruitier: 0x8ccb3f, noyer: 0x3f9440, arbuste: 0x74b84a };
+export const TRONC = 0x8a5f3c;
+export const FRUIT = 0xf2603c;
+export const EAU = 0x3fb4dc;
+export const EAU_CLAIRE = 0xa5e6f2;
+export const BERGE = 0xcdb98a;
+export const COUR = 0xdcd0b4;
 /** Reflet du sol dans la lumière d'ambiance (hémisphère) : un brun chaud qui réchauffe les faces tournées vers le bas. */
 export const REFLET_SOL = 0x9c7b55;
 

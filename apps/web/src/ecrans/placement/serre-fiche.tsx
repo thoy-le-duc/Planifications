@@ -104,14 +104,25 @@ export function avecCreation(c: CreationSerre | null, changements: ChangementPla
 }
 
 /** Ce que l'éditeur affiche tant que le brouillon contient des créations (et les compte, pour les tests). */
-export function BrouillonSerre({ c }: { readonly c: CreationSerre | null }): ReactElement | null {
-  if (c === null) return null;
+export function BrouillonSerre({ c, d = { arbres: 0, surfaces: 0 } }: { readonly c: CreationSerre | null; readonly d?: { readonly arbres: number; readonly surfaces: number } | undefined }): ReactElement | null {
+  // T111 : les arbres, les bassins et les cours du brouillon, dits avec le reste (ou seuls).
+  const decor = [
+    ...(d.arbres > 0 ? [`${String(d.arbres)} arbre${d.arbres > 1 ? 's' : ''}`] : []),
+    ...(d.surfaces > 0 ? [d.surfaces > 1 ? `${String(d.surfaces)} bassins et cours` : '1 bassin ou cour'] : []),
+  ].join(' et ');
+  if (c === null) {
+    return decor === '' ? null : (
+      <p role="status" data-testid="brouillon-serre" data-batiments={0} data-zones={0} data-sous-zones={0} data-emplacements={0} data-arbres={d.arbres} data-surfaces={d.surfaces} className="pl-message pl-message-info">
+        {`Au brouillon : ${decor} à créer, puis « Enregistrer ».`}
+      </p>
+    );
+  }
   const zones = c.zones.filter((z) => z.parenteId == null).length;
   const sousZones = c.zones.length - zones;
   const nb = Object.keys(c.grilles).length;
   return (
-    <p role="status" data-testid="brouillon-serre" data-batiments={nb} data-zones={zones} data-sous-zones={sousZones} data-emplacements={c.planches.length} className="pl-message pl-message-info">
-      {`Au brouillon : ${nb === 0 ? (zones > 1 ? 'les parcelles' : 'la parcelle') : nb > 1 ? 'les serres' : 'la serre'}, ${String(c.zones.length)} zone${c.zones.length > 1 ? 's' : ''} et ${String(c.planches.length)} planche${c.planches.length > 1 ? 's' : ''} à créer. Glissez à sa place, puis « Enregistrer ».`}
+    <p role="status" data-testid="brouillon-serre" data-batiments={nb} data-zones={zones} data-sous-zones={sousZones} data-emplacements={c.planches.length} data-arbres={d.arbres} data-surfaces={d.surfaces} className="pl-message pl-message-info">
+      {`Au brouillon : ${nb === 0 ? (zones > 1 ? 'les parcelles' : 'la parcelle') : nb > 1 ? 'les serres' : 'la serre'}, ${String(c.zones.length)} zone${c.zones.length > 1 ? 's' : ''} et ${String(c.planches.length)} planche${c.planches.length > 1 ? 's' : ''}${decor === '' ? '' : `, ${decor}`} à créer. Glissez à sa place, puis « Enregistrer ».`}
     </p>
   );
 }

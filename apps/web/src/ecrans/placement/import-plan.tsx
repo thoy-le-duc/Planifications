@@ -18,9 +18,12 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from '
 import {
   ECRITURES_MAX_PLAN,
   TAILLE_MAX_PLAN_OCTETS,
+  ARBRES_MAX_PAR_FERME,
   centreDuPlan,
+  decorDejaPresent,
   depuisRepereZone,
   ecartDeTailleCalage,
+  echelleDuCalage,
   elementsDejaPresents,
   elementsTropLoin,
   lirePlanPrepare,
@@ -35,6 +38,7 @@ import {
   validerContour,
   versRepereZone,
   zonesSansContour,
+  type DecorDeLaFerme,
   type ElementsDejaPresents,
   type FermeDeLImport,
   type PlanBatiment,
@@ -44,13 +48,13 @@ import {
   type RepereZone,
 } from '@planif/core/placement';
 // Par le morceau de la zone, déjà chargé avec l'éditeur : pas de morceau partagé de plus à citer (comme ./duplication.tsx).
-import { ajouterCreation, decouperSerres } from './zone-ecran.tsx';
+import { ajouterCreation, decouperSerres, estSurface, type Decor } from './zone-ecran.tsx';
 import type { CreationSerre, GrilleCreee, PlancheCreee } from './creation-serre.ts';
 import type { Batiment, Planche, Zone } from './donnees.ts';
 import type { Point } from './tuiles.ts';
 import type * as ModuleChemins from './chemins.tsx';
 import type { ChangementPlacement } from '@planif/sync';
-import type { OutilsDuCalage } from './dupliquer-bouton.tsx';
+import type { OutilsDuCalage, OutilsDuDecor } from './dupliquer-bouton.tsx';
 
 /** Écritures au plus par enregistrement (ECRITURES_MAX_PAR_LOT du cœur ; ECRITURES_MAX_PLAN lui est égal). */
 const ECRITURES_MAX = ECRITURES_MAX_PLAN;
@@ -63,16 +67,17 @@ const cap = (v: number): number => {
   return c >= 360 ? 0 : c;
 };
 const pluriel = (n: number, un: string): string => `${String(n)} ${un}${n > 1 ? 's' : ''}`;
+const bassinsEtCours = (n: number): string => (n > 1 ? `${String(n)} bassins et cours` : '1 bassin ou cour');
 const estSerre = (t: string): boolean => t === 'serre_tunnel' || t === 'serre_chapelle';
 
 // ── Ce que « Poser » met au brouillon (pur) ──────────────────────────────────────────────────────
 
 /**
- * Écritures de l'enregistrement du plan : une création par zone, par planche et par bâtiment, et le contour de chaque zone qui en
+ * Écritures de l'enregistrement du plan : une création par zone, par planche, par bâtiment, par arbre et par surface (T111), et le contour de chaque zone qui en
  * a un dans l'appli. C'est le lot que `avecCreation` donnera à `porte.placer` (réserve 1 du testeur : les contours comptent).
  */
 export function ecrituresDuPlan(plan: PlanPrepare): number {
-  return plan.zones.length + plan.planches.length + plan.batiments.length + (plan.zones.length - zonesSansContour(plan).size);
+  return plan.zones.length + plan.planches.length + plan.batiments.length + (plan.zones.length - zonesSansContour(plan).size) + (plan.arbres?.length ?? 0) + (plan.surfaces?.length ?? 0);
 }
 
 export interface ResultatImport {
@@ -86,6 +91,8 @@ export interface ResultatImport {
   readonly premier: string | null;
   /** Planches placées hors de la case, de la bande, du bâtiment ou du contour de leur zone (avertissement, non bloquant). */
   readonly hors: number;
+  /** T111 : arbres et surfaces, repère de la ferme, au millimètre. La couronne et la hauteur sont celles du fichier, même à l'échelle. */
+  readonly decor: readonly Decor[];
 }
 
 /** Les zones du plan, chaque parente avant ses sous-zones (le plan lu n'a pas de boucle). */
@@ -256,17 +263,35 @@ export function preparerImport(plan: PlanPrepare, posee: PlanPose, nouvelId: () 
     if (forme !== undefined && !coinsDe(place, p.longueurM, p.largeurM).every((c) => dedans(c, forme))) hors++;
   });
 
-  return { creation: { grilles, zones, surfaces, planches: creees, reprises: [] }, batiments, planches, contours, premier: batiments[0]?.id ?? null, hors };
+  const auMm = (p: Point): Point => ({ x: mm(p.x), y: mm(p.y) });
+  const decor: Decor[] = [
+    ...(plan.arbres ?? []).flatMap((a, i): Decor[] => {
+      const p = posee.arbres?.[i];
+      return p === undefined ? [] : [{ id: nouvelId(), centre: auMm(p.centre), rayonM: a.rayonM, hauteurM: a.hauteurM, sorte: a.sorte, groupe: a.groupe?.trim() ?? null }];
+    }),
+    ...(plan.surfaces ?? []).flatMap((s, i): Decor[] => {
+      const p = posee.surfaces?.[i];
+      return p === undefined ? [] : [{ id: nouvelId(), genre: s.genre, nom: s.nom.trim(), contour: p.contour.map(auMm) }];
+    }),
+  ];
+
+  return { decor, creation: { grilles, zones, surfaces, planches: creees, reprises: [] }, batiments, planches, contours, premier: batiments[0]?.id ?? null, hors };
 }
 
 // ── T96 : ce qui sera créé ───────────────────────────────────────────────────────────────────────
 
+/** T111 : les arbres et les surfaces du plan qui ne seront pas créés (indices). */
+type DecorExclu = ReturnType<typeof decorDejaPresent>;
+const DECOR_GARDE: DecorExclu = { arbres: [], surfaces: [] };
+
 /**
  * Le plan et sa pose sans ce qui est déjà dans la ferme (`exclus` d'`elementsDejaPresents`) : le plan se pose en entier (le calage et le
  * centre de la vue en dépendent), puis on retire ce qui ne sera pas créé. Un bâtiment gardé dont la zone est écartée n'abrite plus rien.
+ * T111 : `decor`, les arbres et les surfaces écartés (`decorDejaPresent`).
  */
-export function ceQuiSeraCree(plan: PlanPrepare, pose: PlanPose, exclus: ElementsDejaPresents['exclus']): { readonly plan: PlanPrepare; readonly pose: PlanPose } {
+export function ceQuiSeraCree(plan: PlanPrepare, pose: PlanPose, exclus: ElementsDejaPresents['exclus'], decor: DecorExclu = DECOR_GARDE): { readonly plan: PlanPrepare; readonly pose: PlanPose } {
   const [b, z, p] = [new Set(exclus.batiments), new Set(exclus.zones), new Set(exclus.planches)];
+  const [a, s] = [new Set(decor.arbres), new Set(decor.surfaces)];
   const zonesEcartees = new Set(plan.zones.filter((_x, i) => z.has(i)).map((x) => x.ref));
   const garde = <T,>(liste: readonly T[], ecartes: ReadonlySet<number>): T[] => liste.filter((_x, i) => !ecartes.has(i));
   return {
@@ -275,8 +300,16 @@ export function ceQuiSeraCree(plan: PlanPrepare, pose: PlanPose, exclus: Element
       batiments: garde(plan.batiments, b).map((x) => (x.zone !== null && zonesEcartees.has(x.zone) ? { ...x, zone: null } : x)),
       zones: garde(plan.zones, z),
       planches: garde(plan.planches, p),
+      ...(plan.arbres === undefined ? {} : { arbres: garde(plan.arbres, a) }),
+      ...(plan.surfaces === undefined ? {} : { surfaces: garde(plan.surfaces, s) }),
     },
-    pose: { batiments: garde(pose.batiments, b), zones: garde(pose.zones, z), planches: garde(pose.planches, p) },
+    pose: {
+      batiments: garde(pose.batiments, b),
+      zones: garde(pose.zones, z),
+      planches: garde(pose.planches, p),
+      ...(pose.arbres === undefined ? {} : { arbres: garde(pose.arbres, a) }),
+      ...(pose.surfaces === undefined ? {} : { surfaces: garde(pose.surfaces, s) }),
+    },
   };
 }
 
@@ -293,13 +326,15 @@ function coins(r: { readonly x: number; readonly y: number; readonly longueurM: 
 const TRAIT = { vectorEffect: 'non-scaling-stroke', strokeWidth: 1 } as const;
 const STYLE_ZONE = { fill: 'color-mix(in srgb, var(--couleur-pousse) 30%, transparent)', stroke: 'var(--couleur-sur-foret)' } as const;
 const STYLE_BATIMENT = { fill: 'color-mix(in srgb, var(--couleur-surface) 60%, transparent)', stroke: 'var(--couleur-encre)' } as const;
+const STYLE_ARBRE = { fill: 'color-mix(in srgb, var(--couleur-foret) 55%, transparent)', stroke: 'none' } as const;
+const STYLE_SURFACE = { fill: 'color-mix(in srgb, var(--couleur-encre) 12%, transparent)', stroke: 'var(--couleur-encre)' } as const;
 const STYLE_PLANCHE = { fill: 'var(--couleur-orange)', stroke: 'none' } as const;
 
 /**
  * Un dessin simple du plan (le repère du fichier est celui du SVG : y vers le bas, le sud). Rectangle englobant par une boucle (jamais
  * un étalement de toute la liste dans Math.min, qui plante au-delà de ~100 000 points) ; appelé une fois par plan lu (la fiche le garde, `useMemo`).
  */
-function Dessin({ plan, exclus }: { readonly plan: PlanPrepare; readonly exclus: ElementsDejaPresents['exclus'] }): ReactElement {
+function Dessin({ plan, exclus, decor }: { readonly plan: PlanPrepare; readonly exclus: ElementsDejaPresents['exclus']; readonly decor: DecorExclu }): ReactElement {
   // T96 : ce qui est déjà dans la ferme se dessine estompé.
   const estompe = (liste: readonly number[], i: number): { readonly opacity?: number } => (liste.includes(i) ? { opacity: 0.3 } : {});
   const ecarte = (liste: readonly number[], i: number): 'true' | undefined => (liste.includes(i) ? 'true' : undefined);
@@ -313,6 +348,8 @@ function Dessin({ plan, exclus }: { readonly plan: PlanPrepare; readonly exclus:
   for (const z of plan.zones) for (const [x, y] of z.contour) etendre(x, y, 0);
   for (const r of plan.batiments) etendre(r.x, r.y, Math.max(r.longueurM, r.largeurM) / 2);
   for (const r of plan.planches) etendre(r.x, r.y, Math.max(r.longueurM, r.largeurM) / 2);
+  for (const s of plan.surfaces ?? []) for (const [x, y] of s.contour) etendre(x, y, 0);
+  for (const a of plan.arbres ?? []) etendre(a.x, a.y, a.rayonM);
   // Le centre du plan, marqué d'un point : c'est lui qui va au centre de la vue.
   const c = centreDuPlan(plan);
   if (x0 > x1) [x0, x1, y0, y1] = [c.x - 1, c.x + 1, c.y - 1, c.y + 1];
@@ -320,6 +357,9 @@ function Dessin({ plan, exclus }: { readonly plan: PlanPrepare; readonly exclus:
   const vue = [x0 - marge, y0 - marge, x1 - x0 + 2 * marge, y1 - y0 + 2 * marge].map((v) => String(mm(v))).join(' ');
   return (
     <svg data-testid="dessin-import-plan" viewBox={vue} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Dessin du plan, le nord en haut" style={{ width: '100%', maxHeight: '40vh', background: 'var(--couleur-fond)' }}>
+      {plan.surfaces?.map((s, i) => (
+        <polygon key={`s${String(i)}`} points={s.contour.map(([x, y]) => `${String(x)},${String(y)}`).join(' ')} {...TRAIT} data-ecarte={ecarte(decor.surfaces, i)} style={{ ...STYLE_SURFACE, ...estompe(decor.surfaces, i) }} />
+      ))}
       {plan.zones.map((z, i) => (
         <polygon key={`z${z.ref}`} points={z.contour.map(([x, y]) => `${String(x)},${String(y)}`).join(' ')} {...TRAIT} data-ecarte={ecarte(exclus.zones, i)} style={{ ...STYLE_ZONE, ...estompe(exclus.zones, i) }} />
       ))}
@@ -330,12 +370,26 @@ function Dessin({ plan, exclus }: { readonly plan: PlanPrepare; readonly exclus:
         // Deux planches peuvent porter le même code dans deux zones : le rang les distingue.
         <polygon key={`p${String(i)}`} points={coins(p)} {...TRAIT} data-ecarte={ecarte(exclus.planches, i)} style={{ ...STYLE_PLANCHE, ...estompe(exclus.planches, i) }} />
       ))}
+      {plan.arbres?.map((a, i) => (
+        <circle key={`a${String(i)}`} cx={mm(a.x)} cy={mm(a.y)} r={a.rayonM} data-ecarte={ecarte(decor.arbres, i)} style={{ ...STYLE_ARBRE, ...estompe(decor.arbres, i) }} />
+      ))}
       <circle cx={mm(c.x)} cy={mm(c.y)} r={mm(marge / 2)} style={{ fill: 'var(--couleur-encre)' }} />
     </svg>
   );
 }
 
 // ── T99 : le calage en deux taps sur la photo ────────────────────────────────────────────────────
+
+/** T111 : ce que l'import sait du décor de la ferme (brouillon compris). */
+const decorDeLaFerme = (decor: readonly Decor[]): DecorDeLaFerme => ({
+  arbres: decor.flatMap((d) => (estSurface(d) ? [] : [{ x: d.centre.x, y: d.centre.y, sorte: d.sorte }])),
+  surfaces: decor.flatMap((d) => (estSurface(d) ? [{ genre: d.genre, nom: d.nom }] : [])),
+});
+/** Le nombre d'éléments à créer. */
+const elements = (plan: PlanPrepare): number => plan.batiments.length + plan.zones.length + plan.planches.length + (plan.arbres?.length ?? 0) + (plan.surfaces?.length ?? 0);
+/** La ferme dépasserait-elle son nombre d'arbres au plus ? (La porte et le serveur le refuseraient.) */
+const tropDArbres = (reste: PlanPrepare, decor: readonly Decor[]): boolean => (reste.arbres?.length ?? 0) > 0 && decor.filter((d) => !estSurface(d)).length + (reste.arbres?.length ?? 0) > ARBRES_MAX_PAR_FERME;
+const TROP_D_ARBRES = 'La ferme dépasserait 2\u00a0000 arbres, le maximum.';
 
 /** La valeur de l'option « 2 points sur la photo » de « Caler sur ». */
 const DEUX_POINTS = 'deux-points';
@@ -352,6 +406,7 @@ function attendreDeuxPoints(
   reperes: readonly [Repere, Repere],
   [installer, trace, , annoncer]: NonNullable<ProprietesFicheImport['calage']>,
   deja: number,
+  decor: readonly Decor[],
   auBrouillon: (reste: PlanPrepare, pose: PlanPose) => void,
 ): void {
   /** Le plan posé par les deux touchers et mis au brouillon, ou pourquoi il ne l'est pas (rien n'est alors posé). */
@@ -363,11 +418,17 @@ function attendreDeuxPoints(
     // La largeur d'allée de la grille suit l'échelle, comme la longueur et la largeur (relecture T99).
     const allee = (b: PlanBatiment, a: number | null | undefined): PlanBatiment => (b.grille === null || typeof a !== 'number' ? b : { ...b, grille: { ...b.grille, largeur_allee_m: mm(a) } });
     const aLEchelle: PlanPrepare = { ...plan, batiments: plan.batiments.map((b, i) => fois(allee(b, r.dimensions.allees[i]), r.dimensions.batiments[i])), planches: plan.planches.map((x, i) => fois(x, r.dimensions.planches[i])) };
-    const { plan: reste, pose } = ceQuiSeraCree(aLEchelle, r.pose, exclus);
+    const { plan: reste, pose } = ceQuiSeraCree(aLEchelle, r.pose, exclus, decorDejaPresent(aLEchelle, r.pose, decorDeLaFerme(decor)));
     const refus = refusDeLAppli(reste);
     if (refus.length > 0) return `${refus.join(' ')} Recommencez.`;
     if (elementsTropLoin(pose, reste) > 0) return 'Le plan posé sortirait des 5\u00a0000 m autour de l’origine de la ferme : recommencez.';
-    if (ecrituresDuPlan(reste) + deja > ECRITURES_MAX) return `Trop d’écritures pour un seul enregistrement (${String(ECRITURES_MAX)} au plus) : enregistrez d’abord, puis recommencez.`;
+    if (ecrituresDuPlan(reste) + deja > ECRITURES_MAX) {
+      const suite = deja > 0 ? 'enregistrez d’abord, puis recommencez.' : 'coupez le fichier en deux, ou calez-le sur un bâtiment déjà dans la ferme.';
+      return `Trop d’écritures pour un seul enregistrement (${String(ECRITURES_MAX)} au plus) : ${suite}`;
+    }
+    // T111 : tout peut être déjà là une fois l'échelle connue (les arbres se reconnaissent à leur place).
+    if (elements(reste) === 0) return 'Tout ce plan est déjà dans la ferme : il n’y a rien à créer. Abandonnez.';
+    if (tropDArbres(reste, decor)) return `${TROP_D_ARBRES} Abandonnez, puis retirez des arbres.`;
     auBrouillon(reste, pose);
     annoncer(r.avertissement);
     return null;
@@ -448,6 +509,8 @@ export interface ProprietesFicheImport {
   readonly centre: Point;
   readonly nouvelId: () => string;
   readonly editeur: EditeurDeLImport;
+  /** T111 : le décor de la ferme (brouillon compris), et de quoi y ajouter celui du plan. */
+  readonly decor?: OutilsDuDecor;
   /**
    * T99 : de quoi caler en deux taps sur la photo : installer le module du tracé de l'éditeur, ouvrir le tracé, et annoncer l'échelle une fois posé.
    * Absent : l'option « 2 points sur la photo » n'est pas proposée.
@@ -466,9 +529,12 @@ const lu = (texte: string): number => (texte.trim() === '' ? Number.NaN : Number
 
 const FOCALISABLES = 'button:not([disabled]), input:not([disabled]), select:not([disabled])';
 
+const SANS_DECOR: OutilsDuDecor = [[], () => undefined];
+
 /** La fiche « Importer un plan ». */
 export function FicheImport(p: ProprietesFicheImport): ReactElement {
   const [fermer, batiments, planches, creation, choisir, deja, contours] = p.editeur;
+  const [decor, majDecor] = p.decor ?? SANS_DECOR;
   const idTitre = useId();
   const idAide = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -521,12 +587,12 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
   const refus = useMemo(() => (plan === null ? [] : reste === null ? ['ferme : ses zones et ses bâtiments ne sont pas encore lus, réessayez dans un instant'] : refusDeLAppli(reste)), [plan, reste]);
   const erreurs = fichier.etat === 'refus' ? fichier.erreurs : refus;
   const accepte = useMemo(() => (plan !== null && presents !== null && reste !== null && refus.length === 0 ? { plan, presents, reste } : null), [plan, presents, reste, refus]);
-  const apercu = useMemo(() => {
-    if (accepte === null) return null;
+  // Les planches hors de leur zone, une fois par fichier (la pose n'y change rien).
+  const hors = useMemo(() => {
+    if (accepte === null) return 0;
     let n = 0;
     // Les planches hors de leur zone ne dépendent pas de la pose (un déplacement et une rotation gardent les formes) : posé en 0.
-    const essai = preparerImport(accepte.reste, poserPlan(accepte.reste, { centre: { x: 0, y: 0 }, orientationDeg: 0 }), () => String(++n));
-    return { ecritures: ecrituresDuPlan(accepte.reste), hors: essai.hors, dessin: <Dessin plan={accepte.plan} exclus={accepte.presents.exclus} /> };
+    return preparerImport(accepte.reste, poserPlan(accepte.reste, { centre: { x: 0, y: 0 }, orientationDeg: 0 }), () => String(++n)).hors;
   }, [accepte]);
 
   // T96 : le calage. Par défaut le premier bâtiment du plan déjà dans la ferme ; « Centre de la vue » (''), le comportement de T95.
@@ -536,7 +602,10 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
   const reperes = useMemo(() => (accepte === null ? null : reperesDuPlan(accepte.plan)), [accepte]);
   const avecReperes = accepte?.plan.reperes !== undefined;
   const deuxPointsPropose = reperes !== null && p.calage !== undefined && (avecReperes || calages.length === 0);
-  const refCalage = choixCalage ?? (deuxPointsPropose && avecReperes ? DEUX_POINTS : calages[0] === undefined ? '' : (accepte?.plan.batiments[calages[0].batiment]?.ref ?? ''));
+  // T111 (décision du chef) : un arbre ne se reconnaît qu'à sa place. Si la ferme a déjà des arbres et qu'un bâtiment du plan y est, le calage
+  // sur ce bâtiment passe devant les `reperes` : deux touchers à la main, même à 1 m près, doubleraient tous les arbres.
+  const fermeAvecArbres = decor.some((d) => !estSurface(d));
+  const refCalage = choixCalage ?? (deuxPointsPropose && avecReperes && !(fermeAvecArbres && calages.length > 0) ? DEUX_POINTS : calages[0] === undefined ? '' : (accepte?.plan.batiments[calages[0].batiment]?.ref ?? ''));
   const enDeuxPoints = deuxPointsPropose && refCalage === DEUX_POINTS;
   const calage = useMemo(() => {
     if (accepte === null || refCalage === '') return null;
@@ -548,19 +617,37 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
   const cap0 = lu(orientation);
   const orientationValide = calage !== null || enDeuxPoints || (cap0 >= 0 && cap0 <= ORIENTATION_MAX);
   // Ce qui dépend de la pose : le plan se pose en entier (calé ou au centre de la vue), puis on retire ce qui ne sera pas créé.
-  const pose = useMemo(() => {
+  const entiere = useMemo(() => {
     // En deux points, la pose attend les deux touchers : les limites sont vérifiées à ce moment-là.
     if (accepte === null || !orientationValide || enDeuxPoints) return null;
-    const entiere =
-      calage === null
-        ? poserPlan(accepte.plan, { centre: p.centre, orientationDeg: cap0 })
-        : poserPlanCale(accepte.plan, { batiment: calage.i, centre: calage.deLaFerme.centre, orientationDeg: calage.deLaFerme.orientationDeg, quartDeTour: calage.quartDeTour }, retourne);
-    return ceQuiSeraCree(accepte.plan, entiere, accepte.presents.exclus).pose;
+    return calage === null
+      ? poserPlan(accepte.plan, { centre: p.centre, orientationDeg: cap0 })
+      : poserPlanCale(accepte.plan, { batiment: calage.i, centre: calage.deLaFerme.centre, orientationDeg: calage.deLaFerme.orientationDeg, quartDeTour: calage.quartDeTour }, retourne);
   }, [accepte, orientationValide, enDeuxPoints, calage, cap0, retourne, p.centre]);
+  // T111 : un arbre se reconnaît à la place où le plan le pose, une surface à son nom : ce qui sera créé dépend donc de la pose.
+  // Calé, il se reconnaît aussi à l'échelle du bâtiment : le premier import a pu se faire en deux points. Ce qui est créé garde sa place (T96).
+  const decorExclu = useMemo(() => {
+    if (accepte === null) return DECOR_GARDE;
+    const echelle = calage === null ? undefined : { centre: calage.deLaFerme.centre, k: echelleDuCalage(calage.duPlan, calage.deLaFerme) };
+    return decorDejaPresent(accepte.plan, entiere ?? { batiments: [], zones: [], planches: [] }, decorDeLaFerme(decor), echelle);
+  }, [accepte, entiere, decor, calage]);
+  const cree = useMemo(() => (accepte === null ? null : ceQuiSeraCree(accepte.plan, entiere ?? { batiments: [], zones: [], planches: [] }, accepte.presents.exclus, decorExclu)), [accepte, entiere, decorExclu]);
+  const pose = entiere === null ? null : (cree?.pose ?? null);
+  // Le dessin n'est refait que si ce qui est écarté change vraiment, pas à chaque chiffre de l'orientation.
+  const cleDecor = JSON.stringify(decorExclu);
+  const dessin = useMemo(() => (accepte === null ? null : <Dessin plan={accepte.plan} exclus={accepte.presents.exclus} decor={JSON.parse(cleDecor) as DecorExclu} />), [accepte, cleDecor]);
+  const ecrituresDuReste = useMemo(() => (accepte === null ? 0 : ecrituresDuPlan({ ...accepte.reste, arbres: [], surfaces: [] })), [accepte]);
   // Les éléments créés qui sortiraient des 5 000 m autour de l'origine de la ferme, ou du centre de leur zone.
-  const loin = useMemo(() => (accepte === null || pose === null ? 0 : elementsTropLoin(pose, accepte.reste)), [accepte, pose]);
-  const rien = accepte !== null && accepte.reste.batiments.length + accepte.reste.zones.length + accepte.reste.planches.length === 0;
-  const ecritures = (apercu?.ecritures ?? 0) + deja;
+  const loin = useMemo(() => (cree === null || pose === null ? 0 : elementsTropLoin(pose, cree.plan)), [cree, pose]);
+  const rien = cree !== null && elements(cree.plan) === 0;
+  /** Des arbres dans le plan et dans la ferme, et une pose à la main : ils peuvent être créés en double. */
+  const risqueDoublons = accepte !== null && fermeAvecArbres && (accepte.plan.arbres?.length ?? 0) > 0 && calage === null;
+  // En deux points, on ne sait pas encore lesquels sont déjà là : les plafonds se jugent après les touchers (`attendreDeuxPoints`).
+  const arbresInconnus = risqueDoublons && enDeuxPoints;
+  const ecrituresSansArbres = ecrituresDuReste + (cree?.plan.surfaces?.length ?? 0) + deja;
+  const ecrituresAuPlus = ecrituresSansArbres + (cree?.plan.arbres?.length ?? 0);
+  const ecritures = arbresInconnus ? ecrituresSansArbres : ecrituresAuPlus;
+  const plafondIncertain = arbresInconnus && cree !== null && (ecrituresAuPlus > ECRITURES_MAX || tropDArbres(cree.plan, decor));
   const raison =
     accepte === null
       ? null
@@ -570,18 +657,31 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
           ? `L’orientation va de 0 à ${String(ORIENTATION_MAX)}°.`
           : loin > 0
             ? `${pluriel(loin, 'élément')} serai${loin > 1 ? 'en' : ''}t à plus de 5\u00a0000 m de l’origine du plan de la ferme, ou du centre de sa zone pour une planche : ${calage === null ? 'déplacez la vue vers la ferme' : 'vérifiez le bâtiment de calage'}, ou les coordonnées du fichier.`
+            : cree !== null && !arbresInconnus && tropDArbres(cree.plan, decor)
+              ? `${TROP_D_ARBRES} Retirez-en avant d’importer ce plan.`
             : ecritures > ECRITURES_MAX
               ? deja > 0
                 ? `Avec les changements déjà au brouillon, l’enregistrement demanderait ${String(ecritures)} écritures, ${String(ECRITURES_MAX)} au plus : enregistrez d’abord, puis importez ce plan.`
                 : `Ce plan demande ${String(ecritures)} écritures en un seul enregistrement (contours compris), ${String(ECRITURES_MAX)} au plus : coupez le plan en deux fichiers.`
               : null;
 
+  const [arbresCrees, surfacesCreees] = [cree?.plan.arbres?.length ?? 0, cree?.plan.surfaces?.length ?? 0];
+  // Déjà dans la ferme : les bâtiments et les zones par leur nom, puis (T111) les surfaces, et les arbres d'une seule ligne.
+  const dejaLa = [
+    ...(accepte?.presents.presents ?? []),
+    ...decorExclu.surfaces.map((i) => accepte?.plan.surfaces?.[i]?.nom ?? ''),
+    ...(decorExclu.arbres.length > 0 ? [pluriel(decorExclu.arbres.length, 'arbre')] : []),
+  ];
+  const nbDejaLa = (accepte?.presents.presents.length ?? 0) + decorExclu.surfaces.length + decorExclu.arbres.length;
+
   /** Met au brouillon ce qui sera créé, posé (comme T89 et T90) ; choisit le premier bâtiment. */
   function auBrouillon(reste: PlanPrepare, posee: PlanPose): void {
     const r = preparerImport(reste, posee, p.nouvelId);
     batiments((avant) => new Map([...avant, ...r.batiments.map((b): [string, Batiment] => [b.id, b])]));
     planches((avant) => new Map([...avant, ...r.planches.map((x): [string, Planche] => [x.id, x])]));
-    creation((avant) => ajouterCreation(avant, r.creation));
+    // T111 : un plan qui n'a que du décor ne crée ni serre ni parcelle.
+    if (reste.batiments.length + reste.zones.length + reste.planches.length > 0) creation((avant) => ajouterCreation(avant, r.creation));
+    if (r.decor.length > 0) majDecor((avant) => new Map([...avant, ...r.decor.map((d): [string, Decor] => [d.id, d])]));
     contours((avant) => new Map([...avant, ...r.contours]));
     if (r.premier !== null) choisir(r.premier);
   }
@@ -596,12 +696,12 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
         return;
       }
       fermer();
-      attendreDeuxPoints(accepte.plan, accepte.presents.exclus, reperes, p.calage, deja, auBrouillon);
+      attendreDeuxPoints(accepte.plan, accepte.presents.exclus, reperes, p.calage, deja, decor, auBrouillon);
       return;
     }
-    if (pose === null) return;
+    if (pose === null || cree === null) return;
     fermer();
-    auBrouillon(accepte.reste, pose);
+    auBrouillon(cree.plan, pose);
   }
 
   return (
@@ -659,29 +759,29 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
               {accepte.plan.nom}
             </p>
             {/* Ce qui sera créé : sans ce qui est déjà dans la ferme (T96). */}
-            <p data-testid="compte-import-plan" data-batiments={accepte.reste.batiments.length} data-zones={accepte.reste.zones.length} data-planches={accepte.reste.planches.length}>
-              {`${pluriel(accepte.reste.batiments.length, 'bâtiment')}, ${pluriel(accepte.reste.zones.length, 'zone')}, ${pluriel(accepte.reste.planches.length, 'planche')}`}
+            <p data-testid="compte-import-plan" data-batiments={accepte.reste.batiments.length} data-zones={accepte.reste.zones.length} data-planches={accepte.reste.planches.length} data-arbres={arbresCrees} data-surfaces={surfacesCreees}>
+              {`${pluriel(accepte.reste.batiments.length, 'bâtiment')}, ${pluriel(accepte.reste.zones.length, 'zone')}, ${pluriel(accepte.reste.planches.length, 'planche')}${arbresCrees > 0 ? `, ${pluriel(arbresCrees, 'arbre')}` : ''}${surfacesCreees > 0 ? `, ${bassinsEtCours(surfacesCreees)}` : ''}`}
             </p>
-            {accepte.presents.presents.length > 0 && (
+            {nbDejaLa > 0 && (
               <div role="status" data-testid="deja-presents-import-plan" className="pl-message pl-message-info">
                 <p>
-                  {accepte.presents.presents.length > 1
-                    ? `${String(accepte.presents.presents.length)} éléments déjà dans la ferme : ils ne seront pas recréés, ni modifiés, ni déplacés, avec leur contenu.`
+                  {nbDejaLa > 1
+                    ? `${String(nbDejaLa)} éléments déjà dans la ferme : ils ne seront pas recréés, ni modifiés, ni déplacés, avec leur contenu.`
                     : '1 élément déjà dans la ferme : il ne sera pas recréé, ni modifié, ni déplacé, avec son contenu.'}
                 </p>
                 <ul className="pl-import-erreurs">
-                  {accepte.presents.presents.map((nom, i) => (
+                  {dejaLa.map((nom, i) => (
                     // Un bâtiment et une zone peuvent porter le même nom : le rang les distingue.
                     <li key={i}>{nom}</li>
                   ))}
                 </ul>
               </div>
             )}
-            {apercu?.dessin}
-            {apercu !== null && apercu.hors > 0 && (
-              <p role="status" data-testid="avertissement-import-plan" data-planches={apercu.hors} className="pl-aide">
-                {apercu.hors > 1
-                  ? `${String(apercu.hors)} planches sont hors de la case ou du contour de leur zone : vérifiez-les après la pose.`
+            {dessin}
+            {hors > 0 && (
+              <p role="status" data-testid="avertissement-import-plan" data-planches={hors} className="pl-aide">
+                {hors > 1
+                  ? `${String(hors)} planches sont hors de la case ou du contour de leur zone : vérifiez-les après la pose.`
                   : '1 planche est hors de la case ou du contour de sa zone : vérifiez-la après la pose.'}
               </p>
             )}
@@ -758,6 +858,21 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
                   </p>
                 )}
               </>
+            )}
+            {risqueDoublons && (
+              <p role="status" data-testid="avertissement-arbres-import-plan" className="pl-message pl-message-info">
+                {`La ferme a déjà des arbres : posé à la main, le plan ne les reconnaît qu’à moins de 50 cm de leur place. Les arbres déjà là peuvent être créés en double.${calages.length > 0 ? ' Pour l’éviter, calez le plan sur un bâtiment.' : ''}`}
+              </p>
+            )}
+            {calage !== null && fermeAvecArbres && arbresCrees > 0 && (
+              <p role="status" data-testid="avertissement-arbres-import-plan" className="pl-message pl-message-info">
+                {`La ferme a déjà des arbres, et ${arbresCrees > 1 ? `${pluriel(arbresCrees, 'arbre')} du plan n’y ont pas été reconnus. S’ils sont nouveaux, posez le plan. Sinon, ils seraient créés en double` : '1 arbre du plan n’y a pas été reconnu. S’il est nouveau, posez le plan. Sinon, il serait créé en double'} : vérifiez le bâtiment de calage et son sens.`}
+              </p>
+            )}
+            {plafondIncertain && raison === null && (
+              <p role="status" data-testid="avertissement-plafond-import-plan" className="pl-aide">
+                {`Ce plan peut dépasser les limites (${String(ECRITURES_MAX)} écritures par enregistrement, 2\u00a0000 arbres dans la ferme), selon les arbres déjà là : ce sera vérifié après les deux touchers.`}
+              </p>
             )}
             {raison !== null && (
               <p id={idAide} data-testid="aide-import-plan" className="pl-aide">

@@ -51,7 +51,6 @@ import {
   appliquerTouche,
   depuisPlacementPlanche,
   glisser,
-  normaliserCap,
   pivoter,
   redimensionner,
   tournerDe,
@@ -131,7 +130,6 @@ export interface ProprietesEditeurPlacement {
 const ZOOM_MAX = 22;
 /** Un clic bouge de moins que ça ; au-delà, c'est un glissement. */
 const SEUIL_GLISSEMENT_PX = 4;
-const DECALAGE_POIGNEE_PX = 28;
 const DECALAGE_POIGNEE_COTE_DOIGT_PX = 11;
 /** Zone tactile d'un sommet au doigt ; le point dessiné reste de 24 px à l'intérieur. */
 const TAILLE_SOMMET_SOURIS_PX = 24;
@@ -151,9 +149,9 @@ const PASSE_PIED_DEPART_CM = '45';
 
 const LIBELLE_TYPE: Readonly<Record<TypeBatiment, string>> = Object.fromEntries(TYPES.map((t) => [t.valeur, t.libelle])) as Record<TypeBatiment, string>;
 
-/** Un élément dessiné : bâtiment, planche ramenée dans le repère de la ferme, ou vanne (T57 : un point, carré de 1 m, jamais tourné). */
+/** Un élément dessiné : bâtiment, planche ramenée dans le repère de la ferme, ou vanne (T57 : un point, carré de 1 m, jamais tourné) ; T111 : un arbre, de même. */
 interface Objet {
-  readonly sorte: 'batiment' | 'planche' | 'vanne';
+  readonly sorte: 'batiment' | 'planche' | 'vanne' | 'arbre';
   readonly id: string;
   readonly libelle: string;
   readonly rect: RectanglePlace;
@@ -312,29 +310,6 @@ function styleRectangle(vue: VueCarte, r: RectanglePlace): { left: number; top: 
   return { left: c.x - w / 2, top: c.y - h / 2, width: w, height: h, transform: `rotate(${String(r.orientationDeg)}deg)`, touchAction: 'none' };
 }
 
-/** Poignées d'un rectangle, en pixels de l'écran : rotation (au-delà du bout avant) et quatre côtés. */
-function positionsPoignees(vue: VueCarte, r: RectanglePlace, decalageCote: number): { rotation: Point; cotes: readonly { cote: Cote; p: Point }[] } {
-  const mpp = metresParPixel(vue.origine.latitude, vue.zoom);
-  const c = versEcran(vue, r.centre);
-  const t = (r.orientationDeg * Math.PI) / 180;
-  const avant = { x: Math.sin(t), y: -Math.cos(t) };
-  const droite = { x: Math.cos(t), y: Math.sin(t) };
-  const demiL = r.longueurM / mpp / 2;
-  const demiW = r.largeurM / mpp / 2;
-  const sur = (axe: Point, d: number): Point => ({ x: c.x + axe.x * d, y: c.y + axe.y * d });
-  // Au doigt, les poignées de côté sont décalées vers l'extérieur : leur zone à toucher (44 px) ne couvre pas le milieu d'un bâtiment étroit.
-  const dehors = (axe: Point, signe: 1 | -1, demi: number): Point => sur(axe, signe * (demi + decalageCote));
-  return {
-    rotation: sur(avant, demiL + DECALAGE_POIGNEE_PX),
-    cotes: [
-      { cote: 'avant', p: dehors(avant, 1, demiL) },
-      { cote: 'arriere', p: dehors(avant, -1, demiL) },
-      { cote: 'droite', p: dehors(droite, 1, demiW) },
-      { cote: 'gauche', p: dehors(droite, -1, demiW) },
-    ],
-  };
-}
-
 /** Angle de la droite qui joint deux doigts, en degrés (le sens horaire à l'écran compte positivement). */
 function angleEntre(a: Point, b: Point): number {
   return (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
@@ -469,6 +444,9 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   useEffect(() => (mZone === null ? undefined : porte.surveiller(mZone.requeteEmplacementsEnService(fermeId), (l) => { setLusS(sansNull(l)); })), [mZone, porte, fermeId]);
   useEffect(() => porte.surveiller(requeteVannes(fermeId, jour), (l) => { setLusV(sansNull(l)); }), [porte, fermeId, jour]);
   useEffect(() => porte.surveiller(requeteChemins(fermeId), (l) => { setLusC(sansNull(l)); }), [porte, fermeId]);
+  // T111 : arbres, bassins et cours : ce qui est lu (le brouillon est plus bas) ; tout le reste est dans le morceau de la zone (./decor.tsx).
+  const [lusD, setLusD] = useState<readonly ModuleZone.Decor[]>([]);
+  useEffect(() => mZone?.surveillerDecor(porte, fermeId, setLusD), [mZone, porte, fermeId]);
   const cheminEnCours = chemin !== null && mChemin !== null ? { b: chemin, m: mChemin } : null;
   // T89 : la fiche « Serre ou tunnel » (./serre-fiche.tsx, chargée au toucher de « Ajouter » ou de « Placer la serre »), et ce
   // qu'elle a mis au brouillon : zones, sous-zones et planches à créer, affichées comme si elles étaient lues.
@@ -492,6 +470,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   const [brouillonP, setBrouillonP] = useState<ReadonlyMap<string, Planche>>(() => new Map());
   const [brouillonZ, setBrouillonZ] = useState<ReadonlyMap<string, readonly Point[]>>(() => new Map());
   const [brouillonV, setBrouillonV] = useState<ReadonlyMap<string, Point>>(() => new Map());
+  const [brouillonD, setBrouillonD] = useState<ModuleZone.BrouillonDecor>(() => new Map());
   // T85 : le repère où les planches d'une zone gardent leur placement au brouillon, quand ce n'est plus celui de son contour lu.
   const [calages, setCalages] = useState<ReadonlyMap<string, RepereZone>>(() => new Map());
   const [passePied, setPassePied] = useState(PASSE_PIED_DEPART_CM);
@@ -739,6 +718,8 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   }, [batimentsAff, planchesAff, reperes, lusV, brouillonV]);
 
   const choisi = selection === null ? undefined : [...elements.batiments, ...elements.planches, ...elements.vannes].find((e) => e.id === selection);
+  const decor = useMemo(() => mZone?.decorAffiche(lusD, brouillonD) ?? [], [mZone, lusD, brouillonD]);
+  const decorChoisi = selection === null ? undefined : decor.find((d) => d.id === selection);
   const batimentChoisi = choisi?.sorte === 'batiment' ? batimentsAff.find((b) => b.id === choisi.id) : undefined;
 
   const changements = useMemo(() => {
@@ -763,10 +744,11 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
             }),
             chemin !== null && mChemin !== null ? mChemin.changements(chemin) : [],
             mZone?.changementsDesBandes(zones, lusP, brouillonP, brouillonZ, bandes) ?? [],
+            mZone?.changementsDuDecor(lusD, brouillonD) ?? [],
           )
         : [];
     return mSerre?.avecCreation(creation, c, brouillonP) ?? c;
-  }, [pret, lusB, brouillonB, zones, lusP, lusE, brouillonP, brouillonZ, zonesInfo, calages, brouillonV, lusV, chemin, mChemin, mZone, bandes, creation, mSerre]);
+  }, [pret, lusB, brouillonB, zones, lusP, lusE, brouillonP, brouillonZ, zonesInfo, calages, brouillonV, lusV, chemin, mChemin, mZone, bandes, creation, mSerre, lusD, brouillonD]);
   const modifie = changements.length > 0;
   const contoursModifies = [...zonesInfo.values()].filter((i) => i.change);
   const contoursInvalides = contoursModifies.filter((i) => i.verdict?.ok === false);
@@ -825,6 +807,10 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
 
   /** Applique un rectangle (repère de la ferme) à l'élément : bâtiment tel quel, planche dans le repère de sa zone. */
   function majRectangle(e: Objet, r: RectanglePlace): void {
+    if (e.sorte === 'arbre') {
+      setBrouillonD((prev) => mZone?.deplacerArbre(decor, prev, e.id, r.centre) ?? prev);
+      return;
+    }
     if (e.sorte === 'vanne') {
       setBrouillonV((prev) => new Map(prev).set(e.id, r.centre));
       return;
@@ -844,6 +830,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
     setBrouillonP(new Map());
     setBrouillonZ(new Map());
     setBrouillonV(new Map());
+    setBrouillonD(new Map());
     setCalages(new Map());
     setTrace(null);
     setChemin(null);
@@ -1031,7 +1018,8 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
 
   // ── Écriture : toujours par porte.placer ─────────────────────────────────────────────────────
   async function recharger(): Promise<void> {
-    const l = await lireTout(porte, fermeId, utilisateurId, jour);
+    const [l, d] = await Promise.all([lireTout(porte, fermeId, utilisateurId, jour), mZone?.lireDecor(porte, fermeId)]);
+    if (d !== undefined) setLusD(d);
     setFerme({ valeur: l.ferme });
     setRoles(l.roles);
     setLusB(l.batiments);
@@ -1073,7 +1061,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
 
   async function enregistrer(): Promise<boolean> {
     if (!peutEnregistrer) return false;
-    const [ecritsB, ecritsP, ecritsZ, ecritsV, ecritC, ecritsCal, ecriteS] = [brouillonB, brouillonP, brouillonZ, brouillonV, chemin, calages, creation];
+    const [ecritsB, ecritsP, ecritsZ, ecritsV, ecritC, ecritsCal, ecriteS, ecritsD] = [brouillonB, brouillonP, brouillonZ, brouillonV, chemin, calages, creation, brouillonD];
     const entree = await ecrire(changements);
     if (entree === null) return false;
     // Seul ce qui vient d'être écrit sort du brouillon : un geste fait pendant l'écriture reste.
@@ -1086,6 +1074,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
     setBrouillonP((prev) => sans(prev, ecritsP));
     setBrouillonZ((prev) => sans(prev, ecritsZ));
     setBrouillonV((prev) => sans(prev, ecritsV));
+    setBrouillonD((prev) => sans(prev, ecritsD));
     setCalages((prev) => sans(prev, ecritsCal));
     setChemin((c) => (c === ecritC ? null : c));
     setCreation((c) => (c === ecriteS ? null : c));
@@ -1315,7 +1304,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
     } else if (g.type === 'bloc') {
       // Un simple toucher dans la zone choisit ce qui est dessous (planche, bâtiment, vanne), s'il y a quelque chose.
       if (!g.demarre) {
-        const dessous = mZone?.elementSous(g.depart, elements, TAILLE_VANNE_PX * metresParPixel(g.vue.origine.latitude, g.vue.zoom));
+        const dessous = mZone?.elementSous(g.depart, elements, TAILLE_VANNE_PX * metresParPixel(g.vue.origine.latitude, g.vue.zoom), decor);
         if (dessous !== undefined) selectionner(dessous);
       }
     } else if (g.type === 'milieu' && !g.demarre && !g.tactile) {
@@ -1470,7 +1459,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   // ── Rendu ─────────────────────────────────────────────────────────────────────────────────────
   // Au doigt (écran de téléphone ou de tablette, ou écran tactile), les zones à toucher font 44 px au moins.
   const auDoigt = !surOrdinateur || ecranTactile;
-  const poignees = edition && choisi !== undefined && choisi.sorte !== 'vanne' ? positionsPoignees(vue, choisi.rect, auDoigt ? DECALAGE_POIGNEE_COTE_DOIGT_PX : 0) : null;
+  const poignees = edition && choisi !== undefined && choisi.sorte !== 'vanne' && mZone !== null ? mZone.positionsPoignees((p) => versEcran(vue, p), mpp, choisi.rect, auDoigt ? DECALAGE_POIGNEE_COTE_DOIGT_PX : 0) : null;
   const tailleSommet = auDoigt ? TAILLE_SOMMET_DOIGT_PX : TAILLE_SOMMET_SOURIS_PX;
   const carreau = CARREAU_M / mpp;
   const depart = versEcran(vue, { x: 0, y: 0 });
@@ -1551,7 +1540,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
     ) : null;
   // T90, T95, T97 : ce que « Dupliquer », « Importer un plan » et le retrait (morceau de la zone) reçoivent, un seul tableau : poser au
   // brouillon, puis écrire un lot hors du brouillon (son annulation gardée), lire la ferme ouverte, l'état non enregistré (T97 : le retrait attend).
-  const versBrouillon: ModuleZone.EditeurDuMenu = [ouvrirFiche, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length, setBrouillonZ, ecrireSeul, porte, fermeId, brouillonOuvert, setMChemin, setChemin, chemin, surOrdinateur];
+  const versBrouillon: ModuleZone.EditeurDuMenu = [ouvrirFiche, setBrouillonB, setBrouillonP, setCreation, selectionner, changements.length, setBrouillonZ, ecrireSeul, porte, fermeId, brouillonOuvert, setMChemin, setChemin, chemin, surOrdinateur, [decor, setBrouillonD]];
   const barre = edition ? (
     <div data-testid="barre-doigt" className={`pl-barre${surOrdinateur ? ' pl-barre-colonne' : ''}`}>
       <button type="button" data-testid="verrouiller-plan" className="pl-bouton" disabled={occupe} onClick={terminer}>
@@ -1785,6 +1774,20 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
               )}
               {cheminEnCours !== null && <cheminEnCours.m.TraceSurPlan b={cheminEnCours.b} versEcran={(p) => versEcran(vue, p)} taille={taille} />}
 
+              {pret && mZone !== null && (
+                <mZone.CoucheDecor
+                  decor={decor}
+                  origine={depart}
+                  mpp={mpp}
+                  choisi={selection}
+                  edition={edition}
+                  inerte={cheminEnCours !== null || trace !== null || pose !== null}
+                  surArbre={commencer}
+                  surSurface={commencerFond}
+                  surFocus={selectionner}
+                  surTouche={surTouche}
+                />
+              )}
               {pret && elements.planches.map(dessiner)}
               {pret && elements.batiments.map(dessiner)}
               {pret && elements.vannes.map(dessiner)}
@@ -1995,7 +1998,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
                 </button>
               </p>
             )}
-            {mSerre !== null && <mSerre.BrouillonSerre c={creation} />}
+            {mSerre !== null && <mSerre.BrouillonSerre c={creation} d={mZone?.decorNouveau(lusD, brouillonD)} />}
             {tropDeChangements && (
               <p role="status" className="pl-message">
                 {MESSAGES_CONTOURS.tropDeChangements} ({String(changements.length)} sur {String(ECRITURES_MAX_PAR_LOT)} au plus). Abandonnez une partie des changements, puis enregistrez en plusieurs fois.
@@ -2036,6 +2039,8 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
             <section data-testid="panneau-placement" aria-label="Réglages de l’élément" className="pl-panneau">
               {cheminEnCours !== null ? (
                 <cheminEnCours.m.PanneauChemin b={cheminEnCours.b} surChange={setChemin} />
+              ) : decorChoisi !== undefined && mZone !== null ? (
+                <mZone.PanneauDecor key={decorChoisi.id} d={decorChoisi} edition={edition} outils={OUTILS} maj={setBrouillonD} />
               ) : choisi === undefined && zoneChoisie !== undefined ? (
                 mZone !== null && (
                 <mZone.PanneauZone
@@ -2078,9 +2083,11 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
                 <p className="pl-aide">
                   Touchez un bâtiment, une planche ou une zone pour la régler. Flèches : 0,1 m (Maj : 1 m) ; [ et ] : 1°.
                 </p>
-              ) : (
-                <ChampsElement
+              ) : mZone !== null && (
+                <mZone.ChampsElement
                   key={choisi.id}
+                  outils={OUTILS}
+                  minimum={DIMENSION_MIN_M}
                   element={choisi}
                   batiment={batimentChoisi}
                   lecture={!edition}
@@ -2270,58 +2277,5 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
         )}
       </div>
     </div>
-  );
-}
-
-// ── Panneau de réglages ─────────────────────────────────────────────────────────────────────────
-
-interface ProprietesChamps {
-  readonly element: Objet;
-  readonly batiment: Batiment | undefined;
-  readonly lecture: boolean;
-  readonly zones: readonly Zone[];
-  readonly surRectangle: (r: RectanglePlace) => void;
-  readonly surBatiment: (patch: Partial<Batiment>) => void;
-  readonly surZone: (zoneId: string) => void;
-}
-
-function ChampsElement({ element, batiment, lecture, zones, surRectangle, surBatiment, surZone }: ProprietesChamps): ReactElement {
-  const idZone = useId();
-  const r = element.rect;
-  const planche = element.sorte === 'planche';
-  return (
-    <>
-      <h3>{element.libelle.split(',')[0]}</h3>
-      <Champ etiquette="x (m)" valeur={r.centre.x} desactive={lecture} surChange={(x) => { surRectangle({ ...r, centre: { x, y: r.centre.y } }); }} />
-      <Champ etiquette="y (m)" valeur={r.centre.y} desactive={lecture} surChange={(y) => { surRectangle({ ...r, centre: { x: r.centre.x, y } }); }} />
-      <Champ etiquette="Orientation (°)" valeur={r.orientationDeg} desactive={lecture} surChange={(o) => { surRectangle({ ...r, orientationDeg: normaliserCap(o) }); }} />
-      <Champ etiquette="Longueur (m)" valeur={r.longueurM} desactive={lecture || planche} minimum={DIMENSION_MIN_M} surChange={(longueurM) => { surRectangle({ ...r, longueurM }); }} />
-      <Champ etiquette="Largeur (m)" valeur={r.largeurM} desactive={lecture || planche} minimum={DIMENSION_MIN_M} surChange={(largeurM) => { surRectangle({ ...r, largeurM }); }} />
-      {batiment !== undefined && (
-        <>
-          <Champ etiquette="Hauteur (m)" valeur={batiment.hauteurM} desactive={lecture} surChange={(hauteurM) => { surBatiment({ hauteurM }); }} />
-          {(batiment.type === 'serre_tunnel' || batiment.type === 'serre_chapelle') && (
-          <div className="pl-champ">
-            <label htmlFor={idZone}>Zone abritée</label>
-            <select
-              id={idZone}
-              value={batiment.zoneId ?? ''}
-              disabled={lecture}
-              onChange={(e) => {
-                surZone(e.target.value);
-              }}
-            >
-              <option value="">Aucune</option>
-              {zones.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.nom}
-                </option>
-              ))}
-            </select>
-          </div>
-          )}
-        </>
-      )}
-    </>
   );
 }

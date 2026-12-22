@@ -11,6 +11,7 @@
  * - une zone n'est jamais laissée sans forme : un bâtiment dont la zone abritée est gardée est gardé, avec ses lieux de rangement ; la zone
  *   d'un bâtiment gardé est gardée (« abritée par … ») ; retirer un bâtiment ne vise jamais une zone abritée par un autre bâtiment ;
  * - un lieu de rangement qui range encore des outils ou des places est gardé, avec son bâtiment ou son point du plan.
+ * - rien ne retient un arbre, un bassin ou une cour (T111) : « Vider le plan » les retire tous ; retirer un bâtiment n'y touche pas.
  * Une zone gardée n'emporte pas ses planches libres : elles sont retirées. Rien n'est jamais effacé : le retrait est une suppression douce, et
  * l'historique de culture ne bouge pas.
  */
@@ -25,6 +26,9 @@ export interface FermePourRetrait {
   /** Tous les emplacements : planches, rangs et gouttières (même règles de rétention ; la sorte n'entre pas dans le calcul). */
   readonly planches: readonly { readonly id: string; readonly code: string; readonly zoneId: string; readonly sorte?: string }[];
   readonly chemins: readonly { readonly id: string }[];
+  /** T111 : le décor du plan ; absents : aucun. */
+  readonly arbres?: readonly { readonly id: string }[];
+  readonly surfaces?: readonly { readonly id: string }[];
   /** Les points du plan. */
   readonly points: readonly { readonly id: string; readonly nom?: string }[];
   /** Les lieux de rangement, posés sur un bâtiment ou sur un point du plan. */
@@ -44,7 +48,7 @@ export interface FermePourRetrait {
 
 export type PorteeRetrait = { readonly sorte: 'batiment'; readonly batimentId: string } | { readonly sorte: 'plan' };
 
-export type TableRetrait = 'lieu_rangement' | 'emplacement' | 'batiment' | 'zone' | 'chemin' | 'point_plan';
+export type TableRetrait = 'lieu_rangement' | 'emplacement' | 'batiment' | 'zone' | 'chemin' | 'point_plan' | 'arbre' | 'surface_plan';
 
 export interface ComptesRetrait {
   readonly batiments: number;
@@ -53,10 +57,13 @@ export interface ComptesRetrait {
   readonly chemins: number;
   readonly points: number;
   readonly lieux: number;
+  /** T111 : absents quand il n'y en a pas. */
+  readonly arbres?: number;
+  readonly surfaces?: number;
 }
 
 export interface Retrait {
-  /** L'ordre d'écriture : lieux, planches, bâtiments, zones (sous-zones avant leur parente), chemins, points du plan. Vide si refusé. */
+  /** L'ordre d'écriture : lieux, planches, bâtiments, zones (sous-zones avant leur parente), chemins, points du plan, arbres, surfaces. Vide si refusé. */
   readonly ordre: readonly { readonly table: TableRetrait; readonly id: string }[];
   readonly comptes: ComptesRetrait;
   /** Ce qui est gardé et pourquoi : les zones (ordre de la ferme), puis les lieux, bâtiments et points retenus par un rangement. */
@@ -247,6 +254,8 @@ export function calculerRetrait(ferme: FermePourRetrait, portee: PorteeRetrait, 
     .map((z) => z.id);
   const chemins = portee.sorte === 'plan' ? ferme.chemins.map((c) => c.id) : [];
   const points = portee.sorte === 'plan' ? ferme.points.filter((p) => !rangeDans.has(p.id)).map((p) => p.id) : [];
+  const arbres = portee.sorte === 'plan' ? (ferme.arbres ?? []) : [];
+  const surfaces = portee.sorte === 'plan' ? (ferme.surfaces ?? []) : [];
   const ordre = [
     ...lieux.map((id) => ({ table: 'lieu_rangement' as const, id })),
     ...planches.map((id) => ({ table: 'emplacement' as const, id })),
@@ -254,11 +263,22 @@ export function calculerRetrait(ferme: FermePourRetrait, portee: PorteeRetrait, 
     ...zones.map((id) => ({ table: 'zone' as const, id })),
     ...chemins.map((id) => ({ table: 'chemin' as const, id })),
     ...points.map((id) => ({ table: 'point_plan' as const, id })),
+    ...arbres.map(({ id }) => ({ table: 'arbre' as const, id })),
+    ...surfaces.map(({ id }) => ({ table: 'surface_plan' as const, id })),
   ];
-  const comptes: ComptesRetrait = { batiments: batiments.length, zones: zones.length, planches: planches.length, chemins: chemins.length, points: points.length, lieux: lieux.length };
+  const comptes: ComptesRetrait = {
+    batiments: batiments.length,
+    zones: zones.length,
+    planches: planches.length,
+    chemins: chemins.length,
+    points: points.length,
+    lieux: lieux.length,
+    ...(arbres.length === 0 ? {} : { arbres: arbres.length }),
+    ...(surfaces.length === 0 ? {} : { surfaces: surfaces.length }),
+  };
   const refus =
     ordre.length > ECRITURES_MAX_PAR_LOT
-      ? `Trop d’éléments pour un seul retrait : retirez d’abord quelques serres une par une (${String(ordre.length)} éléments, ${String(ECRITURES_MAX_PAR_LOT)} au plus).`
+      ? `Trop d’éléments pour un seul retrait : retirez d’abord quelques serres${arbres.length > 0 ? ' ou des arbres, un par un' : ' une par une'} (${String(ordre.length)} éléments, ${String(ECRITURES_MAX_PAR_LOT)} au plus).`
       : null;
   return { ordre: refus === null ? ordre : [], comptes, gardes, resume: resumer(comptes), refus };
 }
@@ -272,8 +292,10 @@ function resumer(c: ComptesRetrait): string {
     c.chemins > 0 ? compte(c.chemins, 'chemin') : '',
     c.points > 0 ? compte(c.points, 'point du plan', 'points du plan') : '',
     c.lieux > 0 ? compte(c.lieux, 'lieu de rangement', 'lieux de rangement') : '',
+    (c.arbres ?? 0) > 0 ? compte(c.arbres ?? 0, 'arbre') : '',
+    (c.surfaces ?? 0) > 0 ? compte(c.surfaces ?? 0, 'bassin ou cour', 'bassins et cours') : '',
   ].filter((x) => x !== '');
-  const total = c.batiments + c.zones + c.planches + c.chemins + c.points + c.lieux;
+  const total = c.batiments + c.zones + c.planches + c.chemins + c.points + c.lieux + (c.arbres ?? 0) + (c.surfaces ?? 0);
   if (total === 0) return 'Rien à retirer';
   if (total > 1) return `${parties.join(', ')} seront retirés`;
   return `${parties.join('')} ${c.zones + c.planches === 1 ? 'sera retirée' : 'sera retiré'}`;

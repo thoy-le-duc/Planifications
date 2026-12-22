@@ -97,6 +97,24 @@ const CHEMINS: readonly { readonly id: number; readonly nom: string; readonly la
   { id: 0xc5, nom: 'Piste est', largeurM: 3, points: [[36, -25], [36, 30], [18, 30]] },
 ];
 
+/**
+ * T111 : le décor fictif, en points (u, v) du repère des serres : une haie au nord, un petit verger à l'est, des noyers et des feuillus au
+ * sud, des conifères au coin nord-est ; un bassin près du champ et la cour du magasin. Rien sur un chemin, un bâtiment ni une planche.
+ */
+type ArbreDemo = readonly [u: number, v: number, rayonM: number, hauteurM: number];
+const suite = (n: number, f: (i: number) => ArbreDemo): readonly ArbreDemo[] => Array.from({ length: n }, (_, i) => f(i));
+const ARBRES: readonly { readonly sorte: string; readonly groupe: string; readonly arbres: readonly ArbreDemo[] }[] = [
+  { sorte: 'arbuste', groupe: 'Haie du nord', arbres: suite(12, (i) => [-20 + i * 3.4, 76 + (i % 2) * 0.6, 1.9, 2.4 + (i % 3) * 0.4]) },
+  { sorte: 'fruitier', groupe: 'Verger', arbres: suite(12, (i) => [45 + (i % 3) * 6.5, -8 + Math.floor(i / 3) * 7, 2.2, 3.8 + (i % 2) * 0.4]) },
+  { sorte: 'noyer', groupe: 'Noyers', arbres: suite(4, (i) => [-38 + i * 12, -58 - (i % 2) * 3, 4.6, 9 + (i % 2)]) },
+  { sorte: 'feuillu', groupe: 'Bosquet', arbres: [[-37, 24, 3.6, 9.5], [-42, 31, 3.1, 8], [-35, 34, 3.3, 8.8], [-40, 41, 3.8, 10.5], [14, -58, 3.4, 9], [26, -60, 3, 8]] },
+  { sorte: 'conifere', groupe: 'Sapins', arbres: [[43, 40, 2.4, 9.5], [48, 45, 2.7, 11.5], [42, 49, 2.3, 9], [50, 53, 2.5, 10.5]] },
+];
+const SURFACES: readonly { readonly genre: 'bassin' | 'cour'; readonly nom: string; readonly points: readonly (readonly [number, number])[] }[] = [
+  { genre: 'bassin', nom: 'Bassin d’irrigation', points: [[19, 38], [27, 36.5], [33, 40], [34, 48], [29, 54], [21, 53], [17.5, 46]] },
+  { genre: 'cour', nom: 'Cour du magasin', points: [[-19, -47], [6, -47], [6, -28], [-19, -28]] },
+];
+
 const texte = (v: string | number | null | undefined): string => (v === null || v === undefined ? '' : String(v));
 
 /** Remplace des lignes d'une table, sans toucher aux autres. */
@@ -194,6 +212,17 @@ export function placerLaDemo(tables: Tables): Map<string, Ligne[]> {
       modifie_le: horodatage,
       supprime_le: null,
     })),
+  );
+  // T111 : arbres, bassin et cour, dans le repère de la ferme.
+  const commun = { ferme_id: texte(ferme.id), cree_le: horodatage, modifie_le: horodatage, supprime_le: null };
+  const plantes = ARBRES.flatMap(({ sorte, groupe, arbres }) => arbres.map(([u, v, rayonM, hauteurM]) => ({ sorte, groupe, p: dansLaFerme(u, v), rayonM, hauteurM })));
+  sortie.set(
+    'arbre',
+    plantes.map((a, i) => ({ id: `0192f0c1-a100-7000-8000-${(i + 1).toString(16).padStart(12, '0')}`, x_m: a.p.x, y_m: a.p.y, rayon_m: a.rayonM, hauteur_m: a.hauteurM, sorte: a.sorte, groupe: a.groupe, ...commun })),
+  );
+  sortie.set(
+    'surface_plan',
+    SURFACES.map((s, i) => ({ id: `0192f0c1-5a00-7000-8000-${(i + 1).toString(16).padStart(12, '0')}`, genre: s.genre, nom: s.nom, contour: JSON.stringify(s.points.map(([u, v]) => dansLaFerme(u, v))), ...commun })),
   );
   return sortie;
 }

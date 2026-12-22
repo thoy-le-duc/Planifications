@@ -70,7 +70,7 @@ async function ouvrir(demo: boolean | undefined, options: OptionsFermePlacement 
     racine.render(createElement(m.EditeurPlacement as (p: ProprietesDemo) => ReturnType<ModuleEditeur['EditeurPlacement']>, proprietes));
     await Promise.resolve();
   });
-  await attendre(() => document.querySelector(`[data-testid="${T.editeur}"]`)?.getAttribute('data-mode') !== undefined, 'éditeur affiché');
+  await attendre(() => (document.querySelector(`[data-testid="${T.editeur}"]`)?.getAttribute('data-mode') ?? '') !== '', 'éditeur affiché');
 }
 
 const editeur = (): HTMLElement | null => document.querySelector<HTMLElement>(`[data-testid="${T.editeur}"]`);
