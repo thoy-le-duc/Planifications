@@ -76,6 +76,10 @@ export interface ProprietesEcranPlan {
    */
   readonly rangement?: { readonly outilId: string; readonly plancheId: string | null } | null;
   readonly surFermerRangement?: () => void;
+  /** T105 : « Dicter ici » depuis la fiche d'une planche de la 3D : l'onglet Dicter, avec elle. */
+  readonly surDicter?: ((ici: { readonly id: string; readonly nom: string }) => void) | undefined;
+  /** T105 : planche à montrer dans la 3D (après une dictée) : l'écran l'ouvre seul, comme un rangement. */
+  readonly aMontrer?: { readonly emplacementId: string; readonly date: string } | null;
 }
 
 /**
@@ -617,7 +621,7 @@ interface ProprietesEcran extends Omit<ProprietesEcranPlan, 'fermeId' | 'stockag
   readonly serieAuDepart: boolean;
 }
 
-function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, stockage, surOnglet, serieAuDepart, rangement = null, surFermerRangement }: ProprietesEcran) {
+function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, stockage, surOnglet, serieAuDepart, rangement = null, surFermerRangement, surDicter, aMontrer = null }: ProprietesEcran) {
   const [jour] = useState(aujourdhui);
   const [version, setVersion] = useState(0);
   const [saisons, setSaisons] = useState<SaisonPlan[] | null>(() => (porte === null ? null : saisonsEnCache(porte, fermeId)));
@@ -981,6 +985,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const planterIci = useCallback((d: { readonly emplacementId: string; readonly semaine: string; readonly saisonId: string }) => {
     setFormulaire({ sorte: 'creation', ...d });
   }, []);
+  const dicterIci = useCallback((id: string) => {
+    const l = plan?.lignes.find((x) => x.sorte === 'emplacement' && x.id === id);
+    if (l?.sorte !== 'emplacement') return;
+    const zone = plan?.lignes.find((x) => x.sorte !== 'emplacement' && x.id === (l.chapelleId ?? l.zoneId));
+    surDicter?.({ id, nom: zone === undefined || zone.sorte === 'emplacement' ? l.code : `${zone.nom} ${l.code}` });
+  }, [plan, surDicter]);
   const surEnregistree = useCallback((saisie: SaisieSerieAnnulable) => {
     numeroAnnulable.current++;
     setAnnulable({ texte: saisie.texte, annuler: () => saisie.annuler(), numero: numeroAnnulable.current });
@@ -1063,12 +1073,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   // T61 : un rangement à montrer ouvre la 3D sans attendre « Voir en 3D ».
   // Ouverture différée d'un tour (comme un tap) : l'effet ne pose aucun état lui-même.
   useEffect(() => {
-    if (rangement === null) return undefined;
+    if (rangement === null && aMontrer === null) return undefined;
     const id = setTimeout(ouvrir3d, 0);
     return () => {
       clearTimeout(id);
     };
-  }, [rangement, ouvrir3d]);
+  }, [rangement, aMontrer, ouvrir3d]);
   const fermer3d = useCallback(() => {
     setVue3d({ sorte: 'fermee' });
     surFermerRangement?.();
@@ -1213,7 +1223,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           {repli3d}
         </p>
       )}
-      {en3d && porte !== null && <vue3d.Vue plan={plan} surRetour={fermer3d} surEchec={echec3d} gerant={gerant} surModifierPlan={modifierPlan} porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} rangement={rangement} surPlanter={gerant && !lectureSeule ? planterIci : undefined} {...(surFermerRangement === undefined ? {} : { surFermerRangement })} />}
+      {en3d && porte !== null && <vue3d.Vue plan={plan} surRetour={fermer3d} surEchec={echec3d} gerant={gerant} surModifierPlan={modifierPlan} porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} rangement={rangement} surPlanter={gerant && !lectureSeule ? planterIci : undefined} surDicter={surDicter === undefined ? undefined : dicterIci} aMontrer={aMontrer} {...(surFermerRangement === undefined ? {} : { surFermerRangement })} />}
       {EditeurPlacement !== null && utilisateurId !== undefined && porte !== null && (
         <EditeurPlacement
           key={fermeId}

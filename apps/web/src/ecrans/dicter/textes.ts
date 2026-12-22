@@ -1,0 +1,72 @@
+/** T105 — les phrases de l'écran « Dicter ». */
+import type { RaisonEchecDictee } from '@planif/core/dictee';
+import type { ProblemeLigne } from './analyse.ts';
+import type { ErreurMicro } from './micro.ts';
+
+export const MESSAGES_ECHEC: Readonly<Record<RaisonEchecDictee, string>> = {
+  hors_ligne: 'Pas de réseau : la phrase est gardée sur ce téléphone et partira au retour du réseau. Rien ne sera écrit sans vous.',
+  non_configure: 'L’assistant n’est pas encore configuré : la clé DeepSeek manque sur le serveur (guide de mise en ligne). Votre phrase reste ici.',
+  trop_de_demandes: 'Trop de demandes en une heure (30 au plus). Réessayez plus tard : votre phrase reste ici.',
+  indisponible: 'L’assistant est indisponible pour le moment. Réessayez dans un instant : votre phrase reste ici.',
+  trop_lent: 'L’assistant met trop de temps à répondre. Réessayez : votre phrase reste ici.',
+  illisible: 'L’assistant n’a pas compris. Dites-le autrement, par exemple « planté des tomates en E1, planches 1 et 2 ».',
+  non_disponible: 'La dictée n’est pas encore disponible sur le serveur. Votre phrase reste ici.',
+  texte_trop_long: 'La phrase est trop longue (1 000 caractères au plus) : dites-la en deux fois.',
+  erreur: 'La demande n’a pas abouti. Votre phrase reste ici : réessayez.',
+};
+export const RIEN_COMPRIS = 'Aucune action reconnue dans cette phrase. Dites le geste, la culture et la planche : « semé du radis en E1, planche 3 ».';
+
+export const MESSAGES_MICRO: Readonly<Record<ErreurMicro, string>> = {
+  refuse: 'Le micro est refusé sur ce téléphone. Autorisez-le dans les réglages, ou touchez le champ et dictez avec le micro du clavier.',
+  reseau: 'Le micro de ce téléphone a besoin du réseau. Écrivez la phrase au clavier : elle partira au retour du réseau.',
+  rien: 'Rien entendu. Touchez « Parler » et réessayez, plus près du téléphone.',
+  autre: 'Le micro s’est arrêté. Réessayez, ou écrivez la phrase au clavier.',
+};
+
+const cite = (mot: string | null): string => (mot === null ? '' : ` « ${mot} »`);
+
+/** Ce qui bloque une ligne, et quoi faire. */
+export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string | null; readonly variete: string | null; readonly zone: string | null; readonly quand?: string | null }): string {
+  switch (p) {
+    case 'espece_inconnue':
+      return `Culture${cite(dit.espece)} inconnue dans votre ferme : choisissez-la.`;
+    case 'variete_inconnue':
+      return `Variété${cite(dit.variete)} inconnue : choisissez-la dans la liste, rien n’est créé tout seul.`;
+    case 'culture_manquante':
+      return 'Quelle culture ?';
+    case 'zone_inconnue':
+      return `Zone${cite(dit.zone)} inconnue : choisissez la zone et les planches.`;
+    case 'zone_manquante':
+      return 'Dans quelle zone ? Choisissez-la, puis les planches.';
+    case 'planche_inconnue':
+      return 'Une des planches dites n’existe pas ici : cochez les bonnes.';
+    case 'planche_ambigue':
+      return 'Ce nom désigne plusieurs planches : choisissez la zone et la planche.';
+    case 'rangs_sans_planche':
+      return 'Cette culture a plusieurs rangs par planche : « rang » ne dit pas quelle planche. Cochez-la.';
+    case 'emplacement_manquant':
+      return 'Sur quelle planche ?';
+    case 'quantite_manquante':
+      return 'Combien avez-vous récolté ?';
+    case 'date_ambigue':
+      return `Quel jour voulez-vous dire${dit.quand == null ? '' : ` par${cite(dit.quand)}`} ?`;
+    case 'date_passee':
+      return 'Cette date est déjà passée : choisissez la bonne.';
+    case 'date_future':
+      return 'Ce jour n’est pas encore venu : quand est-ce que c’était ?';
+    case 'date_incomprise':
+      return `Date${cite(dit.quand ?? null)} non comprise : choisissez le jour.`;
+    case 'itineraire_manquant':
+      return 'Aucun itinéraire ne permet ce geste pour cette culture : ajoutez-en un dans l’onglet Ferme.';
+    case 'saison_manquante':
+      return 'Aucune saison de la ferme ne couvre cette date : ajoutez-la dans l’onglet Ferme.';
+    case 'culture_introuvable':
+      return 'Rien de tel ne pousse sur ces planches à cette date.';
+    case 'culture_a_choisir':
+      return 'Plusieurs cultures sur ces planches : laquelle avez-vous récoltée ?';
+    case 'travail_introuvable':
+      return 'Ce travail n’est pas dans ceux prévus ici : choisissez-le, ou retirez la ligne.';
+    case 'recolte_interdite':
+      return 'Délai avant récolte pas encore passé.';
+  }
+}

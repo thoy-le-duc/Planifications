@@ -22,6 +22,7 @@ import {
   type EtapeRealisee,
   type Id,
   type RemplacementEvenement,
+  type SourceSaisie,
   type TravailPrevu,
   type UniteRecolte,
 } from '@planif/core';
@@ -40,6 +41,8 @@ export interface ContexteEcriture {
   readonly fermeId: string;
   /** 'AAAA-MM-JJ'. */
   readonly aujourdhui: string;
+  /** D'où vient la saisie ; 'tap' par défaut, 'voix' pour une dictée validée (T105). */
+  readonly source?: SourceSaisie;
 }
 
 /** Une ligne refusée par les règles du serveur : jamais écrite. */
@@ -152,7 +155,7 @@ export async function marquerFait(ctx: ContexteEcriture, culture: Culture, etape
   const e = evenement(ctx.porte, {
     type: 'realise',
     date: ctx.aujourdhui as DateCalendaire,
-    source: 'tap',
+    source: ctx.source ?? 'tap',
     culture: culturePour(culture),
     emplacementIds: emplacementsDe(culture),
     note: null,
@@ -202,7 +205,7 @@ export async function marquerTravailFait(
   const e = evenement(ctx.porte, {
     type: 'intervention',
     date: ctx.aujourdhui as DateCalendaire,
-    source: 'tap',
+    source: ctx.source ?? 'tap',
     culture: culturePour(culture),
     emplacementIds: emplacementsDe(culture),
     note: null,
@@ -224,7 +227,7 @@ export async function noterRecolte(ctx: ContexteEcriture, culture: Culture, quan
   const e = evenement(ctx.porte, {
     type: 'recolte',
     date: ctx.aujourdhui as DateCalendaire,
-    source: 'tap',
+    source: ctx.source ?? 'tap',
     culture: culturePour(culture),
     emplacementIds: emplacementsDe(culture),
     note,
@@ -339,7 +342,7 @@ function encoreEnVigueur(ctx: ContexteEcriture, ev: EvenementLu): VerificationEc
  * La ligne `id` du journal lue comme l'écran la lit (`evenementLu` de ./calculs.ts) ; null si
  * absente ou écartée par l'écran (detail illisible, étape ou catégorie inconnue, libellé vide).
  */
-async function evenementDuJournal(ctx: ContexteEcriture, id: string): Promise<EvenementLu | null> {
+export async function evenementDuJournal(ctx: ContexteEcriture, id: string): Promise<EvenementLu | null> {
   const l = (
     await ctx.porte.lire<LigneJournal>(
       `SELECT id, type, date, horodatage, serie_id, campagne_id, remplace_sorte, remplace_evenement_id, ${COLONNES_DETAIL}

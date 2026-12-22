@@ -32,6 +32,8 @@ export interface ProprietesFichePlanche {
   readonly occupationId: string | null;
   readonly stade?: StadeAffiche | null | undefined;
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
+  /** T105 : « Dicter ici » : l'onglet Dicter, avec cette planche. */
+  readonly surDicter?: ((emplacementId: string) => void) | undefined;
   readonly surFermer: () => void;
 }
 
@@ -56,7 +58,7 @@ function periode(c: CultureFiche): string {
   return finie(c.au) ? `${debut}, jusqu’au ${quand(c.au)}` : debut;
 }
 
-export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surFermer }: ProprietesFichePlanche) {
+export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surDicter, surFermer }: ProprietesFichePlanche) {
   const contenu = contenuFiche(plan, plancheId, semaine, occupationId);
   // La culture à prévoir : celle de la planche si elle est encore prévue, sinon la suivante.
   const aPrevoir = [contenu?.actuelle, contenu?.suivante].find((c) => c?.etat === 'prevu' && c.serieId !== null) ?? null;
@@ -148,6 +150,18 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
           </div>
         )}
       </div>
+      {surDicter !== undefined && (
+        <button
+          type="button"
+          data-testid="fiche-dicter"
+          className="fiche-dicter"
+          onClick={() => {
+            surDicter(plancheId);
+          }}
+        >
+          Dicter ici
+        </button>
+      )}
       {surPlanter !== undefined && lundi !== undefined && (
         <button
           type="button"

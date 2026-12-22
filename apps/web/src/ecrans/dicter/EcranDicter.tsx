@@ -1,0 +1,428 @@
+/**
+ * T105 — l'écran « Dicter » : parler (ou écrire), lire ce que l'appli a compris, valider d'un tap.
+ * Rien n'est écrit avant « Valider » ; « Annuler » défait tout pendant 10 s. La phrase part chez
+ * DeepSeek par notre serveur, après accord donné sur l'appareil. Une ligne se lit et se corrige dans
+ * ./LigneDictee.tsx ; ce qu'elle écrira est décidé dans ./analyse.ts, écrit dans ./ecrire.ts.
+ * Contrat : packages/core/src/dictee/test/contrat.ts.
+ */
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { TEXTE_DICTE_MAX, type DemandeDictee, type ResultatDictee } from '@planif/core/dictee';
+import type { PorteDonnees } from '@planif/sync';
+import { BoutonPrincipal, BoutonSecondaire } from '../../ui/elements.tsx';
+import { jourDuTelephone } from '../aujourdhui/jour.ts';
+import { analyserTout, ligneDe, type Analyse, type Ligne } from './analyse.ts';
+import { accordDonne, donnerAccord, garderPhrase, phraseEnAttente, retirerAccord, type StockageDictee } from './attente.ts';
+import { ecrireDictee } from './ecrire.ts';
+import { lireDonnees, type DonneesDictee } from './lecture.ts';
+import { LigneDictee } from './LigneDictee.tsx';
+import { ecouter, microDisponible, type Ecoute } from './micro.ts';
+import { MESSAGES_ECHEC, MESSAGES_MICRO, RIEN_COMPRIS } from './textes.ts';
+import './dicter.css';
+
+/** La planche à montrer dans la 3D, et le jour dont il s'agit. */
+export interface PlancheAVoir {
+  readonly emplacementId: string;
+  readonly date: string;
+}
+
+export interface ProprietesEcranDicter {
+  readonly porte: PorteDonnees;
+  readonly fermeId: string;
+  readonly utilisateurId: string;
+  readonly envoyer: (fermeId: string, demande: DemandeDictee) => Promise<ResultatDictee>;
+  readonly ici?: { readonly id: string; readonly nom: string } | null;
+  /** 'AAAA-MM-JJ' ; défaut : jour du téléphone. */
+  readonly aujourdhui?: () => string;
+  /** Défaut : localStorage. */
+  readonly stockage?: StockageDictee;
+  /** « Voir dans la 3D », après « Valider ». Absent : pas de bouton. */
+  readonly surVoir3d?: ((p: PlancheAVoir) => void) | undefined;
+  /** Démo : une phrase d'exemple, annoncée comme telle ; ni accord, ni micro, ni réseau. */
+  readonly exemple?: string | undefined;
+}
+
+const DUREE_ANNULER_MS = 10_000;
+
+interface Fait {
+  readonly texte: string;
+  readonly voir: PlancheAVoir | null;
+  readonly defaire: (() => Promise<void>) | null;
+}
+
+interface Proposition {
+  readonly donnees: DonneesDictee;
+  readonly lignes: readonly Ligne[];
+}
+
+/** Première planche écrite, et son jour. */
+function aVoir(lignes: readonly Ligne[], analyses: readonly Analyse[]): PlancheAVoir | null {
+  const i = analyses.findIndex((a) => a.ecritures.length > 0);
+  const emplacementId = lignes[i]?.emplacementIds[0];
+  return emplacementId === undefined ? null : { emplacementId, date: lignes[i]?.date ?? '' };
+}
+
+function Micro() {
+  return (
+    <svg viewBox="0 0 24 24" width="46" height="46" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" stroke="none" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </svg>
+  );
+}
+
+export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null, aujourdhui = jourDuTelephone, stockage = localStorage, surVoir3d, exemple }: ProprietesEcranDicter) {
+  const [accord, setAccord] = useState(() => exemple !== undefined || accordDonne(stockage));
+  const [phrase, setPhrase] = useState(exemple ?? '');
+  const [iciRetire, setIciRetire] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+  const [ecritureEnCours, setEcritureEnCours] = useState(false);
+  const [ecoute, setEcoute] = useState<Ecoute | null>(null);
+  const [proposition, setProposition] = useState<Proposition | null>(null);
+  const [envoyee, setEnvoyee] = useState<string | null>(null);
+  const [fait, setFait] = useState<Fait | null>(null);
+  const idPhrase = useId();
+  const micro = exemple === undefined && microDisponible();
+  const iciActif = ici !== null && ici.id !== iciRetire ? ici : null;
+  const [jour] = useState(aujourdhui);
+
+  const monte = useRef(true);
+  const envoiEnCours = useRef(false);
+  useEffect(() => {
+    monte.current = true;
+    return () => {
+      monte.current = false;
+    };
+  }, []);
+  useEffect(
+    () => () => {
+      ecoute?.abandonner();
+    },
+    [ecoute],
+  );
+
+  // ── Envoyer ────────────────────────────────────────────────────────────────────────────────
+
+  const demander = useCallback(
+    async (demande: DemandeDictee) => {
+      if (envoiEnCours.current) return;
+      envoiEnCours.current = true;
+      setEnvoi(true);
+      setMessage(null);
+      setFait(null);
+      // Gardée avant l'envoi : ni une coupure ni un changement d'onglet ne perd la phrase.
+      if (exemple === undefined) garderPhrase(stockage, utilisateurId, fermeId, demande);
+      try {
+        const r = await envoyer(fermeId, demande);
+        if (!r.ok && r.raison === 'hors_ligne') {
+          if (monte.current) setMessage(MESSAGES_ECHEC.hors_ligne);
+          return;
+        }
+        const donnees = r.ok && r.actions.length > 0 ? await lireDonnees(porte, fermeId, aujourdhui()) : null;
+        // Écran quitté pendant la réponse : la phrase repart à sa réouverture.
+        if (!monte.current) return;
+        garderPhrase(stockage, utilisateurId, fermeId, null);
+        if (!r.ok) setMessage(MESSAGES_ECHEC[r.raison]);
+        else if (donnees === null) setMessage(RIEN_COMPRIS);
+        else {
+          setProposition({ donnees, lignes: r.actions.map(ligneDe) });
+          setEnvoyee(demande.texte);
+        }
+      } catch (erreur) {
+        console.error('Dictée : proposition illisible sur ce téléphone', erreur);
+        setMessage(MESSAGES_ECHEC.erreur);
+      } finally {
+        envoiEnCours.current = false;
+        setEnvoi(false);
+      }
+    },
+    [envoyer, fermeId, utilisateurId, porte, stockage, aujourdhui, exemple],
+  );
+
+  const reprendre = useCallback(() => {
+    if (exemple !== undefined || !accordDonne(stockage)) return;
+    const attente = phraseEnAttente(stockage, utilisateurId, fermeId);
+    if (attente === null) return;
+    setPhrase(attente.texte);
+    void demander(attente);
+  }, [demander, exemple, stockage, utilisateurId, fermeId]);
+  const derniereReprise = useRef(reprendre);
+  useEffect(() => {
+    derniereReprise.current = reprendre;
+  });
+  useEffect(() => {
+    const reprise = (): void => {
+      derniereReprise.current();
+    };
+    // Différé d'un tour : l'effet ne pose aucun état lui-même.
+    const id = setTimeout(reprise, 0);
+    window.addEventListener('online', reprise);
+    return () => {
+      clearTimeout(id);
+      window.removeEventListener('online', reprise);
+    };
+  }, []);
+
+  // ── Micro ──────────────────────────────────────────────────────────────────────────────────
+
+  function parler(): void {
+    if (ecoute !== null) {
+      ecoute.arreter();
+      return;
+    }
+    setMessage(null);
+    const avant = phrase.trim();
+    const e = ecouter({
+      surTexte: (t) => {
+        setPhrase([avant, t].filter((x) => x !== '').join(' ').slice(0, TEXTE_DICTE_MAX));
+      },
+      surErreur: (raison) => {
+        setMessage(MESSAGES_MICRO[raison]);
+        setEcoute(null);
+      },
+      surFin: () => {
+        setEcoute(null);
+      },
+    });
+    if (e === null) setMessage(MESSAGES_MICRO.autre);
+    else setEcoute(e);
+  }
+
+  // ── Proposition ────────────────────────────────────────────────────────────────────────────
+
+  const analyses = useMemo(() => (proposition === null ? [] : analyserTout({ d: proposition.donnees, aujourdhui: jour }, proposition.lignes)), [proposition, jour]);
+  const lignes = proposition?.lignes ?? [];
+  const bloquees = analyses.filter((a) => a.problemes.length > 0).length;
+  const nbEcritures = analyses.reduce((n, a) => n + a.ecritures.length, 0);
+
+  function changer(cle: number, change: Partial<Ligne>): void {
+    setProposition((p) => (p === null ? null : { ...p, lignes: p.lignes.map((l) => (l.cle === cle ? { ...l, ...change } : l)) }));
+  }
+  function retirer(cle: number): void {
+    setProposition((p) => {
+      const restantes = p?.lignes.filter((l) => l.cle !== cle) ?? [];
+      return p === null || restantes.length === 0 ? null : { ...p, lignes: restantes };
+    });
+  }
+
+  async function valider(): Promise<void> {
+    if (proposition === null || ecritureEnCours) return;
+    setEcritureEnCours(true);
+    setMessage(null);
+    try {
+      // Le plan a pu changer depuis la proposition (synchro, autre onglet) : on n'écrit que ce qui a été lu à l'écran.
+      const donnees = await lireDonnees(porte, fermeId, jour);
+      const maintenant = analyserTout({ d: donnees, aujourdhui: jour }, proposition.lignes);
+      if (JSON.stringify(maintenant) !== JSON.stringify(analyses)) {
+        setProposition({ ...proposition, donnees });
+        setMessage('Le plan vient de changer : relisez les lignes, puis validez.');
+        return;
+      }
+      const defaire = await ecrireDictee(porte, fermeId, proposition.lignes.map((l, i) => ({ date: l.date, ecritures: analyses[i]?.ecritures ?? [] })));
+      const ecrites = analyses.filter((a) => a.ecritures.length > 0);
+      setFait({ texte: ecrites.map((a) => `${a.titre}, ${a.quand}`).join(' · '), voir: aVoir(proposition.lignes, analyses), defaire });
+      setProposition(null);
+      setPhrase(exemple ?? '');
+    } catch (erreur) {
+      console.error('Dictée non enregistrée', erreur);
+      setMessage('Rien n’a été enregistré : ce téléphone a refusé l’écriture. Relisez les lignes et réessayez.');
+    } finally {
+      setEcritureEnCours(false);
+    }
+  }
+
+  const aDefaire = fait?.defaire ?? null;
+  useEffect(() => {
+    if (aDefaire === null) return undefined;
+    const id = setTimeout(() => {
+      setFait((f) => (f === null ? null : { ...f, defaire: null }));
+    }, DUREE_ANNULER_MS);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [aDefaire]);
+
+  function annuler(): void {
+    if (aDefaire === null) return;
+    setFait(null);
+    aDefaire().then(
+      () => {
+        setMessage('Annulé : tout est comme avant.');
+      },
+      (erreur: unknown) => {
+        console.error('Dictée : annulation impossible', erreur);
+        setMessage('Annulation incomplète : vérifiez dans Aujourd’hui et Planches.');
+      },
+    );
+  }
+
+  // ── Rendu ──────────────────────────────────────────────────────────────────────────────────
+
+  if (!accord) {
+    return (
+      <section data-testid="accord-dictee" className="dicter-carte dicter-accord" aria-label="Avant de dicter">
+        <h2>Avant de dicter</h2>
+        <p>
+          Votre phrase, avec les noms de vos zones, planches, cultures et variétés, est envoyée à <strong>DeepSeek</strong>, un service situé <strong>hors d’Europe</strong> (Chine), qui la met en forme.
+        </p>
+        <p>Ni votre nom, ni votre adresse, ni vos quantités enregistrées ne partent. Ne dictez pas de nom de personne.</p>
+        <p>Rien n’est écrit dans votre ferme tant que vous n’avez pas validé.</p>
+        <BoutonPrincipal
+          onClick={() => {
+            donnerAccord(stockage);
+            setAccord(true);
+          }}
+        >
+          J’accepte
+        </BoutonPrincipal>
+      </section>
+    );
+  }
+
+  const enProposition = proposition !== null;
+  const peutEnvoyer = phrase.trim() !== '' && !envoi && !ecritureEnCours;
+  return (
+    <div className="dicter">
+      {exemple !== undefined && (
+        <p data-testid="exemple-dictee" className="dicter-exemple">
+          <strong>Exemple fictif.</strong> Dans la démo, rien n’est envoyé : l’appli répond toujours à cette phrase, avec les cultures de la ferme de démonstration.
+        </p>
+      )}
+      {iciActif !== null && (
+        <div data-testid="dictee-ici" className="dicter-ici">
+          <span>
+            Ici : <strong>{iciActif.nom}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setIciRetire(iciActif.id);
+            }}
+          >
+            Ne pas préciser
+          </button>
+        </div>
+      )}
+      <div className={enProposition ? 'dicter-phrase dicter-phrase-dite' : 'dicter-phrase'}>
+        <label htmlFor={idPhrase}>Votre phrase</label>
+        <textarea
+          id={idPhrase}
+          value={phrase}
+          maxLength={TEXTE_DICTE_MAX}
+          readOnly={exemple !== undefined}
+          rows={enProposition ? 2 : 4}
+          placeholder="En E1, planches 1 et 2, planté des tomates cœur de pigeon"
+          onChange={(e) => {
+            setPhrase(e.target.value);
+          }}
+        />
+      </div>
+      {message !== null && (
+        <p data-testid="message-dictee" role="status" className="dicter-message">
+          {message}
+        </p>
+      )}
+      {enProposition && (
+        <section data-testid="proposition" aria-label="Ce que j’ai compris" className="dicter-proposition">
+          <h2>Ce que j’ai compris</h2>
+          <ul>
+            {lignes.map((l, i) => {
+              const analyse = analyses[i];
+              return analyse === undefined ? null : (
+                <LigneDictee
+                  key={l.cle}
+                  ligne={l}
+                  analyse={analyse}
+                  donnees={proposition.donnees}
+                  surChange={(c) => {
+                    changer(l.cle, c);
+                  }}
+                  surRetirer={() => {
+                    retirer(l.cle);
+                  }}
+                />
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {fait !== null && (
+        <div data-testid="bandeau-dictee" role="status" className="dicter-bandeau">
+          <p>
+            <strong>C’est noté.</strong> {fait.texte}
+          </p>
+          <div className="dicter-choix">
+            {fait.defaire !== null && (
+              <button type="button" onClick={annuler}>
+                Annuler
+              </button>
+            )}
+            {surVoir3d !== undefined && fait.voir !== null && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (fait.voir !== null) surVoir3d(fait.voir);
+                }}
+              >
+                Voir dans la 3D
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {/* Zone du pouce : l'action du moment, toujours en bas. */}
+      <div className="dicter-bas">
+        {enProposition ? (
+          <>
+            {bloquees > 0 && <p className="dicter-reste">{bloquees === 1 ? '1 ligne à corriger avant de valider' : `${String(bloquees)} lignes à corriger avant de valider`}</p>}
+            {bloquees === 0 && nbEcritures === 0 && <p className="dicter-reste">Rien à écrire : tout est déjà noté.</p>}
+            {phrase !== envoyee && exemple === undefined && (
+              <BoutonSecondaire disabled={!peutEnvoyer} onClick={() => void demander({ texte: phrase, aujourdhui: jour, ...(iciActif === null ? {} : { ici: iciActif.id }) })}>
+                Envoyer
+              </BoutonSecondaire>
+            )}
+            <BoutonPrincipal disabled={bloquees > 0 || nbEcritures === 0 || ecritureEnCours || envoi} onClick={() => void valider()}>
+              Valider
+            </BoutonPrincipal>
+            <button
+              type="button"
+              className="dicter-lien"
+              onClick={() => {
+                setProposition(null);
+              }}
+            >
+              Abandonner
+            </button>
+          </>
+        ) : (
+          <>
+            {micro && (
+              <button type="button" className={ecoute === null ? 'dicter-micro' : 'dicter-micro dicter-micro-ecoute'} onClick={parler} disabled={envoi}>
+                <Micro />
+                <span>{ecoute === null ? 'Parler' : 'Arrêter'}</span>
+              </button>
+            )}
+            <BoutonPrincipal disabled={!peutEnvoyer || ecoute !== null} onClick={() => void demander({ texte: phrase, aujourdhui: jour, ...(iciActif === null ? {} : { ici: iciActif.id }) })}>
+              {envoi ? 'L’assistant lit…' : 'Envoyer'}
+            </BoutonPrincipal>
+            {exemple === undefined && (
+              <button
+                type="button"
+                className="dicter-lien"
+                onClick={() => {
+                  ecoute?.abandonner();
+                  setEcoute(null);
+                  retirerAccord(stockage);
+                  setMessage(null);
+                  setAccord(false);
+                }}
+              >
+                Retirer mon accord
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

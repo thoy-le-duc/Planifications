@@ -143,6 +143,19 @@
   font-weight: 700;
 }
 
+/* T105 : « Dicter ici », au-dessus de « Planter ici », plus discret. */
+.fiche-dicter {
+  flex: 0 0 auto;
+  min-height: 48px;
+  border: 2px solid var(--couleur-foret);
+  border-radius: var(--rayon-etiquette);
+  background: transparent;
+  color: var(--couleur-foret);
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
 /* La fiche occupe le bas : « Série enregistrée · Annuler » passe en haut, sous « ‹ Plan » et « Afficher ». */
 .plan:has(.plan3d-fiche-planche) .plan-bandeau {
   top: calc(116px + env(safe-area-inset-top, 0px));
