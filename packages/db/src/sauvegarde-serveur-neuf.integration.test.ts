@@ -14,6 +14,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appliquerMigrations } from './migrations.ts';
@@ -47,7 +48,8 @@ async function sql<T extends pg.QueryResultRow>(url: string, requete: string, va
   }
 }
 
-const ROLES = ['agent_lecture', 'powersync_role'] as const;
+const ROLES = ['agent_lecture', 'powersync_role', 'sauvegarde_lecture'] as const;
+const GUIDE = fileURLToPath(new URL('../../../docs/mise-en-ligne.md', import.meta.url));
 const PROPRIETAIRE = 'neondb_owner';
 
 describe.skipIf(!POSSIBLE)('T123 : restauration sur un serveur sans les rôles de l’appli', () => {
@@ -85,6 +87,9 @@ describe.skipIf(!POSSIBLE)('T123 : restauration sur un serveur sans les rôles d
   async function sansRoles(): Promise<void> {
     for (const role of [...ROLES, 'comptable_inconnu']) await sql(admin, `DROP ROLE IF EXISTS ${role}`);
   }
+
+  const ajouterFerme = (url: string) =>
+    sql(url, `INSERT INTO ferme (id, nom, fuseau_horaire) VALUES ($1, 'Ferme fictive', 'Europe/Paris')`, [randomUUID()]);
 
   /** Une sauvegarde de `source`, dans un fichier, puis la base et les rôles de l'appli disparaissent. */
   async function sauvegarderPuisPerdre(source: string, base: string, fichier: string): Promise<void> {
@@ -143,10 +148,20 @@ describe.skipIf(!POSSIBLE)('T123 : restauration sur un serveur sans les rôles d
     await sql(source, `GRANT SELECT ON ALL TABLES IN SCHEMA public TO powersync_role`);
     await sql(source, `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO powersync_role`);
     await sql(source, `REVOKE SELECT ON code_connexion, jeton_renouvellement FROM powersync_role`);
-    await sql(source, `INSERT INTO ferme (id, nom, fuseau_horaire) VALUES ($1, 'Ferme fictive', 'Europe/Paris')`, [randomUUID()]);
+    await ajouterFerme(source);
+    // Étape 10 : le compte de lecture, par le bloc du guide lui-même, puis une migration plus tardive.
+    const bloc = [...readFileSync(GUIDE, 'utf8').matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1] ?? '').find((b) => b.includes('CREATE ROLE sauvegarde_lecture'));
+    expect(bloc, 'bloc SQL de sauvegarde_lecture dans le guide').toBeDefined();
+    await sql(source, (bloc ?? '').replace('MOT_DE_PASSE_ICI', motDePasse));
+    await sql(source, `CREATE SCHEMA futur CREATE TABLE futur.apres (id serial, note text)`);
+    await sql(source, `INSERT INTO futur.apres (note) VALUES ('plus tard')`);
     reglagesAgent = await reglages();
     copie = join(dossier, 'copie.dump.age');
-    await sauvegarderPuisPerdre(source, 't123_source', copie);
+    // Copie faite par ce compte, qui ne peut rien écrire.
+    const lecture = new URL(source);
+    lecture.username = 'sauvegarde_lecture';
+    await expect(sql(lecture.toString(), `INSERT INTO ferme (id, nom, fuseau_horaire) VALUES (gen_random_uuid(), 'x', 'Europe/Paris')`)).rejects.toThrow();
+    await sauvegarderPuisPerdre(lecture.toString(), 't123_source', copie);
   }, 180_000);
 
   afterAll(async () => {
@@ -169,6 +184,7 @@ describe.skipIf(!POSSIBLE)('T123 : restauration sur un serveur sans les rôles d
       expect(resultat.sortie).not.toContain(secret);
     }
     expect(await sql(cible, `SELECT nom FROM ferme`)).toEqual([{ nom: 'Ferme fictive' }]);
+    expect(await sql(cible, `SELECT id, note, nextval('futur.apres_id_seq')::int AS suivant FROM futur.apres`)).toEqual([{ id: 1, note: 'plus tard', suivant: 2 }]);
 
     expect(
       await sql(admin, `SELECT rolname, rolcanlogin, rolpassword, rolsuper, rolreplication, rolcreaterole FROM pg_authid WHERE rolname = ANY ($1) ORDER BY 1`, [ROLES]),
@@ -183,17 +199,38 @@ describe.skipIf(!POSSIBLE)('T123 : restauration sur un serveur sans les rôles d
         await sql(
           cible,
           `SELECT has_table_privilege($1, 'ferme', 'SELECT') AS ferme, has_table_privilege($1, 'ferme', 'INSERT') AS ecrit,
-                  has_table_privilege($1, 'jeton_renouvellement', 'SELECT') AS jeton, has_table_privilege($1, 'plus_tard', 'SELECT') AS plus_tard`,
+                  has_table_privilege($1, 'jeton_renouvellement', 'SELECT') AS jeton,
+                  has_table_privilege($1, 'plus_tard', 'SELECT') AS plus_tard`,
           [role],
         ),
         role,
-      ).toEqual([{ ferme: true, ecrit: false, jeton: false, plus_tard: true }]);
+      ).toEqual([{ ferme: true, ecrit: false, jeton: role === 'sauvegarde_lecture', plus_tard: true }]);
     }
+  }, 120_000);
+
+  it('échec après la création des rôles : ils sont nommés ; à la relance, on redit lesquels rouvrir', async () => {
+    await sql(admin, `DROP DATABASE IF EXISTS t123_cible WITH (FORCE)`);
+    await sansRoles();
+    const encombree = await creerBase('t123_cible');
+    // Pas de table, donc acceptée ; mais le schéma de la copie ne peut plus être créé.
+    await sql(encombree, `CREATE SCHEMA securite`);
+    const rate = await restaurer(encombree, copie);
+    expect(rate.code).not.toBe(0);
+    expect(rate.sortie).toMatch(/restent sur le serveur/);
+    for (const role of ROLES) expect(rate.sortie).toContain(role);
+    expect(await sql(encombree, `SELECT tablename FROM pg_tables WHERE schemaname = 'public'`)).toEqual([]);
+
+    const reprise = await restaurer(await creerBase('t123_cible'), copie);
+    expect(reprise.code, reprise.sortie).toBe(0);
+    for (const role of ROLES) expect(reprise.sortie).toContain(role);
+    expect(reprise.sortie).toMatch(/à rouvrir/);
   }, 120_000);
 
   it('rôle inconnu cité par la copie : arrêt avant toute écriture, le rôle est nommé', async () => {
     const source = await creerBase('t123_source');
     await sql(source, `CREATE ROLE comptable_inconnu NOLOGIN`);
+    await appliquerMigrations(source);
+    await ajouterFerme(source); // sans ferme, la sauvegarde est refusée
     await sql(source, `CREATE TABLE facture (id int)`);
     await sql(source, `GRANT SELECT ON facture TO comptable_inconnu`);
     const fichier = join(dossier, 'inconnu.dump.age');
