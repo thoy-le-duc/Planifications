@@ -154,6 +154,26 @@ Règles :
 - **Écrans** : l'éditeur de placement montre les chemins et en trace de nouveaux (« Tracer un chemin », gérant, ordinateur). La fiche du jour affiche « Grelinette — hangar, mur nord ». Un tap ouvre l'onglet Planches et la 3D (`Rangement3d`) surligne le lieu et la planche, sans calculer de chemin. La 3D pose les chemins au sol, en bandes plates ; un bouton « Étiquettes » affiche à la demande les noms des chemins et des bâtiments.
 - **Téléphones pas encore mis à jour** : ils ignorent les nouvelles tables. Ils dessinent un bâtiment `local` ou `chambre_froide` comme « autre » dans le plan ; leur éditeur de placement ne l'affiche pas.
 
+## 1 quater. Arbres, bassins et cours — v1.x (T111)
+
+Le décor de la ferme : ce qui se voit sur la photo sans être cultivé. Deux tables de ferme (`ferme_id`, horodatages, `supprime_le`, UUID v7) ; une ferme qui n'en a pas ne change pas. Le suivi d'un arbre comme culture (récolte des noyers) reste une zone.
+
+| Table | Colonnes | Rôle |
+| --- | --- | --- |
+| `arbre` | `x_m`, `y_m` (repère de la ferme, à 5 km au plus de l'origine), `rayon_m` (couronne, 0,3 à 15 m), `hauteur_m` (0,5 à 40 m), `sorte` (`feuillu`, `conifere`, `fruitier`, `noyer`, `arbuste`), `groupe` (facultatif, 1 à 80 caractères) | Un arbre. Une haie est un ensemble d'arbres du même groupe. |
+| `surface_plan` | `genre` (`bassin` ou `cour`), `nom` (1 à 80), `contour` (jsonb `[{x, y}]`, mêmes règles qu'une zone) | Un bassin ou une cour. Ce n'est pas une zone : ni planche, ni série. |
+
+Règles :
+
+- **Cœur** (`packages/core/src/placement/arbres.ts`) : `validerArbre`, `validerSurfacePlan` (contour par `validerContour`), rejouées par la porte et par le serveur.
+- **2 000 arbres non supprimés au plus par ferme.** Le serveur compte une fois le lot écrit, sous le verrou de la ferme : deux envois en même temps ne dépassent pas ensemble, et retirer puis poser dans le même lot passe. La porte du téléphone compte de même, avant d'envoyer.
+- **Origine, droits, retrait** : comme les chemins (1 ter). Origine exigée, puis figée tant qu'un arbre ou une surface existe ; gérant actif seul ; suppression douce ; pas d'historique dans `modification`.
+- **Ce que la base rejoue** (migration `0053`, purement additive) : bornes, sortes, genres, longueurs des textes, distance, et `contour_zone_valide` (0025) pour le contour. Croisements et aire restent au cœur.
+- **Synchro** : les deux tables descendent par le flux `emplacement` (`queries` de `powersync/sync-config.yaml`), filtrées par `fermes_actives`. Un flux par table aurait porté un compte de 14 fermes à 1 044 résultats, au-delà de la limite de PowerSync (1 000).
+- **Export** : `arbre.csv`, `surface_plan.csv`, et `ferme.json`.
+- **Écrans** : l'éditeur de placement pose, déplace et retire un arbre, trace un bassin ou une cour, et les importe d'un plan préparé ([`plan-prepare.md`](plan-prepare.md)). « Vider le plan » les retire avec le reste. La 3D les dessine en deux appels au plus.
+- **Téléphones pas encore mis à jour** : ils ignorent ces deux tables, et les reçoivent à leur mise à jour.
+
 ## 2. Bibliothèque de cultures
 
 | Entité | Champs principaux | Remarques |
