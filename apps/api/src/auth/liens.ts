@@ -12,13 +12,14 @@
  *     sinon un gérant prendrait la main sur les données d'une ferme voisine ;
  *   - faux, expiré, utilisé, révoqué, devenu invalide : même réponse 410.
  *
- * Ordre des verrous de l'acceptation (toujours le même) : adresse, lien, gérant créateur et ferme,
- * compte, adhésions.
+ * Ordre des verrous (le même dans /auth/verifier, /auth/renouveler et /auth/deconnexion, qui en
+ * prennent une partie) : adresse, lien, COMPTES (celui de l'adresse et celui du gérant créateur, par
+ * id), puis adhésions, puis sessions. Deux demandes croisées s'attendent, sans interblocage.
  */
 import type { Id } from '@planif/core';
 import { ferme, jetonRenouvellement, membre, ROLES_MEMBRE, utilisateur, type RoleMembre } from '@planif/db';
 import { lienAcces, motDePasse as tableMotDePasse, type SorteLienAcces } from '@planif/db/securite';
-import { and, asc, eq, gt, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import type { Contexte } from '../dependances.ts';
 import { lireCorps, normaliserEmail } from '../http.ts';
@@ -96,7 +97,7 @@ async function fermeSiCreateurGerant(q: Lecteur, lien: Lien, verrou: boolean): P
         isNull(utilisateur.supprimeLe),
       ),
     );
-  const [ligne] = await (verrou ? requete.for('share', { of: [membre, ferme] }) : requete);
+  const [ligne] = await (verrou ? requete.for('share', { of: membre }) : requete);
   return ligne?.nom ?? null;
 }
 
@@ -210,6 +211,13 @@ export function routesLiens(ctx: Contexte): Hono {
     await verrouillerAdresse(tx, vu.email);
     const [lien] = await tx.select().from(lienAcces).where(duLien).for('update');
     if (lien === undefined || !enAttente(lien, maintenant)) return { issue: 'lien_invalide' };
+    // Les deux comptes d'un coup, dans l'ordre des id, avant toute adhésion.
+    await tx
+      .select({ id: utilisateur.id })
+      .from(utilisateur)
+      .where(or(eq(utilisateur.email, lien.email), eq(utilisateur.id, lien.creePar as Id<'Utilisateur'>)))
+      .orderBy(asc(utilisateur.id))
+      .for('update');
     if ((await fermeSiCreateurGerant(tx, lien, true)) === null) return { issue: 'lien_invalide' };
     const compte = await lireCompte(tx, lien.email, true);
     const adhesions = compte === null ? [] : await lireAdhesions(tx, compte.id, true);
@@ -259,6 +267,9 @@ export function routesLiens(ctx: Contexte): Hono {
     }
 
     const ici = adhesions.find((a) => a.fermeId === lien.fermeId);
+    // Le compte entre dans une ferme de plus : une session gardée ailleurs (par le gérant d'une autre
+    // ferme, par exemple) ne doit pas la lire. Déjà membre actif : rien de neuf à protéger.
+    if (ici === undefined || !actif(ici)) await fermerSessions(tx, compte.id, maintenant);
     const adhesion = { role: lien.role, etat: 'accepte', invitePar: lien.creePar as Id<'Utilisateur'>, inviteLe: lien.creeLe, modifieLe: maintenant } as const;
     if (ici === undefined) {
       await tx.insert(membre).values({ id: ctx.nouvelId(), utilisateurId: compte.id, fermeId: lien.fermeId as Id<'Ferme'>, ...adhesion, creeLe: maintenant });
@@ -268,6 +279,17 @@ export function routesLiens(ctx: Contexte): Hono {
     return { issue: 'connecte', utilisateurId: compte.id };
   }
 
+  /**
+   * Ferme toutes les sessions du compte, tenu FOR UPDATE : un renouvellement en cours est terminé
+   * (son jeton est révoqué ici) ou attend (il relira un jeton révoqué) ; voir /auth/renouveler.
+   */
+  async function fermerSessions(tx: Transaction, compteId: Id<'Utilisateur'>, maintenant: Date): Promise<void> {
+    await tx
+      .update(jetonRenouvellement)
+      .set({ revoqueLe: maintenant })
+      .where(and(eq(jetonRenouvellement.utilisateurId, compteId), isNull(jetonRenouvellement.revoqueLe)));
+  }
+
   /** Remise à zéro : mot de passe écrit, toutes les sessions du compte fermées. */
   async function remettreAZero(tx: Transaction, lien: Lien, compteId: Id<'Utilisateur'>, motDePasse: string, maintenant: Date): Promise<Issue> {
     const hache = await hacherMotDePasse(motDePasse);
@@ -275,12 +297,7 @@ export function routesLiens(ctx: Contexte): Hono {
       .insert(tableMotDePasse)
       .values({ utilisateurId: compteId, hache, creeLe: maintenant, modifieLe: maintenant })
       .onConflictDoUpdate({ target: tableMotDePasse.utilisateurId, set: { hache, modifieLe: maintenant } });
-    // Le compte est tenu FOR UPDATE : un renouvellement en cours est terminé (son jeton est révoqué
-    // ici) ou attend (il relira un jeton révoqué) ; voir /auth/renouveler.
-    await tx
-      .update(jetonRenouvellement)
-      .set({ revoqueLe: maintenant })
-      .where(and(eq(jetonRenouvellement.utilisateurId, compteId), isNull(jetonRenouvellement.revoqueLe)));
+    await fermerSessions(tx, compteId, maintenant);
     // Un autre lien de remise à zéro oublié ne doit pas changer ce mot de passe à son tour.
     await tx
       .update(lienAcces)

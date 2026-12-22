@@ -177,7 +177,9 @@ export function routesAuth(ctx: Contexte): Hono {
       const [compte] = await tx
         .select({ id: utilisateur.id, supprimeLe: utilisateur.supprimeLe })
         .from(utilisateur)
-        .where(eq(utilisateur.email, email));
+        .where(eq(utilisateur.email, email))
+        // Le compte avant ses adhésions, comme /liens/accepter (T124) : sinon les deux s'interbloquent.
+        .for('update');
       if (compte === undefined) return null;
       if (compte.supprimeLe !== null) return null; // compte supprimé
 
@@ -454,6 +456,7 @@ export function routesAuth(ctx: Contexte): Hono {
       const [ligne] = await tx
         .select({
           id: jetonRenouvellement.id,
+          utilisateurId: jetonRenouvellement.utilisateurId,
           familleId: jetonRenouvellement.familleId,
           revoqueLe: jetonRenouvellement.revoqueLe,
           expireLe: jetonRenouvellement.expireLe,
@@ -466,6 +469,8 @@ export function routesAuth(ctx: Contexte): Hono {
         const famille = ligne.familleId ?? ligne.id;
         // Sous le verrou : un renouvellement en cours ne rend pas un jeton que la révocation ignore.
         await verrouillerFamille(tx, famille);
+        // Le compte avant ses jetons (T124) : même ordre que la fermeture de toutes ses sessions.
+        await tx.select({ id: utilisateur.id }).from(utilisateur).where(eq(utilisateur.id, ligne.utilisateurId)).for('key share');
         await revoquerFamille(tx, famille, maintenant);
       }
     });
