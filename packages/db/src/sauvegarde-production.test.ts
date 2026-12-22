@@ -35,8 +35,10 @@ const texte = lireTexte(`${RACINE}.github/workflows/sauvegarde-production.yml`);
 const workflow = lireYaml(`${RACINE}.github/workflows/sauvegarde-production.yml`);
 const INSTALLER = 'bash scripts/sauvegarde/installer-outils.sh';
 const LANCER = 'bash scripts/sauvegarde/sauvegarder.sh';
-const SECRETS = ['DATABASE_URL_PRODUCTION', 'SAUVEGARDE_S3_CLE_ID', 'SAUVEGARDE_S3_CLE_SECRETE'];
-const VARIABLES = ['SAUVEGARDE_CLE_PUBLIQUE', 'SAUVEGARDE_S3_ADRESSE', 'SAUVEGARDE_S3_ESPACE', 'SAUVEGARDE_S3_REGION'];
+// La clé publique est rangée en secret : GitHub n'efface pas les variables des journaux, et une clé
+// PRIVÉE collée là par erreur y serait lisible par tous.
+const SECRETS = ['DATABASE_URL_PRODUCTION', 'SAUVEGARDE_CLE_PUBLIQUE', 'SAUVEGARDE_S3_CLE_ID', 'SAUVEGARDE_S3_CLE_SECRETE'];
+const VARIABLES = ['SAUVEGARDE_S3_ADRESSE', 'SAUVEGARDE_S3_ESPACE', 'SAUVEGARDE_S3_REGION'];
 
 describe('T123 : workflow « Sauvegarde de production »', () => {
   it('porte ce nom', () => {
@@ -52,14 +54,14 @@ describe('T123 : workflow « Sauvegarde de production »', () => {
     expect(texte).not.toMatch(/pull_request/);
   });
 
-  it('un seul job, depuis main seulement, dans l’environnement production, à durée limitée', () => {
+  it('un seul job, depuis main seulement, dans l’environnement sauvegarde, à durée limitée', () => {
     expect(jobs(workflow).length).toBe(1);
     const job = jobs(workflow)[0] ?? {};
     const condition = typeof job.if === 'string' ? job.if : '';
     expect(condition).toContain("github.ref == 'refs/heads/main'");
     expect(condition).not.toContain('||');
     const environnement = job.environment;
-    expect(typeof environnement === 'string' ? environnement : objet(environnement ?? {}, 'environment').name).toBe('production');
+    expect(typeof environnement === 'string' ? environnement : objet(environnement ?? {}, 'environment').name).toBe('sauvegarde');
     expect(typeof job['timeout-minutes']).toBe('number');
     expect(job).not.toHaveProperty('continue-on-error');
     for (const etape of etapes(workflow)) expect(etape).not.toHaveProperty('continue-on-error');

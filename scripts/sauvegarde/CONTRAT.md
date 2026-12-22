@@ -29,6 +29,10 @@ Tests : `packages/db/src/sauvegarde-effacement.test.ts`, `sauvegarde-production.
 `SAUVEGARDE_S3_REGION`, `SAUVEGARDE_S3_ESPACE`, `SAUVEGARDE_S3_CLE_ID`,
 `SAUVEGARDE_S3_CLE_SECRETE`.
 
+- Dans GitHub : environnement `sauvegarde`, réservé à `main`, sans approbation (celle de `production`
+  bloquerait chaque nuit). Secrets : l'adresse de la base, `SAUVEGARDE_CLE_PUBLIQUE` et les deux clés S3 ;
+  le reste en variables. La clé publique est un secret car GitHub n'efface pas les variables des
+  journaux : une clé privée collée là par erreur serait publique.
 - Les six `SAUVEGARDE_*` absents ou vides : sortie 0, message contenant « AUCUNE SAUVEGARDE FAITE ».
 - Une partie seulement, ou `DATABASE_URL_PRODUCTION` absente : sortie non nulle, le nom de ce qui
   manque est écrit, et « AUCUNE SAUVEGARDE FAITE ». Aucune valeur affichée.
