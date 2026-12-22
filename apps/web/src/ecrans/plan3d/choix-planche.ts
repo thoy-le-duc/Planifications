@@ -1,0 +1,75 @@
+/**
+ * T119 — la planche sous le doigt, en pixels d'écran (le doigt ne se mesure pas en mètres). Pur.
+ * Contrat : ./test/contrat-planche.ts. Seules les planches comptent : ni la bâche d'une serre, ni un
+ * arbre, ni un nom ne les cachent.
+ */
+import { coinsRectScene } from './scene.ts';
+
+/** Sur la planche ou à moins de tant de pixels d'elle : une cible d'au moins 44 px, même pour une planche fine. */
+export const RAYON_DOIGT_PX = 22;
+/** Plus étroite que ça à l'écran, la planche est « de loin » : le tap vole vers la zone. */
+export const LARGEUR_CHOISISSABLE_PX = 6;
+
+export interface PointEcran {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface VolumeTouchable {
+  readonly id: string;
+  readonly x: number;
+  readonly z: number;
+  readonly longueur: number;
+  readonly largeur: number;
+  readonly angle: number;
+  /** Hauteur du dessus de la planche (m). */
+  readonly hauteur: number;
+}
+
+export type Projeter = (x: number, y: number, z: number) => PointEcran | null;
+
+function distanceAuSegment(p: PointEcran, a: PointEcran, b: PointEcran): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy;
+  const t = l2 === 0 ? 0 : Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+
+export function plancheAuDoigt(doigt: PointEcran, volumes: readonly VolumeTouchable[], projeter: Projeter): string | null {
+  let meilleure: { id: string; distance: number; axe: number } | null = null;
+  for (const v of volumes) {
+    const coins = coinsRectScene(v.x, v.z, v.longueur, v.largeur, v.angle).flatMap((c) => projeter(c.x, v.hauteur, c.z) ?? []);
+    const [a, b, c, d] = coins;
+    if (a === undefined || b === undefined || c === undefined || d === undefined) continue;
+    const cotes = [
+      [a, b],
+      [b, c],
+      [c, d],
+      [d, a],
+    ] as const;
+    let aire = 0;
+    let plusLong = 0;
+    let bord = Number.POSITIVE_INFINITY;
+    let sens = 0;
+    let dedans = true;
+    for (const [p, q] of cotes) {
+      aire += p.x * q.y - q.x * p.y;
+      plusLong = Math.max(plusLong, Math.hypot(q.x - p.x, q.y - p.y));
+      bord = Math.min(bord, distanceAuSegment(doigt, p, q));
+      // Dans un quadrilatère convexe, le doigt est du même côté des quatre bords.
+      const cote = Math.sign((q.x - p.x) * (doigt.y - p.y) - (q.y - p.y) * (doigt.x - p.x));
+      if (cote !== 0 && sens !== 0 && cote !== sens) dedans = false;
+      if (cote !== 0) sens = cote;
+    }
+    // Largeur apparente : l'aire rapportée au plus long côté.
+    if (plusLong === 0 || Math.abs(aire) / 2 / plusLong < LARGEUR_CHOISISSABLE_PX) continue;
+    const distance = dedans ? 0 : bord;
+    if (distance > RAYON_DOIGT_PX) continue;
+    // À égalité (deux planches sous le doigt, vue rasante) : celle dont l'axe est le plus près.
+    const milieu = (p: PointEcran, q: PointEcran): PointEcran => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+    const axe = distanceAuSegment(doigt, milieu(a, d), milieu(b, c));
+    if (meilleure === null || distance < meilleure.distance || (distance === meilleure.distance && axe < meilleure.axe)) meilleure = { id: v.id, distance, axe };
+  }
+  return meilleure?.id ?? null;
+}

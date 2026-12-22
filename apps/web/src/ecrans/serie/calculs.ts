@@ -442,8 +442,8 @@ export function entreeBesoins(p: Readonly<Record<string, unknown>>, variete: Var
   }
 }
 
-/** Besoins de T05 ; `etendue` : centimètres de planche, ou (T51, en contenants) nombre de pains. */
-function besoins(p: Readonly<Record<string, unknown>>, variete: VarieteLue | undefined, etendue: number): BesoinAffiche[] {
+/** Besoins de T05 ; `etendue` : centimètres de planche, ou (T51, en contenants) nombre de pains. La fiche de la 3D (T119) les montre par ici aussi. */
+export function besoins(p: Readonly<Record<string, unknown>>, variete: VarieteLue | undefined, etendue: number): BesoinAffiche[] {
   const entree = entreeBesoins(p, variete);
   if (entree === null || etendue <= 0) return [];
   let r: Readonly<Record<string, unknown>>;
