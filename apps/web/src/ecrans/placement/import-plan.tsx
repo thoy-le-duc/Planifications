@@ -598,7 +598,10 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
   const reperes = useMemo(() => (accepte === null ? null : reperesDuPlan(accepte.plan)), [accepte]);
   const avecReperes = accepte?.plan.reperes !== undefined;
   const deuxPointsPropose = reperes !== null && p.calage !== undefined && (avecReperes || calages.length === 0);
-  const refCalage = choixCalage ?? (deuxPointsPropose && avecReperes ? DEUX_POINTS : calages[0] === undefined ? '' : (accepte?.plan.batiments[calages[0].batiment]?.ref ?? ''));
+  // T111 (décision du chef) : un arbre ne se reconnaît qu'à sa place. Si la ferme a déjà des arbres et qu'un bâtiment du plan y est, le calage
+  // sur ce bâtiment passe devant les `reperes` : deux touchers à la main, même à 1 m près, doubleraient tous les arbres.
+  const fermeAvecArbres = decor.some((d) => !estSurface(d));
+  const refCalage = choixCalage ?? (deuxPointsPropose && avecReperes && !(fermeAvecArbres && calages.length > 0) ? DEUX_POINTS : calages[0] === undefined ? '' : (accepte?.plan.batiments[calages[0].batiment]?.ref ?? ''));
   const enDeuxPoints = deuxPointsPropose && refCalage === DEUX_POINTS;
   const calage = useMemo(() => {
     if (accepte === null || refCalage === '') return null;
@@ -628,7 +631,14 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
   // Les éléments créés qui sortiraient des 5 000 m autour de l'origine de la ferme, ou du centre de leur zone.
   const loin = useMemo(() => (cree === null || pose === null ? 0 : elementsTropLoin(pose, cree.plan)), [cree, pose]);
   const rien = cree !== null && elements(cree.plan) === 0;
-  const ecritures = ecrituresDuReste + (cree?.plan.arbres?.length ?? 0) + (cree?.plan.surfaces?.length ?? 0) + deja;
+  /** Des arbres dans le plan et dans la ferme, et une pose à la main : ils peuvent être créés en double. */
+  const risqueDoublons = accepte !== null && fermeAvecArbres && (accepte.plan.arbres?.length ?? 0) > 0 && calage === null;
+  // En deux points, on ne sait pas encore lesquels sont déjà là : les plafonds se jugent après les touchers (`attendreDeuxPoints`).
+  const arbresInconnus = risqueDoublons && enDeuxPoints;
+  const ecrituresSansArbres = ecrituresDuReste + (cree?.plan.surfaces?.length ?? 0) + deja;
+  const ecrituresAuPlus = ecrituresSansArbres + (cree?.plan.arbres?.length ?? 0);
+  const ecritures = arbresInconnus ? ecrituresSansArbres : ecrituresAuPlus;
+  const plafondIncertain = arbresInconnus && cree !== null && (ecrituresAuPlus > ECRITURES_MAX || tropDArbres(cree.plan, decor));
   const raison =
     accepte === null
       ? null
@@ -638,7 +648,7 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
           ? `L’orientation va de 0 à ${String(ORIENTATION_MAX)}°.`
           : loin > 0
             ? `${pluriel(loin, 'élément')} serai${loin > 1 ? 'en' : ''}t à plus de 5\u00a0000 m de l’origine du plan de la ferme, ou du centre de sa zone pour une planche : ${calage === null ? 'déplacez la vue vers la ferme' : 'vérifiez le bâtiment de calage'}, ou les coordonnées du fichier.`
-            : cree !== null && tropDArbres(cree.plan, decor)
+            : cree !== null && !arbresInconnus && tropDArbres(cree.plan, decor)
               ? `${TROP_D_ARBRES} Retirez-en avant d’importer ce plan.`
             : ecritures > ECRITURES_MAX
               ? deja > 0
@@ -839,6 +849,16 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
                   </p>
                 )}
               </>
+            )}
+            {risqueDoublons && (
+              <p role="status" data-testid="avertissement-arbres-import-plan" className="pl-message pl-message-info">
+                {`La ferme a déjà des arbres : posé à la main, le plan ne les reconnaît qu’à moins de 50 cm de leur place. Les arbres déjà là peuvent être créés en double.${calages.length > 0 ? ' Pour l’éviter, calez le plan sur un bâtiment.' : ''}`}
+              </p>
+            )}
+            {plafondIncertain && raison === null && (
+              <p role="status" data-testid="avertissement-plafond-import-plan" className="pl-aide">
+                {`Ce plan peut dépasser les limites (${String(ECRITURES_MAX)} écritures par enregistrement, 2\u00a0000 arbres dans la ferme), selon les arbres déjà là : ce sera vérifié après les deux touchers.`}
+              </p>
             )}
             {raison !== null && (
               <p id={idAide} data-testid="aide-import-plan" className="pl-aide">
