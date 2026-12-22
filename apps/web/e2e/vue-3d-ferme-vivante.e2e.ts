@@ -3,6 +3,7 @@ import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { TESTID_VANNES_3D } from '../src/ecrans/plan3d/test/contrat-vannes.ts';
 import { TESTID_ABRIS_3D } from '../src/ecrans/plan3d/test/contrat-abris.ts';
 import { cocherCalques } from './calques-3d.ts';
+import { attendreFigee } from './animation-3d.ts';
 
 /**
  * T103 — la ferme vit, sur la démo (`pnpm e2e:demo`, E2E_DEMO=1) : le chauffage de la serre des fraises est en marche et son voile
@@ -42,7 +43,9 @@ test('T103 : la démo montre le chauffage, le voile et la vanne qui arrose, et l
   await expect(page.getByTestId(TESTID_ABRIS_3D.repere).and(page.locator('[data-chauffage="oui"]')).first()).toBeAttached();
   await expect(page.getByTestId(TESTID_VANNES_3D.repere).and(page.locator('[data-en-cours="oui"]')).first()).toBeAttached({ timeout: DELAI_MS });
 
-  // Sobriété : plus aucune image quand rien ne change et que la caméra est immobile.
+  // Sobriété : plus aucune image quand rien ne change et que la caméra est immobile. T118 : les véhicules s'animent jusqu'à 10 s après
+  // le dernier geste ; la scène immobile commence quand l'animation est figée.
+  await attendreFigee(page);
   await page.waitForTimeout(4000);
   const avant = await toile.getAttribute('data-rendus');
   await page.waitForTimeout(2000);

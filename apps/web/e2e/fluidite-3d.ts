@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { IMAGE_60HZ_MS } from './outils.ts';
+import { attendreFigee } from './animation-3d.ts';
 
 /**
  * T29b — mesures de fluidité de la vue 3D qui ne dépendent pas de la charge de la machine.
@@ -55,19 +56,29 @@ export interface BornesDessin {
  */
 export const BORNES_FERME_T07: BornesDessin = { appelsMax: 4, trianglesMax: 14_000 };
 /** Jumeau de la ferme T07 placée (bâtiments, arceaux, bâches) : plus de géométrie que la ferme seule. */
-export const BORNES_JUMEAU_T07: BornesDessin = { appelsMax: 8, trianglesMax: 35_000 };
+/**
+ * T118 : 12 appels (8 + 4) : la ferme animée ajoute au plus 2 appels de véhicules (tracteur, voiture, un InstancedMesh par modèle) et 2
+ * d'éclairages (cubes émissifs et route, halos, la nuit seulement) : budget du ticket, sans ombres portées des véhicules (pas d'appel de plus).
+ */
+export const BORNES_JUMEAU_T07: BornesDessin = { appelsMax: 12, trianglesMax: 35_000 };
 /**
  * T91 : jumeau de la ferme T07 placée, en détail serré en pleine récolte (plants, fruits et balises de T32e en plus des
  * serres) : mesuré 9 appels et de 35 258 à 36 218 triangles selon l'exécution (glissé de 60 images, e2e/vue-3d-recolte-ferme-t07.e2e.ts), contre 8 et 35 000
  * pour le jumeau seul. Avant T91 ce test mesurait la ferme non placée (BORNES_FERME_T07) : la même scène placée porte
  * les serres, d'où un appel de plus et 258 triangles de plus ; bornes de temps (JavaScript par image) inchangées.
  */
-export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 9, trianglesMax: 38_000 };
+/** T118 : 13 appels (9 + 4 de la ferme animée, voir BORNES_JUMEAU_T07) ; mesuré 13, de nuit (heure fixée par instrumenter3d). */
+export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 13, trianglesMax: 38_000 };
 /**
  * Démo : 8 appels avant T32d ; 9 depuis (mesuré : 9 au plus en glissé, 6 974 triangles sur 8 000) : l'InstancedMesh des tuteurs de la tomate ajoute un appel.
  * T103 : 10 : la démo montre un chauffage en marche et un voile tiré, qui se dessinent ensemble en UN InstancedMesh (lueur et voile, 24 triangles) ; mesuré 11 avec deux appels séparés.
  */
-export const BORNES_DEMO: BornesDessin = { appelsMax: 10, trianglesMax: 8_000 };
+/**
+ * T118 : 14 appels, de nuit (heure fixée par instrumenter3d) : la démo a désormais ses chemins (un maillage) et la ferme animée ajoute
+ * 4 appels au plus (2 de véhicules, 2 d'éclairages) ; mesuré 14. Triangles : 9 300 pour 9 098 mesurés (7 970 avant : chemins, une dizaine
+ * de véhicules de moins de 200 triangles, mâts, têtes de lampadaires et fenêtres en cubes ; plus de route ni de tirets).
+ */
+export const BORNES_DEMO: BornesDessin = { appelsMax: 14, trianglesMax: 9_300 };
 
 /** Script injecté dans chaque document, avant son code (page.addInitScript). Sans dépendance. */
 function scriptMesure(): void {
@@ -186,6 +197,25 @@ function scriptMesure(): void {
 /** À appeler au début du test, avant le premier `goto` : la page est instrumentée à chaque chargement. */
 export async function instrumenter3d(page: Page): Promise<void> {
   await page.addInitScript(scriptMesure);
+  // T118 : l'heure de la machine ne doit pas changer la mesure. Les éclairages de nuit (halos, feux) ajoutent des appels de dessin : on mesure
+  // toujours le pire cas, à 22 h (heure de Paris, 21 h UTC : de nuit en hiver comme en été), le même jour que la machine.
+  // L'horloge de Playwright est évitée (elle remplace aussi requestAnimationFrame) : seule `Date` est décalée, le temps continue de couler.
+  const nuit = new Date();
+  nuit.setUTCHours(21, 0, 0, 0);
+  await page.addInitScript((cible: number) => {
+    const Reelle = Date;
+    const decalage = cible - Reelle.now();
+    class Decalee extends Reelle {
+      constructor(...a: unknown[]) {
+        if (a.length === 0) super(Reelle.now() + decalage);
+        else super(...(a as [number]));
+      }
+      static override now(): number {
+        return Reelle.now() + decalage;
+      }
+    }
+    window.Date = Decalee as unknown as DateConstructor;
+  }, nuit.getTime());
 }
 
 /** Commence à relever les images (efface le relevé précédent). */
@@ -339,8 +369,14 @@ export function seuilFautif(medianePlancherMs: number, imagesPerduesMax: number)
  * Mesure le plancher dans un nouvel onglet du même navigateur : une toile WebGL de la taille de la
  * toile 3D, qui ne fait que « clear » à chaque image. À appeler la vue 3D affichée et au repos,
  * avant les mesures de fluidité ; l'onglet est fermé avant de rendre la main.
+ *
+ * T118 : « au repos » veut dire animation figée. Dans les dix secondes qui suivent un geste ou l'ouverture, les véhicules redessinent la
+ * scène (5 à 7 images pendant la mesure, onglet 3D toujours « visible » en Chromium sans tête) et chargent le rendu logiciel que l'on mesure :
+ * le plancher monte et la mesure échoue sur une machine chargée. On attend donc la pause. Les mesures de vol, de navigation et de
+ * défilement, elles, se font animation active (rien ne les fige : leurs gestes la relancent), comme dans l'usage réel.
  */
 export async function mesurerPlancher(page: Page, largeur: number, hauteur: number, imagesPerduesMax: number): Promise<Plancher> {
+  await attendreFigee(page);
   const onglet = await page.context().newPage();
   try {
     await onglet.setViewportSize(page.viewportSize() ?? { width: Math.ceil(largeur), height: Math.ceil(hauteur) });

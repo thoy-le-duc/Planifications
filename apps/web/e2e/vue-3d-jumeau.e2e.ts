@@ -12,6 +12,7 @@ import { TESTID_3D_JUMEAU, type PlanJumeau, type SceneJumeau, type ModuleJumeau 
 import { touchesSemaine } from './touches-semaine.ts';
 import { decrireSerie, repeterMesures, REPETITIONS_MESURE, surveillerCsp, type PassageDefilement, jugerSerie } from './outils.ts';
 import { arreterImages, journaliserTachesLongues, lireReleveCharge, MEDIANE_NAVIGATION_MAX_MS, BORNES_DEMO, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, mesurerPlancher, verifierGardeFous } from './fluidite-3d.ts';
+import { attendreFigee } from './animation-3d.ts';
 
 /**
  * T28c — jumeau 3D, de bout en bout, sur ordinateur (Chromium 1280 × 800, WebGL logiciel).
@@ -277,6 +278,8 @@ test('jumeau 3D : grande ferme de T07 placée, ordinateur, WebGL', async ({ page
   });
 
   await test.step('rendu à la demande : au repos, aucune image n’est dessinée (les bâches ne forcent pas de boucle)', async () => {
+    // T118 : les véhicules s'animent jusqu'à 10 s après le dernier geste ; le repos commence quand l'animation est figée.
+    await attendreFigee(page);
     await page.waitForTimeout(500);
     const avant = Number(await toile(page).getAttribute('data-rendus'));
     await page.waitForTimeout(1_000);

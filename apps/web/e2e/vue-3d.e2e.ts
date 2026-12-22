@@ -10,6 +10,7 @@ import { MARQUES_3D, TESTID_3D, type ModuleScene, type Plan3d, type Scene } from
 import { touchesSemaine } from './touches-semaine.ts';
 import { decrireSerie, repeterMesures, REPETITIONS_MESURE, surveillerCsp, type PassageDefilement, jugerSerie } from './outils.ts';
 import { arreterImages, journaliserTachesLongues, lireReleveCharge, MEDIANE_NAVIGATION_MAX_MS, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, mesurerPlancher, verifierGardeFous, type Plancher } from './fluidite-3d.ts';
+import { attendreFigee } from './animation-3d.ts';
 
 /**
  * T27 — vue 3D, de bout en bout, sur ordinateur (Chromium 1280 × 800, sans ralentissement du CPU :
@@ -344,6 +345,8 @@ test('vue 3D : grande ferme de T07, ordinateur, WebGL', async ({ page }) => {
   });
 
   await test.step('rendu à la demande : au repos, aucune image n’est dessinée', async () => {
+    // T118 : les véhicules s'animent jusqu'à 10 s après le dernier geste ; le repos commence quand l'animation est figée.
+    await attendreFigee(page);
     await page.waitForTimeout(500);
     const avant = Number(await toile(page).getAttribute('data-rendus'));
     await page.waitForTimeout(1_000);

@@ -1,5 +1,6 @@
 /**
- * T117 (règle 2) — les calques de la vue 3D : Noms, Travaux, Vannes, Arrosage et chauffage. À l'ouverture, aucun ;
+ * T117 (règle 2) — les calques de la vue 3D : Noms, Travaux, Vannes, Arrosage et chauffage. À l'ouverture, aucun ; T118 : sauf
+ * « Circulation » (véhicules décoratifs), cochée par défaut ;
  * le choix est retenu sur l'appareil (stockage local). Tout accès au stockage est protégé : indisponible, plein ou
  * rempli d'autre chose, on retombe sur « rien d'affiché » sans jamais lever d'exception. Contrat : ./calques.test.ts.
  */
@@ -8,9 +9,11 @@ export interface Calques {
   readonly travaux: boolean;
   readonly vannes: boolean;
   readonly arrosage: boolean;
+  /** T118 : les véhicules qui circulent. Cochée par défaut ; décochée, aucun véhicule ni animation. */
+  readonly circulation: boolean;
 }
 
-export const CALQUES_VIDES: Calques = { noms: false, travaux: false, vannes: false, arrosage: false };
+export const CALQUES_VIDES: Calques = { noms: false, travaux: false, vannes: false, arrosage: false, circulation: true };
 
 export interface StockageCalques {
   readonly getItem: (cle: string) => string | null;
@@ -35,7 +38,7 @@ export function lireCalques(stockage: StockageCalques | null = stockageLocal()):
     const lu: unknown = JSON.parse(brut);
     if (typeof lu !== 'object' || lu === null || Array.isArray(lu)) return { ...CALQUES_VIDES };
     const v = lu as Readonly<Record<string, unknown>>;
-    return { noms: v.noms === true, travaux: v.travaux === true, vannes: v.vannes === true, arrosage: v.arrosage === true };
+    return { noms: v.noms === true, travaux: v.travaux === true, vannes: v.vannes === true, arrosage: v.arrosage === true, circulation: v.circulation !== false };
   } catch {
     return { ...CALQUES_VIDES };
   }

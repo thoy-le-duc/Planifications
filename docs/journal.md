@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-21 — T118 : la ferme s'anime (tracteurs, voitures, éclairages de nuit)
+
+- **Fait** : des tracteurs et des voitures circulent au hasard sur les chemins de la ferme, une voiture fait l'aller-retour au magasin. La nuit, lampadaires, phares et fenêtres s'allument en jaune chaud. Case « Circulation » dans « Afficher », cochée par défaut. La démo a maintenant une route et des accès. Captures : `docs/suivi/T118-jour.png`, `docs/suivi/T118-nuit.png`.
+- **Décidé** : pur décor, sans lien avec les travaux ni le magasin (Q66). Tout se fige 10 s après le dernier geste, onglet caché et pendant la lecture de la saison. Sans chemin utilisable, une route droite est dessinée le long de la ferme. Bornes relevées : poids 3D 220 → 220,5 Kio, 4 appels de dessin de plus au plus, triangles de la démo 8 000 → 9 300. Relecture : trois points bloquants (halos dessinés deux fois, triangles, journal), corrigés.
+- **Bloquant** : rien. À savoir : deux véhicules peuvent se croiser sans s'éviter sur un chemin étroit ; pas encore vu sur la vraie ferme de Théophane. `serie.e2e.ts` a dépassé une fois sa borne en local (451,8 ms pour 450), puis est passé deux fois seul. Première CI rouge sur `vue-3d-camera` : la vitesse de la machine était mesurée pendant que les véhicules roulaient encore ; le test attend maintenant qu'ils soient figés (effet probable, non reproduit en local). Le test du vol interrompu avait aussi une course entre deux clics, aggravée par l'animation : clics rendus déterministes, 8 passages sur 8, aucune borne touchée.
+
 ## 2026-12-21 — T117 : 3D épurée, la ferme d'abord (demande de Théophane)
 
 - **Fait** : la 3D s'ouvre sur la ferme seule, sans noms, pastilles, losanges de récolte, vannes ni lueurs, et sans le bandeau « Essayez… ». Un bouton « Afficher » (Noms, Travaux, Vannes, Arrosage et chauffage) les fait apparaître, et le choix est retenu. Au téléphone, les barres se replient en une ligne fine « S52 ^ ». Le pincement à deux doigts est ajouté et marche même en commençant sur un nom ; un tap franc ouvre toujours la fiche. Les noms sont plus petits, ne se chevauchent plus et disparaissent de loin. Captures : `docs/suivi/T117-avant-*.png`, `T117-apres-*.png`.

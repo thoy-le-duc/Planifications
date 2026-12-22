@@ -11,6 +11,7 @@ import { DUREE_VOL_MAX_MS, MARQUES_3D_CAMERA, TESTID_3D_CAMERA as T, AZIMUT_DEPA
 import { distance, projeter, versPixel } from '../src/ecrans/plan3d/test/projection.ts';
 import { surveillerCsp, type PassageDefilement } from './outils.ts';
 import { arreterImages, journaliserTachesLongues, lireReleveCharge, MEDIANE_NAVIGATION_MAX_MS, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, type PassageRelatif, margeVolMs, mesurerPlancher, messageDureeVol, verifierGardeFous, type Plancher } from './fluidite-3d.ts';
+import { attendreFigee } from './animation-3d.ts';
 
 /**
  * T29 — vue 3D : la caméra vole vers une zone, de bout en bout, sur ordinateur (Chromium
@@ -444,6 +445,8 @@ test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', 
   });
 
   await test.step('rendu à la demande : au repos une fois arrivé, plus aucune image dessinée', async () => {
+    // T118 : les véhicules s'animent jusqu'à 10 s après le dernier geste ; le repos commence quand l'animation est figée.
+    await attendreFigee(page);
     await page.waitForTimeout(500);
     const avant = await lireNombre(page, 'data-rendus');
     await page.waitForTimeout(1_000);
@@ -471,13 +474,36 @@ test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', 
 
   await test.step('un nouveau clic pendant le vol repart de là où on est', async () => {
     const depart = await lirePose(page);
-    await demarrerEnregistrement(page);
-    await boutonZone(page, zoneA.id).click();
-    await page.waitForTimeout(250);
-    await expect(toile(page)).toHaveAttribute('data-vol', 'oui');
-    const enRoute = await lirePose(page);
-    expect(distance(enRoute.position, depart.position), 'le vol a commencé').toBeGreaterThan(tolerance(depart));
-    const v = await voler(page, zoneB.id, () => boutonZone(page, zoneB.id).click());
+    // Course évitée : les deux clics partent dans la page, sans aller-retour avec le test : le 2e dès que le 1er vol est en route (la caméra a
+    // bougé de plus que la tolérance). Avant, un délai fixe et deux `locator.click` (40 à 250 ms de latence selon la charge) laissaient parfois
+    // le 1er vol finir avant le 2e clic ; sa marque de fin tombait alors après l'effacement des marques. L'assertion, elle, ne change pas.
+    const v = await voler(page, zoneB.id, () =>
+      page.evaluate(
+        async ([testid, idA, idB, position, seuil]) => {
+          const cliquer = (id: string): void => {
+            const bouton = document.querySelector<HTMLElement>(`[data-testid="${testid}"][data-id="${id}"]`);
+            if (bouton === null) throw new Error(`bouton ${id} absent`);
+            bouton.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+            bouton.click();
+          };
+          cliquer(idA);
+          await new Promise<void>((fini, echec) => {
+            const limite = performance.now() + 10_000;
+            const sonder = (): void => {
+              const c = document.querySelector<HTMLElement>('[data-testid="toile-3d"]');
+              const pos = (JSON.parse(c?.dataset.camera ?? 'null') as { position: { x: number; y: number; z: number } } | null)?.position;
+              if (c?.dataset.vol === 'oui' && pos !== undefined && Math.hypot(pos.x - position.x, pos.y - position.y, pos.z - position.z) > seuil) fini();
+              else if (performance.now() > limite) echec(new Error('le 1er vol n’a pas démarré'));
+              else requestAnimationFrame(sonder);
+            };
+            sonder();
+          });
+          cliquer(idB);
+        },
+        [T.zone, zoneA.id, zoneB.id, depart.position, tolerance(depart)] as const,
+      ),
+    );
+    expect(distance(v.clic.pose.position, depart.position), 'le vol a commencé avant le 2e clic').toBeGreaterThan(tolerance(depart));
     // Pas de retour au point de départ du premier vol : la première pose après le 2e clic est près de celle d’avant.
     const premiere = v.echantillons.find((e) => e.t >= v.clic.t);
     const avant = v.clic.pose;

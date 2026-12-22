@@ -27,6 +27,8 @@ import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
 import { COULEUR_LUEUR_CHAUFFAGE_3D, COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
 import { lueursChauffage, opaciteLueur, voilesTires } from './vivante.ts';
+import type { Circulation } from './circulation.ts';
+import type { Eclairages } from './eclairages.ts';
 import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
 import { imageANoter } from './balancement.ts';
 import { opaciteBache, piecesDetail } from './detail-abris.ts';
@@ -346,7 +348,7 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres }: { readonly sc
  * Appels de dessin de la ferme sans ses plants (T37b) : le sol, les planches, et pour les bâtiments les
  * maillages que dessine <Batiments> (arceaux, bâches et bouts des serres ; murs et toits des volumes).
  */
-export function appelsHorsPlants(scene: Scene, avecEtats = true): number {
+export function appelsHorsPlants(scene: Scene, avecEtats = true, supplement = 0): number {
   const serres = scene.batiments.filter((b) => b.forme !== 'volume');
   const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
   const nefs = serres.reduce((n, b) => n + b.nefs, 0);
@@ -359,7 +361,7 @@ export function appelsHorsPlants(scene: Scene, avecEtats = true): number {
   const vivante = avecEtats && lueursChauffage(serres).length + voilesTires(serres).length > 0 ? 1 : 0;
   // T108, T102 : poteaux, gouttières, faîtières, lisses et portes des serres, un InstancedMesh.
   const structure = serres.length > 0 ? 1 : 0;
-  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante;
+  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante + supplement;
 }
 
 /** T61 : les chemins au sol, une bande plate par segment, en UN InstancedMesh (géométrie unique, échelle par bande). */
@@ -475,6 +477,23 @@ function Ouvrants({ serres }: { readonly serres: readonly BatimentScene[] }) {
 const PART_VOILE = 0.75;
 const COULEUR_VOILE = 0xf4f1e6;
 const AUCUN_BATIMENT: readonly BatimentScene[] = [];
+/** T118 : la ferme animée (véhicules, éclairages de nuit), demandée après la première image, une seule fois. */
+type FermeAnimee = typeof import('./ferme-animee.ts');
+let fermeAnimee: Promise<FermeAnimee> | null = null;
+function chargerFermeAnimee(): Promise<FermeAnimee> {
+  fermeAnimee ??= import('./ferme-animee.ts').catch((erreur: unknown) => {
+    fermeAnimee = null;
+    throw erreur;
+  });
+  return fermeAnimee;
+}
+const CIRCULATION_VIDE: Circulation = { trajets: [], vehicules: [], route: null };
+const ECLAIRAGES_VIDES: Eclairages = { lampadaires: [], fenetres: [] };
+interface FermeVivante {
+  readonly circulation: Circulation;
+  readonly eclairages: Eclairages;
+}
+const FERME_VIDE: FermeVivante = { circulation: CIRCULATION_VIDE, eclairages: ECLAIRAGES_VIDES };
 
 /**
  * T103 : l'état saisi des serres se voit. Chauffage en marche : une lueur chaude sur toute la serre, franche la nuit, discrète le
@@ -1819,7 +1838,44 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   }, [filtree]);
 
   const nbVolumes = geometrie?.volumes.length ?? 0;
-  const appelsFerme = useMemo(() => (batimentsDessines === null ? 0 : appelsHorsPlants(batimentsDessines, calques.arrosage)), [batimentsDessines, calques.arrosage]);
+  // T118 : les véhicules et les éclairages de nuit (graine fixe par ferme : mêmes trajets à chaque ouverture).
+  // Le morceau de la ferme animée se charge après la première image (le morceau de la vue garde son budget de poids).
+  const [animee, setAnimee] = useState<FermeAnimee | null>(null);
+  useEffect(() => {
+    if (!premiereImage) return undefined;
+    let actif = true;
+    chargerFermeAnimee()
+      .then((m) => {
+        if (actif) setAnimee(m);
+      })
+      .catch(() => {
+        /* Sans le morceau (hors ligne avant tout précache), la ferme reste sans véhicules ni éclairages de nuit : le décor attend. */
+      });
+    return () => {
+      actif = false;
+    };
+  }, [premiereImage]);
+  // Le moteur de trajets n'est relancé que si les chemins, les emprises ou la graine changent (clé de ce qui le détermine), pas à chaque
+  // recalcul du plan.
+  const cleFerme = useMemo(() => (geometrie === null || animee === null ? '' : animee.cleCirculation(geometrie, fermeId ?? 'ferme')), [geometrie, animee, fermeId]);
+  const { circulation, eclairages } = useMemo<FermeVivante>(
+    () => {
+      if (geometrie === null || animee === null) return FERME_VIDE;
+      const c = animee.genererCirculation(geometrie, fermeId ?? 'ferme');
+      return { circulation: c, eclairages: animee.genererEclairages(geometrie, c.route?.points ?? null) };
+    },
+    // La clé résume ce qui détermine la circulation : le moteur ne repart que si elle change, pas à chaque recalcul du plan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cleFerme, animee],
+  );
+  const nbVehicules = calques.circulation ? circulation.vehicules.length : 0;
+  const appelsFerme = useMemo(
+    () =>
+      batimentsDessines === null
+        ? 0
+        : appelsHorsPlants(batimentsDessines, calques.arrosage, animee === null ? 0 : animee.appelsCirculation(circulation, calques.circulation) + animee.appelsEclairages(eclairages, lumiere.nuit, nbVehicules > 0)),
+    [batimentsDessines, calques.arrosage, calques.circulation, animee, circulation, eclairages, lumiere.nuit, nbVehicules],
+  );
   // Ce que le jumeau dessine, lu par les tests : bâtiments, arceaux (tous bâtiments), planches placées. La géométrie ne dépend pas de la semaine.
   const nbBatiments = geometrie?.batiments.length ?? 0;
   const nbArceaux = geometrie?.batiments.reduce((n, b) => n + b.arceaux.length, 0) ?? 0;
@@ -1850,6 +1906,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         <Vivante serres={calques.arrosage ? (batimentsDessines ?? geometrie).batiments : AUCUN_BATIMENT} nuit={lumiere.nuit} />
         <Chemins scene={geometrie} />
+        {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
         {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
         <Camera rayon={rayon} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} surGlisse={surGlisse} />
@@ -1932,7 +1989,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
               {zoneChoisie !== null && <p>Vue sur la zone {zoneChoisie}</p>}
             </div>
           )}
-          <canvas key={qualite.qualite} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
+          <canvas key={qualite.qualite} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-vehicules={nbVehicules} data-vehicule="" data-animation="figee" data-eclairages={lumiere.nuit ? 'allumes' : 'eteints'} data-lampadaires={eclairages.lampadaires.length} data-fenetres={eclairages.fenetres.length} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
           <CouchePastilles pastilles={pastillesAffichees} actif={plancheActive} couche={couchePastilles} />
           {calques.travaux && <PanneauTravaux3d travaux={jour.travaux} actif={travailActif} surChoisir={choisirTravail} erreur={erreurTravaux} />}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && <Suspense><VannesDifferees porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheVannes} surEtat={surEtatVannes} jour={lundi} instant={soleil.instantMs} afficherVannes={calques.vannes} afficherDar={calques.travaux} afficherArrosage={calques.arrosage} emplacementFiltre={emplacements.vannes} /></Suspense>}

@@ -249,7 +249,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T102](T102-serres-plants-credibles.md) | Jumeau 2.0 : des serres et des plants crédibles | T101, T91, T35b, T46 | fait (accord de Théophane le 2026-12-20 : « C'est mieux ») |
 | [T103](T103-ferme-vivante.md) | Jumeau 2.0 : la ferme vit, de jour comme de nuit (équipements, arrosage, DAR) | T100, T102, T57, T58, T56 | fait |
 | [T117](T117-3d-epuree.md) | 3D épurée : la ferme d'abord, les informations à la demande (demande du 21 décembre) | T113, T114, T103 | fait |
-| [T118](T118-ferme-animee.md) | Jumeau 3D : la ferme s'anime (tracteurs, voitures, clients du magasin) | T117 | à préciser (Q66) |
+| [T118](T118-ferme-animee.md) | Jumeau 3D : la ferme s'anime (tracteurs, voitures, éclairages de nuit) | T117, T100, T61 | fait |
 | [T105](T105-jarvis-dictee.md) | « Jarvis » : dicter au champ, valider en un tap — **critique** | T104, T107, T107b, T12, T13 | à faire |
 | [T107](T107-agent-role-lecture-seule.md) | L'agent : rôle Postgres en lecture seule, suites de la relecture T104 — **critique** | T104 | fait |
 | [T107b](T107b-agent-durcissement.md) | L'agent : durcir le rôle agent_lecture (verrous consultatifs, TEMP, transactions) — **critique** | T107 | à faire |
