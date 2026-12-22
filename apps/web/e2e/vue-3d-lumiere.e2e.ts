@@ -138,6 +138,8 @@ test('T122b : le contexte WebGL perdu puis rendu, ou jamais rendu : la 3D revien
     }, rendre);
   const n = await rendus(page);
   await perdre(true);
+  // Une image demandée pendant la perte compte aussi : on attend que le contexte soit rendu, sur la même toile.
+  await expect.poll(() => toile(page).evaluate((t) => (t as HTMLCanvasElement).getContext('webgl2')?.isContextLost()), { timeout: DELAI_MS }).toBe(false);
   await expect.poll(() => rendus(page), { timeout: DELAI_MS }).toBeGreaterThan(n);
   await expect(vue(page)).toBeVisible();
   // Le navigateur ne le rend pas : une toile neuve prend sa place.
