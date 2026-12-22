@@ -50,6 +50,8 @@ export type DepartSerie =
       readonly emplacementId?: string;
       readonly semaine?: string;
       readonly saisonId?: string;
+      /** T119 : ce qui reste libre sur la planche (mètres ou pains), quand elle ne l'est qu'en partie. */
+      readonly quantite?: number;
     }
   | { readonly sorte: 'modification'; readonly serieId: string };
 
@@ -165,7 +167,7 @@ function saisieInitiale(bib: Bibliotheque, depart: DepartSerie, etat: EtatSerie 
     ancre: 'plantation',
     semaine: creation.semaine ?? semaineParDefaut(bib, jour, creation.saisonId),
     ancreGardee: null,
-    emplacements: planche === undefined ? [] : [{ id: planche.id, longueur: quantiteProposee(planche) }],
+    emplacements: planche === undefined ? [] : [{ id: planche.id, longueur: creation.quantite === undefined ? quantiteProposee(planche) : String(creation.quantite) }],
   };
 }
 

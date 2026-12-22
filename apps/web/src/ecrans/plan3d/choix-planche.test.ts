@@ -60,4 +60,13 @@ describe('T119 : pointage d’une planche', () => {
     expect(m.plancheAuDoigt({ x: 200, y: 400 }, [planche('a', 0, 0)], () => null)).toBeNull();
     expect(m.plancheAuDoigt({ x: 200, y: 400 }, [], dessus(20))).toBeNull();
   });
+
+  it('une longue planche dont un coin passe derrière la caméra reste touchable (de près, dans l’allée)', () => {
+    // Caméra à 1 m de haut, à l'origine, qui regarde vers les x positifs : ce qui est à x ≤ 0,5 n'est pas devant elle.
+    const allee = (x: number, y: number, z: number) => (x <= 0.5 ? null : { x: 200 + (z / x) * 400, y: 400 + ((1 - y) / x) * 400 });
+    const longue = { ...planche('a', 0, 0), longueur: 20 };
+    expect(m.plancheAuDoigt({ x: 200, y: 480 }, [longue], allee)).toBe('a');
+    // Tout entière derrière : toujours rien.
+    expect(m.plancheAuDoigt({ x: 200, y: 480 }, [{ ...longue, x: -30 }], allee)).toBeNull();
+  });
 });

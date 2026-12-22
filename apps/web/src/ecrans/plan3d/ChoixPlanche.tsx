@@ -8,16 +8,17 @@
  * quand rien ne change. Aucun import de three à l'exécution (il découperait le morceau 3D en deux,
  * plus lourd) : la forme des planches est donnée par la vue.
  */
-import { useEffect, useLayoutEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { BufferGeometry, Camera } from 'three';
 import type { PorteDonnees } from '@planif/sync';
 import type { Plan } from '../plan/calculs.ts';
 import { plancheAuDoigt, type VolumeTouchable } from './choix-planche.ts';
 import { surbrillance } from './surbrillance.tsx';
 import { FichePlanche, type DemandePlantation, type StadeAffiche } from './FichePlanche.tsx';
+import { useFicheUnique } from './fiche-unique.ts';
 import type { BoiteZone } from './pointage.ts';
 import type { VolumeFiltre } from './scene.ts';
-import type { Point3, Pose } from './cadrage.ts';
+import type { CibleVol, Point3, Pose } from './cadrage.ts';
 
 /** Un tap franc sur la toile, avec la boîte que son rayon touche ; vrai : pris ici, pas de vol. */
 export type Toucher = (e: { readonly clientX: number; readonly clientY: number }, touchee: BoiteZone | null) => boolean;
@@ -32,7 +33,7 @@ export interface ProprietesChoixPlanche {
   readonly cameraRef: RefObject<Camera | null>;
   readonly toileRef: RefObject<HTMLCanvasElement | null>;
   readonly toucherRef: RefObject<Toucher | null>;
-  readonly piloteRef: RefObject<((glissement: (depart: Pose) => Pose) => void) | null>;
+  readonly piloteRef: RefObject<((cible: CibleVol | ((depart: Pose) => Pose)) => void) | null>;
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
   /** La butte des planches (une nouvelle géométrie à chaque appel). */
   readonly forme: () => BufferGeometry;
@@ -43,9 +44,9 @@ export interface ProprietesChoixPlanche {
 const vue = (v: VolumeFiltre, surelevation: number): VolumeTouchable => ({ id: v.id, x: v.x, z: v.z, longueur: v.longueur, largeur: v.largeur, angle: v.angle, hauteur: v.hauteurRendue + surelevation });
 
 /** La fiche occupe au plus le bas de la scène : une planche dessinée sous cette part de la hauteur remonte… */
-const PART_LIMITE = 0.4;
+const PART_LIMITE = 0.36;
 /** … jusqu'à cette part. */
-const PART_VISEE = 0.32;
+const PART_VISEE = 0.28;
 
 /**
  * De combien glisser la caméra (à plat, sans la tourner) pour que le point ne soit pas sous la
@@ -66,6 +67,29 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, cameraRef,
   const rang = choisie === null ? -1 : volumes.findIndex((v) => v.id === choisie);
   const volume = volumes[rang] ?? null;
   const montre = volume === null ? null : vue(volume, plants?.[rang]?.surelevationM ?? 0);
+  /** Le bouton de la liste qui a ouvert la fiche (clavier) : le focus y revient à la fermeture. */
+  const [origine, setOrigine] = useState<HTMLElement | null>(null);
+  const depuisListe = useRef(false);
+  useFicheUnique('planche', volume !== null, () => {
+    setChoisie(null);
+  });
+
+  // La liste des planches (l'alternative à la toile) ouvre la même fiche, et la caméra vient sur la planche.
+  useEffect(() => {
+    const surClic = (e: MouseEvent) => {
+      const bouton = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-testid="element-liste-3d"] button') : null;
+      const id = bouton?.parentElement?.dataset.id;
+      if (bouton === null || id === undefined) return;
+      depuisListe.current = true;
+      setOrigine(bouton);
+      setChoisie(id);
+      piloteRef.current?.({ sorte: 'planche', id });
+    };
+    document.addEventListener('click', surClic);
+    return () => {
+      document.removeEventListener('click', surClic);
+    };
+  }, [piloteRef]);
 
   useLayoutEffect(() => {
     toucherRef.current = (e, touchee) => {
@@ -82,9 +106,12 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, cameraRef,
             volumes.map((v, i) => vue(v, plants?.[i]?.surelevationM ?? 0)),
             (x, y, z) => {
               point.set(x, y, z).project(camera);
-              return point.z < 1 ? { x: ((point.x + 1) / 2) * cadre.width, y: ((1 - point.y) / 2) * cadre.height } : null;
+              // Devant le plan proche seulement : le pointage coupe ce qui passe derrière la caméra.
+              return point.z >= -1 && point.z < 1 ? { x: ((point.x + 1) / 2) * cadre.width, y: ((1 - point.y) / 2) * cadre.height } : null;
             },
           );
+      depuisListe.current = false;
+      setOrigine(null);
       setChoisie(id);
       // Fiche ouverte, un tap à côté la ferme, sans vol.
       return id !== null || choisie !== null;
@@ -111,7 +138,7 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, cameraRef,
   // Au choix seulement : ni la semaine, ni une plantation ne déplacent la caméra (la vue reste où elle est).
   useEffect(() => {
     const camera = cameraRef.current;
-    if (camera === null || montre === null) return;
+    if (camera === null || montre === null || depuisListe.current) return;
     const d = degagement(camera, { x: montre.x, y: montre.hauteur, z: montre.z });
     if (d === null) return;
     const glisse = (p: Point3): Point3 => ({ x: p.x + d.x, y: p.y, z: p.z + d.z });
@@ -119,19 +146,28 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, cameraRef,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choisie]);
 
-  if (volume === null) return null;
+  const code = volume === null ? null : plan.lignes.find((l) => l.sorte === 'emplacement' && l.id === volume.id);
   return (
-    <FichePlanche
-      porte={porte}
-      plan={plan}
-      plancheId={volume.id}
-      semaine={semaine}
-      occupationId={volume.occupationId}
-      stade={plants?.[rang]}
-      surPlanter={surPlanter}
-      surFermer={() => {
-        setChoisie(null);
-      }}
-    />
+    <>
+      <p role="status" className="plan3d-annonce-fiche">
+        {code?.sorte === 'emplacement' ? `Fiche de la planche ${code.code} ouverte` : ''}
+      </p>
+      {volume !== null && (
+        <FichePlanche
+          porte={porte}
+          plan={plan}
+          plancheId={volume.id}
+          semaine={semaine}
+          occupationId={volume.occupationId}
+          stade={plants?.[rang]}
+          surPlanter={surPlanter}
+          prendreFocus={origine !== null}
+          surFermer={() => {
+            setChoisie(null);
+            origine?.focus();
+          }}
+        />
+      )}
+    </>
   );
 }

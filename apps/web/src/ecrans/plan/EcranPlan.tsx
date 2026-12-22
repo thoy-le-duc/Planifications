@@ -978,7 +978,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     setFormulaire(null);
   }, []);
   // T119 : « Planter ici » depuis la 3D : le même formulaire, prérempli ; la 3D reste montée dessous.
-  const planterIci = useCallback((d: { readonly emplacementId: string; readonly semaine: string; readonly saisonId: string }) => {
+  const planterIci = useCallback((d: { readonly emplacementId: string; readonly semaine?: string; readonly saisonId: string; readonly quantite?: number }) => {
     setFormulaire({ sorte: 'creation', ...d });
   }, []);
   const surEnregistree = useCallback((saisie: SaisieSerieAnnulable) => {
