@@ -24,6 +24,8 @@ COURRIEL_CONSOLE=1 pnpm --filter @planif/api dev   # le script dev pose NODE_ENV
 | `SMTP_EXPEDITEUR` | En-tête From : une seule adresse, nue (`connexion@planif.fr`, le nom « Planifications » est alors ajouté) ou nommée (`Planifications <connexion@planif.fr>`) ; une liste est refusée (obligatoire avec `SMTP_HOTE`) |
 | `SMTP_UTILISATEUR`, `SMTP_MOT_DE_PASSE` | Identifiants du relais, les deux ou aucun ; le mot de passe n'apparaît dans aucun message d'erreur |
 | `PROXY_DE_CONFIANCE` | `1` derrière **exactement un** proxy de confiance (celui de production) : l'adresse du client est la **dernière** valeur de `X-Forwarded-For` (celle que ce proxy ajoute) ; si elle n'est pas une adresse IP valide, c'est l'adresse de la socket qui compte. Derrière deux proxys chaînés, la dernière valeur serait celle du premier proxy : ne pas l'utiliser ainsi. Absente ou `0` : adresse de la socket, en-têtes ignorés. Toute autre valeur est refusée |
+| `DEEPSEEK_API_KEY` | Clé de l'assistant de dictée (T105), facultative : sans elle, `POST /fermes/:id/dictee` répond 503 `assistant_non_configure` |
+| `DEEPSEEK_URL`, `DEEPSEEK_MODELE` | Adresse (https) et modèle, par défaut `https://api.deepseek.com` et `deepseek-flash` |
 | `CORS_ORIGINES` | Origines autorisées à appeler l'API depuis un navigateur, séparées par des virgules (`https://app.planif.fr,http://localhost:4174`). Origines exactes, sans `/` final ; aucune par défaut (même origine seulement) |
 
 Aucune valeur secrète par défaut : une variable obligatoire absente arrête le démarrage.
