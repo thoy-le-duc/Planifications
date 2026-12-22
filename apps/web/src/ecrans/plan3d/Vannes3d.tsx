@@ -26,6 +26,7 @@ import { classesIrrigation, colorer, COULEURS_IRRIGATION, phraseArrosage, phrase
 import { COULEURS_REPERE_VANNE } from '../../ui/jetons.ts';
 import { BoutonDar, FicheDar, useReperesDar } from './Dar3d.tsx';
 import { dateAffichee, marquerDar } from './dar3d.ts';
+import { useFicheUnique } from './fiche-unique.ts';
 import './vannes3d.css';
 
 export interface EtatVannes3d {
@@ -213,6 +214,11 @@ export function Vannes3d({ porte, fermeId, volumes, couche, surEtat, aujourdhui 
   const reperesAffiches = afficherVannes ? reperes : AUCUN;
   const reperesDarAffiches = afficherDar ? reperesDar : AUCUN;
   const ficheDar = darChoisi === null ? undefined : reperesDar.find((r) => r.planche === darChoisi);
+  // T119 : une seule fiche à la fois dans la 3D.
+  useFicheUnique('vanne', repereChoisi !== undefined || ficheDar !== undefined, () => {
+    setChoisie(null);
+    setDarChoisi(null);
+  });
 
   // Un repère est petit, mais il y en a 60 : un doigt qui glisse depuis un repère fait tourner la vue
   // (le geste est rendu à la toile au-delà de quelques pixels), seul un tap choisit la vanne.
