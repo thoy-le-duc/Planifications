@@ -63,7 +63,9 @@ function jeuDuJour(jour: string): Jeu {
     const a = ajouts.get(l.id);
     return a === undefined ? [] : [[l.itineraire_id, a] as const];
   }));
-  const modifier = (l: Ligne, a: object | undefined): Ligne => (a === undefined ? l : { ...l, parametres: avecDensite(l.parametres, a) });
+  // T119 : le jeu de test écrit la densité en `sorte` ; le moteur des besoins la lit en `facon`. Sans cela, la démo
+  // ne montre ni graines ni plants (ni dans le formulaire, ni dans la fiche d'une planche).
+  const modifier = (l: Ligne, a: object | undefined): Ligne => ({ ...l, parametres: avecDensite(l.parametres, { facon: 'ecartement', ...a }) });
   const lignes = {
     ...duJour.lignes,
     serie: series.map((l) => modifier(l, ajouts.get(l.id))),
