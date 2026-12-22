@@ -1,12 +1,13 @@
 /**
  * T100 — le soleil de la vue 3D côté React : lieu de la ferme (lu une fois dans la base locale), mode « Maintenant » (mis à
- * jour chaque minute, sans rendu si la lumière ne change pas) ou curseur d'heure, et la lumière qui en découle.
+ * jour chaque minute, sans rendu si la lumière ne change pas) ou curseur d'heure, et la lumière qui en découle. T122b : la vue s'ouvre en
+ * mode « jour », une belle lumière qui ne dépend pas de l'heure ; ce qui se passe à la ferme (`instantMs`) reste alors à l'heure réelle.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { heureParis, type LieuSoleil } from '@planif/core/soleil';
 import type { PorteDonnees } from '@planif/sync';
 import { lumiereDe, type Lumiere } from './lumiere.ts';
-import { instantAffiche, lieuDeLaFerme, positionQuantifiee, quartsDe, soleilA } from './soleil-3d.ts';
+import { instantAffiche, lieuDeLaFerme, positionQuantifiee, quartsDe, QUARTS_DU_JOUR, SOLEIL_DU_JOUR, soleilA } from './soleil-3d.ts';
 
 const MINUTE_MS = 60_000;
 
@@ -22,9 +23,11 @@ function lieuLu(v: unknown): LieuSoleil | null {
   }
 }
 
+export type ModeSoleil = 'jour' | 'maintenant' | 'curseur';
+
 export interface EtatSoleil {
-  readonly mode: 'maintenant' | 'curseur';
-  /** Position du curseur d'heure, en quarts d'heure (0 à 96) ; en « Maintenant », l'heure réelle. */
+  readonly mode: ModeSoleil;
+  /** Position du curseur d'heure, en quarts d'heure (0 à 96) ; en « Maintenant », l'heure réelle ; de jour, un milieu de journée. */
   readonly quarts: number;
   readonly hauteurDeg: number;
   /** T103 : l'instant (ms) dont on montre la lumière : l'heure de la 3D, que les vannes lisent pour savoir si elles arrosent. */
@@ -32,11 +35,14 @@ export interface EtatSoleil {
   readonly lumiere: Lumiere;
   readonly choisirHeure: (quarts: number) => void;
   readonly maintenant: () => void;
+  /** Revient à la lumière du jour. */
+  readonly jour: () => void;
 }
 
 export function useSoleil(porte: PorteDonnees | undefined, fermeId: string | undefined, lundi: string | undefined): EtatSoleil {
   const [lieu, setLieu] = useState<LieuSoleil>(() => lieuDeLaFerme(null));
-  const [curseur, setCurseur] = useState<number | null>(null);
+  /** Les quarts d'heure du curseur, ou le mode sans curseur. */
+  const [choix, setChoix] = useState<number | 'jour' | 'maintenant'>('jour');
   const [maintenantMs, setMaintenantMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -56,6 +62,8 @@ export function useSoleil(porte: PorteDonnees | undefined, fermeId: string | und
     };
   }, [porte, fermeId]);
 
+  const curseur = typeof choix === 'number' ? choix : null;
+  // De jour aussi l'heure réelle avance : les vannes la lisent.
   const enMaintenant = curseur === null;
   useEffect(() => {
     if (!enMaintenant) return undefined;
@@ -71,17 +79,21 @@ export function useSoleil(porte: PorteDonnees | undefined, fermeId: string | und
   const lundiAffiche = lundi ?? heureParis(maintenantMs).jour;
   const instant = curseur === null ? instantAffiche({ mode: 'maintenant', maintenantMs }) : instantAffiche({ mode: 'curseur', lundi: lundiAffiche, quarts: curseur });
   // Position quantifiée : la lumière n'est recalculée (et la scène redessinée) que si elle change à l'œil.
-  const position = soleilA(lieu, instant);
+  const position = choix === 'jour' ? SOLEIL_DU_JOUR : soleilA(lieu, instant);
   const quantifiee = positionQuantifiee(position);
   const lumiere = useMemo(() => lumiereDe({ hauteurDeg: quantifiee.hauteurDeg, azimutDeg: quantifiee.azimutDeg }), [quantifiee.hauteurDeg, quantifiee.azimutDeg]);
 
   const choisirHeure = useCallback((quarts: number) => {
-    setCurseur(quarts);
+    setChoix(quarts);
   }, []);
   const maintenant = useCallback(() => {
     setMaintenantMs(Date.now());
-    setCurseur(null);
+    setChoix('maintenant');
+  }, []);
+  const jour = useCallback(() => {
+    setMaintenantMs(Date.now());
+    setChoix('jour');
   }, []);
 
-  return { mode: enMaintenant ? 'maintenant' : 'curseur', quarts: curseur ?? quartsDe(maintenantMs), hauteurDeg: position.hauteurDeg, instantMs: instant, lumiere, choisirHeure, maintenant };
+  return { mode: typeof choix === 'number' ? 'curseur' : choix, quarts: choix === 'jour' ? QUARTS_DU_JOUR : (curseur ?? quartsDe(maintenantMs)), hauteurDeg: position.hauteurDeg, instantMs: instant, lumiere, choisirHeure, maintenant, jour };
 }

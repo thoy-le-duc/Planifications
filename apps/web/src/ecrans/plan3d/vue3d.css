@@ -165,6 +165,14 @@
   overflow: hidden;
 }
 
+/* T122b : le ciel, dont le bas glisse avec l'horizon de la caméra (posé par la vue) ; sous lui, la brume. */
+.plan3d-ciel {
+  position: absolute;
+  inset: 0;
+  transform: translateY(-110%);
+  pointer-events: none;
+}
+
 .plan3d-toile {
   position: absolute;
   inset: 0;

@@ -30,9 +30,8 @@ describe('le ciel et son horizon', () => {
     expect(horizonEcran({ y: 50 }, { y: 0 }, 50 / Math.tan(Math.PI / 3), 40)).toBeLessThan(0);
   });
 
-  it('le dégradé est accroché à l’horizon (variable de la feuille de style), et la brume est la couleur de l’horizon', () => {
+  it('le dégradé finit sur la couleur de la brume, celle où la prairie se fond', () => {
     const c = cielDe(lumiereDe(SOLEIL_DU_JOUR));
-    expect(c.css).toContain('var(--horizon');
     expect(c.css).toContain(c.brume);
   });
 });

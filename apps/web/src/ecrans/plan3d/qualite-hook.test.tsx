@@ -11,16 +11,17 @@ import { CLE_QUALITE_AUTO, CLE_REGLAGE_QUALITE } from './qualite-3d.ts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-let vu: Qualite3d | null = null;
+let vus: Qualite3d[] = [];
 let racine: Root;
 /** Images demandées par la mesure, pas encore dessinées. */
 let demandee = false;
 function Sonde({ prete }: { readonly prete: boolean }) {
-  vu = useQualite3d(prete);
+  vus.push(useQualite3d(prete));
   return null;
 }
 const etat = (): Qualite3d => {
-  if (vu === null) throw new Error('hook non rendu');
+  const vu = vus[vus.length - 1];
+  if (vu === undefined) throw new Error('hook non rendu');
   return vu;
 };
 const rendre = (prete: boolean): void => {
@@ -60,9 +61,10 @@ beforeEach(() => {
   Object.defineProperty(navigator, 'webdriver', { value: false, configurable: true });
   localStorage.clear();
   pasEcran = 1000 / 60;
-  demandee = false;
+  // L'ouverture dessine toujours au moins une image.
+  demandee = true;
   enAttente = [];
-  vu = null;
+  vus = [];
   racine = createRoot(document.createElement('div'));
 });
 afterEach(() => {
