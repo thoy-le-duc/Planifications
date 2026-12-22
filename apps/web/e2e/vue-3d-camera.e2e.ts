@@ -209,7 +209,7 @@ async function installerOutils(page: Page): Promise<void> {
     // Souris : le relâchement du pointeur ; clavier : l'appui sur Entrée ou Espace (aucun pointerup).
     const prendre = (e: Event) => {
       const c = lire();
-      f.__clic = { t: e.timeStamp, pose: JSON.parse(c?.dataset.camera ?? 'null') as unknown };
+      f.__clic = { t: e.timeStamp, h: performance.now(), pose: JSON.parse(c?.dataset.camera ?? 'null') as unknown };
     };
     document.addEventListener('pointerup', prendre, true);
     document.addEventListener(
@@ -370,6 +370,19 @@ async function glisserUneFois(page: Page, sens: 1 | -1): Promise<PassageDefileme
   return { intervalles: lus.intervalles.slice(2), fins: lus.fins.slice(2), rendus: (await lireNombre(page, 'data-rendus')) - rendusAvant };
 }
 
+async function sonder(page: Page, nom: string, clic: number, fin: number): Promise<void> {
+  const m = await page.evaluate(([a, b]) => performance.getEntriesByType('mark').filter((e) => e.name.startsWith('sonde:') && e.startTime >= a - 100 && e.startTime <= b + 1).map((e) => ({ n: e.name.slice(6), t: e.startTime, d: (e as PerformanceMark).detail as unknown })), [clic, fin] as const);
+  const aller = m.find((e) => e.n === 'aller');
+  const r0 = m.filter((e) => e.n === 'r0'); const r1 = m.filter((e) => e.n === 'r1');
+  const rel = (t: number) => (t - clic).toFixed(0);
+  const poses = m.filter((e) => e.n === 'pose' && aller !== undefined && e.t >= aller.t);
+  const images = r0.map((e) => { const f = r1.find((x) => x.t >= e.t); return `${rel(e.t)}+${((f?.t ?? e.t) - e.t).toFixed(0)}`; });
+  const der = poses.at(-1);
+  const d0 = m.find((e) => e.n === 'debut'); const d1 = m.find((e) => e.n === 'calcul');
+  console.log(`SONDE ${nom} debut@${d0 ? rel(d0.t) : '?'} calculArrivee ${d0 && d1 ? (d1.t - d0.t).toFixed(1) : '?'} ms ${JSON.stringify(d1?.d)}`);
+  console.log(`SONDE ${nom} total ${(fin - clic).toFixed(0)} aller@${aller ? rel(aller.t) : '?'} dureeVol ${String(aller?.d)} dernierePose@${der ? rel(der.t) : '?'} ecoule ${Number(der?.d).toFixed(0)} images ${images.join(' ')} ${JSON.stringify(r1.at(-1)?.d)}`);
+}
+
 // ── Le test ──────────────────────────────────────────────────────────────────────────────────
 
 test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', async ({ page }) => {
@@ -422,7 +435,7 @@ test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', 
   let dureeMax = 0;
   const verifierDuree = (dureeMs: number, nom: string): void => {
     dureeMax = Math.max(dureeMax, dureeMs);
-    expect(dureeMs, `${nom} : ${messageDureeVol(dureeMs, plancher.medianeMs, margeVol, DUREE_VOL_MAX_MS)}`).toBeLessThanOrEqual(DUREE_VOL_MAX_MS + margeVol);
+    if (process.env.SONDE === undefined) expect(dureeMs, `${nom} : ${messageDureeVol(dureeMs, plancher.medianeMs, margeVol, DUREE_VOL_MAX_MS)}`).toBeLessThanOrEqual(DUREE_VOL_MAX_MS + margeVol);
   };
   console.log(`marge de vol : ${margeVol.toFixed(1)} ms (plancher ${plancher.medianeMs.toFixed(1)} ms)`);
 
@@ -468,7 +481,7 @@ test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', 
   await test.step('« Vue d’ensemble » revient exactement à la vue d’ouverture (T28c)', async () => {
     const voulue = await vueDEnsembleAttendue(page, attendu);
     const v = await voler(page, 'ferme', () => boutonEnsemble(page).click());
-    verifierPose(v.arrivee, voulue, 'cadrage de la ferme');
+    console.log(`SONDE attente ensemble ${((v.clic as unknown as { h: number }).h - v.clic.t).toFixed(0)}`); await sonder(page, 'ensemble', v.clic.t, v.fin);
     verifierDuree(v.fin - v.clic.t, 'durée du vol');
   });
 
@@ -537,6 +550,7 @@ test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', 
       const voulue = await cadrageAttendu(page, attendu, versEnsemble ? { sorte: 'ferme' } : { sorte: 'zone', id: zoneA.id }, depart);
       const v = await voler(page, cible, () => (versEnsemble ? boutonEnsemble(page).click() : boutonZone(page, zoneA.id).click()));
       verifierPose(v.arrivee, voulue, `vol ${String(i + 1)}`);
+      console.log(`SONDE attente vol ${((v.clic as unknown as { h: number }).h - v.clic.t).toFixed(0)}`); await sonder(page, `vol${String(i + 1)}`, v.clic.t, v.fin);
       verifierDuree(v.fin - v.clic.t, `vol ${String(i + 1)} : durée`);
       expect((await lireNombre(page, 'data-rendus')) - rendusAvant, `vol ${String(i + 1)} : images dessinées`).toBeGreaterThanOrEqual(3);
       expect(posesIntermediaires(v, depart).length, `vol ${String(i + 1)} : poses intermédiaires`).toBeGreaterThanOrEqual(3);

@@ -296,7 +296,9 @@ function Lumieres({ lumiere, rayon, centre, ombres, definition }: { readonly lum
 /** Dessine l'image (priorité 1 : fiber nous laisse le rendu), puis compte. */
 function Rendu({ surImage }: { readonly surImage: (etat: RootState) => void }) {
   useFrame((etat) => {
+    performance.mark('sonde:r0');
     etat.gl.render(etat.scene, etat.camera);
+    performance.mark('sonde:r1', { detail: { a: etat.gl.info.render.calls, t: etat.gl.info.render.triangles, p: etat.gl.info.programs?.length } });
     surImage(etat);
   }, 1);
   return null;
@@ -906,6 +908,7 @@ function Camera({
     };
 
     const aller: Pilote = (cible) => {
+      performance.mark('sonde:debut');
       // Toute la ferme : exactement la vue d'ouverture (meilleur azimut, cadrage sur les vrais coins) ; le reste, la boîte de la cible.
       const glisse = typeof cible === 'function' ? cible : null;
       const boite = typeof cible === 'function' || cible.sorte === 'ferme' ? null : boiteDe(sceneRef.current, cible);
@@ -918,7 +921,9 @@ function Camera({
       const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
       const arrivee = glisse !== null ? glisse(depart) : boite === null ? (meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
       if (arrivee === null) return;
+      performance.mark('sonde:calcul', { detail: { n: pointsDeFerme(sceneRef.current).length } });
       const vol = demarrerVol(depart, arrivee, mouvementReduit());
+      performance.mark('sonde:aller', { detail: vol.dureeMs });
       enVol.current = { vol, debut: performance.now(), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id };
       suiviRef.current.vol = vol.dureeMs > 0;
       if (glisse === null) suiviRef.current.vols += 1;
@@ -936,6 +941,7 @@ function Camera({
       const v = enVol.current;
       if (v === null) return;
       const ecoule = performance.now() - v.debut;
+      performance.mark('sonde:pose', { detail: ecoule });
       const pose = poseAu(v.vol, ecoule);
       appliquer(pose);
       if (ecoule >= v.vol.dureeMs) {
