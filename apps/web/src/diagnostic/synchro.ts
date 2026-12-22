@@ -1,7 +1,7 @@
 /**
  * T10 — page de diagnostic de la synchro (hors navigation, hors service worker) :
  * `/diagnostic/synchro.html?ferme=<id>` (T10c : `&serie=<id>` ; T10e :
- * `&plan=<itineraireId>&saison=<saisonId>&planches=<id>,<id>` ; T23 : `&espece=<especeId>`). Sert au test de bout en bout (e2e-synchro/) et à
+ * `&plan=<itineraireId>&saison=<saisonId>&planches=<id>,<id>` ; T23 : `&espece=<especeId>` ; T111 : `&decor=oui`). Sert au test de bout en bout (e2e-synchro/) et à
  * vérifier la synchro sur un vrai téléphone.
  *
  * Tout passe par la porte de @planif/sync, ouverte par src/donnees : la page n'importe jamais
@@ -15,6 +15,7 @@ import { urlApi } from '../connexion/client.ts';
 import { deconnecterAvecConfirmation } from '../connexion/deconnexion.ts';
 import { lireSession, stockageNavigateur } from '../connexion/session.ts';
 import { ouvrirDonnees } from '../donnees/index.ts';
+import { brancherSectionDecor } from './decor-plan.ts';
 import { brancherSectionItineraires } from './itineraires.ts';
 import { brancherSectionPlanSerie } from './plan-serie.ts';
 import { brancherSectionSerie } from './stock-serie.ts';
@@ -248,6 +249,9 @@ function demarrer(): void {
   if (MOTIF_UUID.test(espece)) {
     brancherSectionItineraires({ porte: donnees.porte, fermeId, especeId: espece.toLowerCase(), afficherErreur });
   }
+
+  // T111 : section « Arbres et bassins », inerte (cachée) sans le paramètre `decor`.
+  if (parametres.get('decor') === 'oui') brancherSectionDecor({ porte: donnees.porte, fermeId, afficherErreur });
 
   // Transactions pas encore envoyées au serveur (T10c).
   const enAttente = element('en-attente', HTMLElement);
