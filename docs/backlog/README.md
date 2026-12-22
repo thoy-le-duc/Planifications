@@ -256,7 +256,13 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T106](T106-irrigation-en-direct.md) | Irrigation en direct : l'application d'irrigation envoie, Planifications reçoit — **critique** | T57, T103, T09, T94 | à faire |
 | [T111](T111-arbres-haies-bassins.md) | Arbres, haies, bassins et cours : plan, import et 3D — **critique** | T95, T61, T101 | fait |
 | [T111b](T111b-retirer-arbres-groupe.md) | Plan : retirer des arbres par groupe, vider un grand plan (suite de T111) — **critique** | T111, T97 | à faire |
+| [T119](T119-3d-toucher-planche.md) | 3D : toucher une planche, voir ce qui y pousse, planter ici | T117, T12, T05 | à faire |
+| [T120](T120-3d-voyager-dans-le-temps.md) | 3D : aller en avril prochain, voir ce qui est à prévoir (semences, plants) | T119 | à faire |
+| [T121](T121-3d-en-premier.md) | La 3D en premier : l'onglet Planches s'ouvre dessus, sans attendre | T119, T120 | à faire |
+| [T122](T122-3d-dans-la-ferme.md) | 3D : être dans la ferme, plus fluide et plus belle | T119 | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
+
+**Ordre du 2026-12-22 (la 3D devient l'outil de travail)** : Théophane veut planifier dans la 3D plutôt que dans un tableau. T119, T120, T121, T122 dans cet ordre, l'un après l'autre (mêmes fichiers), puis la dictée (T107b, T105), dont le résultat se verra dans la 3D. T111b et tout nouveau décor passent après.
 
 **Ordre du 2026-12-21** : T117 d'abord (« plein d'informations à l'écran qui empêchent de naviguer », Théophane), puis T111.
 
