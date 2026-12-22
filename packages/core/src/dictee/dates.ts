@@ -1,0 +1,121 @@
+/**
+ * T105 — date d'une phrase dictée. Le modèle ne calcule JAMAIS de date : il rend le jour nommé ou la
+ * semaine tels que dictés (« jeudi », « lundi prochain », « semaine 15 ») dans `quand`, et le temps du
+ * verbe (`temps`) ; ce fichier seul en tire une date. Ce qui peut se lire de deux façons n'est pas
+ * tranché : `possibles` porte les dates à proposer, l'utilisateur choisit.
+ */
+import { ajouterJours, dateDepuisJourAbsolu, ecartEnJours, estDateValide, jourAbsolu, lundiDeSemaine, nombreSemainesIso, semaineIso, type DateCalendaire } from '../dates/index.ts';
+import { motsDe } from './noms.ts';
+
+export type TempsDicte = 'passe' | 'futur';
+export type ProblemeDate = 'date_ambigue' | 'date_passee' | 'date_future' | 'date_incomprise';
+
+export interface DateDictee {
+  readonly date: DateCalendaire;
+  /** Dates à proposer quand `probleme` est posé, la plus vraisemblable d'abord. */
+  readonly possibles: readonly DateCalendaire[];
+  readonly probleme: ProblemeDate | null;
+}
+
+export interface QuandDicte {
+  readonly quand: string | null;
+  readonly decalageJours: number | null;
+  readonly temps: TempsDicte | null;
+  /** Une récolte ou un travail fait ne peut pas être à venir. */
+  readonly dejaFait: boolean;
+}
+
+const JOURS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
+const RELATIFS: Readonly<Record<string, number>> = { 'aujourd hui': 0, demain: 1, 'apres demain': 2, hier: -1, 'avant hier': -2 };
+
+const PETITS_MOTS = new Set(['le', 'la', 'l', 'du', 'de', 'des', 'en', 'ce', 'cette', 'pour', 'au', 'a']);
+
+const lundiDe = (d: DateCalendaire): DateCalendaire => {
+  const s = semaineIso(d);
+  return lundiDeSemaine(s.annee, s.semaine);
+};
+const deux = (n: number): string => String(n).padStart(2, '0');
+
+/** Lectures possibles de la phrase, la plus probable d'abord ; [] si elle ne se lit pas. */
+function lectures(quand: string, aujourdhui: DateCalendaire, temps: TempsDicte | null): DateCalendaire[] {
+  let t = motsDe(quand)
+    .filter((m) => !PETITS_MOTS.has(m))
+    .join(' ')
+    .replace(/ (matin|soir|apres midi)$/, '');
+  const relatif = RELATIFS[t];
+  if (relatif !== undefined) return [ajouterJours(aujourdhui, relatif)];
+
+  const jour = JOURS.findIndex((j) => t.split(' ').includes(j));
+  if (jour >= 0) t = t.split(' ').filter((m) => m !== JOURS[jour]).join(' ');
+  const cetteAnnee = semaineIso(aujourdhui).annee;
+  // Une semaine sans jour : son lundi ; la semaine en cours : aujourd'hui.
+  const dansLaSemaine = (lundi: DateCalendaire): DateCalendaire => (jour < 0 && lundi === lundiDe(aujourdhui) ? aujourdhui : ajouterJours(lundi, Math.max(0, jour)));
+
+  if (t === 'semaine') return [dansLaSemaine(lundiDe(aujourdhui))];
+  if (/^semaine (prochaine|suivante)$/.test(t)) return [dansLaSemaine(ajouterJours(lundiDe(aujourdhui), 7))];
+  if (/^semaine (derniere|passee|precedente)$/.test(t)) return [dansLaSemaine(ajouterJours(lundiDe(aujourdhui), -7))];
+
+  const semaine = /^(?:semaine|s) ?(\d{1,2})(?: (\d{4}))?$/.exec(t);
+  if (semaine !== null) {
+    const numero = Number(semaine[1]);
+    const annees = semaine[2] === undefined ? [cetteAnnee, cetteAnnee + 1, cetteAnnee - 1] : [Number(semaine[2])];
+    return parTemps(annees.filter((a) => a >= 2000 && a <= 2100 && numero >= 1 && numero <= nombreSemainesIso(a)).map((a) => dansLaSemaine(lundiDeSemaine(a, numero))), aujourdhui, temps);
+  }
+
+  const mois = /^(\d{1,2})(?:er)? (\d{1,2}|[a-z]+)(?: (\d{4}))?$/.exec(t);
+  if (mois !== null) {
+    const m = /^\d/.test(mois[2] ?? '') ? Number(mois[2]) : MOIS.indexOf(mois[2] ?? '') + 1;
+    const an = Number(aujourdhui.slice(0, 4));
+    const annees = mois[3] === undefined ? [an, an + 1, an - 1] : [Number(mois[3])];
+    return parTemps(annees.map((a) => `${String(a)}-${deux(m)}-${deux(Number(mois[1]))}`).filter((d): d is DateCalendaire => estDateValide(d)), aujourdhui, temps);
+  }
+
+  if (jour < 0) return [];
+  const ceJour = dansLaSemaine(lundiDe(aujourdhui));
+  const avant = ecartEnJours(aujourdhui, ceJour) < 0 ? ceJour : ajouterJours(ceJour, -7);
+  const apres = ecartEnJours(aujourdhui, ceJour) > 0 ? ceJour : ajouterJours(ceJour, 7);
+  // « jeudi prochain » dit un lundi : celui de cette semaine, ou le suivant ? Les deux se disent.
+  if (/^(prochain|suivant)$/.test(t)) return apres === ceJour ? [apres, ajouterJours(apres, 7)] : [apres];
+  if (/^(dernier|passe)$/.test(t)) return avant === ceJour ? [avant, ajouterJours(avant, -7)] : [avant];
+  if (t !== '') return [];
+  // Le jour même : aujourd'hui, ou à une semaine d'ici.
+  if (ceJour === aujourdhui) return temps === 'passe' ? [aujourdhui, avant] : [aujourdhui, apres];
+  return temps === 'passe' ? [avant] : temps === 'futur' ? [apres] : [avant, apres];
+}
+
+/** Une date sans année : la plus proche dans le sens du verbe ; sans temps, à venir d'abord. */
+function parTemps(dates: readonly DateCalendaire[], aujourdhui: DateCalendaire, temps: TempsDicte | null): DateCalendaire[] {
+  if (dates.length <= 1) return [...dates];
+  const ecart = (d: DateCalendaire) => ecartEnJours(aujourdhui, d);
+  const proches = [...dates].sort((a, b) => Math.abs(ecart(a)) - Math.abs(ecart(b)));
+  const passee = proches.find((d) => ecart(d) <= 0);
+  const aVenir = proches.find((d) => ecart(d) >= 0);
+  const [premiere, seconde] = temps === 'passe' ? [passee, null] : temps === 'futur' ? [aVenir, null] : [proches[0], proches[0] === passee ? aVenir : null];
+  // À venir mais la semaine de cette année est déjà passée : dit, pas décidé (cette année, l'an prochain).
+  if (temps === 'futur' && passee !== undefined && passee !== aVenir && aVenir !== undefined && ecart(passee) > -183) return [passee, aVenir];
+  return [premiere, seconde].filter((d): d is DateCalendaire => d !== undefined && d !== null);
+}
+
+export function dateDictee(q: QuandDicte, aujourdhui: DateCalendaire): DateDictee {
+  const temps = q.dejaFait ? 'passe' : q.temps;
+  const quand = q.quand?.trim() ?? '';
+  if (quand === '') {
+    const date = ajouterJours(aujourdhui, q.decalageJours ?? 0);
+    return juger([date], aujourdhui, q);
+  }
+  const lues = [...new Set(lectures(quand, aujourdhui, temps))];
+  return lues.length === 0 ? { date: aujourdhui, possibles: [aujourdhui], probleme: 'date_incomprise' } : juger(lues, aujourdhui, q);
+}
+
+function juger(lues: readonly DateCalendaire[], aujourdhui: DateCalendaire, q: QuandDicte): DateDictee {
+  const [date = aujourdhui] = lues;
+  const ecart = ecartEnJours(aujourdhui, date);
+  const possibles = lues;
+  if (q.dejaFait && ecart > 0) return { date, possibles: [aujourdhui], probleme: 'date_future' };
+  if (!q.dejaFait && q.temps === 'futur' && ecart < 0) return { date, possibles: lues.length > 1 ? [...lues].reverse() : [aujourdhui], probleme: 'date_passee' };
+  return { date, possibles, probleme: lues.length > 1 ? 'date_ambigue' : null };
+}
+
+/** Lundi de la semaine `n` semaines après celle de `date` (première semaine libre). */
+export const lundiApres = (date: DateCalendaire, n: number): DateCalendaire => dateDepuisJourAbsolu(jourAbsolu(lundiDe(date)) + 7 * n);
