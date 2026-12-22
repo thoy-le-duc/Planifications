@@ -3,6 +3,7 @@ import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import type { Pose } from '../src/ecrans/plan3d/test/contrat-camera.ts';
 import { TESTID_A_PIED as A } from '../src/ecrans/plan3d/test/contrat-allee.ts';
 import { TESTID_FICHE as F } from '../src/ecrans/plan3d/test/contrat-planche.ts';
+import { cocherCalques } from './calques-3d.ts';
 import { CLE_REGLAGE_QUALITE } from '../src/ecrans/plan3d/qualite-3d.ts';
 
 /**
@@ -139,11 +140,51 @@ test('T122c : voir de près, regarder, avancer, toucher une planche, remonter', 
   expect((await pose(page)).position.y).toBeCloseTo(enHaut.position.y, 0);
 });
 
+test('T122c : au sol, ni une autre semaine ni une autre qualité ne déplacent ; animations réduites : aucun vol', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await ouvrirLa3d(page);
+  // Tout passage de `data-vol` à « oui » serait un vol.
+  await toile(page).evaluate((t) => {
+    new MutationObserver(() => {
+      if (t.dataset.vol === 'oui') document.body.dataset.volVu = 'oui';
+    }).observe(t, { attributeFilter: ['data-vol'] });
+  });
+  await descendre(page, 'PC-');
+  expect(await page.evaluate(() => document.body.dataset.volVu)).toBeUndefined();
+  const avant = await pose(page);
+  await page.getByTestId('deplier-3d').click();
+  await page.getByTestId('curseur-semaine').fill('50');
+  await page.getByTestId('plus-3d').click();
+  const rendu = await page.getByTestId(TESTID_3D.vue).getAttribute('data-qualite');
+  await page.getByTestId('qualite-3d').selectOption(rendu === 'belle' ? 'champ' : 'belle');
+  await expect(page.getByTestId(TESTID_3D.vue)).not.toHaveAttribute('data-qualite', rendu ?? '');
+  await expect(toile(page)).toHaveAttribute('data-camera', /position/, { timeout: DELAI_MS });
+  await expect.poll(async () => ecart(avant, await pose(page)), { timeout: DELAI_MS }).toBeLessThan(0.001);
+  expect((await pose(page)).position.y).toBeCloseTo(1.65, 2);
+  await expect(toile(page)).toHaveAttribute('data-a-pied', 'oui');
+
+  // « Voir de près » dans la fiche d'une serre : dedans, sur une autre place.
+  await page.getByTestId('plus-3d').click();
+  await page.getByTestId('replier-3d').click();
+  await cocherCalques(page, 'Noms');
+  await page.locator('[data-testid="repere-abri-3d"][aria-label^="Tunnel 1"]').dispatchEvent('click');
+  await page.getByTestId('fiche-abri-3d').getByTestId(A.voir).tap();
+  await expect.poll(async () => ecart(avant, await pose(page)), { timeout: DELAI_MS }).toBeGreaterThan(5);
+  expect((await pose(page)).position.y).toBeCloseTo(1.65, 2);
+  expect(await page.evaluate(() => document.body.dataset.volVu)).toBeUndefined();
+
+  // « Plan » referme la 3D, et l'historique revient où il était.
+  await page.getByTestId('retour-2d').click();
+  await expect(page.getByTestId(TESTID_3D.vue)).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => JSON.stringify(window.history.state))).not.toContain('planifAPied');
+});
+
 test('T122c : captures au sol', async ({ page }) => {
   test.skip(!CAPTURES, 'CAPTURES=1');
   test.setTimeout(400_000);
-  await ouvrirLa3d(page, Number(process.env.SEMAINE ?? '24'));
-  for (const [code, nom] of (process.env.PLANCHES ?? 'PC-:allee-plein-champ,T1-:interieur-serre').split(',').map((s) => s.split(':') as [string, string])) {
+  await ouvrirLa3d(page, Number(process.env.SEMAINE ?? '50'));
+  for (const [code, nom] of (process.env.PLANCHES ?? 'PC-P03:allee-plein-champ,T2-P07:interieur-serre').split(',').map((s) => s.split(':') as [string, string])) {
     await descendre(page, code);
     await page.waitForTimeout(3000);
     await capture(page, nom);
