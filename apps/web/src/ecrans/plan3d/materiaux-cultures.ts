@@ -13,9 +13,11 @@ import { COUVERT_DEBUT, PLANTS_ENTIERS } from './peuplement.ts';
 export interface Uniformes {
   readonly uOeil: { value: Vector3 };
   readonly uPortee: { value: number };
+  /** Distance (m) à laquelle un plant d'un mètre cesse de se dessiner un à un. */
+  readonly uLisible: { value: number };
   readonly uTemps: { value: number };
 }
-export const uniformes = (): Uniformes => ({ uOeil: { value: new Vector3() }, uPortee: { value: 0 }, uTemps: { value: 0 } });
+export const uniformes = (): Uniformes => ({ uOeil: { value: new Vector3() }, uPortee: { value: 0 }, uLisible: { value: 0 }, uTemps: { value: 0 } });
 
 const n1 = (x: number): string => x.toFixed(3);
 
@@ -42,12 +44,12 @@ function brancher(m: Material, cle: string, u: Uniformes, transformer: (s: Nuanc
 const PLANT_ENTETE = `
 attribute vec3 teinte; attribute vec3 ancre; attribute vec4 partie;
 attribute vec4 iA, iB, iC, iF, iE;
-uniform vec3 uOeil; uniform float uPortee; uniform float uTemps;
+uniform vec3 uOeil; uniform float uPortee; uniform float uLisible; uniform float uTemps;
 varying vec3 vCouleur;
 `;
 const plantCorps = (vent: boolean): string => `
 float sorte = partie.x;
-float montre = 1. - smoothstep(${n1(PLANTS_ENTIERS)}, 1., distance(iA.xyz, uOeil) / max(uPortee, 1e-3));
+float montre = 1. - smoothstep(${n1(PLANTS_ENTIERS)}, 1., distance(iA.xyz, uOeil) / max(min(uPortee, uLisible * iE.w), 1e-3));
 float organe = smoothstep(partie.y - .14, partie.y + .02, iB.w);
 if (sorte > .5 && sorte < 1.5) organe *= iF.w * (1. - .35 * partie.z * (1. - iE.x));
 if (sorte > 2.5) organe *= iE.y;
@@ -95,7 +97,7 @@ const COUVERT_CORPS = `
 float le = position.x * iB.x; float t = position.y; float a = t * 1.5708;
 float u = iC.w + le + iB.x * .5;
 float haie = step(.5, iE.x) * step(iE.x, 1.5); float plafond = step(1.5, iE.x);
-float monte = smoothstep(${n1(COUVERT_DEBUT)}, ${n1(PLANTS_ENTIERS)}, distance(iA.xyz + vec3(le * cos(iA.w), iB.y, -le * sin(iA.w)), uOeil) / max(uPortee, 1e-3));
+float monte = smoothstep(${n1(COUVERT_DEBUT)}, ${n1(PLANTS_ENTIERS)}, distance(iA.xyz + vec3(le * cos(iA.w), iB.y, -le * sin(iA.w)), uOeil) / max(min(uPortee, uLisible * max(iB.z, iB.y * .25)), 1e-3));
 float forme = mix(.8, .32, haie);
 float cy = pow(max(cos(a), 0.), forme); float cz = sign(t) * pow(abs(sin(a)), mix(1., .55, haie));
 float vague = bruit(vec2(u * 1.7 + iE.w, t * 1.3 + 7.)) - .5;
@@ -109,7 +111,7 @@ vec3 transformed = iA.xyz + vec3(lieu.x * ca + lieu.z * sa, lieu.y, lieu.z * ca 
 `;
 const COUVERT_ENTETE = `
 attribute vec4 iA, iB, iC, iF, iE;
-uniform vec3 uOeil; uniform float uPortee;
+uniform vec3 uOeil; uniform float uPortee; uniform float uLisible;
 varying vec4 vC; varying vec4 vF; varying vec4 vE; varying vec4 vLieu; varying vec3 vRang; varying vec2 vFlanc;
 ${BRUIT}`;
 const COUVERT_NORMALE = `

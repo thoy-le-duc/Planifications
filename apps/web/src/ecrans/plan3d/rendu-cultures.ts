@@ -18,16 +18,16 @@ import { COULEUR_BOIS_3D } from '../../ui/jetons.ts';
 /** Triangles des plants proches, au plus, selon la qualité et la largeur de l'écran. */
 export const ENVELOPPE_PLANTS: Readonly<Record<DetailPlant, { readonly large: number; readonly etroit: number }>> = {
   belle: { large: 260_000, etroit: 200_000 },
-  champ: { large: 24_000, etroit: 14_000 },
+  champ: { large: 30_000, etroit: 20_000 },
 };
 /** Triangles du couvert de toute la ferme, au plus : les tronçons s'allongent pour y tenir. */
 export const ENVELOPPE_COUVERT: Readonly<Record<DetailPlant, number>> = { belle: 48_000, champ: 9_000 };
 /** Mailles d'un tronçon du couvert, le long et en travers. */
 const MAILLES: Readonly<Record<DetailPlant, readonly [number, number]>> = { belle: [6, 6], champ: [3, 4] };
 const TRONCON_MIN_M = 4;
-/** Un plant de 30 cm plus petit que ce nombre de pixels ne se dessine plus un à un. */
+/** Un plant se dessine un à un tant qu'il fait ce nombre de pixels de large (ou quatre fois plus de haut). */
 const PLANT_LISIBLE_PX = 3;
-const PORTEE_MAX_M = 80;
+const PORTEE_MAX_M = 250;
 /** En « Belle », le détail complet jusqu'à cette part de la portée ; au-delà, la silhouette allégée. */
 const PART_FINE = 0.42;
 /** Les plants se rechoisissent quand la caméra a bougé de cette part de sa distance au sol (m au moins) ou tourné de cet angle. */
@@ -147,6 +147,8 @@ interface RangVu {
   /** Triangles d'un plant, de près et plus loin. */
   readonly fin: number;
   readonly leger: number;
+  /** Portée propre à cette culture : au-delà, ses plants sont trop petits à l'écran. */
+  readonly lisible: number;
 }
 
 export interface BilanCultures {
@@ -154,7 +156,7 @@ export interface BilanCultures {
   readonly fruits: number;
   readonly silhouettes: number;
   readonly portee: number;
-  /** Planches dont les plants se dessinent un à un, entiers, en leur milieu. */
+  /** Planches dont les plants se dessinent un à un, entiers, au moins au plus près. */
   readonly enDetail: ReadonlySet<string>;
 }
 
@@ -235,19 +237,19 @@ export class RenduCultures {
 
   /** Pieds de gouttière, piquets et fils des cultures palissées, poteaux et traverses des pergolas : un seul maillage. */
   private palisser(): void {
-    const pieces: { x: number; y: number; z: number; angle: number; long: number; e: number; couche: boolean; couleur: string }[] = [];
+    const pieces: { x: number; y: number; z: number; angle: number; long: number; e: number; couche: boolean; couleur: string | number }[] = [];
     const BOIS = COULEUR_BOIS_3D;
     for (const p of this.peuplements) {
       const cos = Math.cos(p.angle);
       const sin = Math.sin(p.angle);
       const lieu = (dx: number, dz: number): { x: number; z: number } => ({ x: p.x + dx * cos + dz * sin, z: p.z - dx * sin + dz * cos });
-      const fil = (dz: number, y: number, e: number, couleur: string): void => {
+      const fil = (dz: number, y: number, e: number, couleur: string | number): void => {
         pieces.push({ ...lieu(-p.longueur / 2, dz), y, angle: p.angle, long: p.longueur, e, couche: true, couleur });
       };
-      const piquets = (n: number, dz: number, h: number, e: number, couleur: string): void => {
+      const piquets = (n: number, dz: number, h: number, e: number, couleur: string | number): void => {
         for (let k = 0; k < n; k += 1) pieces.push({ ...lieu(n === 1 ? 0 : (k / (n - 1) - 0.5) * (p.longueur - 0.1), dz), y: 0, angle: 0, long: h, e, couche: false, couleur });
       };
-      if (p.surelevationM > 0) for (const dz of [-0.3, 0.3]) piquets(piedsDeGouttiere(p.longueur), dz * p.largeur, p.surelevationM, 0.05, '#C9CDC8');
+      if (p.surelevationM > 0) for (const dz of [-0.3, 0.3]) piquets(piedsDeGouttiere(p.longueur), dz * p.largeur, p.surelevationM, 0.05, 0xc9cdc8);
       if (p.profil === PROFIL.plafond) {
         const l = Math.max(p.largeurPlantM, p.largeur) / 2;
         for (const c of [-0.92, 0.92]) {
@@ -259,7 +261,7 @@ export class RenduCultures {
         const h = Math.max(Math.min(1.9, p.sousBacheM), p.hauteurM * 1.02);
         for (const r of p.rangs) {
           piquets(Math.max(2, Math.round(p.longueur / 6) + 1), r.dz, h, 0.05, BOIS);
-          fil(r.dz, h, 0.018, '#D9DCD6');
+          fil(r.dz, h, 0.018, 0xd9dcd6);
         }
       }
     }
@@ -294,7 +296,8 @@ export class RenduCultures {
       const sin = Math.sin(p.angle);
       const rayon = Math.hypot(p.longueur, p.largeur) / 2;
       const d = Math.hypot(p.x - ox, p.z - oz);
-      if (d - rayon > PORTEE_MAX_M) continue;
+      const lisible = Math.min(PORTEE_MAX_M, this.uniformes.uLisible.value * p.tailleVueM);
+      if (d - rayon > lisible) continue;
       const fin = mesureSilhouette(p.silhouette, this.detail).triangles;
       const leger = mesureSilhouette(p.silhouette, 'champ').triangles;
       const yMilieu = p.surelevationM + p.hauteurM / 2;
@@ -318,7 +321,7 @@ export class RenduCultures {
         const pied = (ox - cx) * cos - (oz - cz) * sin;
         const px = cx + pied * cos;
         const pz = cz - pied * sin;
-        vus.push({ p, r, u0, u1, pied, ecart2: (px - ox) ** 2 + (pz - oz) ** 2 + (oy - rang.y) ** 2, fin, leger });
+        vus.push({ p, r, u0, u1, pied, ecart2: (px - ox) ** 2 + (pz - oz) ** 2 + (oy - rang.y) ** 2, fin, leger, lisible });
       });
     }
     return vus;
@@ -326,7 +329,7 @@ export class RenduCultures {
 
   /** Bornes (k0, k1 exclu) des plants du rang à portée `portee`. */
   private static bornes(v: RangVu, portee: number): readonly [number, number] {
-    const demi = portee * portee - v.ecart2;
+    const demi = Math.min(portee, v.lisible) ** 2 - v.ecart2;
     const rang = v.p.rangs[v.r];
     if (demi <= 0 || rang === undefined) return [0, 0];
     const l = Math.sqrt(demi);
@@ -347,6 +350,8 @@ export class RenduCultures {
     this.matrice.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.champ.setFromProjectionMatrix(this.matrice);
 
+    // Un mètre vu à la distance d fait projection[5] × hauteur / 2 / d pixels.
+    this.uniformes.uLisible.value = (camera.projectionMatrix.elements[5] * hauteurPx) / (2 * PLANT_LISIBLE_PX);
     const vus = this.rangsVus(ox, oy, oz);
     const enveloppe = ENVELOPPE_PLANTS[this.detail][largeurPx < LARGEUR_ECRAN_ETROIT_PX ? 'etroit' : 'large'];
     const cout = (portee: number): number => vus.reduce((s, v) => {
@@ -354,9 +359,7 @@ export class RenduCultures {
       const [f0, f1] = RenduCultures.bornes(v, portee * PART_FINE);
       return s + (k1 - k0) * v.leger + (f1 - f0) * (v.fin - v.leger);
     }, 0);
-    // px par mètre à la distance d : projection[5] × hauteur / 2 / d.
-    const lisible = ((camera.projectionMatrix.elements[5]) * hauteurPx * 0.3) / (2 * PLANT_LISIBLE_PX);
-    let portee = Math.min(PORTEE_MAX_M, lisible);
+    let portee = vus.reduce((m, v) => Math.max(m, v.lisible), 0);
     if (cout(portee) > enveloppe) {
       let bas = 0;
       for (let i = 0; i < 12; i += 1) {
@@ -397,7 +400,8 @@ export class RenduCultures {
         prendre(v, f0, f1, 'belle');
         prendre(v, f1, k1, 'champ');
       } else prendre(v, k0, k1, 'champ');
-      if (v.ecart2 + v.pied ** 2 < (portee * PLANTS_ENTIERS) ** 2) enDetail.add(v.p.id);
+      const proche = Math.max(0, Math.abs(v.pied) - v.p.longueur / 2);
+      if (v.ecart2 + proche ** 2 < (Math.min(portee, v.lisible) * PLANTS_ENTIERS) ** 2) enDetail.add(v.p.id);
     }
     for (const [cle, lot] of this.lots) if (!besoins.has(cle)) lot.vider();
     for (const { lot, v, k0, k1, d } of morceaux) {

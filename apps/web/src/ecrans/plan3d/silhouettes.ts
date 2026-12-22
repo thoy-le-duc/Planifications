@@ -4,6 +4,7 @@
  * prend la silhouette de sa forme de croissance (T32a). Une illustration, pas une règle agronomique. Pur : ni React, ni three.
  */
 import type { FormePlant } from '@planif/core/croissance';
+import { enTexte } from './palette-3d.ts';
 
 export const SILHOUETTES = ['tomate', 'concombre', 'salade', 'carotte', 'racine', 'chou', 'courgette', 'coureuse', 'fraisier', 'poireau', 'oignon', 'asperge', 'turion', 'pivoine', 'kiwi', 'buisson', 'touffe', 'mais'] as const;
 export type Silhouette = (typeof SILHOUETTES)[number];
@@ -27,71 +28,71 @@ const PAR_FORME: Readonly<Record<FormePlant, Silhouette>> = {
 };
 export const silhouetteParForme = (forme: FormePlant): Silhouette => PAR_FORME[forme];
 
-/** Couleurs d'une espèce inconnue, selon sa silhouette. */
-const VERT = '#6FA542';
-const FRUIT_INCONNU = '#D9A53A';
+/** Teintes physiques de la scène, en nombres (./palette-3d.ts), pas des jetons de l'interface. Couleurs d'une espèce inconnue, selon sa silhouette. */
+const VERT = 0x6fa542;
+const FRUIT_INCONNU = 0xd9a53a;
 
 /** Débuts de noms (sans accent), du plus précis au plus général : le premier qui convient décide. */
-const ESPECES: readonly (readonly [string, Silhouette, string, string])[] = [
-  ['tomate', 'tomate', '#5C9440', '#E23A22'],
-  ['concombre', 'concombre', '#6BA83F', '#2F7A33'],
-  ['cornichon', 'concombre', '#6BA83F', '#4C8F3A'],
-  ['pois', 'concombre', '#86B85A', '#8CCB4B'],
-  ['aubergine', 'buisson', '#6F9A5A', '#4B2358'],
-  ['poivron', 'buisson', '#4F9A3C', '#E0341F'],
-  ['piment', 'buisson', '#4F9A3C', '#D9261C'],
-  ['pomme de terre', 'touffe', '#5F9440', '#F3EEDC'],
-  ['patate', 'touffe', '#5F9440', '#B9566A'],
-  ['courgette', 'courgette', '#5E9C3C', '#3F8A2E'],
-  ['melon', 'coureuse', '#76A84A', '#E3C878'],
-  ['pasteque', 'coureuse', '#6FA04A', '#2F6B35'],
-  ['potimarron', 'coureuse', '#5F9A3E', '#E2571E'],
-  ['butternut', 'coureuse', '#6C9F46', '#E5B878'],
-  ['courge', 'coureuse', '#6C9F46', '#E5A860'],
-  ['chicoree', 'salade', '#9CCB4C', '#DDEB8C'],
-  ['frisee', 'salade', '#A4D04E', '#E4EF93'],
-  ['scarole', 'salade', '#8CC24A', '#DDEB8C'],
-  ['laitue', 'salade', '#93CF46', '#D4EC7C'],
-  ['salade', 'salade', '#93CF46', '#D4EC7C'],
-  ['batavia', 'salade', '#9ED348', '#DDF08A'],
-  ['mache', 'salade', '#4F9A3E', '#7DBB55'],
-  ['roquette', 'salade', '#5FA83F', '#7DBB55'],
-  ['epinard', 'salade', '#3F8F3B', '#5FA84A'],
-  ['betterave', 'racine', '#5F9A48', '#8E2148'],
-  ['bette', 'salade', '#4A9A3C', '#F2F0DC'],
-  ['blette', 'salade', '#4A9A3C', '#F2F0DC'],
-  ['poiree', 'salade', '#4A9A3C', '#F2F0DC'],
-  ['basilic', 'touffe', '#62B23F', '#FFFFFF'],
-  ['persil', 'touffe', '#4FA33A', '#FFFFFF'],
-  ['celeri', 'touffe', '#69AD42', '#FFFFFF'],
-  ['carotte', 'carotte', '#6DB23C', '#F07A1C'],
-  ['panais', 'carotte', '#74AC45', '#F0E2B8'],
-  ['fenouil', 'carotte', '#86C060', '#EDF3D2'],
-  ['aneth', 'carotte', '#86C060', '#EDF3D2'],
-  ['radis', 'racine', '#6FB33E', '#E32A50'],
-  ['navet', 'racine', '#74B044', '#C9A0C8'],
-  ['rutabaga', 'racine', '#7CA978', '#C9A56A'],
-  ['poireau', 'poireau', '#5E9C78', '#F2F5E6'],
-  ['oignon', 'oignon', '#6DAA50', '#D9A03C'],
-  ['ail', 'oignon', '#7DAE5E', '#F2ECDD'],
-  ['echalote', 'oignon', '#6DAA50', '#B9684A'],
-  ['ciboul', 'oignon', '#5FA648', '#F2F5E6'],
-  ['chou-fleur', 'chou', '#6FA070', '#FBF6E2'],
-  ['chou fleur', 'chou', '#6FA070', '#FBF6E2'],
-  ['brocoli', 'chou', '#5F9A74', '#3F8A4A'],
-  ['chou kale', 'touffe', '#4F8F62', '#FFFFFF'],
-  ['kale', 'touffe', '#4F8F62', '#FFFFFF'],
-  ['chou rouge', 'chou', '#6F9488', '#7B3A72'],
-  ['chou', 'chou', '#74AE7C', '#BCDD8C'],
-  ['haricot', 'buisson', '#5FA83E', '#7CC04A'],
-  ['feve', 'touffe', '#79A86A', '#FFFFFF'],
-  ['mais', 'mais', '#5FA33A', '#F2C93A'],
-  ['artichaut', 'touffe', '#8FAE8A', '#8A6BB0'],
-  ['asperge', 'asperge', '#7DB552', '#8FB85A'],
-  ['frais', 'fraisier', '#4FA03C', '#EA2438'],
-  ['kiwi', 'kiwi', '#5E9E3E', '#8A6238'],
-  ['vigne', 'kiwi', '#74A83E', '#5B2F66'],
-  ['pivoine', 'pivoine', '#4A8F43', '#F277A6'],
+const ESPECES: readonly (readonly [string, Silhouette, number, number])[] = [
+  ['tomate', 'tomate', 0x5c9440, 0xe23a22],
+  ['concombre', 'concombre', 0x6ba83f, 0x2f7a33],
+  ['cornichon', 'concombre', 0x6ba83f, 0x4c8f3a],
+  ['pois', 'concombre', 0x86b85a, 0x8ccb4b],
+  ['aubergine', 'buisson', 0x6f9a5a, 0x4b2358],
+  ['poivron', 'buisson', 0x4f9a3c, 0xe0341f],
+  ['piment', 'buisson', 0x4f9a3c, 0xd9261c],
+  ['pomme de terre', 'touffe', 0x5f9440, 0xf3eedc],
+  ['patate', 'touffe', 0x5f9440, 0xb9566a],
+  ['courgette', 'courgette', 0x5e9c3c, 0x3f8a2e],
+  ['melon', 'coureuse', 0x76a84a, 0xe3c878],
+  ['pasteque', 'coureuse', 0x6fa04a, 0x2f6b35],
+  ['potimarron', 'coureuse', 0x5f9a3e, 0xe2571e],
+  ['butternut', 'coureuse', 0x6c9f46, 0xe5b878],
+  ['courge', 'coureuse', 0x6c9f46, 0xe5a860],
+  ['chicoree', 'salade', 0x9ccb4c, 0xddeb8c],
+  ['frisee', 'salade', 0xa4d04e, 0xe4ef93],
+  ['scarole', 'salade', 0x8cc24a, 0xddeb8c],
+  ['laitue', 'salade', 0x93cf46, 0xd4ec7c],
+  ['salade', 'salade', 0x93cf46, 0xd4ec7c],
+  ['batavia', 'salade', 0x9ed348, 0xddf08a],
+  ['mache', 'salade', 0x4f9a3e, 0x7dbb55],
+  ['roquette', 'salade', 0x5fa83f, 0x7dbb55],
+  ['epinard', 'salade', 0x3f8f3b, 0x5fa84a],
+  ['betterave', 'racine', 0x5f9a48, 0x8e2148],
+  ['bette', 'salade', 0x4a9a3c, 0xf2f0dc],
+  ['blette', 'salade', 0x4a9a3c, 0xf2f0dc],
+  ['poiree', 'salade', 0x4a9a3c, 0xf2f0dc],
+  ['basilic', 'touffe', 0x62b23f, 0xffffff],
+  ['persil', 'touffe', 0x4fa33a, 0xffffff],
+  ['celeri', 'touffe', 0x69ad42, 0xffffff],
+  ['carotte', 'carotte', 0x6db23c, 0xf07a1c],
+  ['panais', 'carotte', 0x74ac45, 0xf0e2b8],
+  ['fenouil', 'carotte', 0x86c060, 0xedf3d2],
+  ['aneth', 'carotte', 0x86c060, 0xedf3d2],
+  ['radis', 'racine', 0x6fb33e, 0xe32a50],
+  ['navet', 'racine', 0x74b044, 0xc9a0c8],
+  ['rutabaga', 'racine', 0x7ca978, 0xc9a56a],
+  ['poireau', 'poireau', 0x5e9c78, 0xf2f5e6],
+  ['oignon', 'oignon', 0x6daa50, 0xd9a03c],
+  ['ail', 'oignon', 0x7dae5e, 0xf2ecdd],
+  ['echalote', 'oignon', 0x6daa50, 0xb9684a],
+  ['ciboul', 'oignon', 0x5fa648, 0xf2f5e6],
+  ['chou-fleur', 'chou', 0x6fa070, 0xfbf6e2],
+  ['chou fleur', 'chou', 0x6fa070, 0xfbf6e2],
+  ['brocoli', 'chou', 0x5f9a74, 0x3f8a4a],
+  ['chou kale', 'touffe', 0x4f8f62, 0xffffff],
+  ['kale', 'touffe', 0x4f8f62, 0xffffff],
+  ['chou rouge', 'chou', 0x6f9488, 0x7b3a72],
+  ['chou', 'chou', 0x74ae7c, 0xbcdd8c],
+  ['haricot', 'buisson', 0x5fa83e, 0x7cc04a],
+  ['feve', 'touffe', 0x79a86a, 0xffffff],
+  ['mais', 'mais', 0x5fa33a, 0xf2c93a],
+  ['artichaut', 'touffe', 0x8fae8a, 0x8a6bb0],
+  ['asperge', 'asperge', 0x7db552, 0x8fb85a],
+  ['frais', 'fraisier', 0x4fa03c, 0xea2438],
+  ['kiwi', 'kiwi', 0x5e9e3e, 0x8a6238],
+  ['vigne', 'kiwi', 0x74a83e, 0x5b2f66],
+  ['pivoine', 'pivoine', 0x4a8f43, 0xf277a6],
 ];
 
 const normaliser = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
@@ -99,5 +100,5 @@ const normaliser = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, 
 export function allureDe(espece: string, forme: FormePlant): Allure {
   const nom = normaliser(espece);
   const e = ESPECES.find(([debut]) => nom.startsWith(debut));
-  return e === undefined ? { silhouette: PAR_FORME[forme], feuille: VERT, fruit: FRUIT_INCONNU } : { silhouette: e[1], feuille: e[2], fruit: e[3] };
+  return e === undefined ? { silhouette: PAR_FORME[forme], feuille: enTexte(VERT), fruit: enTexte(FRUIT_INCONNU) } : { silhouette: e[1], feuille: enTexte(e[2]), fruit: enTexte(e[3]) };
 }

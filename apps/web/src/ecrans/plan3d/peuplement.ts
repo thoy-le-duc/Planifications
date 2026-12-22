@@ -7,6 +7,7 @@
  * plant : la même planche a toujours le même aspect. Pur : ni React, ni three, ni horloge, ni hasard.
  */
 import { solDuRang } from './hauteurs-plants.ts';
+import { enTexte } from './palette-3d.ts';
 import type { PlantsPlanche } from './plants.ts';
 import { hauteurRendue, type BatimentScene, type VolumeScene } from './scene.ts';
 import { allureDe, type Silhouette } from './silhouettes.ts';
@@ -81,6 +82,8 @@ export interface Peuplement {
   readonly pas: number;
   readonly hauteurM: number;
   readonly largeurPlantM: number;
+  /** Taille apparente d'un plant (m) : sa largeur, ou le quart de sa hauteur. Même règle dans le nuanceur. */
+  readonly tailleVueM: number;
   /** De 0 (levée) à 1 (adulte). */
   readonly croissance: number;
   /** Part du rang que le feuillage couvre, de 0 à 1 : en dessous de 1, la terre se voit entre les plants. */
@@ -113,8 +116,8 @@ const marche = (a: number, b: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-const JEUNE_POUSSE = teinteDe('#A9D65C');
-const JAUNI = teinteDe('#C2A544');
+const JEUNE_POUSSE = teinteDe(enTexte(0xa9d65c));
+const JAUNI = teinteDe(enTexte(0xc2a544));
 /** Une planche teintée par un filtre garde un peu de son relief naturel. */
 const VOILE = 0.82;
 
@@ -169,6 +172,7 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
   const naturelle = meler(meler(teinteDe(allure.feuille), JEUNE_POUSSE, 0.45 * (1 - marche(0, 0.6, croissance))), JAUNI, 0.75 * jaune);
   const voile = teinte === null ? 0 : VOILE;
   const cible = teinte === null ? naturelle : teinteDe(teinte);
+  const hauteurM = Math.max(g.hauteurMin, Math.min(plafondM - p.surelevationM, plafond ? Math.max(p.structureM, p.hauteurM) : p.hauteurM * (1 - 0.12 * jaune)));
   return {
     id: p.id,
     silhouette,
@@ -183,7 +187,8 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
       return { dz, y: solDuRang(base, p.surelevationM, dz, v.largeur), nombre: n, debut: -v.longueur / 2 + reste / 2 + pas * (0.5 + (n < nombre ? decale : 0)) };
     }),
     pas,
-    hauteurM: Math.max(g.hauteurMin, Math.min(plafondM - p.surelevationM, plafond ? Math.max(p.structureM, p.hauteurM) : p.hauteurM * (1 - 0.12 * jaune))),
+    hauteurM,
+    tailleVueM: Math.max(largeurPlantM, hauteurM / 4),
     largeurPlantM,
     croissance,
     couverture: turion ? 0.3 : plafond ? marche(0, 0.5, croissance) : Math.min(1, largeurPlantM / pas) * (g.dense ?? 1) * (1 - 0.25 * jaune),
@@ -224,7 +229,7 @@ export function hauteurSousBache(v: VolumeScene, batiments: readonly BatimentSce
   return Math.max(0.3, libre);
 }
 
-/** Nombres par plant : (x, y, z, angle) (largeur, hauteur, organes, croissance) (feuille r v b, phase) (fruit r v b, taille) (maturité, floraison, voile, 0). */
+/** Nombres par plant : (x, y, z, angle) (largeur, hauteur, organes, croissance) (feuille r v b, phase) (fruit r v b, taille) (maturité, floraison, voile, taille vue). */
 export const FLOTTANTS_PLANT = 20;
 
 /** Les plants du rang `r`, dans l'ordre de la planche. Ils gardent place et orientation d'une semaine à l'autre. */
@@ -268,7 +273,7 @@ export function plantsDuRang(p: Peuplement, r: number): Float32Array {
         p.maturite,
         p.floraison,
         p.voile,
-        0,
+        p.tailleVueM,
       ],
       k * FLOTTANTS_PLANT,
     );
