@@ -49,6 +49,16 @@ export const TABLES_EXPORTEES: Readonly<Record<string, DescriptionTable>> = /* @
   }
 
   return {
+    arbre: table('Arbres de la ferme : haies, bois, vergers et arbres isolés dessinés sur le plan.', {
+      ferme_id: FERME_ID,
+      x_m: reel('position en mètres vers l’est dans le repère local de la ferme (depuis ferme.origine_plan)'),
+      y_m: reel('position en mètres vers le nord dans le repère local de la ferme (depuis ferme.origine_plan)'),
+      rayon_m: reel('rayon de la couronne en mètres'),
+      hauteur_m: reel('hauteur en mètres'),
+      sorte: texte('sorte d’arbre : feuillu, conifere, fruitier, noyer ou arbuste'),
+      groupe: texte('groupe de l’arbre, par exemple le nom d’une haie (facultatif)'),
+      ...HORODATAGE,
+    }),
     article_stock: table('Articles de stock : ce qui se compte en chambre froide ou au magasin.', {
       ferme_id: FERME_ID,
       espece_id: texte('espèce de l’article (voir espece.csv)'),
@@ -372,6 +382,13 @@ export const TABLES_EXPORTEES: Readonly<Record<string, DescriptionTable>> = /* @
     }),
     // Les types de la ferme seulement : la liste de départ (ferme_id nul) est celle du logiciel,
     // la même pour toutes les fermes, et les travaux exportés portent le libellé en clair.
+    surface_plan: table('Bassins et cours de la ferme, dessinés sur le plan (ce ne sont pas des zones de culture).', {
+      ferme_id: FERME_ID,
+      genre: texte('genre de surface : bassin ou cour'),
+      nom: texte('nom du bassin ou de la cour'),
+      contour: json('contour : liste JSON de points {x, y} en mètres dans le repère local de la ferme (x vers l’est, y vers le nord depuis ferme.origine_plan)'),
+      ...HORODATAGE,
+    }),
     type_intervention: table('Types d’intervention créés par la ferme, en plus de la liste de départ du logiciel (travail du sol, couverture, fertilisation, amendement, entretien).', {
       ferme_id: FERME_ID,
       categorie: texte('catégorie : travail du sol, couverture, fertilisation, amendement, entretien'),
