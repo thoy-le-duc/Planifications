@@ -70,7 +70,7 @@ import { QUARTS_PAR_JOUR, libelleHeure } from './soleil-3d.ts';
 import { useSoleil } from './soleil-hook.ts';
 import { MARQUE_LECTURE, piloterLecture, VITESSE_DEROULE_PAR_DEFAUT, VITESSES_DEROULE, type HorlogeDeroule, type PiloteDeroule, type VitesseDeroule } from './deroule.ts';
 import type { Plants } from './Plants.tsx';
-import { PanneauTravaux3d } from './PanneauTravaux.tsx';
+import type { ProprietesPanneauTravaux3d } from './PanneauTravaux.tsx';
 import { APlacer } from './APlacer.tsx';
 import { CouchePastilles, placerPastilles, type PastilleDessinee, type PointPose } from './Pastilles.tsx';
 import type { EtatVannes3d, ProprietesVannes3d } from './Vannes3d.tsx';
@@ -81,7 +81,8 @@ import { Commandes3d } from './Commandes3d.tsx';
 import { Etiquettes3d } from './Etiquettes3d.tsx';
 import type { EmplacementsCalques, ProprietesCalques3d } from './Calques3d.tsx';
 import { ecrireCalques, lireCalques, type Calques } from './calques.ts';
-import { distanceApresPincement, nomsLisibles } from './gestes-3d.ts';
+import { distanceApresPincement, nomsLisibles, seuilDeGlisse } from './gestes-3d.ts';
+import type { ProprietesChoixPlanche, Toucher } from './ChoixPlanche.tsx';
 import type { Camera as CameraThree } from 'three';
 import type { Masques } from '../aujourdhui/cache.ts';
 import type { LectureTravaux, pourDe, tachesVisibles, travauxDuJour3d, TravauxDuJour3d } from './travaux.ts';
@@ -123,6 +124,8 @@ export interface ProprietesVue3d {
    */
   readonly rangement?: { readonly outilId: string; readonly plancheId: string | null } | null;
   readonly surFermerRangement?: () => void;
+  /** T119 : « Planter ici » depuis la fiche d'une planche. Absent (ouvrier, lecture seule) : pas de bouton. */
+  readonly surPlanter?: ProprietesChoixPlanche['surPlanter'];
 }
 
 /** Marques de performance (e2e/vue-3d.e2e.ts) ; celle du module est posée par l'écran Planches (./entree.ts). */
@@ -184,8 +187,6 @@ function reserveEcran(hauteurToile: number, replie: boolean): Reserve | undefine
   if (!(hauteurToile > 0) || typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 1023px)').matches) return undefined;
   return { haut: HAUT_RESERVE_PX / hauteurToile, bas: (replie ? BAS_RESERVE_REPLIE_PX : BAS_RESERVE_PX) / hauteurToile };
 }
-/** Un clic est un appui relâché sans avoir glissé de plus de tant de pixels (T29). */
-const SEUIL_CLIC_PX = 4;
 
 const MESSAGE_TROP_LENTE = 'La vue 3D est trop lente sur cet appareil : retour au plan en 2D.';
 const MESSAGE_ERREUR = 'La vue 3D s’est arrêtée (carte graphique indisponible) : retour au plan en 2D.';
@@ -770,7 +771,8 @@ interface VolEnCours {
 }
 
 /** Les pilotes de la caméra, donnés à la vue pour ses boutons : voler vers une cible. */
-type Pilote = (cible: CibleVol) => void;
+/** T119 : une cible donnée en fonction dit elle-même où arriver (un simple glissement, sans boîte à cadrer). */
+type Pilote = (cible: CibleVol | ((depart: Pose) => Pose)) => void;
 
 /** `prefers-reduced-motion: reduce`, relu à chaque vol (le réglage peut changer sans recharger). */
 function mouvementReduit(): boolean {
@@ -791,6 +793,7 @@ function Camera({
   boites,
   suiviRef,
   piloteRef,
+  toucherRef,
   surGlisse,
 }: {
   readonly rayon: number;
@@ -801,6 +804,7 @@ function Camera({
   readonly boites: readonly BoiteZone[];
   readonly suiviRef: RefObject<Suivi>;
   readonly piloteRef: RefObject<Pilote | null>;
+  readonly toucherRef: RefObject<Toucher | null>;
   readonly surGlisse: (enCours: boolean) => void;
 }) {
   const lireEtat = useThree((s) => s.get);
@@ -903,20 +907,21 @@ function Camera({
 
     const aller: Pilote = (cible) => {
       // Toute la ferme : exactement la vue d'ouverture (meilleur azimut, cadrage sur les vrais coins) ; le reste, la boîte de la cible.
-      const boite = cible.sorte === 'ferme' ? null : boiteDe(sceneRef.current, cible);
-      if (cible.sorte !== 'ferme' && boite === null) return;
+      const glisse = typeof cible === 'function' ? cible : null;
+      const boite = typeof cible === 'function' || cible.sorte === 'ferme' ? null : boiteDe(sceneRef.current, cible);
+      if (typeof cible !== 'function' && cible.sorte !== 'ferme' && boite === null) return;
       const depart = poseCourante();
       const dx = depart.position.x - depart.cible.x;
       const dz = depart.position.z - depart.cible.z;
       const direction = Math.hypot(dx, dz) > 1e-9 ? { x: dx, z: dz } : { x: Math.sin(o.azimut), z: Math.cos(o.azimut) };
       const cadre = toile.getBoundingClientRect();
       const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
-      const arrivee = boite === null ? (meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
+      const arrivee = glisse !== null ? glisse(depart) : boite === null ? (meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
       if (arrivee === null) return;
       const vol = demarrerVol(depart, arrivee, mouvementReduit());
-      enVol.current = { vol, debut: performance.now(), cible: cible.sorte === 'ferme' ? 'ferme' : cible.id };
+      enVol.current = { vol, debut: performance.now(), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id };
       suiviRef.current.vol = vol.dureeMs > 0;
-      suiviRef.current.vols += 1;
+      if (glisse === null) suiviRef.current.vols += 1;
       toile.dataset.vols = String(suiviRef.current.vols);
       // Le vol est annoncé tout de suite (pas à la prochaine image) : qui lit `data-vol` après le clic ne voit pas « non » par erreur.
       if (vol.dureeMs > 0) {
@@ -951,16 +956,18 @@ function Camera({
       camera.updateMatrixWorld();
       raycaster.setFromCamera(new Vector2(((e.clientX - cadre.left) / cadre.width) * 2 - 1, -(((e.clientY - cadre.top) / cadre.height) * 2 - 1)), camera);
       const touchee = boiteSousRayon(raycaster.ray.origin, raycaster.ray.direction, boitesRef.current);
-      if (touchee === null) return;
+      // T119 : d'abord la planche sous le doigt (./ChoixPlanche.tsx) ; sinon le vol, comme avant.
+      if (toucherRef.current?.(e, touchee) === true || touchee === null) return;
       // Une serre répond par sa zone ; un bâtiment qui n'abrite aucune zone vole vers lui-même.
       if (touchee.zoneId === '' && touchee.batimentId !== undefined) aller({ sorte: 'batiment', id: touchee.batimentId });
       else aller({ sorte: 'zone', id: touchee.zoneId });
     };
 
-    let pointeur: { id: number; x: number; y: number; x0: number; y0: number; glisse: boolean } | null = null;
+    let pointeur: { id: number; x: number; y: number; x0: number; y0: number; glisse: boolean; seuil: number } | null = null;
     const bas = (e: PointerEvent) => {
       if (!e.isPrimary || e.button !== 0) return;
-      pointeur = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, glisse: false };
+      // Un clic (T29) est un appui relâché sans avoir glissé de plus que le seuil.
+      pointeur = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, glisse: false, seuil: seuilDeGlisse(e.pointerType, e.isTrusted) };
       toile.setPointerCapture(e.pointerId);
       surGlisse(true);
     };
@@ -1013,7 +1020,7 @@ function Camera({
       if (pointeur?.id !== e.pointerId) return;
       if (!pointeur.glisse) {
         // Sous le seuil, c'est encore un clic : la vue ne bouge pas.
-        if (Math.hypot(e.clientX - pointeur.x0, e.clientY - pointeur.y0) <= SEUIL_CLIC_PX) return;
+        if (Math.hypot(e.clientX - pointeur.x0, e.clientY - pointeur.y0) <= pointeur.seuil) return;
         pointeur.glisse = true;
         arreterVol();
         marquerGeste(true);
@@ -1092,7 +1099,7 @@ function Camera({
       toile.removeEventListener('wheel', molette);
       toile.removeEventListener('keydown', touche);
     };
-  }, [lireEtat, toile, invalider, rayon, centre, suiviRef, piloteRef, surGlisse]);
+  }, [lireEtat, toile, invalider, rayon, centre, suiviRef, piloteRef, toucherRef, surGlisse]);
   return null;
 }
 
@@ -1149,10 +1156,13 @@ const ElementListe = memo(function ElementListe({ id, code, culture, couleur, es
   const mention = mentionRecolte(recolte);
   return (
     <li data-testid="element-liste-3d" data-id={id} data-culture={culture ?? ''} data-estompe={estompe ? 'oui' : 'non'} data-recolte={recolte} className={classes === '' ? undefined : classes}>
-      <i aria-hidden="true" style={{ background: couleur }} />
-      <span className="plan3d-code">{code}</span>
-      <span className="plan3d-culture">{culture ?? 'vide'}</span>
-      {mention !== null && <span className="plan3d-recolte">{mention}</span>}
+      {/* T119 : au clavier aussi, la planche s'ouvre (./ChoixPlanche.tsx écoute ce bouton). */}
+      <button type="button">
+        <i aria-hidden="true" style={{ background: couleur }} />
+        <span className="plan3d-code">{code}</span>
+        <span className="plan3d-culture">{culture ?? 'vide'}</span>
+        {mention !== null && <span className="plan3d-recolte">{mention}</span>}
+      </button>
     </li>
   );
 });
@@ -1295,7 +1305,22 @@ const RangementDiffere = lazy(
   (): Promise<{ default: (p: ProprietesRangement3d) => ReactNode }> => import('./Rangement3d.tsx').catch(() => ({ default: () => null })),
 );
 
-export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement }: ProprietesVue3d) {
+// T119 : toucher une planche (pointage, surbrillance, fiche), à part comme les serres ; sans lui, un tap vole vers la zone.
+const ChoixDiffere = lazy(
+  (): Promise<{ default: (p: ProprietesChoixPlanche) => ReactNode }> =>
+    import('./abris-differees.ts')
+      .then((m) => m.chargerChoixPlanche())
+      .catch(() => ({ default: () => null })),
+);
+
+const TravauxDifferes = lazy(
+  (): Promise<{ default: (p: ProprietesPanneauTravaux3d) => ReactNode }> =>
+    import('./abris-differees.ts')
+      .then((m) => m.chargerTravaux3d())
+      .catch(() => ({ default: () => null })),
+);
+
+export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter }: ProprietesVue3d) {
   // T28k (Q36) : le gérant place la ferme aussi au téléphone, à tout écran.
   const peutModifier = gerant && surModifierPlan !== undefined;
   const sansPlacement = useMemo(() => fermeSansPlacement(plan), [plan]);
@@ -1560,6 +1585,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   }, [qualite.noterImage]);
   const parametres = qualite.parametres;
 
+  // T119 : ce qu'un tap franc déclenche, et la planche allumée (posés par ./ChoixPlanche.tsx).
+  const toucher = useRef<Toucher | null>(null);
+  const [surbrillance, setSurbrillance] = useState<ReactNode>(null);
   const surImage = useCallback(({ gl, camera, size, invalidate }: RootState) => {
     const s = suivi.current;
     derniereCamera.current = camera;
@@ -1889,7 +1917,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
         {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
-        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} surGlisse={surGlisse} />
+        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} surGlisse={surGlisse} />
+        {surbrillance}
         <Rendu surImage={surImage} />
       </GardeErreur>,
     ));
@@ -1971,7 +2000,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           )}
           <canvas key={qualite.qualite} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-vehicules={nbVehicules} data-vehicule="" data-animation="figee" data-eclairages={lumiere.nuit ? 'allumes' : 'eteints'} data-lampadaires={eclairages.lampadaires.length} data-fenetres={eclairages.fenetres.length} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
           <CouchePastilles pastilles={pastillesAffichees} actif={plancheActive} couche={couchePastilles} />
-          {calques.travaux && <PanneauTravaux3d travaux={jour.travaux} actif={travailActif} surChoisir={choisirTravail} erreur={erreurTravaux} />}
+          {calques.travaux && <Suspense><TravauxDifferes travaux={jour.travaux} actif={travailActif} surChoisir={choisirTravail} erreur={erreurTravaux} /></Suspense>}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && <Suspense><VannesDifferees porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheVannes} surEtat={surEtatVannes} jour={lundi} instant={soleil.instantMs} afficherVannes={calques.vannes} afficherDar={calques.travaux} afficherArrosage={calques.arrosage} emplacementFiltre={emplacements.vannes} /></Suspense>}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && abritees && (
             <Suspense>
@@ -1982,6 +2011,11 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           <Suspense>
             <Calques3d calques={calques} surChange={changerCalques} surEmplacements={setEmplacements} />
           </Suspense>
+          {porte !== undefined && filtree !== null && (
+            <Suspense>
+              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} surPlanter={surPlanter} forme={geometrieButte} surSurbrillance={setSurbrillance} />
+            </Suspense>
+          )}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && rangement !== null && (
             <Suspense>
               <RangementDiffere porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheRangement} cible={rangement} surEtat={surEtatRangement} {...(surFermerRangement === undefined ? {} : { surFermer: surFermerRangement })} />

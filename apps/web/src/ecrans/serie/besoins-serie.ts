@@ -1,0 +1,61 @@
+/**
+ * T119 — les besoins d'une série déjà planifiée (graines, grammes, plants), lus pour la fiche d'une
+ * planche dans la 3D. La MÊME fonction que le formulaire (./calculs.ts, T05) sur les mêmes entrées :
+ * rien n'est recalculé autrement. Ce qui manque dans la bibliothèque est nommé, jamais inventé.
+ */
+import type { PorteDonnees } from '@planif/sync';
+import { besoins, enContenants, modeDe, objetJson, sommeLongueurs, type BesoinAffiche, type VarieteLue } from './calculs.ts';
+import { lireVarieteDeSerie, type LigneLocale } from './donnees.ts';
+
+export interface BesoinsDeSerie {
+  readonly besoins: readonly BesoinAffiche[];
+  /** Phrases prêtes à afficher : la donnée qui manque et ce qu'elle empêche. */
+  readonly manques: readonly string[];
+  /** Planches (ou gouttières) de la série : les besoins valent pour toutes. */
+  readonly nbEmplacements: number;
+}
+
+const DENSITE_INCOMPLETE = 'Aucun besoin calculé : la densité de l’itinéraire est incomplète.';
+
+/** Ce qui manque pour calculer les besoins d'un itinéraire (instantané de la série) et de sa variété. */
+export function donneesManquantes(parametres: Readonly<Record<string, unknown>> | null, variete: VarieteLue | undefined): readonly string[] {
+  const mode = modeDe(parametres);
+  if (parametres === null || mode === null) return ['Itinéraire illisible : les besoins ne se calculent pas.'];
+  const densite = parametres.densite as { readonly facon?: unknown } | null | undefined;
+  // Plants achetés : aucune graine. Semis à la volée : la dose est en grammes, ni graines ni poids de mille graines.
+  if (mode === 'plant_achete' || (mode === 'semis_direct' && densite?.facon === 'volee')) return [];
+  const compteLaGermination = mode === 'plant_maison' || densite?.facon !== 'metre_lineaire';
+  if (variete === undefined) return [`Aucune variété choisie : pas de poids de semences${compteLaGermination ? ', germination comptée à 100 %' : ''}.`];
+  const manques: string[] = [];
+  if (variete.pmgG === null) manques.push(`Poids de mille graines non renseigné pour ${variete.nom} : pas de poids de semences.`);
+  if (compteLaGermination && variete.germination === null) manques.push(`Taux de germination non renseigné pour ${variete.nom} : compté à 100 %.`);
+  return manques;
+}
+
+export async function lireBesoinsSerie(porte: PorteDonnees, serieId: string): Promise<BesoinsDeSerie | null> {
+  const [series, occupations, variete] = await Promise.all([
+    porte.lire<LigneLocale>('SELECT parametres FROM serie WHERE id = ? AND supprime_le IS NULL', [serieId]),
+    porte.lire<LigneLocale>(
+      'SELECT o.longueur_m, o.nombre_places, e.sorte FROM occupation o LEFT JOIN emplacement e ON e.id = o.emplacement_id WHERE o.serie_id = ? AND o.supprime_le IS NULL',
+      [serieId],
+    ),
+    lireVarieteDeSerie(porte, serieId),
+  ]);
+  const serie = series[0];
+  if (serie === undefined) return null;
+  const parametres = objetJson(typeof serie.parametres === 'string' ? serie.parametres : null);
+  const quantites = (gouttiere: boolean): number[] =>
+    occupations.flatMap((o) => {
+      const q = o.longueur_m ?? o.nombre_places;
+      return (o.sorte === 'gouttiere') === gouttiere && typeof q === 'number' && q > 0 ? [q] : [];
+    });
+  // Comme le formulaire : des pains en contenants, sinon des centimètres de planche.
+  const etendue = enContenants(parametres) ? quantites(true).reduce((t, n) => t + n, 0) : Math.round(sommeLongueurs(quantites(false)) * 100);
+  const liste = parametres === null ? [] : besoins(parametres, variete ?? undefined, etendue);
+  const manques = donneesManquantes(parametres, variete ?? undefined);
+  return {
+    besoins: liste,
+    manques: liste.length === 0 ? [DENSITE_INCOMPLETE, ...manques] : manques,
+    nbEmplacements: occupations.length,
+  };
+}

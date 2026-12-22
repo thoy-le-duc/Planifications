@@ -1,7 +1,7 @@
 /**
  * Quelle zone est sous le pointeur (T29) : un rayon contre les boîtes des socles et des planches,
  * le plus proche gagne. Pur (des nombres, pas de three), importable sous Node.
- * Une planche répond par sa zone : la sélection d'une planche seule est un autre ticket.
+ * Une planche répond ici par sa zone (vol de loin) ; la planche seule se choisit à l'écran (T119, ./choix-planche.ts).
  * T28c : une boîte peut être tournée (`angle`, convention de three, autour de son centre) : une
  * serre inclinée se touche là où elle est, pas dans la boîte axée qui l'entoure. Une serre répond
  * par sa zone ; un bâtiment sans zone répond par lui-même (`batimentId`).
