@@ -63,3 +63,14 @@ taille réussis ; liste ou effacement refusé : sortie non nulle.
   `DATABASE_URL`) ; absente : échec.
 - Cible non vide (au moins une table hors schémas système) : refus, rien n'est modifié.
 - Fichier altéré, tronqué, non chiffré ou mauvaise clé : échec, cible laissée vide.
+
+## Rôles (décision du chef, `packages/db/src/sauvegarde-serveur-neuf.integration.test.ts`)
+
+`pg_dump` n'emporte pas les rôles du serveur.
+
+- `agent_lecture` et `powersync_role`, cités par la copie et absents du serveur : créés sans connexion
+  ni mot de passe, `agent_lecture` avec les réglages des migrations 0050 et 0051. Existants : inchangés.
+- Tout autre rôle absent : arrêt avant toute écriture, le rôle est nommé.
+- Droits par défaut : ceux de ces deux rôles, posés au nom du compte qui restaure ; ceux de
+  l'hébergeur (`cloud_admin` chez Neon) sont laissés de côté, `pg_restore` ne pourrait pas les rejouer.
+- Droits des fonctions de `pg_catalog` : tentés, et le script dit combien ne sont pas passés.

@@ -21,7 +21,8 @@ Le résultat : l'appli sur une adresse du type `https://appli-ferme.vercel.app`,
 | Brevo | l'envoi du code à 6 chiffres par courriel | UE |
 | Vercel | l'appli et l'API (Paris) | Paris |
 | GitHub Codespaces | un petit terminal dans le navigateur, une seule fois, pour préparer la base | navigateur |
-| GitHub Actions | applique seul les nouvelles migrations (étape 2 bis), puis déploie les règles de synchro (étape 3 bis), après chaque mise à jour | serveurs de GitHub |
+| GitHub Actions | applique seul les nouvelles migrations (étape 2 bis), puis déploie les règles de synchro (étape 3 bis), après chaque mise à jour ; copie la base chaque nuit (étape 10) | serveurs de GitHub |
+| Scaleway (ou un autre stockage S3 en UE) | garde les sauvegardes chiffrées, loin de Neon (étape 10) | Paris |
 
 ### Les variables, en un coup d'œil
 
@@ -455,6 +456,163 @@ Les migrations automatiques (étape 2 bis) n'ont besoin d'aucun secret de plus :
 
 ---
 
+## Étape 10 — Sauvegardes chiffrées chaque nuit, hors de Neon
+
+Chaque nuit vers 3 h, le workflow GitHub **Sauvegarde de production** copie toute la base, la **chiffre**, puis la range chez un autre hébergeur que Neon. Il garde 30 jours de copies, et toujours au moins les 7 dernières. Tant que cette étape n'est pas faite, il reste vert mais écrit **`AUCUNE SAUVEGARDE FAITE`**.
+
+Le chiffrement marche avec **deux clés** :
+
+- la **clé publique** ferme le coffre. GitHub l'utilise chaque nuit. Elle n'est pas secrète ;
+- la **clé privée** ouvre le coffre. Toi seul l'as. Elle ne se colle **ni dans GitHub, ni dans une conversation** (Claude compris), ni dans un courriel.
+
+**Sans la clé privée, toutes les sauvegardes sont illisibles, pour toujours** : ni Claude, ni GitHub, ni l'hébergeur ne peuvent t'aider. C'est pour cela qu'on la garde à deux endroits.
+
+Prévoir 45 minutes, sur un ordinateur.
+
+### Créer l'espace de stockage (Scaleway, France)
+
+Prix hors taxes, relevés le 22 décembre 2026 : 0,000022 € par Go et par heure (environ 0,016 € par Go et par mois), et 0,000023 € à partir du 1er janvier 2027. Télécharger : 75 Go gratuits par mois. Pas d'offre gratuite permanente, mais un essai de 90 jours. En comptant très large (30 copies de 1 Go), cela fait environ 0,50 € par mois ; tes copies seront bien plus petites. Vérifie le prix du moment sur https://www.scaleway.com/en/pricing/storage/.
+
+1. Ouvre https://console.scaleway.com, crée un compte et termine l'inscription (un moyen de paiement peut être demandé).
+2. Crée un **projet** réservé aux sauvegardes : menu des projets, **Create project**, nom : `sauvegardes-ferme`. Il ne contiendra rien d'autre : c'est ce qui limite la clé d'accès à ce seul espace.
+3. Vérifie que `sauvegardes-ferme` est le projet affiché en haut, puis menu **Object Storage**, **Create bucket**.
+4. Région : **Paris** (`fr-par`). Nom : en minuscules, unique au monde, par exemple `sauvegardes-` suivi de quelques lettres et chiffres au hasard. Visibilité : **Private**. Ne coche ni **versioning** ni **object lock** : ils garderaient les vieilles copies que le ménage efface.
+5. Clique sur **Create bucket**. Ce que tu dois voir : l'espace, vide. Note son nom.
+
+### Créer la clé d'accès, limitée à cet espace
+
+6. Menu en haut à droite, **IAM & API keys**, onglet **Applications**, **Create application**, nom : `sauvegarde-github`.
+7. Onglet **Policies**, **Create policy**, nom : `sauvegarde-github`. **Principal** : l'application `sauvegarde-github`. Clique sur **Add rules**.
+8. **Scope** : **Access to resources**, et choisis **seulement** le projet `sauvegardes-ferme` (jamais « all projects »). **Validate**.
+9. Coche ces trois droits et aucun autre : `ObjectStorageObjectsRead`, `ObjectStorageObjectsWrite`, `ObjectStorageObjectsDelete`. **Validate**, puis termine la création.
+10. Onglet **API keys**, **Generate API key**. **Bearer** : l'application `sauvegarde-github` (pas toi). **Expiration** : **Never**. Usage avec Object Storage : **Yes, set up preferred Project**, puis `sauvegardes-ferme`.
+11. **Generate API key**. Scaleway affiche une **access key** et une **secret key**, la seconde **une seule fois** : range les deux dans ton gestionnaire sous `Scaleway sauvegarde`.
+
+Un autre hébergeur européen convient s'il parle « S3 », par exemple **OVHcloud Object Storage** (France) : une région européenne « classique » (pas une « Local Zone », où une clé ouvre tous les espaces du projet), un utilisateur S3 avec le rôle « lecture et écriture » sur ce seul conteneur. Son prix n'a pas pu être vérifié pour ce guide : regarde https://www.ovhcloud.com/fr/public-cloud/prices/.
+
+### Créer ta paire de clés
+
+L'outil s'appelle `age`. On le télécharge à son adresse officielle, et on vérifie que le fichier est le bon. À faire sur **ton** ordinateur, pas dans Codespaces (ce sont les machines de GitHub).
+
+12. **Sur Windows** : menu Démarrer, écris `PowerShell`, ouvre-le, puis colle ces lignes une par une :
+
+    ```powershell
+    mkdir $HOME\cles-ferme; cd $HOME\cles-ferme
+    curl.exe -LO https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-windows-amd64.zip
+    (Get-FileHash age-v1.3.2-windows-amd64.zip).Hash -eq "f48d8f8f9ebe903ab5027ed067652f2cc1db94bc206976430133b905dcd8e8c7"
+    ```
+
+    La dernière doit répondre **`True`**. Si c'est `False`, arrête-toi et préviens Claude. Sinon, continue :
+
+    ```powershell
+    Expand-Archive age-v1.3.2-windows-amd64.zip .
+    .\age\age-keygen.exe -pq -o cle-privee.txt
+    .\age\age-keygen.exe -y -o cle-publique.txt cle-privee.txt
+    ```
+
+    **Sur Mac** : ouvre **Terminal** et colle ces lignes une par une (Mac à puce Apple, M1 ou plus récent ; pour un Mac Intel, demande les lignes à Claude) :
+
+    ```
+    mkdir -p ~/cles-ferme && cd ~/cles-ferme
+    curl -LO https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-darwin-arm64.tar.gz
+    echo "e2020b073c44f692685a24d6abc378817eb81ffaaf49fd0531ef8565f767f2f5  age-v1.3.2-darwin-arm64.tar.gz" | shasum -a 256 -c
+    ```
+
+    La dernière doit répondre **`OK`**. Si c'est `FAILED`, arrête-toi et préviens Claude. Sinon, continue :
+
+    ```
+    tar xzf age-v1.3.2-darwin-arm64.tar.gz
+    ./age/age-keygen -pq -o cle-privee.txt
+    ./age/age-keygen -y -o cle-publique.txt cle-privee.txt
+    ```
+
+13. Ce que tu dois voir : un dossier `cles-ferme` (dans ton dossier personnel) avec `cle-privee.txt` (elle contient une ligne `AGE-SECRET-KEY-…`) et `cle-publique.txt` (une très longue ligne, environ 2000 caractères, qui commence par `age1pq1`). L'option `-pq` fait des clés qui résisteront aussi aux ordinateurs de demain.
+14. Range `cle-privee.txt` à **deux endroits différents**, tout de suite :
+    - dans ton gestionnaire de mots de passe : copie tout le contenu du fichier dans une note `Clé privée des sauvegardes` ;
+    - hors de l'ordinateur : sur une clé USB rangée au sec, ou recopiée à la main sur papier (la seule ligne `AGE-SECRET-KEY-…`), avec les papiers importants.
+15. Vérifie que tu relis bien les deux, puis supprime `cle-privee.txt` de l'ordinateur et vide la corbeille. Garde `cle-publique.txt`.
+
+### Poser les réglages dans GitHub
+
+16. Ouvre https://github.com/thoy-le-duc/Planifications/settings/environments et clique sur `production` (étape 2 bis). `DATABASE_URL_PRODUCTION` y est déjà : c'est elle que la sauvegarde lit.
+17. Rubrique **Environment secrets**, **Add environment secret**, deux fois :
+    - `SAUVEGARDE_S3_CLE_ID` : l'access key du point 11 ;
+    - `SAUVEGARDE_S3_CLE_SECRETE` : la secret key du point 11.
+18. Rubrique **Environment variables**, **Add environment variable**, quatre fois :
+    - `SAUVEGARDE_CLE_PUBLIQUE` : toute la ligne de `cle-publique.txt`, qui commence par `age1`. **Jamais** `AGE-SECRET-KEY-…` ;
+    - `SAUVEGARDE_S3_ADRESSE` : `https://s3.fr-par.scw.cloud`
+    - `SAUVEGARDE_S3_REGION` : `fr-par`
+    - `SAUVEGARDE_S3_ESPACE` : le nom de l'espace, point 5.
+19. Si tu as coché **Required reviewers** à l'étape 2 bis, chaque sauvegarde attendra ton clic la nuit : décoche-le, sinon il n'y aura pas de copie sans toi.
+
+### Première copie, à la main
+
+20. Onglet **Actions**, à gauche **Sauvegarde de production**, **Run workflow**, branche `main`, **Run workflow**.
+21. Au bout de deux à trois minutes, ouvre la ligne : l'étape « Sauvegarde chiffrée, ou arrêt propre si les réglages sont absents » doit dire **`Sauvegarde rangée et vérifiée : planif-….dump.age`**. Vert avec `AUCUNE SAUVEGARDE FAITE` : les réglages ne sont pas posés, ou pas dans l'environnement `production`.
+22. Dans Scaleway, ouvre l'espace : le fichier y est.
+
+Ensuite, tout est automatique. Prends l'habitude de regarder **une fois par mois** : la dernière ligne date-t-elle de cette nuit, et est-elle verte ? GitHub n'envoie ses alertes d'échec qu'à la dernière personne qui a modifié l'horaire : ne compte pas sur un courriel. Et sur un dépôt public, il arrête les tâches de nuit après 60 jours sans activité (bouton **Enable workflow** pour relancer).
+
+### Essayer une restauration
+
+Une sauvegarde jamais essayée n'est pas une sauvegarde. Fais-le une fois maintenant, puis une fois par an. On restaure dans un projet Neon **neuf et vide**, jamais dans `planifications`. Le script refuse de toute façon une base qui contient déjà des tables.
+
+23. Dans Neon, **New project**, nom `essai-restauration`, région **Europe (Frankfurt)**, Postgres **17**. **Connect**, décoche **Connection pooling**, et copie l'adresse. Vérifie bien le nom du projet en haut.
+24. Dans Scaleway, télécharge le fichier `planif-….dump.age` le plus récent. Remets aussi `cle-privee.txt` dans le dossier `cles-ferme`, depuis ton gestionnaire.
+25. **Sur Windows**, il faut un petit Linux, une seule fois : ouvre PowerShell **en administrateur**, écris `wsl --install -d Ubuntu-24.04`, redémarre, puis ouvre **Ubuntu** depuis le menu Démarrer et choisis un nom et un mot de passe. Dans Ubuntu :
+
+    ```
+    git clone https://github.com/thoy-le-duc/Planifications && cd Planifications
+    bash scripts/sauvegarde/installer-outils.sh
+    export PG_BIN=/usr/lib/postgresql/17/bin
+    ```
+
+    **Sur Mac**, avec Homebrew (https://brew.sh) :
+
+    ```
+    git clone https://github.com/thoy-le-duc/Planifications && cd Planifications
+    brew install postgresql@17
+    export PG_BIN="$(brew --prefix)/opt/postgresql@17/bin" PATH="$HOME/cles-ferme/age:$PATH"
+    ```
+
+26. Donne l'adresse de la base **d'essai**, sans qu'elle s'affiche (colle, puis Entrée) :
+
+    ```
+    read -rs -p "Adresse de la base d'essai : " DATABASE_URL_RESTAURATION && export DATABASE_URL_RESTAURATION
+    ```
+
+    Sur Mac, écris d'abord `bash` puis Entrée, avant les lignes des points 25 et 26.
+
+27. Lance la restauration. Remplace les deux chemins par les tiens : tu peux faire glisser les fichiers dans la fenêtre du Mac ; sous Windows, `C:\Users\Toi\Downloads` s'écrit `/mnt/c/Users/Toi/Downloads`.
+
+    ```
+    bash scripts/sauvegarde/restaurer.sh CHEMIN/planif-….dump.age CHEMIN/cle-privee.txt
+    ```
+
+28. Ce que tu dois voir : **`Restauration terminée : … tables.`**, puis la liste des comptes recréés sans mot de passe (`agent_lecture`, `powersync_role`) et peut-être une ligne sur des droits non repris : c'est normal pour un essai.
+29. Dans Neon, projet `essai-restauration`, menu **Tables** : ouvre `ferme` et `serie`, tu dois retrouver ta ferme et tes cultures.
+30. Range : supprime le projet `essai-restauration` (**Settings**, **Delete**, en relisant bien le nom), le fichier téléchargé, et `cle-privee.txt` de l'ordinateur.
+
+### Si la vraie base est perdue
+
+Ne supprime rien, et préviens Claude avant de commencer (sans adresse, sans clé) : il t'accompagne. Dans l'ordre :
+
+1. Neon : un projet **neuf**, réplication logique activée (étape 1), puis la restauration (points 24 à 28) avec son adresse directe.
+2. Les mots de passe ne sont pas dans une sauvegarde : les deux comptes existent, mais fermés. Rouvre-les dans le **SQL Editor** du nouveau projet, avec deux nouveaux mots de passe (sans apostrophe, rangés dans ton gestionnaire). Laisse `agent_lecture` fermé si l'agent n'est pas en service.
+
+    ```sql
+    ALTER ROLE powersync_role WITH LOGIN REPLICATION PASSWORD 'MOT_DE_PASSE_ICI';
+    ALTER ROLE agent_lecture WITH LOGIN PASSWORD 'AUTRE_MOT_DE_PASSE_ICI';
+    ```
+
+3. Toujours là, lance le bloc `DO` de l'étape 2, point 18 (seulement de `DO $$` à `END $$;`), puis la vérification de l'étape 9, points 8 à 11.
+4. Remplace l'adresse partout : `DATABASE_URL` dans Vercel (adresse pooled, puis **Redeploy**), `DATABASE_URL_PRODUCTION` dans GitHub (adresse directe), la connexion de PowerSync (étape 3, points 7 à 11).
+5. Ce qui a été saisi après la dernière copie manque sur le serveur. Les téléphones l'ont peut-être encore : **ne déconnecte aucun téléphone et ne réinstalle pas l'appli** avant d'en avoir parlé avec Claude.
+
+Sources, consultées le 22 décembre 2026 : [prix Scaleway](https://www.scaleway.com/en/pricing/storage/) et [hausse de janvier 2027](https://www.scaleway.com/en/blog/navigating-the-hardware-supercycle-and-impact-on-scaleway-pricing/), [créer un espace](https://www.scaleway.com/en/docs/object-storage/buckets/create-a-bucket/), [droits](https://www.scaleway.com/en/docs/iam/policies-permissions/permission-sets/), [clés d'accès](https://www.scaleway.com/en/docs/iam/credentials/create-api-keys/), [droits OVHcloud](https://docs.ovhcloud.com/en/guides/storage-and-backup/object-storage/s3-identity-and-access-management), [tâches planifiées GitHub](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), [age](https://github.com/FiloSottile/age).
+
+---
+
 ## Ce qui reste gratuit et ses limites
 
 **Chiffres relevés sur les sites officiels en octobre 2026.** Les offres gratuites changent : revérifie la page indiquée avant de compter dessus.
@@ -517,6 +675,13 @@ Tant que tu es seul à tester avec ta ferme, tu n'approcheras aucune de ces limi
 2. « Instance … was not found or is not accessible with the current token » : lis le **Diagnostic du jeton** en bas du journal. « jeton refusé » ou « le jeton ne voit pas cette instance » : crée un autre jeton, connecté au compte et à l'organisation de l'instance (étape 3 bis, points 1 à 3), et remplace `POWERSYNC_ADMIN_TOKEN`. « instance attendue : visible » : le jeton est bon, vérifie `POWERSYNC_INSTANCE_ID`, `POWERSYNC_ORG_ID` et `POWERSYNC_PROJECT_ID` (points 5 bis et 8 bis).
 3. Règles refusées par PowerSync (validation en échec) : rien n'a été déployé, les téléphones gardent les anciennes règles. Transmets le message à Claude : cela vient du code, pas de toi.
 
+**Le workflow « Sauvegarde de production » est rouge (onglet Actions).**
+1. Ouvre-le : le message rouge donne la cause, sans adresse ni clé. « réglages manquants » ou « mal formée » : recolle le réglage nommé (étape 10, points 17 et 18), puis **Re-run jobs**.
+2. « compte ou mot de passe refusé par la base » : `DATABASE_URL_PRODUCTION` n'est plus à jour (étape 2 bis). « accès refusé par le stockage » : la clé Scaleway ou ses droits (étape 10, points 7 à 11).
+3. « contient une clé PRIVÉE » : tu as collé la mauvaise clé. Retire-la, refais une paire (point 12), et garde quand même l'ancienne clé privée si des sauvegardes ont été faites avec : elle seule les ouvre.
+4. « mais le ménage des anciennes a échoué » : la copie du jour est bien faite, rien ne presse.
+5. Autre message : transmets-le à Claude. Une nuit rouge n'efface aucune ancienne sauvegarde.
+
 **Les migrations échouent (étape 2, à la main en secours).**
 1. `DATABASE_URL absente` : refais la saisie cachée (points 6 à 8).
 2. Erreur de connexion ou d'authentification : tu as peut-être collé l'adresse pooled ou une adresse tronquée ; recopie l'adresse **directe**.
@@ -536,6 +701,7 @@ Tant que tu es seul à tester avec ta ferme, tu n'approcheras aucune de ces limi
 - Le terminal de l'étape 2 ne garde pas l'adresse de la base (saisie cachée, codespace supprimé ensuite).
 - Le secret `DATABASE_URL_PRODUCTION` (étape 2 bis) est un secret de l'environnement `production`, réservé à `main` : il n'est donné qu'aux tâches qui tournent sur `main`, dans cet environnement (le workflow **Migrations de production**, lancé après une CI verte de `main` ou à la main) ; jamais à une autre branche, à une PR ni à une copie (fork) du dépôt. GitHub masque sa valeur dans les journaux, et `migrer` n'affiche en cas d'erreur ni l'adresse, ni l'hôte, ni l'utilisateur.
 - Les secrets `POWERSYNC_ADMIN_TOKEN` et `POWERSYNC_INSTANCE_ID` (étape 3 bis) sont rangés de la même façon, dans l'environnement `production` : seul le workflow **Règles de synchro PowerSync** les reçoit, sur `main`. Le jeton donne la main sur tout ton compte PowerSync (toutes les instances) : ne le colle nulle part ailleurs, et révoque-le au moindre doute. Le script qui l'utilise ne l'affiche jamais, et GitHub le masque dans les journaux.
+- La **clé privée des sauvegardes** (étape 10) ouvre toutes les copies de la base. Elle reste chez toi, à deux endroits : jamais dans GitHub, dans une conversation ni dans un courriel. Si elle a fuité : nouvelle paire de clés, nouvelle `SAUVEGARDE_CLE_PUBLIQUE`, et préviens Claude. `SAUVEGARDE_S3_CLE_ID` et `SAUVEGARDE_S3_CLE_SECRETE` n'ouvrent que l'espace des sauvegardes, où tout est chiffré ; en cas de fuite, supprime la clé chez Scaleway et crée-en une autre.
 - La clé `JWT_CLES_PRIVEES` signe les connexions : qui la possède peut se faire passer pour n'importe qui. Elle ne sort que de ton terminal vers Vercel.
 - L'utilisateur `powersync_role` ne peut que **lire** la base. S'il fuite, change son mot de passe dans Neon et dans PowerSync.
 - Le compte `agent_lecture` (étape 9) ne peut que **lire** la base, sans les codes de connexion ni les jetons. S'il fuite, change son mot de passe (étape 9) ou coupe-le (`PASSWORD NULL`).
