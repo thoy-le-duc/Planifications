@@ -7,7 +7,7 @@
  * ce fichier.
  */
 import { sql } from 'drizzle-orm';
-import { check, index, pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { utilisateur } from './schema.ts';
 
 export const securite = pgSchema('securite');
@@ -85,4 +85,23 @@ export const debitSynchro = securite.table(
     majLe: timestamp('maj_le', { withTimezone: true, mode: 'date' }).notNull(),
   },
   (t) => [index('debit_synchro_maj_idx').on(t.majLe)],
+);
+
+/**
+ * Appel au modèle de langage pour une phrase dictée (T105) : sert à la limite par compte (fenêtre
+ * glissante d'une heure, comptée ici pour valoir d'une fonction Vercel à l'autre) et à suivre le
+ * coût. Le NOMBRE de jetons seulement, jamais la phrase, la réponse, la ferme ni un nom ; nuls quand
+ * le modèle n'a pas répondu. L'API efface au passage les lignes de plus de 400 jours. Sans clé
+ * étrangère, comme les autres limites.
+ */
+export const appelAssistant = securite.table(
+  'appel_assistant',
+  {
+    id: uuid('id').primaryKey(),
+    utilisateurId: uuid('utilisateur_id').notNull(),
+    creeLe: timestamp('cree_le', { withTimezone: true, mode: 'date' }).notNull(),
+    jetonsEntree: integer('jetons_entree'),
+    jetonsSortie: integer('jetons_sortie'),
+  },
+  (t) => [index('appel_assistant_utilisateur_cree_idx').on(t.utilisateurId, t.creeLe), index('appel_assistant_cree_idx').on(t.creeLe)],
 );
