@@ -18,15 +18,15 @@ import { COULEUR_BOIS_3D } from '../../ui/jetons.ts';
 /** Triangles des plants proches, au plus, selon la qualité et la largeur de l'écran. */
 export const ENVELOPPE_PLANTS: Readonly<Record<DetailPlant, { readonly large: number; readonly etroit: number }>> = {
   belle: { large: 180_000, etroit: 100_000 },
-  champ: { large: 30_000, etroit: 20_000 },
+  champ: { large: 22_000, etroit: 20_000 },
 };
 /** Triangles du couvert de toute la ferme, au plus : les tronçons s'allongent pour y tenir. */
 export const ENVELOPPE_COUVERT: Readonly<Record<DetailPlant, number>> = { belle: 24_000, champ: 9_000 };
 /** Mailles d'un tronçon du couvert, le long et en travers. */
 const MAILLES: Readonly<Record<DetailPlant, readonly [number, number]>> = { belle: [6, 6], champ: [3, 4] };
 const TRONCON_MIN_M = 4;
-/** Un plant se dessine un à un tant qu'il fait ce nombre de pixels de large (ou quatre fois plus de haut). */
-const PLANT_LISIBLE_PX = 2.4;
+/** Un plant se dessine un à un tant qu'il fait ce nombre de pixels de large (ou quatre fois plus de haut) ; au téléphone, l'enveloppe va aux plus proches. */
+const PLANT_LISIBLE_PX = { large: 2.4, etroit: 3 } as const;
 const PORTEE_MAX_M = 250;
 /** En « Belle », le détail complet jusqu'à cette part de la portée ; au-delà, la silhouette allégée. */
 const PART_FINE = 0.42;
@@ -371,10 +371,11 @@ export class RenduCultures {
     this.matrice.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.champ.setFromProjectionMatrix(this.matrice);
 
+    const ecran = largeurPx < LARGEUR_ECRAN_ETROIT_PX ? 'etroit' : 'large';
     // Un mètre vu à la distance d fait projection[5] × hauteur / 2 / d pixels.
-    this.uniformes.uLisible.value = (camera.projectionMatrix.elements[5] * hauteurPx) / (2 * PLANT_LISIBLE_PX);
+    this.uniformes.uLisible.value = (camera.projectionMatrix.elements[5] * hauteurPx) / (2 * PLANT_LISIBLE_PX[ecran]);
     const vus = this.rangsVus(ox, oy, oz);
-    const enveloppe = ENVELOPPE_PLANTS[this.detail][largeurPx < LARGEUR_ECRAN_ETROIT_PX ? 'etroit' : 'large'];
+    const enveloppe = ENVELOPPE_PLANTS[this.detail][ecran];
     const cout = (portee: number): number => vus.reduce((s, v) => {
       const [k0, k1] = RenduCultures.bornes(v, portee);
       const [f0, f1] = RenduCultures.bornes(v, portee * PART_FINE);

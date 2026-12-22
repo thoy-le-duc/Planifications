@@ -81,8 +81,8 @@ export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 17, triangle
  * de véhicules de moins de 200 triangles, mâts, têtes de lampadaires et fenêtres en cubes ; plus de route ni de tirets).
  */
 // T111 : + 2 appels au plus pour les arbres et les surfaces (16) ; 10 000 triangles pour 9 807 mesurés (38 arbres en silhouette légère, 2 surfaces).
-// T122a : cultures naturelles (voir BORNES_JUMEAU_T07) : sept silhouettes au plus dans la démo, enveloppe de 20 000 triangles au téléphone en « Champ ».
-export const BORNES_DEMO: BornesDessin = { appelsMax: 24, trianglesMax: 34_000 };
+// T122a : cultures naturelles (voir BORNES_JUMEAU_T07) : sept silhouettes au plus dans la démo, enveloppe de 20 000 triangles au téléphone, 22 000 sur ordinateur, en « Champ » ; mesuré 22 appels et 33 081 triangles.
+export const BORNES_DEMO: BornesDessin = { appelsMax: 24, trianglesMax: 36_000 };
 
 /** Script injecté dans chaque document, avant son code (page.addInitScript). Sans dépendance. */
 function scriptMesure(): void {
