@@ -152,7 +152,12 @@ describe.skipIf(!POSSIBLE)('T123 : restauration sur un serveur sans les rôles d
     // Étape 10 : le compte de lecture, par le bloc du guide lui-même, puis une migration plus tardive.
     const bloc = [...readFileSync(GUIDE, 'utf8').matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1] ?? '').find((b) => b.includes('CREATE ROLE sauvegarde_lecture'));
     expect(bloc, 'bloc SQL de sauvegarde_lecture dans le guide').toBeDefined();
+    // T123b : un schéma de l'hébergeur, que le compte courant ne possède pas, n'arrête pas le bloc.
+    await sql(adresse('t123_source', false), `CREATE SCHEMA hebergeur AUTHORIZATION cloud_admin`);
     await sql(source, (bloc ?? '').replace('MOT_DE_PASSE_ICI', motDePasse));
+    // Rôle déjà là (« already exists ») : le guide fait changer CREATE en ALTER sur la première ligne.
+    expect(readFileSync(GUIDE, 'utf8')).toMatch(/role "sauvegarde_lecture" already exists[^\n]*`CREATE`[^\n]*`ALTER`/);
+    await sql(source, (bloc ?? '').replace('CREATE ROLE', 'ALTER ROLE').replace('MOT_DE_PASSE_ICI', motDePasse));
     await sql(source, `CREATE SCHEMA futur CREATE TABLE futur.apres (id serial, note text)`);
     await sql(source, `INSERT INTO futur.apres (note) VALUES ('plus tard')`);
     reglagesAgent = await reglages();
