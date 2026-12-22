@@ -28,8 +28,8 @@
   padding: 0 10px;
   border: 1px solid var(--couleur-trait);
   border-radius: var(--rayon-bouton);
-  background: color-mix(in srgb, var(--couleur-surface) 86%, transparent);
-  backdrop-filter: blur(8px);
+  /* Sans flou d'arrière-plan : il se recalculerait à chaque image d'un vol, par-dessus la toile. */
+  background: color-mix(in srgb, var(--couleur-surface) 92%, transparent);
   box-shadow: var(--ombre-carte);
   color: var(--couleur-foret);
   font: inherit;
@@ -52,8 +52,7 @@
 .plan3d-aprevoir {
   border: 1px solid var(--couleur-trait);
   border-radius: var(--rayon-carte, 18px);
-  background: color-mix(in srgb, var(--couleur-surface) 94%, transparent);
-  backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--couleur-surface) 96%, transparent);
   box-shadow: var(--ombre-carte);
 }
 
