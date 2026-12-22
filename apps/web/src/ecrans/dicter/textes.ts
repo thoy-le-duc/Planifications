@@ -55,7 +55,7 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
     case 'date_future':
       return 'Ce jour n’est pas encore venu : quand est-ce que c’était ?';
     case 'date_incomprise':
-      return `Date${cite(dit.quand ?? null)} non comprise : choisissez le jour.`;
+      return dit.quand == null ? 'Pour quel jour ? Choisissez-le.' : `Date${cite(dit.quand)} non comprise : choisissez le jour.`;
     case 'itineraire_manquant':
       return 'Aucun itinéraire ne permet ce geste pour cette culture : ajoutez-en un dans l’onglet Ferme.';
     case 'saison_manquante':

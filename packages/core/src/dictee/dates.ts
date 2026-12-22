@@ -101,6 +101,8 @@ export function dateDictee(q: QuandDicte, aujourdhui: DateCalendaire): DateDicte
   const temps = q.dejaFait ? 'passe' : q.temps;
   const quand = q.quand?.trim() ?? '';
   if (quand === '') {
+    // « Il faudra planter des tomates » : à venir, mais quand ? Jamais « planté aujourd'hui ».
+    if (temps === 'futur' && q.decalageJours === null) return { date: aujourdhui, possibles: [aujourdhui], probleme: 'date_incomprise' };
     const date = ajouterJours(aujourdhui, q.decalageJours ?? 0);
     return juger([date], aujourdhui, q);
   }

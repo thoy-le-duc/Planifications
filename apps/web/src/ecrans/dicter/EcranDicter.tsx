@@ -52,6 +52,8 @@ interface Fait {
 interface Proposition {
   readonly donnees: DonneesDictee;
   readonly lignes: readonly Ligne[];
+  /** Jour de la proposition : l'appli a pu rester ouverte depuis hier. */
+  readonly jour: string;
 }
 
 /** Première planche écrite, et son jour. */
@@ -84,7 +86,6 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   const idPhrase = useId();
   const micro = exemple === undefined && microDisponible();
   const iciActif = ici !== null && ici.id !== iciRetire ? ici : null;
-  const [jour] = useState(aujourdhui);
 
   const monte = useRef(true);
   const envoiEnCours = useRef(false);
@@ -118,14 +119,15 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
           if (monte.current) setMessage(MESSAGES_ECHEC.hors_ligne);
           return;
         }
-        const donnees = r.ok && r.actions.length > 0 ? await lireDonnees(porte, fermeId, aujourdhui()) : null;
+        const jour = aujourdhui();
+        const donnees = r.ok && r.actions.length > 0 ? await lireDonnees(porte, fermeId, jour) : null;
         // Écran quitté pendant la réponse : la phrase repart à sa réouverture.
         if (!monte.current) return;
         garderPhrase(stockage, utilisateurId, fermeId, null);
         if (!r.ok) setMessage(MESSAGES_ECHEC[r.raison]);
         else if (donnees === null) setMessage(RIEN_COMPRIS);
         else {
-          setProposition({ donnees, lignes: r.actions.map(ligneDe) });
+          setProposition({ donnees, lignes: r.actions.map(ligneDe), jour });
           setEnvoyee(demande.texte);
         }
       } catch (erreur) {
@@ -190,7 +192,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
 
   // ── Proposition ────────────────────────────────────────────────────────────────────────────
 
-  const analyses = useMemo(() => (proposition === null ? [] : analyserTout({ d: proposition.donnees, aujourdhui: jour }, proposition.lignes)), [proposition, jour]);
+  const analyses = useMemo(() => (proposition === null ? [] : analyserTout({ d: proposition.donnees, aujourdhui: proposition.jour }, proposition.lignes)), [proposition]);
   const lignes = proposition?.lignes ?? [];
   const bloquees = analyses.filter((a) => a.problemes.length > 0).length;
   const nbEcritures = analyses.reduce((n, a) => n + a.ecritures.length, 0);
@@ -211,8 +213,8 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     setMessage(null);
     try {
       // Le plan a pu changer depuis la proposition (synchro, autre onglet) : on n'écrit que ce qui a été lu à l'écran.
-      const donnees = await lireDonnees(porte, fermeId, jour);
-      const maintenant = analyserTout({ d: donnees, aujourdhui: jour }, proposition.lignes);
+      const donnees = await lireDonnees(porte, fermeId, proposition.jour);
+      const maintenant = analyserTout({ d: donnees, aujourdhui: proposition.jour }, proposition.lignes);
       if (JSON.stringify(maintenant) !== JSON.stringify(analyses)) {
         setProposition({ ...proposition, donnees });
         setMessage('Le plan vient de changer : relisez les lignes, puis validez.');
@@ -280,6 +282,9 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   }
 
   const enProposition = proposition !== null;
+  const envoyerPhrase = (): void => {
+    void demander({ texte: phrase, aujourdhui: aujourdhui(), ...(iciActif === null ? {} : { ici: iciActif.id }) });
+  };
   const peutEnvoyer = phrase.trim() !== '' && !envoi && !ecritureEnCours;
   return (
     <div className="dicter">
@@ -377,7 +382,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
             {bloquees > 0 && <p className="dicter-reste">{bloquees === 1 ? '1 ligne à corriger avant de valider' : `${String(bloquees)} lignes à corriger avant de valider`}</p>}
             {bloquees === 0 && nbEcritures === 0 && <p className="dicter-reste">Rien à écrire : tout est déjà noté.</p>}
             {phrase !== envoyee && exemple === undefined && (
-              <BoutonSecondaire disabled={!peutEnvoyer} onClick={() => void demander({ texte: phrase, aujourdhui: jour, ...(iciActif === null ? {} : { ici: iciActif.id }) })}>
+              <BoutonSecondaire disabled={!peutEnvoyer} onClick={envoyerPhrase}>
                 Envoyer
               </BoutonSecondaire>
             )}
@@ -402,7 +407,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
                 <span>{ecoute === null ? 'Parler' : 'Arrêter'}</span>
               </button>
             )}
-            <BoutonPrincipal disabled={!peutEnvoyer || ecoute !== null} onClick={() => void demander({ texte: phrase, aujourdhui: jour, ...(iciActif === null ? {} : { ici: iciActif.id }) })}>
+            <BoutonPrincipal disabled={!peutEnvoyer || ecoute !== null} onClick={envoyerPhrase}>
               {envoi ? 'L’assistant lit…' : 'Envoyer'}
             </BoutonPrincipal>
             {exemple === undefined && (

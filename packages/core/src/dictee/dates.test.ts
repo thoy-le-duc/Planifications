@@ -69,6 +69,10 @@ describe('T105 : semaine et date dictées', () => {
   it('« hier » pour une plantation à venir : signalé', () => {
     expect(lire({ decalageJours: -1, temps: 'futur' })).toEqual(['2027-04-06', ['date_passee'], [MERCREDI]]);
   });
+  it('à venir sans jour dit : à donner, jamais « planté aujourd’hui »', () => {
+    expect(lire({ temps: 'futur' })).toEqual([MERCREDI, ['date_incomprise'], [MERCREDI]]);
+    expect(lire({ temps: 'futur', decalageJours: 0 })).toEqual([MERCREDI, [], []]);
+  });
   it('un temps inconnu du schéma est rejeté', () => {
     const brut = { actions: [{ type: 'planter', temps: 'peut-être' }] };
     expect(verifierProposition(brut, FERME, { aujourdhui: MERCREDI, ici: null })).toEqual({ ok: false, erreur: 'hors_schema' });

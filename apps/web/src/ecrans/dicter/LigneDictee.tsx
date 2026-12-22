@@ -90,6 +90,17 @@ function Planches({ ligne, donnees, surChange }: Pick<ProprietesLigneDictee, 'li
             </label>
           ))}
       </div>
+      {ligne.emplacementIds.length > 0 && lieu.aCorriger.length < ligne.aCorriger.length && (
+        <button
+          type="button"
+          className="dicter-bouton-fin"
+          onClick={() => {
+            surChange(lieu);
+          }}
+        >
+          Garder seulement {proposees.filter((p) => ligne.emplacementIds.includes(p.id)).map((p) => p.code).join(', ')}
+        </button>
+      )}
     </>
   );
 }
