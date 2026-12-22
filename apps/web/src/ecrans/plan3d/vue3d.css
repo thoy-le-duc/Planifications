@@ -169,7 +169,7 @@
 .plan3d-ciel {
   position: absolute;
   inset: 0;
-  transform: translateY(-110%);
+  transform: translateY(-100%);
   pointer-events: none;
 }
 

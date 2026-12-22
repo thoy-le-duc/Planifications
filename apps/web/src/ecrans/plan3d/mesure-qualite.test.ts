@@ -47,6 +47,12 @@ describe('la mesure attend que la scène soit prête', () => {
     expect(jouer(creerMesure(), images(IMAGES_DE_CHAUFFE + IMAGES_MESURE, 40), true)).toBe('champ');
   });
 
+  it('un appareil très lent est jugé en quelques secondes, sans attendre soixante images', () => {
+    const verdicts = creerMesure();
+    // Deux images par seconde : le verdict tombe en moins de 5 s après la mise en route.
+    expect(jouer(verdicts, images(IMAGES_DE_CHAUFFE + 10, 500), true)).toBe('champ');
+  });
+
   it('trois accrocs isolés dans une suite rapide ne font pas perdre « Belle »', () => {
     let t = 0;
     const h = Array.from({ length: IMAGES_MESURE }, (_, i) => (t += [15, 30, 45].includes(i) ? 120 : 1000 / 60));

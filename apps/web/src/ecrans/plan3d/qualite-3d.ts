@@ -57,6 +57,9 @@ export function qualiteMesuree(horodatages: readonly number[], cadenceMs: number
   return moyen <= Math.max(1000 / IPS_BELLE_MIN, (cadenceMs ?? 0) * MARGE_CADENCE) + 1e-6 ? 'belle' : 'champ';
 }
 
+/** Une mesure qui a déjà pris tant de fois le temps permis est perdue : inutile d'imposer soixante images à un appareil qui peine. */
+const DEPASSEMENT = 3;
+
 /** T122b : une mesure en cours ; elle ignore les images d'avant « prête » et celles de la mise en route. */
 export interface MesureQualite {
   readonly noter: (horodatageMs: number, prete: boolean, cadenceMs: number | null) => Qualite | null;
@@ -70,6 +73,8 @@ export function creerMesure(): MesureQualite {
       vues += 1;
       if (vues <= IMAGES_DE_CHAUFFE) return null;
       horodatages.push(t);
+      const permis = IMAGES_MESURE * Math.max(1000 / IPS_BELLE_MIN, (cadenceMs ?? 0) * MARGE_CADENCE);
+      if (t - (horodatages[0] ?? t) > permis * DEPASSEMENT) return 'champ';
       return qualiteMesuree(horodatages, cadenceMs);
     },
   };

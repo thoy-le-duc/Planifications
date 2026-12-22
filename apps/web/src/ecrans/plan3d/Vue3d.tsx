@@ -38,7 +38,7 @@ import type { Lumiere } from './lumiere.ts';
 import { BACHE, GRAVIER, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
 import { geometrieTerrain } from './terrain-3d.ts';
 import { useQualite3d } from './qualite-hook.ts';
-import { cleMatiereBache, cleMatiereSol, fixerCielReflete, matiereBache, matiereSol } from './matieres-3d.ts';
+import { cleMatiereBache, fixerCielReflete, matiereBache, matiereSol } from './matieres-3d.ts';
 import { RenduToile, useToile3d } from './toile-3d.ts';
 import type { ReglageQualite } from './qualite-3d.ts';
 import { piecesDeStructure, type PieceStructure } from './structure-serre.ts';
@@ -349,7 +349,7 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres }: { readonly sc
   }, [geometrie, invalider]);
   return (
     <mesh geometry={geometrie} frustumCulled={false} receiveShadow={ombres}>
-      <meshLambertMaterial vertexColors side={DoubleSide} onBeforeCompile={matiereSol} customProgramCacheKey={cleMatiereSol} />
+      <meshLambertMaterial key={String(ombres)} vertexColors side={DoubleSide} {...matiereSol(ombres)} />
     </mesh>
   );
 }
@@ -449,7 +449,7 @@ function Boites({ boites: panneaux, couleur, sol = false, ombres = false }: { re
   if (panneaux.length === 0) return null;
   return (
     <instancedMesh key={panneaux.length} ref={m} args={[forme, undefined, panneaux.length]} frustumCulled={false} receiveShadow={ombres}>
-      <meshLambertMaterial color={couleur} {...(sol ? { onBeforeCompile: matiereSol, customProgramCacheKey: cleMatiereSol } : {})} />
+      <meshLambertMaterial key={String(ombres)} color={couleur} {...(sol ? matiereSol(ombres) : {})} />
     </instancedMesh>
   );
 }
@@ -555,7 +555,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const mStructure = useRef<InstancedMesh>(null);
   const structure = useMemo(() => [...piecesDeStructure(serres), ...piecesDetail(serres)], [serres]);
   // T102 : la bâche s'éclaircit quand la caméra approche (sauf sous le filtre « Serres », qui a besoin d'une teinte lisible).
-  const matBache = useRef<MeshStandardMaterial>(null);
+  const matBache = useRef<(MeshStandardMaterial & MeshLambertMaterial) | null>(null);
   const mToits = useRef<InstancedMesh>(null);
 
   useLayoutEffect(() => {
@@ -633,12 +633,13 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const teinte = couleurs === null ? '' : 's';
   const couleurBacheRendue = couleurs === null ? BACHE : COULEURS_SERRES_3D.texte;
   const opaciteRendue = couleurs === null ? Math.max(opacite, OPACITE_BACHE_RENDUE) : Math.max(opacite, 0.55);
+  const bache = { color: couleurBacheRendue, transparent: true, opacity: opaciteRendue, depthWrite: false, ...(couleurs === null ? { onBeforeCompile: matiereBache, customProgramCacheKey: cleMatiereBache } : {}) };
 
   return (
     <>
       {arceaux > 0 && (
-        <instancedMesh key={`a${String(arceaux)}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false} castShadow={ombres}>
-          <meshStandardMaterial color={METAL_CLAIR} roughness={0.35} metalness={0.15} />
+        <instancedMesh key={`a${String(arceaux)}${ombres ? 'o' : ''}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false} castShadow={ombres}>
+          {ombres ? <meshStandardMaterial color={METAL_CLAIR} roughness={0.35} metalness={0.15} /> : <meshLambertMaterial color={METAL_CLAIR} />}
         </instancedMesh>
       )}
       {structure.length > 0 && (
@@ -648,8 +649,9 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       )}
       {nefs > 0 && (
         <>
-          <instancedMesh key={`b${String(nefs)}${teinte}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false} renderOrder={1}>
-            <meshStandardMaterial ref={matBache} color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.22} metalness={0} {...(couleurs === null ? { onBeforeCompile: matiereBache, customProgramCacheKey: cleMatiereBache } : {})} />
+          <instancedMesh key={`b${String(nefs)}${teinte}${ombres ? 'o' : ''}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false} renderOrder={1}>
+            {/* « Champ » : sans l'éclat du soleil, un calcul plus léger là où les bâches se superposent. */}
+            {ombres ? <meshStandardMaterial ref={matBache} {...bache} roughness={0.22} metalness={0} /> : <meshLambertMaterial ref={matBache} {...bache} />}
           </instancedMesh>
         </>
       )}
@@ -1621,9 +1623,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     if (s.cameraAEcrire) {
       const { x, y, z } = camera.position;
       const c = s.cible;
-      // T122b : le ciel glisse avec l'horizon de la caméra ; caché quand elle plonge, il ne bouge plus.
-      const horizon = `translateY(${String(Math.round(Math.max(-0.1, horizonEcran(camera.position, c, Math.hypot(x - c.x, z - c.z), CHAMP_DEGRES)) * 1000) / 10 - 100)}%)`;
-      if (cielRef.current !== null && cielRef.current.style.transform !== horizon) cielRef.current.style.transform = horizon;
+      // T122b : le ciel glisse avec l'horizon de la caméra ; quand elle plonge, il est entièrement hors de l'écran et ne se compose plus.
+      const pose = `translateY(${(Math.max(0, horizonEcran(camera.position, c, Math.hypot(x - c.x, z - c.z), CHAMP_DEGRES)) * 100 - 100).toFixed(1)}%)`;
+      if (cielRef.current !== null && cielRef.current.style.transform !== pose) cielRef.current.style.transform = pose;
       ds.camera = `{"position":{"x":${String(x)},"y":${String(y)},"z":${String(z)}},"cible":{"x":${String(c.x)},"y":${String(c.y)},"z":${String(c.z)}}}`;
       s.cameraAEcrire = false;
     }
