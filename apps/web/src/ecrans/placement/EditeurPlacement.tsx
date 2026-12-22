@@ -130,7 +130,6 @@ export interface ProprietesEditeurPlacement {
 const ZOOM_MAX = 22;
 /** Un clic bouge de moins que ça ; au-delà, c'est un glissement. */
 const SEUIL_GLISSEMENT_PX = 4;
-const DECALAGE_POIGNEE_PX = 28;
 const DECALAGE_POIGNEE_COTE_DOIGT_PX = 11;
 /** Zone tactile d'un sommet au doigt ; le point dessiné reste de 24 px à l'intérieur. */
 const TAILLE_SOMMET_SOURIS_PX = 24;
@@ -309,29 +308,6 @@ function styleRectangle(vue: VueCarte, r: RectanglePlace): { left: number; top: 
   const w = r.largeurM / mpp;
   const h = r.longueurM / mpp;
   return { left: c.x - w / 2, top: c.y - h / 2, width: w, height: h, transform: `rotate(${String(r.orientationDeg)}deg)`, touchAction: 'none' };
-}
-
-/** Poignées d'un rectangle, en pixels de l'écran : rotation (au-delà du bout avant) et quatre côtés. */
-function positionsPoignees(vue: VueCarte, r: RectanglePlace, decalageCote: number): { rotation: Point; cotes: readonly { cote: Cote; p: Point }[] } {
-  const mpp = metresParPixel(vue.origine.latitude, vue.zoom);
-  const c = versEcran(vue, r.centre);
-  const t = (r.orientationDeg * Math.PI) / 180;
-  const avant = { x: Math.sin(t), y: -Math.cos(t) };
-  const droite = { x: Math.cos(t), y: Math.sin(t) };
-  const demiL = r.longueurM / mpp / 2;
-  const demiW = r.largeurM / mpp / 2;
-  const sur = (axe: Point, d: number): Point => ({ x: c.x + axe.x * d, y: c.y + axe.y * d });
-  // Au doigt, les poignées de côté sont décalées vers l'extérieur : leur zone à toucher (44 px) ne couvre pas le milieu d'un bâtiment étroit.
-  const dehors = (axe: Point, signe: 1 | -1, demi: number): Point => sur(axe, signe * (demi + decalageCote));
-  return {
-    rotation: sur(avant, demiL + DECALAGE_POIGNEE_PX),
-    cotes: [
-      { cote: 'avant', p: dehors(avant, 1, demiL) },
-      { cote: 'arriere', p: dehors(avant, -1, demiL) },
-      { cote: 'droite', p: dehors(droite, 1, demiW) },
-      { cote: 'gauche', p: dehors(droite, -1, demiW) },
-    ],
-  };
 }
 
 /** Angle de la droite qui joint deux doigts, en degrés (le sens horaire à l'écran compte positivement). */
@@ -1483,7 +1459,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   // ── Rendu ─────────────────────────────────────────────────────────────────────────────────────
   // Au doigt (écran de téléphone ou de tablette, ou écran tactile), les zones à toucher font 44 px au moins.
   const auDoigt = !surOrdinateur || ecranTactile;
-  const poignees = edition && choisi !== undefined && choisi.sorte !== 'vanne' ? positionsPoignees(vue, choisi.rect, auDoigt ? DECALAGE_POIGNEE_COTE_DOIGT_PX : 0) : null;
+  const poignees = edition && choisi !== undefined && choisi.sorte !== 'vanne' && mZone !== null ? mZone.positionsPoignees((p) => versEcran(vue, p), mpp, choisi.rect, auDoigt ? DECALAGE_POIGNEE_COTE_DOIGT_PX : 0) : null;
   const tailleSommet = auDoigt ? TAILLE_SOMMET_DOIGT_PX : TAILLE_SOMMET_SOURIS_PX;
   const carreau = CARREAU_M / mpp;
   const depart = versEcran(vue, { x: 0, y: 0 });

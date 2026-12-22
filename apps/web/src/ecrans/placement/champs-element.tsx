@@ -1,11 +1,38 @@
 /**
- * Les réglages de l'élément choisi (T28b : position, orientation, mesures, zone abritée), dans le morceau de la zone, chargé avec l'éditeur.
+ * Les réglages de l'élément choisi (T28b : position, orientation, mesures, zone abritée), dans le morceau de la zone, chargé avec l’éditeur,
+ * et les poignées de l'élément choisi.
  * T111 : sortis du morceau de l'éditeur, au plafond de son budget (budget.json), pour y faire la place des arbres et des surfaces.
  */
 import { useId, type ReactElement } from 'react';
 import type { ProprietesChamp } from './composants.tsx';
 import type { Batiment, Zone } from './donnees.ts';
-import type { RectanglePlace } from './gestes.ts';
+import type { Cote, RectanglePlace } from './gestes.ts';
+import type { Point } from './tuiles.ts';
+
+/** Écart (px) entre le bout avant d'un élément et sa poignée de rotation. */
+const DECALAGE_POIGNEE_PX = 28;
+
+/** Poignées d'un rectangle, en pixels de l'écran : rotation (au-delà du bout avant) et quatre côtés. */
+export function positionsPoignees(versEcran: (p: Point) => Point, mpp: number, r: RectanglePlace, decalageCote: number): { rotation: Point; cotes: readonly { cote: Cote; p: Point }[] } {
+  const c = versEcran(r.centre);
+  const t = (r.orientationDeg * Math.PI) / 180;
+  const avant = { x: Math.sin(t), y: -Math.cos(t) };
+  const droite = { x: Math.cos(t), y: Math.sin(t) };
+  const demiL = r.longueurM / mpp / 2;
+  const demiW = r.largeurM / mpp / 2;
+  const sur = (axe: Point, d: number): Point => ({ x: c.x + axe.x * d, y: c.y + axe.y * d });
+  // Au doigt, les poignées de côté sont décalées vers l'extérieur : leur zone à toucher (44 px) ne couvre pas le milieu d'un bâtiment étroit.
+  const dehors = (axe: Point, signe: 1 | -1, demi: number): Point => sur(axe, signe * (demi + decalageCote));
+  return {
+    rotation: sur(avant, demiL + DECALAGE_POIGNEE_PX),
+    cotes: [
+      { cote: 'avant', p: dehors(avant, 1, demiL) },
+      { cote: 'arriere', p: dehors(avant, -1, demiL) },
+      { cote: 'droite', p: dehors(droite, 1, demiW) },
+      { cote: 'gauche', p: dehors(droite, -1, demiW) },
+    ],
+  };
+}
 
 export interface ProprietesChamps {
   readonly outils: { readonly Champ: (p: ProprietesChamp) => ReactElement };

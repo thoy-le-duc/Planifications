@@ -11,6 +11,7 @@
 import { memo, useMemo, type KeyboardEvent, type PointerEvent, type ReactElement, type SyntheticEvent } from 'react';
 import { SORTES_ARBRE, type GenreSurface, type SorteArbre } from '@planif/core/placement';
 import type { ChangementPlacement, PorteDonnees, RequeteSurveillee } from '@planif/sync';
+import { COULEURS_REPERE_VANNE } from '../../ui/jetons.ts';
 import type { ProprietesChamp } from './composants.tsx';
 import type { RectanglePlace } from './gestes.ts';
 import type { Point } from './tuiles.ts';
@@ -230,6 +231,7 @@ export function CoucheDecor({ decor, origine, mpp, choisi, edition, inerte, surA
               data-genre={s.genre}
               data-points={s.contour.length}
               className={`pl-surface pl-${s.genre}${choisi === s.id ? ' pl-contour-choisi' : ''}`}
+              {...(s.genre === 'bassin' ? { fill: COULEURS_REPERE_VANNE.fond } : {})}
               points={s.contour.map((p) => `${String(p.x / mpp)},${String(-p.y / mpp)}`).join(' ')}
             />
           ))}

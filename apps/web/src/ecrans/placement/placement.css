@@ -911,8 +911,9 @@ label.pl-champ > span {
   stroke-width: 2;
 }
 
+/* Le bleu de l'eau vient des jetons (./decor.tsx). */
 .pl-bassin {
-  fill: color-mix(in srgb, #1f6fb2 55%, transparent);
+  fill-opacity: 0.55;
 }
 
 .pl-cour {

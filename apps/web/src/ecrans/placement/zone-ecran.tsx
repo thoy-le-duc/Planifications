@@ -54,7 +54,7 @@ export {
   type Decor,
   type Surface,
 } from './decor.tsx';
-export { ChampsElement } from './champs-element.tsx';
+export { ChampsElement, positionsPoignees } from './champs-element.tsx';
 export { mouvoirBloc } from './bloc.ts';
 export { typeDeSerrePourZone } from './serre-zone.ts';
 // T89 et T90 : le cumul des créations au brouillon, partagé par la fiche de la serre et la duplication (un morceau de moins à citer).
