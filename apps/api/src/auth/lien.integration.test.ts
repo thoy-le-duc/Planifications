@@ -209,9 +209,11 @@ decrireAvecBase('T124')('T124 : liens d’accès (API)', { timeout: 60_000 }, ()
 
     it('rôle inconnu ou adresse invalide : 400, aucun lien', async () => {
       const f = await nouvelleFerme();
-      for (const role of ['proprietaire', 'admin', '', undefined, ['gerant']]) {
+      for (const role of ['proprietaire', 'admin', '', null, ['gerant']]) {
         await refuse(await demanderInvitation(f, emailNeuf(), role), 400, 'requete_invalide');
       }
+      // Rôle absent du corps : envoyé sans l'aide, dont la valeur par défaut le remplirait.
+      await refuse(await requete('POST', `/fermes/${f.fermeId}/liens`, { email: emailNeuf() }, { jeton: f.gerant.jetonAcces }), 400, 'requete_invalide');
       await refuse(await demanderInvitation(f, 'pas une adresse'), 400, 'email_invalide');
       expect(await attendu(await requete('GET', `/fermes/${f.fermeId}/liens`, undefined, { jeton: f.gerant.jetonAcces }), 200)).toEqual({ liens: [] });
     });
