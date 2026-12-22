@@ -12,13 +12,14 @@ process.env.E2E_DEMO = '1';
 
 export default defineConfig({
   testDir: 'e2e',
-  testMatch: ['**/demo.e2e.ts', '**/vue-3d-filtres.e2e.ts', '**/vue-3d-jumeau.e2e.ts', '**/vue-3d-editeur.e2e.ts', '**/vue-3d-travaux.e2e.ts', '**/vue-3d-recolte.e2e.ts', '**/demo-placement.e2e.ts', '**/vue-3d-filtres-telephone.e2e.ts', '**/vue-3d-fraises-pres.e2e.ts', '**/vue-3d-filtres-telephone-cibles.e2e.ts', '**/vue-3d-liste-lecteur.e2e.ts', '**/vue-3d-plein-ecran.e2e.ts', '**/vue-3d-ferme-vivante.e2e.ts', '**/vue-3d-epuree.e2e.ts', '**/vue-3d-circulation.e2e.ts', '**/vue-3d-arbres.e2e.ts', '**/vue-3d-planche.e2e.ts'],
+  testMatch: ['**/demo.e2e.ts', '**/vue-3d-filtres.e2e.ts', '**/vue-3d-jumeau.e2e.ts', '**/vue-3d-editeur.e2e.ts', '**/vue-3d-travaux.e2e.ts', '**/vue-3d-recolte.e2e.ts', '**/demo-placement.e2e.ts', '**/vue-3d-filtres-telephone.e2e.ts', '**/vue-3d-fraises-pres.e2e.ts', '**/vue-3d-filtres-telephone-cibles.e2e.ts', '**/vue-3d-liste-lecteur.e2e.ts', '**/vue-3d-plein-ecran.e2e.ts', '**/vue-3d-ferme-vivante.e2e.ts', '**/vue-3d-epuree.e2e.ts', '**/vue-3d-circulation.e2e.ts', '**/vue-3d-arbres.e2e.ts', '**/vue-3d-planche.e2e.ts', '**/vue-3d-allee.e2e.ts'],
   // T28f : vue-3d-editeur.e2e.ts a un test pour la démo ; ses autres tests s'ignorent d'eux-mêmes (E2E_DEMO).
   // T28c : vue-3d-jumeau.e2e.ts a un test pour la démo ; ses autres tests visent la grande ferme de T07.
   // T32e : vue-3d-recolte.e2e.ts (la récolte se voit dans la 3D de la démo : balises, fruits, « N planches à récolter »).
   // T28i : demo-placement.e2e.ts (essayer le placement d'une serre dans la démo, en ligne simulé et hors ligne).
   // T37b : vue-3d-filtres-telephone.e2e.ts (bouton « Filtres » au téléphone) et vue-3d-fraises-pres.e2e.ts (gouttière de fraises de près, donnée d'origine) ; vue-3d-filtres-telephone-cibles.e2e.ts (relecture : un seul ascenseur, cibles de 48 px).
   // T119 : vue-3d-planche.e2e.ts (toucher une planche et planter, au téléphone).
+  // T122c : vue-3d-allee.e2e.ts (descendre dans l’allée, avancer, remonter, au téléphone).
   // T37c : vue-3d-liste-lecteur.e2e.ts (panneau replié : la liste des planches reste dans l’arbre d’accessibilité).
   grepInvert: /grande ferme de T07|ferme sans placement/,
   workers: 1,

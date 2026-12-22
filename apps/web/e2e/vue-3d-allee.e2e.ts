@@ -1,0 +1,153 @@
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
+import type { Pose } from '../src/ecrans/plan3d/test/contrat-camera.ts';
+import { TESTID_A_PIED as A } from '../src/ecrans/plan3d/test/contrat-allee.ts';
+import { TESTID_FICHE as F } from '../src/ecrans/plan3d/test/contrat-planche.ts';
+import { CLE_REGLAGE_QUALITE } from '../src/ecrans/plan3d/qualite-3d.ts';
+
+/**
+ * T122c — au téléphone, sur la démo : planche → « Voir de près » → avancer → toucher une planche →
+ * remonter. `CAPTURES=1` écrit les images de docs/suivi/ (iPhone 15, qualité « Belle »).
+ */
+const DELAI_MS = 60_000;
+const CAPTURES = process.env.CAPTURES === '1';
+const executablePath = process.env.CHROMIUM_PATH;
+const DOSSIER_CAPTURES = new URL('../../../docs/suivi/', import.meta.url).pathname;
+
+test.skip(process.env.E2E_DEMO !== '1', 'ne tourne que sur la démo (pnpm e2e:demo)');
+test.use({
+  viewport: { width: 393, height: 852 },
+  deviceScaleFactor: CAPTURES ? 3 : 2,
+  isMobile: true,
+  hasTouch: true,
+  launchOptions: {
+    ...(executablePath ? { executablePath } : {}),
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  },
+});
+
+const toile = (page: Page) => page.getByTestId(TESTID_3D.toile);
+const pose = async (page: Page): Promise<Pose> => JSON.parse((await toile(page).getAttribute('data-camera')) ?? 'null') as Pose;
+const ecart = (a: Pose, b: Pose): number => Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z);
+const immobile = async (page: Page): Promise<void> => {
+  await expect(toile(page)).toHaveAttribute('data-vol', 'non', { timeout: DELAI_MS });
+  await page.waitForTimeout(300);
+};
+const capture = async (page: Page, nom: string): Promise<void> => {
+  if (CAPTURES) await page.screenshot({ path: `${DOSSIER_CAPTURES}T122c-${nom}.png`, timeout: DELAI_MS });
+};
+
+async function ouvrirLa3d(page: Page, semaine?: number): Promise<void> {
+  const midi = new Date();
+  midi.setHours(12, 30, 0, 0);
+  await page.clock.setFixedTime(midi);
+  if (CAPTURES) {
+    await page.addInitScript((cle) => {
+      localStorage.setItem(cle, 'belle');
+    }, CLE_REGLAGE_QUALITE);
+  }
+  await page.goto('/');
+  await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: DELAI_MS });
+  await page.getByRole('navigation', { name: 'Navigation principale' }).locator('button').filter({ hasText: 'Planches' }).click();
+  await expect(page.getByTestId('barre').first()).toBeVisible({ timeout: DELAI_MS });
+  await page.getByTestId(TESTID_3D.bouton).click();
+  await expect(page.getByTestId(TESTID_3D.vue)).toHaveAttribute('data-etat', 'pret', { timeout: DELAI_MS });
+  if (semaine !== undefined) {
+    await page.getByTestId('deplier-3d').click();
+    await page.getByTestId('curseur-semaine').fill(String(semaine));
+    await page.getByTestId('replier-3d').click();
+  }
+  await immobile(page);
+}
+
+/** Ouvre la fiche d'une planche par la liste, puis « Voir de près ». */
+async function descendre(page: Page, code: string): Promise<void> {
+  await page.locator('[data-testid="element-liste-3d"]').filter({ hasText: code }).first().locator('button').dispatchEvent('click');
+  await expect(page.getByTestId(F.fiche)).toBeVisible({ timeout: DELAI_MS });
+  await immobile(page);
+  const bouton = page.getByTestId(A.voir);
+  const b = await bouton.boundingBox();
+  expect(Math.min(b?.width ?? 0, b?.height ?? 0), 'cible « Voir de près »').toBeGreaterThanOrEqual(44);
+  await bouton.tap();
+  await expect(toile(page)).toHaveAttribute('data-a-pied', 'oui');
+  await immobile(page);
+  expect((await pose(page)).position.y).toBeCloseTo(1.65, 2);
+}
+
+async function glisser(page: Page, context: BrowserContext, dx: number, dy: number, tenuMs = 0): Promise<void> {
+  const doigts = await context.newCDPSession(page);
+  const [x, y] = [196, 500];
+  await doigts.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 8; i += 1) await doigts.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (dx * i) / 8, y: y + (dy * i) / 8 }] });
+  if (tenuMs > 0) await page.waitForTimeout(tenuMs);
+  await doigts.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(200);
+}
+
+test('T122c : voir de près, regarder, avancer, toucher une planche, remonter', async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await ouvrirLa3d(page);
+  const enHaut = await pose(page);
+  await descendre(page, 'T1-');
+  await expect(page.getByTestId(F.fiche)).toHaveCount(0);
+
+  // Tourner la tête : la caméra ne se déplace pas, aucune fiche ne s'ouvre.
+  const a = await pose(page);
+  await glisser(page, context, 120, 0);
+  const b = await pose(page);
+  expect(ecart(a, b)).toBeLessThan(0.001);
+  expect(Math.hypot(a.cible.x - b.cible.x, a.cible.z - b.cible.z)).toBeGreaterThan(0.5);
+  await expect(page.getByTestId(F.fiche)).toHaveCount(0);
+  await glisser(page, context, -120, 0);
+
+  // Avancer, et s'arrêter dès que le doigt se lève.
+  await glisser(page, context, 0, -200, 500);
+  const c = await pose(page);
+  expect(ecart(b, c)).toBeGreaterThan(1);
+  expect(c.position.y).toBeCloseTo(1.65, 2);
+  await page.waitForTimeout(400);
+  expect(ecart(c, await pose(page))).toBe(0);
+
+  // Toucher la planche à côté : sa fiche, comme d'en haut ; la caméra ne bouge pas ; « Remonter » reste à portée.
+  let ouverte = false;
+  for (const [x, y] of [[196, 560], [120, 560], [280, 560], [60, 600], [330, 600]] as const) {
+    await page.touchscreen.tap(x, y);
+    await page.waitForTimeout(300);
+    ouverte = (await page.getByTestId(F.fiche).count()) > 0;
+    if (ouverte) break;
+  }
+  expect(ouverte, 'fiche ouverte au sol').toBe(true);
+  expect(ecart(c, await pose(page))).toBe(0);
+  await capture(page, 'fiche-au-sol');
+  const remonter = page.getByTestId(A.remonter);
+  const boite = await remonter.boundingBox();
+  expect(Math.min(boite?.width ?? 0, boite?.height ?? 0), 'cible « Remonter »').toBeGreaterThanOrEqual(44);
+  await remonter.tap();
+  await expect(toile(page)).not.toHaveAttribute('data-a-pied', 'oui');
+  await immobile(page);
+  expect((await pose(page)).position.y).toBeCloseTo(enHaut.position.y, 0);
+  await expect(remonter).toHaveCount(0);
+
+  // Le bouton retour du téléphone remonte aussi, sans quitter la 3D.
+  await descendre(page, 'T1-');
+  await page.evaluate(() => {
+    window.history.back();
+  });
+  await expect(toile(page)).not.toHaveAttribute('data-a-pied', 'oui');
+  await immobile(page);
+  await expect(page.getByTestId(TESTID_3D.vue)).toBeVisible();
+  expect((await pose(page)).position.y).toBeCloseTo(enHaut.position.y, 0);
+});
+
+test('T122c : captures au sol', async ({ page }) => {
+  test.skip(!CAPTURES, 'CAPTURES=1');
+  test.setTimeout(400_000);
+  await ouvrirLa3d(page, Number(process.env.SEMAINE ?? '24'));
+  for (const [code, nom] of (process.env.PLANCHES ?? 'PC-:allee-plein-champ,T1-:interieur-serre').split(',').map((s) => s.split(':') as [string, string])) {
+    await descendre(page, code);
+    await page.waitForTimeout(3000);
+    await capture(page, nom);
+    await page.getByTestId(A.remonter).tap();
+    await immobile(page);
+  }
+});
