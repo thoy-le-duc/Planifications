@@ -93,5 +93,8 @@ export function ajouterAPrevoir(tables: Map<string, Ligne[]>, jour: string): Map
       reel_au: null,
     });
   });
-  return new Map(tables).set('saison', saisons).set('serie', series).set('occupation', occupations);
+  // Poids de mille graines d'une carotte (le jeu de test d'origine en met un de 3 g, celui d'un radis).
+  const carottes = new Set(series.filter((l) => String(l.id).startsWith(id(0x10).slice(0, -2))).map((l) => l.variete_id));
+  const varietes = lignes('variete').map((v) => (carottes.has(v.id ?? null) && v.nom === 'Nantaise' ? { ...v, poids_mille_graines_g: 1.3 } : v));
+  return new Map(tables).set('saison', saisons).set('serie', series).set('occupation', occupations).set('variete', varietes);
 }

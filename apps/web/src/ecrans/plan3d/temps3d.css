@@ -115,7 +115,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--espace-s);
-  padding: var(--espace-s) 0;
+  margin: 0 calc(-1 * var(--espace-m));
+  padding: var(--espace-s) var(--espace-m);
   background: var(--couleur-surface);
 }
 
