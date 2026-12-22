@@ -6,10 +6,10 @@
 #   DATABASE_URL_PRODUCTION. Une base qui contient déjà une table est refusée.
 # - Le fichier est déchiffré en entier avant toute écriture : age refuse une copie abîmée, tronquée
 #   ou modifiée. Tables et données passent en une transaction : tout, ou rien.
-# - Rôles : une copie de base ne contient pas les comptes du serveur. Les deux que l'appli connaît
-#   (agent_lecture, powersync_role), s'ils manquent, sont créés SANS connexion ni mot de passe : la
-#   restauration aboutit sur un serveur neuf et personne n'entre tant que Théophane n'a pas reposé
-#   leurs mots de passe (docs/mise-en-ligne.md, étape 10). Un rôle existant n'est pas modifié. Tout
+# - Rôles : une copie de base ne contient pas les comptes du serveur. Les trois du guide
+#   (agent_lecture, powersync_role, sauvegarde_lecture), s'ils manquent, sont créés SANS connexion ni
+#   mot de passe : la restauration aboutit sur un serveur neuf et personne n'entre tant que Théophane
+#   n'a pas reposé leurs mots de passe (docs/mise-en-ligne.md, étape 10). Un rôle existant n'est pas modifié. Tout
 #   autre rôle absent arrête le script, avant toute écriture, en le nommant : on ne crée pas un
 #   compte que l'on ne connaît pas.
 # - Droits repris à part, car ils dépendent du serveur : les droits par défaut (tables à venir) sont
@@ -25,8 +25,19 @@ ici="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/sauvegarde/commun.sh
 source "$ici/commun.sh"
 
+crees=""
+rouvrir="Comptes fermés, à rouvrir avec un nouveau mot de passe (docs/mise-en-ligne.md, étape 10, « Si la vraie base est perdue ») :"
+roles_restants() {
+  [ -z "$crees" ] || echo "Rôles créés par cet essai, qui restent sur le serveur, sans connexion ni mot de passe :$crees. Les laisser : la relance s'en servira." >&2
+}
 abandonner() {
   echo "RESTAURATION NON FAITE : $1" >&2
+  roles_restants
+  exit 1
+}
+incomplete() {
+  echo "RESTAURATION INCOMPLÈTE : données restaurées, mais $1. Recommencer dans une base neuve" >&2
+  roles_restants
   exit 1
 }
 
@@ -40,6 +51,8 @@ cible="${DATABASE_URL_RESTAURATION:-}"
 unset DATABASE_URL DATABASE_URL_PRODUCTION DATABASE_URL_RESTAURATION
 
 [ -n "$cible" ] || abandonner "DATABASE_URL_RESTAURATION absente (l'adresse d'une base VIDE, jamais celle de la production)"
+lire_adresse "$cible" || abandonner "DATABASE_URL_RESTAURATION mal formée : postgresql://compte:motdepasse@hôte/base attendu, caractères spéciaux du mot de passe codés (%40 pour @)"
+cible="$adresse_base"
 [ -f "$fichier" ] || abandonner "fichier de sauvegarde introuvable"
 [ -f "$cle_privee" ] || abandonner "fichier de la clé privée introuvable"
 exiger_outils pg_restore psql || abandonner "outils manquants"
@@ -90,25 +103,27 @@ en_sql defaut
 en_sql systeme
 en_sql droits
 
-# Droits par défaut : seuls ceux des deux comptes de l'appli, au nom du compte qui restaure. Ceux que
+# Droits par défaut : seuls ceux des comptes du guide, au nom du compte qui restaure. Ceux que
 # l'hébergeur pose pour lui (cloud_admin chez Neon) seraient refusés, et ne servent pas à l'appli.
-sed -nE 's/^ALTER DEFAULT PRIVILEGES FOR ROLE ("([^"]|"")+"|[^ ]+) (.* TO (agent_lecture|powersync_role);)$/ALTER DEFAULT PRIVILEGES \3/p' \
+sed -nE 's/^ALTER DEFAULT PRIVILEGES FOR ROLE ("([^"]|"")+"|[^ ]+) (.* TO (agent_lecture|powersync_role|sauvegarde_lecture);)$/ALTER DEFAULT PRIVILEGES \3/p' \
   "$dossier/defaut.sql" >"$dossier/defaut-appli.sql"
 
 # ── Rôles cités par la copie et absents du serveur.
 {
   sed -nE 's/^(GRANT .* TO|REVOKE .* FROM) ("([^"]|"")+"|[^" ;]+)( WITH GRANT OPTION)?;$/\2/p' "$dossier/droits.sql"
-  sed -nE 's/.* TO (agent_lecture|powersync_role)( WITH GRANT OPTION)?;$/\1/p' "$dossier/systeme.sql" "$dossier/defaut-appli.sql"
+  sed -nE 's/.* TO (agent_lecture|powersync_role|sauvegarde_lecture)( WITH GRANT OPTION)?;$/\1/p' "$dossier/systeme.sql" "$dossier/defaut-appli.sql"
 } | grep -vx PUBLIC | sort -u >"$dossier/roles" || true
 a_creer=""
+fermes=""
 inconnus=""
 while IFS= read -r role; do
-  existe="$(requete --command="SELECT to_regrole('$(printf '%s' "$role" | sed "s/'/''/g")') IS NOT NULL" </dev/null)" ||
+  nom_sql="$(printf '%s' "$role" | sed "s/'/''/g")"
+  etat="$(requete --command="SELECT coalesce((SELECT rolcanlogin::text FROM pg_roles WHERE oid = to_regrole('$nom_sql')), 'absent')" </dev/null)" ||
     abandonner "lecture des rôles impossible, $(cause_postgres "$erreurs")"
-  [ "$existe" = t ] && continue
-  case "$role" in
-    agent_lecture | powersync_role) a_creer="$a_creer $role" ;;
-    *) inconnus="$inconnus $role" ;;
+  case "$role:$etat" in
+    agent_lecture:absent | powersync_role:absent | sauvegarde_lecture:absent) a_creer="$a_creer $role" ;;
+    agent_lecture:false | powersync_role:false | sauvegarde_lecture:false) fermes="$fermes $role" ;;
+    *:absent) inconnus="$inconnus $role" ;;
   esac
 done <"$dossier/roles"
 [ -z "$inconnus" ] || abandonner "rôles cités par la copie et absents de ce serveur :$inconnus. Rien n'a été modifié. Les créer (CREATE ROLE … NOLOGIN;) si on les reconnaît, puis recommencer"
@@ -122,9 +137,12 @@ for role in $a_creer; do
     ALTER ROLE agent_lecture SET statement_timeout = '10s';
     ALTER ROLE agent_lecture SET idle_in_transaction_session_timeout = '30s';
     ALTER ROLE agent_lecture SET idle_session_timeout = '10min';"
+  [ "$role" != sauvegarde_lecture ] || reglages="
+    ALTER ROLE sauvegarde_lecture SET default_transaction_read_only = on;"
   requete --single-transaction --command="
     CREATE ROLE $role NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;$reglages" ||
     abandonner "création du rôle $role impossible, $(cause_postgres "$erreurs")"
+  crees="$crees $role"
 done
 
 # ── Restauration, en une transaction.
@@ -133,19 +151,18 @@ if ! pg pg_restore --no-password --no-owner --exit-on-error --single-transaction
   abandonner "$(cause_postgres "$erreurs"). La base cible est restée vide"
 fi
 requete --single-transaction --file="$dossier/defaut-appli.sql" >/dev/null ||
-  { echo "RESTAURATION INCOMPLÈTE : données restaurées, mais droits par défaut non posés, $(cause_postgres "$erreurs"). Recommencer dans une base neuve" >&2; exit 1; }
+  incomplete "droits par défaut non posés, $(cause_postgres "$erreurs")"
 
 refus=0
 if [ -s "$dossier/systeme.sql" ]; then
   requete --set=ON_ERROR_STOP=0 --file="$dossier/systeme.sql" >/dev/null ||
-    { echo "RESTAURATION INCOMPLÈTE : données restaurées, puis $(cause_postgres "$erreurs"). Recommencer dans une base neuve" >&2; exit 1; }
+    incomplete "droits des fonctions de Postgres non tentés, $(cause_postgres "$erreurs")"
   refus="$(grep -Ec '(ERROR|WARNING|ERREUR|ATTENTION):' "$erreurs" || true)"
 fi
 
 echo "Restauration terminée : $(grep -Ec "${entree}TABLE DATA " "$dossier/principal.liste" || true) tables."
-if [ -n "$a_creer" ]; then
-  echo "Rôles créés sans connexion ni mot de passe :$a_creer. Les rouvrir : docs/mise-en-ligne.md, étape 10, « Si la vraie base est perdue »."
-fi
+[ -z "$crees" ] || echo "Rôles créés sans connexion ni mot de passe :$crees."
+[ -z "$crees$fermes" ] || echo "$rouvrir$crees$fermes."
 if [ "$refus" -gt 0 ]; then
   echo "Droits de fonctions de Postgres non repris par ce serveur : $refus. Données non concernées. Faire la vérification de l'étape 9 du guide avant de rouvrir la synchro et l'agent."
 fi

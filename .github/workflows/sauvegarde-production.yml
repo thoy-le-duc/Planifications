@@ -22,8 +22,9 @@ jobs:
   sauvegarder:
     name: Copier, chiffrer et ranger la base de production
     if: github.ref == 'refs/heads/main'
-    # Secrets et variables de l'environnement « production », réservé à la branche main.
-    environment: production
+    # Environnement à part, réservé à main et sans approbation : celle de « production » (possible, elle
+    # protège les migrations) bloquerait la copie chaque nuit.
+    environment: sauvegarde
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -40,9 +41,11 @@ jobs:
       - name: Sauvegarde chiffrée, ou arrêt propre si les réglages sont absents
         env:
           DATABASE_URL_PRODUCTION: ${{ secrets.DATABASE_URL_PRODUCTION }}
+          # Publique, mais en secret : GitHub n'efface pas les variables des journaux, et une clé privée
+          # collée là par erreur y serait lisible.
+          SAUVEGARDE_CLE_PUBLIQUE: ${{ secrets.SAUVEGARDE_CLE_PUBLIQUE }}
           SAUVEGARDE_S3_CLE_ID: ${{ secrets.SAUVEGARDE_S3_CLE_ID }}
           SAUVEGARDE_S3_CLE_SECRETE: ${{ secrets.SAUVEGARDE_S3_CLE_SECRETE }}
-          SAUVEGARDE_CLE_PUBLIQUE: ${{ vars.SAUVEGARDE_CLE_PUBLIQUE }}
           SAUVEGARDE_S3_ADRESSE: ${{ vars.SAUVEGARDE_S3_ADRESSE }}
           SAUVEGARDE_S3_ESPACE: ${{ vars.SAUVEGARDE_S3_ESPACE }}
           SAUVEGARDE_S3_REGION: ${{ vars.SAUVEGARDE_S3_REGION }}

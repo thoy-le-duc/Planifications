@@ -2,7 +2,8 @@
  * T123 : règle d'effacement des sauvegardes. Un fichier part s'il porte un nom de sauvegarde, a
  * PLUS de 30 jours et n'est pas parmi les 7 plus récentes. Tout autre fichier est ignoré.
  *
- * En ligne de commande (sauvegarder.sh) : un nom par ligne sur l'entrée, les noms à effacer en sortie.
+ * En ligne de commande (sauvegarder.sh) : `effacement.ts <nouvelle copie>`, la liste XML du stockage
+ * sur l'entrée ; en sortie les noms à effacer, ou, code 3, la copie dont la nouvelle est trop loin.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -40,7 +41,83 @@ export function sauvegardesAEffacer(noms: readonly string[], maintenant: Date): 
     .map(({ nom }) => nom);
 }
 
+export interface Objet {
+  readonly nom: string;
+  readonly taille: number;
+}
+
+export interface Menage {
+  /** La bonne copie à laquelle la nouvelle, plus petite de plus de moitié, a été comparée. */
+  readonly baisse: Objet | null;
+  readonly aEffacer: readonly string[];
+}
+
+const TEMOIN = /^planif-baisse-voulue-(\d{8})(?:\.txt)?$/;
+
+/**
+ * Ce que le ménage doit faire après la copie `nouvelle`. Une copie de moins de la moitié de la
+ * dernière bonne copie est suspecte : on n'efface rien, et elle ne sert pas de référence aux nuits
+ * suivantes (sinon une seule nuit rouge suffirait à perdre les bonnes copies). Une baisse voulue se
+ * déclare par un fichier témoin, posé par Théophane dans l'espace : les copies d'avant ce jour ne
+ * servent plus de référence.
+ */
+export function prevoirMenage(objets: readonly Objet[], nouvelle: string, maintenant: Date): Menage {
+  const depuis = Math.max(
+    -Infinity,
+    ...objets.flatMap(({ nom }) => {
+      const jour = TEMOIN.exec(nom)?.[1];
+      const instant = jour === undefined ? null : instantDe(`planif-${jour}T000000Z.dump.age`);
+      return instant === null || instant > maintenant.getTime() ? [] : [instant];
+    }),
+  );
+  const copies = objets
+    .flatMap((objet) => {
+      const instant = instantDe(objet.nom);
+      return instant === null ? [] : [{ ...objet, instant }];
+    })
+    .sort((a, b) => a.instant - b.instant);
+  if (!copies.some(({ nom }) => nom === nouvelle)) throw new Error('La nouvelle copie n’est pas dans la liste.');
+
+  const bonnes: string[] = [];
+  const suspectes: typeof copies = [];
+  let reference: Objet | null = null;
+  let baisseDeclaree = depuis !== -Infinity;
+  for (const copie of copies) {
+    if (baisseDeclaree && copie.instant >= depuis) {
+      reference = null;
+      baisseDeclaree = false;
+    }
+    if (reference !== null && copie.taille * 2 < reference.taille) {
+      if (copie.nom === nouvelle) return { baisse: reference, aEffacer: [] };
+      suspectes.push(copie);
+      continue;
+    }
+    reference = { nom: copie.nom, taille: copie.taille };
+    bonnes.push(copie.nom);
+  }
+  const limite = maintenant.getTime() - JOURS_GARDES * JOUR_MS;
+  return {
+    baisse: null,
+    aEffacer: [...sauvegardesAEffacer(bonnes, maintenant), ...suspectes.filter(({ instant }) => instant < limite).map(({ nom }) => nom)].sort(),
+  };
+}
+
+/** Objets d'une réponse S3 « ListObjectsV2 ». Taille illisible : erreur. */
+function lireListe(xml: string): Objet[] {
+  return [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map(([, bloc = '']) => {
+    const nom = /<Key>([^<]*)<\/Key>/.exec(bloc)?.[1];
+    const taille = /<Size>(\d+)<\/Size>/.exec(bloc)?.[1];
+    if (nom === undefined || taille === undefined) throw new Error('Liste du stockage illisible.');
+    return { nom, taille: Number(taille) };
+  });
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const noms = readFileSync(0, 'utf8').split('\n').filter((ligne) => ligne !== '');
-  for (const nom of sauvegardesAEffacer(noms, new Date())) console.log(nom);
+  const { baisse, aEffacer } = prevoirMenage(lireListe(readFileSync(0, 'utf8')), process.argv[2] ?? '', new Date());
+  if (baisse !== null) {
+    console.log(`${baisse.nom} (${String(baisse.taille)} octets)`);
+    process.exitCode = 3;
+  } else {
+    for (const nom of aEffacer) console.log(nom);
+  }
 }

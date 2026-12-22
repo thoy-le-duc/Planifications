@@ -52,6 +52,7 @@ sur une machine sans lui s'il est installé par `installer-outils.sh`.
 - Contenu : `pg_dump` au format personnalisé, chiffré par `age`. Rien d'autre n'est envoyé.
 - Taille relue différente de la taille envoyée : sortie non nulle, l'objet qui vient d'être envoyé
   est effacé (il compterait sinon parmi les 7 dernières réussies), rien d'autre.
+- Base sans aucune ferme (lue dans la copie) : échec, rien n'est envoyé ni effacé.
 - Base sans aucune table : c'est une copie vide (mauvaise adresse ?), échec, rien n'est envoyé.
 
 ## Effacement
@@ -60,6 +61,16 @@ Un fichier est effacé s'il porte un nom de sauvegarde (date valide), a PLUS de 
 (30 jours pile : gardé) et n'est pas parmi les 7 plus récents. Résultat trié du plus ancien au plus
 récent. `maintenant` invalide : erreur. Le script n'efface qu'après l'envoi et la vérification de
 taille réussis ; liste ou effacement refusé : sortie non nulle.
+
+Copie de moins de la moitié de la dernière bonne copie : gardée, sortie non nulle, rien n'est effacé,
+les nuits suivantes aussi (elle ne sert pas de référence). Reprise : les tailles reviennent, ou un fichier
+témoin `planif-baisse-voulue-AAAAMMJJ` (ou `.txt`), posé à la main dans l'espace, dit que les copies d'avant
+ce jour (UTC) ne servent plus de référence. Témoin daté du futur ou mal daté : ignoré.
+
+## Mot de passe de la base
+
+L'adresse est une URL ; son mot de passe est retiré, décodé et transmis par `PGPASSWORD` au seul outil
+PostgreSQL. Jamais en argument. Mot de passe dans un paramètre de l'URL : refusé.
 
 ## Restauration
 
@@ -72,9 +83,10 @@ taille réussis ; liste ou effacement refusé : sortie non nulle.
 
 `pg_dump` n'emporte pas les rôles du serveur.
 
-- `agent_lecture` et `powersync_role`, cités par la copie et absents du serveur : créés sans connexion
+- `agent_lecture`, `powersync_role` et `sauvegarde_lecture`, cités par la copie et absents du serveur : créés sans connexion
   ni mot de passe, `agent_lecture` avec les réglages des migrations 0050 et 0051. Existants : inchangés.
+- Après un échec, le message nomme les rôles créés, qui restent ; après une réussite, tous ceux à rouvrir.
 - Tout autre rôle absent : arrêt avant toute écriture, le rôle est nommé.
-- Droits par défaut : ceux de ces deux rôles, posés au nom du compte qui restaure ; ceux de
+- Droits par défaut : ceux de ces trois rôles, posés au nom du compte qui restaure ; ceux de
   l'hébergeur (`cloud_admin` chez Neon) sont laissés de côté, `pg_restore` ne pourrait pas les rejouer.
 - Droits des fonctions de `pg_catalog` : tentés, et le script dit combien ne sont pas passés.

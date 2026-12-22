@@ -7,7 +7,7 @@
 # - Jamais de repli sur DATABASE_URL (en CI, c'est la base jetable des tests).
 # - La copie en clair n'existe que dans un dossier temporaire de cette machine, effacé à la sortie.
 # - Le ménage (30 jours, jamais les 7 dernières : effacement.ts) ne vient qu'après une copie
-#   envoyée et relue à la bonne taille.
+#   envoyée, relue à la bonne taille, qui contient une ferme et n'a pas fondu de plus de moitié.
 # - Aucune valeur de réglage n'est affichée : journaux publics. Ni traçage du shell, ni message brut
 #   de Postgres (il cite l'hôte et le compte), d'age ou du stockage.
 set -euo pipefail
@@ -55,6 +55,8 @@ bien_forme() { # <valeur> <expression>
   local LC_ALL=C
   [[ $1 =~ $2 ]]
 }
+lire_adresse "$base" || abandonner "DATABASE_URL_PRODUCTION mal formée : postgresql://compte:motdepasse@hôte/base attendu, caractères spéciaux du mot de passe codés (%40 pour @)"
+base=""
 adresse="${adresse%/}"
 bien_forme "$adresse" '^https://[A-Za-z0-9.-]+(:[0-9]+)?$' ||
   bien_forme "$adresse" '^http://(127\.0\.0\.1|localhost)(:[0-9]+)?$' ||
@@ -79,8 +81,9 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# La clé d'abord : inutile de lire la base si l'on ne peut pas chiffrer.
-age --encrypt --recipient "$cle_publique" --output "$dossier/essai.age" </dev/null 2>/dev/null ||
+# La clé d'abord : inutile de lire la base si l'on ne peut pas chiffrer. Par fichier, pas en argument.
+printf '%s\n' "$cle_publique" >"$dossier/destinataire"
+age --encrypt --recipients-file "$dossier/destinataire" --output "$dossier/essai.age" </dev/null 2>/dev/null ||
   abandonner "SAUVEGARDE_CLE_PUBLIQUE refusée par age (clé incomplète ou mal copiée)"
 
 # ── Copie. pg_dump travaille dans une seule transaction en lecture seule : copie cohérente, rien
@@ -89,7 +92,7 @@ nom="planif-$(date -u +%Y%m%dT%H%M%SZ).dump.age"
 clair="$dossier/copie.dump"
 chiffre="$dossier/$nom"
 export PGCONNECT_TIMEOUT=30
-if ! pg pg_dump --format=custom --no-password --lock-wait-timeout=60000 --file="$clair" --dbname="$base" >/dev/null 2>"$dossier/pg_dump.err"; then
+if ! pg pg_dump --format=custom --no-password --lock-wait-timeout=60000 --file="$clair" --dbname="$adresse_base" >/dev/null 2>"$dossier/pg_dump.err"; then
   abandonner "copie de la base en échec, $(cause_postgres "$dossier/pg_dump.err")"
 fi
 if [ ! -s "$clair" ] || ! pg pg_restore --list "$clair" >"$dossier/sommaire" 2>/dev/null; then
@@ -97,9 +100,14 @@ if [ ! -s "$clair" ] || ! pg pg_restore --list "$clair" >"$dossier/sommaire" 2>/
 fi
 tables="$(grep -c ' TABLE DATA ' "$dossier/sommaire" || true)"
 [ "$tables" -gt 0 ] || abandonner "la copie ne contient aucune table (DATABASE_URL_PRODUCTION désigne-t-elle la bonne base ?)"
+# Des tables sans aucune ferme : base neuve ou vidée. Lu dans la copie elle-même, une ligne par ferme.
+pg pg_restore --data-only --schema=public --table=ferme --file="$dossier/fermes.sql" "$clair" 2>/dev/null || abandonner "la copie est illisible"
+fermes="$(awk '/^COPY public\.ferme /{dans=1; next} dans && /^\\\.$/{dans=0} dans{n++} END{print n+0}' "$dossier/fermes.sql")"
+rm -f "$dossier/fermes.sql"
+[ "$fermes" -gt 0 ] || abandonner "la base ne contient aucune ferme : elle a été vidée, ou DATABASE_URL_PRODUCTION désigne une autre base. Les anciennes sauvegardes sont intactes ; prévenir Claude avant toute autre action"
 
 # ── Chiffrement. Seul ce fichier quitte la machine.
-age --encrypt --recipient "$cle_publique" --output "$chiffre" "$clair" 2>/dev/null || abandonner "chiffrement en échec"
+age --encrypt --recipients-file "$dossier/destinataire" --output "$chiffre" "$clair" 2>/dev/null || abandonner "chiffrement en échec"
 rm -f "$clair"
 taille="$(wc -c <"$chiffre" | tr -d ' ')"
 [ "$taille" -gt 0 ] || abandonner "le fichier chiffré est vide"
@@ -151,11 +159,14 @@ s3 "/?list-type=2&prefix=planif-" || menage_rate "liste refusée, $(cause_s3)"
 grep -q '<ListBucketResult' "$dossier/reponse" || menage_rate "liste illisible"
 # Une page contient 1000 noms, on en garde une trentaine : plus, c'est anormal, on n'efface rien.
 grep -q '<IsTruncated>true</IsTruncated>' "$dossier/reponse" && menage_rate "plus de 1000 sauvegardes dans l'espace"
-{ grep -o '<Key>[^<]*</Key>' "$dossier/reponse" || true; } | sed -e 's/^<Key>//' -e 's/<\/Key>$//' >"$dossier/noms"
-# Sans la nouvelle copie dans la liste, on ne sait pas ce que l'on regarde.
-grep -qxF "$nom" "$dossier/noms" || menage_rate "la nouvelle copie n'est pas dans la liste"
 
-node "$ici/effacement.ts" <"$dossier/noms" >"$dossier/a-effacer" 2>/dev/null || menage_rate "calcul des fichiers à effacer impossible"
+code=0
+node "$ici/effacement.ts" "$nom" <"$dossier/reponse" >"$dossier/a-effacer" 2>/dev/null || code=$?
+if [ "$code" = 3 ]; then
+  echo "::error::Sauvegarde du jour faite, mais elle fait moins de la moitié de la dernière bonne copie, $(cat "$dossier/a-effacer"). Probable perte de données, ou grosse suppression voulue. Rien n'a été effacé, et rien ne le sera avant une réponse : docs/mise-en-ligne.md, étape 10, « La copie a fondu »." >&2
+  exit 1
+fi
+[ "$code" = 0 ] || menage_rate "liste illisible, ou sans la nouvelle copie"
 effaces=0
 while IFS= read -r ancien; do
   bien_forme "$ancien" '^planif-[0-9]{8}T[0-9]{6}Z\.dump\.age$' || menage_rate "nom inattendu"

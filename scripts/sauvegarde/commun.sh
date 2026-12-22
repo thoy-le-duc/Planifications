@@ -5,11 +5,30 @@
 # Rien ici n'affiche un réglage. Les erreurs de Postgres citent l'hôte, le compte et parfois une
 # ligne de données : elles restent dans un fichier temporaire, seule leur cause est traduite.
 
-# pg <outil> [arguments] : l'outil PostgreSQL de PG_BIN s'il est posé, sinon celui du PATH.
+# lire_adresse <URL Postgres> : pose $adresse_base (sans mot de passe) et $mot_de_passe (décodé).
+# Une ligne de commande se lit par tous les programmes de la machine (« ps ») : le mot de passe n'y
+# passe jamais. Échec si l'adresse n'est pas une URL, ou porte un mot de passe ailleurs.
+# shellcheck disable=SC2034 # lue par les deux scripts qui chargent ce fichier
+adresse_base=""
+mot_de_passe=""
+lire_adresse() {
+  local LC_ALL=C forme='^(postgres(ql)?://[^:@/?#[:space:]]+)(:([^@/[:space:]]*))?@([^@[:space:]]+)$'
+  [[ $1 =~ $forme ]] || return 1
+  local compte="${BASH_REMATCH[1]}" code="${BASH_REMATCH[4]}" suite="${BASH_REMATCH[5]}"
+  local cache='[?&](password|passfile|sslpassword)=' faux_code='%([^0-9A-Fa-f]|.[^0-9A-Fa-f]|.?$)'
+  if [[ $suite =~ $cache ]] || [[ $code =~ $faux_code ]]; then return 1; fi
+  code="${code//\\/\\\\}"
+  printf -v mot_de_passe '%b' "${code//%/\\x}"
+  adresse_base="$compte@$suite"
+}
+
+# pg <outil> [arguments] : l'outil PostgreSQL de PG_BIN s'il est posé, sinon celui du PATH. Lui seul
+# reçoit le mot de passe, par son environnement (PGPASSWORD) : aucun fichier à effacer.
 pg() {
   local outil="$1"
   shift
-  if [ -n "${PG_BIN:-}" ]; then "$PG_BIN/$outil" "$@"; else "$outil" "$@"; fi
+  [ -z "${PG_BIN:-}" ] || outil="$PG_BIN/$outil"
+  if [ -n "$mot_de_passe" ]; then PGPASSWORD="$mot_de_passe" "$outil" "$@"; else "$outil" "$@"; fi
 }
 
 pg_present() {
@@ -29,7 +48,9 @@ exiger_outils() {
 cause_postgres() {
   local erreurs="$1"
   if grep -qi 'server version mismatch' "$erreurs"; then
-    echo "le serveur est plus récent que pg_dump : installer un client PostgreSQL de la même version (installer-outils.sh)"
+    local version
+    version="$(sed -nE 's/.*server version: ([0-9.]+).*/\1/p' "$erreurs" | head -n 1)"
+    echo "la base est passée à PostgreSQL ${version:-plus récent}, que l'outil de copie ne sait pas lire : demander à Claude de relever PG_VERSION dans scripts/sauvegarde/installer-outils.sh"
   elif grep -qi 'unsupported version .* in file header' "$erreurs"; then
     echo "pg_restore est trop ancien pour cette copie : installer un client PostgreSQL plus récent (installer-outils.sh)"
   elif grep -qi 'unrecognized configuration parameter' "$erreurs"; then
