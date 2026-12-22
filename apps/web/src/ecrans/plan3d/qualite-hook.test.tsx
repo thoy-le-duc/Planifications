@@ -35,8 +35,9 @@ const demander = (): void => {
 /** L'écran : une image tous les `pasMs` ; la vue ne dessine que ce qui est demandé (ou chaque image si `geste`). */
 let pasEcran = 1000 / 60;
 let enAttente: FrameRequestCallback[] = [];
-function ecran(dureeMs: number, o: { readonly dessinMs?: number; readonly geste?: boolean } = {}): void {
+function ecran(dureeMs: number, o: { readonly dessinMs?: number; readonly geste?: boolean; /** Une image sur cinq est réclamée par une animation, en même temps que la mesure. */ readonly animation?: boolean } = {}): void {
   const fin = performance.now() + dureeMs;
+  let n = 0;
   act(() => {
     while (performance.now() < fin) {
       const dessine = demandee || o.geste === true;
@@ -46,7 +47,8 @@ function ecran(dureeMs: number, o: { readonly dessinMs?: number; readonly geste?
       for (const r of rappels) r(performance.now());
       if (dessine) {
         demandee = false;
-        etat().noterImage(demander);
+        n += 1;
+        etat().noterImage(demander, o.animation !== true || n % 5 !== 0);
       }
     }
   });
@@ -84,6 +86,12 @@ describe('useQualite3d', () => {
     ecran(4000);
     expect(etat()).toMatchObject({ qualite: 'belle', mesure: 'faite', message: null });
     expect(localStorage.getItem(CLE_QUALITE_AUTO)).toBe('belle');
+  });
+
+  it('les plants qui se balancent pendant la mesure ne l’arrêtent pas', () => {
+    rendre(true);
+    ecran(4000, { animation: true });
+    expect(etat()).toMatchObject({ qualite: 'belle', mesure: 'faite' });
   });
 
   it('scène prête mais images à 20 par seconde : « Champ »', () => {

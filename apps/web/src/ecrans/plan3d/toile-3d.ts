@@ -10,7 +10,7 @@
  * retour au plan avec un message.
  */
 import { createRoot, useFrame, type ReconcilerRoot, type RootState } from '@react-three/fiber';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { NeutralToneMapping, type InstancedMesh, type Mesh } from 'three';
 import { parametresDe, ratioToile, type Qualite } from './qualite-3d.ts';
 import type { Qualite3d } from './qualite-hook.ts';
@@ -149,12 +149,11 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
     figee.current?.remove();
     figee.current = null;
   }, []);
-  useEffect(() => oterFigee, [oterFigee]);
 
   const imageDessinee = useCallback(
     (etat: RootState) => {
       dernier.current = etat;
-      if (figee.current !== null) oterFigee();
+      oterFigee();
     },
     [oterFigee],
   );
@@ -170,7 +169,6 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
       copie.className = 'plan3d-toile';
       copie.dataset.testid = 'image-figee-3d';
       copie.setAttribute('aria-hidden', 'true');
-      copie.style.pointerEvents = 'none';
       d.gl.render(d.scene, d.camera);
       copie.getContext('2d')?.drawImage(source, 0, 0);
       oterFigee();

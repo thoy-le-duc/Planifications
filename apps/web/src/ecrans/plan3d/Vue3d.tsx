@@ -1668,7 +1668,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       if (s.dernier >= 0) s.intervalles.push(t - s.dernier);
       s.dernier = t;
     }
-    if (imageANoter()) noterImageRef.current(invalidate);
+    noterImageRef.current(invalidate, imageANoter());
   }, []);
 
   const surEtatVannes = useCallback((e: EtatVannes3d) => {

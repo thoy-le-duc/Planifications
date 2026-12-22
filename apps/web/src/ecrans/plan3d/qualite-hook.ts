@@ -50,8 +50,11 @@ export interface Qualite3d {
   /** Message discret après un repli automatique, sinon nul. */
   readonly message: string | null;
   readonly choisir: (r: ReglageQualite) => void;
-  /** À appeler à chaque image dessinée ; `demander` redemande une image (la mesure en veut une de plus). */
-  readonly noterImage: (demander: () => void) => void;
+  /**
+   * À appeler à chaque image dessinée ; `demander` redemande une image (la mesure en veut une de plus). `compte` : faux pour une image
+   * d'animation (balancement, véhicules), qui ne dit rien de la fluidité ; pendant la mesure, toutes comptent, sinon elle s'arrêterait là.
+   */
+  readonly noterImage: (demander: () => void, compte?: boolean) => void;
   /** T122b : vrai pendant un geste que l'appareil ne tient pas en pleine définition ; lu avant chaque image. */
   readonly allege: RefObject<boolean>;
   /** T122b : passe en « Champ » pour cet appareil, avec le message (mémoire de la carte graphique épuisée) ; rien si le choix est manuel. */
@@ -171,8 +174,9 @@ export function useQualite3d(prete: boolean): Qualite3d {
         s.minuterie = null;
         s.mesure = null;
       },
-      noterImage: (demander: () => void): void => {
+      noterImage: (demander: () => void, compte = true): void => {
         const s = suivi.current;
+        if (!compte && s.mesure === null) return;
         const e = etat.current;
         const maintenant = performance.now();
         s.demander = demander;
