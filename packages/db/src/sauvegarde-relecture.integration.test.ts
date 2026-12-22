@@ -100,7 +100,7 @@ describe.skipIf(URL_BASE === '')('T123 : relecture', () => {
     expect(resultat.sortie).toMatch(/perte de données/);
     expect(resultat.sortie).not.toContain(AUCUNE);
     expect(effacements()).toEqual([]);
-    expect(faux.objets.size).toBe(anciennes.length + 1);
+    expect(faux.objets.size).toBe(anciennes.length + 2); // la copie et son comptage (T123b)
   }, 60_000);
 
   it('même baisse, déclarée voulue par le fichier témoin : vert, le ménage reprend', async () => {
@@ -146,7 +146,7 @@ describe.skipIf(URL_BASE === '')('T123 : relecture', () => {
     const copie = await lancer(SAUVEGARDER, reglages());
     expect(copie.code, copie.sortie).toBe(0);
     const fichier = join(dossier, 'copie.dump.age');
-    writeFileSync(fichier, [...faux.objets.values()].at(-1) ?? '');
+    writeFileSync(fichier, [...faux.objets].filter(([nom]) => nom.endsWith('.age')).at(-1)?.[1] ?? '');
     const journalRetour = join(dossier, 'retour.log');
     await lancer(RESTAURER, { DATABASE_URL_RESTAURATION: avec(await creerBase()), PG_BIN: espions(journalRetour) }, [fichier, identite]);
     verifier(journalRetour, ['psql']);

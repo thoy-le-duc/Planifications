@@ -106,6 +106,11 @@ describe('T123b : nombre de lignes', () => {
     expect(juger(copie(0, { serie: 0 }), [copie(1, null), ...nuits(2, 10)]).pertes?.[0]).toMatchObject({ avant: 120 });
   });
 
+  it('nuits sans comptage après une perte : la référence reste celle des dernières copies comptées', () => {
+    const plan = juger(copie(0, { serie: 0 }), [...nuits(1, 45, null), ...nuits(46, 60)]);
+    expect(plan.pertes?.[0]).toMatchObject({ avant: 120, maintenant: 0 });
+  });
+
   it.each(['', '.txt', '.txt.txt', '.TXT', '.rtf'])('baisse voulue, témoin « …AAAAMMJJ%s » : accepté', (suffixe) => {
     const temoin = { nom: `planif-baisse-voulue-${jour(1)}${suffixe}`, taille: 5 };
     const plan = juger(copie(0, { serie: 0 }, 300), [temoin, copie(1, { serie: 0 }, 300), ...nuits(2, 45)]);

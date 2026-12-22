@@ -194,9 +194,10 @@ describe.skipIf(URL_BASE === '')('T123 : sauvegarde et restauration', () => {
 
   it('une nuit réussie : un seul fichier, chiffré, taille vérifiée, rien en clair ni d’affiché', async () => {
     const { octets, resultat } = await copie();
-    expect([...faux.objets.keys()]).toHaveLength(1);
     const [nom = ''] = [...faux.objets.keys()];
     expect(nom).toMatch(NOM_SAUVEGARDE);
+    // T123b : la copie, puis son petit fichier de comptage, rien d'autre.
+    expect([...faux.objets.keys()]).toEqual([nom, `${nom}.lignes`]);
     expect(octets.subarray(0, 22).toString('latin1')).toBe('age-encryption.org/v1\n');
     for (const clair of ['PGDMP', 'demande_ip', 'Les Pêchers']) expect(octets.includes(clair)).toBe(false);
     expect(faux.refus).toEqual([]);
@@ -279,7 +280,7 @@ describe.skipIf(URL_BASE === '')('T123 : sauvegarde et restauration', () => {
     expect(resultat.code, resultat.sortie).toBe(0);
     const nouvelle = [...faux.objets.keys()].filter((n) => NOM_SAUVEGARDE.test(n) && !anciennes.includes(n));
     expect(nouvelle).toHaveLength(1);
-    expect([...faux.objets.keys()].sort()).toEqual([...anciennes.slice(4), ...etrangers, ...nouvelle].sort());
+    expect([...faux.objets.keys()].sort()).toEqual([...anciennes.slice(4), ...etrangers, ...nouvelle, ...nouvelle.map((n) => `${n}.lignes`)].sort());
     const premier = faux.journal.findIndex((l) => l.startsWith('DELETE '));
     expect(premier).toBeGreaterThan(faux.journal.indexOf(`HEAD ${nouvelle[0] ?? ''}`));
   }, 120_000);
@@ -322,7 +323,7 @@ describe.skipIf(URL_BASE === '')('T123 : sauvegarde et restauration', () => {
     garnir();
     const resultat = await lancer(SAUVEGARDER, reglages());
     expect(resultat.code).not.toBe(0);
-    expect(faux.objets.size).toBe(anciennes.length + etrangers.length + 1);
+    expect(faux.objets.size).toBe(anciennes.length + etrangers.length + 2); // la copie et son comptage (T123b)
     discret(resultat, reglages());
   }, 120_000);
 
