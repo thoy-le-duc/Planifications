@@ -19,6 +19,10 @@ export interface Uniformes {
 }
 export const uniformes = (): Uniformes => ({ uOeil: { value: new Vector3() }, uPortee: { value: 0 }, uLisible: { value: 0 }, uTemps: { value: 0 } });
 
+/** Part de `uLisible` où le couvert commence à s'élargir et à s'aviver, et celle où c'est fini. */
+const LOIN_DEBUT = 0.1;
+const LOIN_FIN = 0.32;
+
 const n1 = (x: number): string => x.toFixed(3);
 
 const BRUIT = `
@@ -96,12 +100,15 @@ export function materiauPlants(u: Uniformes, vent: boolean): { readonly dessin: 
 const COUVERT_CORPS = `
 float le = position.x * iB.x; float t = position.y; float a = t * 1.5708;
 float u = iC.w + le + iB.x * .5;
+float graine = floor(iE.w);
+float recul = smoothstep(${n1(LOIN_DEBUT)}, ${n1(LOIN_FIN)}, distance(iA.xyz, uOeil) / uLisible);
+float large = mix(iB.z, max(iB.z, fract(iE.w) * 10.), recul);
 float haie = step(.5, iE.x) * step(iE.x, 1.5); float plafond = step(1.5, iE.x);
 float monte = smoothstep(${n1(COUVERT_DEBUT)}, ${n1(PLANTS_ENTIERS)}, distance(iA.xyz + vec3(le * cos(iA.w), iB.y, -le * sin(iA.w)), uOeil) / max(min(uPortee, uLisible * max(iB.z, iB.y * .25)), 1e-3));
 float forme = mix(.8, .32, haie);
 float cy = pow(max(cos(a), 0.), forme); float cz = sign(t) * pow(abs(sin(a)), mix(1., .55, haie));
-float vague = bruit(vec2(u * 1.7 + iE.w, t * 1.3 + 7.)) - .5;
-vec3 lieu = vec3(le, iB.y * cy * (1. + .22 * vague), iB.z * .5 * cz * (1. + .3 * vague));
+float vague = bruit(vec2(u * 1.7 + graine, t * 1.3 + 7.)) - .5;
+vec3 lieu = vec3(le, iB.y * cy * (1. + .22 * vague), large * .5 * cz * (1. + .3 * vague));
 lieu = mix(lieu, vec3(le, iB.y * (.9 + .1 * cos(a) + .06 * vague), iB.z * .5 * t), plafond);
 float presence = step(.02, iE.y);
 lieu.y *= presence * mix(monte, 1., plafond * step(.999, monte));
@@ -129,7 +136,7 @@ float pas = vLieu.w;
 vec2 fin = vec2(fwidth(vLieu.x), fwidth(vLieu.y)) + 1e-5;
 float net = 1. - smoothstep(.22, .55, max(fin.x, fin.y) / pas);
 float netFin = 1. - smoothstep(.3, .9, max(fin.x, fin.y) / vE.z);
-float graine = vE.w;
+float graine = floor(vE.w); float recul = vFlanc.y;
 float c = floor(vLieu.x / pas + .5); float dl = vLieu.x / pas - c;
 float propre = hacher(vec2(c, graine));
 float touffes = 1. - step(.5, vE.x);
@@ -139,8 +146,12 @@ float bord = r - vE.y * (1.08 + .12 * propre) - dentelle * .55;
 if (touffes > .5 && bord > 0. && net > .5) discard;
 if (touffes < .5 && vLieu.z > .9 - .5 * (1. - vE.y) && dentelle > .08 && net > .5) discard;
 if (vE.x > 1.5 && dentelle > .28 && netFin > .5) discard;
+#ifdef LEGER
+float feuillage = mix(.5, .5 + dentelle, netFin);
+#else
 float feuillage = bruit(vec2(vLieu.x, vLieu.y) / vE.z + graine * 1.7);
 feuillage = mix(.5, .62 * feuillage + .38 * bruit(vec2(vLieu.x, vLieu.y) / vE.z * 2.3 + 11.), netFin);
+#endif
 float creux = mix(1., 1. - .42 * smoothstep(.45, 1.05, r), touffes * net);
 float hautE = mix(.5, 1.12, smoothstep(0., .85, vLieu.z));
 vec3 feuille = vC.rgb * (.3 + 1.05 * feuillage) * creux * hautE * (.92 + .16 * mix(.5, propre, net));
@@ -152,8 +163,10 @@ if (vF.w > .001) {
   float netFruit = 1. - smoothstep(.25, .8, max(fin.x, fin.y) / .17);
   feuille = mix(feuille, vF.rgb * (1.05 - .5 * q.y), mix(vF.w * .55, rond, netFruit));
 }
-// De trop loin pour séparer les plants : la terre se mêle au vert, en proportion.
-diffuseColor.rgb = mix(feuille, vec3(.155, .075, .032), touffes * (1. - net) * (1. - vE.y) * .85);
+// De trop loin pour séparer les plants : la terre se mêle au vert, en proportion ; et le vert s'avive, sans quoi l'ombre des feuilles et
+// l'air le feraient passer pour de la terre : vide, jeune et couvrante doivent se distinguer d'un coup d'œil.
+feuille *= 1. + .55 * recul;
+diffuseColor.rgb = mix(feuille, vec3(.19, .095, .042), touffes * (1. - net) * (1. - vE.y) * mix(.85, .45, recul));
 `;
 /** Chaque plant est une petite bosse : la normale s'incline de part et d'autre de son milieu ; le feuillage la fait trembler. */
 const COUVERT_BOSSE = `
@@ -163,9 +176,10 @@ normal = normalize(normal + vRang * (dl * 1.5 * net * touffes + (feuillage - .5)
 vec3 nonPerturbedNormal = normal;
 `;
 
-export function materiauCouvert(u: Uniformes): { readonly dessin: MeshLambertMaterial; readonly ombre: MeshDepthMaterial } {
+export function materiauCouvert(u: Uniformes, leger: boolean): { readonly dessin: MeshLambertMaterial; readonly ombre: MeshDepthMaterial } {
   const dessin = new MeshLambertMaterial({ side: DoubleSide });
-  brancher(dessin, 'couvert', u, (s) => {
+  if (leger) dessin.defines = { LEGER: '' };
+  brancher(dessin, leger ? 'couvert-leger' : 'couvert', u, (s) => {
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\n${COUVERT_ENTETE}`)
       .replace('#include <beginnormal_vertex>', COUVERT_NORMALE)
@@ -175,7 +189,7 @@ export function materiauCouvert(u: Uniformes): { readonly dessin: MeshLambertMat
 vC = iC; vF = iF; vE = iE;
 vLieu = vec4(u, sign(t) * (iB.y * (1. - cy) * (1. - plafond) + iB.z * .5 * abs(mix(cz, t, plafond))), mix(cy, 1., plafond), iB.w);
 vRang = normalize((viewMatrix * vec4(ca, 0., -sa, 0.)).xyz);
-vFlanc = vec2(cz, 0.);`,
+vFlanc = vec2(cz, recul);`,
       );
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec4 vC; varying vec4 vF; varying vec4 vE; varying vec4 vLieu; varying vec3 vRang; varying vec2 vFlanc;\n${BRUIT}`)

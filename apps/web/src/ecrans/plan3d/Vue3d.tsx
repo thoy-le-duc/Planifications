@@ -317,10 +317,11 @@ const EXPOSITION = 1.0;
  * les limites entre les bandes d'une serre (T86), et en « Belle » l'occlusion douce au pied des bâtiments. Un seul appel de dessin.
  * La terre ne se recalcule que si une planche change d'état : pas à chaque semaine du déroulé.
  */
-function Sol({ scene, semaine, rayon, centre, occlusion, ombres }: { readonly scene: Scene; readonly semaine: Scene; readonly rayon: number; readonly centre: Point3; readonly occlusion: boolean; readonly ombres: boolean }) {
+function Sol({ scene, semaine, rayon, centre, occlusion, ombres, familles }: { readonly familles: boolean; readonly scene: Scene; readonly semaine: Scene; readonly rayon: number; readonly centre: Point3; readonly occlusion: boolean; readonly ombres: boolean }) {
   const invalider = useThree((s) => s.invalidate);
   const occupees = new Set<string>();
-  for (const v of semaine.volumes) if (v.occupationId !== null) occupees.add(v.id);
+  // T122a : au naturel, pas de liseré sombre autour d'une planche cultivée : le vert suffit à la dire occupée.
+  if (familles) for (const v of semaine.volumes) if (v.occupationId !== null) occupees.add(v.id);
   const cle = scene.volumes.map((v) => (occupees.has(v.id) ? '1' : '0')).join('');
   const geometrie = useMemo(
     () =>
@@ -1922,7 +1923,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     flushSync(() => r.render(
       <GardeErreur surErreur={surErreur}>
         <Lumieres lumiere={lumiere} rayon={portee} centre={centre} ombres={qualite.parametres.ombres} definition={qualite.parametres.definitionOmbres} />
-        <Sol scene={geometrie} semaine={scene} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
+        <Sol familles={familles} scene={geometrie} semaine={scene} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         <Vivante serres={calques.arrosage ? (batimentsDessines ?? geometrie).batiments : AUCUN_BATIMENT} nuit={lumiere.nuit} />
         <Boites boites={chemins} couleur={GRAVIER} />

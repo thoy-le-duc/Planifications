@@ -88,6 +88,8 @@ export interface Peuplement {
   readonly croissance: number;
   /** Part du rang que le feuillage couvre, de 0 à 1 : en dessous de 1, la terre se voit entre les plants. */
   readonly couverture: number;
+  /** Largeur (m) que prend le rang vu de très loin : la bande de planche qui lui revient, à mesure que la culture la couvre. */
+  readonly largeurLoinM: number;
   readonly tailleFruit: number;
   readonly maturite: number;
   readonly floraison: number;
@@ -191,7 +193,8 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
     tailleVueM: Math.max(largeurPlantM, hauteurM / 4),
     largeurPlantM,
     croissance,
-    couverture: turion ? 0.3 : plafond ? marche(0, 0.5, croissance) : Math.min(1, largeurPlantM / pas) * (g.dense ?? 1) * (1 - 0.25 * jaune),
+    couverture: turion ? 0.45 : plafond ? marche(0, 0.5, croissance) : Math.min(1, largeurPlantM / pas) * (g.dense ?? 1) * (1 - 0.25 * jaune),
+    largeurLoinM: plafond ? Math.max(adulte, v.largeur) : Math.max(largeurPlantM, Math.min(entreRangs, v.largeur) * (turion ? 0.5 : 0.35 + 0.65 * croissance ** 0.6)),
     ...recolteVue(p, g, croissance),
     feuille: meler(naturelle, cible, voile),
     fruit: meler(teinteDe(allure.fruit), cible, voile),
@@ -281,7 +284,7 @@ export function plantsDuRang(p: Peuplement, r: number): Float32Array {
   return f;
 }
 
-/** Nombres par tronçon de couvert : (x, y, z, angle) (longueur, hauteur, largeur, pas) (feuille r v b, départ) (fruit r v b, éclat) (profil, couverture, grain, graine). */
+/** Nombres par tronçon de couvert : (x, y, z, angle) (longueur, hauteur, largeur, pas) (feuille r v b, départ) (fruit r v b, éclat) (profil, couverture, grain, graine + largeur vue de loin / 10). */
 export const FLOTTANTS_TRONCON = 20;
 
 /** Le couvert de la planche vu de loin : chaque rang d'un bout à l'autre, en tronçons d'au plus `longueurMax` mètres. */
@@ -318,7 +321,7 @@ export function tronconsDe(p: Peuplement, longueurMax: number): Float32Array {
           p.profil,
           p.couverture,
           p.grain,
-          (p.graine % 997) + 13 * r,
+          (p.graine % 997) + 13 * r + Math.min(0.99, p.largeurLoinM / 10),
         ],
         (r * n + k) * FLOTTANTS_TRONCON,
       );

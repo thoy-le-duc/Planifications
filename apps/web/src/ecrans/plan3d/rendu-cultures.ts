@@ -26,7 +26,7 @@ export const ENVELOPPE_COUVERT: Readonly<Record<DetailPlant, number>> = { belle:
 const MAILLES: Readonly<Record<DetailPlant, readonly [number, number]>> = { belle: [6, 6], champ: [3, 4] };
 const TRONCON_MIN_M = 4;
 /** Un plant se dessine un à un tant qu'il fait ce nombre de pixels de large (ou quatre fois plus de haut). */
-const PLANT_LISIBLE_PX = 3;
+const PLANT_LISIBLE_PX = 2.4;
 const PORTEE_MAX_M = 250;
 /** En « Belle », le détail complet jusqu'à cette part de la portée ; au-delà, la silhouette allégée. */
 const PART_FINE = 0.42;
@@ -169,7 +169,7 @@ export class RenduCultures {
   private readonly uniformes = uniformes();
   private readonly plantsBelle = materiauPlants(this.uniformes, true);
   private readonly plantsChamp = materiauPlants(this.uniformes, false);
-  private readonly matCouvert = materiauCouvert(this.uniformes);
+  private readonly matCouvert = { belle: materiauCouvert(this.uniformes, false), champ: materiauCouvert(this.uniformes, true) };
   private readonly couverts = { belle: this.nouveauCouvert('belle'), champ: this.nouveauCouvert('champ') };
   private readonly lots = new Map<string, Lot>();
   /** Lots préparés, pas encore passés par une image. */
@@ -192,7 +192,7 @@ export class RenduCultures {
   }
 
   private nouveauCouvert(detail: DetailPlant): Lot {
-    return new Lot(geometrieBande(...MAILLES[detail]), this.matCouvert.dessin, this.matCouvert.ombre, FLOTTANTS_TRONCON);
+    return new Lot(geometrieBande(...MAILLES[detail]), this.matCouvert[detail].dessin, this.matCouvert[detail].ombre, FLOTTANTS_TRONCON);
   }
 
   private get couvert(): Lot {
@@ -467,7 +467,7 @@ export class RenduCultures {
     for (const l of [this.couverts.belle, this.couverts.champ, ...this.lots.values()]) l.liberer();
     this.barreaux?.dispose();
     this.barreau.dispose();
-    for (const m of [this.plantsBelle, this.plantsChamp, this.matCouvert]) {
+    for (const m of [this.plantsBelle, this.plantsChamp, this.matCouvert.belle, this.matCouvert.champ]) {
       m.dessin.dispose();
       m.ombre.dispose();
     }
