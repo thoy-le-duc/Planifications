@@ -110,7 +110,7 @@ vec3 transformed = iA.xyz + vec3(lieu.x * ca + lieu.z * sa, lieu.y, lieu.z * ca 
 const COUVERT_ENTETE = `
 attribute vec4 iA, iB, iC, iF, iE;
 uniform vec3 uOeil; uniform float uPortee;
-varying vec4 vC; varying vec4 vF; varying vec4 vE; varying vec4 vLieu; varying vec3 vRang; varying float vLarge;
+varying vec4 vC; varying vec4 vF; varying vec4 vE; varying vec4 vLieu; varying vec3 vRang; varying vec2 vFlanc;
 ${BRUIT}`;
 const COUVERT_NORMALE = `
 float an = position.y * 1.5708; float mur = step(.5, iE.x) * step(iE.x, 1.5);
@@ -131,7 +131,7 @@ float graine = vE.w;
 float c = floor(vLieu.x / pas + .5); float dl = vLieu.x / pas - c;
 float propre = hacher(vec2(c, graine));
 float touffes = 1. - step(.5, vE.x);
-float r = length(vec2(dl * 2., vLieu.y / max(vLarge, .01) * 2.));
+float r = length(vec2(dl * 2., vFlanc.x * .85));
 float dentelle = (bruit(vec2(vLieu.x, vLieu.y) / vE.z * 1.1 + graine) - .5);
 float bord = r - vE.y * (1.08 + .12 * propre) - dentelle * .55;
 if (touffes > .5 && bord > 0. && net > .5) discard;
@@ -140,8 +140,8 @@ if (vE.x > 1.5 && dentelle > .28 && netFin > .5) discard;
 float feuillage = bruit(vec2(vLieu.x, vLieu.y) / vE.z + graine * 1.7);
 feuillage = mix(.5, .62 * feuillage + .38 * bruit(vec2(vLieu.x, vLieu.y) / vE.z * 2.3 + 11.), netFin);
 float creux = mix(1., 1. - .42 * smoothstep(.45, 1.05, r), touffes * net);
-float hautE = mix(.62, 1.1, smoothstep(0., .85, vLieu.z));
-vec3 feuille = vC.rgb * (.62 + .76 * feuillage) * creux * hautE * (.92 + .16 * mix(.5, propre, net));
+float hautE = mix(.5, 1.12, smoothstep(0., .85, vLieu.z));
+vec3 feuille = vC.rgb * (.3 + 1.05 * feuillage) * creux * hautE * (.92 + .16 * mix(.5, propre, net));
 feuille = mix(feuille, feuille * vec3(1.18, 1.08, .8), smoothstep(.62, .9, feuillage) * .6);
 if (vF.w > .001) {
   vec2 g = vec2(vLieu.x, vLieu.y) / .17; vec2 cg = floor(g); float sort = hacher(cg + graine);
@@ -171,19 +171,18 @@ export function materiauCouvert(u: Uniformes): { readonly dessin: MeshLambertMat
         '#include <begin_vertex>',
         `${COUVERT_CORPS}
 vC = iC; vF = iF; vE = iE;
-float dev = mix(iB.z * .5 * cz, sign(t) * (iB.y * (1. - cy) + iB.z * .25 * abs(cz)), haie);
-vLieu = vec4(u, dev, mix(cy, 1., plafond), iB.w);
+vLieu = vec4(u, sign(t) * (iB.y * (1. - cy) * (1. - plafond) + iB.z * .5 * abs(mix(cz, t, plafond))), mix(cy, 1., plafond), iB.w);
 vRang = normalize((viewMatrix * vec4(ca, 0., -sa, 0.)).xyz);
-vLarge = iB.z;`,
+vFlanc = vec2(cz, 0.);`,
       );
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec4 vC; varying vec4 vF; varying vec4 vE; varying vec4 vLieu; varying vec3 vRang; varying float vLarge;\n${BRUIT}`)
+      .replace('#include <common>', `#include <common>\nvarying vec4 vC; varying vec4 vF; varying vec4 vE; varying vec4 vLieu; varying vec3 vRang; varying vec2 vFlanc;\n${BRUIT}`)
       .replace('#include <color_fragment>', COUVERT_COULEUR)
       .replace('#include <normal_fragment_begin>', COUVERT_BOSSE);
   });
   const ombre = new MeshDepthMaterial();
   brancher(ombre, 'couvert-ombre', u, (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${COUVERT_ENTETE}`).replace('#include <begin_vertex>', `${COUVERT_CORPS}\nvC = iC; vF = iF; vE = iE; vLieu = vec4(0.); vRang = vec3(0.); vLarge = 0.;`);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${COUVERT_ENTETE}`).replace('#include <begin_vertex>', `${COUVERT_CORPS}\nvC = iC; vF = iF; vE = iE; vLieu = vec4(0.); vRang = vec3(0.); vFlanc = vec2(0.);`);
   });
   return { dessin, ombre };
 }

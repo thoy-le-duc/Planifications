@@ -17,7 +17,7 @@ import type { Silhouette } from './silhouettes.ts';
 
 export const PARTIE = { feuille: 0, fruit: 1, bois: 2, fleur: 3 } as const;
 /** Triangles d'un plant, au plus. */
-export const TRIANGLES_SILHOUETTE_MAX: Readonly<Record<DetailPlant, number>> = { belle: 650, champ: 150 };
+export const TRIANGLES_SILHOUETTE_MAX: Readonly<Record<DetailPlant, number>> = { belle: 650, champ: 160 };
 
 type V3 = readonly [number, number, number];
 const plus = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -496,10 +496,10 @@ const CONSTRUCTEURS: Readonly<Record<Silhouette, (p: Plante, b: boolean) => void
     const h = suite(97);
     p.tige({ sorte: PARTIE.bois, a: [0, 0, 0], b: [0.01, 0.86, 0], r0: 0.02, r1: 0.014, n: b ? 6 : 4, t0: BOIS, t1: fois(BOIS, 1.3) });
     for (const c of [-1, 1]) p.tige({ sorte: PARTIE.bois, a: [0.01, 0.85, 0], b: [0.5 * c, 0.88, 0.02 * c], r0: 0.012, r1: 0.006, n: 3, t0: BOIS, t1: fois(BOIS, 1.4) });
-    const n = b ? 32 : 14;
+    const n = b ? 64 : 22;
     for (let i = 0; i < n; i += 1) {
       const c: V3 = [((i + 0.5) / n - 0.5) * 0.98, 0.88 + 0.1 * h(), (((i * 0.618) % 1) - 0.5) * 0.92];
-      p.palme({ ancre: c, metres: true, centre: [0, 0, 0], az: i * OR, r: b ? 0.36 : 0.52, pente: -0.2 + 0.25 * h(), n: b ? 7 : 5, creux: 0.06, seuil: 0.05 + 0.5 * h(), t0: [0.85, 0.92, 0.75] });
+      p.palme({ ancre: c, metres: true, centre: [0, 0, 0], az: i * OR, r: b ? 0.33 : 0.5, pente: -0.2 + 0.25 * h(), n: b ? 5 : 4, creux: 0.06, seuil: 0.05 + 0.5 * h(), t0: [0.85, 0.92, 0.75] });
     }
     const f = b ? 12 : 6;
     for (let i = 0; i < f; i += 1) p.boule({ ancre: [((i + 0.5) / f - 0.5) * 0.9, 0.84, (((i * 0.618) % 1) - 0.5) * 0.6], metres: true, sorte: PARTIE.fruit, centre: [0, -0.08, 0], r: [0.035, 0.05, 0.035], seg: b ? 6 : 4, bandes: b ? 3 : 2, seuil: 0.3 });

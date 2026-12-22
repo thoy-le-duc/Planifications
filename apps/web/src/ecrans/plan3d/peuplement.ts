@@ -8,7 +8,7 @@
  */
 import { solDuRang } from './hauteurs-plants.ts';
 import type { PlantsPlanche } from './plants.ts';
-import { hauteurRendue, type VolumeScene } from './scene.ts';
+import { hauteurRendue, type BatimentScene, type VolumeScene } from './scene.ts';
 import { allureDe, type Silhouette } from './silhouettes.ts';
 
 /** Couleur linéaire (0 à 1), telle que la carte graphique l'attend. */
@@ -33,20 +33,22 @@ interface Gabarit {
   readonly eclat?: number;
   /** Suit le rang (pergola, éventail du poireau) au lieu de pousser dans tous les sens. */
   readonly aligne?: boolean;
+  /** Feuillage fin qui laisse voir la terre : part du rang qu'il couvre, vu de loin (1 par défaut). */
+  readonly dense?: number;
 }
 
 const GABARITS: Readonly<Record<Silhouette, Gabarit>> = {
   tomate: { pasMin: 0.35, largeurMax: 0.8, hauteurMin: 0.12, profil: PROFIL.haie, grain: 0.13, fruits: true, remonte: true, eclat: 0.2 },
   concombre: { pasMin: 0.35, largeurMax: 0.8, hauteurMin: 0.12, profil: PROFIL.haie, grain: 0.18, fruits: true, remonte: true, eclat: 0.08 },
   salade: { pasMin: 0.12, largeurMax: 0.42, hauteurMin: 0.05, profil: PROFIL.touffes, grain: 0.06 },
-  carotte: { pasMin: 0.13, largeurMax: 0.34, hauteurMin: 0.06, profil: PROFIL.touffes, grain: 0.028 },
+  carotte: { pasMin: 0.13, largeurMax: 0.34, hauteurMin: 0.06, profil: PROFIL.touffes, grain: 0.028, dense: 0.82 },
   racine: { pasMin: 0.11, largeurMax: 0.36, hauteurMin: 0.06, profil: PROFIL.touffes, grain: 0.05 },
   chou: { pasMin: 0.3, largeurMax: 0.72, hauteurMin: 0.07, profil: PROFIL.touffes, grain: 0.1 },
   courgette: { pasMin: 0.6, largeurMax: 1.3, hauteurMin: 0.1, profil: PROFIL.touffes, grain: 0.16, fruits: true, remonte: true, eclat: 0.07 },
   coureuse: { pasMin: 0.6, largeurMax: 1.5, hauteurMin: 0.08, profil: PROFIL.touffes, grain: 0.15, fruits: true, eclat: 0.08 },
   fraisier: { pasMin: 0.2, largeurMax: 0.42, hauteurMin: 0.08, profil: PROFIL.touffes, grain: 0.06, fruits: true, remonte: true, eclat: 0.22 },
-  poireau: { pasMin: 0.1, largeurMax: 0.42, hauteurMin: 0.12, profil: PROFIL.touffes, grain: 0.045, aligne: true },
-  oignon: { pasMin: 0.1, largeurMax: 0.3, hauteurMin: 0.08, profil: PROFIL.touffes, grain: 0.035 },
+  poireau: { pasMin: 0.1, largeurMax: 0.42, hauteurMin: 0.12, profil: PROFIL.touffes, grain: 0.045, aligne: true, dense: 0.72 },
+  oignon: { pasMin: 0.1, largeurMax: 0.3, hauteurMin: 0.08, profil: PROFIL.touffes, grain: 0.035, dense: 0.7 },
   asperge: { pasMin: 0.4, largeurMax: 1.0, hauteurMin: 0.2, profil: PROFIL.haie, grain: 0.06 },
   turion: { pasMin: 0.3, largeurMax: 0.3, hauteurMin: 0.2, profil: PROFIL.touffes, grain: 0.05 },
   pivoine: { pasMin: 0.6, largeurMax: 1.0, hauteurMin: 0.12, profil: PROFIL.touffes, grain: 0.09, fruits: true, eclat: 0.3 },
@@ -95,6 +97,8 @@ export interface Peuplement {
   readonly eclat: number;
   readonly aligne: boolean;
   readonly surelevationM: number;
+  /** Hauteur libre sous la bâche ; infinie en plein champ. */
+  readonly sousBacheM: number;
   readonly graine: number;
 }
 
@@ -139,8 +143,8 @@ function recolteVue(p: PlantsPlanche, g: Gabarit, croissance: number): Pick<Peup
   return { tailleFruit: 0, maturite: 0, floraison: croissance > 0.55 && g.remonte === true && p.jaunissement === 0 ? 0.8 : 0 };
 }
 
-/** Le peuplement d'une planche ; `teinte` : la couleur qu'un filtre lui donne, ou nulle. Nul si rien n'est planté. */
-export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | null = null): Peuplement | null {
+/** Le peuplement d'une planche ; `teinte` : la couleur qu'un filtre lui donne, ou nulle ; `plafondM` : la bâche au-dessus d'elle (le dessin s'y arrête). Nul si rien n'est planté. */
+export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | null = null, plafondM = Infinity): Peuplement | null {
   const s = p.semis;
   if (s === undefined) return null;
   const allure = allureDe(s.espece, p.forme);
@@ -179,10 +183,10 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
       return { dz, y: solDuRang(base, p.surelevationM, dz, v.largeur), nombre: n, debut: -v.longueur / 2 + reste / 2 + pas * (0.5 + (n < nombre ? decale : 0)) };
     }),
     pas,
-    hauteurM: plafond ? Math.max(p.structureM, p.hauteurM, g.hauteurMin) : Math.max(g.hauteurMin, p.hauteurM) * (1 - 0.12 * jaune),
+    hauteurM: Math.max(g.hauteurMin, Math.min(plafondM - p.surelevationM, plafond ? Math.max(p.structureM, p.hauteurM) : p.hauteurM * (1 - 0.12 * jaune))),
     largeurPlantM,
     croissance,
-    couverture: plafond ? marche(0, 0.5, croissance) : Math.min(1, largeurPlantM / pas) * (1 - 0.25 * jaune),
+    couverture: turion ? 0.3 : plafond ? marche(0, 0.5, croissance) : Math.min(1, largeurPlantM / pas) * (g.dense ?? 1) * (1 - 0.25 * jaune),
     ...recolteVue(p, g, croissance),
     feuille: meler(naturelle, cible, voile),
     fruit: meler(teinteDe(allure.fruit), cible, voile),
@@ -192,8 +196,32 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
     eclat: g.eclat ?? 0,
     aligne: g.aligne === true,
     surelevationM: p.surelevationM,
+    sousBacheM: plafondM,
     graine: graineDe(p.id),
   };
+}
+
+/** Jeu entre le haut des plants et la bâche (m). */
+const JEU_BACHE_M = 0.25;
+/** Hauteur libre (m) sous la bâche de la serre qui abrite la planche, au plus bas de sa largeur ; infinie en plein champ. Une tomate palissée se couche sous l'arceau, elle ne le traverse pas. */
+export function hauteurSousBache(v: VolumeScene, batiments: readonly BatimentScene[]): number {
+  let libre = Infinity;
+  for (const b of batiments) {
+    if (b.forme === 'volume') continue;
+    const cos = Math.cos(b.angle);
+    const sin = Math.sin(b.angle);
+    const lx = (v.x - b.x) * cos - (v.z - b.z) * sin;
+    const lz = (v.x - b.x) * sin + (v.z - b.z) * cos;
+    if (Math.abs(lx) > b.largeur / 2 || Math.abs(lz) > b.profondeur / 2) continue;
+    // Chaque nef est une demi-ellipse : la hauteur s'y lit au point de la planche le plus éloigné de son axe.
+    const nef = b.largeur / b.nefs;
+    const place = (lx + b.largeur / 2) / nef;
+    const axe = Math.abs(place - Math.floor(place) - 0.5) * nef;
+    const enTravers = Math.abs(Math.cos(v.angle - b.angle)) > 0.7 ? 0 : v.largeur * 0.3;
+    const x = Math.min(0.96, (axe + enTravers) / (nef / 2));
+    libre = Math.min(libre, b.hauteur * Math.sqrt(1 - x * x) - JEU_BACHE_M);
+  }
+  return Math.max(0.3, libre);
 }
 
 /** Nombres par plant : (x, y, z, angle) (largeur, hauteur, organes, croissance) (feuille r v b, phase) (fruit r v b, taille) (maturité, floraison, voile, 0). */

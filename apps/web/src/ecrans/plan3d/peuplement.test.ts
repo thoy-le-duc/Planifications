@@ -7,9 +7,9 @@
 import { ajouterJours, type DateCalendaire } from '@planif/core';
 import { profilParDefaut, type DatesCroissance } from '@planif/core/croissance';
 import { describe, expect, it } from 'vitest';
-import { FLOTTANTS_PLANT, FLOTTANTS_TRONCON, peuplementDe, plantsDuRang, poidsCouvert, poidsPlants, tronconsDe, type Peuplement } from './peuplement.ts';
+import { FLOTTANTS_PLANT, FLOTTANTS_TRONCON, hauteurSousBache, peuplementDe, plantsDuRang, poidsCouvert, poidsPlants, tronconsDe, type Peuplement } from './peuplement.ts';
 import { plantsDePlanche } from './plants.ts';
-import type { VolumeScene } from './scene.ts';
+import type { BatimentScene, VolumeScene } from './scene.ts';
 
 const d = (s: string): DateCalendaire => s as DateCalendaire;
 const PLANTATION = d('2027-05-01');
@@ -133,5 +133,28 @@ describe('T122a : les rangs de l’itinéraire', () => {
     const p = plantsDePlanche({ volume: v, culture: { espece: 'Batavia', profil: profilParDefaut('Batavia').profil, croissance: { sorte: 'annuelle', dates: DATES }, ecartementM: 0.3, rangsSemes: 3 }, jour: d('2027-07-10'), horsSol: false });
     const q = p === null ? null : peuplementDe(p, v);
     expect(q?.rangs.map((r) => r.dz.toFixed(2))).toEqual(['-0.40', '0.00', '0.40']);
+  });
+});
+
+describe('T122a : sous une serre, les plants restent sous la bâche', () => {
+  const tunnel = (autres: Partial<BatimentScene> = {}): BatimentScene => ({ id: 'b', nom: 'T', type: 'serre_tunnel', zoneId: 'z', x: 0, z: 0, largeur: 8, profondeur: 40, hauteur: 3.4, angle: 0, forme: 'tunnel', arceaux: [], nefs: 1, opacite: 0.2, couleur: '#FFFFFF', ...autres });
+  const planche = (x: number): VolumeScene => volume({ x, z: 0, angle: Math.PI / 2, largeur: 1 });
+
+  it('au milieu, presque toute la hauteur de la serre ; au bord, celle de l’arceau ; en plein champ, aucune limite', () => {
+    const [milieu, bord] = [hauteurSousBache(planche(0), [tunnel()]), hauteurSousBache(planche(3), [tunnel()])];
+    expect(milieu).toBeGreaterThan(3);
+    expect(milieu).toBeLessThan(3.4);
+    expect(bord).toBeLessThan(milieu - 0.5);
+    expect(hauteurSousBache(planche(30), [tunnel()])).toBe(Infinity);
+    expect(hauteurSousBache(planche(0), [tunnel({ forme: 'volume' })])).toBe(Infinity);
+  });
+
+  it('une tomate de 3 m au bord d’un tunnel s’arrête sous l’arceau', () => {
+    const v = planche(3);
+    const p = plantsDePlanche({ volume: v, culture: { espece: 'Tomate', profil: profilParDefaut('Tomate').profil, croissance: { sorte: 'annuelle', dates: DATES }, ecartementM: 0.5 }, jour: d('2027-08-20'), horsSol: false });
+    if (p === null) throw new Error('plants attendus');
+    const libre = hauteurSousBache(v, [tunnel()]);
+    expect(peuplementDe(p, v)?.hauteurM ?? 0).toBeGreaterThan(libre);
+    expect(peuplementDe(p, v, null, libre)?.hauteurM ?? 9).toBeLessThanOrEqual(libre);
   });
 });

@@ -9,7 +9,7 @@ import { Color, Frustum, Group, InstancedBufferGeometry, InstancedInterleavedBuf
 import { geometrieSilhouette, mesureSilhouette } from './geometries-silhouettes.ts';
 import type { DetailPlant } from './geometries-plants.ts';
 import { materiauCouvert, materiauPlants, materiauTerre, uniformes } from './materiaux-cultures.ts';
-import { FLOTTANTS_PLANT, FLOTTANTS_TRONCON, peuplementDe, plantsDuRang, PLANTS_ENTIERS, PROFIL, tronconsDe, type Peuplement } from './peuplement.ts';
+import { FLOTTANTS_PLANT, FLOTTANTS_TRONCON, hauteurSousBache, peuplementDe, plantsDuRang, PLANTS_ENTIERS, PROFIL, tronconsDe, type Peuplement } from './peuplement.ts';
 import { LARGEUR_ECRAN_ETROIT_PX, piedsDeGouttiere, type PlantsPlanche } from './plants.ts';
 import type { Scene, SceneFiltree } from './scene.ts';
 import type { Silhouette } from './silhouettes.ts';
@@ -22,14 +22,14 @@ export const ENVELOPPE_PLANTS: Readonly<Record<DetailPlant, { readonly large: nu
 };
 /** Triangles du couvert de toute la ferme, au plus : les tronçons s'allongent pour y tenir. */
 export const ENVELOPPE_COUVERT: Readonly<Record<DetailPlant, number>> = { belle: 48_000, champ: 9_000 };
-/** Tronçons du couvert le long et en travers. */
-const MAILLES_LONG = 6;
-const MAILLES_TRAVERS = 6;
-export const TRIANGLES_TRONCON = 2 * MAILLES_LONG * MAILLES_TRAVERS;
+/** Mailles d'un tronçon du couvert, le long et en travers. */
+const MAILLES: Readonly<Record<DetailPlant, readonly [number, number]>> = { belle: [6, 6], champ: [3, 4] };
 const TRONCON_MIN_M = 4;
 /** Un plant de 30 cm plus petit que ce nombre de pixels ne se dessine plus un à un. */
 const PLANT_LISIBLE_PX = 3;
 const PORTEE_MAX_M = 80;
+/** En « Belle », le détail complet jusqu'à cette part de la portée ; au-delà, la silhouette allégée. */
+const PART_FINE = 0.42;
 /** Les plants se rechoisissent quand la caméra a bougé de cette part de sa distance au sol (m au moins) ou tourné de cet angle. */
 const PAS_CAMERA = 0.03;
 const PAS_CAMERA_MIN_M = 0.4;
@@ -42,7 +42,7 @@ const NOMS = ['iA', 'iB', 'iC', 'iF', 'iE'] as const;
 
 /** Un maillage instancié à attributs entrelacés, dont la place grandit au besoin. */
 class Lot {
-  readonly maillage: Mesh<InstancedBufferGeometry>;
+  readonly maillage: Mesh<InstancedBufferGeometry, Material>;
   private readonly flottants: number;
   private tampon: InstancedInterleavedBuffer;
   n = 0;
@@ -89,19 +89,24 @@ class Lot {
     this.maillage.visible = this.n > 0;
   }
 
+  vider(): void {
+    this.n = 0;
+    this.maillage.visible = false;
+  }
+
   liberer(): void {
     this.maillage.geometry.dispose();
   }
 }
 
 /** La bande du couvert, que son nuanceur met en forme : `position.x` le long (−0,5 à 0,5), `position.y` en travers (−1 à 1). */
-function geometrieBande(): BufferGeometry {
+function geometrieBande(long: number, travers: number): BufferGeometry {
   const p: number[] = [];
   const index: number[] = [];
-  for (let i = 0; i <= MAILLES_LONG; i += 1) for (let j = 0; j <= MAILLES_TRAVERS; j += 1) p.push(i / MAILLES_LONG - 0.5, (2 * j) / MAILLES_TRAVERS - 1, 0);
-  const l = MAILLES_TRAVERS + 1;
-  for (let i = 0; i < MAILLES_LONG; i += 1) {
-    for (let j = 0; j < MAILLES_TRAVERS; j += 1) {
+  for (let i = 0; i <= long; i += 1) for (let j = 0; j <= travers; j += 1) p.push(i / long - 0.5, (2 * j) / travers - 1, 0);
+  const l = travers + 1;
+  for (let i = 0; i < long; i += 1) {
+    for (let j = 0; j < travers; j += 1) {
       const a = i * l + j;
       index.push(a, a + 1, a + l, a + 1, a + l + 1, a + l);
     }
@@ -139,7 +144,9 @@ interface RangVu {
   /** Pied de la caméra sur la droite du rang, et carré de la distance qui l'en sépare. */
   readonly pied: number;
   readonly ecart2: number;
-  readonly triangles: number;
+  /** Triangles d'un plant, de près et plus loin. */
+  readonly fin: number;
+  readonly leger: number;
 }
 
 export interface BilanCultures {
@@ -161,7 +168,7 @@ export class RenduCultures {
   private readonly plantsBelle = materiauPlants(this.uniformes, true);
   private readonly plantsChamp = materiauPlants(this.uniformes, false);
   private readonly matCouvert = materiauCouvert(this.uniformes);
-  private readonly couvert = new Lot(geometrieBande(), this.matCouvert.dessin, this.matCouvert.ombre, FLOTTANTS_TRONCON);
+  private readonly couverts = { belle: this.nouveauCouvert('belle'), champ: this.nouveauCouvert('champ') };
   private readonly lots = new Map<string, Lot>();
   private readonly matBarreaux = new MeshLambertMaterial();
   private readonly barreau = geometrieBarreau();
@@ -177,7 +184,15 @@ export class RenduCultures {
   private readonly matrice = new Matrix4();
 
   constructor() {
-    this.groupe.add(this.couvert.maillage);
+    this.groupe.add(this.couverts.belle.maillage, this.couverts.champ.maillage);
+  }
+
+  private nouveauCouvert(detail: DetailPlant): Lot {
+    return new Lot(geometrieBande(...MAILLES[detail]), this.matCouvert.dessin, this.matCouvert.ombre, FLOTTANTS_TRONCON);
+  }
+
+  private get couvert(): Lot {
+    return this.couverts[this.detail];
   }
 
   /** L'heure du vent (s), en « Belle ». */
@@ -186,6 +201,7 @@ export class RenduCultures {
   }
 
   fixerQualite(detail: DetailPlant): void {
+    if (detail !== this.detail) this.couvert.vider();
     this.detail = detail;
     this.ombres = detail === 'belle';
     this.couvert.maillage.castShadow = this.ombres;
@@ -199,14 +215,14 @@ export class RenduCultures {
       const v = scene.volumes[i];
       const f = filtree.volumes[i];
       if (p === null || v === undefined || f === undefined) return;
-      const q = peuplementDe(p, v, f.estompe || f.couleur !== v.couleur ? f.couleur : null);
+      const q = peuplementDe(p, v, f.estompe || f.couleur !== v.couleur ? f.couleur : null, hauteurSousBache(v, scene.batiments));
       if (q !== null) liste.push(q);
     });
     this.peuplements = liste;
     this.rangs.clear();
     this.choix.x = Infinity;
     const metres = liste.reduce((s, p) => s + p.longueur * p.rangs.length, 0);
-    const morceaux = ENVELOPPE_COUVERT[this.detail] / TRIANGLES_TRONCON;
+    const morceaux = ENVELOPPE_COUVERT[this.detail] / (2 * MAILLES[this.detail][0] * MAILLES[this.detail][1]);
     // Chaque rang coûte au moins un tronçon : le reste de l'enveloppe se partage au mètre.
     const rangs = liste.reduce((s, p) => s + p.rangs.length, 0);
     const longueurMax = Math.max(TRONCON_MIN_M, metres / Math.max(1, morceaux - rangs));
@@ -240,7 +256,7 @@ export class RenduCultures {
         }
       } else if (p.profil === PROFIL.haie && p.silhouette !== 'mais' && p.silhouette !== 'asperge') {
         // Le fil est à hauteur de travail tant que la culture n'y est pas, puis la suit.
-        const h = Math.max(1.9, p.hauteurM * 1.02);
+        const h = Math.max(Math.min(1.9, p.sousBacheM), p.hauteurM * 1.02);
         for (const r of p.rangs) {
           piquets(Math.max(2, Math.round(p.longueur / 6) + 1), r.dz, h, 0.05, BOIS);
           fil(r.dz, h, 0.018, '#D9DCD6');
@@ -279,7 +295,8 @@ export class RenduCultures {
       const rayon = Math.hypot(p.longueur, p.largeur) / 2;
       const d = Math.hypot(p.x - ox, p.z - oz);
       if (d - rayon > PORTEE_MAX_M) continue;
-      const triangles = mesureSilhouette(p.silhouette, this.detail).triangles;
+      const fin = mesureSilhouette(p.silhouette, this.detail).triangles;
+      const leger = mesureSilhouette(p.silhouette, 'champ').triangles;
       const yMilieu = p.surelevationM + p.hauteurM / 2;
       const marge = MARGE_M + MARGE_PART * Math.max(0, d - rayon) + p.largeurPlantM / 2 + p.hauteurM / 2;
       p.rangs.forEach((rang, r) => {
@@ -301,7 +318,7 @@ export class RenduCultures {
         const pied = (ox - cx) * cos - (oz - cz) * sin;
         const px = cx + pied * cos;
         const pz = cz - pied * sin;
-        vus.push({ p, r, u0, u1, pied, ecart2: (px - ox) ** 2 + (pz - oz) ** 2 + (oy - rang.y) ** 2, triangles });
+        vus.push({ p, r, u0, u1, pied, ecart2: (px - ox) ** 2 + (pz - oz) ** 2 + (oy - rang.y) ** 2, fin, leger });
       });
     }
     return vus;
@@ -321,8 +338,8 @@ export class RenduCultures {
   /** Choisit et pose les plants proches si la caméra a assez bougé ; rend le bilan, le même objet tant que rien ne change. */
   suivre(camera: Camera, hauteurPx: number, largeurPx: number): BilanCultures {
     const e = camera.matrixWorld.elements;
-    const [ox = 0, oy = 0, oz = 0] = [e[12], e[13], e[14]];
-    const [dx = 0, dy = 0, dz = 0] = [e[8], e[9], e[10]];
+    const [ox, oy, oz] = [e[12], e[13], e[14]];
+    const [dx, dy, dz] = [e[8], e[9], e[10]];
     const c = this.choix;
     const seuil = Math.max(PAS_CAMERA_MIN_M, PAS_CAMERA * oy);
     if (c.h === hauteurPx && Math.hypot(ox - c.x, oy - c.y, oz - c.z) < seuil && dx * c.dx + dy * c.dy + dz * c.dz > COS_ROTATION) return this.bilan;
@@ -334,7 +351,8 @@ export class RenduCultures {
     const enveloppe = ENVELOPPE_PLANTS[this.detail][largeurPx < LARGEUR_ECRAN_ETROIT_PX ? 'etroit' : 'large'];
     const cout = (portee: number): number => vus.reduce((s, v) => {
       const [k0, k1] = RenduCultures.bornes(v, portee);
-      return s + (k1 - k0) * v.triangles;
+      const [f0, f1] = RenduCultures.bornes(v, portee * PART_FINE);
+      return s + (k1 - k0) * v.leger + (f1 - f0) * (v.fin - v.leger);
     }, 0);
     // px par mètre à la distance d : projection[5] × hauteur / 2 / d.
     const lisible = ((camera.projectionMatrix.elements[5]) * hauteurPx * 0.3) / (2 * PLANT_LISIBLE_PX);
@@ -355,50 +373,72 @@ export class RenduCultures {
   }
 
   private poser(vus: readonly RangVu[], portee: number): void {
-    const besoins = new Map<Silhouette, number>();
-    const choisis = vus.flatMap((v) => {
-      const [k0, k1] = RenduCultures.bornes(v, portee);
-      if (k1 === k0) return [];
-      besoins.set(v.p.silhouette, (besoins.get(v.p.silhouette) ?? 0) + k1 - k0);
-      return [{ v, k0, k1 }];
-    });
-    for (const [cle, lot] of this.lots) if (!cle.endsWith(this.detail) || !besoins.has(cle.split('/')[0] as Silhouette)) lot.maillage.visible = false;
-    for (const [s, n] of besoins) this.lot(s).preparer(n);
+    const morceaux: { readonly lot: string; readonly v: RangVu; readonly k0: number; readonly k1: number; readonly d: DetailPlant }[] = [];
+    const besoins = new Map<string, number>();
+    const silhouettes = new Set<Silhouette>();
+    const enDetail = new Set<string>();
     let plants = 0;
     let fruits = 0;
-    const enDetail = new Set<string>();
-    for (const { v, k0, k1 } of choisis) {
+    const prendre = (v: RangVu, k0: number, k1: number, d: DetailPlant): void => {
+      if (k1 <= k0) return;
+      const s = v.p.silhouette;
+      const lot = `${s}/${d}`;
+      silhouettes.add(s);
+      besoins.set(lot, (besoins.get(lot) ?? 0) + k1 - k0);
+      morceaux.push({ lot, v, k0, k1, d });
+      plants += k1 - k0;
+      if (v.p.eclat > 0 && v.p.tailleFruit > 0) fruits += (k1 - k0) * mesureSilhouette(s, d).fruits;
+    };
+    for (const v of vus) {
+      const [k0, k1] = RenduCultures.bornes(v, portee);
+      const [f0, f1] = this.detail === 'belle' ? RenduCultures.bornes(v, portee * PART_FINE) : [k1, k1];
+      if (f1 > f0) {
+        prendre(v, k0, f0, 'champ');
+        prendre(v, f0, f1, 'belle');
+        prendre(v, f1, k1, 'champ');
+      } else prendre(v, k0, k1, 'champ');
+      if (v.ecart2 + v.pied ** 2 < (portee * PLANTS_ENTIERS) ** 2) enDetail.add(v.p.id);
+    }
+    for (const [cle, lot] of this.lots) if (!besoins.has(cle)) lot.vider();
+    for (const { lot, v, k0, k1, d } of morceaux) {
+      const l = this.lot(lot, v.p.silhouette, d);
+      const n = besoins.get(lot);
+      // Premier morceau de ce lot : il fait place à tous les siens.
+      if (n !== undefined) l.preparer(n);
+      besoins.delete(lot);
       const cle = `${v.p.id}/${String(v.r)}`;
       let f = this.rangs.get(cle);
       if (f === undefined) {
         f = plantsDuRang(v.p, v.r);
         this.rangs.set(cle, f);
       }
-      this.lot(v.p.silhouette).ajouter(f.subarray(k0 * FLOTTANTS_PLANT, k1 * FLOTTANTS_PLANT));
-      plants += k1 - k0;
-      if (v.p.tailleFruit > 0 && v.p.eclat > 0) fruits += (k1 - k0) * mesureSilhouette(v.p.silhouette, this.detail).fruits;
-      if (v.ecart2 + v.pied ** 2 < (portee * PLANTS_ENTIERS) ** 2) enDetail.add(v.p.id);
+      l.ajouter(f.subarray(k0 * FLOTTANTS_PLANT, k1 * FLOTTANTS_PLANT));
     }
-    for (const s of besoins.keys()) this.lot(s).finir();
-    this.bilan = { plants, fruits, silhouettes: besoins.size, portee, enDetail };
+    for (const l of this.lots.values()) if (l.n > 0) l.finir();
+    this.bilan = { plants, fruits, silhouettes: silhouettes.size, portee, enDetail };
   }
 
-  private lot(s: Silhouette): Lot {
-    const cle = `${s}/${this.detail}`;
+  private lot(cle: string, s: Silhouette, d: DetailPlant): Lot {
     let l = this.lots.get(cle);
     if (l === undefined) {
-      const m = this.detail === 'belle' ? this.plantsBelle : this.plantsChamp;
-      l = new Lot(geometrieSilhouette(s, this.detail), m.dessin, m.ombre, FLOTTANTS_PLANT);
-      l.maillage.castShadow = this.ombres;
-      l.maillage.receiveShadow = this.ombres;
+      l = new Lot(geometrieSilhouette(s, d), this.plants.dessin, this.plants.ombre, FLOTTANTS_PLANT);
       this.lots.set(cle, l);
       this.groupe.add(l.maillage);
     }
+    l.maillage.material = this.plants.dessin;
+    l.maillage.customDepthMaterial = this.plants.ombre;
+    l.maillage.castShadow = this.ombres;
+    l.maillage.receiveShadow = this.ombres;
     return l;
   }
 
+  /** Les matériaux des plants : balancés par le vent en « Belle ». */
+  private get plants(): ReturnType<typeof materiauPlants> {
+    return this.detail === 'belle' ? this.plantsBelle : this.plantsChamp;
+  }
+
   liberer(): void {
-    for (const l of [this.couvert, ...this.lots.values()]) l.liberer();
+    for (const l of [this.couverts.belle, this.couverts.champ, ...this.lots.values()]) l.liberer();
     this.barreaux?.dispose();
     this.barreau.dispose();
     for (const m of [this.plantsBelle, this.plantsChamp, this.matCouvert]) {
