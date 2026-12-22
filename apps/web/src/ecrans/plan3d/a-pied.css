@@ -1,0 +1,42 @@
+/* T122c : à hauteur d'homme, « Remonter » en haut au milieu, au-dessus de tout ; l'aide s'efface au premier geste. */
+.plan3d-a-pied {
+  position: absolute;
+  top: var(--espace-s);
+  left: 0;
+  right: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--espace-s);
+  pointer-events: none;
+}
+
+.plan3d-a-pied button {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 0 16px 0 12px;
+  border: 0;
+  border-radius: var(--rayon-bouton);
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+  box-shadow: var(--ombre-carte);
+  font-family: var(--police-titre);
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.plan3d-a-pied p {
+  max-width: 260px;
+  margin: 0;
+  padding: var(--espace-s) var(--espace-m);
+  border-radius: var(--rayon-carte);
+  background: color-mix(in srgb, var(--couleur-surface) 88%, transparent);
+  color: var(--couleur-encre);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+}

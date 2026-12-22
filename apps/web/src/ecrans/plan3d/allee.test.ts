@@ -52,6 +52,13 @@ const FERME: DonneesMonde = {
   batiments: [TUNNEL, HANGAR],
 };
 
+/** Le regard posé devant une planche ; l'absence d'abord fait échouer le test. */
+function devant(monde: unknown, id: string, cap: number): Regard {
+  const r = m.regardPlanche(monde, id, cap);
+  if (r === null) throw new Error('aucun abord');
+  return r;
+}
+
 describe('T122c : où l’on se pose', () => {
   it.each(FERME.planches.map((v) => v.id))('planche %s : dans le passe-pied, à 1,65 m, la planche au milieu de l’écran', (id) => {
     const monde = m.mondeDe(FERME);
@@ -102,6 +109,17 @@ describe('T122c : où l’on se pose', () => {
       if (r === null) throw new Error('aucun abord');
       expect(dansBatiment(TUNNEL, r)).toBe(true);
       for (const v of d.planches) expect(surPlanche(v, r)).toBe(false);
+    }
+  });
+
+  it('planche contre la bâche : on se met à l’intérieur, jamais derrière la paroi', () => {
+    const b = batiment({ largeur: 9 });
+    const bord = { angle: Math.PI / 2, haut: 0.3, largeur: 0.8 };
+    const monde = m.mondeDe({ planches: [planche('bord', -3.85, 0, bord), planche('voisine', -2.75, 0, bord)], batiments: [b] });
+    for (const cap of [0, 2, -2]) {
+      const r = devant(monde, 'bord', cap);
+      expect(r.x).toBeGreaterThan(-3.45);
+      expect(r.x).toBeLessThan(-3.15);
     }
   });
 
@@ -192,7 +210,7 @@ describe('T122c : descendre et remonter', () => {
 
   it('départ et arrivée exacts, jamais sous le sol, le regard tourne sans à-coup', () => {
     const monde = m.mondeDe(FERME);
-    const regard = m.regardPlanche(monde, 'c1', capDe(haut)) as Regard;
+    const regard = devant(monde, 'c1', capDe(haut));
     const sol = m.poseDe(monde, regard);
     for (const [a, b] of [[haut, sol], [sol, haut]] as const) {
       const t = m.trajet(monde, a, b, 600);
@@ -218,7 +236,7 @@ describe('T122c : descendre et remonter', () => {
 
   it('animations réduites : aucun vol, on y est tout de suite', () => {
     const monde = m.mondeDe(FERME);
-    const sol = m.poseDe(monde, m.regardPlanche(monde, 'c1', 0) as Regard);
+    const sol = m.poseDe(monde, devant(monde, 'c1', 0));
     const t = m.trajet(monde, haut, sol, 0);
     expect(t.dureeMs).toBe(0);
     expect(t.au(0)).toEqual(sol);
@@ -226,7 +244,7 @@ describe('T122c : descendre et remonter', () => {
 
   it('un bâtiment sur le chemin, ou une paroi d’une allée à l’autre : saut direct, rien n’est traversé', () => {
     const monde = m.mondeDe(FERME);
-    const pose = (id: string): PoseVue => m.poseDe(monde, m.regardPlanche(monde, id, 0) as Regard);
+    const pose = (id: string): PoseVue => m.poseDe(monde, devant(monde, id, 0));
     expect(m.trajet(monde, pose('c1'), pose('t1'), 600).dureeMs).toBe(0);
     expect(m.trajet(monde, pose('c1'), pose('c2'), 600).dureeMs).toBe(600);
     const derriere: PoseVue = { position: { x: -45, y: 1.65, z: 0 }, cible: { x: -40, y: 1.65, z: 0 } };

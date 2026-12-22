@@ -27,3 +27,24 @@ export function useFicheUnique(qui: QuiSOuvre, ouverte: boolean, fermer: () => v
     if (ouverte) window.dispatchEvent(new CustomEvent(EVENEMENT, { detail: qui }));
   }, [qui, ouverte]);
 }
+
+/** T122c : « Voir de près » demandé depuis la fiche d'une serre (sa zone), reçu par ./ChoixPlanche.tsx. */
+const EVENEMENT_VOIR = 'planif:voir-de-pres-3d';
+
+export const voirZoneDePres = (zoneId: string): boolean => window.dispatchEvent(new CustomEvent(EVENEMENT_VOIR, { detail: zoneId }));
+
+export function useVoirDePres(voir: (zoneId: string) => void): void {
+  const dernier = useRef(voir);
+  useLayoutEffect(() => {
+    dernier.current = voir;
+  });
+  useEffect(() => {
+    const surDemande = (e: Event) => {
+      dernier.current((e as CustomEvent<string>).detail);
+    };
+    window.addEventListener(EVENEMENT_VOIR, surDemande);
+    return () => {
+      window.removeEventListener(EVENEMENT_VOIR, surDemande);
+    };
+  }, []);
+}

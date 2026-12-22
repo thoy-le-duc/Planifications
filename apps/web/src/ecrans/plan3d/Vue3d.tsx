@@ -84,6 +84,8 @@ import { ecrireCalques, lireCalques, type Calques } from './calques.ts';
 import { distanceApresPincement, nomsLisibles, seuilDeGlisse } from './gestes-3d.ts';
 import type { ProprietesChoixPlanche, Toucher } from './ChoixPlanche.tsx';
 import type { Camera as CameraThree } from 'three';
+import type { Marcheur, PiloteVue as Pilote } from './APied.tsx';
+import type { PoseVue, Trajet } from './allee.ts';
 import type { Masques } from '../aujourdhui/cache.ts';
 import type { LectureTravaux, pourDe, tachesVisibles, travauxDuJour3d, TravauxDuJour3d } from './travaux.ts';
 import type { ModeEquipe } from '../aujourdhui/cache.ts';
@@ -766,13 +768,13 @@ interface Orbite {
 /** Un vol en cours : son interpolation, l'heure de départ, et ce que la marque de fin nommera. */
 interface VolEnCours {
   readonly vol: Vol;
+  /** T122c : le chemin, quand on descend dans l'allée ou qu'on en remonte. */
+  readonly trajet: Trajet | undefined;
   readonly debut: number;
   readonly cible: string;
 }
 
-/** Les pilotes de la caméra, donnés à la vue pour ses boutons : voler vers une cible. */
-/** T119 : une cible donnée en fonction dit elle-même où arriver (un simple glissement, sans boîte à cadrer). */
-type Pilote = (cible: CibleVol | ((depart: Pose) => Pose)) => void;
+const poseDuVol = ({ vol, trajet, debut }: VolEnCours): PoseVue => (trajet === undefined ? poseAu(vol, performance.now() - debut) : trajet.au(performance.now() - debut));
 
 /** `prefers-reduced-motion: reduce`, relu à chaque vol (le réglage peut changer sans recharger). */
 function mouvementReduit(): boolean {
@@ -794,6 +796,7 @@ function Camera({
   suiviRef,
   piloteRef,
   toucherRef,
+  marcheRef,
   surGlisse,
 }: {
   readonly rayon: number;
@@ -805,6 +808,8 @@ function Camera({
   readonly suiviRef: RefObject<Suivi>;
   readonly piloteRef: RefObject<Pilote | null>;
   readonly toucherRef: RefObject<Toucher | null>;
+  /** T122c : non nul tant qu'on est au sol : la pose vient du marcheur, les gestes de l'orbite se taisent. */
+  readonly marcheRef: RefObject<Marcheur | null>;
   readonly surGlisse: (enCours: boolean) => void;
 }) {
   const lireEtat = useThree((s) => s.get);
@@ -869,12 +874,18 @@ function Camera({
       o.elevation = Math.min(ELEVATION_MAX, Math.max(ELEVATION_MIN, Math.asin(dy / d)));
       if (Math.hypot(dx, dz) > 1e-9) o.azimut = Math.atan2(dx, dz);
     };
-    const appliquer = (pose: Pose): void => {
+    const appliquer = (pose: PoseVue): void => {
       const { camera } = lireEtat();
       const d = Math.hypot(pose.position.x - pose.cible.x, pose.position.y - pose.cible.y, pose.position.z - pose.cible.z);
       camera.position.set(pose.position.x, pose.position.y, pose.position.z);
       camera.lookAt(pose.cible.x, pose.cible.y, pose.cible.z);
-      camera.near = Math.max(0.1, d / 100);
+      // T122c : au sol, un plan proche assez court pour ne pas trancher les plants voisins, et un champ plus large.
+      camera.near = pose.champ === undefined ? Math.max(0.1, d / 100) : 0.08;
+      const champ = pose.champ ?? CHAMP_DEGRES;
+      if ('fov' in camera && camera.fov !== champ) {
+        camera.fov = champ;
+        toile.dataset.champ = String(champ);
+      }
       camera.far = d * 4 + porteeRef.current * 2 + Math.hypot(pose.cible.x, pose.cible.z);
       camera.updateProjectionMatrix();
       suiviRef.current.cible = pose.cible;
@@ -886,14 +897,14 @@ function Camera({
       }
     };
     const placer = () => {
-      appliquer(poseDeOrbite());
+      appliquer(marcheRef.current?.pose() ?? poseDeOrbite());
       invalider();
     };
     placer();
 
-    const poseCourante = (): Pose => {
+    const poseCourante = (): PoseVue => {
       const v = enVol.current;
-      return v === null ? poseDeOrbite() : poseAu(v.vol, performance.now() - v.debut);
+      return v === null ? (marcheRef.current?.pose() ?? poseDeOrbite()) : poseDuVol(v);
     };
     /** Le geste de l'utilisateur reprend la main : le vol s'arrête là où il en est. */
     const arreterVol = () => {
@@ -906,6 +917,10 @@ function Camera({
     };
 
     const aller: Pilote = (cible) => {
+      if (cible === null) {
+        placer();
+        return;
+      }
       // Toute la ferme : exactement la vue d'ouverture (meilleur azimut, cadrage sur les vrais coins) ; le reste, la boîte de la cible.
       const glisse = typeof cible === 'function' ? cible : null;
       const boite = typeof cible === 'function' || cible.sorte === 'ferme' ? null : boiteDe(sceneRef.current, cible);
@@ -918,8 +933,15 @@ function Camera({
       const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
       const arrivee = glisse !== null ? glisse(depart) : boite === null ? (meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
       if (arrivee === null) return;
-      const vol = demarrerVol(depart, arrivee, mouvementReduit());
-      enVol.current = { vol, debut: performance.now(), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id };
+      let vol = demarrerVol(depart, arrivee, mouvementReduit());
+      const trajet = marcheRef.current?.trajet(depart, arrivee, vol.dureeMs);
+      if (trajet !== undefined) vol = { ...vol, dureeMs: trajet.dureeMs };
+      if (glisse === null && marcheRef.current !== null) {
+        const marcheur = marcheRef.current;
+        marcheRef.current = null;
+        marcheur.fin();
+      }
+      enVol.current = { vol, trajet, debut: performance.now(), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id };
       suiviRef.current.vol = vol.dureeMs > 0;
       if (glisse === null) suiviRef.current.vols += 1;
       toile.dataset.vols = String(suiviRef.current.vols);
@@ -936,7 +958,7 @@ function Camera({
       const v = enVol.current;
       if (v === null) return;
       const ecoule = performance.now() - v.debut;
-      const pose = poseAu(v.vol, ecoule);
+      const pose = poseDuVol(v);
       appliquer(pose);
       if (ecoule >= v.vol.dureeMs) {
         enVol.current = null;
@@ -965,7 +987,7 @@ function Camera({
 
     let pointeur: { id: number; x: number; y: number; x0: number; y0: number; glisse: boolean; seuil: number } | null = null;
     const bas = (e: PointerEvent) => {
-      if (!e.isPrimary || e.button !== 0) return;
+      if (!e.isPrimary || e.button !== 0 || marcheRef.current !== null) return;
       // Un clic (T29) est un appui relâché sans avoir glissé de plus que le seuil.
       pointeur = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, glisse: false, seuil: seuilDeGlisse(e.pointerType, e.isTrusted) };
       toile.setPointerCapture(e.pointerId);
@@ -981,7 +1003,7 @@ function Camera({
       return a === undefined || b === undefined ? 0 : Math.hypot(a.x - b.x, a.y - b.y);
     };
     const doigtPose = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse') return;
+      if (e.pointerType === 'mouse' || marcheRef.current !== null) return;
       if (doigts.size === 0) apresPincement = false;
       doigts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (doigts.size !== 2) return;
@@ -1039,6 +1061,7 @@ function Camera({
       if (clic) cliquer(e);
     };
     const molette = (e: WheelEvent) => {
+      if (marcheRef.current !== null) return;
       e.preventDefault();
       arreterVol();
       o.distance = Math.min(Math.max(distanceDepart * 3, o.distance), Math.max(Math.min(distanceDepart * 0.15, o.distance), o.distance * Math.exp(e.deltaY * 0.001)));
@@ -1066,7 +1089,7 @@ function Camera({
     };
     const touche = (e: KeyboardEvent) => {
       const action = Object.hasOwn(actions, e.key) ? actions[e.key] : undefined;
-      if (action === undefined) return;
+      if (action === undefined || marcheRef.current !== null) return;
       arreterVol();
       action();
       e.preventDefault();
@@ -1099,7 +1122,7 @@ function Camera({
       toile.removeEventListener('wheel', molette);
       toile.removeEventListener('keydown', touche);
     };
-  }, [lireEtat, toile, invalider, rayon, centre, suiviRef, piloteRef, toucherRef, surGlisse]);
+  }, [lireEtat, toile, invalider, rayon, centre, suiviRef, piloteRef, toucherRef, marcheRef, surGlisse]);
   return null;
 }
 
@@ -1587,6 +1610,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
 
   // T119 : ce qu'un tap franc déclenche, et la planche allumée (posés par ./ChoixPlanche.tsx).
   const toucher = useRef<Toucher | null>(null);
+  const marcheur = useRef<Marcheur | null>(null);
   const [surbrillance, setSurbrillance] = useState<ReactNode>(null);
   const surImage = useCallback(({ gl, camera, size, invalidate }: RootState) => {
     const s = suivi.current;
@@ -1917,7 +1941,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
         {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
-        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} surGlisse={surGlisse} />
+        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} marcheRef={marcheur} surGlisse={surGlisse} />
         {surbrillance}
         <Rendu surImage={surImage} />
       </GardeErreur>,
@@ -2013,7 +2037,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           </Suspense>
           {porte !== undefined && filtree !== null && (
             <Suspense>
-              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} surPlanter={surPlanter} forme={geometrieButte} surSurbrillance={setSurbrillance} />
+              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} surPlanter={surPlanter} forme={geometrieButte} surSurbrillance={setSurbrillance} />
             </Suspense>
           )}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && rangement !== null && (

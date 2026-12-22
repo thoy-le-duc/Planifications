@@ -8,17 +8,19 @@
  * quand rien ne change. Aucun import de three à l'exécution (il découperait le morceau 3D en deux,
  * plus lourd) : la forme des planches est donnée par la vue.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { BufferGeometry, Camera } from 'three';
 import type { PorteDonnees } from '@planif/sync';
 import type { Plan } from '../plan/calculs.ts';
 import { COULEUR_CHOIX_3D } from '../../ui/jetons.ts';
+import { mondeDe, plancheVisee, planchesEnVue } from './allee.ts';
+import { useAPied, type Marcheur, type PiloteVue } from './APied.tsx';
 import { plancheAuDoigt, type VolumeTouchable } from './choix-planche.ts';
 import { FichePlanche, type DemandePlantation, type StadeAffiche } from './FichePlanche.tsx';
-import { useFicheUnique } from './fiche-unique.ts';
+import { useFicheUnique, useVoirDePres } from './fiche-unique.ts';
 import type { BoiteZone } from './pointage.ts';
-import type { VolumeFiltre } from './scene.ts';
-import type { CibleVol, Point3, Pose } from './cadrage.ts';
+import type { Scene, VolumeFiltre } from './scene.ts';
+import type { Point3 } from './cadrage.ts';
 
 /** Un tap franc sur la toile, avec la boîte que son rayon touche ; vrai : pris ici, pas de vol. */
 export type Toucher = (e: { readonly clientX: number; readonly clientY: number }, touchee: BoiteZone | null) => boolean;
@@ -28,12 +30,15 @@ export interface ProprietesChoixPlanche {
   readonly plan: Plan;
   readonly semaine: number;
   readonly volumes: readonly VolumeFiltre[];
-  readonly plants: readonly ((StadeAffiche & { readonly surelevationM: number }) | null)[] | null;
+  readonly plants: readonly ((StadeAffiche & { readonly surelevationM: number; readonly hauteurM: number; readonly structureM: number }) | null)[] | null;
+  /** T122c : ce qui arrête un marcheur (bâtiments, arbres). */
+  readonly decor: Pick<Scene, 'batiments' | 'arbres'>;
   /** La caméra de la dernière image. */
   readonly cameraRef: RefObject<Camera | null>;
   readonly toileRef: RefObject<HTMLCanvasElement | null>;
   readonly toucherRef: RefObject<Toucher | null>;
-  readonly piloteRef: RefObject<((cible: CibleVol | ((depart: Pose) => Pose)) => void) | null>;
+  readonly piloteRef: RefObject<PiloteVue | null>;
+  readonly marcheRef: RefObject<Marcheur | null>;
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
   /** La butte des planches (une nouvelle géométrie à chaque appel). */
   readonly forme: () => BufferGeometry;
@@ -83,7 +88,7 @@ function surbrillance(butte: BufferGeometry, { x, z, longueur, largeur, angle, h
   ));
 }
 
-export function ChoixPlanche({ porte, plan, semaine, volumes, plants, cameraRef, toileRef, toucherRef, piloteRef, surPlanter, forme, surSurbrillance }: ProprietesChoixPlanche) {
+export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cameraRef, toileRef, toucherRef, piloteRef, marcheRef, surPlanter, forme, surSurbrillance }: ProprietesChoixPlanche) {
   const [choisie, setChoisie] = useState<string | null>(null);
   const rang = choisie === null ? -1 : volumes.findIndex((v) => v.id === choisie);
   const volume = volumes[rang] ?? null;
@@ -93,6 +98,30 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, cameraRef,
   const depuisListe = useRef(false);
   useFicheUnique('planche', volume !== null, () => {
     setChoisie(null);
+  });
+
+  // T122c : à hauteur d'homme, dans l'allée.
+  const { batiments, arbres } = decor;
+  const monde = useMemo(
+    () =>
+      mondeDe({
+        planches: volumes.map((v, i) => {
+          const p = plants?.[i];
+          return { ...v, haut: v.hauteurRendue + (p === undefined || p === null ? 0 : p.surelevationM + Math.max(p.hauteurM, p.structureM)) };
+        }),
+        batiments,
+        arbres,
+      }),
+    [volumes, plants, batiments, arbres],
+  );
+  const aPied = useAPied({ monde, toileRef, piloteRef, marcheRef, surTap: (e) => toucherRef.current?.(e, null) });
+  const voirDePres = (sorte: 'planche' | 'zone', id: string): void => {
+    setChoisie(null);
+    // Nulle part où se poser (planche hors de la ferme placée) : la vue d'au-dessus.
+    if (!aPied.entrer({ sorte, id })) piloteRef.current?.({ sorte, id });
+  };
+  useVoirDePres((zoneId) => {
+    voirDePres('zone', zoneId);
   });
 
   // La liste des planches (l'alternative à la toile) ouvre la même fiche, et la caméra vient sur la planche.
@@ -120,11 +149,16 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, cameraRef,
       // Un bâtiment qui n'abrite rien (magasin, hangar) cache ce qui est derrière lui ; une serre, non.
       const opaque = touchee !== null && touchee.zoneId === '' && touchee.batimentId !== undefined;
       const point = camera.position.clone();
+      // Au sol, le feuillage répond pour sa planche ; et ce qu'un bâtiment cache ne se touche pas.
+      const auSol = marcheRef.current !== null;
+      const enVue = auSol ? planchesEnVue(monde, camera.position) : null;
+      const vers = point.clone().set(((e.clientX - cadre.left) / cadre.width) * 2 - 1, 1 - ((e.clientY - cadre.top) / cadre.height) * 2, 0.5).unproject(camera).sub(camera.position);
       const id = opaque
         ? null
-        : plancheAuDoigt(
+        : (auSol ? plancheVisee(monde, camera.position, vers) : null) ??
+          plancheAuDoigt(
             { x: e.clientX - cadre.left, y: e.clientY - cadre.top },
-            volumes.map((v, i) => vue(v, plants?.[i]?.surelevationM ?? 0)),
+            volumes.flatMap((v, i) => (enVue === null || enVue.has(v.id) ? [vue(v, plants?.[i]?.surelevationM ?? 0)] : [])),
             (x, y, z) => {
               point.set(x, y, z).project(camera);
               // Devant le plan proche seulement : le pointage coupe ce qui passe derrière la caméra.
@@ -159,7 +193,8 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, cameraRef,
   // Au choix seulement : ni la semaine, ni une plantation ne déplacent la caméra (la vue reste où elle est).
   useEffect(() => {
     const camera = cameraRef.current;
-    if (camera === null || montre === null || depuisListe.current) return;
+    // T122c : au sol, la caméra ne bouge pas toute seule.
+    if (camera === null || montre === null || depuisListe.current || marcheRef.current !== null) return;
     const d = degagement(camera, { x: montre.x, y: montre.hauteur, z: montre.z });
     if (d === null) return;
     const glisse = (p: Point3): Point3 => ({ x: p.x + d.x, y: p.y, z: p.z + d.z });
@@ -173,6 +208,7 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, cameraRef,
       <p role="status" className="plan3d-annonce-fiche">
         {code?.sorte === 'emplacement' ? `Fiche de la planche ${code.code} ouverte` : ''}
       </p>
+      {aPied.commandes}
       {volume !== null && (
         <FichePlanche
           porte={porte}
@@ -182,6 +218,9 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, cameraRef,
           occupationId={volume.occupationId}
           stade={plants?.[rang]}
           surPlanter={surPlanter}
+          surVoirDePres={() => {
+            voirDePres('planche', volume.id);
+          }}
           prendreFocus={origine !== null}
           surFermer={() => {
             setChoisie(null);
