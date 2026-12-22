@@ -1,0 +1,107 @@
+/**
+ * T124, compléments au contrat (lien.integration.test.ts) : renouvellement en même temps qu'une
+ * remise à zéro, second lien de remise oublié, limite de création, CORS de la révocation.
+ */
+import { randomUUID } from 'node:crypto';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { creerApp } from '../app.ts';
+import { ajouterMembre, creerBaseJetable, decrireAvecBase, type BaseJetable } from '../sync/test/base-jetable.ts';
+import { genererCleSignature } from './index.ts';
+import { LIENS_PAR_HEURE } from './liens.ts';
+import type { LienCree } from './test/contrat-lien.ts';
+
+const MDP = 'cheval-de-labour-42';
+const ORIGINE = 'https://appli.test';
+interface Session {
+  readonly utilisateurId: string;
+  readonly jetonAcces: string;
+  readonly jetonRenouvellement: string;
+}
+
+decrireAvecBase('T124')('T124 : liens d’accès, compléments', { timeout: 60_000 }, () => {
+  let base: BaseJetable;
+  let app: ReturnType<typeof creerApp>;
+
+  beforeAll(async () => {
+    base = await creerBaseJetable('t124_suites');
+    app = creerApp({
+      db: drizzle(base.pool),
+      cles: { active: await genererCleSignature('cle-t124'), precedentes: [] },
+      emetteur: 'https://api.planif.test',
+      audience: 'powersync-planif',
+      corsOrigines: [ORIGINE],
+    });
+  }, 120_000);
+
+  afterAll(async () => {
+    await base.supprimer();
+  });
+
+  const poster = (chemin: string, corps: unknown, jeton?: string): Promise<Response> =>
+    Promise.resolve(
+      app.request(chemin, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(jeton === undefined ? {} : { authorization: `Bearer ${jeton}` }) },
+        body: JSON.stringify(corps),
+      }),
+    );
+  async function session(): Promise<Session> {
+    return (await (await poster('/auth/mot-de-passe', { email: `t124-${randomUUID()}@ferme.fr`, motDePasse: MDP })).json()) as Session;
+  }
+  async function fermeEtSalarie(): Promise<{ gerant: Session; fermeId: string; salarie: Session; remise: () => Promise<LienCree> }> {
+    const [gerant, salarie] = [await session(), await session()];
+    const fermeId = ((await (await poster('/fermes', { nom: 'Ferme' }, gerant.jetonAcces)).json()) as { id: string }).id;
+    await ajouterMembre(base.pool, salarie.utilisateurId, fermeId);
+    const { rows } = await base.pool.query<{ id: string }>(`SELECT id FROM membre WHERE ferme_id = $1 AND utilisateur_id = $2`, [fermeId, salarie.utilisateurId]);
+    const chemin = `/fermes/${fermeId}/membres/${rows[0]?.id ?? ''}/lien`;
+    return { gerant, fermeId, salarie, remise: async () => (await (await poster(chemin, {}, gerant.jetonAcces)).json()) as LienCree };
+  }
+
+  it('renouvellement pendant une remise à zéro : aucune ancienne session ne survit', async () => {
+    for (let essai = 0; essai < 8; essai++) {
+      const f = await fermeEtSalarie();
+      const lien = await f.remise();
+      const attente = new Promise((r) => setTimeout(r, essai * 25));
+      const [acceptation, renouvellement] = await Promise.all([
+        poster('/liens/accepter', { jeton: lien.jeton, motDePasse: 'nouveau-mot-de-passe' }),
+        attente.then(() => poster('/auth/renouveler', { jetonRenouvellement: f.salarie.jetonRenouvellement })),
+      ]);
+      expect(acceptation.status).toBe(200);
+      const { rows } = await base.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM jeton_renouvellement WHERE utilisateur_id = $1 AND revoque_le IS NULL`, [
+        f.salarie.utilisateurId,
+      ]);
+      expect(rows[0]?.n, 'la seule session ouverte est celle du lien').toBe(1);
+      if (renouvellement.status === 200) {
+        const neuf = (await renouvellement.json()) as Session;
+        expect((await poster('/auth/renouveler', { jetonRenouvellement: neuf.jetonRenouvellement })).status).toBe(401);
+      }
+    }
+  });
+
+  it('un second lien de remise à zéro oublié ne sert plus une fois le premier utilisé', async () => {
+    const f = await fermeEtSalarie();
+    const [premier, second] = [await f.remise(), await f.remise()];
+    expect((await poster('/liens/accepter', { jeton: premier.jeton, motDePasse: 'nouveau-mot-de-passe' })).status).toBe(200);
+    expect((await poster('/liens/accepter', { jeton: second.jeton, motDePasse: 'encore-un-autre-mot' })).status).toBe(410);
+  });
+
+  it('au plus 50 liens par gérant et par heure', async () => {
+    const f = await fermeEtSalarie();
+    const creer = () => poster(`/fermes/${f.fermeId}/liens`, { email: `x-${randomUUID()}@ferme.fr`, role: 'equipier' }, f.gerant.jetonAcces);
+    for (let i = 0; i < LIENS_PAR_HEURE; i++) expect((await creer()).status).toBe(201);
+    const refus = await creer();
+    expect(refus.status).toBe(429);
+    expect(refus.headers.get('retry-after')).toMatch(/^\d+$/);
+  });
+});
+
+describe('T124 : CORS', () => {
+  it('l’appli sur une autre origine peut révoquer un lien (DELETE)', async () => {
+    const { corsListeBlanche } = await import('../cors.ts');
+    const { Hono } = await import('hono');
+    const app = new Hono().use('*', corsListeBlanche([ORIGINE]));
+    const res = await app.request('/fermes/x/liens/y', { method: 'OPTIONS', headers: { origin: ORIGINE, 'access-control-request-method': 'DELETE' } });
+    expect(res.headers.get('access-control-allow-methods')).toContain('DELETE');
+  });
+});
