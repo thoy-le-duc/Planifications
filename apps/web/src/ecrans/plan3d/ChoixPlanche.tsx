@@ -44,9 +44,9 @@ export interface ProprietesChoixPlanche {
 const vue = (v: VolumeFiltre, surelevation: number): VolumeTouchable => ({ id: v.id, x: v.x, z: v.z, longueur: v.longueur, largeur: v.largeur, angle: v.angle, hauteur: v.hauteurRendue + surelevation });
 
 /** La fiche occupe au plus le bas de la scène : une planche dessinée sous cette part de la hauteur remonte… */
-const PART_LIMITE = 0.4;
+const PART_LIMITE = 0.36;
 /** … jusqu'à cette part. */
-const PART_VISEE = 0.32;
+const PART_VISEE = 0.28;
 
 /**
  * De combien glisser la caméra (à plat, sans la tourner) pour que le point ne soit pas sous la

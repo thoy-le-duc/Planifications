@@ -188,6 +188,8 @@ test('T119 : toucher une planche libre, planter des radis, les revoir dans la 3D
   await expect(page.locator('[data-testid="besoin"][data-cle="poidsDg"]')).toContainText('g de semences');
   const bandeau = page.getByTestId('saisie-annulable');
   await expect(bandeau).toBeVisible();
+  // Rien de coupé : les besoins tiennent entiers dans la fiche, au-dessus du bouton.
+  expect(await fiche(page).locator('.fiche-corps').evaluate((c) => c.scrollHeight - c.clientHeight), 'fiche coupée').toBeLessThanOrEqual(0);
   await capture(page, 'T119-plante');
 
   await bandeau.getByRole('button', { name: 'Annuler' }).click();

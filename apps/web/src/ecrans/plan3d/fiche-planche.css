@@ -1,5 +1,5 @@
 /* T119 : la fiche d'une planche, en bas de la 3D, au-dessus de la barre des commandes (qui tient déjà la zone sûre
-   de l'iPhone). Au plus 46 % de la scène : la planche choisie reste visible au-dessus. */
+   de l'iPhone). Au plus 52 % de la scène : la planche choisie reste visible au-dessus. */
 .plan3d-fiche-planche {
   position: absolute;
   left: var(--espace-s);
@@ -10,7 +10,7 @@
   flex-direction: column;
   gap: var(--espace-s);
   max-width: 420px;
-  max-height: 46%;
+  max-height: 52%;
   margin-inline: auto;
   padding: var(--espace-m);
   border: 1px solid var(--couleur-trait);
@@ -56,6 +56,7 @@
 }
 
 .fiche-corps {
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
