@@ -160,6 +160,8 @@ describe('T105 : planche occupée', () => {
     expect(ligne().dataset.alertes).toContain('conflit');
     expect(texte(ligne())).toContain('Tomate Capriccio');
     expect(texte(ligne())).toContain('planté aujourd’hui 30/09');
+    // Le rappel est à côté de « Valider », même si la ligne est plus haut.
+    expect(texte(un('a-lire'))).toContain('1 alerte');
     const libre = un('semaine-libre');
     // La série part le 6 janvier 2027 (mercredi) : le lundi 11 est le premier lundi libre.
     expect(texte(libre)).toContain('11 janv. 2027');
@@ -177,6 +179,17 @@ describe('T105 : planche occupée', () => {
     await proposer([action({}), action({ varieteId: D.capriccio })]);
     const alertes = [...conteneur.querySelectorAll<HTMLElement>('[data-testid="ligne-dictee"]')].map((l) => l.dataset.alertes);
     expect(alertes).toEqual(['', 'conflit']);
+  });
+});
+
+describe('T105 : redire une partie de ce qui est planté', () => {
+  it('une planche d’une série déjà notée plantée : « déjà noté », pas de doublon', async () => {
+    await proposer([action({ emplacementIds: [D.planches[2], D.planches[3]] })]);
+    await validerEtAttendre();
+    await proposer([action({ emplacementIds: [D.planches[3]] })]);
+    expect(ligne().dataset.alertes).toBe('deja_fait');
+    expect(texte(ligne())).toContain('sur P4');
+    expect(desactive(valider())).toBe(true);
   });
 });
 

@@ -143,10 +143,24 @@
   font-weight: 700;
 }
 
-/* T105 : « Dicter ici », au-dessus de « Planter ici », plus discret. */
-.fiche-dicter {
+/* T105 : « Dicter ici », à côté de « Planter ici », plus discret. */
+.fiche-actions {
   flex: 0 0 auto;
-  min-height: 48px;
+  display: flex;
+  gap: var(--espace-s);
+}
+
+.fiche-actions:empty {
+  display: none;
+}
+
+.fiche-actions .fiche-planter {
+  flex: 1 1 55%;
+}
+
+.fiche-dicter {
+  flex: 1 1 45%;
+  min-height: 52px;
   border: 2px solid var(--couleur-foret);
   border-radius: var(--rayon-etiquette);
   background: transparent;

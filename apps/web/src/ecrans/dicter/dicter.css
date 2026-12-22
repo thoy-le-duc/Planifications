@@ -106,6 +106,7 @@
 .dicter-phrase textarea {
   flex: 1 1 auto;
   min-height: 132px;
+  max-height: 260px;
   width: 100%;
   resize: none;
   padding: 14px 16px;
@@ -130,6 +131,8 @@
 .dicter-phrase-dite textarea {
   flex: 0 0 auto;
   min-height: 0;
+  max-height: 150px;
+  field-sizing: content;
   border-color: var(--couleur-trait);
   font-size: 17px;
 }
@@ -384,6 +387,17 @@
   font-size: 16px;
   font-weight: 700;
   text-align: center;
+}
+
+/* « Valider » à droite, sous le pouce ; « Abandonner » à l'écart. */
+.dicter-valider {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-s);
+}
+
+.dicter-valider .dicter-lien {
+  flex: 0 0 auto;
 }
 
 .dicter-micro {

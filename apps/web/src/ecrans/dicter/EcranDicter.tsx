@@ -195,6 +195,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   const analyses = useMemo(() => (proposition === null ? [] : analyserTout({ d: proposition.donnees, aujourdhui: proposition.jour }, proposition.lignes)), [proposition]);
   const lignes = proposition?.lignes ?? [];
   const bloquees = analyses.filter((a) => a.problemes.length > 0).length;
+  const nbAlertes = analyses.filter((a) => a.alertes.includes('conflit') || a.alertes.includes('rotation')).length;
   const nbEcritures = analyses.reduce((n, a) => n + a.ecritures.length, 0);
 
   function changer(cle: number, change: Partial<Ligne>): void {
@@ -257,6 +258,13 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       },
     );
   }
+
+  // La proposition arrive : elle passe en haut de l'écran, la phrase et l'en-tête sont déjà lus.
+  const section = useRef<HTMLElement>(null);
+  const arrivee = envoyee !== null && proposition !== null ? proposition.donnees : null;
+  useEffect(() => {
+    if (arrivee !== null) section.current?.scrollIntoView({ block: 'start' });
+  }, [arrivee]);
 
   // ── Rendu ──────────────────────────────────────────────────────────────────────────────────
 
@@ -328,7 +336,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
         </p>
       )}
       {enProposition && (
-        <section data-testid="proposition" aria-label="Ce que j’ai compris" className="dicter-proposition">
+        <section ref={section} data-testid="proposition" aria-label="Ce que j’ai compris" className="dicter-proposition">
           <h2>Ce que j’ai compris</h2>
           <ul>
             {lignes.map((l, i) => {
@@ -381,23 +389,30 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
           <>
             {bloquees > 0 && <p className="dicter-reste">{bloquees === 1 ? '1 ligne à corriger avant de valider' : `${String(bloquees)} lignes à corriger avant de valider`}</p>}
             {bloquees === 0 && nbEcritures === 0 && <p className="dicter-reste">Rien à écrire : tout est déjà noté.</p>}
+            {bloquees === 0 && nbAlertes > 0 && (
+              <p data-testid="a-lire" className="dicter-reste dicter-alerte">
+                {nbAlertes === 1 ? '1 alerte à lire avant de valider' : `${String(nbAlertes)} alertes à lire avant de valider`}
+              </p>
+            )}
             {phrase !== envoyee && exemple === undefined && (
               <BoutonSecondaire disabled={!peutEnvoyer} onClick={envoyerPhrase}>
                 Envoyer
               </BoutonSecondaire>
             )}
-            <BoutonPrincipal disabled={bloquees > 0 || nbEcritures === 0 || ecritureEnCours || envoi} onClick={() => void valider()}>
-              Valider
-            </BoutonPrincipal>
-            <button
-              type="button"
-              className="dicter-lien"
-              onClick={() => {
-                setProposition(null);
-              }}
-            >
-              Abandonner
-            </button>
+            <div className="dicter-valider">
+              <button
+                type="button"
+                className="dicter-lien"
+                onClick={() => {
+                  setProposition(null);
+                }}
+              >
+                Abandonner
+              </button>
+              <BoutonPrincipal disabled={bloquees > 0 || nbEcritures === 0 || ecritureEnCours || envoi} onClick={() => void valider()}>
+                Valider
+              </BoutonPrincipal>
+            </div>
           </>
         ) : (
           <>

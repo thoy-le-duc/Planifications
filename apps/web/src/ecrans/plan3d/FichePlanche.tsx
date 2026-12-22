@@ -150,30 +150,32 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
           </div>
         )}
       </div>
-      {surDicter !== undefined && (
-        <button
-          type="button"
-          data-testid="fiche-dicter"
-          className="fiche-dicter"
-          onClick={() => {
-            surDicter(plancheId);
-          }}
-        >
-          Dicter ici
-        </button>
-      )}
-      {surPlanter !== undefined && lundi !== undefined && (
-        <button
-          type="button"
-          data-testid="planter-ici"
-          className="fiche-planter"
-          onClick={() => {
-            surPlanter({ emplacementId: plancheId, semaine: semaineDe(lundi), saisonId: plan.saison.id });
-          }}
-        >
-          Planter ici
-        </button>
-      )}
+      <div className="fiche-actions">
+        {surDicter !== undefined && (
+          <button
+            type="button"
+            data-testid="fiche-dicter"
+            className="fiche-dicter"
+            onClick={() => {
+              surDicter(plancheId);
+            }}
+          >
+            Dicter ici
+          </button>
+        )}
+        {surPlanter !== undefined && lundi !== undefined && (
+          <button
+            type="button"
+            data-testid="planter-ici"
+            className="fiche-planter"
+            onClick={() => {
+              surPlanter({ emplacementId: plancheId, semaine: semaineDe(lundi), saisonId: plan.saison.id });
+            }}
+          >
+            Planter ici
+          </button>
+        )}
+      </div>
     </section>
   );
 }

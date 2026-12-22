@@ -185,41 +185,42 @@ function mettreEnPlace({ d, aujourdhui }: ContexteAnalyse, l: Ligne, planches: r
   const futur = l.date > aujourdhui;
   const dites = new Set(planches.map((p) => p.id));
 
-  // Séries du plan de la même culture, entièrement sur les planches dites, les plus proches d'abord.
+  // Séries du plan de la même culture, les plus proches d'abord. Pas encore faite : entièrement sur les
+  // planches dites, sinon elle serait notée faite là où rien n'a été dit. Déjà faite : une partie suffit.
   const auPlan = [...d.series.values()].flatMap((s) => {
     const c = s.culture;
     const etape = etapeDe(l.action.type, s.mode);
     if (etape === null || c.especeId !== culture.especeId || (culture.varieteId !== null && c.varieteId !== culture.varieteId)) return [];
-    if (c.emplacements.length === 0 || !c.emplacements.every((e) => dites.has(e.id))) return [];
     const fait = s.faits.get(etape) ?? (etape === 'semis_pepiniere' ? s.faits.get('plantation') : undefined) ?? null;
     const prevu = etape === 'semis_pepiniere' ? s.prevuPepiniere : s.prevuMiseEnPlace;
     const reference = fait ?? prevu;
-    if (reference === null) return [];
+    const communes = c.emplacements.filter((e) => dites.has(e.id));
+    if (reference === null || communes.length === 0 || (fait === null && communes.length < c.emplacements.length)) return [];
     const jours = Math.abs(ecart(reference, l.date));
-    return jours > (fait === null ? ECART_PREVU_MAX : ECART_REDITE_MAX) ? [] : [{ culture: c, etape, fait, prevu: reference, jours }];
+    return jours > (fait === null ? ECART_PREVU_MAX : ECART_REDITE_MAX) ? [] : [{ culture: c, communes, etape, fait, prevu: reference, jours }];
   });
   auPlan.sort((a, b) => a.jours - b.jours || (a.culture.cibleId < b.culture.cibleId ? -1 : 1));
   const couvertes = new Set<string>();
   const retenues = auPlan.filter((s) => {
-    if (s.culture.emplacements.some((e) => couvertes.has(e.id))) return false;
-    for (const e of s.culture.emplacements) couvertes.add(e.id);
+    if (s.communes.some((e) => couvertes.has(e.id))) return false;
+    for (const e of s.communes) couvertes.add(e.id);
     return true;
   });
 
   const alertes: Alerte[] = [];
   const messages: string[] = [];
   const ecritures: Ecriture[] = [];
-  const codes = (c: Culture) => c.emplacements.map((e) => e.code).join(', ');
   for (const s of retenues) {
+    const codes = s.communes.map((e) => e.code).join(', ');
     if (s.fait !== null) {
       alertes.push('deja_fait');
-      messages.push(`Déjà noté le ${jourMois(s.fait)} sur ${codes(s.culture)} : rien à écrire.`);
+      messages.push(`Déjà noté le ${jourMois(s.fait)} sur ${codes} : rien à écrire.`);
     } else if (futur) {
       alertes.push('deja_prevu');
-      messages.push(`Déjà au plan pour le ${jourMois(s.prevu)} sur ${codes(s.culture)} : rien à ajouter.`);
+      messages.push(`Déjà au plan pour le ${jourMois(s.prevu)} sur ${codes} : rien à ajouter.`);
     } else {
       ecritures.push({ sorte: 'fait', culture: s.culture, etape: s.etape });
-      messages.push(`${nomCulture(s.culture)} était au plan pour le ${jourMois(s.prevu)} sur ${codes(s.culture)} : la série sera notée faite, sans doublon.`);
+      messages.push(`${nomCulture(s.culture)} était au plan pour le ${jourMois(s.prevu)} sur ${codes} : la série sera notée faite, sans doublon.`);
     }
   }
   const base = { alertes, messages, semis };
