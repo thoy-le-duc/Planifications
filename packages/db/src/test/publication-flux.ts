@@ -91,7 +91,7 @@ function tablesLues(requete: string): string[] {
 }
 
 export interface TablesDesFlux {
-  /** La table de chaque flux (premier FROM de sa requête), triées, sans doublon. */
+  /** La table de chaque requête de chaque flux (son premier FROM), triées, sans doublon. */
   readonly principales: string[];
   /** Toutes les tables lues par les flux et les requêtes `with`, triées, sans doublon. */
   readonly lues: string[];
@@ -108,14 +108,23 @@ export function tablesDesFlux(regles: string): TablesDesFlux {
     if (typeof valeur !== 'string') throw new Error(`${quoi} : requête attendue`);
     return valeur;
   };
+  /** T111 : un flux a soit `query` (un texte), soit `queries` (liste non vide de textes, plusieurs tables dans un même flux), jamais les deux. */
+  const requetesDuFlux = (definition: Record<string, unknown>, nom: string): string[] => {
+    const { query, queries } = definition;
+    if (queries === undefined) return [requete(query, nom)];
+    if (query !== undefined) throw new Error(`flux ${nom} : \`query\` et \`queries\` à la fois`);
+    if (!Array.isArray(queries) || queries.length === 0) throw new Error(`flux ${nom} : \`queries\` attend une liste non vide de requêtes`);
+    return (queries as unknown[]).map((q, i) => requete(q, `${nom}, requête ${String(i + 1)}`));
+  };
   const principales = new Set<string>();
   const lues = new Set<string>();
   for (const [nom, definition] of Object.entries(flux)) {
-    const sql = requete(objet(definition, nom).query, nom);
-    const [premiere] = tablesLues(sql);
-    if (premiere === undefined) throw new Error(`flux ${nom} : aucune table lue`);
-    principales.add(premiere);
-    for (const table of tablesLues(sql)) lues.add(table);
+    for (const sql of requetesDuFlux(objet(definition, nom), nom)) {
+      const [premiere] = tablesLues(sql);
+      if (premiere === undefined) throw new Error(`flux ${nom} : aucune table lue`);
+      principales.add(premiere);
+      for (const table of tablesLues(sql)) lues.add(table);
+    }
   }
   for (const [nom, sql] of Object.entries(avec)) for (const table of tablesLues(requete(sql, nom))) lues.add(table);
   for (const nom of nomsAvec) {
