@@ -137,12 +137,13 @@ vec2 fin = vec2(fwidth(vLieu.x), fwidth(vLieu.y)) + 1e-5;
 float net = 1. - smoothstep(.22, .55, max(fin.x, fin.y) / pas);
 float netFin = 1. - smoothstep(.3, .9, max(fin.x, fin.y) / vE.z);
 float graine = floor(vE.w); float recul = vFlanc.y;
+float couvre = mix(vE.y, min(1., .3 + vE.y * 1.2), recul);
 float c = floor(vLieu.x / pas + .5); float dl = vLieu.x / pas - c;
 float propre = hacher(vec2(c, graine));
 float touffes = 1. - step(.5, vE.x);
 float r = length(vec2(dl * 2., vFlanc.x * .85));
 float dentelle = (bruit(vec2(vLieu.x, vLieu.y) / vE.z * 1.1 + graine) - .5);
-float bord = r - vE.y * (1.08 + .12 * propre) - dentelle * .55;
+float bord = r - couvre * (1.08 + .12 * propre) - dentelle * .55;
 if (touffes > .5 && bord > 0. && net > .5) discard;
 if (touffes < .5 && vLieu.z > .9 - .5 * (1. - vE.y) && dentelle > .08 && net > .5) discard;
 if (vE.x > 1.5 && dentelle > .28 && netFin > .5) discard;
@@ -165,8 +166,8 @@ if (vF.w > .001) {
 }
 // De trop loin pour séparer les plants : la terre se mêle au vert, en proportion ; et le vert s'avive, sans quoi l'ombre des feuilles et
 // l'air le feraient passer pour de la terre : vide, jeune et couvrante doivent se distinguer d'un coup d'œil.
-feuille *= 1. + .55 * recul;
-diffuseColor.rgb = mix(feuille, vec3(.19, .095, .042), touffes * (1. - net) * (1. - vE.y) * mix(.85, .45, recul));
+feuille *= 1. + .6 * recul;
+diffuseColor.rgb = mix(feuille, vec3(.19, .095, .042), touffes * (1. - net) * (1. - couvre) * mix(.85, .5, recul));
 `;
 /** Chaque plant est une petite bosse : la normale s'incline de part et d'autre de son milieu ; le feuillage la fait trembler. */
 const COUVERT_BOSSE = `

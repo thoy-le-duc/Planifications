@@ -194,7 +194,7 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
     largeurPlantM,
     croissance,
     couverture: turion ? 0.45 : plafond ? marche(0, 0.5, croissance) : Math.min(1, largeurPlantM / pas) * (g.dense ?? 1) * (1 - 0.25 * jaune),
-    largeurLoinM: plafond ? Math.max(adulte, v.largeur) : Math.max(largeurPlantM, Math.min(entreRangs, v.largeur) * (turion ? 0.5 : 0.35 + 0.65 * croissance ** 0.6)),
+    largeurLoinM: plafond ? Math.max(adulte, v.largeur) : Math.max(largeurPlantM, Math.min(entreRangs, v.largeur) * (turion ? 0.7 : 0.55 + 0.45 * marche(0, 0.6, croissance))),
     ...recolteVue(p, g, croissance),
     feuille: meler(naturelle, cible, voile),
     fruit: meler(teinteDe(allure.fruit), cible, voile),
