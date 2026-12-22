@@ -1873,7 +1873,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     () =>
       batimentsDessines === null
         ? 0
-        : appelsHorsPlants(batimentsDessines, calques.arrosage, animee === null ? 0 : animee.appelsCirculation(circulation, calques.circulation) + animee.appelsEclairages(eclairages, lumiere.nuit, nbVehicules > 0)),
+        : appelsHorsPlants(batimentsDessines, calques.arrosage, animee === null ? 0 : animee.appelsDecor(batimentsDessines) + animee.appelsCirculation(circulation, calques.circulation) + animee.appelsEclairages(eclairages, lumiere.nuit, nbVehicules > 0)),
     [batimentsDessines, calques.arrosage, calques.circulation, animee, circulation, eclairages, lumiere.nuit, nbVehicules],
   );
   // Ce que le jumeau dessine, lu par les tests : bâtiments, arceaux (tous bâtiments), planches placées. La géométrie ne dépend pas de la semaine.
@@ -1906,6 +1906,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         <Vivante serres={calques.arrosage ? (batimentsDessines ?? geometrie).batiments : AUCUN_BATIMENT} nuit={lumiere.nuit} />
         <Chemins scene={geometrie} />
+        {animee !== null && <animee.Decor3d scene={geometrie} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
         {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
