@@ -27,6 +27,7 @@ config:
 # 1 + 2 × (fermes de l'utilisateur) résultats, quel que soit le nombre de fermes hébergées.
 # Avec les 34 flux qui lisent fermes_actives : 14 fermes par compte au plus (34 × 29 = 986) ;
 # un flux de plus ou une ferme de plus se paie là.
+# T111 : une table de plus se range donc dans un flux existant (`queries`, même filtre par ferme) : elle ne coûte rien.
 # Même règle qu'avant ; vérifié hors ligne sur le plan compilé de @powersync/service-sync-rules.
 with:
   fermes_actives: >-
@@ -50,9 +51,14 @@ streams:
   batiment:
     auto_subscribe: true
     query: SELECT * FROM batiment WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)
+  # T111 : arbres, bassins et cours du plan dans le même flux que les planches (`queries` : plusieurs tables, une seule
+  # recherche des fermes) : deux flux de plus dépasseraient 1000 résultats pour un compte de 14 fermes. Écrits par le gérant seul.
   emplacement:
     auto_subscribe: true
-    query: SELECT * FROM emplacement WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)
+    queries:
+      - SELECT * FROM emplacement WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)
+      - SELECT * FROM arbre WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)
+      - SELECT * FROM surface_plan WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)
   # T61 : chemins, points du plan, lieux de rangement, places et outils, à tous les membres
   # (l'ouvrier trouve son chemin et l'outil de sa consigne) ; écrits par le gérant seul (serveur).
   chemin:
