@@ -59,6 +59,7 @@
 import { startTransition, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { urlApi } from '../../connexion/client.ts';
 import { deconnecterAvecConfirmation, effacementsEnAttente } from '../../connexion/deconnexion.ts';
+import { Reconnexion } from '../../connexion/Reconnexion.tsx';
 import { stockageNavigateur, type SessionConnexion } from '../../connexion/session.ts';
 import { ContexteFerme } from '../../donnees/contexte.ts';
 import { baseLocaleExiste, effacerDonneesLocales } from '../../donnees/effacer.ts';
@@ -102,6 +103,9 @@ export interface ProprietesEcranFerme {
    * l'export dès qu'il est chargé. Sans hôte, quitter l'écran annule l'export.
    */
   readonly surExport?: (module: ModuleExport) => void;
+  /** T124 : session expirée ; se reconnecter ici, sans rien effacer. */
+  readonly expiree?: boolean;
+  readonly surReconnecte?: (session: SessionConnexion) => void;
 }
 
 /** Morceau de l'export (T15e) : App en tire le bandeau. */
@@ -240,7 +244,7 @@ function Carte({ titre, idTitre, children }: { readonly titre: string; readonly 
 /** Effacement d'un ancien compte resté en attente (T09b) : le dire, jusqu'à ce qu'il aboutisse. */
 const ALERTE_EFFACEMENT = 'Les données d’un ancien compte n’ont pas encore été effacées de ce téléphone : fermez les autres onglets.';
 
-export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBase, sansDeconnexion = false, surExport }: ProprietesEcranFerme) {
+export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBase, sansDeconnexion = false, surExport, expiree = false, surReconnecte }: ProprietesEcranFerme) {
   const idApparence = useId();
   // Lu à l'ouverture de l'écran : l'effacement n'est repris que sur l'écran de connexion.
   const [effacementEnAttente] = useState(() => effacementsEnAttente(stockageNavigateur()).length > 0);
@@ -634,6 +638,7 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
 
   return (
     <>
+      {expiree && surReconnecte !== undefined && !deconnexionEnCours && <Reconnexion session={session} surReconnecte={surReconnecte} />}
       {effacementEnAttente && <AlerteOrange>{ALERTE_EFFACEMENT}</AlerteOrange>}
       {refus !== null && <SaisiesRefusees refus={refus} archiver={archiverRefus} vidangeRef={vidangeRefus} />}
       {demandeInitiale !== null && !demandeInitiale.possible && (

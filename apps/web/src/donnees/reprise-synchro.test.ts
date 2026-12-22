@@ -10,6 +10,7 @@ import { gererJetons } from './jeton.ts';
 
 const API = 'https://api.planif.test';
 const jwt = (exp: number): string => `e30.${btoa(JSON.stringify({ sub: 'u', exp: exp / 1000 }))}.x`;
+const ACCES_NEUF = jwt(Date.now() + 3_600_000);
 const session = (jetonAcces: string, jetonRenouvellement: string): SessionConnexion => ({ utilisateurId: 'u', email: 'u@ferme.fr', jetonAcces, jetonRenouvellement });
 
 type Connecteur = Parameters<BaseSynchronisable['connect']>[0];
@@ -38,7 +39,7 @@ function baseSimulee() {
                 return Promise.resolve();
               },
             },
-      ) as ReturnType<BaseSynchronisable['getNextCrudTransaction']>,
+      ),
   };
   return { base, connecteurs, envoyees, enAttente: () => file.length };
 }
@@ -60,7 +61,9 @@ describe('T124 : reprendre la synchro après une nouvelle session', () => {
       const url = new Request(entree, init).url;
       if (url.endsWith('/auth/renouveler')) {
         if (retenir) return new Promise((r) => retenus.push(r));
-        return Promise.resolve(new Response('{}', { status: 401 }));
+        // Seule la session neuve se renouvelle (sans navigator.locks, l'appli renouvelle toujours).
+        const neuve = typeof init?.body === 'string' && init.body.includes('"neuf"');
+        return Promise.resolve(neuve ? new Response(JSON.stringify({ jetonAcces: ACCES_NEUF, jetonRenouvellement: 'neuf-2' }), { status: 200 }) : new Response('{}', { status: 401 }));
       }
       jetonsEnvoyes.push(new Headers(init?.headers).get('authorization') ?? '');
       return Promise.resolve(new Response(JSON.stringify({ refus: [] }), { status: 200 }));
@@ -79,16 +82,15 @@ describe('T124 : reprendre la synchro après une nouvelle session', () => {
     expect(t.synchro.etat()).toBe('session-expiree');
     expect(t.enAttente()).toBe(1);
 
-    const neuf = jwt(Date.now() + 3_600_000);
-    enregistrerSession(localStorage, session(neuf, 'neuf'));
+    enregistrerSession(localStorage, session(ACCES_NEUF, 'neuf'));
     t.synchro.reprendre();
     await vi.waitFor(() => {
       expect(t.connecteurs).toHaveLength(2);
     });
     expect(t.etats.at(-1)).not.toBe('session-expiree');
-    expect((await t.connecteurs[1]?.fetchCredentials())?.token).toBe(neuf);
+    expect((await t.connecteurs[1]?.fetchCredentials())?.token).toBe(ACCES_NEUF);
     await t.connecteurs[1]?.uploadData(t.base as unknown as Parameters<Connecteur['uploadData']>[0]);
-    expect(jetonsEnvoyes).toEqual([`Bearer ${neuf}`]);
+    expect(jetonsEnvoyes).toEqual([`Bearer ${ACCES_NEUF}`]);
     expect(t.envoyees).toEqual(['saisie-hors-ligne']);
   });
 

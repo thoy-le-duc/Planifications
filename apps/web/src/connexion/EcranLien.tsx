@@ -86,6 +86,10 @@ export function EcranLien({ jeton, appeler, surConnexion, dejaConnecte, surQuitt
           <p role="alert" className="message-connexion">
             {etat.message}
           </p>
+          {etat.mort && dejaConnecte === undefined && (
+            // Réponse perdue au champ : le lien a servi sans que ce téléphone le sache.
+            <p className="carte-connexion-premiere">Si vous avez déjà choisi votre mot de passe, connectez-vous.</p>
+          )}
           {!etat.mort && (
             <BoutonPrincipal
               onClick={() => {
@@ -236,9 +240,15 @@ function Formulaire({ lien, jeton, appeler, surConnexion, surMort }: ProprietesF
       </div>
       <p id="lien-aide" className="carte-connexion-aide">
         {actuel
-          ? 'Vous avez déjà un compte. Si vous ne connaissez pas ce mot de passe, demandez au gérant de vous inviter avec une autre adresse.'
+          ? 'Vous avez déjà un compte. Mot de passe inconnu ? Demandez au gérant de vous inviter avec une autre adresse.'
           : '10 caractères au moins. Retenez-le : il sert à chaque connexion.'}
       </p>
+      {actuel && (
+        <p className="carte-connexion-aide">
+          Vos autres téléphones devront se reconnecter ; leurs saisies sont gardées. Quelqu’un d’autre connaît ce mot de passe ? Avant de continuer,
+          choisissez-en un nouveau : demandez un lien au gérant de votre ferme actuelle.
+        </p>
+      )}
       {message !== null && (
         <p role="alert" className="message-connexion">
           {message}

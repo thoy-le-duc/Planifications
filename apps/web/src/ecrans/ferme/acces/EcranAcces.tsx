@@ -47,12 +47,15 @@ const ROLES: Readonly<Record<Role, string>> = { equipier: 'Équipier', gerant: '
 /** Le bouton passe sous une longue adresse au lieu de la couper lettre par lettre. */
 const TEXTES: CSSProperties = { flexBasis: 170 };
 
+/** Sur iPhone, l'appli installée a son propre stockage : un lien s'ouvre dans Safari, pas chez elle. */
+const AVERTISSEMENT_IPHONE = 'Sur iPhone, le lien s’ouvre dans Safari : dans l’appli installée, il faudra se reconnecter (onglet Ferme), sans se déconnecter, pour garder les saisies pas encore envoyées.';
+
 const jour = (iso: string): string => new Date(iso).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 /** Message d'un refus du serveur. */
 async function messageRefus(res: Response): Promise<string> {
   if (res.status === 429) return messageTropDEssais(res).replace('d’essais', 'de liens créés');
-  if (res.status === 401) return 'Votre session a expiré : déconnectez-vous depuis l’onglet Ferme, puis reconnectez-vous.';
+  if (res.status === 401) return 'Votre session a expiré : fermez cet écran et reconnectez-vous en haut de l’onglet Ferme.';
   switch ((await lireObjet(res)).erreur) {
     case 'email_invalide':
       return 'Cette adresse ne semble pas valide.';
@@ -234,6 +237,12 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
       {membres !== null && (
         <section className="parc-section" aria-label="Qui a accès">
           <h3>Qui a accès</h3>
+          {membres.some((m) => m.role === 'equipier' && !m.moi) && (
+            <p className="parc-aide">
+              <strong>Avant « Nouveau mot de passe »</strong> : si l’appli de cette personne s’ouvre encore, demandez-lui d’attendre « À jour » en haut de
+              l’écran. {AVERTISSEMENT_IPHONE}
+            </p>
+          )}
           <ul className="parc-liste">
             {membres.map((m) => (
               <li key={m.membreId} className="parc-ligne" style={{ flexWrap: 'wrap' }}>
@@ -326,8 +335,13 @@ function LienAPartager({ lien }: { readonly lien: LienNeuf }): ReactElement {
         Envoyez-le à cette personne seulement : qui a le lien peut s’en servir. Valable jusqu’au {jour(lien.expireLe)}. Il ne sera plus affiché une fois cet
         écran fermé.
       </p>
+      {lien.remise && (
+        <p className="parc-aide">
+          Avant de l’envoyer, demandez à cette personne d’attendre « À jour » si son appli s’ouvre encore. {AVERTISSEMENT_IPHONE}
+        </p>
+      )}
       {!lien.remise && (
-        <p className="parc-aide">Si cette adresse a déjà un compte, la personne tape son mot de passe habituel. Si elle ne l’a plus, invitez-la avec une autre adresse.</p>
+        <p className="parc-aide">Si cette adresse a déjà un compte, la personne tape son mot de passe habituel, et ses autres téléphones devront se reconnecter. Si elle ne l’a plus, invitez-la avec une autre adresse.</p>
       )}
     </section>
   );

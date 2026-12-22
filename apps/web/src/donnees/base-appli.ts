@@ -8,7 +8,7 @@ import type { SessionConnexion } from '../connexion/session.ts';
 import type { EtatSynchro } from './connecteur.ts';
 import { ETAT_DONNEES_INITIAL, type EtatDonnees, type PoigneeDonnees } from './etat-appli.ts';
 import { suivreFermeActive } from './ferme-active.ts';
-import { compterEcrituresEnAttente, ouvrirBaseLocale, synchroniser } from './ouvrir.ts';
+import { compterEcrituresEnAttente, ouvrirBaseLocale, synchroniser, type Synchro } from './ouvrir.ts';
 
 const SQL_GERANT = `SELECT 1 AS n FROM membre WHERE utilisateur_id = ? AND ferme_id = ? AND role = 'gerant' AND etat = 'accepte' AND supprime_le IS NULL`;
 
@@ -26,6 +26,7 @@ export function ouvrirBaseAppli(o: OptionsBaseAppli, surEtat: (e: EtatDonnees) =
   const arrets: (() => void)[] = [];
   let fermee = false;
   let prete = false;
+  let synchro: Synchro | null = null;
   // Sans service de synchro, rien ne part : le téléphone est « hors ligne » pour la synchro.
   let etat: EtatDonnees = { ...ETAT_DONNEES_INITIAL, synchro: o.urlPowerSync === null ? 'hors-ligne' : 'connexion' };
   const publier = (changement: Partial<EtatDonnees>) => {
@@ -63,7 +64,7 @@ export function ouvrirBaseAppli(o: OptionsBaseAppli, surEtat: (e: EtatDonnees) =
       void compter();
       arrets.push(base.onChange({ onChange: compter }, { tables: ['ps_crud'], throttleMs: 200 }));
       if (o.urlPowerSync !== null) {
-        const synchro = synchroniser(base, { session: o.session, urlApi: o.urlApi, urlPowerSync: o.urlPowerSync, stockage: o.stockage });
+        synchro = synchroniser(base, { session: o.session, urlApi: o.urlApi, urlPowerSync: o.urlPowerSync, stockage: o.stockage });
         arrets.push(
           synchro.surveillerEtat((s: EtatSynchro) => {
             if (s !== etat.synchro) publier({ synchro: s });
@@ -81,6 +82,9 @@ export function ouvrirBaseAppli(o: OptionsBaseAppli, surEtat: (e: EtatDonnees) =
   return {
     compterEnAttente: () => (prete && !fermee ? compterEcrituresEnAttente(base) : Promise.resolve(null)),
     estGerant: async (fermeId) => prete && !fermee && (await base.getAll(SQL_GERANT, [utilisateurId, fermeId])).length > 0,
+    reprendreSynchro: () => {
+      if (!fermee) synchro?.reprendre();
+    },
     async fermer() {
       fermee = true;
       for (const arreter of arrets.splice(0)) arreter();

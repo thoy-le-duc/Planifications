@@ -211,6 +211,12 @@ export function App() {
     if (connecte) marquerAppPrete();
   }, [connecte]);
 
+  /** Session ouverte ou renouvelée (T124) : même compte déjà ouvert, sa synchro repart, saisies gardées. */
+  function connecter(nouvelle: SessionConnexion): void {
+    setSession(nouvelle);
+    poignee.current?.reprendreSynchro?.();
+  }
+
   /** Retour à l'écran de connexion (déconnexion ici ou dans un autre onglet). */
   function finDeSession(message: string | null): void {
     // Démo : session disparue (« Réinitialiser » dans un autre onglet) → on recharge, pas de connexion.
@@ -236,6 +242,7 @@ export function App() {
     const p: PoigneeDonnees = {
       compterEnAttente: () => ouverte?.compterEnAttente() ?? Promise.resolve(null),
       estGerant: (f) => ouverte?.estGerant?.(f) ?? Promise.resolve(false),
+      reprendreSynchro: () => ouverte?.reprendreSynchro?.(),
       async fermer() {
         fermee = true;
         await ouverte?.fermer();
@@ -303,11 +310,11 @@ export function App() {
       <main data-testid="app" className="connexion">
         <div className="connexion-titre zone-entete">
           <h1>Planifications</h1>
-          <p>Ta ferme dans la poche, même sans réseau.</p>
+          <p>Votre ferme dans la poche, même sans réseau.</p>
         </div>
         <accueil.Composant
           erreur={erreur}
-          surConnexion={setSession}
+          surConnexion={connecter}
           lien={lien}
           dejaConnecte={session?.email}
           surFinLien={() => {
@@ -327,6 +334,17 @@ export function App() {
         <span data-testid="etat-synchro" role="status" className="etat-synchro">
           {demo ? 'Démo' : libelleSynchro(donnees.synchro, donnees.enAttente)}
         </span>
+        {donnees.synchro === 'session-expiree' && onglet !== 'ferme' && (
+          <button
+            type="button"
+            className="bouton-afficher"
+            onClick={() => {
+              allerA('ferme');
+            }}
+          >
+            Se reconnecter
+          </button>
+        )}
       </EnTete>
       <div className="coquille-contenu">
         {exportCharge && <exportCharge.BandeauExport onglet={onglet} fermeId={donnees.ferme?.fermeId} />}
@@ -334,7 +352,7 @@ export function App() {
           {onglet === 'ferme' ? (
             <>
               {creation}
-              <ferme.Composant session={session} baseLocale={baseLocale} surDeconnecte={finDeSession} sansDeconnexion={demo} etatBase={donnees.base} surExport={setExportCharge} />
+              <ferme.Composant session={session} baseLocale={baseLocale} surDeconnecte={finDeSession} sansDeconnexion={demo} etatBase={donnees.base} expiree={donnees.synchro === 'session-expiree'} surReconnecte={connecter} surExport={setExportCharge} />
             </>
           ) : onglet === 'planches' || onglet === 'aujourdhui' ? (
             // T13g (Aujourd'hui), T11g (Planches) : dessinés dès l'ouverture de la base, sans

@@ -99,7 +99,7 @@ test.describe('T124 : la synchro repart, saisies gardées', () => {
             await page.getByLabel('Nouveau mot de passe').fill('nouveau-mot-de-passe');
             await page.getByRole('button', { name: 'Changer mon mot de passe' }).click();
           } else {
-            await page.getByRole('button', { name: 'Fermer' }).click();
+            await page.getByRole('button', { name: 'Fermer', exact: true }).click();
             const carte = page.getByTestId('reconnexion');
             await carte.getByLabel('Mot de passe').fill(MDP);
             await carte.getByRole('button', { name: 'Se reconnecter' }).click();

@@ -13,7 +13,7 @@
 import type { Id } from '@planif/core';
 import { creerPorte, SCHEMA_LOCAL, type PorteDonnees } from '@planif/sync';
 import { PowerSyncDatabase, SyncStreamConnectionMethod } from '@powersync/web';
-import type { SessionConnexion } from '../connexion/session.ts';
+import { CLE_SESSION, type SessionConnexion } from '../connexion/session.ts';
 import { brancherSynchro, type EtatSynchro } from './connecteur.ts';
 import { nomBaseLocale } from './effacer.ts';
 import { gererJetons } from './jeton.ts';
@@ -80,6 +80,8 @@ export interface OptionsSynchro {
 export interface Synchro {
   /** Appelle `rappel` avec l'état tout de suite, puis à chaque changement ; rend le désabonnement. */
   surveillerEtat(rappel: (etat: EtatSynchro) => void): () => void;
+  /** T124 : session neuve du même compte rangée ; la synchro repart si elle était expirée. */
+  reprendre(): void;
 }
 
 /** Branche la synchro de la base (API et service PowerSync, jetons renouvelés). */
@@ -96,7 +98,15 @@ export function synchroniser(base: PowerSyncDatabase, o: OptionsSynchro): Synchr
     connexion: { connectionMethod: SyncStreamConnectionMethod.HTTP },
   });
   return {
+    reprendre: () => {
+      synchro.reprendre();
+    },
     surveillerEtat(rappel) {
+      // T124 : reconnexion dans un autre onglet (un lien reçu par message en ouvre un neuf).
+      const surStockage = (e: StorageEvent) => {
+        if (e.key === CLE_SESSION && e.newValue !== null) synchro.reprendre();
+      };
+      addEventListener('storage', surStockage);
       const arreter = synchro.surveillerEtat(rappel);
       // Le réseau change avant que le statut de PowerSync ne bouge.
       const signaler = () => {
@@ -106,6 +116,7 @@ export function synchroniser(base: PowerSyncDatabase, o: OptionsSynchro): Synchr
       addEventListener('offline', signaler);
       return () => {
         arreter();
+        removeEventListener('storage', surStockage);
         removeEventListener('online', signaler);
         removeEventListener('offline', signaler);
       };

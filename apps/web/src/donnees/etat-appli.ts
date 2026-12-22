@@ -39,4 +39,6 @@ export interface PoigneeDonnees {
    * montrer ou non un écran ; le serveur revérifie. Faux tant que la base n'est pas lisible.
    */
   estGerant?(fermeId: string): Promise<boolean>;
+  /** T124 : session neuve du même compte rangée ; la synchro repart, base ouverte et file gardée. */
+  reprendreSynchro?(): void;
 }
