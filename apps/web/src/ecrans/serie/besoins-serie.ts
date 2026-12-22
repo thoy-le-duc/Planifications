@@ -32,6 +32,16 @@ export function donneesManquantes(parametres: Readonly<Record<string, unknown>> 
   return manques;
 }
 
+/** L'étendue d'une série d'après ses occupations (avec la sorte de leur emplacement) : comme le formulaire, des pains en contenants, sinon des centimètres de planche. */
+export function etendueDe(parametres: Readonly<Record<string, unknown>> | null, occupations: readonly LigneLocale[]): number {
+  const quantites = (gouttiere: boolean): number[] =>
+    occupations.flatMap((o) => {
+      const q = o.longueur_m ?? o.nombre_places;
+      return (o.sorte === 'gouttiere') === gouttiere && typeof q === 'number' && q > 0 ? [q] : [];
+    });
+  return enContenants(parametres) ? quantites(true).reduce((t, n) => t + n, 0) : Math.round(sommeLongueurs(quantites(false)) * 100);
+}
+
 export async function lireBesoinsSerie(porte: PorteDonnees, serieId: string): Promise<BesoinsDeSerie | null> {
   const [series, occupations, variete] = await Promise.all([
     porte.lire<LigneLocale>('SELECT parametres FROM serie WHERE id = ? AND supprime_le IS NULL', [serieId]),
@@ -44,13 +54,7 @@ export async function lireBesoinsSerie(porte: PorteDonnees, serieId: string): Pr
   const serie = series[0];
   if (serie === undefined) return null;
   const parametres = objetJson(typeof serie.parametres === 'string' ? serie.parametres : null);
-  const quantites = (gouttiere: boolean): number[] =>
-    occupations.flatMap((o) => {
-      const q = o.longueur_m ?? o.nombre_places;
-      return (o.sorte === 'gouttiere') === gouttiere && typeof q === 'number' && q > 0 ? [q] : [];
-    });
-  // Comme le formulaire : des pains en contenants, sinon des centimètres de planche.
-  const etendue = enContenants(parametres) ? quantites(true).reduce((t, n) => t + n, 0) : Math.round(sommeLongueurs(quantites(false)) * 100);
+  const etendue = etendueDe(parametres, occupations);
   const liste = parametres === null ? [] : besoins(parametres, variete ?? undefined, etendue);
   const manques = donneesManquantes(parametres, variete ?? undefined);
   return {

@@ -1,0 +1,91 @@
+/**
+ * T120 — le temps de la 3D, lu en mois : « avril 2027 · S15 », aller à un mois, passer d'une
+ * saison à l'autre. Pur : des dates 'AAAA-MM-JJ' et les saisons de la ferme.
+ */
+import { ajouterJours, lundiDeSemaine, semaineIso, type DateCalendaire } from '@planif/core';
+import type { SaisonPlan } from '../plan/calculs.ts';
+
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
+const plus = (date: string, jours: number): string => ajouterJours(date as DateCalendaire, jours);
+
+/** Le mois ('AAAA-MM') d'une semaine : celui de son jeudi, comme l'année ISO. */
+export function moisDeSemaine(lundi: string): string {
+  return plus(lundi, 3).slice(0, 7);
+}
+
+/** '2027-04' → 'avril 2027'. */
+export function libelleMois(mois: string): string {
+  return `${MOIS[Number(mois.slice(5, 7)) - 1] ?? ''} ${mois.slice(0, 4)}`;
+}
+
+export function libelleTemps(lundi: string, semaine: string): string {
+  return `${libelleMois(moisDeSemaine(lundi))} · ${semaine}`;
+}
+
+/** '2027-04' → '2027-05'. */
+function moisSuivant(mois: string): string {
+  const a = Number(mois.slice(0, 4));
+  const m = Number(mois.slice(5, 7));
+  return m === 12 ? `${String(a + 1)}-01` : `${String(a)}-${String(m + 1).padStart(2, '0')}`;
+}
+
+/** Premier et dernier jour du mois, compris. */
+export function bornesDuMois(mois: string): { readonly du: DateCalendaire; readonly au: DateCalendaire } {
+  const du = `${mois}-01` as DateCalendaire;
+  return { du, au: ajouterJours(`${moisSuivant(mois)}-01` as DateCalendaire, -1) };
+}
+
+/** La saison qui a la semaine de ce lundi : celle d'abord ouverte, sinon celle du jeudi, sinon une qui la touche. */
+function saisonDeSemaine(saisons: readonly SaisonPlan[], courante: string, lundi: string): SaisonPlan | null {
+  const dimanche = plus(lundi, 6);
+  const jeudi = plus(lundi, 3);
+  const touchees = saisons.filter((s) => s.debut <= dimanche && s.fin >= lundi);
+  return touchees.find((s) => s.id === courante) ?? touchees.find((s) => s.debut <= jeudi && jeudi <= s.fin) ?? touchees[0] ?? null;
+}
+
+export type Voisine =
+  | { readonly sorte: 'semaine'; readonly saisonId: string; readonly lundi: string }
+  /** Aucune saison n'a cette semaine : `annee` est celle qui manque. */
+  | { readonly sorte: 'absente'; readonly annee: string };
+
+/** La semaine d'à côté ; passé le bord de la saison ouverte, celle de la saison qui la contient. */
+export function semaineVoisine(saisons: readonly SaisonPlan[], courante: string, lundis: readonly string[], rang: number, sens: 1 | -1): Voisine {
+  const ici = lundis[rang + sens];
+  if (ici !== undefined) return { sorte: 'semaine', saisonId: courante, lundi: ici };
+  const bord = lundis[rang] ?? '';
+  const lundi = plus(bord, 7 * sens);
+  const saison = saisonDeSemaine(
+    saisons.filter((s) => s.id !== courante),
+    courante,
+    lundi,
+  );
+  return saison === null ? { sorte: 'absente', annee: plus(lundi, 3).slice(0, 4) } : { sorte: 'semaine', saisonId: saison.id, lundi };
+}
+
+/** Indice de la semaine de ce lundi ; hors de la saison, la plus proche. */
+export function indexDuLundi(lundis: readonly string[], lundi: string): number {
+  const i = lundis.findIndex((l) => l >= lundi);
+  return i === -1 ? Math.max(0, lundis.length - 1) : i;
+}
+
+/** Tous les mois des saisons, dans l'ordre, sans doublon. */
+export function moisDesSaisons(saisons: readonly SaisonPlan[]): string[] {
+  const mois = new Set<string>();
+  for (const s of saisons) for (let m = s.debut.slice(0, 7); m <= s.fin.slice(0, 7); m = moisSuivant(m)) mois.add(m);
+  return [...mois].sort();
+}
+
+/** La première semaine du mois (le premier jeudi) et la saison qui l'a ; `null` sans saison. */
+export function allerAuMois(saisons: readonly SaisonPlan[], courante: string, mois: string): { readonly saisonId: string; readonly lundi: string } | null {
+  const { du, au } = bornesDuMois(mois);
+  const quinze = `${mois}-15`;
+  const avec = saisons.filter((s) => s.debut <= au && s.fin >= du);
+  const saison = avec.find((s) => s.id === courante && s.debut <= quinze && quinze <= s.fin) ?? avec.find((s) => s.debut <= quinze && quinze <= s.fin) ?? avec[0];
+  if (saison === undefined) return null;
+  // La semaine du 1er, sauf si son jeudi est encore dans le mois d'avant.
+  const { annee, semaine } = semaineIso(du);
+  const premier = lundiDeSemaine(annee, semaine);
+  const lundi = moisDeSemaine(premier) === mois ? premier : plus(premier, 7);
+  return { saisonId: saison.id, lundi };
+}

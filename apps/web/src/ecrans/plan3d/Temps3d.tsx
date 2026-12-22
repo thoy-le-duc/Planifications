@@ -1,0 +1,221 @@
+/**
+ * T120 — aller dans le temps sans quitter la 3D : « ‹ avril 2027 · S15 › » (un tap ouvre les
+ * mois), et « À prévoir ». Passé la dernière semaine, la saison suivante s'ouvre ; absente,
+ * l'appli le dit et propose de la créer. Les planches de ce qui est à prévoir sont marquées dans
+ * la scène tant que le panneau est ouvert. Morceau à part, chargé après la première image.
+ */
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import type { BufferGeometry } from 'three';
+import type { PorteDonnees } from '@planif/sync';
+import type { Plan, SaisonPlan } from '../plan/calculs.ts';
+import { APrevoir, type ChoixAPrevoir } from './APrevoir3d.tsx';
+import { lireAPrevoir, type AffichageAPrevoir } from './a-prevoir-donnees.ts';
+import { meilleureVueDeFerme, type Point3, type Pose } from './cadrage.ts';
+import type { VolumeFiltre } from './scene.ts';
+import { surbrillance } from './surbrillance.tsx';
+import { allerAuMois, indexDuLundi, libelleMois, libelleTemps, moisDeSemaine, moisDesSaisons, semaineVoisine } from './temps.ts';
+import './temps3d.css';
+
+export interface ProprietesTemps3d {
+  readonly porte: PorteDonnees;
+  readonly fermeId: string;
+  readonly plan: Plan;
+  /** Indice de la semaine affichée. */
+  readonly semaine: number;
+  readonly surSemaine: (n: number) => void;
+  readonly saisons: readonly SaisonPlan[];
+  readonly surVoirSaison: (saisonId: string) => void;
+  readonly surCreerSaison?: (() => void) | undefined;
+  readonly volumes: readonly VolumeFiltre[];
+  readonly champDegres: number;
+  readonly toileRef: RefObject<HTMLCanvasElement | null>;
+  readonly piloteRef: RefObject<((glissement: (depart: Pose) => Pose) => void) | null>;
+  /** La butte des planches (une nouvelle géométrie à chaque appel). */
+  readonly forme: () => BufferGeometry;
+  readonly surMarquage: (dessin: ReactNode) => void;
+}
+
+/** Les quatre coins et le dessus d'une planche, pour la cadrer. */
+function coins(v: VolumeFiltre): Point3[] {
+  const cos = Math.cos(v.angle);
+  const sin = Math.sin(v.angle);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => {
+    const dx = ((sx ?? 0) * v.longueur) / 2;
+    const dz = ((sz ?? 0) * v.largeur) / 2;
+    return { x: v.x + dx * cos + dz * sin, y: v.hauteurRendue, z: v.z - dx * sin + dz * cos };
+  });
+}
+
+export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, surVoirSaison, surCreerSaison, volumes, champDegres, toileRef, piloteRef, forme, surMarquage }: ProprietesTemps3d) {
+  const [ouvert, setOuvert] = useState<'rien' | 'mois' | 'prevoir'>('rien');
+  const [absente, setAbsente] = useState<string | null>(null);
+  /** La semaine visée dans une autre saison, posée dès que son plan arrive. */
+  const visee = useRef<{ readonly saisonId: string; readonly lundi: string } | null>(null);
+  const lundis = plan.semaines.map((s) => s.lundi);
+  const lundi = lundis[semaine] ?? '';
+  const mois = lundi === '' ? '' : moisDeSemaine(lundi);
+
+  // Avant la peinture : aucune image de la mauvaise semaine de la nouvelle saison.
+  useLayoutEffect(() => {
+    const v = visee.current;
+    if (v?.saisonId !== plan.saison.id) return;
+    visee.current = null;
+    surSemaine(indexDuLundi(plan.semaines.map((s) => s.lundi), v.lundi));
+  }, [plan, surSemaine]);
+
+  const aller = (cible: { readonly saisonId: string; readonly lundi: string }) => {
+    setAbsente(null);
+    if (cible.saisonId === plan.saison.id) surSemaine(indexDuLundi(lundis, cible.lundi));
+    else {
+      visee.current = cible;
+      surVoirSaison(cible.saisonId);
+    }
+  };
+  const voisine = (sens: 1 | -1) => {
+    const v = semaineVoisine(saisons, plan.saison.id, lundis, semaine, sens);
+    if (v.sorte === 'absente') setAbsente(v.annee);
+    else aller(v);
+  };
+
+  const [lu, setLu] = useState<{ readonly mois: string; readonly donnees: AffichageAPrevoir } | null>(null);
+  const prevoir = ouvert === 'prevoir';
+  useEffect(() => {
+    if (!prevoir || mois === '') return undefined;
+    let actif = true;
+    lireAPrevoir(porte, fermeId, mois).then(
+      (donnees) => {
+        if (actif) setLu({ mois, donnees });
+      },
+      (erreur: unknown) => {
+        console.error('« À prévoir » illisible', erreur);
+      },
+    );
+    return () => {
+      actif = false;
+    };
+  }, [prevoir, porte, fermeId, mois, plan]);
+  const donnees = lu !== null && lu.mois === mois ? lu.donnees : null;
+
+  const [choix, setChoix] = useState<ChoixAPrevoir | null>(null);
+  // Autre mois : le choix d'avant ne veut plus rien dire.
+  const [moisDuChoix, setMoisDuChoix] = useState(mois);
+  if (moisDuChoix !== mois) {
+    setMoisDuChoix(mois);
+    setChoix(null);
+  }
+
+  // Marques : tout ce qui est à prévoir (liseré), ce qui est choisi en plus (voile).
+  const marquees = prevoir && donnees !== null ? [...new Set(donnees.operations.flatMap((o) => o.planches.map((p) => p.id)))] : [];
+  const cles = `${marquees.join(',')}|${choix?.planches.join(',') ?? ''}`;
+  const volumesRef = useRef(volumes);
+  useLayoutEffect(() => {
+    volumesRef.current = volumes;
+  }, [volumes]);
+  useEffect(() => {
+    const [toutes = '', choisies = ''] = cles.split('|');
+    const ids = toutes === '' ? [] : toutes.split(',');
+    const toile = toileRef.current;
+    if (toile !== null) toile.dataset.planchesMarquees = String(ids.length);
+    if (ids.length === 0) return undefined;
+    const butte = forme();
+    surMarquage(
+      ids.map((id) => {
+        const v = volumesRef.current.find((x) => x.id === id);
+        return v === undefined ? null : <Fragment key={id}>{surbrillance(butte, { ...v, hauteur: v.hauteurRendue }, choisies.split(',').includes(id))}</Fragment>;
+      }),
+    );
+    return () => {
+      surMarquage(null);
+      butte.dispose();
+    };
+  }, [cles, volumes.length, plan, toileRef, forme, surMarquage]);
+
+  const panneau = useRef<HTMLDivElement>(null);
+  const choisir = (c: ChoixAPrevoir | null) => {
+    setChoix(c);
+    const toile = toileRef.current;
+    if (c === null || toile === null) return;
+    const points = volumes.filter((v) => c.planches.includes(v.id)).flatMap(coins);
+    if (points.length === 0) return;
+    const cadre = toile.getBoundingClientRect();
+    if (!(cadre.width > 0 && cadre.height > 0)) return;
+    // Les planches tiennent entre la ligne du temps et le panneau.
+    const dessus = panneau.current?.querySelector('section')?.getBoundingClientRect().top;
+    const reserve = { haut: 120 / cadre.height, bas: dessus === undefined ? 0 : Math.max(0, cadre.bottom - dessus) / cadre.height };
+    piloteRef.current?.((depart) => {
+      const azimut = Math.atan2(depart.position.x - depart.cible.x, depart.position.z - depart.cible.z);
+      return meilleureVueDeFerme(points, champDegres, cadre.width / cadre.height, azimut, reserve)?.pose ?? depart;
+    });
+  };
+
+  const tousLesMois = moisDesSaisons(saisons);
+  const annees = [...new Set(tousLesMois.map((m) => m.slice(0, 4)))];
+  const apres = tousLesMois.length === 0 ? null : String(Number(annees.at(-1)) + 1);
+  if (lundi === '') return null;
+
+  return (
+    <div ref={panneau} className="plan3d-temps">
+      <div className="temps-ligne">
+        <button type="button" data-testid="semaine-precedente-3d" className="temps-bouton" aria-label="Semaine précédente" onClick={() => { voisine(-1); }}>
+          ‹
+        </button>
+        <button type="button" data-testid="temps-3d" className="temps-bouton temps-mois" aria-expanded={ouvert === 'mois'} onClick={() => { setOuvert((o) => (o === 'mois' ? 'rien' : 'mois')); }}>
+          {libelleTemps(lundi, plan.semaines[semaine]?.libelle ?? '')}
+        </button>
+        <button type="button" data-testid="semaine-suivante-3d" className="temps-bouton" aria-label="Semaine suivante" onClick={() => { voisine(1); }}>
+          ›
+        </button>
+        <button type="button" data-testid="ouvrir-a-prevoir" className="temps-bouton temps-prevoir" aria-expanded={prevoir} onClick={() => { setOuvert(prevoir ? 'rien' : 'prevoir'); setChoix(null); }}>
+          À prévoir
+        </button>
+      </div>
+      {absente !== null && (
+        <p data-testid="saison-absente-3d" role="status" className="temps-absente">
+          <span>Aucune saison pour {absente}.</span>
+          {surCreerSaison !== undefined && (
+            <button type="button" data-testid="creer-saison-3d" className="temps-bouton" onClick={surCreerSaison}>
+              Créer la saison
+            </button>
+          )}
+        </p>
+      )}
+      {ouvert === 'mois' && (
+        <div className="temps-grille" role="group" aria-label="Aller à un mois">
+          {annees.map((a) => (
+            <div key={a}>
+              <h3>{a}</h3>
+              <ul>
+                {tousLesMois.filter((m) => m.startsWith(a)).map((m) => (
+                  <li key={m}>
+                    <button
+                      type="button"
+                      data-testid="mois-3d"
+                      data-mois={m}
+                      className="temps-bouton"
+                      aria-current={m === mois ? 'date' : undefined}
+                      aria-label={libelleMois(m)}
+                      ref={m === mois ? (b) => b?.scrollIntoView({ block: 'center' }) : undefined}
+                      onClick={() => {
+                        setOuvert('rien');
+                        const cible = allerAuMois(saisons, plan.saison.id, m);
+                        if (cible !== null) aller(cible);
+                      }}
+                    >
+                      {libelleMois(m).split(' ')[0]}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          {apres !== null && surCreerSaison !== undefined && (
+            <button type="button" className="temps-bouton temps-creer" onClick={surCreerSaison}>
+              Créer la saison {apres}
+            </button>
+          )}
+        </div>
+      )}
+      {prevoir && <APrevoir mois={mois} donnees={donnees} choisi={choix?.cle ?? null} surChoisir={choisir} surFermer={() => { setOuvert('rien'); setChoix(null); }} />}
+    </div>
+  );
+}

@@ -21,6 +21,7 @@ import { fermeSerie } from '../ecrans/serie/test/ferme-serie.ts';
 import { nomBaseLocale, supprimerBaseIndexedDb } from '../donnees/effacer.ts';
 import { decalerJours, fusionnerJeux, type Jeu, type Ligne } from './fusion.ts';
 import { ajouterFermeVivante } from './ferme-vivante-demo.ts';
+import { ajouterAPrevoir } from './a-prevoir-demo.ts';
 import { placerLaDemo } from './placement-demo.ts';
 import { FERME_DEMO, NOM_FERME_DEMO, NOM_UTILISATEUR_DEMO, UTILISATEUR_DEMO } from './identite.ts';
 
@@ -99,7 +100,9 @@ export function lignesDeLaDemo(jour: string, maintenant: Date): Map<string, Lign
   ];
   // T28c : la ferme est placée (origine du plan, serres, contour, planches) pour montrer le jumeau 3D.
   // T103 : la ferme vit (chauffage en marche, voile tiré, une vanne qui arrose), saisies fictives datées d'aujourd'hui.
-  return ajouterFermeVivante(placerLaDemo(fusionnerJeux(jeux, { utilisateurId: UTILISATEUR_DEMO, fermeId: FERME_DEMO, nomUtilisateur: NOM_UTILISATEUR_DEMO, nomFerme: NOM_FERME_DEMO })), jour, maintenant);
+  // T120 : des carottes et des tomates à prévoir au prochain avril.
+  const fusion = fusionnerJeux(jeux, { utilisateurId: UTILISATEUR_DEMO, fermeId: FERME_DEMO, nomUtilisateur: NOM_UTILISATEUR_DEMO, nomFerme: NOM_FERME_DEMO });
+  return ajouterFermeVivante(placerLaDemo(ajouterAPrevoir(fusion, jour)), jour, maintenant);
 }
 
 /**

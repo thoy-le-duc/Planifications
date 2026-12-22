@@ -1,0 +1,186 @@
+/* T120 : le temps en mois, sous « ‹ Plan » et « Afficher », et « À prévoir » en bas de la scène. */
+.plan3d-temps {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--espace-s);
+  padding: calc(var(--espace-s) + 56px) var(--espace-s) calc(var(--barre-3d, env(safe-area-inset-bottom, 0px)) + var(--espace-s));
+  pointer-events: none;
+}
+
+.plan3d-temps > *,
+.temps-ligne > * {
+  pointer-events: auto;
+}
+
+.temps-ligne {
+  display: flex;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.temps-bouton {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--couleur-trait);
+  border-radius: var(--rayon-bouton);
+  background: color-mix(in srgb, var(--couleur-surface) 86%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--ombre-carte);
+  color: var(--couleur-foret);
+  font: inherit;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.temps-mois {
+  white-space: nowrap;
+}
+
+.temps-bouton[aria-current='date'],
+.temps-prevoir[aria-expanded='true'] {
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+}
+
+.temps-absente,
+.temps-grille,
+.plan3d-aprevoir {
+  border: 1px solid var(--couleur-trait);
+  border-radius: var(--rayon-carte, 18px);
+  background: color-mix(in srgb, var(--couleur-surface) 94%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--ombre-carte);
+}
+
+.temps-absente {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-s);
+  margin: 0;
+  padding: var(--espace-s) var(--espace-m);
+}
+
+.temps-grille {
+  width: 100%;
+  max-width: 420px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--espace-m);
+}
+
+.temps-grille h3 {
+  margin: var(--espace-s) 0 4px;
+}
+
+.temps-grille ul {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.temps-grille li .temps-bouton {
+  width: 100%;
+  padding: 0 2px;
+  font-size: 13px;
+}
+
+.temps-creer {
+  width: 100%;
+  margin-top: var(--espace-m);
+}
+
+.plan3d-aprevoir {
+  width: 100%;
+  max-width: 420px;
+  max-height: 58%;
+  min-height: 0;
+  margin-top: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--espace-m) var(--espace-m);
+}
+
+.plan3d-aprevoir header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espace-s);
+  padding: var(--espace-s) 0;
+  background: var(--couleur-surface);
+}
+
+.plan3d-aprevoir h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.plan3d-aprevoir ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aprevoir-culture,
+.aprevoir-ligne {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px var(--espace-s);
+  padding: 6px var(--espace-s);
+  border: 0;
+  border-top: 1px solid var(--couleur-trait);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.aprevoir-culture {
+  font-size: 1.05rem;
+}
+
+.aprevoir-culture strong {
+  color: var(--couleur-foret);
+  font-size: 1.15rem;
+}
+
+.aprevoir-culture em {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+}
+
+.aprevoir-nom {
+  font-weight: 700;
+}
+
+.aprevoir-ligne {
+  padding-left: var(--espace-l, 20px);
+  font-size: 0.9rem;
+}
+
+.aprevoir-culture[aria-pressed='true'],
+.aprevoir-ligne[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--couleur-foret) 14%, transparent);
+}
+
+.aprevoir-fait {
+  font-size: 0.9rem;
+}
+
+/* La fiche d'une planche touchée passe devant le panneau, qui revient à sa fermeture. */
+.plan3d-scene:has(.plan3d-fiche-planche) .plan3d-aprevoir {
+  display: none;
+}
