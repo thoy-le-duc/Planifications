@@ -1911,7 +1911,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           }}
           enLecture={enLecture}
           surLecture={enLecture ? arreterLecture : lancerLecture}
-          soleil={{ mode: soleil.mode, quarts: soleil.quarts, quartsMax: QUARTS_PAR_JOUR, libelle: soleil.mode === 'jour' ? 'De jour' : libelleHeure(soleil.quarts), surMaintenant: soleil.mode === 'maintenant' ? soleil.jour : soleil.maintenant, surHeure: soleil.choisirHeure }}
+          soleil={{ mode: soleil.mode, quarts: soleil.quarts, quartsMax: QUARTS_PAR_JOUR, libelle: soleil.mode === 'jour' ? 'Jour' : libelleHeure(soleil.quarts), surMaintenant: soleil.mode === 'maintenant' ? soleil.jour : soleil.maintenant, surHeure: soleil.choisirHeure }}
           vitesse={vitesse}
           vitesses={VITESSES_DEROULE}
           surVitesse={(n) => {
