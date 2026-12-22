@@ -78,7 +78,8 @@ export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 13, triangle
  * 4 appels au plus (2 de véhicules, 2 d'éclairages) ; mesuré 14. Triangles : 9 300 pour 9 098 mesurés (7 970 avant : chemins, une dizaine
  * de véhicules de moins de 200 triangles, mâts, têtes de lampadaires et fenêtres en cubes ; plus de route ni de tirets).
  */
-export const BORNES_DEMO: BornesDessin = { appelsMax: 14, trianglesMax: 9_300 };
+// T111 : + 2 appels au plus pour les arbres et les surfaces (16) ; la démo gagne 20 à 60 arbres de 120 triangles au plus (16 500).
+export const BORNES_DEMO: BornesDessin = { appelsMax: 16, trianglesMax: 16_500 };
 
 /** Script injecté dans chaque document, avant son code (page.addInitScript). Sans dépendance. */
 function scriptMesure(): void {
