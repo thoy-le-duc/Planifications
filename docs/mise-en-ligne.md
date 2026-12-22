@@ -515,7 +515,7 @@ La sauvegarde lit la base avec un compte à elle, `sauvegarde_lecture`, qui ne p
     END $$;
     ```
 
-    Il lit toutes les tables de ton compte, celles d'aujourd'hui et celles que les prochaines mises à jour créeront. Si Neon répond `role "sauvegarde_lecture" already exists` : le compte existe déjà ; sur la première ligne, remplace `CREATE` par `ALTER` et relance tout le bloc (le mot de passe devient celui que tu viens d'écrire). Si Neon affiche une autre erreur : ne force pas, préviens Claude (sans mot de passe), et en attendant utilise au point 15 l'adresse directe habituelle : la sauvegarde marche aussi avec elle. Efface ensuite le texte de l'éditeur.
+    Il lit toutes les tables de ton compte, celles d'aujourd'hui et celles que les prochaines mises à jour créeront. Si Neon répond `role "sauvegarde_lecture" already exists` : le compte existe déjà ; sur la première ligne, remplace `CREATE` par `ALTER` et relance tout le bloc (le mot de passe devient celui que tu viens d'écrire). Si la base contient un jour un schéma **avec des tables** qui appartient à un autre compte (une extension de Neon, par exemple), ce bloc le laisse de côté et la copie échoue : la nuit est rouge, donc visible, et rien n'est perdu en silence ; préviens Claude. Si Neon affiche une autre erreur : ne force pas, préviens Claude (sans mot de passe), et en attendant utilise au point 15 l'adresse directe habituelle : la sauvegarde marche aussi avec elle. Efface ensuite le texte de l'éditeur.
 15. Reprends l'adresse **directe** de Neon (`Neon directe`, sans `-pooler`) et remplace l'utilisateur et le mot de passe : `postgresql://sauvegarde_lecture:MOT_DE_PASSE_ICI@ep-xxxx.eu-central-1.aws.neon.tech/neondb?sslmode=require`. Enregistre-la sous `Adresse sauvegarde_lecture`.
 
 ### Créer ta paire de clés
@@ -597,7 +597,7 @@ Ils vont dans un environnement **à part**, `sauvegarde`. Ne touche pas à `prod
 26. Au bout de deux à trois minutes, ouvre la ligne : l'étape « Sauvegarde chiffrée, ou arrêt propre si les réglages sont absents » doit dire **`Sauvegarde rangée et vérifiée : planif-….dump.age`**. Vert avec `AUCUNE SAUVEGARDE FAITE` : les réglages ne sont pas posés, ou pas dans l'environnement `sauvegarde`.
 27. Dans Scaleway, ouvre l'espace : la copie `….dump.age` y est, avec son petit voisin `….dump.age.lignes`.
 
-Ensuite, tout est automatique. Claude regarde le dernier passage au début de chaque session et te prévient s'il est rouge ou vieux de plus de 48 heures. Jette aussi un œil toi-même **une fois par mois** : GitHub n'envoie ses alertes d'échec qu'à la dernière personne qui a modifié l'horaire (pas forcément toi), et sur un dépôt public il arrête les tâches de nuit après 60 jours sans activité (bouton **Enable workflow** pour relancer).
+Ensuite, tout est automatique. Claude regarde les 7 derniers passages au début de chaque session et te prévient si l'un d'eux est rouge, ou si le dernier a plus de 48 heures. Jette aussi un œil toi-même **une fois par mois** : GitHub n'envoie ses alertes d'échec qu'à la dernière personne qui a modifié l'horaire (pas forcément toi), et sur un dépôt public il arrête les tâches de nuit après 60 jours sans activité (bouton **Enable workflow** pour relancer).
 
 **De temps en temps** (par exemple chaque début de mois), télécharge depuis Scaleway la copie la plus récente (`….dump.age` et son voisin `….lignes`) et garde-la sur ton ordinateur ou une clé USB. Elle est chiffrée, donc sans risque, et elle te reste même si le compte Scaleway est fermé ou sa clé volée. Ne la range pas à côté de la clé privée.
 
@@ -646,6 +646,7 @@ Une sauvegarde jamais essayée n'est pas une sauvegarde. Fais-le une fois mainte
 
 Le workflow est rouge avec « elle a trop baissé » : la copie du jour est rangée, mais elle a perdu beaucoup par rapport au mois écoulé, en poids ou en nombre de fermes, de séries, d'événements ou d'emplacements (le message dit quoi, par exemple `serie : -100 %`). Supprimer une série ou une vieille saison **dans l'appli** ne déclenche jamais ce message : l'appli les marque supprimées sans les effacer. Aucune ancienne copie n'est effacée tant que ce n'est pas réglé, et chaque nuit reste rouge.
 
+- **Dans tous les cas, d'abord** : télécharge depuis Scaleway la **dernière bonne copie**, celle d'avant la première nuit rouge (`….dump.age` et son voisin `….lignes`), et garde-la sur ton ordinateur ou une clé USB. L'alerte peut s'éteindre toute seule si tu ressaisis des données (la table regrossit) ; le ménage reprend alors, et les copies d'avant la perte finissent par partir. Une nuit redevenue verte ne veut donc pas dire que ce qui a disparu est revenu.
 - **Tu n'as rien supprimé de gros** : c'est peut-être une perte de données. Ne supprime rien, note l'heure, et préviens Claude tout de suite.
 - **C'est voulu** (gros ménage fait directement dans la base, avec Claude) : crée sur ton ordinateur un fichier texte dont le **nom** est `planif-baisse-voulue-AAAAMMJJ.txt`, avec la date de la **première nuit rouge** (par exemple `planif-baisse-voulue-20270115.txt` ; si Windows en fait `.txt.txt`, ça marche aussi), écris-y un mot (« voulu »), et dépose-le dans l'espace Scaleway (**Files**, glisser-déposer). Relance le workflow (point 25) : il redevient vert, et les anciennes copies s'effacent de nouveau à 30 jours. Laisse ce fichier en place. S'il reste rouge et qu'une grosse copie a été faite ce jour-là avant la suppression, mets la date du lendemain et relance le lendemain.
 
@@ -653,15 +654,45 @@ Le workflow est rouge avec « elle a trop baissé » : la copie du jour est rang
 
 ### Voie de secours, sans nos scripts
 
-Une copie est un fichier `age` ordinaire. Si le dépôt ou ses scripts ne sont plus là, deux outils standard suffisent sur n'importe quel ordinateur : `age` (https://github.com/FiloSottile/age) et le client PostgreSQL 17 ou plus récent. Dans la fenêtre du point 30, après avoir donné l'adresse d'une base **neuve et vide** (point 31) :
+Une copie est un fichier `age` ordinaire. Si le dépôt ou ses scripts ne sont plus là, deux outils standard suffisent sur n'importe quel ordinateur : `age` (https://github.com/FiloSottile/age) et le client PostgreSQL 17 ou plus récent. Rien ici ne se sert du dépôt.
+
+D'abord les deux outils. Prends `age` à cette adresse et pas avec `apt install age` : il faut la version **1.3 ou plus récente**, les plus anciennes refusent ta clé (`-pq`).
+
+**Sur Windows**, dans **Ubuntu** (à installer comme au point 30) :
 
 ```
+curl -LO https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-amd64.tar.gz
+echo "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10  age-v1.3.2-linux-amd64.tar.gz" | sha256sum -c
+tar xzf age-v1.3.2-linux-amd64.tar.gz && export PATH="$PWD/age:$PATH"
+sudo apt update && sudo apt install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+sudo apt install -y postgresql-client-17
+export PG_BIN=/usr/lib/postgresql/17/bin
+```
+
+**Sur Mac** (puce Apple), avec Homebrew, dans **Terminal** :
+
+```
+bash
+curl -LO https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-darwin-arm64.tar.gz
+echo "e2020b073c44f692685a24d6abc378817eb81ffaaf49fd0531ef8565f767f2f5  age-v1.3.2-darwin-arm64.tar.gz" | shasum -a 256 -c
+tar xzf age-v1.3.2-darwin-arm64.tar.gz && export PATH="$PWD/age:$PATH"
+brew install postgresql@17
+export PG_BIN="$(brew --prefix)/opt/postgresql@17/bin"
+```
+
+La vérification doit répondre **`OK`**, et `age --version` doit afficher `v1.3.2`. Si la base sauvegardée était en Postgres 18 ou plus, remplace 17 par ce numéro partout.
+
+Puis, dans la même fenêtre, l'adresse d'une base **neuve et vide** (point 28 ; colle-la, rien ne s'affiche), et la restauration :
+
+```
+read -rs -p "Adresse de la base neuve : " DATABASE_URL_RESTAURATION && export DATABASE_URL_RESTAURATION
 age --decrypt -i CHEMIN/cle-privee.txt -o copie.dump CHEMIN/planif-….dump.age
 "$PG_BIN/pg_restore" --no-owner --no-privileges --single-transaction --exit-on-error --dbname="$DATABASE_URL_RESTAURATION" copie.dump
 rm copie.dump
 ```
 
-La première ligne refuse une copie abîmée ou une mauvaise clé. La deuxième ne dit rien si tout va bien, et n'écrit rien si elle échoue. Toutes les données reviennent, mais pas les comptes ni leurs droits : demande à Claude de les reposer avant de rebrancher la synchro et l'agent. `copie.dump` contient ta ferme **en clair** : efface-le bien, c'est la troisième ligne.
+La ligne `age` refuse une copie abîmée ou une mauvaise clé. La ligne `pg_restore` ne dit rien si tout va bien, et n'écrit rien si elle échoue. Toutes les données reviennent, mais pas les comptes ni leurs droits : demande à Claude de les reposer avant de rebrancher la synchro et l'agent. `copie.dump` contient ta ferme **en clair** : efface-le bien, c'est la dernière ligne.
 
 ### Si la vraie base est perdue
 

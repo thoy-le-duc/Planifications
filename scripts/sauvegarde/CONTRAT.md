@@ -66,7 +66,7 @@ taille réussis ; liste ou effacement refusé : sortie non nulle.
 ## Copie qui a fondu (T123, T123b)
 
 Comparée au maximum des bonnes copies des 30 jours qui finissent à la dernière bonne copie (et non à
-aujourd'hui : une alerte ignorée ne s'éteint pas seule). Suspecte si :
+aujourd'hui : une alerte ignorée ne s'éteint pas avec le temps). Suspecte si :
 
 - elle pèse moins de la moitié de la plus lourde ;
 - `ferme` ou `evenement` a perdu une ligne (l'appli marque « supprimé » sans effacer, et le journal est en
@@ -98,7 +98,10 @@ Ce que ces règles ne voient PAS :
 - une perte de `serie` ou `emplacement` sous le seuil, une érosion lente (moins d'un quart par mois), et une
   petite ferme noyée parmi de grosses : les nombres couvrent toutes les fermes ensemble ;
 - une perte compensée par autant de lignes nouvelles entre deux nuits ;
-- un comptage falsifié : seule la restauration de cette copie le voit. Et qui a la clé publique et l'accès au
+- une perte ignorée puis masquée : si la table regrossit (données ressaisies), l'alerte s'éteint, le ménage
+  reprend et les copies d'avant la perte partent. Dès une alerte, télécharger la dernière bonne copie (guide) ;
+- un comptage falsifié : abaisser les anciens nombres peut faire passer une perte au vert. Il faut pour cela
+  l'accès en écriture au stockage ; seule la restauration de cette copie le voit. Et qui a la clé publique et l'accès au
   stockage peut fabriquer une copie entière, `age` ne signe pas.
 
 ## Mot de passe de la base

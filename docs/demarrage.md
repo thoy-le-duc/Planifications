@@ -8,7 +8,7 @@ Chaque session part de zéro : rien n'est gardé d'une session à l'autre, tout 
 2. Les 15 premières lignes de `docs/journal.md` : `head -15 docs/journal.md`.
 3. Les questions ouvertes de `docs/questions.md` (sans « Réponse »).
 4. Les PR ouvertes de la boucle (branches `ticket/…`, `boucle/…`). **Ne jamais toucher à la PR #75.**
-5. **Sauvegardes** : le dernier passage du workflow « Sauvegarde de production » (`gh api "repos/thoy-le-duc/Planifications/actions/workflows/sauvegarde-production.yml/runs?per_page=1" --jq '.workflow_runs[]|"\(.conclusion) \(.created_at)"'`). **Rouge, absent ou vieux de plus de 48 h : prévenir Théophane tout de suite**, avant tout ticket. Vert ne suffit pas tant qu'il n'a pas posé les réglages : le passage écrit alors « AUCUNE SAUVEGARDE FAITE » (étape 10 de `docs/mise-en-ligne.md`).
+5. **Sauvegardes** : les 7 derniers passages du workflow « Sauvegarde de production » (`gh api "repos/thoy-le-duc/Planifications/actions/workflows/sauvegarde-production.yml/runs?per_page=7" --jq '.workflow_runs[]|"\(.conclusion) \(.created_at)"'`). **Un seul rouge parmi les 7 (même suivi de verts), aucun passage, ou le dernier vieux de plus de 48 h : prévenir Théophane tout de suite**, avant tout ticket, et lui dire de télécharger la dernière bonne copie si le rouge dit « a trop baissé » : l'alerte peut s'éteindre sans que les données soient revenues. Vert ne suffit pas tant qu'il n'a pas posé les réglages : le passage écrit alors « AUCUNE SAUVEGARDE FAITE » (étape 10 de `docs/mise-en-ligne.md`).
 
 ## Règles de la session
 
