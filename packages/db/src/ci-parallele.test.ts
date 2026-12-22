@@ -120,6 +120,8 @@ const COMMANDES_AVANT_T45: readonly string[] = [
   'pnpm typecheck',
   'pnpm lint',
   SCHEMA_SYNCHRONISE,
+  // T123 : age et le client PostgreSQL, pour l'essai de restauration fait par `pnpm test`.
+  'bash scripts/sauvegarde/installer-outils.sh',
   'pnpm test',
   'pnpm build',
   'pnpm build:essais',
