@@ -254,7 +254,8 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T107](T107-agent-role-lecture-seule.md) | L'agent : rôle Postgres en lecture seule, suites de la relecture T104 — **critique** | T104 | fait |
 | [T107b](T107b-agent-durcissement.md) | L'agent : durcir le rôle agent_lecture (verrous consultatifs, TEMP, transactions) — **critique** | T107 | à faire |
 | [T106](T106-irrigation-en-direct.md) | Irrigation en direct : l'application d'irrigation envoie, Planifications reçoit — **critique** | T57, T103, T09, T94 | à faire |
-| [T111](T111-arbres-haies-bassins.md) | Arbres, haies, bassins et cours : plan, import et 3D — **critique** | T95, T61, T101 | à faire |
+| [T111](T111-arbres-haies-bassins.md) | Arbres, haies, bassins et cours : plan, import et 3D — **critique** | T95, T61, T101 | fait |
+| [T111b](T111b-retirer-arbres-groupe.md) | Plan : retirer des arbres par groupe, vider un grand plan (suite de T111) — **critique** | T111, T97 | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
 **Ordre du 2026-12-21** : T117 d'abord (« plein d'informations à l'écran qui empêchent de naviguer », Théophane), puis T111.
