@@ -23,6 +23,7 @@ export interface Marcheur {
 export type PiloteVue = (cible: CibleVol | ((depart: PoseVue) => PoseVue) | null) => void;
 
 export interface ProprietesAPied {
+  /** Lu seulement au sol : la vue peut le calculer à la demande (accesseur). */
   readonly monde: Monde;
   readonly toileRef: RefObject<HTMLCanvasElement | null>;
   readonly piloteRef: RefObject<PiloteVue | null>;
@@ -48,13 +49,14 @@ const IMAGE_MAX_S = 0.05;
 
 const estNotre = (etat: unknown): boolean => typeof etat === 'object' && etat !== null && 'planifAPied' in etat;
 
-export function useAPied({ monde, toileRef, piloteRef, marcheRef, surTap }: ProprietesAPied): APied {
+export function useAPied(proprietes: ProprietesAPied): APied {
+  const { toileRef, piloteRef, marcheRef } = proprietes;
   const [actif, setActif] = useState(false);
   const [aide, setAide] = useState(false);
   const regard = useRef<Regard>({ x: 0, z: 0, cap: 0, inclinaison: 0 });
-  const recents = useRef({ monde, surTap });
+  const recents = useRef(proprietes);
   useLayoutEffect(() => {
-    recents.current = { monde, surTap };
+    recents.current = proprietes;
   });
 
   const entrer = useCallback<APied['entrer']>(

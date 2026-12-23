@@ -13,7 +13,7 @@ import type { BufferGeometry, Camera } from 'three';
 import type { PorteDonnees } from '@planif/sync';
 import type { Plan } from '../plan/calculs.ts';
 import { COULEUR_CHOIX_3D } from '../../ui/jetons.ts';
-import { mondeDe, plancheVisee, planchesEnVue } from './allee.ts';
+import { mondeDe, plancheVisee, planchesEnVue, type Monde } from './allee.ts';
 import { useAPied, type Marcheur, type PiloteVue } from './APied.tsx';
 import { plancheAuDoigt, type VolumeTouchable } from './choix-planche.ts';
 import { FichePlanche, type DemandePlantation, type StadeAffiche } from './FichePlanche.tsx';
@@ -102,19 +102,24 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
 
   // T122c : à hauteur d'homme, dans l'allée.
   const { batiments, arbres } = decor;
-  const monde = useMemo(
-    () =>
-      mondeDe({
+  // Calculé au premier besoin : le déroulé de la saison, vu d'en haut, ne le paie pas à chaque semaine.
+  const lireMonde = useMemo(() => {
+    let monde: Monde | null = null;
+    return () =>
+      (monde ??= mondeDe({
         planches: volumes.map((v, i) => {
           const p = plants?.[i];
           return { ...v, haut: v.hauteurRendue + (p === undefined || p === null ? 0 : p.surelevationM + Math.max(p.hauteurM, p.structureM)) };
         }),
         batiments,
         arbres,
-      }),
-    [volumes, plants, batiments, arbres],
-  );
-  const aPied = useAPied({ monde, toileRef, piloteRef, marcheRef, surTap: (e) => toucherRef.current?.(e, null) });
+      }));
+  }, [volumes, plants, batiments, arbres]);
+  const aPied = useAPied({
+    get monde() {
+      return lireMonde();
+    },
+    toileRef, piloteRef, marcheRef, surTap: (e) => toucherRef.current?.(e, null) });
   const voirDePres = (sorte: 'planche' | 'zone', id: string): void => {
     setChoisie(null);
     // Nulle part où se poser (planche hors de la ferme placée) : la vue d'au-dessus.
@@ -151,11 +156,11 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
       const point = camera.position.clone();
       // Au sol, le feuillage répond pour sa planche ; et ce qu'un bâtiment cache ne se touche pas.
       const auSol = marcheRef.current !== null;
-      const enVue = auSol ? planchesEnVue(monde, camera.position) : null;
+      const enVue = auSol ? planchesEnVue(lireMonde(), camera.position) : null;
       const vers = point.clone().set(((e.clientX - cadre.left) / cadre.width) * 2 - 1, 1 - ((e.clientY - cadre.top) / cadre.height) * 2, 0.5).unproject(camera).sub(camera.position);
       const id = opaque
         ? null
-        : (auSol ? plancheVisee(monde, camera.position, vers) : null) ??
+        : (auSol ? plancheVisee(lireMonde(), camera.position, vers) : null) ??
           plancheAuDoigt(
             { x: e.clientX - cadre.left, y: e.clientY - cadre.top },
             volumes.flatMap((v, i) => (enVue === null || enVue.has(v.id) ? [vue(v, plants?.[i]?.surelevationM ?? 0)] : [])),
