@@ -28,7 +28,7 @@ export interface PlancheMonde extends PointSol {
 
 export interface DonneesMonde {
   readonly planches: readonly PlancheMonde[];
-  readonly batiments: readonly Pick<BatimentScene, 'id' | 'zoneId' | 'x' | 'z' | 'largeur' | 'profondeur' | 'hauteur' | 'angle' | 'forme' | 'nefs'>[];
+  readonly batiments: readonly Pick<BatimentScene, 'id' | 'zoneId' | 'x' | 'z' | 'largeur' | 'profondeur' | 'hauteur' | 'angle' | 'forme' | 'nefs' | 'pans'>[];
   readonly arbres?: readonly (PointSol & { readonly rayon: number; readonly hauteur: number })[] | undefined;
 }
 
@@ -67,7 +67,8 @@ interface Obstacle extends Rect {
 
 export interface Monde {
   readonly planches: readonly (Rect & { readonly id: string; readonly zoneId: string; readonly haut: number })[];
-  readonly batiments: readonly (Rect & { readonly zoneId: string | null; readonly hauteur: number; readonly plein: boolean })[];
+  /** T127 : une serre en L compte autant d'entrées que de parties, sous le même `id`. */
+  readonly batiments: readonly (Rect & { readonly id: string; readonly zoneId: string | null; readonly hauteur: number; readonly plein: boolean })[];
   readonly obstacles: readonly Obstacle[];
   /** Les parois et les murs seuls (sans cultures ni arbres). */
   readonly parois: readonly Obstacle[];
@@ -120,25 +121,55 @@ function ecartA(r: Rect, p: PointSol): { readonly d: number; readonly nx: number
 /** Hauteur des yeux sous un tunnel : la bâche reste au-dessus de la tête. */
 const oeilSous = (hauteur: number): number => Math.min(HAUTEUR_OEIL_M, hauteur - 0.35);
 
-/** Les parois d'une serre : ses deux longs côtés, en tenant compte de l'arrondi à hauteur de tête, et ses deux pignons, ouverts aux portes. */
+/** Un pan de serre dans son repère : une chapelle d'un tenant. */
+interface Pan {
+  readonly nef: number;
+  readonly x: number;
+  readonly z: number;
+  readonly largeur: number;
+  readonly profondeur: number;
+}
+
+/** Les pans d'une serre : ceux de sa grille détaillée (T127), sinon un par chapelle, d'un bout à l'autre. */
+function pansDe(b: DonneesMonde['batiments'][number]): readonly Pan[] {
+  const largeur = b.largeur / b.nefs;
+  return b.pans ?? Array.from({ length: b.nefs }, (_, i) => ({ nef: i + 1, x: (i + 0.5) * largeur - b.largeur / 2, z: 0, largeur, profondeur: b.profondeur }));
+}
+
+/** Ce qui reste de l'intervalle [z0, z1] une fois retirés les voisins : là où une chapelle donne sur le dehors. */
+function decouverts(z0: number, z1: number, voisins: readonly Pan[]): (readonly [number, number])[] {
+  const restes: (readonly [number, number])[] = [];
+  let debut = z0;
+  for (const v of [...voisins].sort((a, b) => a.z - a.profondeur / 2 - (b.z - b.profondeur / 2))) {
+    const fin = Math.min(z1, v.z - v.profondeur / 2);
+    if (fin - debut > 0.01) restes.push([debut, fin]);
+    debut = Math.max(debut, v.z + v.profondeur / 2);
+  }
+  if (z1 - debut > 0.01) restes.push([debut, z1]);
+  return restes;
+}
+
+/**
+ * Les parois d'une serre, pan par pan : ses longs côtés là où aucune chapelle voisine ne les borde, en tenant compte de l'arrondi à
+ * hauteur de tête, et ses pignons, ouverts à la porte. Entre deux chapelles et dans l'allée intérieure, rien.
+ */
 function paroisDe(b: DonneesMonde['batiments'][number], r: Rect): Obstacle[] {
   const parois: Obstacle[] = [];
+  const pans = pansDe(b);
   const poser = (lx: number, lz: number, largeur: number, longueur: number, portes?: readonly PointSol[]): void => {
-    if (largeur > 0) parois.push({ ...rect(0, 0, largeur, longueur, b.angle), ...versScene(r, lx, lz), marge: MARGE_PAROI_M, ...(portes && { portes }) });
+    if (largeur > 0 && longueur > 0) parois.push({ ...rect(0, 0, largeur, longueur, b.angle), ...versScene(r, lx, lz), marge: MARGE_PAROI_M, ...(portes && { portes }) });
   };
-  const nef = b.largeur / b.nefs;
   const tete = (oeilSous(b.hauteur) + 0.1) / b.hauteur;
-  const arrondi = borne((nef / 2) * (1 - Math.sqrt(Math.max(0, 1 - tete * tete))), 0.1, nef / 4);
-  for (const sens of [-1, 1]) {
-    poser(sens * (r.rx - arrondi / 2), 0, arrondi, b.profondeur);
-    const milieux = Array.from({ length: b.nefs }, (_, i) => -r.rx + (i + 0.5) * nef);
-    const porte = borne(nef * 0.35, 1, 1.4) / 2;
-    const portes = milieux.map((lx) => versScene(r, lx, sens * r.rz));
-    let debut = -r.rx;
-    for (const lx of [...milieux, r.rx + porte]) {
-      const fin = lx - porte;
-      poser((debut + fin) / 2, sens * r.rz, fin - debut, 0.1, portes);
-      debut = lx + porte;
+  for (const p of pans) {
+    const demi = p.largeur / 2;
+    const arrondi = borne(demi * (1 - Math.sqrt(Math.max(0, 1 - tete * tete))), 0.1, demi / 2);
+    const porte = borne(p.largeur * 0.35, 1, 1.4) / 2;
+    for (const sens of [-1, 1]) {
+      const voisins = pans.filter((q) => q.nef === p.nef + sens);
+      for (const [z0, z1] of decouverts(p.z - p.profondeur / 2, p.z + p.profondeur / 2, voisins)) poser(p.x + sens * (demi - arrondi / 2), (z0 + z1) / 2, arrondi, z1 - z0);
+      const bout = p.z + (sens * p.profondeur) / 2;
+      const portes = [versScene(r, p.x, bout)];
+      for (const cote of [-1, 1]) poser(p.x + (cote * (demi + porte)) / 2, bout, demi - porte, 0.1, portes);
     }
   }
   return parois;
@@ -146,11 +177,14 @@ function paroisDe(b: DonneesMonde['batiments'][number], r: Rect): Obstacle[] {
 
 export function mondeDe({ planches, batiments, arbres = [] }: DonneesMonde): Monde {
   const lits = planches.map((v) => ({ ...rect(v.x, v.z, v.longueur, v.largeur, v.angle), id: v.id, zoneId: v.zoneId, haut: v.haut }));
-  const murs = batiments.map((b) => ({ ...rect(b.x, b.z, b.largeur, b.profondeur, b.angle), zoneId: b.zoneId, hauteur: b.hauteur, plein: b.forme === 'volume' }));
-  const parois = batiments.flatMap((b, i): Obstacle[] => {
-    const r = murs[i];
-    if (r === undefined) return [];
-    return r.plein ? [{ ...r, marge: MARGE_MUR_M }] : paroisDe(b, r);
+  const murs = batiments.flatMap((b) => {
+    const entier = rect(b.x, b.z, b.largeur, b.profondeur, b.angle);
+    const commun = { id: b.id, zoneId: b.zoneId, hauteur: b.hauteur, plein: b.forme === 'volume' };
+    return b.pans?.map((p) => ({ ...rect(0, 0, p.largeur, p.profondeur, b.angle), ...versScene(entier, p.x, p.z), ...commun })) ?? [{ ...entier, ...commun }];
+  });
+  const parois = batiments.flatMap((b): Obstacle[] => {
+    const r = rect(b.x, b.z, b.largeur, b.profondeur, b.angle);
+    return b.forme === 'volume' ? [{ ...r, marge: MARGE_MUR_M }] : paroisDe(b, r);
   });
   const tout = [...lits, ...murs];
   const centre = { x: tout.reduce((s, r) => s + r.x, 0) / Math.max(1, tout.length), z: tout.reduce((s, r) => s + r.z, 0) / Math.max(1, tout.length) };
@@ -229,8 +263,13 @@ function dansRect(r: Rect, p: PointSol, m: number): boolean {
 
 /** Un pied se pose là : hors de toute planche (basse ou haute) et loin de tout obstacle. */
 const posable = (monde: Pick<Monde, 'planches' | 'obstacles'>, p: PointSol): boolean => !monde.planches.some((l) => dansRect(l, p, 0.1 - TOLERANCE)) && !monde.obstacles.some((o) => dansRect(o, p, o.marge));
-/** La serre ou le bâtiment qui contient la planche : on y reste. */
-const abriDe = (monde: Monde, lit: Rect): Rect | undefined => monde.batiments.find((b) => dansRect(b, lit, 0));
+/** La serre (toutes ses parties) ou le bâtiment qui contient la planche : on y reste. Dehors : partout. */
+function resteChezSoi(monde: Monde, lit: Rect): (p: PointSol) => boolean {
+  const abri = monde.batiments.find((b) => dansRect(b, lit, 0));
+  if (abri === undefined) return () => true;
+  const parties = monde.batiments.filter((b) => b.id === abri.id);
+  return (p) => parties.some((b) => dansRect(b, p, TOLERANCE));
+}
 /** Une paroi ou un mur coupe la ligne droite entre les deux points. */
 function separes(parois: readonly Rect[], a: PointSol, b: PointSol): boolean {
   const vers = { x: b.x - a.x, y: 0, z: b.z - a.z };
@@ -273,7 +312,7 @@ function pointLibre(monde: Monde, de: PointSol): PointSol | null {
  */
 function posteDeCote(monde: Monde, lit: Monde['planches'][number], recul: number, cap: number): Regard | null {
   const haute = lit.haut > ENJAMBABLE_M;
-  const abri = abriDe(monde, lit);
+  const chezSoi = resteChezSoi(monde, lit);
   let meilleur: { readonly regard: Regard; readonly note: number } | null = null;
   for (const bout of [-1, 1]) {
     for (const cote of [-1, 1]) {
@@ -281,7 +320,7 @@ function posteDeCote(monde: Monde, lit: Monde['planches'][number], recul: number
       for (let e = 0.1; e <= ALLEE_MAX_M + TOLERANCE; e += 0.05) {
         const p = versScene(lit, bout * recul, cote * (lit.rz + e));
         // Une paroi, et c'est déjà dehors (la planche elle-même peut mordre sur l'arrondi de la bâche).
-        if (monde.parois.some((o) => ecartA(o, p).d < 0) || (abri !== undefined && !dansRect(abri, p, 0))) break;
+        if (monde.parois.some((o) => ecartA(o, p).d < 0) || !chezSoi(p)) break;
         if (posable(monde, p)) {
           if (debut < 0) debut = e;
           fin = e;
@@ -303,12 +342,12 @@ function posteDeCote(monde: Monde, lit: Monde['planches'][number], recul: number
 /** Planches collées : au bout de la planche, qui file devant soi. */
 function posteAuBout(monde: Monde, lit: Rect, cap: number): Regard | null {
   const sens = Math.sin(cap) * lit.cos - Math.cos(cap) * lit.sin >= 0 ? -1 : 1;
-  const abri = abriDe(monde, lit);
+  const chezSoi = resteChezSoi(monde, lit);
   for (const bout of [sens, -sens]) {
     const fin = versScene(lit, bout * lit.rx, 0);
     for (let e = 0.2; e <= 1.5; e += 0.1) {
       const p = versScene(lit, bout * (lit.rx + e), 0);
-      if (posable(monde, p) && !separes(monde.parois, fin, p) && (abri === undefined || dansRect(abri, p, 0))) return regardVers(monde, p, versScene(lit, bout * Math.max(0, lit.rx - RECUL_M), 0));
+      if (posable(monde, p) && !separes(monde.parois, fin, p) && chezSoi(p)) return regardVers(monde, p, versScene(lit, bout * Math.max(0, lit.rx - RECUL_M), 0));
     }
   }
   return null;
@@ -330,7 +369,8 @@ export function regardPlanche(monde: Monde, id: string, cap: number): Regard | n
 }
 
 export function regardZone(monde: Monde, zoneId: string, cap: number): Regard | null {
-  const serre = monde.batiments.find((b) => b.zoneId === zoneId);
+  // Une serre en plusieurs parties : la plus grande.
+  const serre = monde.batiments.filter((b) => b.zoneId === zoneId).reduce<Monde['batiments'][number] | undefined>((a, b) => (a !== undefined && a.rx * a.rz >= b.rx * b.rz ? a : b), undefined);
   const lits = monde.planches.filter((l) => l.zoneId === zoneId);
   const milieu = serre ?? { x: lits.reduce((s, l) => s + l.x / lits.length, 0), z: lits.reduce((s, l) => s + l.z / lits.length, 0) };
   // La planche la plus au milieu ; sans planche, l'axe de la serre.

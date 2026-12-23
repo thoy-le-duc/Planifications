@@ -124,7 +124,8 @@ export function piecesDetail(serres: readonly BatimentScene[], ouverte: string |
 export function serreAutour(serres: readonly BatimentScene[], p: { readonly x: number; readonly y: number; readonly z: number }, abordsM: number): string | null {
   const b = serres.find((s) => {
     const [dx, dz, cos, sin] = [p.x - s.x, p.z - s.z, Math.cos(s.angle), Math.sin(s.angle)];
-    return p.y < s.hauteur && Math.abs(dx * cos - dz * sin) < s.largeur / 2 + abordsM && Math.abs(dx * sin + dz * cos) < s.profondeur / 2 + abordsM;
+    // T127 : les vraies parties d'une serre en L ; le coin manquant est dehors.
+    return p.y < s.hauteur && pansDe(s).some((q) => Math.abs(dx * cos - dz * sin - q.x) <= q.largeur / 2 + abordsM && Math.abs(dx * sin + dz * cos - q.z) <= q.profondeur / 2 + abordsM);
   });
   return b?.id ?? null;
 }
