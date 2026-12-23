@@ -56,3 +56,34 @@ describe('T105 relecture : jour nommé et date qui se contredisent', () => {
     expect(dates({ quand: 'vendredi', decalageJours: 1, temps: 'futur' })).toEqual(['2027-04-08', ['date_discordante'], ['2027-04-08', '2027-04-09']]);
   });
 });
+
+describe('T105 contre-relecture : expressions courantes', () => {
+  it.each<[string, 'passe' | 'futur' | null, string]>([
+    ['ce matin', 'passe', '2027-04-07'],
+    ['cet après-midi', 'futur', '2027-04-07'],
+    ['dans 15 jours', 'futur', '2027-04-21'],
+    ['dans quinze jours', 'futur', '2027-04-21'],
+    ['dans trois semaines', 'futur', '2027-04-28'],
+    ['il y a trois jours', 'passe', '2027-04-04'],
+    ['jeudi en huit', 'futur', '2027-04-15'],
+    ['premier mars', 'passe', '2027-03-01'],
+    ['le 3', 'passe', '2027-04-03'],
+    ['le 3', 'futur', '2027-05-03'],
+  ])('« %s » (%s) : %s', (quand, temps, date) => {
+    expect(dates({ quand, temps })).toEqual([date, [], []]);
+  });
+
+  it('« le 3 » sans temps : les deux sont proposés', () => {
+    expect(dates({ quand: 'le 3' })).toEqual(['2027-04-03', ['date_ambigue'], ['2027-04-03', '2027-05-03']]);
+  });
+
+  it('imprécis : le jour est demandé, jamais lundi d’office', () => {
+    expect(dates({ quand: 'ce week-end', temps: 'futur' }).slice(1)).toEqual([['date_incomprise'], ['2027-04-10', '2027-04-11']]);
+    expect(dates({ quand: 'ce week-end', temps: 'passe' }).slice(1)).toEqual([['date_incomprise'], ['2027-04-03', '2027-04-04']]);
+    expect(dates({ quand: 'début avril', temps: 'futur' })[1]).toEqual(['date_incomprise']);
+    const semaine = ['2027-03-29', '2027-03-30', '2027-03-31', '2027-04-01', '2027-04-02', '2027-04-03', '2027-04-04'];
+    expect(dates({ quand: 'la semaine dernière', temps: 'passe' }).slice(1)).toEqual([['date_incomprise'], semaine]);
+    expect(dates({ quand: 'semaine 13', temps: 'passe' }).slice(1)).toEqual([['date_incomprise'], semaine]);
+    expect(dates({ quand: 'jeudi de la semaine dernière', temps: 'passe' })).toEqual(['2027-04-01', [], []]);
+  });
+});

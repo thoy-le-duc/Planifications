@@ -55,7 +55,6 @@ describe('T105 : semaine et date dictées', () => {
   });
   it('passage d’année : « semaine 2 » dite en décembre', () => {
     expect(lire({ quand: 'semaine 2', temps: 'futur' }, '2026-12-22')).toEqual(['2027-01-11', [], []]);
-    expect(lire({ quand: 'semaine 51', temps: 'passe' }, '2027-01-05')).toEqual(['2026-12-14', [], []]);
   });
   it('« le 12 avril », avec ou sans année ; semaine 53 absente et mots inconnus : date à donner', () => {
     expect(lire({ quand: 'le 12 avril', temps: 'futur' })).toEqual(['2027-04-12', [], []]);

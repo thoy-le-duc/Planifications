@@ -100,7 +100,8 @@ describe('T105 relecture (2) : la phrase gardée garde son jour et sa planche', 
     expect(b.demandes[1]).toEqual({ texte: 'planté des tomates', aujourdhui: '2026-09-25', ici: D.planches[0] });
     await attendre(() => b.lignes().length === 1, 'proposition');
     expect(texte(b.un('dicte-le'))).toContain('ven. 25/09');
-    // Réponse reçue : plus rien n'est gardé.
+    // Gardée jusqu'à « Valider » ou « Abandonner » : après, plus rien.
+    await toucher(bouton('Abandonner', b.conteneur));
     await b.monter();
     expect(b.phrase()).toBe('');
   });

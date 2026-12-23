@@ -26,15 +26,24 @@ export const action = (p: Partial<ActionProposee>): ActionProposee => ({
 });
 
 export class BancDicter {
-  readonly memoire = new Map([['planif.dictee.accord', '1']]);
+  readonly memoire: Map<string, string>;
   readonly demandes: DemandeDictee[] = [];
   reponse: ResultatDictee | Promise<ResultatDictee> = { ok: true, actions: [] };
+  /** Réponse selon la demande ; à défaut, `reponse`. */
+  repondre: ((d: DemandeDictee) => ResultatDictee) | null = null;
   jour = JOUR;
   private racine: Root | null = null;
   readonly conteneur = document.createElement('div');
   readonly b: Banc;
-  private constructor(b: Banc) {
+  private constructor(b: Banc, memoire = new Map([['planif.dictee.accord', '1']])) {
     this.b = b;
+    this.memoire = memoire;
+    document.body.append(this.conteneur);
+  }
+
+  /** Le même appareil dans un autre onglet : même base, même stockage. */
+  autreOnglet(): BancDicter {
+    return new BancDicter(this.b, this.memoire);
   }
 
   static async creer(): Promise<BancDicter> {
@@ -42,9 +51,7 @@ export class BancDicter {
     const b = await creerBanc();
     await ajouterFermeDictee(b.base);
     b.remiseAZero();
-    const banc = new BancDicter(b);
-    document.body.append(banc.conteneur);
-    return banc;
+    return new BancDicter(b);
   }
 
   demonter(): void {
@@ -74,7 +81,7 @@ export class BancDicter {
           stockage={{ getItem: (c) => this.memoire.get(c) ?? null, setItem: (c, v) => void this.memoire.set(c, v), removeItem: (c) => void this.memoire.delete(c) }}
           envoyer={(_, d) => {
             this.demandes.push(d);
-            return Promise.resolve(this.reponse);
+            return Promise.resolve(this.repondre?.(d) ?? this.reponse);
           }}
         />,
       );

@@ -17,10 +17,10 @@ describe('T105 : micro', () => {
 describe('T105 : phrases gardées', () => {
   const memoire = new Map<string, string>();
   const stockage: StockageDictee = { getItem: (c) => memoire.get(c) ?? null, setItem: (c, v) => void memoire.set(c, v), removeItem: (c) => void memoire.delete(c) };
-  const p: PhraseGardee = { texte: 'phrase', jour: '2026-12-22', ici: null, automatique: true };
+  const p: PhraseGardee = { id: 'a', texte: 'phrase', jour: '2026-12-22', ici: null, automatique: true };
 
   it('par compte et par ferme, avec leur jour et leur planche ; retirer l’accord les efface toutes', () => {
-    const autre = { ...p, texte: 'autre', ici: { id: 'p1', nom: 'E1 P1' }, automatique: false };
+    const autre = { ...p, id: 'b', texte: 'autre', ici: { id: 'p1', nom: 'E1 P1' }, automatique: false };
     garderPhrase(stockage, 'u1', 'f1', p);
     garderPhrase(stockage, 'u1', 'f1', autre);
     garderPhrase(stockage, 'u1', 'f2', autre);
@@ -28,7 +28,7 @@ describe('T105 : phrases gardées', () => {
     expect(phrasesGardees(stockage, 'u1', 'f1')).toEqual([{ ...p, automatique: false }, autre]);
     expect(phrasesGardees(stockage, 'u1', 'f2')).toEqual([autre]);
     expect(phrasesGardees(stockage, 'u2', 'f1')).toEqual([]);
-    oublierPhrase(stockage, 'u1', 'f1', 'phrase');
+    oublierPhrase(stockage, 'u1', 'f1', 'a');
     expect([...memoire.values()].join()).not.toContain('"phrase"');
     retirerAccord(stockage);
     expect(memoire.size).toBe(0);
