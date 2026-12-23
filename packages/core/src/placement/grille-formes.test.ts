@@ -124,3 +124,47 @@ describe('T127 : regrouper encore', () => {
     expect(r.ok && r.resume).toBe('3 serres : 2 chapelles, 2 tronçons de 40 et 50 m, allée de 5,00 m, découpe de 1 chapelle, 0 zone');
   });
 });
+
+// ── Relecture : les relevés ne tombent pas au centimètre ─────────────────────────────────────
+
+/** Six morceaux au tronçon 1 (dont « Asperges 2 », chapelles 8 à 10, réglable), trois au tronçon 2, allée de 4,80 m. */
+function releves(asperges2: { readonly y: number; readonly longueurM: number }): ResultatModule {
+  const m: [string, number, number, number, number][] = [
+    ['a1', 1, 7, -91.35, 118.1], ['asperges 2', 8, 3, asperges2.y, asperges2.longueurM], ['a3', 11, 3, -91.35, 118.1],
+    ['k1', 1, 7, 61.45, 177.9], ['k2', 8, 3, 61.45, 177.9], ['k3', 11, 3, 61.45, 177.9],
+  ];
+  return regrouper(
+    m.map(([id, debut, n, y, longueurM]) => bat(id, -62.4 + 9.6 * (debut - 1) + 4.8 * n, y, { longueurM, largeurM: Math.round(96 * n) / 10, nbChapelles: n, zoneId: `z ${id}` })),
+    m.map(([id]) => ({ id: `z ${id}`, nom: id, parentId: null })),
+  );
+}
+
+describe('T127 relecture : jusqu’à 20 cm du bord de l’allée, une chapelle la touche', () => {
+  it.each<[string, { y: number; longueurM: number }]>([
+    ['5 cm de plus sur un morceau', { y: -91.35, longueurM: 118.15 }],
+    ['3 cm de moins sur un morceau', { y: -91.35, longueurM: 118.07 }],
+    ['20 cm de moins, tous du côté de l’allée', { y: -91.45, longueurM: 117.9 }],
+    ['un morceau posé 5 cm trop au nord', { y: -91.3, longueurM: 118.1 }],
+  ])('%s : l’allée reste couverte partout, l’aperçu ne parle pas de chapelle raccourcie, la zone garde sa vraie place', (_nom, mesure) => {
+    const r = releves(mesure);
+    if (!r.ok) throw new Error(r.refus);
+    const s = r.batiment;
+    const nord = (y: number): number => y - s.centre.y;
+    for (let c = 1; c <= 13; c++) {
+      const x = -62.4 + 9.6 * (c - 0.5) - s.centre.x;
+      for (const y of [-32.4, -32.2, -30, -27.6]) expect(dansLaSerre(s, { x, y: nord(y) }), `chapelle ${String(c)}, y ${String(y)}`).toBe(true);
+    }
+    expect(r.resume).not.toMatch(/raccourcie|découpe/);
+    const place = placeDansLaGrille(s, 8, 10, 1);
+    expect(place?.longueurM).toBeCloseTo(mesure.longueurM, 2);
+    expect((place?.centre.y ?? 0) + s.centre.y).toBeCloseTo(mesure.y, 2);
+  });
+  it('25 cm de moins du côté de l’allée : vraiment raccourcie, l’allée est dehors devant ces trois chapelles seulement', () => {
+    const r = releves({ y: -91.475, longueurM: 117.85 });
+    if (!r.ok) throw new Error(r.refus);
+    expect(r.resume).toMatch(/3 chapelles raccourcies/);
+    for (let c = 1; c <= 13; c++) {
+      expect(dansLaSerre(r.batiment, { x: -62.4 + 9.6 * (c - 0.5) - r.batiment.centre.x, y: -30 - r.batiment.centre.y }), `chapelle ${String(c)}`).toBe(c < 8 || c > 10);
+    }
+  });
+});
