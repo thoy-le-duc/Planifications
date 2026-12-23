@@ -34,6 +34,8 @@ interface Gabarit {
   readonly eclat?: number;
   /** Suit le rang (pergola, éventail du poireau) au lieu de pousser dans tous les sens. */
   readonly aligne?: boolean;
+  /** Largeur d'un adulte, en part de l'écartement : au-delà de 1, les plants se mêlent en rang continu (1,22 par défaut). */
+  readonly foisonne?: number;
   /** Feuillage fin qui laisse voir la terre : part du rang qu'il couvre, vu de loin (1 par défaut). */
   readonly dense?: number;
 }
@@ -50,7 +52,7 @@ const GABARITS: Readonly<Record<Silhouette, Gabarit>> = {
   fraisier: { pasMin: 0.2, largeurMax: 0.42, hauteurMin: 0.08, profil: PROFIL.touffes, grain: 0.06, fruits: true, remonte: true, eclat: 0.22 },
   poireau: { pasMin: 0.1, largeurMax: 0.42, hauteurMin: 0.12, profil: PROFIL.touffes, grain: 0.045, aligne: true, dense: 0.72 },
   oignon: { pasMin: 0.1, largeurMax: 0.3, hauteurMin: 0.08, profil: PROFIL.touffes, grain: 0.035, dense: 0.7 },
-  asperge: { pasMin: 0.35, largeurMax: 1.1, hauteurMin: 0.2, profil: PROFIL.haie, grain: 0.045 },
+  asperge: { pasMin: 0.35, largeurMax: 1.1, hauteurMin: 0.2, profil: PROFIL.haie, grain: 0.045, foisonne: 2.4 },
   turion: { pasMin: 0.3, largeurMax: 0.3, hauteurMin: 0.2, profil: PROFIL.touffes, grain: 0.05 },
   pivoine: { pasMin: 0.6, largeurMax: 1.0, hauteurMin: 0.12, profil: PROFIL.touffes, grain: 0.09, fruits: true, eclat: 0.3 },
   kiwi: { pasMin: 3, largeurMax: 3.6, hauteurMin: 1.8, profil: PROFIL.plafond, grain: 0.22, fruits: true, eclat: 0.02, aligne: true },
@@ -163,7 +165,7 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
   const rangs = plafond ? [0] : s.rangs;
   const entreRangs = rangs.length > 1 ? Math.abs((rangs[1] ?? 0) - (rangs[0] ?? 0)) : v.largeur;
   // Les feuilles d'un adulte débordent un peu sur le plant voisin, sur le rang comme en travers : un couvert, pas des quilles ; une courgette ou une courge, davantage.
-  const adulte = plafond ? Math.max(pas * 1.04, v.largeur) : Math.min(g.largeurMax, Math.max(s.largeurAdulteM, pas) * 1.22, Math.max(entreRangs * (g.largeurMax > 1 ? 1.5 : 1.12), 0.16));
+  const adulte = plafond ? Math.max(pas * 1.04, v.largeur) : Math.min(g.largeurMax, Math.max(s.largeurAdulteM, pas) * (g.foisonne ?? 1.22), Math.max(entreRangs * (g.largeurMax > 1 ? 1.5 : 1.12), 0.16));
   // Un plant s’étale avant de monter.
   const largeurPlantM = adulte * (plafond || turion ? 1 : 0.28 + 0.72 * croissance ** 0.7);
   const nombre = Math.max(1, Math.floor(v.longueur / pas + 1e-6));

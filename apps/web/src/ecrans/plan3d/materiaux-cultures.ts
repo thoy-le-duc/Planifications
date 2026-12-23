@@ -166,6 +166,9 @@ float feuillage = mix(.5, .5 + dentelle, netFin);
 float feuillage = bruit(vec2(vLieu.x, vLieu.y) / vE.z + graine * 1.7);
 feuillage = mix(.5, .62 * feuillage + .38 * bruit(vec2(vLieu.x, vLieu.y) / vE.z * 2.3 + 11.), netFin);
 #endif
+// Une haie se creuse d'ombres entre les pieds et se tache de clair, du haut en bas : elle se lit de loin, là où la feuille a disparu.
+float masse = mix(.5, bruit(vec2(vLieu.x * 2.6, vLieu.y * 1.3) + graine), 1. - smoothstep(.12, .4, fin.x));
+feuillage = mix(feuillage, .25 * feuillage + .75 * masse, (1. - touffes) * .75);
 float creux = mix(1., 1. - .42 * smoothstep(.45, 1.05, r), touffes * net);
 float hautE = mix(.5, 1.12, smoothstep(0., .85, vLieu.z));
 vec3 feuille = vC.rgb * (.3 + 1.05 * feuillage) * creux * hautE * (.92 + .16 * mix(.5, propre, net));

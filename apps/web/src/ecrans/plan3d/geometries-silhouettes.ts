@@ -460,7 +460,7 @@ const CONSTRUCTEURS: Readonly<Record<Silhouette, (p: Plante, b: boolean) => void
       for (let i = 0; i < n; i += 1) {
         const s = 0.2 + (0.78 * i) / n;
         const o: V3 = [haut[0] * (0.2 + 0.8 * s), l * s, haut[2] * (0.2 + 0.8 * s)];
-        p.feuille({ az: i * OR + k, part: o, l: 0.2 + 0.26 * Math.sin(Math.PI * Math.min(1, 1.15 - s)), w: b ? 0.04 : 0.1, e0: 0.7, e1: b ? 0.1 : 0.3, n: b ? 2 : 1, base: b ? 0.45 : 1, ventre: 0.4, seuil: 0.07 * k, t0: [0.66, 0.8, 0.55], t1: [1.25, 1.2, 0.95] });
+        p.feuille({ az: i * OR + k, part: o, l: 0.2 + 0.26 * Math.sin(Math.PI * Math.min(1, 1.15 - s)), w: b ? 0.06 : 0.17, e0: 0.7, e1: b ? 0.1 : 0.3, n: b ? 2 : 1, base: b ? 0.45 : 1, ventre: 0.4, seuil: 0.07 * k, t0: [0.66, 0.8, 0.55], t1: [1.25, 1.2, 0.95] });
       }
     }
   },

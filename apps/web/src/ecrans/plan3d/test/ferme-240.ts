@@ -1,6 +1,6 @@
 /**
  * Ferme fictive de T122a : 240 planches de 50 m sous huit grandes serres à cinq chapelles, onze cultures à des stades décalés, plus de
- * huit planches sur dix cultivées en pleine saison. Aucune donnée réelle : noms, dates et cultures sont inventés. Sert à régler et
+ * huit planches sur dix cultivées en pleine saison ; et, en plein champ, douze rangs d'asperges de 150 m. Aucune donnée réelle : noms, dates et cultures sont inventés. Sert à régler et
  * mesurer la 3D à l'échelle d'une vraie ferme : page /diagnostic/amorcer.html?jeu=ferme-240 (src/donnees/amorcer.ts).
  */
 import { TABLES_LOCALES, type BaseLocale, type NomTableLocale } from '@planif/sync';
@@ -119,6 +119,20 @@ export function ferme240(annee: number): { readonly utilisateurId: string; reado
         ajouter('occupation', { id: id(0x8000 + 2 * n + k), ferme_id: FERME, emplacement_id: planche, serie_id: serie, plantation_id: null, evenement_id: null, longueur_m: longueur, nombre_places: null, position_m: null, prevu_du: jour(du), prevu_au: jour(du + avant + recolte + 7), reel_du: null, reel_au: null, ...horo });
       }
     }
+  }
+  // Le champ d'asperges, à l'est des serres : un rang par planche.
+  const champ = id(0x180);
+  const plantation = id(0x190);
+  const [gauche, droite, haut] = [105, 135, 78];
+  const contour = [[gauche, -haut], [droite, -haut], [droite, haut], [gauche, haut]].map(([x = 0, y = 0]) => ({ x, y }));
+  ajouter('zone', { id: champ, ferme_id: FERME, nom: 'Champ d’asperges', zone_parente_id: null, type_abri: 'plein_champ', surface_m2: null, contour: JSON.stringify(contour), ...horo });
+  ajouter('espece', { id: id(0x30), ferme_id: null, famille_id: id(5), nom: 'Asperge', categorie: 'legume', perenne: 1, unite_recolte: 'kg', delai_retour_minimal_ans: null, delai_retour_conseille_ans: null, profil_croissance: null, ...horo });
+  ajouter('plantation', { id: plantation, ferme_id: FERME, espece_id: id(0x30), variete_id: null, date_plantation: `${String(annee - 4)}-04-01`, nombre_plants: null, date_arrachage: null, ...horo });
+  ajouter('campagne', { id: id(0x191), ferme_id: FERME, plantation_id: plantation, annee, debut_recolte_prevu: `${String(annee)}-04-10`, fin_recolte_prevue: `${String(annee)}-06-10`, rendement_prevu: null, ...horo });
+  for (let r = 0; r < 12; r += 1) {
+    const rang = id(0x2000 + r);
+    ajouter('emplacement', { id: rang, ferme_id: FERME, zone_id: champ, code: `A${String(r + 1)}`, sorte: 'planche', longueur_m: 150, largeur_m: 0.6, nombre_places: null, actif_du: jour(1), actif_au: null, remplace: '[]', placement_x_m: (r - 5.5) * 2.2, placement_y_m: 0, orientation_deg: 0, ...horo });
+    ajouter('occupation', { id: id(0x9000 + r), ferme_id: FERME, emplacement_id: rang, serie_id: null, plantation_id: plantation, evenement_id: null, longueur_m: 150, nombre_places: null, position_m: null, prevu_du: `${String(annee - 4)}-04-01`, prevu_au: `${String(annee + 6)}-12-31`, reel_du: null, reel_au: null, ...horo });
   }
   return { utilisateurId: UTILISATEUR, fermeId: FERME, lignes };
 }

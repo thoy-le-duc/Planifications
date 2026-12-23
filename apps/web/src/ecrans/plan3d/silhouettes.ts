@@ -88,7 +88,7 @@ const ESPECES: readonly (readonly [string, Silhouette, number, number])[] = [
   ['feve', 'touffe', 0x79a86a, 0xffffff],
   ['mais', 'mais', 0x5fa33a, 0xf2c93a],
   ['artichaut', 'touffe', 0x8fae8a, 0x8a6bb0],
-  ['asperge', 'asperge', 0x7db552, 0x8fb85a],
+  ['asperge', 'asperge', 0x72a24e, 0x8fb85a],
   ['frais', 'fraisier', 0x4fa03c, 0xea2438],
   ['kiwi', 'kiwi', 0x5e9e3e, 0x8a6238],
   ['vigne', 'kiwi', 0x74a83e, 0x5b2f66],
