@@ -8,10 +8,10 @@
  *
  * N'importe pas le morceau de l'éditeur : des types, React et le cœur.
  */
-import { memo, useMemo, type KeyboardEvent, type PointerEvent, type ReactElement, type SyntheticEvent } from 'react';
+import { memo, useMemo, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactElement, type SyntheticEvent } from 'react';
 import { natureDeChemin, NATURES_CHEMIN, SORTES_ARBRE, type GenreSurface, type NatureChemin, type SorteArbre } from '@planif/core/placement';
 import type { ChangementPlacement, PorteDonnees, RequeteSurveillee } from '@planif/sync';
-import { COULEURS_REPERE_VANNE } from '../../ui/jetons.ts';
+import { COULEURS_CHEMIN, COULEURS_REPERE_VANNE } from '../../ui/jetons.ts';
 import type { ProprietesChamp } from './composants.tsx';
 import type { RectanglePlace } from './gestes.ts';
 import type { Point } from './tuiles.ts';
@@ -233,6 +233,8 @@ export interface ProprietesCoucheDecor {
   readonly surTouche: (e: KeyboardEvent<HTMLElement>, a: ObjetArbre) => void;
 }
 
+/** Les couleurs des jetons, données à la feuille de style (--chemin-route, --chemin-axe…). */
+const VARIABLES_CHEMIN = Object.fromEntries(Object.entries(COULEURS_CHEMIN).map(([n, c]) => [`--chemin-${n}`, c])) as CSSProperties;
 /** Pixels : au plus la largeur d'un passage (un trait fin), et la surface qui se touche autour d'un chemin étroit. */
 const TRAIT_PISTE_PX = 3;
 
@@ -268,7 +270,7 @@ export function CoucheDecor({ decor, origine, mpp, choisi, edition, inerte, surA
   const contenu = useMemo(
     () => (
       <>
-        <svg className="pl-decor-surfaces" width={1} height={1}>
+        <svg className="pl-decor-surfaces" width={1} height={1} style={VARIABLES_CHEMIN}>
           {decor.filter(estSurface).map((s) => (
             <polygon
               key={s.id}

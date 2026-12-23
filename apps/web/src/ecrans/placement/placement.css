@@ -762,7 +762,7 @@
 }
 
 /* T61, T133 : route, chemin et passage posés, une bande de leur largeur au sol (repère de la ferme). Lisibles sans légende, sur la photo
-   comme sur le quadrillage : l'enrobé gris foncé et son axe clair, le gravier clair, le trait fin vert-brun. */
+   comme sur le quadrillage : l'enrobé gris foncé et son axe clair, le gravier clair, le trait fin vert-brun. Couleurs : COULEURS_CHEMIN des jetons (./decor.tsx). */
 .pl-chemin {
   fill: none;
   stroke-linecap: butt;
@@ -774,20 +774,20 @@
 }
 
 .pl-chemin-route {
-  stroke: #4a4c4f;
+  stroke: var(--chemin-route);
 }
 
 .pl-chemin-chemin {
-  stroke: #cdbf9f;
+  stroke: var(--chemin-chemin);
 }
 
 .pl-chemin-piste {
-  stroke: #7d7a45;
+  stroke: var(--chemin-piste);
 }
 
 .pl-chemin-axe {
   fill: none;
-  stroke: #f4f1e6;
+  stroke: var(--chemin-axe);
   stroke-width: 1.5;
   stroke-dasharray: 9 7;
 }

@@ -380,8 +380,8 @@ export function appelsHorsPlants(scene: Scene, avecEtats = true, supplement = 0)
   const serres = scene.batiments.filter((b) => b.forme !== 'volume');
   const volumes = scene.batiments.length - serres.length;
   // T133 : une couche par matière (./voirie.ts) : trois pour une route (enrobé, axe, bas-côtés), une pour un chemin, une pour un passage.
-  const natures = new Set((scene.chemins ?? []).map((c) => c.segments.length > 0 && (c.nature ?? 'chemin')));
-  const chemins = natures.size + (natures.has('route') ? 2 : 0) - (natures.has(false) ? 1 : 0);
+  const natures = new Set((scene.chemins ?? []).flatMap((c) => (c.segments.length > 0 ? [c.nature ?? 'chemin'] : [])));
+  const chemins = natures.size + (natures.has('route') ? 2 : 0);
   // T58 : ouvrants relevés et portes ouvertes des serres, un InstancedMesh.
   const ouvrants = panneauxOuverts(serres).length > 0 ? 1 : 0;
   // T103 : lueur du chauffage et voile tiré, un seul InstancedMesh, seulement s'il y en a.
@@ -439,8 +439,8 @@ function panneauxOuverts(serres: readonly BatimentScene[]): PanneauOuvert[] {
   return panneaux;
 }
 
-/** Des boîtes d'une même couleur (ouvrants des abris), en UN InstancedMesh (géométrie de la boîte unité des murs). */
-function Boites({ boites: panneaux, couleur }: { readonly boites: readonly PanneauOuvert[]; readonly couleur: string }) {
+/** T58 : les ouvrants et les portes ouverts des abris, en UN InstancedMesh (géométrie de la boîte unité des murs). */
+function Panneaux({ panneaux }: { readonly panneaux: readonly PanneauOuvert[] }) {
   const invalider = useThree((s) => s.invalidate);
   const forme = useMemo(() => geometrieMurs(), []);
   useEffect(() => () => {
@@ -464,7 +464,7 @@ function Boites({ boites: panneaux, couleur }: { readonly boites: readonly Panne
   if (panneaux.length === 0) return null;
   return (
     <instancedMesh key={panneaux.length} ref={m} args={[forme, undefined, panneaux.length]} frustumCulled={false}>
-      <meshLambertMaterial color={couleur} />
+      <meshLambertMaterial color={COULEURS_SERRES_3D.ouverte} />
     </instancedMesh>
   );
 }
@@ -479,13 +479,11 @@ function chargerFermeAnimee(): Promise<FermeAnimee> {
   });
   return fermeAnimee;
 }
-const CIRCULATION_VIDE: Circulation = { trajets: [], vehicules: [], route: null };
-const ECLAIRAGES_VIDES: Eclairages = { lampadaires: [], fenetres: [] };
 interface FermeVivante {
   readonly circulation: Circulation;
   readonly eclairages: Eclairages;
 }
-const FERME_VIDE: FermeVivante = { circulation: CIRCULATION_VIDE, eclairages: ECLAIRAGES_VIDES };
+const FERME_VIDE: FermeVivante = { circulation: { trajets: [], vehicules: [], route: null }, eclairages: { lampadaires: [], fenetres: [] } };
 
 /** Part de la hauteur d'un volume simple occupée par les murs ; le reste est le toit. */
 const PART_MURS = 0.72;
@@ -617,7 +615,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
           </instancedMesh>
         </>
       )}
-      <Boites boites={ouvrants} couleur={COULEURS_SERRES_3D.ouverte} />
+      <Panneaux panneaux={ouvrants} />
     </>
   );
 }
@@ -1861,8 +1859,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const { circulation, eclairages } = useMemo<FermeVivante>(
     () => {
       if (geometrie === null || animee === null) return FERME_VIDE;
-      const c = animee.genererCirculation(geometrie, fermeId ?? 'ferme');
-      return { circulation: c, eclairages: animee.genererEclairages(geometrie) };
+      return { circulation: animee.genererCirculation(geometrie, fermeId ?? 'ferme'), eclairages: animee.genererEclairages(geometrie) };
     },
     // La clé résume ce qui détermine la circulation : le moteur ne repart que si elle change, pas à chaque recalcul du plan.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1905,7 +1902,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Sol familles={familles} scene={geometrie} semaine={scene} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         {animee !== null && calques.arrosage && <animee.Vivante serres={(batimentsDessines ?? geometrie).batiments} nuit={lumiere.nuit} />}
-        {animee !== null && geometrie.chemins && <animee.Voirie3d chemins={geometrie.chemins} ombres={qualite.parametres.ombres} />}
+        {animee !== null && <animee.Voirie3d scene={geometrie} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Decor3d scene={geometrie} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
         <Volumes key={`planches-${String(nbVolumes)}`} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} familles={familles} terre={couche?.naturel.terres[qualite.qualite] ?? null} />

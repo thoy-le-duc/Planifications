@@ -6,7 +6,7 @@ import { useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { BoxGeometry, type InstancedMesh, Object3D } from 'three';
 import { matiereSol } from './matieres-3d.ts';
-import type { CheminScene } from './scene.ts';
+import type { Scene } from './scene.ts';
 import { couchesVoirie, type CoucheVoirie } from './voirie.ts';
 
 const temporaire = new Object3D();
@@ -38,11 +38,11 @@ function Couche({ couche, forme, ombres }: { readonly couche: CoucheVoirie; read
   );
 }
 
-export function Voirie3d({ chemins, ombres }: { readonly chemins: readonly CheminScene[]; readonly ombres: boolean }) {
-  const couches = useMemo(() => couchesVoirie(chemins), [chemins]);
+export function Voirie3d({ scene: { chemins }, belle }: { readonly scene: Pick<Scene, 'chemins'>; /** Qualité « Belle » : les ombres se posent au sol. */ readonly belle: boolean }) {
+  const couches = useMemo(() => couchesVoirie(chemins ?? []), [chemins]);
   const forme = useMemo(() => new BoxGeometry(), []);
   useEffect(() => () => {
     forme.dispose();
   }, [forme]);
-  return couches.map((c) => <Couche key={c.matiere} couche={c} forme={forme} ombres={ombres} />);
+  return couches.map((c) => <Couche key={c.matiere} couche={c} forme={forme} ombres={belle} />);
 }
