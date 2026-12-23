@@ -14,7 +14,7 @@
  */
 import type { Point3, Pose } from './contrat-camera.ts';
 
-export const TESTID_A_PIED = { voir: 'voir-de-pres', remonter: 'remonter-3d', aide: 'aide-a-pied-3d' } as const;
+export const TESTID_A_PIED = { voir: 'voir-de-pres', remonter: 'remonter-3d', fondu: 'fondu-3d', message: 'message-a-pied-3d', aide: 'aide-a-pied-3d' } as const;
 
 export interface PointSol {
   readonly x: number;
@@ -66,6 +66,8 @@ export interface PoseVue extends Pose {
 export interface Trajet {
   readonly dureeMs: number;
   readonly au: (ecouleMs: number) => PoseVue;
+  /** Le chemin passerait à travers une bâche : on change de place au milieu d'un fondu, sans rien traverser. */
+  readonly fondu?: boolean;
 }
 
 export interface ModuleAllee<M = unknown> {
@@ -98,6 +100,8 @@ export interface GesteAPied {
   /** Le doigt se lève ; vrai : c'était un tap. */
   leve(id: number): boolean;
   annule(): void;
+  /** Mètres à faire à cette image (`dtS` secondes après la précédente) : ce que le doigt a demandé et la marche, plafonnés. */
+  image(dtS: number): number;
   /** Vitesse (m/s) tant que le doigt reste loin de son départ, après un glissé vers le haut ou le bas. */
   readonly vitesse: number;
 }

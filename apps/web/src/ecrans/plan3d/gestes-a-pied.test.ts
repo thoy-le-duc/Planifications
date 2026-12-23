@@ -78,4 +78,29 @@ describe('T122c : les gestes à pied', () => {
     expect(g.vitesse).toBe(0);
     expect(g.leve(1)).toBe(false);
   });
+
+  it('un coup de doigt n’avance jamais d’un bond : plafonné à chaque image, arrêté doigt levé', () => {
+    const g = m.creerGeste();
+    g.pose(1, 200, 700, 10);
+    g.bouge(1, 200, 680);
+    g.bouge(1, 200, 250);
+    const une = g.image(1 / 60);
+    expect(une).toBeGreaterThan(0.03);
+    expect(une).toBeLessThan(0.15);
+    // Une image très en retard ne fait pas un bond non plus.
+    expect(g.image(2)).toBeLessThan(0.5);
+    g.leve(1);
+    expect(g.image(1 / 60)).toBe(0);
+  });
+
+  it('doigt tenu : on marche à chaque image ; revenu à son départ : on ne marche plus', () => {
+    const g = m.creerGeste();
+    g.pose(1, 200, 600, 10);
+    glisser(g, 1, 200, 600, 0, -200);
+    for (let i = 0; i < 60; i += 1) g.image(1 / 60);
+    expect(g.image(1 / 60) * 60).toBeCloseTo(g.vitesse, 3);
+    glisser(g, 1, 200, 400, 0, 190);
+    for (let i = 0; i < 60; i += 1) g.image(1 / 60);
+    expect(g.image(1 / 60)).toBe(0);
+  });
 });

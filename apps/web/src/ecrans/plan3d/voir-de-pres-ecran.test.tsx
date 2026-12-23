@@ -142,4 +142,66 @@ describe('T122c : descendre et remonter', () => {
     expect(pris).toBe(false);
     expect(un(T.remonter)).toBeNull();
   });
+
+  /** Un doigt sur la toile, sans navigateur derrière. */
+  const doigt = (type: string, y: number, id = 1): void => {
+    act(() => {
+      toile.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: true, button: 0, clientX: 200, clientY: y, bubbles: true }));
+    });
+  };
+  const images = async (n: number): Promise<void> => {
+    await act(async () => {
+      for (let i = 0; i < n; i += 1) await new Promise((r) => requestAnimationFrame(r));
+    });
+  };
+  const immobile = async (): Promise<void> => {
+    await images(2);
+    const avant = marcheRef.current?.pose();
+    await images(4);
+    expect(marcheRef.current?.pose()).toEqual(avant);
+  };
+
+  it.each([
+    ['page cachée', () => document.dispatchEvent(new Event('visibilitychange'))],
+    ['fenêtre quittée', () => window.dispatchEvent(new Event('blur'))],
+    ['geste repris par le téléphone', () => toile.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }))],
+  ])('doigt tenu, %s : la marche s’arrête', async (_, coupure) => {
+    toile.setPointerCapture = () => undefined;
+    descendre();
+    const debut = marcheRef.current?.pose();
+    doigt('pointerdown', 600);
+    doigt('pointermove', 580);
+    doigt('pointermove', 400);
+    await images(4);
+    expect(marcheRef.current?.pose()).not.toEqual(debut);
+    act(() => {
+      coupure();
+    });
+    await immobile();
+  });
+
+  it('un doigt levé que le téléphone n’a pas dit : le doigt suivant repart de zéro', async () => {
+    toile.setPointerCapture = () => undefined;
+    descendre();
+    doigt('pointerdown', 600);
+    doigt('pointermove', 580);
+    doigt('pointermove', 400);
+    await images(2);
+    doigt('pointerdown', 300, 2);
+    await immobile();
+    const avant = marcheRef.current?.pose().position;
+    doigt('pointermove', 280, 2);
+    doigt('pointermove', 100, 2);
+    await images(4);
+    expect(marcheRef.current?.pose().position, 'le second doigt fait marcher à lui seul').not.toEqual(avant);
+  });
+
+  it('nulle part où se poser : un message, pas un retour muet', () => {
+    act(() => {
+      aPied.entrer({ sorte: 'zone', id: 'zone-vide' });
+    });
+    expect(un(T.message)?.textContent).toContain('Pas de place');
+    descendre();
+    expect(un(T.message)).toBeNull();
+  });
 });

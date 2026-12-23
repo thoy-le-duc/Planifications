@@ -263,3 +263,75 @@ describe('T122c : toucher une planche à hauteur d’homme', () => {
     expect(m.plancheVisee(derriere, oeil, { x: 0, y: -0.02, z: -1 })).toBeNull();
   });
 });
+
+describe('T122c (relecture) : où l’on se pose, cas difficiles', () => {
+  const debout = { angle: Math.PI / 2, largeur: 0.8 };
+  /** Le meilleur temps de cinq essais (ms) : la machine partagée ne compte pas. */
+  const chrono = (f: () => void): number =>
+    Math.min(
+      ...Array.from({ length: 5 }, () => {
+        const t = performance.now();
+        f();
+        return performance.now() - t;
+      }),
+    );
+
+  it('serre de 200 m vide, ou 240 planches collées : moins de 16 ms, et un poste utile', () => {
+    const longue = batiment({ id: 's', zoneId: 's', largeur: 60, profondeur: 200, hauteur: 5, forme: 'chapelles', nefs: 6 });
+    const vide = m.mondeDe({ planches: [], batiments: [longue] });
+    expect(chrono(() => m.regardZone(vide, 's', 0))).toBeLessThan(16);
+    expect(m.regardZone(vide, 's', 0)).not.toBeNull();
+    const collees = Array.from({ length: 240 }, (_, i) => planche(`p${String(i)}`, -28 + (i % 60) * 0.8 + 0.4, -75 + Math.floor(i / 60) * 50, { ...debout, longueur: 50, zoneId: 's' }));
+    const pleine = m.mondeDe({ planches: collees, batiments: [longue] });
+    for (const id of ['p0', 'p90', 'p239']) {
+      expect(chrono(() => m.regardPlanche(pleine, id, 0)), id).toBeLessThan(16);
+      expect(dansBatiment(longue, devant(pleine, id, 0))).toBe(true);
+    }
+  });
+
+  it('passe-pied de 10 cm : au bout de la planche, qui file devant soi', () => {
+    const planches = Array.from({ length: 9 }, (_, i) => planche(`p${String(i)}`, i * 0.9, 0, debout));
+    const monde = m.mondeDe({ planches, batiments: [] });
+    for (const cap of [0, Math.PI]) {
+      const r = devant(monde, 'p4', cap);
+      for (const v of planches) expect(surPlanche(v, r)).toBe(false);
+      expect(Math.abs(r.x - 3.6)).toBeLessThan(0.5);
+      expect(Math.abs(r.z)).toBeLessThan(17);
+      expect(ecartCap(r.cap, cap), 'on regarde vers la planche, sans demi-tour').toBeLessThan(0.5);
+    }
+  });
+
+  it('aucune place nulle part : un poste quand même, sous la serre, plutôt que rien', () => {
+    const b = batiment({ largeur: 8, profondeur: 30 });
+    const planches = Array.from({ length: 10 }, (_, i) => planche(`p${String(i)}`, -3.6 + i * 0.8, 0, { ...debout, longueur: 30 }));
+    const monde = m.mondeDe({ planches, batiments: [b] });
+    for (const v of planches) expect(dansBatiment(b, devant(monde, v.id, 0)), v.id).toBe(true);
+  });
+
+  it('planche de rive : on la regarde depuis l’intérieur, même si le côté de la bâche est plus large', () => {
+    const b = batiment({ largeur: 10 });
+    const monde = m.mondeDe({ planches: [planche('rive', -3.3, 0, debout), planche('voisine', -2.2, 0, debout)], batiments: [b] });
+    for (const cap of [0, 1.5, 3, -1.5]) expect(devant(monde, 'rive', cap).x).toBeGreaterThan(-2.9);
+  });
+});
+
+describe('T122c (relecture) : le toit d’une serre', () => {
+  it('descendre dessous ou en remonter : un fondu court, jamais une pose à travers la bâche', () => {
+    const monde = m.mondeDe(FERME);
+    const haut: PoseVue = { position: { x: 0, y: 60, z: 70 }, cible: { x: 40, y: 0, z: 10 } };
+    const sol = m.poseDe(monde, devant(monde, 't1', 0));
+    for (const [a, b] of [[haut, sol], [sol, haut]] as const) {
+      const t = m.trajet(monde, a, b, 600);
+      expect(t.fondu).toBe(true);
+      expect(t.dureeMs).toBeGreaterThan(100);
+      expect(t.dureeMs).toBeLessThanOrEqual(400);
+      for (let e = 0; e <= t.dureeMs; e += 10) expect([a, b]).toContainEqual(t.au(e));
+      expect(t.au(t.dureeMs)).toEqual(b);
+      // Animations réduites : ni vol ni fondu.
+      const net = m.trajet(monde, a, b, 0);
+      expect(net.dureeMs).toBe(0);
+      expect(net.fondu ?? false).toBe(false);
+    }
+    expect(m.trajet(monde, haut, m.poseDe(monde, devant(monde, 'c1', 0)), 600).fondu ?? false).toBe(false);
+  });
+});

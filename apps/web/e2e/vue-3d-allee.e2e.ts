@@ -102,7 +102,7 @@ test('T122c : voir de près, regarder, avancer, toucher une planche, remonter', 
   await glisser(page, context, -120, 0);
 
   // Avancer, et s'arrêter dès que le doigt se lève.
-  await glisser(page, context, 0, -200, 500);
+  await glisser(page, context, 0, -200, 900);
   const c = await pose(page);
   expect(ecart(b, c)).toBeGreaterThan(1);
   expect(c.position.y).toBeCloseTo(1.65, 2);
@@ -178,6 +178,53 @@ test('T122c : au sol, ni une autre semaine ni une autre qualité ne déplacent ;
   await page.getByTestId('retour-2d').click();
   await expect(page.getByTestId(TESTID_3D.vue)).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => JSON.stringify(window.history.state))).not.toContain('planifAPied');
+});
+
+test('T122c : un geste pendant la remontée ne fige pas la vue ; sous serre, un fondu ; à 320 px, « Remonter » ne chevauche rien', async ({ page }) => {
+  test.setTimeout(240_000);
+  await ouvrirLa3d(page);
+  const enHaut = await pose(page);
+  // Le fondu est bref : on note son passage.
+  await page.evaluate((id) => {
+    new MutationObserver(() => {
+      if (document.querySelector(`[data-testid="${id}"]`) !== null) document.body.dataset.fonduVu = 'oui';
+    }).observe(document.body, { childList: true, subtree: true });
+  }, A.fondu);
+  await descendre(page, 'PC-');
+  expect(await page.evaluate(() => document.body.dataset.fonduVu)).toBeUndefined();
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  const boites = await Promise.all([page.getByTestId(A.remonter), page.getByTestId('retour-2d'), page.getByTestId('afficher-3d')].map((l) => l.boundingBox()));
+  const [r] = boites;
+  for (const b of boites.slice(1)) {
+    if (r === undefined || r === null || b === undefined || b === null) throw new Error('bouton absent');
+    expect(r.x + r.width <= b.x || b.x + b.width <= r.x || r.y + r.height <= b.y || b.y + b.height <= r.y, 'boutons séparés').toBe(true);
+  }
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.waitForTimeout(500);
+
+  // Un doigt glisse, puis pince, pendant que la caméra monte.
+  await page.evaluate(
+    async ([remonter, id]) => {
+      document.querySelector<HTMLElement>(`[data-testid="${remonter}"]`)?.click();
+      await new Promise((fini) => setTimeout(fini, 80));
+      const t = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      const evenement = (type: string, pointerId: number, clientY: number) => t?.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: 'touch', isPrimary: pointerId === 1, button: 0, clientX: 150 + pointerId * 40, clientY, bubbles: true }));
+      evenement('pointerdown', 1, 400);
+      evenement('pointermove', 1, 300);
+      evenement('pointerdown', 2, 500);
+      evenement('pointermove', 2, 600);
+      evenement('pointerup', 1, 300);
+      evenement('pointerup', 2, 600);
+    },
+    [A.remonter, TESTID_3D.toile] as const,
+  );
+  await immobile(page);
+  expect((await pose(page)).position.y, 'la remontée va au bout').toBeCloseTo(enHaut.position.y, 0);
+
+  await descendre(page, 'T1-');
+  expect(await page.evaluate(() => document.body.dataset.fonduVu)).toBe('oui');
+  await expect(page.getByTestId(A.fondu)).toHaveCount(0);
 });
 
 test('T122c : captures au sol', async ({ page }) => {
