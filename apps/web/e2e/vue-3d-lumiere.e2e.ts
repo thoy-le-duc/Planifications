@@ -142,10 +142,15 @@ test('T122b : le contexte WebGL perdu puis rendu, ou jamais rendu : la 3D revien
   await expect.poll(() => toile(page).evaluate((t) => (t as HTMLCanvasElement).getContext('webgl2')?.isContextLost()), { timeout: DELAI_MS }).toBe(false);
   await expect.poll(() => rendus(page), { timeout: DELAI_MS }).toBeGreaterThan(n);
   await expect(vue(page)).toBeVisible();
-  // Le navigateur ne le rend pas : une toile neuve prend sa place.
+  // La caméra bouge, puis le navigateur ne rend pas le contexte : une toile neuve prend sa place, et regarde au même endroit.
+  await toile(page).press('ArrowLeft');
+  await toile(page).press('ArrowUp');
+  await auRepos(page);
+  const camera = await toile(page).getAttribute('data-camera');
   await toile(page).evaluate((t) => { (t as HTMLElement).dataset.ancienne = 'oui'; });
   await perdre(false);
   await expect(toile(page)).not.toHaveAttribute('data-ancienne', 'oui', { timeout: DELAI_MS });
   await expect.poll(() => rendus(page), { timeout: DELAI_MS }).toBeGreaterThan(0);
+  await expect.poll(() => toile(page).getAttribute('data-camera'), { timeout: DELAI_MS }).toBe(camera);
   await expect(page.getByTestId(TESTID_3D.repli)).toHaveCount(0);
 });

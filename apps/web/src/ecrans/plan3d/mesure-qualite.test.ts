@@ -68,6 +68,11 @@ describe('mode économie d’énergie : l’écran plafonne à 30 images par sec
     expect(cadenceEcran(images(4, 16))).toBeNull();
   });
 
+  it('une cadence qui n’est celle d’aucun écran (appareil occupé à 40 ou 45 images par seconde) reste inconnue', () => {
+    for (const ips of [40, 45, 27]) expect(cadenceEcran(images(16, 1000 / ips)), String(ips)).toBeNull();
+    for (const ips of [60, 90, 120, 30]) expect(cadenceEcran(images(16, 1000 / ips)), String(ips)).not.toBeNull();
+  });
+
   it('une page occupée ou cachée n’est pas une cadence : au-delà de 30 images par seconde bridées, inconnue', () => {
     expect(cadenceEcran(images(16, 90))).toBeNull();
   });

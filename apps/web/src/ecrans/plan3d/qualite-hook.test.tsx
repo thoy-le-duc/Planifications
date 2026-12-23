@@ -7,6 +7,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useQualite3d, type Qualite3d } from './qualite-hook.ts';
+import { balancementEncore, sonde } from './balancement.ts';
 import { CLE_QUALITE_AUTO, CLE_REGLAGE_QUALITE } from './qualite-3d.ts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -29,27 +30,60 @@ const rendre = (prete: boolean): void => {
     racine.render(createElement(Sonde, { prete }));
   });
 };
+/** Une nouvelle ouverture de la vue, sur le même appareil (même mémoire). */
+const rouvrir = (): void => {
+  act(() => {
+    racine.unmount();
+  });
+  demandee = true;
+  enAttente = [];
+  vus = [];
+  racine = createRoot(document.createElement('div'));
+  rendre(true);
+};
+/** Page cachée (écran verrouillé, autre onglet) pendant `ms` : plus aucune image, puis retour. */
+const cacher = (ms: number): void => {
+  const poser = (cachee: boolean): void => {
+    Object.defineProperty(document, 'hidden', { value: cachee, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  act(() => {
+    poser(true);
+    vi.advanceTimersByTime(ms);
+    poser(false);
+  });
+};
 const demander = (): void => {
   demandee = true;
 };
-/** L'écran : une image tous les `pasMs` ; la vue ne dessine que ce qui est demandé (ou chaque image si `geste`). */
+/**
+ * L'écran : une image tous les `pasMs` ; la vue ne dessine que ce qui est demandé (ou chaque image si `geste`), en `dessinMs` au moins.
+ * `vehicules` : une animation demande une image toutes les 33 ms, sauf pendant la sonde ; son étiquette couvre l'image du geste qui
+ * tombe en même temps (la vue dit alors que la caméra a bougé, donc que l'image compte).
+ */
 let pasEcran = 1000 / 60;
 let enAttente: FrameRequestCallback[] = [];
-function ecran(dureeMs: number, o: { readonly dessinMs?: number; readonly geste?: boolean; /** Une image sur cinq est réclamée par une animation, en même temps que la mesure. */ readonly animation?: boolean } = {}): void {
+interface Ecran { readonly dessinMs?: number; readonly geste?: boolean; readonly animation?: boolean; readonly vehicules?: boolean }
+function ecran(dureeMs: number, o: Ecran = {}): void {
   const fin = performance.now() + dureeMs;
   let n = 0;
+  let vehicule = performance.now();
+  let dessinee = false;
   act(() => {
     while (performance.now() < fin) {
-      const dessine = demandee || o.geste === true;
-      vi.advanceTimersByTime(dessine ? Math.max(pasEcran, o.dessinMs ?? 0) : pasEcran);
+      // Une image lourde retarde l'image suivante de l'écran.
+      vi.advanceTimersByTime(dessinee ? Math.max(pasEcran, o.dessinMs ?? 0) : pasEcran);
       const rappels = enAttente;
       enAttente = [];
       for (const r of rappels) r(performance.now());
-      if (dessine) {
-        demandee = false;
-        n += 1;
-        etat().noterImage(demander, o.animation !== true || n % 5 !== 0);
-      }
+      const anime = o.vehicules === true && !sonde.enCours && performance.now() - vehicule >= 33;
+      const voulue = demandee || o.geste === true;
+      dessinee = voulue || anime;
+      if (!dessinee) continue;
+      if (anime) vehicule = performance.now();
+      demandee = false;
+      n += 1;
+      etat().noterImage(demander, voulue && (o.animation !== true || n % 5 !== 0));
     }
   });
 }
@@ -62,6 +96,8 @@ beforeEach(() => {
   });
   Object.defineProperty(navigator, 'webdriver', { value: false, configurable: true });
   localStorage.clear();
+  sonde.enCours = false;
+  Object.defineProperty(document, 'hidden', { value: false, configurable: true });
   pasEcran = 1000 / 60;
   // L'ouverture dessine toujours au moins une image.
   demandee = true;
@@ -75,6 +111,132 @@ afterEach(() => {
   });
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe('T122b (relecture) : une mesure faussée ne juge pas l’appareil', () => {
+  it('écran verrouillé pendant la mesure, ou pendant la sonde : elle repart au retour, « Belle »', () => {
+    for (const avant of [150, 300, 500, 900, 1300]) {
+      localStorage.clear();
+      rouvrir();
+      ecran(avant);
+      cacher(60_000);
+      ecran(4000);
+      expect(etat(), `caché après ${String(avant)} ms`).toMatchObject({ qualite: 'belle', mesure: 'faite' });
+      expect(localStorage.getItem(CLE_QUALITE_AUTO)).toBe('belle');
+    }
+  });
+
+  it('écran verrouillé pendant un geste : pas de repli au retour', () => {
+    localStorage.setItem(CLE_QUALITE_AUTO, 'belle');
+    rendre(true);
+    ecran(2500, { geste: true });
+    cacher(30_000);
+    ecran(2500, { geste: true });
+    ecran(3000);
+    expect(etat()).toMatchObject({ qualite: 'belle', message: null });
+  });
+
+  it('économie d’énergie et véhicules en route : 10 s de geste ne déclassent pas, et la netteté reste', () => {
+    localStorage.setItem(CLE_QUALITE_AUTO, 'belle');
+    pasEcran = 1000 / 30;
+    rendre(true);
+    ecran(2000);
+    ecran(10_000, { geste: true, vehicules: true });
+    expect(etat().allege.current).toBe(false);
+    ecran(4000, { vehicules: true });
+    expect(etat()).toMatchObject({ qualite: 'belle', message: null });
+  });
+
+  it('un doigt posé sans bouger, véhicules en route : une image sur deux n’est pas de la lenteur', () => {
+    localStorage.setItem(CLE_QUALITE_AUTO, 'belle');
+    rendre(true);
+    ecran(1000, { geste: true });
+    ecran(8000, { vehicules: true });
+    ecran(1000);
+    expect(etat()).toMatchObject({ qualite: 'belle', message: null });
+  });
+
+  it('un appareil lent (33 ms par image) dont les véhicules roulent n’est pas pris pour un écran bridé : « Champ »', () => {
+    rendre(true);
+    ecran(12_000, { vehicules: true, dessinMs: 34 });
+    expect(etat()).toMatchObject({ qualite: 'champ', mesure: 'faite' });
+  });
+
+  it('pendant la sonde, le balancement des plants se tait', () => {
+    sonde.enCours = true;
+    expect(balancementEncore(1000, 1001, false)).toBe(false);
+    sonde.enCours = false;
+    expect(balancementEncore(1000, 1001, false)).toBe(true);
+  });
+});
+
+describe('T122b (relecture) : aucun verdict « Champ » n’est définitif', () => {
+  it('déclassé une fois, l’appareil redevenu rapide retrouve « Belle » à une ouverture suivante, jamais sous les yeux', () => {
+    rendre(true);
+    ecran(8000, { dessinMs: 60 });
+    expect(etat().qualite).toBe('champ');
+    let ouvertures = 0;
+    while (ouvertures < 4 && etat().qualite === 'champ') {
+      rouvrir();
+      const depart = etat().qualite;
+      ecran(5000);
+      expect(etat().qualite, 'la qualité ne change pas pendant qu’on travaille').toBe(depart);
+      ouvertures += 1;
+    }
+    expect(etat()).toMatchObject({ qualite: 'belle', message: null });
+    rouvrir();
+    ecran(4000);
+    expect(etat()).toMatchObject({ qualite: 'belle', mesure: 'faite' });
+  });
+
+  it('un appareil vraiment lent n’est pas rappelé à « Belle » à chaque ouverture : les essais s’espacent', () => {
+    // Lent en « Belle » (45 ms par image), à l'aise en « Champ ».
+    const jouer = (): boolean => {
+      const belle = etat().qualite === 'belle';
+      ecran(5000, { dessinMs: belle ? 45 : 10 });
+      return belle;
+    };
+    rendre(true);
+    jouer();
+    const essais: boolean[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      rouvrir();
+      essais.push(jouer());
+    }
+    expect(essais.filter(Boolean).length).toBeGreaterThanOrEqual(2);
+    expect(essais.filter(Boolean).length).toBeLessThanOrEqual(6);
+  });
+
+  it('un essai manqué ne change rien pendant qu’on travaille : « Champ » revient à l’ouverture suivante', () => {
+    rendre(true);
+    ecran(8000, { dessinMs: 45 });
+    let essaye = false;
+    for (let i = 0; i < 4 && !essaye; i += 1) {
+      rouvrir();
+      essaye = etat().qualite === 'belle';
+      ecran(5000, { dessinMs: essaye ? 45 : 10 });
+    }
+    expect(essaye).toBe(true);
+    expect(etat()).toMatchObject({ qualite: 'belle', message: null });
+    rouvrir();
+    expect(etat().qualite).toBe('champ');
+  });
+
+  it('rechoisir « Auto » efface le verdict et remesure', () => {
+    rendre(true);
+    ecran(8000, { dessinMs: 60 });
+    expect(etat().qualite).toBe('champ');
+    act(() => {
+      etat().choisir('champ');
+    });
+    act(() => {
+      etat().choisir('auto');
+    });
+    demandee = true;
+    expect(etat()).toMatchObject({ reglage: 'auto', mesure: 'attente' });
+    ecran(5000);
+    expect(etat()).toMatchObject({ qualite: 'belle', mesure: 'faite' });
+  });
 });
 
 describe('useQualite3d', () => {
