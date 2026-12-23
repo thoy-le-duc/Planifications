@@ -1,21 +1,27 @@
 /**
  * T135 (CI) — les pièces de la ferme animée attendent la fin d'un geste, d'un vol, d'un mouvement de caméra ; pendant la lecture de la
  * saison (`suspendu`), une étape au plus par semaine affichée, juste après son image.
+ * Temps simulé : le résultat ne dépend pas de la charge de la machine.
  * @vitest-environment happy-dom
  */
 import { createRoot, extend, type RootState } from '@react-three/fiber';
 import { act } from 'react';
 import { InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial } from 'three';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FermeAnimee } from './FermeAnimee.tsx';
 import type { Scene } from './scene.ts';
 
 extend({ InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial });
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+});
+
 let demonter: (() => Promise<void>) | null = null;
 afterEach(async () => {
   await demonter?.();
   demonter = null;
+  vi.useRealTimers();
 });
 
 async function monter() {
@@ -72,7 +78,7 @@ async function monter() {
     const fin = performance.now() + ms;
     while (performance.now() < fin) {
       await act(async () => {
-        await new Promise((f) => setTimeout(f, 10));
+        await vi.advanceTimersByTimeAsync(10);
         chaque();
         etat?.advance((t += 0.01));
       });
