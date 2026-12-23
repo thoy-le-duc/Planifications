@@ -41,7 +41,7 @@ Chaque variable est détaillée à l'étape où tu la poses. Ce tableau est la l
 | `SMTP_PORT` | facultative | rien : 587 par défaut, c'est le bon |
 | `SMTP_SECURITE` | facultative | rien : `starttls` par défaut, c'est le bon |
 | `CORS_ORIGINES` | facultative | rien : appli et API sont sur la même adresse |
-| `DEEPSEEK_API_KEY` | facultative (Vercel) | la clé de l'assistant de dictée (étape 10) ; sans elle, l'onglet Dicter le dit et tout le reste marche |
+| `DEEPSEEK_API_KEY` | facultative (Vercel) | la clé de l'assistant de dictée (étape 11) ; sans elle, l'onglet Dicter le dit et tout le reste marche |
 | `DEEPSEEK_URL` | facultative | rien : `https://api.deepseek.com` par défaut |
 | `DEEPSEEK_MODELE` | facultative | rien : `deepseek-flash` par défaut ; à poser seulement si DeepSeek retire ce nom |
 | `VITE_API_URL` | construction (Vercel) | **vide** ou absente : l'appli appelle `/api` sur sa propre adresse (étape 5) |
@@ -331,7 +331,7 @@ Pour chaque ligne : écris le nom **exactement** comme ci-dessous (majuscules, t
 19. `PROXY_DE_CONFIANCE` : `1` (le chiffre un). **Obligatoire** : sans elle, la limite de tentatives de connexion se trompe d'adresse.
 20. `VITE_POWERSYNC_URL` : l'adresse de ton instance PowerSync (étape 3, point 18).
 21. `VITE_API_URL` : **ne la crée pas**, ou crée-la vide. L'appli appelle alors `/api` sur sa propre adresse.
-22. `DEEPSEEK_API_KEY` se pose plus tard, à l'étape 10. Ne crée **pas** `PORT`, `COURRIEL_CONSOLE`, `CORS_ORIGINES`, `SMTP_PORT` ni `SMTP_SECURITE`.
+22. `DEEPSEEK_API_KEY` se pose plus tard, à l'étape 11. Ne crée **pas** `PORT`, `COURRIEL_CONSOLE`, `CORS_ORIGINES`, `SMTP_PORT` ni `SMTP_SECURITE`.
 
 ### Déployer
 
@@ -458,7 +458,7 @@ Les migrations automatiques (étape 2 bis) n'ont besoin d'aucun secret de plus :
 
 ---
 
-## Étape 10 — DeepSeek : l'assistant de l'onglet Dicter (facultatif)
+## Étape 11 — DeepSeek : l'assistant de l'onglet Dicter (facultatif)
 
 Tu parles au téléphone, l'appli prépare les écritures, tu valides. La mise en forme de la phrase est faite par DeepSeek, appelé par notre serveur, jamais par ton téléphone. **Service payant à l'usage**, prépayé.
 
@@ -484,7 +484,12 @@ Tu parles au téléphone, l'appli prépare les écritures, tu valides. La mise e
 
 6. Vercel, projet de l'appli, **Settings**, **Environment Variables**. Nom : `DEEPSEEK_API_KEY`. Valeur : la clé. Coche **Production** seulement et active **Sensitive**, puis **Save**.
 7. Onglet **Deployments**, dernier déploiement, menu « … », **Redeploy**.
-8. Vérifie : dans l'appli, onglet **Dicter**, accepte, écris « planté des tomates en » suivi d'une de tes zones, touche **Envoyer**. Tu dois voir une proposition. **Abandonner** : rien n'est écrit.
+8. Premier essai, dans l'appli, onglet **Dicter**, après **J'accepte**. Écris ou dis, avec une de tes zones et une culture de ta bibliothèque : « **Aujourd'hui j'ai planté des tomates en E1, planche 1, et lundi prochain je sème du radis planche 2** ». Touche **Envoyer**. En quelques secondes, tu dois voir **deux lignes** :
+   - « Plantation, Tomate, E1 · planche P1, Planté aujourd'hui » avec la date du jour ;
+   - « Semis, Radis, E1 · planche P2, À semer en place (ou en pépinière) le lun. » avec la date de lundi prochain.
+
+   Une ligne orange n'est pas une panne : l'appli demande ce qu'elle n'a pas pu trancher (culture absente de ta bibliothèque, planche déjà prise, semis en place ou en pépinière). Termine par **Abandonner** : rien n'est écrit.
+   Si tu vois « pas encore configuré », la clé n'est pas lue : refais les points 6 et 7. « Indisponible » : crédit épuisé, clé refusée ou DeepSeek en panne ; l'onglet **Logs** de Vercel donne le statut (402 : crédit, 401 : clé). « N'a pas compris » : envoie-moi la phrase.
 9. Clé perdue ou montrée par erreur : supprime-la dans **API keys**, crées-en une autre et refais les points 6 et 7.
 
 ---

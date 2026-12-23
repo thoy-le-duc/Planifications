@@ -11,6 +11,7 @@ export const MESSAGES_ECHEC: Readonly<Record<RaisonEchecDictee, string>> = {
   trop_lent: 'L’assistant met trop de temps à répondre. Réessayez : votre phrase reste ici.',
   illisible: 'L’assistant n’a pas compris. Dites-le autrement, par exemple « planté des tomates en E1, planches 1 et 2 ».',
   non_disponible: 'La dictée n’est pas encore disponible sur le serveur. Votre phrase reste ici.',
+  sans_acces: 'Votre compte n’a plus accès à cette ferme : demandez au gérant. Votre phrase reste ici.',
   texte_trop_long: 'La phrase est trop longue (1 000 caractères au plus) : dites-la en deux fois.',
   erreur: 'La demande n’a pas abouti. Votre phrase reste ici : réessayez.',
 };
@@ -56,6 +57,16 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
       return 'Ce jour n’est pas encore venu : quand est-ce que c’était ?';
     case 'date_incomprise':
       return dit.quand == null ? 'Pour quel jour ? Choisissez-le.' : `Date${cite(dit.quand)} non comprise : choisissez le jour.`;
+    case 'date_discordante':
+      return `Le jour et la date ne vont pas ensemble${dit.quand == null ? '' : ` (« ${dit.quand} »)`} : choisissez le bon.`;
+    case 'fait_a_preciser':
+      return 'C’est fait ?';
+    case 'pas_encore_fait':
+      return 'Une récolte ou un travail se note une fois fait : retirez la ligne, et dictez-la ce jour-là.';
+    case 'semis_a_preciser':
+      return 'Semis en place ou en pépinière ?';
+    case 'serie_prevue':
+      return 'Est-ce cette série ?';
     case 'itineraire_manquant':
       return 'Aucun itinéraire ne permet ce geste pour cette culture : ajoutez-en un dans l’onglet Ferme.';
     case 'saison_manquante':

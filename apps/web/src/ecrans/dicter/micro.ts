@@ -35,7 +35,8 @@ const net = (t: string): string => t.replace(/\s+/g, ' ').trim();
 /**
  * Le texte de toute l'écoute, depuis le début : morceaux finis, puis le provisoire. Certains
  * téléphones Android rendent « récolté », « récolté douze », « récolté douze kilos » comme autant de
- * morceaux finis : un morceau qui prolonge le précédent le remplace.
+ * morceaux finis : un morceau qui prolonge le précédent d'un mot entier le remplace (« planche 12 » ne
+ * prolonge pas « planche 1 » : les deux restent).
  */
 export function assembler(resultats: ArrayLike<ResultatParole>): string {
   const morceaux: string[] = [];
@@ -43,7 +44,7 @@ export function assembler(resultats: ArrayLike<ResultatParole>): string {
     const t = net(r[0]?.transcript ?? '');
     if (t === '') continue;
     const precedent = morceaux.at(-1);
-    if (precedent !== undefined && t.toLowerCase().startsWith(precedent.toLowerCase())) morceaux[morceaux.length - 1] = t;
+    if (precedent !== undefined && (t.toLowerCase() === precedent.toLowerCase() || t.toLowerCase().startsWith(`${precedent.toLowerCase()} `))) morceaux[morceaux.length - 1] = t;
     else morceaux.push(t);
   }
   return morceaux.join(' ');

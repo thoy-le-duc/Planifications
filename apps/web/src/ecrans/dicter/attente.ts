@@ -1,7 +1,8 @@
 /**
- * T105 — ce que la dictée garde sur l'appareil : l'accord (envoi à DeepSeek) et les phrases dictées sans
- * réseau, chacune avec son compte et sa ferme : jamais renvoyée pour un autre. Effacées à la
- * déconnexion (connexion/deconnexion.ts, clés « planif.dictee… »). Stockage indisponible : rien n'est gardé.
+ * T105 — ce que la dictée garde sur l'appareil : l'accord (envoi à DeepSeek) et les phrases dictées
+ * jusqu'à leur réponse, chacune avec son jour, sa planche, son compte et sa ferme : jamais renvoyée pour
+ * un autre, jamais datée d'un autre jour. Effacées à la déconnexion (connexion/deconnexion.ts, clés
+ * « planif.dictee… »). Stockage indisponible : rien n'est gardé.
  */
 import type { DemandeDictee } from '@planif/core/dictee';
 
@@ -9,6 +10,19 @@ export type StockageDictee = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 export const CLE_ACCORD = 'planif.dictee.accord';
 const CLE_ATTENTE = 'planif.dictee.attente';
+/** Au-delà, les plus anciennes partent : une journée au champ sans réseau tient largement. */
+const PHRASES_MAX = 30;
+
+export interface PhraseGardee {
+  readonly texte: string;
+  /** 'AAAA-MM-JJ' : le jour où elle a été dictée. */
+  readonly jour: string;
+  readonly ici: { readonly id: string; readonly nom: string } | null;
+  /** Faute de réseau : elle repart d'elle-même. Sinon (refus, délai…), l'utilisateur la renvoie. */
+  readonly automatique: boolean;
+}
+
+export const demandeDe = (p: PhraseGardee): DemandeDictee => ({ texte: p.texte, aujourdhui: p.jour, ...(p.ici === null ? {} : { ici: p.ici.id }) });
 
 export function accordDonne(s: StockageDictee): boolean {
   try {
@@ -36,13 +50,19 @@ export function retirerAccord(s: StockageDictee): void {
   }
 }
 
-/** Phrases en attente, par « utilisateur/ferme ». */
-type Attentes = Readonly<Record<string, DemandeDictee>>;
+const objet = (v: unknown): Readonly<Record<string, unknown>> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
-function lireTout(s: StockageDictee): Attentes {
+function phrase(v: unknown): PhraseGardee | null {
+  const p = objet(v);
+  const ici = objet(p.ici);
+  if (typeof p.texte !== 'string' || typeof p.jour !== 'string') return null;
+  return { texte: p.texte, jour: p.jour, ici: typeof ici.id === 'string' && typeof ici.nom === 'string' ? { id: ici.id, nom: ici.nom } : null, automatique: p.automatique === true };
+}
+
+/** Toutes les phrases de l'appareil, par « utilisateur/ferme ». */
+function lireTout(s: StockageDictee): Readonly<Record<string, unknown>> {
   try {
-    const v = JSON.parse(s.getItem(CLE_ATTENTE) ?? '{}') as unknown;
-    return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Attentes) : {};
+    return objet(JSON.parse(s.getItem(CLE_ATTENTE) ?? '{}') as unknown);
   } catch {
     return {};
   }
@@ -50,22 +70,31 @@ function lireTout(s: StockageDictee): Attentes {
 
 const cleDe = (utilisateurId: string, fermeId: string): string => `${utilisateurId}/${fermeId}`;
 
-export function phraseEnAttente(s: StockageDictee, utilisateurId: string, fermeId: string): DemandeDictee | null {
-  const d: Partial<DemandeDictee> | undefined = lireTout(s)[cleDe(utilisateurId, fermeId)];
-  if (typeof d?.texte !== 'string' || typeof d.aujourdhui !== 'string') return null;
-  return { texte: d.texte, aujourdhui: d.aujourdhui, ...(typeof d.ici === 'string' ? { ici: d.ici } : {}) };
+/** Phrases gardées de ce compte pour cette ferme, la plus ancienne d'abord. */
+export function phrasesGardees(s: StockageDictee, utilisateurId: string, fermeId: string): readonly PhraseGardee[] {
+  const l = lireTout(s)[cleDe(utilisateurId, fermeId)];
+  return Array.isArray(l) ? l.flatMap((v: unknown) => phrase(v) ?? []) : [];
 }
 
-/** Garde (ou retire, avec null) la phrase de ce compte pour cette ferme ; vrai si c'est fait. */
-export function garderPhrase(s: StockageDictee, utilisateurId: string, fermeId: string, demande: DemandeDictee | null): boolean {
+function ranger(s: StockageDictee, utilisateurId: string, fermeId: string, liste: readonly PhraseGardee[]): boolean {
   const cle = cleDe(utilisateurId, fermeId);
-  const autres = Object.fromEntries(Object.entries(lireTout(s)).filter(([c]) => c !== cle));
-  const suite: Attentes = demande === null ? autres : { ...autres, [cle]: demande };
+  const autres = Object.entries(lireTout(s)).filter(([c]) => c !== cle);
+  const suite = liste.length === 0 ? autres : [...autres, [cle, liste.slice(-PHRASES_MAX)]];
   try {
-    if (Object.keys(suite).length === 0) s.removeItem(CLE_ATTENTE);
-    else s.setItem(CLE_ATTENTE, JSON.stringify(suite));
+    if (suite.length === 0) s.removeItem(CLE_ATTENTE);
+    else s.setItem(CLE_ATTENTE, JSON.stringify(Object.fromEntries(suite)));
     return true;
   } catch {
     return false;
   }
+}
+
+/** Garde la phrase (à sa place si elle y est déjà) ; vrai si c'est fait. */
+export function garderPhrase(s: StockageDictee, utilisateurId: string, fermeId: string, p: PhraseGardee): boolean {
+  const liste = phrasesGardees(s, utilisateurId, fermeId);
+  return ranger(s, utilisateurId, fermeId, liste.some((x) => x.texte === p.texte) ? liste.map((x) => (x.texte === p.texte ? p : x)) : [...liste, p]);
+}
+
+export function oublierPhrase(s: StockageDictee, utilisateurId: string, fermeId: string, texte: string): void {
+  ranger(s, utilisateurId, fermeId, phrasesGardees(s, utilisateurId, fermeId).filter((x) => x.texte !== texte));
 }

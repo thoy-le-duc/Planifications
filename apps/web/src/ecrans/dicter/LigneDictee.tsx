@@ -3,7 +3,7 @@ import { useId, useState, type ReactNode } from 'react';
 import type { UniteRecolte } from '@planif/core';
 import { designes } from '@planif/core/dictee';
 import { comparerNoms, libelleDate } from '../serie/calculs.ts';
-import { PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
+import { jourDeSemaine, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { texteProbleme } from './textes.ts';
 
@@ -11,6 +11,7 @@ export interface ProprietesLigneDictee {
   readonly ligne: Ligne;
   readonly analyse: Analyse;
   readonly donnees: DonneesDictee;
+  readonly aujourdhui: string;
   readonly surChange: (l: Partial<Ligne>) => void;
   readonly surRetirer: () => void;
 }
@@ -23,8 +24,7 @@ const UNITES: readonly Choix[] = [
   { cle: 'barquette', libelle: 'barquettes' },
 ];
 const SANS_VARIETE = 'sans';
-const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
-const jourSemaine = (d: string): string => JOURS[new Date(`${d}T00:00:00Z`).getUTCDay()] ?? '';
+const jourSemaine = (d: string): string => jourDeSemaine(d).split(' ')[0] ?? '';
 
 function Liste({ nom, valeur, choix, surChoix }: { readonly nom: string; readonly valeur: string; readonly choix: readonly Choix[]; readonly surChoix: (cle: string) => void }) {
   const id = useId();
@@ -105,7 +105,27 @@ function Planches({ ligne, donnees, surChange }: Pick<ProprietesLigneDictee, 'li
   );
 }
 
-function Dates({ ligne, surChange, surSaisie }: Pick<ProprietesLigneDictee, 'ligne' | 'surChange'> & { readonly surSaisie: () => void }) {
+/** Deux gros boutons : une question, un tap. */
+function Question({ choix, actif, surChoix }: { readonly choix: readonly Choix[]; readonly actif: string | null; readonly surChoix: (cle: string) => void }) {
+  return (
+    <div className="dicter-choix">
+      {choix.map((c) => (
+        <button
+          key={c.cle}
+          type="button"
+          aria-pressed={c.cle === actif}
+          onClick={() => {
+            surChoix(c.cle);
+          }}
+        >
+          {c.libelle}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Dates({ ligne, surChange, surSaisie, max }: Pick<ProprietesLigneDictee, 'ligne' | 'surChange'> & { readonly surSaisie: () => void; readonly max: string | undefined }) {
   const id = useId();
   const choisir = (date: string): void => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(date)) surChange({ date, aCorriger: ligne.aCorriger.filter((p) => !PROBLEMES_DATE.has(p)) });
@@ -131,6 +151,7 @@ function Dates({ ligne, surChange, surSaisie }: Pick<ProprietesLigneDictee, 'lig
         <input
           id={id}
           type="date"
+          max={max}
           value={ligne.date}
           onChange={(e) => {
             surSaisie();
@@ -142,7 +163,7 @@ function Dates({ ligne, surChange, surSaisie }: Pick<ProprietesLigneDictee, 'lig
   );
 }
 
-export function LigneDictee({ ligne, analyse, donnees, surChange, surRetirer }: ProprietesLigneDictee) {
+export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, surRetirer }: ProprietesLigneDictee) {
   const { bib } = donnees;
   const { type, dit } = ligne.action;
   const [ouverte, setOuverte] = useState(false);
@@ -161,6 +182,49 @@ export function LigneDictee({ ligne, analyse, donnees, surChange, surRetirer }: 
   const varieteInconnue = analyse.problemes.includes('variete_inconnue');
 
   const corrections: ReactNode[] = [];
+  const pose = (...p: readonly string[]): boolean => p.some((x) => analyse.problemes.some((y) => y === x));
+  if (ouverte || pose('fait_a_preciser', 'pas_encore_fait')) {
+    corrections.push(
+      <Question
+        key="fait"
+        choix={[
+          { cle: 'fait', libelle: 'C’est fait' },
+          { cle: 'pas_encore', libelle: 'Pas encore' },
+        ]}
+        actif={ligne.reponse}
+        surChoix={(r) => {
+          surChange({ reponse: r === 'fait' ? 'fait' : 'pas_encore' });
+        }}
+      />,
+    );
+  }
+  if (analyse.modesSemis.length > 0 && (ouverte || pose('semis_a_preciser') || (ligne.semis !== null && pose('itineraire_manquant')))) {
+    corrections.push(
+      <Question
+        key="semis"
+        choix={analyse.modesSemis.map((m) => ({ cle: m, libelle: m === 'semis_direct' ? 'En place' : 'En pépinière' }))}
+        actif={ligne.semis}
+        surChoix={(m) => {
+          surChange({ semis: m === 'semis_direct' ? 'semis_direct' : 'plant_maison', itineraireId: null });
+        }}
+      />,
+    );
+  }
+  if (pose('serie_prevue')) {
+    corrections.push(
+      <Question
+        key="serie"
+        choix={[
+          { cle: 'oui', libelle: 'Noter la série prévue' },
+          { cle: 'non', libelle: 'Créer une autre série' },
+        ]}
+        actif={null}
+        surChoix={(r) => {
+          surChange({ seriePrevue: r === 'oui' });
+        }}
+      />,
+    );
+  }
   if (ouverte || a(PROBLEMES_CULTURE)) {
     if (type !== 'fait' || ligne.especeId !== null || a(PROBLEMES_CULTURE)) {
       corrections.push(
@@ -265,6 +329,7 @@ export function LigneDictee({ ligne, analyse, donnees, surChange, surRetirer }: 
         key="dates"
         ligne={ligne}
         surChange={surChange}
+        max={enPlace ? undefined : aujourdhui}
         surSaisie={() => {
           entamer('jour');
         }}
@@ -275,7 +340,7 @@ export function LigneDictee({ ligne, analyse, donnees, surChange, surRetirer }: 
   const bloquee = analyse.problemes.length > 0;
   const enAlerte = bloquee || analyse.alertes.includes('conflit') || analyse.alertes.includes('rotation');
   return (
-    <li data-testid="ligne-dictee" data-type={type} data-problemes={analyse.problemes.join(' ')} data-alertes={analyse.alertes.join(' ')} className={enAlerte ? 'dicter-ligne dicter-ligne-a-corriger' : 'dicter-ligne'}>
+    <li data-testid="ligne-dictee" data-cle={ligne.cle} data-type={type} data-problemes={analyse.problemes.join(' ')} data-alertes={analyse.alertes.join(' ')} className={enAlerte ? 'dicter-ligne dicter-ligne-a-corriger' : 'dicter-ligne'}>
       <span className="dicter-geste">{VERBES[type]}</span>
       <strong className="dicter-titre">{analyse.titre}</strong>
       <span className="dicter-lieu">{analyse.lieu}</span>

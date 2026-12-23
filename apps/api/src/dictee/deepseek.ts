@@ -33,14 +33,15 @@ Réponds uniquement par un objet JSON de la forme {"actions":[…]}, sans autre 
 - "zone" : le nom tel qu'il est écrit dans "zones", la zone la plus précise dite (E1 plutôt que la serre qui la contient). Elle vaut pour la suite de la phrase tant qu'une autre n'est pas dite.
 - "planches" : liste de textes, seulement si le mot « planche » ou un code de planche est dit ("1", "P3"). Développe « de 1 à 4 ».
 - "rangs" : liste d'entiers, seulement si le mot « rang » est dit. Ne transforme jamais un rang en planche.
-- "decalageJours" : 0 pour aujourd'hui, 1 pour demain, -1 pour hier, -3 pour « il y a trois jours ». Sinon null.
+- "decalageJours" : 0 si « aujourd'hui », « ce matin » ou « cet après-midi » est dit, 1 pour demain, -1 pour hier, -3 pour « il y a trois jours ». Aucun jour dit : null, jamais 0.
 - "quand" : un jour nommé, une semaine ou une date, recopiés tels que dits ("jeudi", "lundi prochain", "semaine 15", "12 avril"). Ne calcule jamais de date. Sinon null.
-- "temps" : "passe" si c'est déjà fait (« j'ai planté »), "futur" si c'est à faire (« je vais planter », « à prévoir »), null si on ne sait pas.
+- "temps" : "passe" seulement si la phrase dit que c'est fait (« j'ai planté », « planté », « récolté », « désherbage fait ») ; "futur" si c'est à faire (« je vais planter », « il faudra planter », « à prévoir », « je plante demain ») ; null si le verbe manque ou si tu hésites.
+- "semis" : pour "semer" seulement, "place" si « en place », « en direct » ou « en pleine terre » est dit, "pepiniere" si « en pépinière », « en mottes », « en plaques » ou « en godets » est dit. Sinon null.
 - "quantite" (nombre) et "unite" ("kg", "botte", "piece" ou "barquette") : pour une récolte.
 - "tache" : pour "fait" seulement, le travail en un ou deux mots ("désherbage").
 
 Exemple. Phrase : « en E1 rangs 1 et 2 cœur de pigeon, et lundi prochain je sème du radis planche 4 ». Réponse :
-{"actions":[{"type":"planter","espece":null,"variete":"Cœur de pigeon","zone":"E1","planches":null,"rangs":[1,2],"decalageJours":0,"quand":null,"temps":null,"quantite":null,"unite":null,"tache":null},{"type":"semer","espece":"Radis","variete":null,"zone":"E1","planches":["4"],"rangs":null,"decalageJours":null,"quand":"lundi prochain","temps":"futur","quantite":null,"unite":null,"tache":null}]}
+{"actions":[{"type":"planter","espece":null,"variete":"Cœur de pigeon","zone":"E1","planches":null,"rangs":[1,2],"decalageJours":null,"quand":null,"temps":null,"semis":null,"quantite":null,"unite":null,"tache":null},{"type":"semer","espece":"Radis","variete":null,"zone":"E1","planches":["4"],"rangs":null,"decalageJours":null,"quand":"lundi prochain","temps":"futur","semis":null,"quantite":null,"unite":null,"tache":null}]}
 Rien de compris : {"actions":[]}`;
 
 /** Ce que DeepSeek reçoit de la ferme : des noms, rien d'autre. */

@@ -54,8 +54,8 @@ export function creerClientDictee({ baseUrl, fetch: demander, jeton }: OptionsCl
         const actions: unknown = corps.actions;
         return Array.isArray(actions) && actions.every(estAction) ? { ok: true, actions } : { ok: false, raison: 'illisible' };
       }
-      // Serveur d'avant la mise à jour : la route n'existe pas encore.
-      if (reponse.status === 404) return { ok: false, raison: 'non_disponible' };
+      // Compte retiré de la ferme ; sinon un serveur d'avant la mise à jour, sans la route.
+      if (reponse.status === 404) return { ok: false, raison: corps.erreur === 'ferme_introuvable' ? 'sans_acces' : 'non_disponible' };
       return { ok: false, raison: (typeof corps.erreur === 'string' ? RAISONS[corps.erreur] : undefined) ?? 'erreur' };
     },
   };

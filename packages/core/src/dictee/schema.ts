@@ -22,6 +22,7 @@ const VALIDES: Readonly<Record<Exclude<keyof ActionModele, 'type'>, (v: unknown)
   rangs: (v) => liste(v, (x) => Number.isSafeInteger(x) && (x as number) >= 1),
   decalageJours: (v) => Number.isInteger(v) && Math.abs(v as number) <= DECALAGE_MAX,
   temps: (v) => v === 'passe' || v === 'futur',
+  semis: (v) => v === 'place' || v === 'pepiniere',
   quantite: (v) => typeof v === 'number' && Number.isFinite(v) && v > 0,
   unite: (v) => UNITES.some((u) => u === v),
 };

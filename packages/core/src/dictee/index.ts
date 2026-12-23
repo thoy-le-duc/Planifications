@@ -149,6 +149,8 @@ function verifierAction(a: ActionModele, ferme: FermeDictee, contexte: ContexteD
     quantite,
     unite: a.unite ?? null,
     tache: dit(a.tache),
+    temps: a.temps ?? null,
+    semis: a.semis ?? null,
     problemes,
   };
 }

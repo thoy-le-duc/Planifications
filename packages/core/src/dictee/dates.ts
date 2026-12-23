@@ -8,7 +8,7 @@ import { ajouterJours, dateDepuisJourAbsolu, ecartEnJours, estDateValide, jourAb
 import { motsDe } from './noms.ts';
 
 export type TempsDicte = 'passe' | 'futur';
-export type ProblemeDate = 'date_ambigue' | 'date_passee' | 'date_future' | 'date_incomprise';
+export type ProblemeDate = 'date_ambigue' | 'date_passee' | 'date_future' | 'date_incomprise' | 'date_discordante';
 
 export interface DateDictee {
   readonly date: DateCalendaire;
@@ -37,17 +37,18 @@ const lundiDe = (d: DateCalendaire): DateCalendaire => {
 };
 const deux = (n: number): string => String(n).padStart(2, '0');
 
+const jourNomme = (quand: string): number => JOURS.findIndex((j) => motsDe(quand).includes(j));
+
 /** Lectures possibles de la phrase, la plus probable d'abord ; [] si elle ne se lit pas. */
 function lectures(quand: string, aujourdhui: DateCalendaire, temps: TempsDicte | null): DateCalendaire[] {
   let t = motsDe(quand)
     .filter((m) => !PETITS_MOTS.has(m))
     .join(' ')
     .replace(/ (matin|soir|apres midi)$/, '');
+  const jour = jourNomme(t);
+  if (jour >= 0) t = t.split(' ').filter((m) => m !== JOURS[jour]).join(' ');
   const relatif = RELATIFS[t];
   if (relatif !== undefined) return [ajouterJours(aujourdhui, relatif)];
-
-  const jour = JOURS.findIndex((j) => t.split(' ').includes(j));
-  if (jour >= 0) t = t.split(' ').filter((m) => m !== JOURS[jour]).join(' ');
   const cetteAnnee = semaineIso(aujourdhui).annee;
   // Une semaine sans jour : son lundi ; la semaine en cours : aujourd'hui.
   const dansLaSemaine = (lundi: DateCalendaire): DateCalendaire => (jour < 0 && lundi === lundiDe(aujourdhui) ? aujourdhui : ajouterJours(lundi, Math.max(0, jour)));
@@ -98,16 +99,28 @@ function parTemps(dates: readonly DateCalendaire[], aujourdhui: DateCalendaire, 
 }
 
 export function dateDictee(q: QuandDicte, aujourdhui: DateCalendaire): DateDictee {
-  const temps = q.dejaFait ? 'passe' : q.temps;
+  // Une récolte ou un travail se dit au passé, sauf si le verbe dit le contraire : alors c'est signalé.
+  const temps = q.temps ?? (q.dejaFait ? 'passe' : null);
   const quand = q.quand?.trim() ?? '';
   if (quand === '') {
     // « Il faudra planter des tomates » : à venir, mais quand ? Jamais « planté aujourd'hui ».
-    if (temps === 'futur' && q.decalageJours === null) return { date: aujourdhui, possibles: [aujourdhui], probleme: 'date_incomprise' };
+    if (temps === 'futur' && !q.dejaFait && q.decalageJours === null) return { date: aujourdhui, possibles: [aujourdhui], probleme: 'date_incomprise' };
     const date = ajouterJours(aujourdhui, q.decalageJours ?? 0);
     return juger([date], aujourdhui, q);
   }
   const lues = [...new Set(lectures(quand, aujourdhui, temps))];
-  return lues.length === 0 ? { date: aujourdhui, possibles: [aujourdhui], probleme: 'date_incomprise' } : juger(lues, aujourdhui, q);
+  const [premiere] = lues;
+  if (premiere === undefined) return { date: aujourdhui, possibles: [aujourdhui], probleme: 'date_incomprise' };
+  // « jeudi 9 avril » quand le 9 est un vendredi : la date et le jour se contredisent, rien n'est tranché.
+  const jour = jourNomme(quand);
+  const nomme = jour < 0 ? premiere : ajouterJours(lundiDe(premiere), jour);
+  if (nomme !== premiere) return { date: premiere, possibles: [premiere, nomme], probleme: 'date_discordante' };
+  // « demain » et « jeudi » rendus ensemble : d'accord, l'un départage l'autre ; sinon c'est signalé.
+  if (q.decalageJours !== null) {
+    const decalee = ajouterJours(aujourdhui, q.decalageJours);
+    return lues.includes(decalee) ? juger([decalee], aujourdhui, q) : { date: decalee, possibles: [decalee, ...lues], probleme: 'date_discordante' };
+  }
+  return juger(lues, aujourdhui, q);
 }
 
 function juger(lues: readonly DateCalendaire[], aujourdhui: DateCalendaire, q: QuandDicte): DateDictee {

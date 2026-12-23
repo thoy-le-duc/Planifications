@@ -145,6 +145,25 @@
   font-size: 17px;
 }
 
+/* Une autre phrase attend sur l'appareil. */
+.dicter-gardee {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-s);
+  padding: 12px 14px;
+  border-left: 8px solid var(--couleur-foret);
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-surface);
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.dicter-jour {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--couleur-texte-orange);
+}
+
 /* ── La proposition ───────────────────────────────────────────────────────────────────────── */
 
 .dicter-proposition,

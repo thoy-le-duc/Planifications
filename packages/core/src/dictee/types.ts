@@ -1,7 +1,10 @@
 /** T105 — types de la dictée. Contrat : ./test/contrat.ts ; en plus : le jour dicté et les dates à choisir. */
 import type { ProblemeDate, TempsDicte } from './dates.ts';
 
+export type { TempsDicte };
+
 export type TypeAction = 'planter' | 'semer' | 'recolter' | 'fait';
+export type SemisDicte = 'place' | 'pepiniere';
 export type UniteDictee = 'kg' | 'botte' | 'piece' | 'barquette';
 
 /** Une action telle que le modèle doit la rendre : des mots, jamais d'identifiant ni de date. */
@@ -17,6 +20,8 @@ export interface ActionModele {
   readonly quand?: string | null;
   /** Le temps du verbe, quand il s'entend (« j'ai planté », « je planterai »). */
   readonly temps?: TempsDicte | null;
+  /** 'semer' : le lieu du semis, seulement s'il est dit. */
+  readonly semis?: SemisDicte | null;
   readonly quantite?: number | null;
   readonly unite?: UniteDictee | null;
   readonly tache?: string | null;
@@ -50,6 +55,12 @@ export interface ActionProposee {
   readonly quantite: number | null;
   readonly unite: UniteDictee | null;
   readonly tache: string | null;
+  /**
+   * Temps du verbe ; null : incertain, l'écran demande « C'est fait ? ». Toujours rendu par le serveur
+   * (absent seulement des propositions écrites à la main dans les tests du contrat : dites faites).
+   */
+  readonly temps?: TempsDicte | null;
+  readonly semis?: SemisDicte | null;
   readonly problemes: readonly ProblemeDictee[];
 }
 
@@ -85,6 +96,7 @@ export type RaisonEchecDictee =
   | 'trop_lent'
   | 'illisible'
   | 'non_disponible'
+  | 'sans_acces'
   | 'texte_trop_long'
   | 'erreur';
 
