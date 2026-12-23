@@ -1,0 +1,40 @@
+name: Sonde T126
+
+# Branche jetable : le changement de semaine de la 3D, quatre versions en alternance sur la même machine. Aucun secret.
+on:
+  push:
+    branches: [ticket/T126-repetitions]
+
+permissions:
+  contents: read
+
+jobs:
+  repetitions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CI: 'true'
+      VERSIONS: 9ac9ee0c 45f23d8e 14e240f7 732a0e37
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Construire les versions
+        run: |
+          for v in $VERSIONS; do
+            git worktree add "$RUNNER_TEMP/$v" "$v"
+            (cd "$RUNNER_TEMP/$v" && pnpm install --frozen-lockfile && pnpm build && pnpm build:essais)
+          done
+          cd "$RUNNER_TEMP/45f23d8e" && pnpm --filter @planif/web exec playwright install --with-deps chromium
+      - name: Dix tours en alternance
+        run: |
+          for tour in 1 2 3 4 5 6 7 8 9 10; do
+            for v in $VERSIONS; do
+              (cd "$RUNNER_TEMP/$v/apps/web" && pnpm exec playwright test vue-3d-deroule.e2e.ts -g "grande ferme de T07" --reporter=list 2>&1 | grep -E "changement de semaine [0-9]|caméra glissée : intervalle" | sed "s/^/SONDE tour $tour $v /") || true
+            done
+          done
