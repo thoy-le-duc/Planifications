@@ -192,7 +192,7 @@ function signatureOmbres(etat: RootState): number {
   etat.scene.traverse((o) => {
     if (!o.castShadow) return;
     const m = o as Partial<InstancedMesh> & Partial<Mesh>;
-    s = (s * 31 + o.id + (m.geometry?.id ?? 0) * 7 + (m.instanceMatrix?.version ?? 0) * 13 + (m.count ?? 0) * 17 + o.position.x * 0.7 + o.position.y * 0.3 + o.position.z) % 1e9;
+    s = (s * 31 + o.id + (m.geometry?.id ?? 0) * 7 + (m.instanceMatrix?.version ?? 0) * 13 + (m.count ?? 0) * 17 + Number(o.userData.versionOmbre ?? 0) * 19 + o.position.x * 0.7 + o.position.y * 0.3 + o.position.z) % 1e9;
   });
   return s;
 }
