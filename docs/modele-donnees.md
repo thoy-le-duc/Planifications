@@ -478,6 +478,8 @@ Règles (`apps/api/src/auth/liens.ts`) :
 - **Revérifié à l'usage**, dans une transaction et sous verrou : lien en attente, ferme non supprimée, créateur encore gérant actif, cible toujours visée (membre retiré depuis : le lien ne le fait pas revenir). Deux ouvertures simultanées : une seule réussit.
 - **Réponses** : lien faux, expiré, utilisé, révoqué ou devenu invalide, même 410. L'existence d'un compte (`compteExistant`) n'est dite qu'au porteur d'un lien valide.
 - **Essais** : mêmes compteurs que la connexion par mot de passe (par adresse IP et par adresse e-mail).
+- **Réponse tardive (T124b)** : le téléphone ne range une session reçue que si l'écran qui l'a demandée est encore là et si son compte n'a ni disparu ni changé depuis l'envoi ; un renouvellement ne remplace jamais une session rangée entre-temps ; la déconnexion révoque la session rangée. Demande abandonnée au bout de 20 s.
+- **Verrous** : le compte d'abord (`utilisateur`), puis la ferme, les adhésions et les lignes, dans l'acceptation d'un lien comme dans `/sync/upload` et `POST /fermes/:id/membres`.
 - **Conservation** : l'adresse est une donnée personnelle ; un lien est effacé 30 jours après son échéance, à la création suivante.
 - **Téléphones pas encore mis à jour** : connexion et renouvellement inchangés.
 - **Retour en arrière** : `DROP TABLE securite.lien_acces`. Seuls les liens en attente sont perdus ; comptes et membres restent.

@@ -59,7 +59,7 @@
 import { startTransition, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { urlApi } from '../../connexion/client.ts';
 import { deconnecterAvecConfirmation, effacementsEnAttente } from '../../connexion/deconnexion.ts';
-import { Reconnexion } from '../../connexion/Reconnexion.tsx';
+import { Reconnexion, ReconnexionFlottante } from '../../connexion/Reconnexion.tsx';
 import { stockageNavigateur, type SessionConnexion } from '../../connexion/session.ts';
 import { ContexteFerme } from '../../donnees/contexte.ts';
 import { baseLocaleExiste, effacerDonneesLocales } from '../../donnees/effacer.ts';
@@ -636,9 +636,23 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
     surDeconnecte(erreur);
   }
 
+  // T124b : un sous-écran plein écran couvre la carte de reconnexion ; un bouton posé par-dessus
+  // l'ouvre dans une fenêtre, sans fermer le sous-écran ni perdre sa saisie.
+  const sousEcran =
+    parcellaire !== null ||
+    (itinerairesOuverts && itineraires !== null) ||
+    EcranEquipe !== null ||
+    acces !== null ||
+    phyto !== null ||
+    fertilisation !== null ||
+    EditeurPlacement !== null ||
+    EcranImport !== null;
   return (
     <>
-      {expiree && surReconnecte !== undefined && !deconnexionEnCours && <Reconnexion session={session} surReconnecte={surReconnecte} />}
+      {expiree && surReconnecte !== undefined && !deconnexionEnCours && sousEcran && ouverte !== null && (
+        <ReconnexionFlottante session={session} surReconnecte={surReconnecte} />
+      )}
+      {expiree && surReconnecte !== undefined && !deconnexionEnCours && !sousEcran && <Reconnexion session={session} surReconnecte={surReconnecte} />}
       {effacementEnAttente && <AlerteOrange>{ALERTE_EFFACEMENT}</AlerteOrange>}
       {refus !== null && <SaisiesRefusees refus={refus} archiver={archiverRefus} vidangeRef={vidangeRefus} />}
       {demandeInitiale !== null && !demandeInitiale.possible && (

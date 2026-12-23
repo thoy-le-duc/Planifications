@@ -4,7 +4,7 @@
  * démarrage. Pose la marque de premier affichage quand la carte est là.
  */
 import { useEffect, useRef, useState } from 'react';
-import { creerClientConnexion, urlApi } from '../../connexion/client.ts';
+import { creerClientConnexion, urlApi, type ClientConnexion } from '../../connexion/client.ts';
 import {
   MESSAGE_EFFACEMENT_EN_ATTENTE,
   effacementsEnAttente,
@@ -12,8 +12,9 @@ import {
   retirerEffacementEnAttente,
 } from '../../connexion/deconnexion.ts';
 import { EcranConnexion } from '../../connexion/EcranConnexion.tsx';
+import { AUTRE_COMPTE, compteRange, surveillerCompte } from '../../connexion/reponse.ts';
 import { EcranLien } from '../../connexion/EcranLien.tsx';
-import { appelerSansSession, jetonDuFragment, lireObjet } from '../../connexion/lien.ts';
+import { appelerSansSession, jetonDuFragment, lireObjet, type Appeler } from '../../connexion/lien.ts';
 import { enregistrerSession, stockageNavigateur, type SessionConnexion } from '../../connexion/session.ts';
 import { effacerDonneesLocales } from '../../donnees/effacer.ts';
 import { memoriserFerme } from '../../donnees/ferme-memorisee.ts';
@@ -109,11 +110,31 @@ export default function Accueil({ erreur, surConnexion, lien = '', dejaConnecte,
     if (surLien && location.hash === lien) history.replaceState(history.state, '', location.pathname + location.search);
   }, [surLien, lien]);
 
-  function entrer(nouvelle: SessionConnexion): void {
+  /**
+   * T124b : la question « peut-on ranger cette session ? », posée depuis le départ de la dernière
+   * demande. Un autre onglet a pu se connecter, ou se déconnecter, pendant l'attente.
+   */
+  const peutRanger = useRef<((utilisateurId: string) => boolean) | null>(null);
+  const [client] = useState<ClientConnexion>(() => ({
+    ...clientConnexion,
+    seConnecter: (email, motDePasse) => {
+      peutRanger.current = surveillerCompte(stockageNavigateur());
+      return clientConnexion.seConnecter(email, motDePasse);
+    },
+  }));
+  const [appeler] = useState<Appeler>(() => (chemin: string, init?: RequestInit) => {
+    peutRanger.current = surveillerCompte(stockageNavigateur());
+    return appelerSansSession(chemin, init);
+  });
+
+  /** Range la session ; rend le message de refus, ou null. */
+  function entrer(nouvelle: SessionConnexion): string | null {
+    if (peutRanger.current?.(nouvelle.utilisateurId) === false) return AUTRE_COMPTE;
     // Effacement de cette base resté en attente (déconnexion avec un autre onglet ouvert) :
     // abandonné, l'utilisateur est de retour (2e relecture sécurité, B2).
     retirerEffacementEnAttente(stockageNavigateur(), nouvelle.utilisateurId);
     enregistrerSession(stockageNavigateur(), nouvelle);
+    return null;
   }
 
   /** Bases locales qui restent à effacer (base ouverte dans un autre onglet). */
@@ -154,26 +175,31 @@ export default function Accueil({ erreur, surConnexion, lien = '', dejaConnecte,
         <EcranLien
           key={lien}
           jeton={jetonDuFragment(lien) ?? ''}
-          appeler={appelerSansSession}
+          appeler={appeler}
           dejaConnecte={dejaConnecte}
           surFerme={(nom) => {
             nomFerme.current = nom;
           }}
           surConnexion={(nouvelle) => {
-            entrer(nouvelle);
+            const refus = entrer(nouvelle);
+            if (refus !== null) return refus;
+            // Déconnecté dans un autre onglet pendant l'attente de la ferme : on n'entre plus.
+            const range = compteRange(stockageNavigateur());
             void choisirFermeRejointe(nouvelle, nomFerme.current).then(() => {
               surFinLien?.();
-              surConnexion(nouvelle);
+              if (compteRange(stockageNavigateur()) === range) surConnexion(nouvelle);
             });
+            return null;
           }}
           surQuitter={surFinLien}
         />
       ) : (
         <EcranConnexion
-          client={clientConnexion}
+          client={client}
           surConnexion={(nouvelle) => {
-            entrer(nouvelle);
-            surConnexion(nouvelle);
+            const refus = entrer(nouvelle);
+            if (refus === null) surConnexion(nouvelle);
+            return refus;
           }}
         >
           {erreur !== null && <AlerteOrange>{erreur}</AlerteOrange>}

@@ -202,6 +202,7 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
   // Sous chaque planche, un liseré de terre.
   const vide = new Color(TERRE_VIDE);
   const occupee = new Color(TERRE_OCCUPEE);
+  const debutPlanches = couleurs.length / 3;
   for (const planche of p.planches) quad(elargir(planche.coins, LISERE_M), Y_TERRE, planche.occupee ? occupee : vide);
 
   // Les limites entre les bandes.
@@ -228,5 +229,34 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
   g.setAttribute('position', new Float32BufferAttribute(positions, 3));
   g.setAttribute('color', new Float32BufferAttribute(couleurs, 3));
   g.computeVertexNormals();
+  g.userData.terres = { debut: debutPlanches, occupees: p.planches.map((x) => x.occupee) } satisfies Terres;
   return g;
+}
+
+/** Où sont les liserés de terre dans la géométrie (six sommets par planche, à la suite) et leur état peint. */
+interface Terres {
+  readonly debut: number;
+  readonly occupees: boolean[];
+}
+const SOMMETS_PAR_PLANCHE = 6;
+
+/**
+ * T126b : une planche se vide ou s'occupe (le déroulé de la saison) : seule sa terre change de couleur, le terrain n'est pas refait.
+ * `occupees` suit l'ordre des `planches` de `geometrieTerrain`. Rien n'est renvoyé à la carte graphique si rien ne change.
+ */
+export function repeindrePlanches(terrain: BufferGeometry, occupees: readonly boolean[]): void {
+  const terres = terrain.userData.terres as Terres;
+  const couleurs = terrain.getAttribute('color');
+  const vide = new Color(TERRE_VIDE);
+  const occupee = new Color(TERRE_OCCUPEE);
+  let change = false;
+  for (let i = 0; i < terres.occupees.length; i += 1) {
+    const etat = occupees[i] === true;
+    if (etat === terres.occupees[i]) continue;
+    terres.occupees[i] = etat;
+    const c = etat ? occupee : vide;
+    for (let k = 0; k < SOMMETS_PAR_PLANCHE; k += 1) couleurs.setXYZ(terres.debut + i * SOMMETS_PAR_PLANCHE + k, c.r, c.g, c.b);
+    change = true;
+  }
+  if (change) couleurs.needsUpdate = true;
 }
