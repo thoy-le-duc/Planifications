@@ -117,3 +117,11 @@ export function surveillerSession({ cible, stockage, utilisateurId, surFin }: Op
   cible.addEventListener('storage', ecouteur);
   return arreter;
 }
+
+/**
+ * Adresse telle que l'API la stocke : espaces retirés, minuscules, forme NFC (un « é » saisi
+ * décomposé part précomposé ; l'API refuse les caractères combinants).
+ */
+export function normaliserEmail(email: string): string {
+  return email.trim().toLowerCase().normalize('NFC');
+}

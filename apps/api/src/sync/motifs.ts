@@ -22,6 +22,8 @@ export interface Refus {
    * serveur, jamais envoyé au téléphone. Ni adresse e-mail, ni note, ni valeur saisie.
    */
   readonly detail?: string;
+  /** T125 : l'auteur a été membre de la ferme visée et ne l'est plus ('ferme_interdite' ; message à part). */
+  readonly ancienMembre?: true;
   /** Ferme visée, si connue. */
   readonly fermeId?: string | null;
 }

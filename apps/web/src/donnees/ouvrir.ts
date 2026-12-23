@@ -13,6 +13,7 @@
 import type { Id } from '@planif/core';
 import { creerPorte, SCHEMA_LOCAL, type PorteDonnees } from '@planif/sync';
 import { PowerSyncDatabase, SyncStreamConnectionMethod } from '@powersync/web';
+import { borner } from '../connexion/reponse.ts';
 import { CLE_SESSION, type SessionConnexion } from '../connexion/session.ts';
 import { brancherSynchro, type EtatSynchro } from './connecteur.ts';
 import { nomBaseLocale } from './effacer.ts';
@@ -82,6 +83,8 @@ export interface Synchro {
   surveillerEtat(rappel: (etat: EtatSynchro) => void): () => void;
   /** T124 : session neuve du même compte rangée ; la synchro repart si elle était expirée. */
   reprendre(): void;
+  /** T125 : fermes du compte d'après GET /moi ; null sans réponse sûre (hors ligne, session expirée, erreur). */
+  fermesDuServeur(): Promise<readonly string[] | null>;
 }
 
 /** Branche la synchro de la base (API et service PowerSync, jetons renouvelés). */
@@ -98,6 +101,22 @@ export function synchroniser(base: PowerSyncDatabase, o: OptionsSynchro): Synchr
     connexion: { connectionMethod: SyncStreamConnectionMethod.HTTP },
   });
   return {
+    async fermesDuServeur() {
+      try {
+        const jeton = await jetons.jetonValide();
+        return await borner(async (signal) => {
+          const res = await envoyer(`${o.urlApi}/moi`, { headers: { authorization: `Bearer ${jeton}` }, signal });
+          if (res.status !== 200) return null;
+          const { id, fermes } = (await res.json()) as { readonly id?: unknown; readonly fermes?: unknown };
+          if (id !== o.session.utilisateurId || !Array.isArray(fermes)) return null;
+          const ids = fermes.map((f: unknown) => (typeof f === 'object' && f !== null && 'id' in f ? f.id : null));
+          // Une ligne illisible : la liste n'est pas sûre.
+          return ids.every((f) => typeof f === 'string') ? ids : null;
+        });
+      } catch {
+        return null;
+      }
+    },
     reprendre: () => {
       synchro.reprendre();
     },

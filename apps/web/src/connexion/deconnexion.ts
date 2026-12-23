@@ -4,6 +4,7 @@
  * l'effacement de la base locale est injecté (src/donnees, chargé à la demande).
  */
 import { cleChoix, cleFermeCreee, cleFermeEnCours, cleMontree } from '../donnees/ferme-memorisee.ts';
+import { cleFermeEue } from '../donnees/ferme-eue.ts';
 import { cleRefusVus } from '../donnees/refus-vus.ts';
 import { cleInstantane } from '../ecrans/aujourdhui/cle-instantane.ts';
 import { cleInstantanePlan } from '../ecrans/plan/cle-instantane.ts';
@@ -174,7 +175,7 @@ export async function deconnecter(session: SessionConnexion, options: OptionsDec
     // T14b : modèles et imports récents (planif:import:*), de toutes les fermes du téléphone.
     // T105 : accord et phrases dictées en attente (planif.dictee.*).
     const s = options.stockage as Partial<Storage>;
-    const cles = [cleRefusVus(id), cleInstantane(id), cleInstantanePlan(id), cleChoix(id), cleMontree(id), cleFermeCreee(id), cleFermeEnCours(id)];
+    const cles = [cleRefusVus(id), cleInstantane(id), cleInstantanePlan(id), cleChoix(id), cleMontree(id), cleFermeCreee(id), cleFermeEnCours(id), cleFermeEue(id)];
     try {
       for (let i = 0; i < (s.length ?? 0); i++) {
         const c = s.key?.(i);
