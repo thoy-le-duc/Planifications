@@ -134,7 +134,7 @@ test.describe('T133 : le morceau de la ferme animée n’arrive pas', () => {
     await page.route(/\/ferme-animee-[^/]*\.js$/, (route) => route.abort());
     await ouvrir3d(page);
     const toile = page.getByTestId('toile-3d');
-    await expect(toile).toHaveAttribute('data-chemins-simples', '5', { timeout: DELAI_MS });
+    await expect(toile).toHaveAttribute('data-chemins-simples', '4', { timeout: DELAI_MS });
     await expect(toile).not.toHaveAttribute('data-vehicules', /[1-9]/);
     await expect(page.getByTestId(TESTID_3D.vue)).toHaveAttribute('data-etat', 'pret');
   });

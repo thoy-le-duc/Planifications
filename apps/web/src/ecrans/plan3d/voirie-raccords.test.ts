@@ -39,10 +39,10 @@ describe('T133 : raccords', () => {
       chemin(`v${String(i)}`, 'chemin', 3, [{ x: d, z: -5 }, { x: d, z: 995 }]),
     ]);
     const batiments = Array.from({ length: 12 }, (_, i) => ({ id: `b${String(i)}`, nom: `b${String(i)}`, type: i === 0 ? ('magasin' as const) : ('hangar' as const), x: 45 + (i % 4) * 300, z: 45 + Math.floor(i / 4) * 400, largeur: 4, profondeur: 4, angle: 0 }));
-    // Le meilleur de cinq : la machine de test peut être occupée, le calcul, lui, ne change pas.
+    // Le meilleur de 25 : code chaud, et la machine de test peut être occupée ; le calcul, lui, ne change pas.
     let meilleur = Infinity;
     let vehicules = 0;
-    for (let k = 0; k < 5; k += 1) {
+    for (let k = 0; k < 25; k += 1) {
       const t0 = performance.now();
       vehicules = genererCirculation({ socles: [], volumes: [], batiments, chemins }, 'g').vehicules.length;
       meilleur = Math.min(meilleur, performance.now() - t0);
