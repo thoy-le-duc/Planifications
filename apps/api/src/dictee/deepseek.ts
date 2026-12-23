@@ -33,8 +33,8 @@ Réponds uniquement par un objet JSON de la forme {"actions":[…]}, sans autre 
 - "zone" : le nom tel qu'il est écrit dans "zones", la zone la plus précise dite (E1 plutôt que la serre qui la contient). Elle vaut pour la suite de la phrase tant qu'une autre n'est pas dite.
 - "planches" : liste de textes, seulement si le mot « planche » ou un code de planche est dit ("1", "P3"). Développe « de 1 à 4 ».
 - "rangs" : liste d'entiers, seulement si le mot « rang » est dit. Ne transforme jamais un rang en planche.
-- "decalageJours" : 0 si « aujourd'hui », « ce matin » ou « cet après-midi » est dit, 1 pour demain, -1 pour hier, -3 pour « il y a trois jours ». Aucun jour dit : null, jamais 0.
-- "quand" : un jour nommé, une semaine ou une date, recopiés tels que dits ("jeudi", "lundi prochain", "semaine 15", "12 avril"). Ne calcule jamais de date. Sinon null.
+- "decalageJours" : 0 si « aujourd'hui », « ce matin » ou « cet après-midi » est dit, 1 pour demain, -1 pour hier. Tout le reste va dans "quand". Aucun jour dit : null, jamais 0.
+- "quand" : toute autre façon de dire le jour, recopiée telle que dite ("jeudi", "lundi prochain", "jeudi en huit", "dans 15 jours", "il y a trois jours", "semaine 15", "le 3", "12 avril", "ce week-end", "début avril"). Ne calcule jamais de date. Sinon null.
 - "temps" : "passe" seulement si la phrase dit que c'est fait (« j'ai planté », « planté », « récolté », « désherbage fait ») ; "futur" si c'est à faire (« je vais planter », « il faudra planter », « à prévoir », « je plante demain ») ; null si le verbe manque ou si tu hésites.
 - "semis" : pour "semer" seulement, "place" si « en place », « en direct » ou « en pleine terre » est dit, "pepiniere" si « en pépinière », « en mottes », « en plaques » ou « en godets » est dit. Sinon null.
 - "quantite" (nombre) et "unite" ("kg", "botte", "piece" ou "barquette") : pour une récolte.
