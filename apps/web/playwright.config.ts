@@ -10,7 +10,7 @@ export default defineConfig({
   testDir: 'e2e',
   testMatch: '**/*.e2e.ts',
   // T25 : la démo se teste sur dist-demo/ (playwright.demo.config.ts, `pnpm e2e:demo`).
-  testIgnore: ['**/demo.e2e.ts', '**/demo-placement.e2e.ts', '**/vue-3d-plein-ecran.e2e.ts', '**/vue-3d-epuree.e2e.ts', '**/vue-3d-planche.e2e.ts', '**/vue-3d-lumiere.e2e.ts', '**/vue-3d-tap.e2e.ts', '**/dicter-demo.e2e.ts', '**/vue-3d-a-prevoir.e2e.ts'],
+  testIgnore: ['**/demo.e2e.ts', '**/demo-placement.e2e.ts', '**/vue-3d-plein-ecran.e2e.ts', '**/vue-3d-epuree.e2e.ts', '**/vue-3d-planche.e2e.ts', '**/vue-3d-lumiere.e2e.ts', '**/vue-3d-allee.e2e.ts', '**/vue-3d-tap.e2e.ts', '**/dicter-demo.e2e.ts', '**/vue-3d-a-prevoir.e2e.ts'],
   // Un seul navigateur à la fois : les mesures de temps ne doivent pas se gêner.
   workers: 1,
   forbidOnly: Boolean(process.env.CI),

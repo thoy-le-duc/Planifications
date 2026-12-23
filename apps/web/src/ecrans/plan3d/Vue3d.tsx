@@ -22,7 +22,7 @@
  */
 import { extend, flushSync, useFrame, useThree, type RootState } from '@react-three/fiber';
 import { Component, lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type RefObject, type ReactNode } from 'react';
-import { Color, DirectionalLight, DoubleSide, Fog, HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, Vector2 } from 'three';
+import { Color, DirectionalLight, DoubleSide, Fog, FrontSide, HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, Vector2 } from 'three';
 import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
 import { COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
@@ -32,7 +32,7 @@ import type { Eclairages } from './eclairages.ts';
 import { boiteDe, cadrage, demarrerVol, empriseDe, poseAu, pointsDeFerme, porteeDe, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
 import { vueOuverture } from './vue-ouverture.ts';
 import { imageANoter } from './balancement.ts';
-import { opaciteBache, piecesDetail } from './detail-abris.ts';
+import { opaciteBache, piecesDetail, serreAutour } from './detail-abris.ts';
 import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limitesDeBandes } from './formes.ts';
 import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
 import type { Lumiere } from './lumiere.ts';
@@ -77,7 +77,7 @@ import type { Cultures } from './Cultures.tsx';
 import type { partagesDeLaSemaine } from './partages.ts';
 import type { RenduCultures } from './rendu-cultures.ts';
 import type { ProprietesPanneauTravaux3d } from './PanneauTravaux.tsx';
-import { APlacer } from './APlacer.tsx';
+import type { ProprietesAPlacer } from './APlacer.tsx';
 import { CouchePastilles, placerPastilles, type PastilleDessinee, type PointPose } from './Pastilles.tsx';
 import type { EtatVannes3d, ProprietesVannes3d } from './Vannes3d.tsx';
 // T58 : les serres (repères, fiche, filtre « Serres »), chargées à part par ./abris-differees.ts ; ici, leurs types seulement.
@@ -91,6 +91,8 @@ import { distanceApresPincement, nomsLisibles, seuilDeGlisse } from './gestes-3d
 import type { ProprietesChoixPlanche, Toucher } from './ChoixPlanche.tsx';
 import type { ProprietesTemps3d } from './Temps3d.tsx';
 import type { Camera as CameraThree } from 'three';
+import type { Marcheur, PiloteVue as Pilote } from './APied.tsx';
+import type { PoseVue, Trajet } from './allee.ts';
 import type { Masques } from '../aujourdhui/cache.ts';
 import type { LectureTravaux, pourDe, tachesVisibles, travauxDuJour3d, TravauxDuJour3d } from './travaux.ts';
 import type { ModeEquipe } from '../aujourdhui/cache.ts';
@@ -520,7 +522,9 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const mBaches = useRef<InstancedMesh>(null);
   const mMurs = useRef<InstancedMesh>(null);
   const mStructure = useRef<InstancedMesh>(null);
-  const structure = useMemo(() => [...piecesDeStructure(serres), ...piecesDetail(serres)], [serres]);
+  // T122c : à pied, les portes de la serre où l'on est (ou que l'on approche) sont ouvertes.
+  const [ouverte, setOuverte] = useState<string | null>(null);
+  const structure = useMemo(() => [...piecesDeStructure(serres), ...piecesDetail(serres, ouverte)], [serres, ouverte]);
   // T102 : la bâche s'éclaircit quand la caméra approche (sauf sous le filtre « Serres », qui a besoin d'une teinte lisible).
   const matBache = useRef<(MeshStandardMaterial & MeshLambertMaterial) | null>(null);
   const mToits = useRef<InstancedMesh>(null);
@@ -574,14 +578,22 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   }, [serres, volumes, structure, couleurs, formes, invalider]);
 
   useFrame(({ camera }) => {
+    setOuverte(serreAutour(serres, camera.position, 5));
     if (couleurs !== null || serres.length === 0) return;
     let distance = Infinity;
     for (const b of serres) {
       const horizontale = Math.max(0, Math.hypot(camera.position.x - b.x, camera.position.z - b.z) - Math.max(b.largeur, b.profondeur) / 2);
       distance = Math.min(distance, Math.hypot(horizontale, camera.position.y));
     }
-    const o = opaciteBache(Math.max(opacite, OPACITE_BACHE_RENDUE), distance);
-    if (matBache.current !== null) matBache.current.opacity = o;
+    const m = matBache.current;
+    if (m === null) return;
+    // T122c : de l'intérieur, la bâche se voit : un voile laiteux à travers lequel on devine le ciel.
+    const dedans = serreAutour(serres, camera.position, 0) !== null;
+    m.opacity = dedans ? 0.24 : opaciteBache(Math.max(opacite, OPACITE_BACHE_RENDUE), distance);
+    if (dedans === (m.side === DoubleSide)) return;
+    m.side = dedans ? DoubleSide : FrontSide;
+    m.emissive.set(dedans ? 0x9aa3a8 : 0);
+    m.needsUpdate = true;
   });
 
   // T58 : filtre « Serres » allumé : bâches teintées par instance (matériau blanc), plus opaques ;
@@ -738,6 +750,8 @@ interface Orbite {
 /** Un vol en cours : son interpolation, l'heure de départ, et ce que la marque de fin nommera. */
 interface VolEnCours {
   readonly vol: Vol;
+  /** T122c : le chemin, quand on descend dans l'allée ou qu'on en remonte. */
+  readonly trajet: Trajet | undefined;
   readonly debut: number;
   readonly cible: string;
 }
@@ -755,9 +769,7 @@ interface Appui {
   readonly camera: CameraThree;
 }
 
-/** Les pilotes de la caméra, donnés à la vue pour ses boutons : voler vers une cible. */
-/** T119 : une cible donnée en fonction dit elle-même où arriver (un simple glissement, sans boîte à cadrer). */
-type Pilote = (cible: CibleVol | ((depart: Pose) => Pose)) => void;
+const poseDuVol = ({ vol, trajet, debut }: VolEnCours): PoseVue => (trajet === undefined ? poseAu(vol, performance.now() - debut) : trajet.au(performance.now() - debut));
 
 /** `prefers-reduced-motion: reduce`, relu à chaque vol (le réglage peut changer sans recharger). */
 function mouvementReduit(): boolean {
@@ -779,6 +791,7 @@ function Camera({
   suiviRef,
   piloteRef,
   toucherRef,
+  marcheRef,
   orbiteRef,
   surGlisse,
 }: {
@@ -793,6 +806,8 @@ function Camera({
   readonly suiviRef: RefObject<Suivi>;
   readonly piloteRef: RefObject<Pilote | null>;
   readonly toucherRef: RefObject<Toucher | null>;
+  /** T122c : non nul tant qu'on est au sol : la pose vient du marcheur, les gestes de l'orbite se taisent. */
+  readonly marcheRef: RefObject<Marcheur | null>;
   readonly surGlisse: (enCours: boolean) => void;
 }) {
   const lireEtat = useThree((s) => s.get);
@@ -857,12 +872,18 @@ function Camera({
       o.elevation = Math.min(ELEVATION_MAX, Math.max(ELEVATION_MIN, Math.asin(dy / d)));
       if (Math.hypot(dx, dz) > 1e-9) o.azimut = Math.atan2(dx, dz);
     };
-    const appliquer = (pose: Pose): void => {
+    const appliquer = (pose: PoseVue): void => {
       const { camera } = lireEtat();
       const d = Math.hypot(pose.position.x - pose.cible.x, pose.position.y - pose.cible.y, pose.position.z - pose.cible.z);
       camera.position.set(pose.position.x, pose.position.y, pose.position.z);
       camera.lookAt(pose.cible.x, pose.cible.y, pose.cible.z);
-      camera.near = Math.max(0.1, d / 100);
+      // T122c : au sol, un plan proche assez court pour ne pas trancher les plants voisins, et un champ plus large.
+      camera.near = pose.champ === undefined ? Math.max(0.1, d / 100) : 0.08;
+      const champ = pose.champ ?? CHAMP_DEGRES;
+      if ('fov' in camera && camera.fov !== champ) {
+        camera.fov = champ;
+        toile.dataset.champ = String(champ);
+      }
       camera.far = d * 4 + porteeRef.current * 2 + Math.hypot(pose.cible.x, pose.cible.z);
       camera.updateProjectionMatrix();
       suiviRef.current.cible = pose.cible;
@@ -874,15 +895,17 @@ function Camera({
       }
     };
     const placer = () => {
-      appliquer(poseDeOrbite());
+      appliquer(marcheRef.current?.pose() ?? poseDeOrbite());
       invalider();
     };
     placer();
 
-    const poseCourante = (): Pose => {
+    const poseCourante = (): PoseVue => {
       const v = enVol.current;
-      return v === null ? poseDeOrbite() : poseAu(v.vol, performance.now() - v.debut);
+      return v === null ? (marcheRef.current?.pose() ?? poseDeOrbite()) : poseDuVol(v);
     };
+    /** T122c : au sol, ou en train d'en remonter : l'orbite n'écoute pas les gestes (elle figerait la vue près du sol). */
+    const auSol = (): boolean => marcheRef.current !== null || enVol.current?.trajet !== undefined;
     /** Le geste de l'utilisateur reprend la main : le vol s'arrête là où il en est. */
     const arreterVol = () => {
       if (enVol.current === null) return;
@@ -896,6 +919,10 @@ function Camera({
     };
 
     const aller: Pilote = (cible) => {
+      if (cible === null) {
+        placer();
+        return;
+      }
       // T122b : rien ne recadre la vue pendant qu'un doigt la touche ; la demande attend qu'il se lève.
       if (pointeur !== null) {
         volDemande = cible;
@@ -911,10 +938,18 @@ function Camera({
       const direction = Math.hypot(dx, dz) > 1e-9 ? { x: dx, z: dz } : { x: Math.sin(o.azimut), z: Math.cos(o.azimut) };
       const cadre = toile.getBoundingClientRect();
       const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
+      const avant = marcheRef.current;
       const arrivee = glisse !== null ? glisse(depart) : boite === null ? (vueOuverture(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
       if (arrivee === null) return;
-      const vol = demarrerVol(depart, arrivee, mouvementReduit());
-      enVol.current = { vol, debut: performance.now(), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id };
+      let vol = demarrerVol(depart, arrivee, mouvementReduit());
+      const trajet = marcheRef.current?.trajet(depart, arrivee, vol.dureeMs);
+      if (trajet !== undefined) vol = { ...vol, dureeMs: trajet.dureeMs };
+      // Tout vol qui n'est pas du marcheur lui-même (une zone, la ferme, « À prévoir ») fait quitter le sol.
+      if (avant !== null && marcheRef.current === avant) {
+        marcheRef.current = null;
+        avant.fin();
+      }
+      enVol.current = { vol, trajet, debut: performance.now(), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id };
       suiviRef.current.vol = vol.dureeMs > 0;
       if (glisse === null) suiviRef.current.vols += 1;
       toile.dataset.vols = String(suiviRef.current.vols);
@@ -931,7 +966,7 @@ function Camera({
       const v = enVol.current;
       if (v === null) return;
       const ecoule = performance.now() - v.debut;
-      const pose = poseAu(v.vol, ecoule);
+      const pose = poseDuVol(v);
       appliquer(pose);
       if (ecoule >= v.vol.dureeMs) {
         enVol.current = null;
@@ -959,7 +994,7 @@ function Camera({
     let pointeur: Appui | null = null;
     let volDemande: Parameters<Pilote>[0] | null = null;
     const bas = (e: PointerEvent) => {
-      if (!e.isPrimary || e.button !== 0) return;
+      if (!e.isPrimary || e.button !== 0 || auSol()) return;
       // Un clic (T29) est un appui relâché sans avoir glissé de plus que le seuil.
       pointeur = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, glisse: false, seuil: seuilDeGlisse(e.pointerType, e.isTrusted), cadre: toile.getBoundingClientRect(), camera: (suiviRef.current.affichee?.camera ?? lireEtat().camera).clone() };
       volDemande = null;
@@ -977,7 +1012,7 @@ function Camera({
       return a === undefined || b === undefined ? 0 : Math.hypot(a.x - b.x, a.y - b.y);
     };
     const doigtPose = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse') return;
+      if (e.pointerType === 'mouse' || auSol()) return;
       if (doigts.size === 0) apresPincement = false;
       doigts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (doigts.size !== 2) return;
@@ -1041,6 +1076,7 @@ function Camera({
       else if (e.type === 'pointerup') cliquer(appui);
     };
     const molette = (e: WheelEvent) => {
+      if (auSol()) return;
       e.preventDefault();
       arreterVol();
       o.distance = Math.min(Math.max(distanceDepart * 3, o.distance), Math.max(Math.min(distanceDepart * 0.15, o.distance), o.distance * Math.exp(e.deltaY * 0.001)));
@@ -1068,7 +1104,7 @@ function Camera({
     };
     const touche = (e: KeyboardEvent) => {
       const action = Object.hasOwn(actions, e.key) ? actions[e.key] : undefined;
-      if (action === undefined) return;
+      if (action === undefined || auSol()) return;
       arreterVol();
       action();
       e.preventDefault();
@@ -1104,7 +1140,7 @@ function Camera({
       toile.removeEventListener('wheel', molette);
       toile.removeEventListener('keydown', touche);
     };
-  }, [lireEtat, toile, invalider, rayon, centre, suiviRef, piloteRef, toucherRef, orbiteRef, surGlisse]);
+  }, [lireEtat, toile, invalider, rayon, centre, suiviRef, piloteRef, toucherRef, marcheRef, orbiteRef, surGlisse]);
   return null;
 }
 
@@ -1276,6 +1312,10 @@ const ElementBatiment = memo(function ElementBatiment({ batiment, surAller }: { 
   );
 });
 
+/** T122c : un morceau chargé par le relais ./abris-differees.ts ; introuvable (hors ligne avant tout précache), la 3D reste entière sans lui. */
+const parRelais = <P,>(charger: (m: typeof import('./abris-differees.ts')) => Promise<{ default: (p: P) => ReactNode }>) =>
+  lazy((): Promise<{ default: (p: P) => ReactNode }> => import('./abris-differees.ts').then(charger).catch(() => ({ default: () => null })));
+
 /**
  * T57 : les vannes, chargées à la demande. Leur arrivée ne rend que ce composant, jamais la vue (un
  * rendu de la vue redessine la scène : la 3D au repos ne dessine aucune image). Morceau introuvable
@@ -1284,12 +1324,7 @@ const ElementBatiment = memo(function ElementBatiment({ batiment, surAller }: { 
  * T55 : le même morceau pose les repères « Ne pas récolter » (délai avant récolte) à la date du
  * curseur (`jour` : le lundi de la semaine montrée), dans la même couche que les vannes.
  */
-const VannesDifferees = lazy(
-  (): Promise<{ default: (p: ProprietesVannes3d) => ReactNode }> =>
-    import('./vannes-differees.ts')
-      .then((m) => m.chargerVannes3d())
-      .catch(() => ({ default: () => null })),
-);
+const VannesDifferees = parRelais<ProprietesVannes3d>((m) => m.chargerVannes3d());
 
 /**
  * T58 : les serres (repères, fiche d'un abri, filtre « Serres »), chargées à la demande par un
@@ -1297,45 +1332,23 @@ const VannesDifferees = lazy(
  * état arrive par `surEtatAbris` ; la vue ne se redessine que si un abri est ouvert, chauffé ou
  * voilé, ou si le filtre « Serres » est allumé.
  */
-const AbrisDifferes = lazy(
-  (): Promise<{ default: (p: ProprietesAbris3d) => ReactNode }> =>
-    import('./abris-differees.ts')
-      .then((m) => m.chargerAbris3d())
-      .catch(() => ({ default: () => null })),
-);
+const AbrisDifferes = parRelais<ProprietesAbris3d>((m) => m.chargerAbris3d());
 
 /** T117 : le bouton « Afficher » et sa liste, chargés à la demande (budget du morceau 3D) ; sans eux la ferme reste entière, seule. */
-const Calques3d = lazy(
-  (): Promise<{ default: (p: ProprietesCalques3d) => ReactNode }> => import('./Calques3d.tsx').then((m) => ({ default: m.Calques3d })).catch(() => ({ default: () => null })),
-);
+const Calques3d = parRelais<ProprietesCalques3d>((m) => m.chargerCalques3d());
 
 /** T61 : le lieu de rangement et la planche d'une consigne, chargés à la demande (seulement avec une cible). */
-const RangementDiffere = lazy(
-  (): Promise<{ default: (p: ProprietesRangement3d) => ReactNode }> => import('./Rangement3d.tsx').catch(() => ({ default: () => null })),
-);
+const RangementDiffere = parRelais<ProprietesRangement3d>((m) => m.chargerRangement3d());
 
 // T119 : toucher une planche (pointage, surbrillance, fiche), à part comme les serres ; sans lui, un tap vole vers la zone.
-const ChoixDiffere = lazy(
-  (): Promise<{ default: (p: ProprietesChoixPlanche) => ReactNode }> =>
-    import('./abris-differees.ts')
-      .then((m) => m.chargerChoixPlanche())
-      .catch(() => ({ default: () => null })),
-);
+const ChoixDiffere = parRelais<ProprietesChoixPlanche>((m) => m.chargerChoixPlanche());
+
+const APlacer = parRelais<ProprietesAPlacer>((m) => m.chargerAPlacer());
+
+const TravauxDifferes = parRelais<ProprietesPanneauTravaux3d>((m) => m.chargerTravaux3d());
 
 // T120 : le temps en mois et « À prévoir ».
-const TempsDiffere = lazy(
-  (): Promise<{ default: (p: ProprietesTemps3d) => ReactNode }> =>
-    import('./abris-differees.ts')
-      .then((m) => m.chargerTemps3d())
-      .catch(() => ({ default: () => null })),
-);
-
-const TravauxDifferes = lazy(
-  (): Promise<{ default: (p: ProprietesPanneauTravaux3d) => ReactNode }> =>
-    import('./abris-differees.ts')
-      .then((m) => m.chargerTravaux3d())
-      .catch(() => ({ default: () => null })),
-);
+const TempsDiffere = parRelais<ProprietesTemps3d>((m) => m.chargerTemps3d());
 
 export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter, surDicter, aMontrer, temps }: ProprietesVue3d) {
   // T28k (Q36) : le gérant place la ferme aussi au téléphone, à tout écran.
@@ -1621,6 +1634,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
 
   // T119 : ce qu'un tap franc déclenche, et la planche allumée (posés par ./ChoixPlanche.tsx).
   const toucher = useRef<Toucher | null>(null);
+  const marcheur = useRef<Marcheur | null>(null);
   const orbite = useRef<Orbite | null>(null);
   const [surbrillance, setSurbrillance] = useState<ReactNode>(null);
   // T120 : les planches à prévoir, marquées dans la scène (./Temps3d.tsx).
@@ -1657,8 +1671,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     if (s.cameraAEcrire) {
       const { x, y, z } = camera.position;
       const c = s.cible;
+      // T122c : au champ du moment, plus large au sol ; tête levée, le ciel couvre tout.
       // T122b : le ciel glisse avec l'horizon de la caméra ; quand elle plonge, il est entièrement hors de l'écran et ne se compose plus.
-      const pose = `translateY(${(Math.max(0, horizonEcran(camera.position, c, Math.hypot(x - c.x, z - c.z), CHAMP_DEGRES)) * 100 - 100).toFixed(1)}%)`;
+      const pose = `translateY(${(Math.min(1, Math.max(0, horizonEcran(camera.position, c, Math.hypot(x - c.x, z - c.z), 'fov' in camera ? camera.fov : CHAMP_DEGRES))) * 100 - 100).toFixed(1)}%)`;
       if (cielRef.current !== null && cielRef.current.style.transform !== pose) cielRef.current.style.transform = pose;
       ds.camera = `{"position":{"x":${String(x)},"y":${String(y)},"z":${String(z)}},"cible":{"x":${String(c.x)},"y":${String(c.y)},"z":${String(c.z)}}}`;
       s.cameraAEcrire = false;
@@ -1913,7 +1928,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Volumes key={`planches-${String(nbVolumes)}`} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} familles={familles} terre={couche?.naturel.terres[qualite.qualite] ?? null} />
         {plants !== null && couche !== null && partages !== null && <couche.Cultures key={`cultures-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} partages={partages} cultures={couche.naturel} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} plancheActive={plancheActive} qualite={qualite.qualite} />}
         {plants !== null && couche !== null && familles && <couche.Plants key={`plants-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
-        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} orbiteRef={orbite} surGlisse={surGlisse} />
+        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} marcheRef={marcheur} orbiteRef={orbite} surGlisse={surGlisse} />
         {marquage}
         {surbrillance}
         <RenduToile surImage={surImage} qualite={qualite.qualite} allege={qualite.allege} />
@@ -1966,7 +1981,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           replie={replie}
           surDeplier={() => { setReplie(false); }}
           surReplier={() => { setReplie(true); }}
-          enfantsTiroir={<APlacer zones={geometrie?.aPlacer ?? []} gerant={peutModifier} surOuvrir={(id) => { surModifierPlan?.(id); }} />}
+          enfantsTiroir={<Suspense>{(geometrie?.aPlacer ?? []).length > 0 && <APlacer zones={geometrie?.aPlacer ?? []} gerant={peutModifier} surOuvrir={(id) => { surModifierPlan?.(id); }} />}</Suspense>}
         />
       </div>
       {qualite.message !== null && (
@@ -2007,7 +2022,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           </Suspense>
           {porte !== undefined && filtree !== null && (
             <Suspense>
-              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} surPlanter={surPlanter} surDicter={surDicter} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
+              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} surPlanter={surPlanter} surDicter={surDicter} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
             </Suspense>
           )}
           {temps !== undefined && porte !== undefined && fermeId !== undefined && filtree !== null && premiereImage && (
