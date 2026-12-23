@@ -4,7 +4,7 @@
  * l'appli le dit et propose de la créer. Les planches de ce qui est à prévoir sont marquées dans
  * la scène tant que le panneau est ouvert. Morceau à part, chargé après la première image.
  */
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { BufferGeometry } from 'three';
 import type { PorteDonnees } from '@planif/sync';
 import type { Plan, SaisonPlan } from '../plan/calculs.ts';
@@ -162,8 +162,9 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
     if (ouvert === 'mois') grille.current?.querySelector('[aria-current="date"]')?.scrollIntoView({ block: 'center' });
   }, [ouvert]);
 
-  const tousLesMois = moisDesSaisons(saisons);
-  const annees = [...new Set(tousLesMois.map((m) => m.slice(0, 4)))];
+  // Rendu à chaque semaine du déroulé : la liste des mois n'est pas refaite à chaque fois.
+  const tousLesMois = useMemo(() => moisDesSaisons(saisons), [saisons]);
+  const annees = useMemo(() => [...new Set(tousLesMois.map((m) => m.slice(0, 4)))], [tousLesMois]);
   const apres = tousLesMois.length === 0 ? null : String(Number(annees.at(-1)) + 1);
   if (lundi === '') return null;
 

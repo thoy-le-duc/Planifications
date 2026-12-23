@@ -30,16 +30,20 @@
   border: 1px solid var(--couleur-trait);
   border-radius: var(--rayon-bouton);
   /* Sans flou d'arrière-plan : il se recalculerait à chaque image d'un vol, par-dessus la toile. */
-  background: color-mix(in srgb, var(--couleur-surface) 92%, transparent);
-  box-shadow: var(--ombre-carte);
+  /* Ni ombre ni transparence : la semaine change à chaque image du déroulé, par-dessus la toile. */
+  background: var(--couleur-surface);
   color: var(--couleur-foret);
   font: inherit;
   font-weight: 700;
   font-size: 15px;
 }
 
+/* Largeur fixe et mise en page contenue : changer de semaine ne remet rien d'autre en page. */
 .temps-mois {
+  width: 14.5em;
+  contain: layout paint;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .temps-bouton[aria-current='date'],
@@ -182,7 +186,7 @@
 }
 
 /* La fiche d'une planche touchée passe devant le panneau, qui revient à sa fermeture. */
-.plan3d-scene:has(.plan3d-fiche-planche) .plan3d-aprevoir {
+.plan3d-fiche-planche ~ .plan3d-temps .plan3d-aprevoir {
   display: none;
 }
 
@@ -216,7 +220,7 @@
   }
 
   .temps-mois {
-    flex: 0 1 auto;
+    flex: 0 1 11.5em;
     min-width: 0;
     white-space: normal;
   }
