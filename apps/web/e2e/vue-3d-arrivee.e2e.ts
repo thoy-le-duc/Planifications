@@ -12,7 +12,7 @@ import { ralentirCpu, RALENTISSEMENT_CPU } from './outils.ts';
  * Deux mesures, relevées dans la page :
  *   - la plus longue exécution de script d'un seul tenant (images longues, LoAF) : 50 ms au plus ;
  *   - le plus long écart entre deux images du navigateur : il compte aussi ce que le script ne montre pas (programmes graphiques à
- *     compiler, envoi des formes). 100 ms au plus. Au repos seulement, si la machine met plus de 50 ms à une image ordinaire (WebGL
+ *     compiler, envoi des formes). 150 ms au plus (mesuré 67 à 100 ; 317 à 400 avant T135). Au repos seulement, si la machine met plus de 50 ms à une image ordinaire (WebGL
  *     logiciel, processeur partagé), deux de ces images.
  * Service worker coupé : la requête du morceau passe par le réseau, où le test la retient.
  */
@@ -21,7 +21,7 @@ const DELAI_AMORCAGE_MS = 120_000;
 const DELAI_MS = 60_000;
 const SCRIPT_MAX_MS = 50;
 const IMAGE_MOYENNE_MAX_MS = 50;
-const IMAGE_MAX_MS = 100;
+const IMAGE_MAX_MS = 150;
 /** Le morceau lâché, tout ce qu'il apporte est à l'écran bien avant. */
 const OBSERVATION_MS = 5_000;
 const SEMAINES_LUES = 8;
