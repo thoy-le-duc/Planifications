@@ -37,17 +37,29 @@ export function parTranches<T>(travail: Generator<undefined, T>, auRepos: AuRepo
 }
 
 export interface FermeVivante {
-  /** Ce qui la détermine (`cleCirculation`) : elle ne vaut que pour cette ferme-là. */
-  readonly cle: string;
+  /** La ferme (graine des trajets) : la préparation ne vaut que pour elle. */
+  readonly ferme: string;
   readonly circulation: Circulation;
   readonly eclairages: Eclairages;
 }
 
-function* etapesFerme(entree: EntreeCirculation, graine: string, cle: string): Generator<undefined, FermeVivante> {
-  const eclairages = genererEclairages(entree);
+/** Une moitié qui lève se journalise et reste vide : l'autre arrive quand même. */
+function* etapesFerme(entree: EntreeCirculation, ferme: string): Generator<undefined, FermeVivante> {
+  let eclairages: Eclairages = { lampadaires: [], fenetres: [] };
+  let circulation: Circulation = { trajets: [], vehicules: [], route: null };
+  try {
+    eclairages = genererEclairages(entree);
+  } catch (erreur) {
+    console.error('Éclairages 3D : calcul impossible', erreur);
+  }
   yield;
-  return { cle, circulation: yield* etapesCirculation(entree, graine), eclairages };
+  try {
+    circulation = yield* etapesCirculation(entree, ferme);
+  } catch (erreur) {
+    console.error('Trajets 3D : calcul impossible', erreur);
+  }
+  return { ferme, circulation, eclairages };
 }
 
 /** Les trajets et les éclairages d'une ferme, préparés par tranches ; rend de quoi arrêter. */
-export const preparerFerme = (entree: EntreeCirculation, graine: string, cle: string, auRepos: AuRepos, suite: (f: FermeVivante) => void): (() => void) => parTranches(etapesFerme(entree, graine, cle), auRepos, suite);
+export const preparerFerme = (entree: EntreeCirculation, ferme: string, auRepos: AuRepos, suite: (f: FermeVivante) => void): (() => void) => parTranches(etapesFerme(entree, ferme), auRepos, suite);

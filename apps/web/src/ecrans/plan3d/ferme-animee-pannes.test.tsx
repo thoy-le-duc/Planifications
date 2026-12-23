@@ -3,7 +3,8 @@
  * préparent pas n'empêchent ni leur pièce de se montrer, ni les suivantes d'arriver.
  * @vitest-environment happy-dom
  */
-import { act, createRoot, extend, type RootState } from '@react-three/fiber';
+import { createRoot, extend, type RootState } from '@react-three/fiber';
+import { act } from 'react';
 import { InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, type Object3D } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EntreeCirculation } from './circulation.ts';

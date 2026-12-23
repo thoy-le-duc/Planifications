@@ -58,7 +58,13 @@ function Piece({ directe, auRepos, surPosee, children }: { readonly directe: boo
         g.visible = true;
         montrer();
       };
-      gl.compileAsync(g, camera, scene).then(montrerTout, montrerTout);
+      // Sans préparation (erreur, même immédiate), la pièce se montre quand même : ses programmes se feront à son image.
+      Promise.resolve()
+        .then(() => gl.compileAsync(g, camera, scene))
+        .catch((erreur: unknown) => {
+          console.error('Ferme animée : programmes non préparés', erreur);
+        })
+        .then(montrerTout, montrerTout);
     };
     renoncer = auRepos(preparer);
     return () => {
