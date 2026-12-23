@@ -214,6 +214,9 @@ function panSolaire(b: BatimentScene): Pan['coins'] | null {
   return deuxPans(b, 0, (b.largeur + DEBORD_TOIT.largeur) / 2, b.hauteur * DEBORD_TOIT.partMurs + SAILLIE_M, b.hauteur + SAILLIE_M, -demiLongueur, demiLongueur)[0];
 }
 
+/** Y a-t-il du verre ou des panneaux à dessiner ? */
+export const aUneToiture = (batiments: readonly BatimentScene[]): boolean => batiments.some((b) => estVitree(b) || panSolaire(b) !== null);
+
 /** Les deux maillages de tous les bâtiments, chacun avec la place de chaque bâtiment ; un maillage sans plage ne se dessine pas. */
 export function maillagesToiture(batiments: readonly BatimentScene[]): { readonly opaque: Maillage; readonly verre: Maillage } {
   const opaque = new Faces();

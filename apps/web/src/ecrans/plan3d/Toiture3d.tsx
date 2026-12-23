@@ -8,8 +8,8 @@
  * deviennent plus fins que lui : ni moiré ni scintillement de loin.
  */
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useMemo } from 'react';
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshDepthMaterial } from 'three';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, type Mesh, MeshDepthMaterial } from 'three';
 import { serreAutour } from './detail-abris.ts';
 import type { BatimentScene } from './scene.ts';
 import { distanceAuToit, maillagesToiture, OPACITE_VERRE, opaciteToiture, opaciteVerreDuToit, TEINTE_PANNEAU, TEINTE_SOUBASSEMENT, TEINTE_VERRE, type Maillage, type Plage } from './toiture.ts';
@@ -65,6 +65,9 @@ export function Toiture3d({ batiments, couleurs, plancheChoisie, belle }: Propri
   );
   // Une autre planche, un autre filtre : l'image suivante repeint.
   useLayoutEffect(invalider, [formes, couleurs, plancheChoisie, invalider]);
+  const mOpaque = useRef<Mesh>(null);
+  /** Les toits qui portent ombre (./toiture-matieres.ts), et combien de fois la liste a changé. */
+  const ombres = useRef({ toits: '', version: 1 });
   const ombre = useMemo(() => Object.assign(new MeshDepthMaterial(), MATIERE_OMBRE), []);
   useEffect(() => () => {
     ombre.dispose();
@@ -78,11 +81,18 @@ export function Toiture3d({ batiments, couleurs, plancheChoisie, belle }: Propri
       const c = couleurs?.get(b.id);
       return c === undefined ? null : composantes(c);
     };
+    let toits = '';
     for (const p of plages.opaque) {
       const o = part(p);
+      toits += o < 0.5 ? '0' : '1';
       peindre(formes.opaque, p.debut, p.toit, SOUBASSEMENT, 1);
       peindre(formes.opaque, p.toit, p.cheneaux, (p.batiment.forme === 'volume' ? null : teinteDe(p.batiment)) ?? PANNEAU, o);
       peindre(formes.opaque, p.cheneaux, p.fin, SOUBASSEMENT, o);
+    }
+    // Lu par ./toile-3d.ts : les ombres ne se refont que si un toit s'efface ou revient (1 : la pose de la pièce).
+    if (ombres.current.toits !== toits && mOpaque.current !== null) {
+      ombres.current = { toits, version: ombres.current.version + 1 };
+      mOpaque.current.userData.versionOmbre = ombres.current.version;
     }
     for (const p of plages.verre) {
       const teinte = teinteDe(p.batiment);
@@ -96,7 +106,7 @@ export function Toiture3d({ batiments, couleurs, plancheChoisie, belle }: Propri
   return (
     <>
       {plages.opaque.length > 0 && (
-        <mesh geometry={formes.opaque} frustumCulled={false} castShadow={belle} customDepthMaterial={ombre}>
+        <mesh ref={mOpaque} geometry={formes.opaque} frustumCulled={false} castShadow={belle} customDepthMaterial={ombre}>
           <meshLambertMaterial vertexColors side={DoubleSide} {...MATIERE_OPAQUE} />
         </mesh>
       )}

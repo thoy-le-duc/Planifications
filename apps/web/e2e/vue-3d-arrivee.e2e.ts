@@ -139,6 +139,8 @@ const dire = (r: Releve): string => `script le plus long ${r.script.toFixed(0)} 
 for (const { jeu, vehicules } of [
   { jeu: 't07-place', vehicules: true },
   { jeu: 'ferme-240', vehicules: false },
+  // T128 : huit serres en verre et panneaux, un hangar solaire : la toiture remplace la bâche sans à-coup.
+  { jeu: 'ferme-240&couverture=verre_solaire', vehicules: false },
 ]) {
   test(`T135 : ${jeu}, vue au repos, CPU ×${String(RALENTISSEMENT_CPU)} : l’arrivée des routes et des véhicules ne bloque pas l’écran`, async ({ page }) => {
     test.setTimeout(DELAI_AMORCAGE_MS + 180_000);
