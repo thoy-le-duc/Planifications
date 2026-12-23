@@ -141,3 +141,33 @@ describe.each(['belle', 'champ'] as const)('T132 : les cultures, semaine par sem
     }
   });
 });
+
+describe('T132 : la semaine suivante, préparée d’avance pendant la lecture', () => {
+  it('préparer ne change rien à l’écran ; la semaine affichée ensuite est celle d’un calcul neuf, même si un filtre a changé entre-temps', () => {
+    const r = new RenduCultures();
+    r.fixerQualite('champ');
+    const montrer = (semaine: number, filtres: FiltresScene): string[] => {
+      const e = entree(semaine);
+      r.peupler(e.scene, appliquerFiltres(e.scene, filtres), plantsDeLaSemaine(e), partagesDeLaSemaine(e));
+      return instances(r);
+    };
+    for (let s = 12; s <= 44; s += 1) {
+      const filtres = s % 5 === 0 ? ZONE_Z : FILTRES_TOUT;
+      const vu = montrer(s, filtres);
+      expect(memes(vu, neuf(s, 'champ', filtres)), `semaine ${String(s)}`).toBe(true);
+      const suivante = entree(s + 1);
+      r.prevoir(suivante.scene, plantsDeLaSemaine(suivante), partagesDeLaSemaine(suivante));
+      expect(memes(instances(r), vu), `semaine ${String(s)}, la suivante préparée`).toBe(true);
+    }
+  });
+
+  it('les partages préparés sont repris tels quels ; une autre semaine, une autre lecture de la base ou d’autres dates se recalculent', () => {
+    const e = entree(17);
+    const prepares = partagesDeLaSemaine(e);
+    expect(prepares.size).toBeGreaterThan(0);
+    expect(partagesDeLaSemaine(entree(17))).toBe(prepares);
+    expect(partagesDeLaSemaine({ ...entree(17), cultures: { ...cultures } })).not.toBe(prepares);
+    expect(partagesDeLaSemaine({ ...entree(17), mode: 'prevu' })).not.toBe(prepares);
+    expect(partagesDeLaSemaine(entree(18))).not.toBe(prepares);
+  });
+});

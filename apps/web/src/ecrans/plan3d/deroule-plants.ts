@@ -198,7 +198,8 @@ export class AvancePlants {
   }
 }
 
-const concordent = (a: EntreePlantsSemaine, b: EntreePlantsSemaine): boolean =>
+/** Deux entrées qui donnent les mêmes plants : même semaine du même plan, mêmes cultures lues, même option de dates. */
+export const concordent = (a: EntreePlantsSemaine, b: EntreePlantsSemaine): boolean =>
   a.scene.socles === b.scene.socles &&
   a.scene.semaine === b.scene.semaine &&
   a.scene.volumes.length === b.scene.volumes.length &&
