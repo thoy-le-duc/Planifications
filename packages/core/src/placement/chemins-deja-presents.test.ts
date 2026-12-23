@@ -28,4 +28,22 @@ describe('T133 : chemins déjà dans la ferme', () => {
     expect(cheminsDejaPresents(plan, pose, ferme)).toEqual([]);
     expect(cheminsDejaPresents(plan, pose, ferme, { centre: { x: 0, y: 0 }, k: 1.1 })).toEqual([0]);
   });
+  it('le même chemin redessiné en sens inverse est reconnu', () => {
+    expect(cheminsDejaPresents(plan, pose, [{ nom: 'Communale', points: [...points(0)].reverse() }])).toEqual([0]);
+  });
+});
+
+describe('T133 : le même chemin deux fois dans un fichier', () => {
+  const lire = (chemins: readonly unknown[]) => {
+    const r = lirePlanPrepare(JSON.stringify({ format: 'planifications/plan', version: 1, nom: 'Plan fictif', batiments: [], zones: [], planches: [], chemins }));
+    if (!r.ok) throw new Error(r.erreurs.join(' | '));
+    return r.plan.chemins ?? [];
+  };
+  const A = { nom: 'Communale', nature: 'route', largeurM: 6, points: [[0, 0], [50, 3], [100, 0]] };
+  it('identique, ou en sens inverse : le premier seul est gardé', () => {
+    expect(lire([A, A, { ...A, nature: 'chemin', points: [...A.points].reverse() }])).toEqual([A]);
+  });
+  it('un autre nom ou un autre tracé : les deux', () => {
+    expect(lire([A, { ...A, nom: 'Autre' }, { ...A, points: [[0, 0], [50, 9], [100, 0]] }])).toHaveLength(3);
+  });
 });

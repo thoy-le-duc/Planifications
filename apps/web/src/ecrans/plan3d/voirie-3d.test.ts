@@ -9,7 +9,7 @@
  *       InstancedMesh chacune) : { matiere: 'enrobe' | 'axe' | 'bas_cote' | 'gravier' | 'trace', couleur: 0xRRGGBB,
  *       boites: { x, y, z, angle, ex, ey, ez }[] } (y = centre ; ex en travers, ez le long ; dessus = y + ey / 2).
  *       route → enrobe + axe (pointillés) + bas_cote ; chemin → gravier ; piste → trace (deux traces de roues, l'herbe entre elles).
- *   Vue3d.tsx : `appelsHorsPlants` compte un appel par couche.
+ *   Vue3d.tsx : `appelsHorsPlants` compte un seul appel pour toute la voirie (relecture : couches réunies, une couleur par instance).
  *   plan3d/formes-vehicules.ts : `TEINTES_VEHICULES: Record<'tracteur' | 'voiture', readonly number[]>`, lu par Animation3d.tsx.
  */
 import { readFileSync } from 'node:fs';
@@ -117,13 +117,13 @@ describe('T133 : matières', () => {
       expect(dessus(c)).toBeLessThanOrEqual(0.15);
     }
   });
-  it('une couche par matière (cinq au plus), une couche sans chemin : aucune ; les appels de dessin les comptent', async () => {
+  it('une couche par matière (cinq au plus), une couche sans chemin : aucune ; un seul appel de dessin pour toute la voirie', async () => {
     const vue = (await import(/* @vite-ignore */ './Vue3d.tsx')) as { appelsHorsPlants: (s: Scene, avecEtats?: boolean, supplement?: number) => number };
     expect(await voirie([])).toEqual([]);
     const l = await voirie([...TOUS, droit('route', 8), droit(undefined, 4)]);
     expect(l.map((c) => c.matiere).sort()).toEqual(['axe', 'bas_cote', 'enrobe', 'gravier', 'trace']);
     const vide = { socles: [], volumes: [], batiments: [], chemins: [] } as unknown as Scene;
-    expect(vue.appelsHorsPlants({ ...vide, chemins: TOUS }) - vue.appelsHorsPlants(vide)).toBe((await voirie(TOUS)).length);
+    expect(vue.appelsHorsPlants({ ...vide, chemins: TOUS }) - vue.appelsHorsPlants(vide)).toBe(1);
   });
 });
 
