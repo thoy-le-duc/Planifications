@@ -535,6 +535,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       temporaire.updateMatrix();
       m.setMatrixAt(i, temporaire.matrix);
     };
+    const couleur = new Color();
     let iArceau = 0;
     let iBache = 0;
     for (const b of serres) {
@@ -544,6 +545,8 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       // Repère de la serre → scène : x local = largeur, z local = longueur. Un pan par chapelle (T127 : ou par morceau de chapelle).
       for (const p of pansDe(b)) {
         poser(mBaches.current, iBache, b.x + p.x * cos + p.z * sin, 0, b.z - p.x * sin + p.z * cos, b.angle, p.largeur, hauteurArc, p.profondeur);
+        // T58 : filtre « Serres » : chaque bâche prend la couleur de son abri (ouvert, fermé, estompé).
+        if (couleurs !== null) mBaches.current?.setColorAt(iBache, couleur.set(couleurs.get(b.id) ?? b.couleur));
         iBache += 1;
         for (const lz of arceauxDuPan(b, p)) {
           poser(mArceaux.current, iArceau, b.x + p.x * cos + lz * sin, 0, b.z - p.x * sin + lz * cos, b.angle, p.largeur, hauteurArc, arceauEpais(p.largeur, hauteurArc));
@@ -551,22 +554,10 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
         }
       }
     }
-    const couleur = new Color();
     structure.forEach((p: PieceStructure, i) => {
       poser(mStructure.current, i, p.x, p.y, p.z, p.angle, p.ex, p.ey, p.ez);
       mStructure.current?.setColorAt(i, couleur.set(p.teinte));
     });
-    // T58 : filtre « Serres » : chaque bâche prend la couleur de son abri (ouvert, fermé, estompé).
-    if (couleurs !== null) {
-      let iB = 0;
-      for (const b of serres) {
-        couleur.set(couleurs.get(b.id) ?? b.couleur);
-        pansDe(b).forEach(() => {
-          mBaches.current?.setColorAt(iB, couleur);
-          iB += 1;
-        });
-      }
-    }
     volumes.forEach((b, i) => {
       const murs = b.hauteur * PART_MURS;
       poser(mMurs.current, i, b.x, murs / 2, b.z, b.angle, b.largeur, murs, b.profondeur);
@@ -603,11 +594,6 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
 
   return (
     <>
-      {arceaux > 0 && (
-        <instancedMesh key={`a${String(arceaux)}${ombres ? 'o' : ''}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false} castShadow={ombres}>
-          {ombres ? <meshStandardMaterial color={METAL_CLAIR} roughness={0.35} metalness={0.15} /> : <meshLambertMaterial color={METAL_CLAIR} />}
-        </instancedMesh>
-      )}
       {structure.length > 0 && (
         <instancedMesh key={`p${String(structure.length)}${ombres ? 'o' : ''}`} ref={mStructure} args={[formes.murs, undefined, structure.length]} frustumCulled={false} castShadow={ombres} receiveShadow={ombres}>
           <meshLambertMaterial />
@@ -615,6 +601,9 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       )}
       {nefs > 0 && (
         <>
+          <instancedMesh key={`a${String(arceaux)}${ombres ? 'o' : ''}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false} castShadow={ombres}>
+            {ombres ? <meshStandardMaterial color={METAL_CLAIR} roughness={0.35} metalness={0.15} /> : <meshLambertMaterial color={METAL_CLAIR} />}
+          </instancedMesh>
           <instancedMesh key={`b${String(nefs)}${teinte}${ombres ? 'o' : ''}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false} renderOrder={1}>
             {/* « Champ » : sans l'éclat du soleil, un calcul plus léger là où les bâches se superposent. */}
             {ombres ? <meshStandardMaterial ref={matBache} {...bache} roughness={0.22} metalness={0} /> : <meshLambertMaterial ref={matBache} {...bache} />}

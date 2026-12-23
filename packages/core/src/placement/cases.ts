@@ -248,10 +248,11 @@ export function casesDeSerre(serre: GrilleSerre, sousZones: readonly SousZoneDeS
 export function reunirCases(cases: readonly CaseSerre[]): CaseSerre | null {
   const [premiere] = cases;
   const derniere = cases[cases.length - 1];
-  if (premiere === undefined || derniere === undefined || cases.length === 1) return premiere ?? null;
+  if (premiere === undefined || derniere === undefined) return null;
   const gauche = premiere.centre.x - premiere.largeurM / 2;
   const droite = derniere.centre.x + derniere.largeurM / 2;
   const bas = Math.max(...cases.map((c) => c.centre.y - c.longueurM / 2));
   const haut = Math.min(...cases.map((c) => c.centre.y + c.longueurM / 2));
-  return haut - bas < TRONCON_MIN_M ? null : { ...premiere, centre: { x: mm((gauche + droite) / 2), y: mm((bas + haut) / 2) }, longueurM: mm(haut - bas), largeurM: mm(droite - gauche) };
+  const longueurM = mm(haut - bas);
+  return longueurM < TRONCON_MIN_M ? null : { ...premiere, centre: { x: mm((gauche + droite) / 2), y: mm((bas + haut) / 2) }, longueurM, largeurM: mm(droite - gauche) };
 }

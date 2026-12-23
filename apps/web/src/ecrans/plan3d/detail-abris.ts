@@ -75,7 +75,7 @@ export function detailAbri(b: BatimentScene): DetailAbri {
   const pieces: PieceDetail[] = [];
   const pans = pansDe(b);
   // T127 : le toit d'une grille détaillée passe d'un tenant au-dessus de l'allée ; une grille simple garde ses longerons par tronçon.
-  const bornes = b.pans === undefined ? troncons(b) : [null];
+  const bornes = b.pans ? [null] : troncons(b);
   for (const borne of bornes) {
     for (const { x, z: zPan, profondeur } of pans) {
       const [z0, z1] = borne ?? [zPan - profondeur / 2, zPan + profondeur / 2];

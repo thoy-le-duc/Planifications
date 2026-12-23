@@ -7,7 +7,7 @@
  * par sa zone ; un bâtiment sans zone répond par lui-même (`batimentId`).
  */
 import type { Point3 } from './cadrage.ts';
-import type { Scene } from './scene.ts';
+import type { BatimentScene, Scene, SocleScene } from './scene.ts';
 import { partiesDe } from './parties-serre.ts';
 
 export interface BoiteZone {
@@ -35,10 +35,9 @@ export const boite = (r: { readonly x: number; readonly z: number; readonly angl
 export function boitesDeScene(scene: Pick<Scene, 'socles' | 'batiments'>, epaisseurSocle: number): BoiteZone[] {
   const zones = new Set(scene.socles.map((s) => s.id));
   return [
-    ...scene.socles.flatMap((s) => {
-      const serre = scene.batiments.find((b) => b.id === s.batimentId);
-      return (serre === undefined ? [s] : partiesDe(serre)).map((r) => ({ zoneId: s.id, ...boite(r, r.largeur, r.profondeur, -epaisseurSocle, 0) }));
-    }),
+    ...scene.socles.flatMap((s) =>
+      partiesDe<SocleScene | BatimentScene>(scene.batiments.find((b) => b.id === s.batimentId) ?? s).map((r) => ({ zoneId: s.id, ...boite(r, r.largeur, r.profondeur, -epaisseurSocle, 0) })),
+    ),
     ...scene.batiments.flatMap((b) => partiesDe(b).map((r) => ({ zoneId: b.zoneId !== null && zones.has(b.zoneId) ? b.zoneId : '', batimentId: b.id, ...boite(r, r.largeur, r.profondeur, 0, b.hauteur) }))),
   ];
 }
