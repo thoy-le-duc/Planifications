@@ -920,7 +920,7 @@ function Camera({
       placer();
     };
 
-    // T134 : l'heure du dernier geste, où qu'il soit : le vol se compte à partir de lui.
+    // T134 : l'heure du dernier geste, tap sur la toile ou clic sur un bouton : le vol se compte à partir de lui.
     let geste = -Infinity;
     const noterGeste = (e: Event): void => {
       geste = e.timeStamp;
@@ -1074,6 +1074,7 @@ function Camera({
     };
     const haut = (e: PointerEvent) => {
       if (pointeur?.id !== e.pointerId) return;
+      noterGeste(e);
       const appui = pointeur;
       const demande = volDemande;
       pointeur = null;
@@ -1120,7 +1121,6 @@ function Camera({
       e.preventDefault();
       placer();
     };
-    window.addEventListener('pointerup', noterGeste, true);
     window.addEventListener('click', noterGeste, true);
     hote?.addEventListener('pointerdown', doigtPose, true);
     hote?.addEventListener('pointermove', doigtBouge, true);
@@ -1139,7 +1139,6 @@ function Camera({
       if (pointeur !== null) surGlisse(false);
       piloteRef.current = null;
       imageDuVol.current = null;
-      window.removeEventListener('pointerup', noterGeste, true);
       window.removeEventListener('click', noterGeste, true);
       hote?.removeEventListener('pointerdown', doigtPose, true);
       hote?.removeEventListener('pointermove', doigtBouge, true);
