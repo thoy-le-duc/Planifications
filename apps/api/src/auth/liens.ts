@@ -12,8 +12,8 @@
  *     sinon un gérant prendrait la main sur les données d'une ferme voisine ;
  *   - faux, expiré, utilisé, révoqué, devenu invalide : même réponse 410.
  *
- * Ordre des verrous (le même dans /auth/verifier, /auth/renouveler et /auth/deconnexion, qui en
- * prennent une partie) : adresse, lien, COMPTES (celui de l'adresse et celui du gérant créateur, par
+ * Ordre des verrous (le même dans /auth/verifier, /auth/renouveler, /auth/deconnexion,
+ * /sync/upload et POST /fermes/:id/membres, qui en prennent une partie) : adresse, lien, COMPTES (celui de l'adresse et celui du gérant créateur, par
  * id), puis adhésions, puis sessions. Deux demandes croisées s'attendent, sans interblocage.
  */
 import type { Id } from '@planif/core';
