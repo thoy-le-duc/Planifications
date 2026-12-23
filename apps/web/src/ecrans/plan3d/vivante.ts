@@ -6,7 +6,7 @@
 import type { BatimentScene } from './scene.ts';
 import { partiesDe } from './structure-serre.ts';
 
-type Serre = Pick<BatimentScene, 'id' | 'x' | 'z' | 'angle' | 'largeur' | 'profondeur' | 'hauteur' | 'ouvertures' | 'pans'>;
+type Serre = Pick<BatimentScene, 'id' | 'x' | 'z' | 'angle' | 'largeur' | 'profondeur' | 'hauteur' | 'ouvertures' | 'parties'>;
 
 /** Une lueur : une dalle chaude posée dans la serre, à sa taille (le dessin la rentre un peu) (le centre et l'angle de la serre). */
 export interface LueurChauffage {

@@ -27,6 +27,8 @@ import {
 import { lireGrilleDetail, type GrilleDetail } from '@planif/core/placement';
 import type { PorteDonnees } from '@planif/sync';
 import type { CleFamille } from '../../ui/jetons.ts';
+import type { StructureDetaillee } from '../plan3d/structure-serre.ts';
+import { structureDetaillee } from './structure-detaillee.ts';
 
 // ── Types (contrat : ./test/contrat.ts) ──────────────────────────────────────────────────────
 
@@ -150,6 +152,8 @@ export interface BatimentPlan {
   readonly largeurAlleeM?: number;
   /** T127 : la forme détaillée d'une grande serre (tronçons inégaux, chapelles absentes) ; absente : grille simple. */
   readonly grilleDetail?: GrilleDetail;
+  /** Ce que la vue 3D en dessine, calculé ici (./structure-detaillee.ts). */
+  readonly structure?: StructureDetaillee;
 }
 
 export interface LigneEmplacementPlan {
@@ -307,7 +311,7 @@ const TYPES_BATIMENT_PLAN: ReadonlySet<string> = new Set<TypeBatiment>(['serre_t
 function versBatiment(l: LigneLocale): BatimentPlan {
   const type = texte(l.type);
   const detail = lireGrilleDetail(l.grille_detail);
-  return {
+  const batiment: BatimentPlan = {
     id: texte(l.id),
     nom: texte(l.nom),
     type: TYPES_BATIMENT_PLAN.has(type) ? (type as TypeBatiment) : 'autre',
@@ -323,6 +327,8 @@ function versBatiment(l: LigneLocale): BatimentPlan {
     ...(typeof l.largeur_allee_m === 'number' ? { largeurAlleeM: l.largeur_allee_m } : {}),
     ...(detail === null ? {} : { grilleDetail: detail }),
   };
+  const structure = batiment.type === 'serre_chapelle' ? structureDetaillee(batiment) : null;
+  return structure === null ? batiment : { ...batiment, structure };
 }
 
 /** Ligne `emplacement` locale → Emplacement de T01 (partagé avec le formulaire d'une série, T12). */

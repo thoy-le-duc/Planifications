@@ -16,9 +16,10 @@
  * Repère du module (celui des bandes et des cases, ./cases.ts) : origine au centre, x dans la largeur, y dans la longueur ; chapelle 1
  * côté x négatif, tronçon 1 côté y négatif.
  */
-import { comparerNoms, type SousZoneDeSerre } from './bandes.ts';
-import { GRILLE_SERRE, casesDeSerre, dimensionsGrille, placeDansLaGrille, type CaseSerre } from './cases.ts';
-import { bandesDeForme, enMm, formeDetaillee, tourDesBandes, type ExceptionDeCase, type GrilleDetail } from './grille-detail.ts';
+import type { SousZoneDeSerre } from './bandes.ts';
+import { GRILLE_SERRE, casesDeSerre, comparerNoms, dimensionsGrille, enMm, formeDetaillee, placeDansLaGrille, type CaseSerre } from './cases.ts';
+import type { ExceptionDeCase, GrilleDetail } from './grille-detail.ts';
+import { bandesDeForme, tourDesBandes } from './grille-emprise.ts';
 import { alleeMoyenne, validerGrilleDetail } from './grille-regles.ts';
 import { depuisRepereZone, versRepereZone, type RepereZone } from './repere.ts';
 import { PLAFONDS_BATIMENT } from './validation.ts';

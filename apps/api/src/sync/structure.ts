@@ -436,7 +436,7 @@ async function verifierZoneAbritee(tx: TransactionDb, zoneId: string, batimentId
 
 /** T127 : les colonnes de la grille d'un bâtiment `b`, et la serre que le cœur en lit (cases absentes ou raccourcies). */
 const COLONNES_GRILLE = sql`b.longueur_m::float8 AS longueur_m, b.largeur_m::float8 AS largeur_m, b.nb_chapelles, b.nb_troncons, b.largeur_allee_m::float8 AS largeur_allee_m, b.grille_detail`;
-type LigneGrille = { [c in 'longueur_m' | 'largeur_m' | 'nb_chapelles' | 'nb_troncons' | 'largeur_allee_m']: number | null } & { grille_detail: unknown };
+type LigneGrille = Record<'longueur_m' | 'largeur_m' | 'nb_chapelles' | 'nb_troncons' | 'largeur_allee_m', number | null> & { readonly grille_detail: unknown };
 function serreDe(l: Ligne | LigneGrille): GrilleSerre {
   const nombre = (v: unknown): number | null => (typeof v === 'number' ? v : null);
   return {

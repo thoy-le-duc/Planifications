@@ -2,8 +2,9 @@
  * T127 : les règles d'une grille détaillée, rejouées par le téléphone et par le serveur (./ligne.ts), et par le regroupement (./module.ts).
  * Pures, sans exception ; à part de ./grille-detail.ts, que les écrans chargent sans ces règles ni leurs phrases.
  */
-import { GRILLE_SERRE, type GrilleSerre } from './cases.ts';
-import { bandesDeForme, enMm, formeDetaillee, tourDesBandes, type ExceptionDeCase, type GrilleDetail } from './grille-detail.ts';
+import { GRILLE_SERRE, enMm, formeDetaillee, type GrilleSerre } from './cases.ts';
+import type { ExceptionDeCase, GrilleDetail } from './grille-detail.ts';
+import { bandesDeForme, tourDesBandes } from './grille-emprise.ts';
 
 export type ResultatGrilleDetail = { readonly ok: true; readonly valeur: GrilleDetail | null } | { readonly ok: false; readonly message: string };
 
@@ -70,4 +71,27 @@ export function validerGrilleDetail(detail: unknown, serre: GrilleSerre): Result
   if (bandes.length === 0) return refuser('Toutes les chapelles de la serre sont absentes.');
   if (tourDesBandes(bandes).isolees.length > 0) return refuser('La serre serait en plusieurs morceaux : ses chapelles se touchent par un côté, pas par un coin.');
   return { ok: true, valeur };
+}
+
+/**
+ * Une zone qui occupe ces chapelles (comptées de 1) perd-elle une part de sa place quand la serre passe d'`avant` à `apres` ? Seules
+ * comptent les cases absentes ou raccourcies d'`apres`, comparées depuis le début de leur tronçon.
+ */
+export function placeReduite(avant: GrilleSerre, apres: GrilleSerre, debut: number, fin: number, troncon: number): boolean {
+  const f = formeDetaillee(apres);
+  const t = f?.troncons[troncon - 1];
+  if (f == null || t === undefined) return false;
+  const g = formeDetaillee(avant);
+  const ancien = g?.troncons[troncon - 1];
+  const longueur = t.fin - t.debut;
+  for (let c = debut - 1; c < fin; c++) {
+    const n = f.cases[troncon - 1]?.[c];
+    if (n === undefined) continue;
+    if (n === null) return true;
+    // Sans détail avant : la case tenait tout son tronçon.
+    const a = g?.cases[troncon - 1]?.[c];
+    const [de, jusqua] = a != null && ancien !== undefined ? [a.debut - ancien.debut, a.fin - ancien.debut] : [0, longueur];
+    if (n.debut - t.debut > de || n.fin - t.debut < Math.min(jusqua, longueur)) return true;
+  }
+  return false;
 }

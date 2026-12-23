@@ -89,15 +89,15 @@ export {
   type PlancheRangee,
 } from './parcelle.ts';
 // T86 : les sous-zones d'une serre en bandes, et le rangement de leurs planches.
-export { bandesDeSerre, comparerNoms, rangerDansBande, type BandeSerre, type RangementDeBande, type SousZoneDeSerre } from './bandes.ts';
+export { bandesDeSerre, rangerDansBande, rangerDansCase, type BandeSerre, type RangementDeBande, type SousZoneDeSerre } from './bandes.ts';
 // T88 : une serre découpée en cases (chapelles × tronçons, allées entre les tronçons).
 export {
   GRILLE_SERRE,
   aUneGrille,
   casesDeSerre,
+  comparerNoms,
   dimensionsGrille,
   placeDansLaGrille,
-  rangerDansCase,
   reunirCases,
   type CaseSerre,
   type DimensionsGrille,
@@ -106,16 +106,9 @@ export {
   type ResultatCases,
 } from './cases.ts';
 // T127 : la forme réelle d'une grande serre (tronçons inégaux, cases absentes, allées intérieures) ; la règle « dans la serre ».
-export {
-  bandesContinues,
-  contourDeSerre,
-  dansLaSerre,
-  lireGrilleDetail,
-  placeReduite,
-  type BandeContinue,
-  type ExceptionDeCase,
-  type GrilleDetail,
-} from './grille-detail.ts';
+export { lireGrilleDetail, type ExceptionDeCase, type GrilleDetail } from './grille-detail.ts';
+export { bandesContinues, contourDeSerre, dansLaSerre, empriseDeSerre, type BandeContinue, type EmpriseDeSerre } from './grille-emprise.ts';
+export { placeReduite } from './grille-regles.ts';
 // T89 : la fiche « Serre ou tunnel » (valeurs par défaut, résumé, type et noms des zones).
 export {
   DEFAUTS_SERRE,

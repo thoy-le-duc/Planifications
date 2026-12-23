@@ -8,9 +8,8 @@
  * Repère du bâtiment (celui des bandes) : origine au centre, x dans la largeur, y dans la longueur ; chapelle 1 côté x négatif,
  * tronçon 1 côté y négatif.
  */
-import { comparerNoms, rangerDansRectangle, type RangementDeBande, type SousZoneDeSerre } from './bandes.ts';
-import { formeDetaillee, type GrilleDetail } from './grille-detail.ts';
-import type { PlancheDeParcelle } from './parcelle.ts';
+import type { SousZoneDeSerre } from './bandes.ts';
+import type { GrilleDetail } from './grille-detail.ts';
 
 /** Bornes de la grille, comprises (mêmes que la base). */
 export const GRILLE_SERRE = { chapellesMax: 100, tronconsMax: 50, alleeMaxM: 500 } as const;
@@ -58,6 +57,47 @@ export interface ResultatCases {
 const mm = (v: number): number => Math.round(v * 1000) / 1000 + 0;
 const positif = (v: number): boolean => Number.isFinite(v) && v > 0;
 const entierDans = (v: number, max: number): boolean => Number.isInteger(v) && v >= 1 && v <= max;
+
+// ── T127 : la forme d'une grille détaillée ──
+
+/** Une étendue sur la longueur de la serre : du début à la fin. */
+export interface Etendue {
+  readonly debut: number;
+  readonly fin: number;
+}
+
+export const enMm = (v: number): number => Math.round(v * 1000);
+
+/** Les tronçons et les cases d'une grille détaillée, en millimètres depuis le bout sud (y négatif). */
+export interface FormeDetaillee {
+  readonly troncons: readonly Etendue[];
+  /** [tronçon][chapelle], comptés de 0 ; null : case absente. */
+  readonly cases: readonly (readonly (Etendue | null)[])[];
+}
+
+/** La forme d'une serre en grille détaillée ; null sans détail, ou si le détail ne va pas avec le bâtiment (la serre est alors son rectangle). */
+export function formeDetaillee(serre: GrilleSerre): FormeDetaillee | null {
+  const d = serre.grilleDetail;
+  const chapelles = serre.nbChapelles;
+  if (d == null || chapelles == null || d.troncons_m.length !== (serre.nbTroncons ?? 1)) return null;
+  let y = 0;
+  const troncons = d.troncons_m.map((t, i): Etendue => {
+    const debut = y;
+    const fin = debut + enMm(t);
+    y = fin + enMm(d.allees_m[i] ?? 0);
+    return { debut, fin };
+  });
+  if (y !== enMm(serre.longueurM)) return null;
+  const cases = troncons.map((t, i) =>
+    Array.from({ length: chapelles }, (_, c) => {
+      const e = d.exceptions.find((x) => x.troncon === i + 1 && x.chapelle_debut <= c + 1 && x.chapelle_fin > c);
+      if (e === undefined) return t;
+      const debut = t.debut + enMm(e.debut_m);
+      return e.longueur_m > 0 ? { debut, fin: debut + enMm(e.longueur_m) } : null;
+    }),
+  );
+  return { troncons, cases };
+}
 
 interface Grille {
   readonly chapelles: number;
@@ -139,6 +179,10 @@ export function placeDansLaGrille(serre: GrilleSerre, debut: number, fin: number
 /** La serre a une grille renseignée (au moins une des trois colonnes ; sans nb_chapelles, elle est refusée et n'a pas de case). */
 export const aUneGrille = (serre: GrilleSerre): boolean =>
   (serre.nbChapelles ?? null) !== null || (serre.nbTroncons ?? null) !== null || (serre.largeurAlleeM ?? null) !== null;
+
+/** Ordre naturel des noms (« A2 » avant « A10 »). */
+export const comparerNoms = (a: SousZoneDeSerre, b: SousZoneDeSerre): number =>
+  a.nom.localeCompare(b.nom, 'fr', { numeric: true, sensitivity: 'base' }) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 const avertir = (n: number): string | null =>
   n === 0 ? null : n === 1 ? '1 zone n’a pas de place dans la serre.' : `${String(n)} zones n’ont pas de place dans la serre.`;
@@ -245,12 +289,4 @@ export function reunirCases(cases: readonly CaseSerre[]): CaseSerre | null {
   const bas = Math.max(...cases.map((c) => c.centre.y - c.longueurM / 2));
   const haut = Math.min(...cases.map((c) => c.centre.y + c.longueurM / 2));
   return { ...premiere, centre: { x, y: mm((bas + haut) / 2) }, longueurM: mm(haut - bas), largeurM };
-}
-
-/**
- * Range ces planches dans la case, côte à côte, le bloc centré dans la case (règle de T85, comme `rangerDansBande`). `null` :
- * aucune planche, passe-pied hors bornes ou longueur qui n'est pas un nombre positif.
- */
-export function rangerDansCase(c: CaseSerre, planches: readonly PlancheDeParcelle[], passePiedCm: number): RangementDeBande | null {
-  return rangerDansRectangle(c, planches, passePiedCm);
 }

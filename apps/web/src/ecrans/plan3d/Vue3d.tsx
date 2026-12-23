@@ -597,10 +597,10 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       let iB = 0;
       for (const b of serres) {
         couleur.set(couleurs.get(b.id) ?? b.couleur);
-        for (const _ of pansDe(b)) {
+        pansDe(b).forEach(() => {
           mBaches.current?.setColorAt(iB, couleur);
           iB += 1;
-        }
+        });
       }
     }
     volumes.forEach((b, i) => {

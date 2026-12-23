@@ -7,7 +7,7 @@
  * nombre n'est jamais déduit de la largeur. La travée sur la longueur est la largeur d'allée : chaque tronçon a une rangée à son
  * début, une tous les `allée` mètres, et une à sa fin ; une allée est donc bordée de deux rangées, jamais traversée par une.
  */
-import { bandesContinues, contourDeSerre, dimensionsGrille, type GrilleDetail } from '@planif/core/placement';
+import { dimensionsGrille } from '@planif/core/placement';
 
 /** Vert de la structure des serres de Théophane (poteaux et gouttières de la serre-module) : une teinte de la scène, pas un jeton. */
 export const TEINTE_STRUCTURE_MODULE = 0x2e7d32;
@@ -26,10 +26,21 @@ export interface StructureSerre {
   readonly allees: readonly number[];
   /** Largeur des allées (m) ; 0 sans allée. */
   readonly largeurAllee: number;
-  /** T127 : grille détaillée seulement, le toit chapelle par chapelle, la largeur de chaque allée et le tour de l'emprise (x, z locaux). */
-  readonly pans?: readonly PanDeSerre[];
-  readonly largeursAllees?: readonly number[];
-  readonly tour?: readonly { readonly x: number; readonly z: number }[];
+}
+
+/**
+ * T127 : la structure d'une grande serre en grille détaillée, calculée avec le plan (plan/structure-detaillee.ts) : la vue 3D la
+ * dessine sans en charger le calcul.
+ */
+export interface StructureDetaillee extends StructureSerre {
+  /** Le toit, chapelle par chapelle. */
+  readonly pans: readonly PanDeSerre[];
+  /** Les pans voisins de même étendue réunis : l'emprise en peu de rectangles (`nef` : la première). */
+  readonly parties: readonly PanDeSerre[];
+  /** La largeur de chaque allée, dans l'ordre de `allees`. */
+  readonly largeursAllees: readonly number[];
+  /** Le tour de l'emprise, en repère de scène (x, z = −y). */
+  readonly contour: readonly { readonly x: number; readonly z: number }[];
 }
 
 /** T127 : une bâche et ses deux pignons : une chapelle (`nef`, de 1) d'un tenant, allées comprises ; mètres, repère de la serre. */
@@ -45,6 +56,7 @@ interface RectangleEnPans {
   readonly largeur: number;
   readonly profondeur: number;
   readonly pans?: readonly PanDeSerre[];
+  readonly parties?: readonly PanDeSerre[];
 }
 
 /** Les pans d'une serre : ceux de sa grille détaillée, sinon un par chapelle, d'un bout à l'autre. */
@@ -53,19 +65,12 @@ export function pansDe(b: RectangleEnPans & { readonly nefs: number }): readonly
   return b.pans ?? Array.from({ length: b.nefs }, (_, j) => ({ nef: j + 1, x: -b.largeur / 2 + (j + 0.5) * largeur, z: 0, largeur, profondeur: b.profondeur }));
 }
 
-/** L'emprise réelle d'un bâtiment, en rectangles de scène : lui-même, ou (T127) les pans voisins de même étendue réunis. */
+/** L'emprise réelle d'un bâtiment, en rectangles de scène : lui-même, ou (T127) ses pans voisins de même étendue réunis. */
 export function partiesDe<B extends RectangleEnPans & { readonly x: number; readonly z: number; readonly angle: number }>(b: B): readonly B[] {
-  if (b.pans === undefined) return [b];
-  const parties: PanDeSerre[] = [];
-  for (const p of b.pans) {
-    const i = parties.findIndex((q) => q.nef === p.nef - 1 && q.z === p.z && q.profondeur === p.profondeur);
-    const q = parties[i];
-    if (q === undefined) parties.push(p);
-    else parties[i] = { ...p, x: q.x + p.largeur / 2, largeur: q.largeur + p.largeur };
-  }
+  if (b.parties === undefined) return [b];
   const cos = Math.cos(b.angle);
   const sin = Math.sin(b.angle);
-  return parties.map((p) => ({ ...b, x: b.x + p.x * cos + p.z * sin, z: b.z - p.x * sin + p.z * cos, largeur: p.largeur, profondeur: p.profondeur }));
+  return b.parties.map((p) => ({ ...b, x: b.x + p.x * cos + p.z * sin, z: b.z - p.x * sin + p.z * cos, largeur: p.largeur, profondeur: p.profondeur }));
 }
 
 export interface GrilleBatiment {
@@ -74,7 +79,6 @@ export interface GrilleBatiment {
   readonly nbChapelles?: number | null;
   readonly nbTroncons?: number | null;
   readonly largeurAlleeM?: number | null;
-  readonly grilleDetail?: GrilleDetail | null;
 }
 
 /** Garde-fou : travées par tronçon, au plus. */
@@ -96,31 +100,18 @@ export function structureDeSerre(b: GrilleBatiment): StructureSerre {
   const gouttieres = nefs === 1 ? [] : [-b.largeurM / 2, ...lignesPoteaux, b.largeurM / 2];
   const nbTroncons = b.nbTroncons ?? 1;
   const allee = nbTroncons === 1 ? 0 : (b.largeurAlleeM ?? 0);
-  const contour = contourDeSerre(b);
-  const detail = contour === null ? null : b.grilleDetail;
-  // T127 : le tronçon 1 est du côté y négatif, donc z positif ; une grille simple est symétrique, elle garde son ordre.
-  const sens = detail == null ? 1 : -1;
   const rangees: number[] = [];
   const allees: number[] = [];
-  let debut = -b.longueurM / 2;
   for (let t = 0; t < nbTroncons; t += 1) {
-    const longueur = detail?.troncons_m[t] ?? dim.longueurTronconM;
+    const debut = -b.longueurM / 2 + t * (dim.longueurTronconM + allee);
+    if (t > 0) allees.push(mm(debut - allee / 2));
     if (nefs > 1 || nbTroncons > 1) {
       // Travées égales sur le tronçon, d'environ la largeur d'allée : jamais deux rangées collées (garde-fou : au plus 60 travées).
-      const n = allee > 0 ? Math.min(TRAVEES_MAX, Math.max(1, Math.round(longueur / allee))) : 1;
-      for (let k = 0; k <= n; k += 1) rangees.push(mm(sens * (debut + (k * longueur) / n)));
+      const n = allee > 0 ? Math.min(TRAVEES_MAX, Math.max(1, Math.round(dim.longueurTronconM / allee))) : 1;
+      for (let k = 0; k <= n; k += 1) rangees.push(mm(debut + (k * dim.longueurTronconM) / n));
     }
-    debut += longueur;
-    if (t === nbTroncons - 1) break;
-    const la = detail?.allees_m[t] ?? allee;
-    allees.push(mm(sens * (debut + la / 2)));
-    debut += la;
   }
-  const structure = { nefs, lignesPoteaux, rangeesPoteaux: rangees, gouttieres, serreModule: nefs > 1, allees, largeurAllee: allee };
-  if (contour === null || detail == null) return structure;
-  const largeur = b.largeurM / nefs;
-  const pans = bandesContinues(b).map((p) => ({ nef: p.chapelle, x: -b.largeurM / 2 + (p.chapelle - 0.5) * largeur, z: mm(-(p.debut + p.fin) / 2), largeur, profondeur: mm(p.fin - p.debut) }));
-  return { ...structure, pans, largeursAllees: detail.allees_m, tour: contour.map((p) => ({ x: p.x, z: -p.y })) };
+  return { nefs, lignesPoteaux, rangeesPoteaux: rangees, gouttieres, serreModule: nefs > 1, allees, largeurAllee: allee };
 }
 
 /** Une pièce de la structure, en repère de scène : boîte unité posée par `poser` (centre en y, échelle, angle de la serre). */

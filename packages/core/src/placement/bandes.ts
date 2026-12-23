@@ -7,6 +7,7 @@
  * Repère de la serre : origine au centre, x selon la largeur (vers l'est quand la serre est au cap 0°), y selon la longueur.
  * La première sous-zone (ordre naturel des noms) est du côté des x négatifs.
  */
+import { comparerNoms, type CaseSerre } from './cases.ts';
 import { parcelleDepuisPlanches, type PlancheDeParcelle, type PlancheRangee } from './parcelle.ts';
 
 export interface SousZoneDeSerre {
@@ -40,8 +41,6 @@ const mm = (v: number): number => Math.round(v * 1000) / 1000 + 0;
 /** Tolérance sur le bord de la bande (m) : un millimètre. */
 const TOLERANCE_M = 0.001;
 
-export const comparerNoms = (a: SousZoneDeSerre, b: SousZoneDeSerre): number =>
-  a.nom.localeCompare(b.nom, 'fr', { numeric: true, sensitivity: 'base' }) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 const positif = (v: number): boolean => Number.isFinite(v) && v > 0;
 
@@ -96,4 +95,12 @@ export function rangerDansRectangle(bande: RectangleDeSerre, planches: readonly 
     })
     .map((p) => p.id);
   return { planches: rangees, depassent };
+}
+
+/**
+ * Range ces planches dans la case, côte à côte, le bloc centré dans la case (règle de T85, comme `rangerDansBande`). `null` :
+ * aucune planche, passe-pied hors bornes ou longueur qui n'est pas un nombre positif.
+ */
+export function rangerDansCase(c: CaseSerre, planches: readonly PlancheDeParcelle[], passePiedCm: number): RangementDeBande | null {
+  return rangerDansRectangle(c, planches, passePiedCm);
 }
