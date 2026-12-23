@@ -387,12 +387,15 @@ const LIBELLES_BESOINS: Readonly<Record<string, (n: string) => string>> = {
   mottesEnPlace: (n) => `${n} mottes en place`,
   plants: (n) => `${n} plants`,
   poquets: (n) => `${n} poquets`,
-  plantsACommander: (n) => `${n} plants à commander`,
+  plantsACommander: (n) => `${n} plants à acheter`,
   mottesAPlanter: (n) => `${n} mottes à planter`,
   mottesASemer: (n) => `${n} mottes à semer`,
   graines: (n) => `${n} graines`,
   plaques: (n) => `${n} plaques`,
 };
+
+/** Les besoins qui contiennent la marge de sécurité : « marge comprise » le dit (T120). */
+const AVEC_MARGE: ReadonlySet<string> = new Set(['graines', 'poidsDg', 'plantsACommander', 'mottesAPlanter', 'mottesASemer']);
 
 function texteBesoin(cle: string, valeur: number, alveoles: number | null): string {
   if (cle === 'poidsDg') return `≈ ${nombreLisible(valeur / 10)} g de semences`;
@@ -456,7 +459,8 @@ export function besoins(p: Readonly<Record<string, unknown>>, variete: VarieteLu
   const liste: BesoinAffiche[] = [];
   for (const [cle, v] of Object.entries(r)) {
     if (cle === 'mode' || cle === 'facon' || typeof v !== 'number') continue;
-    liste.push({ cle, valeur: v, texte: texteBesoin(cle, v, alveoles) });
+    const marge = (nombreOuNul(p.margeSecurite) ?? 0) > 0 && AVEC_MARGE.has(cle) ? ' (marge comprise)' : '';
+    liste.push({ cle, valeur: v, texte: `${texteBesoin(cle, v, alveoles)}${marge}` });
   }
   return liste;
 }

@@ -1088,6 +1088,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     setRepli3d(message);
   }, []);
 
+  // T120 : la 3D passe d'une saison à l'autre et propose de créer celle qui manque.
+  const temps3d = useMemo(
+    () => ({ saisons: saisons ?? [], surVoirSaison: setSaisonId, ...(surOnglet === undefined ? {} : { surCreerSaison: () => { allerVers('saisons', surOnglet); } }) }),
+    [saisons, surOnglet],
+  );
+
   const lignesVisibles = useMemo(() => {
     if (plan === null) return [];
     const r: { ligne: LignePlan; index: number; place: number }[] = [];
@@ -1223,7 +1229,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           {repli3d}
         </p>
       )}
-      {en3d && porte !== null && <vue3d.Vue plan={plan} surRetour={fermer3d} surEchec={echec3d} gerant={gerant} surModifierPlan={modifierPlan} porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} rangement={rangement} surPlanter={gerant && !lectureSeule ? planterIci : undefined} surDicter={surDicter === undefined ? undefined : dicterIci} aMontrer={aMontrer} {...(surFermerRangement === undefined ? {} : { surFermerRangement })} />}
+      {en3d && porte !== null && <vue3d.Vue plan={plan} surRetour={fermer3d} surEchec={echec3d} gerant={gerant} surModifierPlan={modifierPlan} porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} rangement={rangement} surPlanter={gerant && !lectureSeule ? planterIci : undefined} surDicter={surDicter === undefined ? undefined : dicterIci} aMontrer={aMontrer} temps={temps3d} {...(surFermerRangement === undefined ? {} : { surFermerRangement })} />}
       {EditeurPlacement !== null && utilisateurId !== undefined && porte !== null && (
         <EditeurPlacement
           key={fermeId}

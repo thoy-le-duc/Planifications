@@ -1,0 +1,287 @@
+/* T120 : le temps en mois (au téléphone en bas de la scène, à la place de la ligne repliée) et « À prévoir ». */
+.plan3d-temps {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  /* Sur ordinateur, dans le coin : le milieu de la scène reste à la ferme (et aux clics sur ses planches). */
+  align-items: flex-start;
+  gap: var(--espace-s);
+  padding: var(--espace-s) var(--espace-s) calc(var(--barre-3d, env(safe-area-inset-bottom, 0px)) + var(--espace-s));
+  pointer-events: none;
+}
+
+.plan3d-temps > *,
+.temps-ligne > * {
+  pointer-events: auto;
+}
+
+.temps-ligne {
+  display: flex;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.temps-bouton {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--couleur-trait);
+  border-radius: var(--rayon-bouton);
+  /* Sans flou d'arrière-plan : il se recalculerait à chaque image d'un vol, par-dessus la toile. */
+  /* Ni ombre ni transparence : la semaine change à chaque image du déroulé, par-dessus la toile. */
+  background: var(--couleur-surface);
+  color: var(--couleur-foret);
+  font: inherit;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+/* Largeur fixe et mise en page contenue : changer de semaine ne remet rien d'autre en page. */
+.temps-mois {
+  width: 14.5em;
+  contain: layout paint;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.temps-bouton[aria-current='date'],
+.temps-prevoir[aria-expanded='true'] {
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+}
+
+.temps-absente,
+.temps-grille,
+.plan3d-aprevoir {
+  border: 1px solid var(--couleur-trait);
+  border-radius: var(--rayon-carte, 18px);
+  background: color-mix(in srgb, var(--couleur-surface) 96%, transparent);
+  box-shadow: var(--ombre-carte);
+}
+
+.temps-absente {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-s);
+  margin: 0;
+  padding: var(--espace-s) var(--espace-m);
+}
+
+.temps-grille {
+  width: 100%;
+  max-width: 420px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--espace-m);
+}
+
+.temps-grille h3 {
+  margin: var(--espace-s) 0 4px;
+}
+
+.temps-grille ul {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.temps-grille li .temps-bouton {
+  width: 100%;
+  padding: 0 2px;
+  font-size: 13px;
+}
+
+.temps-creer {
+  width: 100%;
+  margin-top: var(--espace-m);
+}
+
+.plan3d-aprevoir {
+  width: 100%;
+  max-width: 420px;
+  max-height: 58%;
+  min-height: 0;
+  margin-top: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--espace-m) var(--espace-m);
+}
+
+.plan3d-aprevoir header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espace-s);
+  margin: 0 calc(-1 * var(--espace-m));
+  padding: var(--espace-s) var(--espace-m);
+  background: var(--couleur-surface);
+}
+
+.plan3d-aprevoir h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.plan3d-aprevoir ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aprevoir-culture,
+.aprevoir-ligne {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px var(--espace-s);
+  padding: 6px var(--espace-s);
+  border: 0;
+  border-top: 1px solid var(--couleur-trait);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.aprevoir-culture {
+  font-size: 1.05rem;
+}
+
+.aprevoir-culture strong {
+  color: var(--couleur-foret);
+  font-size: 1rem;
+}
+
+.aprevoir-culture em {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+}
+
+.aprevoir-nom {
+  font-weight: 700;
+}
+
+.aprevoir-ligne {
+  padding-left: var(--espace-l, 20px);
+  font-size: 0.9rem;
+}
+
+.aprevoir-culture[aria-pressed='true'],
+.aprevoir-ligne[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--couleur-foret) 14%, transparent);
+}
+
+.aprevoir-fait {
+  font-size: 0.9rem;
+}
+
+/* La fiche d'une planche touchée passe devant le panneau, qui revient à sa fermeture. */
+.plan3d-fiche-planche ~ .plan3d-temps .plan3d-aprevoir {
+  display: none;
+}
+
+.aprevoir-culture strong,
+.aprevoir-detail {
+  flex-basis: 100%;
+}
+
+/*
+ * Au téléphone : un seul libellé de temps, en bas (T117 : le moins de commandes sur la scène). La barre du mois prend la
+ * place de la ligne repliée, qui ne garde que sa flèche, à droite ; dépliée, la barre du mois passe au-dessus.
+ */
+@media (max-width: 1023px) {
+  .plan3d-temps {
+    align-items: center;
+    justify-content: flex-end;
+    padding: calc(var(--espace-s) + 56px) 4px calc(env(safe-area-inset-bottom, 0px) + 2px);
+  }
+
+  .temps-ligne {
+    order: 2;
+    align-self: stretch;
+    padding-right: 48px;
+    justify-content: center;
+  }
+
+  .temps-ligne .temps-bouton {
+    padding: 0 6px;
+    font-size: 14px;
+    line-height: 1.15;
+  }
+
+  .temps-mois {
+    flex: 0 1 11.5em;
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .temps-prevoir {
+    white-space: nowrap;
+  }
+
+  .plan3d-aprevoir {
+    margin-top: 0;
+  }
+
+  .plan3d:has(.plan3d-temps)[data-replie='oui'] {
+    --barre-3d: calc(52px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .plan3d:has(.plan3d-temps)[data-replie='non'] .plan3d-temps {
+    padding-bottom: calc(var(--barre-3d) + 26px);
+  }
+
+  .plan3d:has(.plan3d-temps) .plan3d-ligne {
+    left: auto;
+    width: 52px;
+    height: calc(48px + env(safe-area-inset-bottom, 0px));
+    padding: 0 0 env(safe-area-inset-bottom, 0px);
+    border: 0;
+    background: transparent;
+    backdrop-filter: none;
+  }
+
+  .plan3d:has(.plan3d-temps) .plan3d-ligne::before {
+    content: none;
+  }
+
+  .plan3d:has(.plan3d-temps) .plan3d-ligne svg {
+    box-sizing: content-box;
+    padding: 11px;
+    border: 1px solid var(--couleur-trait);
+    border-radius: var(--rayon-bouton);
+    background: color-mix(in srgb, var(--couleur-surface) 92%, transparent);
+  }
+
+  /* La semaine de la barre reste lue (lecteurs d'écran) sans s'afficher : la barre du mois la dit. */
+  .plan3d:has(.plan3d-temps) .plan3d-ligne-semaine,
+  .plan3d:has(.plan3d-temps) .plan3d-outils > .plan3d-semaine {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-width: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Barre dépliée avec la fiche d'une planche ou les travaux du jour, posés juste au-dessus d'elle : la barre du mois monte en haut. */
+  .plan3d:has(.plan3d-fiche-planche, .plan3d-travaux)[data-replie='non'] .plan3d-temps {
+    justify-content: flex-start;
+    padding-top: calc(var(--espace-s) + 56px);
+  }
+
+  .plan3d:has(.plan3d-fiche-planche, .plan3d-travaux)[data-replie='non'] .temps-ligne {
+    order: 0;
+  }
+}

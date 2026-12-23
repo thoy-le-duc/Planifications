@@ -17,6 +17,13 @@ export interface BesoinsDeSerie {
 
 const DENSITE_INCOMPLETE = 'Aucun besoin calculé : la densité de l’itinéraire est incomplète.';
 
+/** Les graines comptées tiennent-elles compte du taux de germination ? (ni au mètre, ni à la volée, ni plants achetés) */
+export function compteLaGermination(parametres: Readonly<Record<string, unknown>> | null): boolean {
+  const mode = modeDe(parametres);
+  const facon = (parametres?.densite as { readonly facon?: unknown } | null | undefined)?.facon;
+  return mode === 'plant_maison' || (mode === 'semis_direct' && facon !== 'metre_lineaire' && facon !== 'volee');
+}
+
 /** Ce qui manque pour calculer les besoins d'un itinéraire (instantané de la série) et de sa variété. */
 export function donneesManquantes(parametres: Readonly<Record<string, unknown>> | null, variete: VarieteLue | undefined): readonly string[] {
   const mode = modeDe(parametres);
@@ -24,12 +31,22 @@ export function donneesManquantes(parametres: Readonly<Record<string, unknown>> 
   const densite = parametres.densite as { readonly facon?: unknown } | null | undefined;
   // Plants achetés : aucune graine. Semis à la volée : la dose est en grammes, ni graines ni poids de mille graines.
   if (mode === 'plant_achete' || (mode === 'semis_direct' && densite?.facon === 'volee')) return [];
-  const compteLaGermination = mode === 'plant_maison' || densite?.facon !== 'metre_lineaire';
-  if (variete === undefined) return [`Aucune variété choisie : pas de poids de semences${compteLaGermination ? ', germination comptée à 100 %' : ''}.`];
+  const germine = compteLaGermination(parametres);
+  if (variete === undefined) return [`Aucune variété choisie : pas de poids de semences${germine ? ', germination comptée à 100 %' : ''}.`];
   const manques: string[] = [];
   if (variete.pmgG === null) manques.push(`Poids de mille graines non renseigné pour ${variete.nom} : pas de poids de semences.`);
-  if (compteLaGermination && variete.germination === null) manques.push(`Taux de germination non renseigné pour ${variete.nom} : compté à 100 %.`);
+  if (germine && variete.germination === null) manques.push(`Taux de germination non renseigné pour ${variete.nom} : compté à 100 %.`);
   return manques;
+}
+
+/** L'étendue d'une série d'après ses occupations (avec la sorte de leur emplacement) : comme le formulaire, des pains en contenants, sinon des centimètres de planche. */
+export function etendueDe(parametres: Readonly<Record<string, unknown>> | null, occupations: readonly LigneLocale[]): number {
+  const quantites = (gouttiere: boolean): number[] =>
+    occupations.flatMap((o) => {
+      const q = o.longueur_m ?? o.nombre_places;
+      return (o.sorte === 'gouttiere') === gouttiere && typeof q === 'number' && q > 0 ? [q] : [];
+    });
+  return enContenants(parametres) ? quantites(true).reduce((t, n) => t + n, 0) : Math.round(sommeLongueurs(quantites(false)) * 100);
 }
 
 export async function lireBesoinsSerie(porte: PorteDonnees, serieId: string): Promise<BesoinsDeSerie | null> {
@@ -44,13 +61,7 @@ export async function lireBesoinsSerie(porte: PorteDonnees, serieId: string): Pr
   const serie = series[0];
   if (serie === undefined) return null;
   const parametres = objetJson(typeof serie.parametres === 'string' ? serie.parametres : null);
-  const quantites = (gouttiere: boolean): number[] =>
-    occupations.flatMap((o) => {
-      const q = o.longueur_m ?? o.nombre_places;
-      return (o.sorte === 'gouttiere') === gouttiere && typeof q === 'number' && q > 0 ? [q] : [];
-    });
-  // Comme le formulaire : des pains en contenants, sinon des centimètres de planche.
-  const etendue = enContenants(parametres) ? quantites(true).reduce((t, n) => t + n, 0) : Math.round(sommeLongueurs(quantites(false)) * 100);
+  const etendue = etendueDe(parametres, occupations);
   const liste = parametres === null ? [] : besoins(parametres, variete ?? undefined, etendue);
   const manques = donneesManquantes(parametres, variete ?? undefined);
   return {
