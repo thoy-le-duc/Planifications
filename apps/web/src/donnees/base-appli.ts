@@ -10,8 +10,7 @@ import type { SessionConnexion } from '../connexion/session.ts';
 import type { EtatSynchro } from './connecteur.ts';
 import { ETAT_DONNEES_INITIAL, type EtatDonnees, type PoigneeDonnees } from './etat-appli.ts';
 import { lireFermes, suivreFermeActive } from './ferme-active.ts';
-import { effacerFermesQuittees } from './fermes-quittees.ts';
-import type { StockageFermes } from './cles-par-ferme.ts';
+import { effacerFermesQuittees, type StockageFermes } from './fermes-quittees.ts';
 import { compterEcrituresEnAttente, ouvrirBaseLocale, synchroniser, type Synchro } from './ouvrir.ts';
 
 const SQL_GERANT = `SELECT 1 AS n FROM membre WHERE utilisateur_id = ? AND ferme_id = ? AND role = 'gerant' AND etat = 'accepte' AND supprime_le IS NULL`;

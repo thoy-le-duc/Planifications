@@ -10,8 +10,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { cleInstantane } from '../ecrans/aujourdhui/cle-instantane.ts';
 import { garderPhrase, phrasesGardees, type PhraseGardee } from '../ecrans/dicter/attente.ts';
 import { cleInstantanePlan } from '../ecrans/plan/cle-instantane.ts';
-import { CLES_CONNUES, cleHistoriqueImport, cleModelesImport, cleRepliDemarrer, fermesRangees } from './cles-par-ferme.ts';
-import { effacerFermesQuittees } from './fermes-quittees.ts';
+import { CLES_CONNUES, cleHistoriqueImport, cleModelesImport, cleRepliDemarrer } from './cles-par-ferme.ts';
+import { effacerFermesQuittees, fermesRangees } from './fermes-quittees.ts';
 
 const MOI = '0192f0c1-0000-7000-8000-0000000000a1';
 const AUTRE = '0192f0c1-0000-7000-8000-0000000000a2';
