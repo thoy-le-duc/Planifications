@@ -180,7 +180,7 @@ const LIBELLES_DES_CHAMPS: Readonly<Record<string, string>> = {
   statut: 'statut',
   rotation_acceptee: 'décision de rotation',
   plantation_id: 'plantation',
-  evenement_id: 'couverture',
+  evenement_id: 'bâchage',
   nom: 'nom',
   libelle: 'nom du type',
   masque: 'affichage',
