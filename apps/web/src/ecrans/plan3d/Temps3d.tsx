@@ -104,16 +104,17 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
     setChoix(null);
   }
 
-  // Marques : tout ce qui est à prévoir (liseré), ce qui est choisi en plus (voile).
-  const marquees = prevoir && donnees !== null ? [...new Set(donnees.operations.flatMap((o) => o.planches.map((p) => p.id)))] : [];
-  const cles = `${marquees.join(',')}|${choix?.planches.join(',') ?? ''}`;
+  // Marques : tout ce qui est à prévoir (liseré) ; une culture ou une ligne choisie ressort seule (voile).
+  const toutes = donnees === null ? [] : [...donnees.operations, ...donnees.perennes].flatMap((o) => o.planches.map((p) => p.id));
+  const marquees = prevoir && donnees !== null ? [...new Set(choix?.planches ?? toutes)] : [];
+  const cles = `${marquees.join(',')}|${choix === null ? '' : 'voile'}`;
   const volumesRef = useRef(volumes);
   useLayoutEffect(() => {
     volumesRef.current = volumes;
   }, [volumes]);
   useEffect(() => {
-    const [toutes = '', choisies = ''] = cles.split('|');
-    const ids = toutes === '' ? [] : toutes.split(',');
+    const [liste = '', voile = ''] = cles.split('|');
+    const ids = liste === '' ? [] : liste.split(',');
     const toile = toileRef.current;
     if (toile !== null) toile.dataset.planchesMarquees = String(ids.length);
     if (ids.length === 0) return undefined;
@@ -121,7 +122,7 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
     surMarquage(
       ids.map((id) => {
         const v = volumesRef.current.find((x) => x.id === id);
-        return v === undefined ? null : <Fragment key={id}>{surbrillance(butte, { ...v, hauteur: v.hauteurRendue }, choisies.split(',').includes(id))}</Fragment>;
+        return v === undefined ? null : <Fragment key={id}>{surbrillance(butte, { ...v, hauteur: v.hauteurRendue }, voile !== '')}</Fragment>;
       }),
     );
     return () => {
@@ -147,6 +148,12 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
       return meilleureVueDeFerme(points, champDegres, cadre.width / cadre.height, azimut, reserve)?.pose ?? depart;
     });
   };
+
+  // La grille s'ouvre sur le mois affiché, une fois : ensuite, le doigt la fait défiler.
+  const grille = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (ouvert === 'mois') grille.current?.querySelector('[aria-current="date"]')?.scrollIntoView({ block: 'center' });
+  }, [ouvert]);
 
   const tousLesMois = moisDesSaisons(saisons);
   const annees = [...new Set(tousLesMois.map((m) => m.slice(0, 4)))];
@@ -180,7 +187,7 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
         </p>
       )}
       {ouvert === 'mois' && (
-        <div className="temps-grille" role="group" aria-label="Aller à un mois">
+        <div ref={grille} className="temps-grille" role="group" aria-label="Aller à un mois">
           {annees.map((a) => (
             <div key={a}>
               <h3>{a}</h3>
@@ -194,7 +201,6 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
                       className="temps-bouton"
                       aria-current={m === mois ? 'date' : undefined}
                       aria-label={libelleMois(m)}
-                      ref={m === mois ? (b) => b?.scrollIntoView({ block: 'center' }) : undefined}
                       onClick={() => {
                         setOuvert('rien');
                         const cible = allerAuMois(saisons, plan.saison.id, m);

@@ -1,6 +1,6 @@
 /**
  * T120 — « À prévoir » : les semis et plantations d'une période, avec leurs quantités, et le total
- * par culture et variété. Les quantités viennent de `besoinsSerie` (T05) : entiers, chaque série
+ * par culture et variété. Plants achetés et mottes élevées ici restent séparés. Les quantités viennent de `besoinsSerie` (T05) : entiers, chaque série
  * arrondie comme au formulaire, puis additionnée telle quelle. Grammes (en dixièmes), graines et
  * plants sont des totaux distincts. Une série dont une donnée manque est listée à part et n'est
  * jamais comptée zéro ; un total qui serait incomplet dans une unité n'est pas donné.
@@ -30,6 +30,8 @@ export interface SerieAPrevoir {
   readonly faites: ReadonlySet<SorteAPrevoir>;
 }
 
+export type OriginePlants = 'achat' | 'maison';
+
 export interface OperationAPrevoir {
   readonly serieId: Id<'Serie'>;
   readonly especeId: Id<'Espece'>;
@@ -41,8 +43,14 @@ export interface OperationAPrevoir {
   readonly graines?: number;
   /** Poids des semences en dixièmes de gramme ; absent sans poids de mille graines. */
   readonly poidsDg?: number;
-  /** Plants à mettre en place, marge comprise. */
-  readonly plants?: number;
+  /** Plantation : plants achetés ou élevés ici ; `null` : l'itinéraire ne le dit pas. */
+  readonly origine?: OriginePlants | null;
+  /** Plants à acheter, marge comprise. */
+  readonly plantsAAcheter?: number;
+  /** Mottes élevées ici à planter, marge comprise : jamais additionnées aux plants achetés. */
+  readonly mottesAPlanter?: number;
+  /** Semaine du semis en pépinière des mottes à planter. */
+  readonly semisLe?: SemaineIso;
   /** `'quantite'` : rien ne se calcule pour cette série. */
   readonly manque: 'quantite' | null;
 }
@@ -52,7 +60,10 @@ export interface TotalAPrevoir {
   readonly varieteId: Id<'Variete'> | null;
   readonly graines?: number;
   readonly poidsDg?: number;
-  readonly plants?: number;
+  readonly plantsAAcheter?: number;
+  readonly mottesAPlanter?: number;
+  /** Semaines de semis en pépinière des plants maison à planter, dans l'ordre. */
+  readonly semisMaison?: readonly SemaineIso[];
   /** Séries comptées dans les totaux. */
   readonly series: number;
   /** Séries de la période laissées de côté (donnée manquante). */
@@ -69,15 +80,14 @@ export interface APrevoir {
   readonly faites: number;
 }
 
-type Unite = 'graines' | 'poidsDg' | 'plants';
+type Unite = 'graines' | 'poidsDg' | 'plantsAAcheter' | 'mottesAPlanter';
 type Quantites = Partial<Record<Unite, number>>;
 
-/** Les unités que chaque sorte d'opération doit donner : une absente rend le total incomplet. */
-const UNITES: Readonly<Record<SorteAPrevoir, readonly Unite[]>> = {
-  semis_direct: ['graines', 'poidsDg'],
-  semis_pepiniere: ['graines', 'poidsDg'],
-  plantation: ['plants'],
-};
+/** Les unités qu'une opération doit donner : une absente rend le total incomplet. */
+function unites(sorte: SorteAPrevoir, origine: OriginePlants | null): readonly Unite[] {
+  if (sorte !== 'plantation') return ['graines', 'poidsDg'];
+  return origine === 'achat' ? ['plantsAAcheter'] : ['mottesAPlanter'];
+}
 
 function semences(b: BesoinsSerie): Quantites {
   return {
@@ -87,12 +97,14 @@ function semences(b: BesoinsSerie): Quantites {
   };
 }
 
-/** Plants à mettre en place, marge comprise (les mottes préparées pour le plant maison). */
-function plantsAPlanter(it: ItineraireBesoins, b: BesoinsSerie): Quantites {
-  if (b.mode === 'plant_achete') return { plants: b.plantsACommander };
-  if (b.mode === 'plant_maison') return { plants: b.mottesAPlanter * (it.mode === 'plant_maison' ? it.plantsParMotte : 1) };
+/** Ce qu'il y a à planter, marge comprise, comme la fiche d'une planche le dit (T05). */
+function aPlanter(b: BesoinsSerie): Quantites {
+  if (b.mode === 'plant_achete') return { plantsAAcheter: b.plantsACommander };
+  if (b.mode === 'plant_maison') return { mottesAPlanter: b.mottesAPlanter };
   return {};
 }
+
+const origineDe = (mode: ModeItineraire | null): OriginePlants | null => (mode === 'plant_achete' ? 'achat' : mode === 'plant_maison' ? 'maison' : null);
 
 /** Les besoins de la série, ou `null` si une donnée manque. */
 function besoinsDe(s: SerieAPrevoir): BesoinsSerie | null {
@@ -119,13 +131,16 @@ interface Cumul {
   /** Unités pour lesquelles une opération comptée ne donne rien : le total serait trop faible. */
   readonly trouees: Set<Unite>;
   readonly series: Set<Id<'Serie'>>;
+  /** Semaines de semis des plants maison, par 'année-semaine'. */
+  readonly semisMaison: Map<string, SemaineIso>;
   readonly incompletes: Set<Id<'Serie'>>;
 }
 
 function total(c: Cumul): TotalAPrevoir {
   const sommes: Quantites = {};
   for (const [unite, valeur] of Object.entries(c.sommes) as [Unite, number][]) if (!c.trouees.has(unite)) sommes[unite] = valeur;
-  return { especeId: c.especeId, varieteId: c.varieteId, ...sommes, series: c.series.size, incompletes: c.incompletes.size };
+  const semis = [...c.semisMaison].sort(([a], [b]) => a.localeCompare(b)).map(([, s]) => s);
+  return { especeId: c.especeId, varieteId: c.varieteId, ...sommes, ...(semis.length === 0 ? {} : { semisMaison: semis }), series: c.series.size, incompletes: c.incompletes.size };
 }
 
 /** Les semis et plantations prévus du `du` au `au` compris. */
@@ -141,14 +156,16 @@ export function aPrevoir(series: readonly SerieAPrevoir[], { du, au }: { readonl
         faites += 1;
         continue;
       }
-      const quantites: Quantites = b === null || s.itineraire === null ? {} : sorte === 'plantation' ? plantsAPlanter(s.itineraire, b) : semences(b);
+      const quantites: Quantites = b === null ? {} : sorte === 'plantation' ? aPlanter(b) : semences(b);
+      const origine = sorte === 'plantation' ? origineDe(s.mode) : null;
+      const semisLe = origine === 'maison' && s.semisPepiniere !== null ? semaineIso(s.semisPepiniere) : undefined;
       const manque = Object.keys(quantites).length === 0 ? 'quantite' : null;
-      operations.push({ serieId: s.serieId, especeId: s.especeId, varieteId: s.varieteId, sorte, date, semaine: semaineIso(date), ...quantites, manque });
+      operations.push({ serieId: s.serieId, especeId: s.especeId, varieteId: s.varieteId, sorte, date, semaine: semaineIso(date), ...quantites, ...(sorte === 'plantation' ? { origine } : {}), ...(semisLe === undefined ? {} : { semisLe }), manque });
 
       const cle = `${s.especeId}|${s.varieteId ?? ''}`;
       let c = cumuls.get(cle);
       if (c === undefined) {
-        c = { especeId: s.especeId, varieteId: s.varieteId, sommes: {}, trouees: new Set(), series: new Set(), incompletes: new Set() };
+        c = { especeId: s.especeId, varieteId: s.varieteId, sommes: {}, trouees: new Set(), series: new Set(), semisMaison: new Map(), incompletes: new Set() };
         cumuls.set(cle, c);
       }
       if (manque !== null) {
@@ -156,7 +173,8 @@ export function aPrevoir(series: readonly SerieAPrevoir[], { du, au }: { readonl
         continue;
       }
       c.series.add(s.serieId);
-      for (const unite of UNITES[sorte]) {
+      if (semisLe !== undefined) c.semisMaison.set(`${String(semisLe.annee)}-${String(semisLe.semaine).padStart(2, '0')}`, semisLe);
+      for (const unite of unites(sorte, origine)) {
         const valeur = quantites[unite];
         if (valeur === undefined) c.trouees.add(unite);
         else c.sommes[unite] = (c.sommes[unite] ?? 0) + valeur;

@@ -65,7 +65,7 @@ async function panneau(donnees: AffichageAPrevoir): Promise<string> {
     racine.render(createElement(APrevoir, { mois: '2027-04', donnees, choisi: null, surChoisir: () => undefined, surFermer: () => undefined }));
     await Promise.resolve();
   });
-  const texte = (conteneur.textContent ?? '').replace(/\s+/g, ' ');
+  const texte = conteneur.textContent.replace(/\s+/g, ' ');
   act(() => {
     racine.unmount();
   });
@@ -81,9 +81,9 @@ describe('T120 : ce que dit « À prévoir »', () => {
   it('plants à acheter et plants maison séparés ; germination inconnue et grammes absents dits', async () => {
     const t = await panneau(await lire('2027-04'));
     expect(t).toContain('44 plants à acheter (marge comprise)');
-    expect(t).toContain('22 mottes à planter (marge comprise)');
+    expect(t).toContain('44 mottes à planter (marge comprise)');
     expect(t).toMatch(/plants maison \(semés en S08\)/);
-    expect(t).not.toContain('66 plants');
+    expect(t).not.toContain('88 ');
     expect(t).toContain('germination inconnue, prévoir plus');
     expect(t).toContain('Poids de mille graines non renseigné pour Sans fiche');
   });
@@ -101,7 +101,7 @@ describe('T120 : ce que dit « À prévoir »', () => {
   it('la fiche T119 dit « marge comprise » avec les mêmes mots', () => {
     const textes = besoins(achat, undefined, 1000).map((b) => b.texte);
     expect(textes).toContain('44 plants à acheter (marge comprise)');
-    expect(besoins(maison, undefined, 1000).map((b) => b.texte)).toContain('22 mottes à planter (marge comprise)');
+    expect(besoins(maison, undefined, 1000).map((b) => b.texte)).toContain('44 mottes à planter (marge comprise)');
     expect(besoins({ ...achat, margeSecurite: 0 }, undefined, 1000).map((b) => b.texte)).toContain('40 plants à acheter');
   });
 });

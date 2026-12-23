@@ -35,7 +35,8 @@ describe('lireAPrevoir sur la démo', () => {
     expect(semis.every((o) => o.sorte === 'semis_direct' && (o.poidsDg ?? 0) > 0 && o.planches.length > 0 && o.date.startsWith(mois))).toBe(true);
     expect(carottes?.poidsDg).toBe(semis.reduce((t, o) => t + (o.poidsDg ?? 0), 0));
     const tomates = r.cultures.find((c) => c.culture === 'Tomate');
-    expect(tomates?.plants ?? 0).toBeGreaterThan(0);
+    expect(tomates?.mottesAPlanter ?? 0).toBeGreaterThan(0);
+    expect(tomates?.plantsAAcheter).toBeUndefined();
     expect(r.operations.some((o) => o.culture === 'Tomate' && o.sorte === 'plantation')).toBe(true);
   });
 

@@ -36,6 +36,18 @@ export function bornesDuMois(mois: string): { readonly du: DateCalendaire; reado
   return { du, au: ajouterJours(`${moisSuivant(mois)}-01` as DateCalendaire, -1) };
 }
 
+/** Le lundi de la première semaine du mois : celle de son premier jeudi (convention ISO). */
+function premierLundi(mois: string): DateCalendaire {
+  const { annee, semaine } = semaineIso(`${mois}-01` as DateCalendaire);
+  const lundi = lundiDeSemaine(annee, semaine);
+  return moisDeSemaine(lundi) === mois ? lundi : ajouterJours(lundi, 7);
+}
+
+/** Les semaines d'un mois, entières : du lundi de la première au dimanche de la dernière. */
+export function periodeDuMois(mois: string): { readonly du: DateCalendaire; readonly au: DateCalendaire } {
+  return { du: premierLundi(mois), au: ajouterJours(premierLundi(moisSuivant(mois)), -1) };
+}
+
 /** La saison qui a la semaine de ce lundi : celle d'abord ouverte, sinon celle du jeudi, sinon une qui la touche. */
 function saisonDeSemaine(saisons: readonly SaisonPlan[], courante: string, lundi: string): SaisonPlan | null {
   const dimanche = plus(lundi, 6);
@@ -55,12 +67,18 @@ export function semaineVoisine(saisons: readonly SaisonPlan[], courante: string,
   if (ici !== undefined) return { sorte: 'semaine', saisonId: courante, lundi: ici };
   const bord = lundis[rang] ?? '';
   const lundi = plus(bord, 7 * sens);
-  const saison = saisonDeSemaine(
-    saisons.filter((s) => s.id !== courante),
-    courante,
-    lundi,
-  );
-  return saison === null ? { sorte: 'absente', annee: plus(lundi, 3).slice(0, 4) } : { sorte: 'semaine', saisonId: saison.id, lundi };
+  const autres = saisons.filter((s) => s.id !== courante);
+  const saison = saisonDeSemaine(autres, courante, lundi);
+  if (saison !== null) return { sorte: 'semaine', saisonId: saison.id, lundi };
+  // Saisons non jointives (mars à octobre) : la suivante s'ouvre à son début, la précédente à sa fin.
+  const loin = autres.filter((s) => (sens === 1 ? s.debut > bord : s.fin < bord)).sort((a, b) => sens * a.debut.localeCompare(b.debut))[0];
+  if (loin !== undefined) {
+    const { annee, semaine } = semaineIso((sens === 1 ? loin.debut : loin.fin) as DateCalendaire);
+    return { sorte: 'semaine', saisonId: loin.id, lundi: lundiDeSemaine(annee, semaine) };
+  }
+  // L'année qui manque : celle de la semaine d'à côté, ou la suivante si elle a déjà sa saison.
+  const annee = Number(plus(lundi, 3).slice(0, 4));
+  return { sorte: 'absente', annee: String(saisons.some((s) => s.debut.startsWith(String(annee))) ? annee + sens : annee) };
 }
 
 /** Indice de la semaine de ce lundi ; hors de la saison, la plus proche. */
@@ -83,9 +101,6 @@ export function allerAuMois(saisons: readonly SaisonPlan[], courante: string, mo
   const avec = saisons.filter((s) => s.debut <= au && s.fin >= du);
   const saison = avec.find((s) => s.id === courante && s.debut <= quinze && quinze <= s.fin) ?? avec.find((s) => s.debut <= quinze && quinze <= s.fin) ?? avec[0];
   if (saison === undefined) return null;
-  // La semaine du 1er, sauf si son jeudi est encore dans le mois d'avant.
-  const { annee, semaine } = semaineIso(du);
-  const premier = lundiDeSemaine(annee, semaine);
-  const lundi = moisDeSemaine(premier) === mois ? premier : plus(premier, 7);
+  const lundi = premierLundi(mois);
   return { saisonId: saison.id, lundi };
 }

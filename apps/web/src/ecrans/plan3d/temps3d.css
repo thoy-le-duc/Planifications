@@ -1,4 +1,4 @@
-/* T120 : le temps en mois, sous « ‹ Plan » et « Afficher », et « À prévoir » en bas de la scène. */
+/* T120 : le temps en mois (au téléphone en bas de la scène, à la place de la ligne repliée) et « À prévoir ». */
 .plan3d-temps {
   position: absolute;
   inset: 0;
@@ -183,4 +183,89 @@
 /* La fiche d'une planche touchée passe devant le panneau, qui revient à sa fermeture. */
 .plan3d-scene:has(.plan3d-fiche-planche) .plan3d-aprevoir {
   display: none;
+}
+
+.aprevoir-culture strong,
+.aprevoir-detail {
+  flex-basis: 100%;
+}
+
+/*
+ * Au téléphone : un seul libellé de temps, en bas (T117 : le moins de commandes sur la scène). La barre du mois prend la
+ * place de la ligne repliée, qui ne garde que sa flèche, à droite ; dépliée, la barre du mois passe au-dessus.
+ */
+@media (max-width: 1023px) {
+  .plan3d-temps {
+    justify-content: flex-end;
+    padding: calc(var(--espace-s) + 56px) 4px calc(env(safe-area-inset-bottom, 0px) + 2px);
+  }
+
+  .temps-ligne {
+    order: 2;
+    align-self: stretch;
+    padding-right: 48px;
+    justify-content: center;
+  }
+
+  .temps-ligne .temps-bouton {
+    padding: 0 6px;
+    font-size: 14px;
+    line-height: 1.15;
+  }
+
+  .temps-mois {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .temps-prevoir {
+    white-space: nowrap;
+  }
+
+  .plan3d-aprevoir {
+    margin-top: 0;
+  }
+
+  .plan3d:has(.plan3d-temps)[data-replie='oui'] {
+    --barre-3d: calc(52px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .plan3d:has(.plan3d-temps)[data-replie='non'] .plan3d-temps {
+    padding-bottom: calc(var(--barre-3d) + 26px);
+  }
+
+  .plan3d:has(.plan3d-temps) .plan3d-ligne {
+    left: auto;
+    width: 52px;
+    height: calc(48px + env(safe-area-inset-bottom, 0px));
+    padding: 0 0 env(safe-area-inset-bottom, 0px);
+    border: 0;
+    background: transparent;
+    backdrop-filter: none;
+  }
+
+  .plan3d:has(.plan3d-temps) .plan3d-ligne::before {
+    content: none;
+  }
+
+  .plan3d:has(.plan3d-temps) .plan3d-ligne svg {
+    box-sizing: content-box;
+    padding: 11px;
+    border: 1px solid var(--couleur-trait);
+    border-radius: var(--rayon-bouton);
+    background: color-mix(in srgb, var(--couleur-surface) 92%, transparent);
+  }
+
+  /* La semaine de la barre reste lue (lecteurs d'écran) sans s'afficher : la barre du mois la dit. */
+  .plan3d:has(.plan3d-temps) .plan3d-ligne-semaine,
+  .plan3d:has(.plan3d-temps) .plan3d-outils > .plan3d-semaine {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-width: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }

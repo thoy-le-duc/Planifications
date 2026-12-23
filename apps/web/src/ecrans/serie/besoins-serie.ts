@@ -17,6 +17,13 @@ export interface BesoinsDeSerie {
 
 const DENSITE_INCOMPLETE = 'Aucun besoin calculé : la densité de l’itinéraire est incomplète.';
 
+/** Les graines comptées tiennent-elles compte du taux de germination ? (ni au mètre, ni à la volée, ni plants achetés) */
+export function compteLaGermination(parametres: Readonly<Record<string, unknown>> | null): boolean {
+  const mode = modeDe(parametres);
+  const facon = (parametres?.densite as { readonly facon?: unknown } | null | undefined)?.facon;
+  return mode === 'plant_maison' || (mode === 'semis_direct' && facon !== 'metre_lineaire' && facon !== 'volee');
+}
+
 /** Ce qui manque pour calculer les besoins d'un itinéraire (instantané de la série) et de sa variété. */
 export function donneesManquantes(parametres: Readonly<Record<string, unknown>> | null, variete: VarieteLue | undefined): readonly string[] {
   const mode = modeDe(parametres);
@@ -24,11 +31,11 @@ export function donneesManquantes(parametres: Readonly<Record<string, unknown>> 
   const densite = parametres.densite as { readonly facon?: unknown } | null | undefined;
   // Plants achetés : aucune graine. Semis à la volée : la dose est en grammes, ni graines ni poids de mille graines.
   if (mode === 'plant_achete' || (mode === 'semis_direct' && densite?.facon === 'volee')) return [];
-  const compteLaGermination = mode === 'plant_maison' || densite?.facon !== 'metre_lineaire';
-  if (variete === undefined) return [`Aucune variété choisie : pas de poids de semences${compteLaGermination ? ', germination comptée à 100 %' : ''}.`];
+  const germine = compteLaGermination(parametres);
+  if (variete === undefined) return [`Aucune variété choisie : pas de poids de semences${germine ? ', germination comptée à 100 %' : ''}.`];
   const manques: string[] = [];
   if (variete.pmgG === null) manques.push(`Poids de mille graines non renseigné pour ${variete.nom} : pas de poids de semences.`);
-  if (compteLaGermination && variete.germination === null) manques.push(`Taux de germination non renseigné pour ${variete.nom} : compté à 100 %.`);
+  if (germine && variete.germination === null) manques.push(`Taux de germination non renseigné pour ${variete.nom} : compté à 100 %.`);
   return manques;
 }
 
