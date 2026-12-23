@@ -39,7 +39,7 @@ import type { Silhouette } from './silhouettes.ts';
 
 /** Triangles des plants proches, au plus, selon la qualité et la largeur de l'écran. */
 export const ENVELOPPE_PLANTS: Readonly<Record<DetailPlant, { readonly large: number; readonly etroit: number }>> = {
-  belle: { large: 90_000, etroit: 60_000 },
+  belle: { large: 110_000, etroit: 80_000 },
   champ: { large: 20_000, etroit: 14_000 },
 };
 /** Mailles d'un tronçon du couvert, le long et en travers. */
