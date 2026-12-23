@@ -129,3 +129,19 @@ export const lienAcces = securite.table(
     index('lien_acces_expire_idx').on(t.expireLe),
   ],
 );
+
+/**
+ * Créateur de chaque ferme (T125) : un autre gérant ne peut ni le retirer ni le rétrograder ; il
+ * transmet ce statut s'il part. Hors de `ferme`, qui descend sur les téléphones. Sans ligne ici,
+ * c'est l'auteur de la plus ancienne adhésion de gérant : apps/api/src/auth/createur.ts l'enregistre
+ * avant tout changement de rôle. Jamais publiée ni exportée.
+ */
+export const fermeCreateur = securite.table('ferme_createur', {
+  fermeId: uuid('ferme_id')
+    .primaryKey()
+    .references(() => ferme.id),
+  utilisateurId: uuid('utilisateur_id')
+    .notNull()
+    .references(() => utilisateur.id),
+  modifieLe: timestamp('modifie_le', { withTimezone: true, mode: 'date' }).notNull(),
+});

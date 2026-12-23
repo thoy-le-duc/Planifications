@@ -68,6 +68,7 @@ Sans `DATABASE_URL`, les tests d'intégration sont sautés en local (avec un ave
 | `migrations/0050_*.sql` | Migration personnalisée (T107) : rôle `agent_lecture` du serveur MCP, connexion sans mot de passe tant que l'exploitant n'en pose pas un, `default_transaction_read_only = on`, `SELECT` seul sur `public` (droits par défaut pour les tables suivantes), retiré sur `code_connexion` et `jeton_renouvellement`. Création tolérante aux migrations simultanées de plusieurs bases. Aucune donnée touchée |
 | `migrations/0051_*.sql` | Migration personnalisée (T107, relecture) : fonctions d'objets binaires (`lo_create`, `lo_creat`, `lo_from_bytea`, `lo_put`, `lowrite`, `lo_import`) et `pg_logical_emit_message` (signatures lues dans `pg_proc`) retirées à PUBLIC, `pg_logical_emit_message` rendue aux rôles de réplication non superutilisateurs (PowerSync), avertissement avec l'erreur si un droit n'a pas pu être retiré ou rendu (Neon) ; `agent_lecture` : 3 connexions au plus, `statement_timeout` 10 s, `idle_in_transaction_session_timeout` 30 s, `idle_session_timeout` 10 min. Aucune donnée touchée |
 | `migrations/0054_*.sql` | Généré par drizzle-kit (T124) : `securite.lien_acces`, liens d'invitation et de remise à zéro (empreinte du jeton seule) |
+| `migrations/0056_*.sql` | Généré par drizzle-kit (T125) : `securite.ferme_createur`. Seule retouche : le créateur des fermes existantes, l'auteur de la plus ancienne adhésion de gérant |
 
 Ne jamais modifier une migration déjà fusionnée : on en ajoute une nouvelle.
 
