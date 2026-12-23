@@ -69,6 +69,7 @@ Sans `DATABASE_URL`, les tests d'intégration sont sautés en local (avec un ave
 | `migrations/0051_*.sql` | Migration personnalisée (T107, relecture) : fonctions d'objets binaires (`lo_create`, `lo_creat`, `lo_from_bytea`, `lo_put`, `lowrite`, `lo_import`) et `pg_logical_emit_message` (signatures lues dans `pg_proc`) retirées à PUBLIC, `pg_logical_emit_message` rendue aux rôles de réplication non superutilisateurs (PowerSync), avertissement avec l'erreur si un droit n'a pas pu être retiré ou rendu (Neon) ; `agent_lecture` : 3 connexions au plus, `statement_timeout` 10 s, `idle_in_transaction_session_timeout` 30 s, `idle_session_timeout` 10 min. Aucune donnée touchée |
 | `migrations/0054_*.sql` | Généré par drizzle-kit (T124) : `securite.lien_acces`, liens d'invitation et de remise à zéro (empreinte du jeton seule) |
 | `migrations/0055_*.sql` | Généré par drizzle-kit (T105) : table `securite.appel_assistant` (un appel au modèle de dictée : compte, instant, nombre de jetons ; jamais la phrase) et ses deux index. Additive ; retour en arrière : `DROP TABLE securite.appel_assistant`, seuls les compteurs partent |
+| `migrations/0056_*.sql` | Généré par drizzle-kit (T125) : `securite.ferme_createur`. Seule retouche : le créateur des fermes existantes, l'auteur de la plus ancienne adhésion de gérant |
 
 Ne jamais modifier une migration déjà fusionnée : on en ajoute une nouvelle.
 

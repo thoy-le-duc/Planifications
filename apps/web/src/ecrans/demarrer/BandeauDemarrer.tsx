@@ -8,6 +8,7 @@ import { useEffect, useId, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
 import './demarrer.css';
 import { demander, etapesDemarrage, SQL_DEMARRAGE, TABLES_DEMARRAGE, type CibleDemarrage, type EtatDemarrage } from './etapes.ts';
+import { cleRepliDemarrer } from '../../donnees/cles-par-ferme.ts';
 
 const oui = (v: unknown): number => (v === 1 || v === true || v === '1' ? 1 : 0);
 
@@ -48,12 +49,12 @@ export function useDemarrage(porte: PorteDonnees | null, fermeId: string, actif 
 const COCHE = 'M5 12.5l4.5 4.5L19 7.5';
 
 /** T65 : replié ou déplié, retenu par ferme dans le stockage local de ce téléphone. */
-const CLE_REPLI = 'planif.demarrer.replie.';
+const cleRepli = cleRepliDemarrer;
 
 /** Le choix retenu pour la ferme ; sans choix (ou stockage refusé) : replié sous 600 px de large. */
 function lireRepli(fermeId: string): boolean {
   try {
-    const v = localStorage.getItem(CLE_REPLI + fermeId);
+    const v = localStorage.getItem(cleRepli(fermeId));
     if (v === 'oui' || v === 'non') return v === 'oui';
   } catch {
     // Stockage indisponible (navigation privée…) : le défaut.
@@ -63,7 +64,7 @@ function lireRepli(fermeId: string): boolean {
 
 function ecrireRepli(fermeId: string, replie: boolean): void {
   try {
-    localStorage.setItem(CLE_REPLI + fermeId, replie ? 'oui' : 'non');
+    localStorage.setItem(cleRepli(fermeId), replie ? 'oui' : 'non');
   } catch {
     // Stockage refusé : le choix vaut pour cet affichage seulement.
   }

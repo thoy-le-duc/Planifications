@@ -27,8 +27,8 @@
  *   seulement (ni utilisés, ni révoqués, ni expirés), sans jeton ni empreinte.
  * DELETE /fermes/:id/liens/:lienId → 204 (déjà révoqué : 204) ; lien d'une autre ferme ou
  *   inconnu : 404 lien_introuvable.
- * GET /fermes/:id/membres → 200 { membres: [{ membreId, email, role, moi }] } : acceptés et non
- *   retirés. Rien sur leurs autres fermes.
+ * GET /fermes/:id/membres → 200 { membres: [{ membreId, email, role, moi, createur }] } : acceptés et
+ *   non retirés (`createur` : T125, contrat-membres.ts). Rien sur leurs autres fermes.
  * POST /fermes/:id/membres/:membreId/lien (sans corps) → 201 LienCree (sorte 'remise_a_zero',
  *   24 h). Membre inconnu, d'une autre ferme, retiré ou seulement invité : 404
  *   membre_introuvable. Soi-même, un gérant, ou un compte membre accepté d'une autre ferme :

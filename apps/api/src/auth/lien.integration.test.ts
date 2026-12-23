@@ -561,8 +561,8 @@ decrireAvecBase('T124')('T124 : liens d’accès (API)', { timeout: 60_000 }, ()
       );
       expect([...membres].sort((x, y) => x.email.localeCompare(y.email))).toEqual(
         [
-          { membreId: await membreId(a.fermeId, a.gerant.email), email: a.gerant.email, role: 'gerant', moi: true },
-          { membreId: salarie.membreId, email: salarie.email, role: 'equipier', moi: false },
+          { membreId: await membreId(a.fermeId, a.gerant.email), email: a.gerant.email, role: 'gerant', moi: true, createur: true },
+          { membreId: salarie.membreId, email: salarie.email, role: 'equipier', moi: false, createur: false },
         ].sort((x, y) => x.email.localeCompare(y.email)),
       );
     });

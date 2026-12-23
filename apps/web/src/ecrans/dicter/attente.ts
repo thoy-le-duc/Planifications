@@ -5,11 +5,12 @@
  * « planif.dictee… »). Stockage indisponible : rien n'est gardé.
  */
 import type { DemandeDictee } from '@planif/core/dictee';
+import { champPhrases, CLE_PHRASES_DICTEES } from '../../donnees/cles-par-ferme.ts';
 
 export type StockageDictee = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export const CLE_ACCORD = 'planif.dictee.accord';
-const CLE_ATTENTE = 'planif.dictee.attente';
+const CLE_ATTENTE = CLE_PHRASES_DICTEES;
 
 /** Première ligne écrite pour une phrase : présente dans la base, la phrase est déjà notée. */
 export interface Preuve {
@@ -84,7 +85,7 @@ function lireTout(s: StockageDictee): Readonly<Record<string, unknown>> {
   }
 }
 
-const cleDe = (utilisateurId: string, fermeId: string): string => `${utilisateurId}/${fermeId}`;
+const cleDe = champPhrases;
 
 /** Phrases gardées de ce compte pour cette ferme, la plus ancienne d'abord. */
 export function phrasesGardees(s: StockageDictee, utilisateurId: string, fermeId: string): readonly PhraseGardee[] {
