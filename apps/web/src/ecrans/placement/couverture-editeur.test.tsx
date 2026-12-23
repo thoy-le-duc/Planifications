@@ -76,10 +76,11 @@ function porteDe(b: BaseMemoire): PorteDonnees {
   };
 }
 
-async function ouvrir(o: { ordinateur?: boolean; couvertures?: readonly (readonly [string, string])[] } = {}): Promise<void> {
+async function ouvrir(o: { ordinateur?: boolean; equipier?: boolean; couvertures?: readonly (readonly [string, string])[] } = {}): Promise<void> {
   const b = creerBaseMemoire(SCHEMA_LOCAL);
   base = b;
   await ecrireFermePlacement(b, { origine: true });
+  if (o.equipier === true) b.recevoir(`UPDATE membre SET role = 'equipier' WHERE ferme_id = ? AND utilisateur_id = ?`, [FERME, UTILISATEUR]);
   for (const [ident, v] of o.couvertures ?? []) couvrir(b, ident, v);
   const proprietes: ProprietesEditeurPlacement = { porte: porteDe(b), fermeId: FERME, utilisateurId: UTILISATEUR, surFermer: () => undefined, ordinateur: o.ordinateur ?? true, enLigne: true };
   await act(async () => {
@@ -159,12 +160,20 @@ describe('T128 : la couverture dans la fiche du bâtiment', () => {
     await attendre(() => couverture(HANGAR) === 'solaire', 'rétablie');
   });
 
-  it('en lecture seule (téléphone) : impossible à changer', async () => {
-    await ouvrir({ ordinateur: false, couvertures: [[SERRE, 'verre']] });
+  it('un équipier (lecture seule) : impossible à changer', async () => {
+    await ouvrir({ ordinateur: false, equipier: true, couvertures: [[SERRE, 'verre']] });
     await frapper(element(T.batiment, SERRE));
     const listes = [...document.querySelectorAll('select')].filter((s) => [...s.options].some((o) => o.value === 'verre_solaire'));
     expect(listes.every((s) => s.disabled)).toBe(true);
     expect(placements).toEqual([]);
+  });
+
+  it('le gérant, sur son téléphone : la liste se change (T28k)', async () => {
+    await ouvrir({ ordinateur: false, couvertures: [[SERRE, 'verre']] });
+    await frapper(element(T.batiment, SERRE));
+    const listes = [...document.querySelectorAll('select')].filter((s) => [...s.options].some((o) => o.value === 'verre_solaire'));
+    expect(listes.length).toBeGreaterThan(0);
+    expect(listes.some((s) => !s.disabled)).toBe(true);
   });
 });
 

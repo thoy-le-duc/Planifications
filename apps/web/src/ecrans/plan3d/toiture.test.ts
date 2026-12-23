@@ -288,7 +288,10 @@ describe('T128 : appels de dessin', () => {
         ...[0, 1, 2, 3].map((i) => hangar(i, c[3 + i] ?? null)),
       );
     const avec = tous(['verre_solaire', 'verre', 'bache', 'tuile', 'tole_rouge', 'tole_grise', 'solaire']);
-    expect(toit(premier(avec)).length).toBeGreaterThan(0);
+    // La scène trie par nom : la serre en verre et panneaux se reconnaît à sa couverture, pas à sa place.
+    const vitree = avec.batiments.find((b) => (b as { couverture?: unknown }).couverture === 'verre_solaire');
+    if (vitree === undefined) throw new Error('serre en verre absente de la scène');
+    expect(toit(vitree).length).toBeGreaterThan(0);
     expect(vue.appelsHorsPlants(avec) - vue.appelsHorsPlants(tous([]))).toBeLessThanOrEqual(2);
   });
 });
