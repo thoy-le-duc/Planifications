@@ -19,7 +19,7 @@ export function empreinteDe(s: SocleScene): readonly PointScene[] {
  * y = −epaisseur. Un seul appel de dessin quel que soit le nombre de zones. À dessiner des deux
  * côtés (l'orientation des triangles dépend du sens du contour).
  */
-export function geometrieSol(empreintes: readonly (readonly PointScene[])[], epaisseur: number, limites: readonly (readonly PointScene[])[] = []): BufferGeometry {
+export function geometrieSocles(empreintes: readonly (readonly PointScene[])[], epaisseur: number): BufferGeometry {
   const positions: number[] = [];
   const sommet = (x: number, y: number, z: number): void => {
     positions.push(x, y, z);
@@ -49,6 +49,15 @@ export function geometrieSol(empreintes: readonly (readonly PointScene[])[], epa
     }
   }
   const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Le même sol, avec les limites des bandes dessinées dessus : une couleur par sommet. */
+export function geometrieSol(empreintes: readonly (readonly PointScene[])[], epaisseur: number, limites: readonly (readonly PointScene[])[] = []): BufferGeometry {
+  const g = geometrieSocles(empreintes, epaisseur);
+  const positions = [...g.getAttribute('position').array];
   // T86 : les limites entre les bandes d'une serre, des rectangles plats juste au-dessus du sol, d'une autre couleur (par sommet).
   if (limites.length > 0) {
     const sol = new Color(COULEURS.secondaire);
@@ -139,9 +148,9 @@ function grille(c: number, r: number, sommet: (i: number, j: number) => readonly
  * Un arceau : demi-cercle de rayon 0,5 dans le plan x-y (de x = −0,5 à 0,5, jusqu'à y = 0,5), tube
  * fin. L'échelle (largeur, 2 × hauteur, ~) en fait l'arceau d'une chapelle. Le demi-tore de TorusGeometry(0,5, 0,008, 3, 8, π).
  */
-export function geometrieArceau(): BufferGeometry {
-  return grille(8, 3, (i, j) => {
-    const u = (i * Math.PI) / 8;
+export function geometrieArceau(segments = 8): BufferGeometry {
+  return grille(segments, 3, (i, j) => {
+    const u = (i * Math.PI) / segments;
     const v = (j * 2 * Math.PI) / 3;
     const nx = Math.cos(v) * Math.cos(u);
     const ny = Math.cos(v) * Math.sin(u);
@@ -155,19 +164,19 @@ export function geometrieArceau(): BufferGeometry {
  * 0,5), face extérieure en avant. Échelle (largeur, 2 × hauteur, profondeur). Le demi-cylindre ouvert
  * de CylinderGeometry(0,5, 0,5, 1, 10, 1, true, 0, π), son axe (y) tourné vers z.
  */
-export function geometrieBache(): BufferGeometry {
-  return grille(10, 1, (i, j) => {
-    const t = (i * Math.PI) / 10;
+export function geometrieBache(segments = 10): BufferGeometry {
+  return grille(segments, 1, (i, j) => {
+    const t = (i * Math.PI) / segments;
     return [0.5 * Math.cos(t), 0.5 * Math.sin(t), j - 0.5, Math.cos(t), Math.sin(t), 0];
   });
 }
 
 /** Le bout d'un tunnel : demi-disque de rayon 0,5 dans le plan x-y, face vers +z, en éventail de 10 triangles (ceux de CircleGeometry). */
-export function geometrieBout(): BufferGeometry {
+export function geometrieBout(segments = 10): BufferGeometry {
   const positions = [0, 0, 0];
   const index: number[] = [];
-  for (let k = 0; k <= 10; k += 1) {
-    positions.push(0.5 * Math.cos((k * Math.PI) / 10), 0.5 * Math.sin((k * Math.PI) / 10), 0);
+  for (let k = 0; k <= segments; k += 1) {
+    positions.push(0.5 * Math.cos((k * Math.PI) / segments), 0.5 * Math.sin((k * Math.PI) / segments), 0);
     if (k > 0) index.push(k, k + 1, 0);
   }
   return geometrieDe(positions, positions.map((_, i) => (i % 3 === 2 ? 1 : 0)), index);
@@ -177,11 +186,11 @@ export function geometrieBout(): BufferGeometry {
  * T102 : la bâche d'une chapelle avec ses deux bouts fermés, en UNE géométrie (un seul appel de dessin pour toutes les bâches : celui
  * que le détail des serres ajoute au maillage de structure est ainsi compensé). Le demi-cylindre de `geometrieBache` et, à z = ±0,5, le
  * demi-disque de `geometrieBout` (face vers l'extérieur : +z au bout nord, −z au bout sud). L'échelle (largeur, 2 × hauteur, profondeur)
- * place les bouts aux pignons.
+ * place les bouts aux pignons. T122b : `segments` : l'arrondi, plus fin en « Belle » (les arceaux aussi).
  */
-export function geometrieBacheFermee(): BufferGeometry {
-  const bache = geometrieBache();
-  const bout = geometrieBout();
+export function geometrieBacheFermee(segments = 10): BufferGeometry {
+  const bache = geometrieBache(segments);
+  const bout = geometrieBout(segments);
   const positions = [...bache.getAttribute('position').array];
   const normales = [...bache.getAttribute('normal').array];
   const index = [...(bache.getIndex()?.array ?? [])];

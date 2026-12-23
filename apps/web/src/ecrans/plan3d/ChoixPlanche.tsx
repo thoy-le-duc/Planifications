@@ -20,8 +20,9 @@ import type { BoiteZone } from './pointage.ts';
 import type { VolumeFiltre } from './scene.ts';
 import type { CibleVol, Point3, Pose } from './cadrage.ts';
 
-/** Un tap franc sur la toile, avec la boîte que son rayon touche ; vrai : pris ici, pas de vol. */
-export type Toucher = (e: { readonly clientX: number; readonly clientY: number }, touchee: BoiteZone | null) => boolean;
+/** Un tap franc sur la toile (point en pixels de la toile), avec la caméra et le cadre affichés quand le doigt s'est posé (T122b), et la boîte
+ *  que son rayon touche ; vrai : pris ici, pas de vol. */
+export type Toucher = (tap: { readonly x: number; readonly y: number; readonly camera: Camera; readonly cadre: { readonly width: number; readonly height: number } }, touchee: BoiteZone | null) => boolean;
 
 export interface ProprietesChoixPlanche {
   readonly porte: PorteDonnees;
@@ -120,20 +121,17 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, cameraRef,
   }, [piloteRef]);
 
   useLayoutEffect(() => {
-    toucherRef.current = (e, touchee) => {
-      const camera = cameraRef.current;
-      const cadre = toileRef.current?.getBoundingClientRect();
-      if (camera === null || cadre === undefined) return false;
+    toucherRef.current = ({ x, y, camera, cadre }, touchee) => {
       // Un bâtiment qui n'abrite rien (magasin, hangar) cache ce qui est derrière lui ; une serre, non.
       const opaque = touchee !== null && touchee.zoneId === '' && touchee.batimentId !== undefined;
       const point = camera.position.clone();
       const id = opaque
         ? null
         : plancheAuDoigt(
-            { x: e.clientX - cadre.left, y: e.clientY - cadre.top },
+            { x, y },
             volumes.map((v, i) => vue(v, plants?.[i]?.surelevationM ?? 0)),
-            (x, y, z) => {
-              point.set(x, y, z).project(camera);
+            (px, py, pz) => {
+              point.set(px, py, pz).project(camera);
               // Devant le plan proche seulement : le pointage coupe ce qui passe derrière la caméra.
               return point.z >= -1 && point.z < 1 ? { x: ((point.x + 1) / 2) * cadre.width, y: ((1 - point.y) / 2) * cadre.height } : null;
             },

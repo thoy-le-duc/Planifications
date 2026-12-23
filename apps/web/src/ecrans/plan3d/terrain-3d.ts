@@ -10,7 +10,7 @@
  */
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three';
 import { BORD_TERRE, GRAVIER, HERBE, HERBE_CLAIRE, HERBE_LOIN, HERBE_PROFONDE, SABLE, TERRE_FLANC, TERRE_OCCUPEE, TERRE_VIDE } from './palette-3d.ts';
-import { geometrieSol } from './formes.ts';
+import { geometrieSocles } from './formes.ts';
 import type { PointScene } from './scene.ts';
 
 export interface PlancheTerrain {
@@ -118,7 +118,7 @@ function ecarter(e: readonly PointScene[], m: number): PointScene[] {
 }
 
 export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
-  const base = geometrieSol(p.empreintes, p.epaisseur);
+  const base = geometrieSocles(p.empreintes, p.epaisseur);
   const positions = Array.from(base.getAttribute('position').array);
   base.dispose();
   const couleurs: number[] = [];
