@@ -31,6 +31,7 @@ import type {
   UnitesFerme,
   ValeursLigne,
 } from '@planif/core';
+import type { GrilleDetail } from '@planif/core/placement';
 import { sql, type SQL } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -334,6 +335,11 @@ export const batiment = pgTable(
     nbTroncons: integer('nb_troncons'),
     // Numérique exact (mode texte de Drizzle) : la base vérifie le millimètre.
     largeurAlleeM: numeric('largeur_allee_m'),
+    /**
+     * T127 : la forme d'une grande serre aux tronçons inégaux ou aux chapelles absentes (mètres) ; nulle : la grille simple des trois
+     * nombres, qui restent remplis pour un téléphone d'avant. La règle complète est au cœur (validerGrilleDetail), rejouée par le serveur.
+     */
+    grilleDetail: jsonb('grille_detail').$type<GrilleDetail>(),
     ...horodatages(),
   },
   (t) => [
@@ -343,6 +349,7 @@ export const batiment = pgTable(
     verif('batiment', 'largeur_allee', sql`${t.largeurAlleeM} >= 0 AND ${t.largeurAlleeM} <= 500 AND ${t.largeurAlleeM} = round(${t.largeurAlleeM}, 3)`),
     // Tronçons ou allée sans nombre de chapelles : refusé (aucun nombre de chapelles n'est déduit).
     verif('batiment', 'grille_chapelles', sql`${t.nbChapelles} IS NOT NULL OR (${t.nbTroncons} IS NULL AND ${t.largeurAlleeM} IS NULL)`),
+    verif('batiment', 'grille_detail', sql`${t.grilleDetail} IS NULL OR (jsonb_typeof(${t.grilleDetail}) = 'object' AND ${t.nbChapelles} IS NOT NULL)`),
     // Une chapelle, arrondie au millimètre, fait au moins un millimètre de large.
     verif('batiment', 'grille_chapelle', sql`CASE WHEN coalesce(${t.nbChapelles}, 0) < 1 THEN true ELSE round(${t.largeurM} / ${t.nbChapelles}, 3) >= 0.001 END`),
     // Un tronçon, arrondi au millimètre, fait au moins un millimètre.

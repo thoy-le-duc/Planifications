@@ -90,6 +90,8 @@ Racine : `format` (toujours `"planifications/plan"`), `version` (toujours `1`), 
 | | `nom` | oui | texte, différent des autres surfaces du même genre dans le fichier |
 | | `contour` | oui | comme celui d'une zone : 3 à 200 points `[x, y]`, sans croisement |
 
+**Une grande serre découpée (T127)** : la `grille` d'un plan préparé reste simple (tronçons et allées égaux). Pour une serre aux tronçons inégaux, aux allées différentes ou à laquelle il manque des chapelles, donner un bâtiment par morceau (même orientation, même largeur de chapelle, au millimètre), puis « Ajouter », « Regrouper en un module » : l'appli en fait un seul bâtiment, et les zones et les planches gardent leur place.
+
 `arbres` et `surfaces` sont deux listes facultatives (T111). Une surface n'est pas une zone de culture : elle n'a ni planche, ni série. Un fichier sans ces clés se lit comme avant.
 
 Un texte (`nom`, `ref`, `code`, `groupe`) fait de 1 à 80 caractères, sans caractère de contrôle (ni retour à la ligne, ni tabulation) ni caractère invisible, de format ou de mise en page (catégories Unicode Cf, Zl et Zp : U+200B à U+200F, U+202A à U+202E, U+2066 à U+2069, U+FEFF, trait d'union conditionnel, U+2028, U+2029…). Les espaces insécables sont permises. Il est toujours affiché comme du texte, jamais interprété.

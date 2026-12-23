@@ -4,8 +4,9 @@
  * `ouvertures` posées par ./abris.ts ; sans état saisi (abri sans équipement, état inconnu), rien n'est dessiné.
  */
 import type { BatimentScene } from './scene.ts';
+import { partiesDe } from './parties-serre.ts';
 
-type Serre = Pick<BatimentScene, 'id' | 'x' | 'z' | 'angle' | 'largeur' | 'profondeur' | 'hauteur' | 'ouvertures'>;
+type Serre = Pick<BatimentScene, 'id' | 'x' | 'z' | 'angle' | 'largeur' | 'profondeur' | 'hauteur' | 'ouvertures' | 'parties'>;
 
 /** Une lueur : une dalle chaude posée dans la serre, à sa taille (le dessin la rentre un peu) (le centre et l'angle de la serre). */
 export interface LueurChauffage {
@@ -30,9 +31,9 @@ export interface VoileTire {
   readonly profondeur: number;
 }
 
-const avec = <T>(batiments: readonly Serre[], etat: 'chauffage' | 'voile', f: (b: Serre) => T): T[] => batiments.filter((b) => b.ouvertures?.[etat] === true).map(f);
+const avec = <T>(batiments: readonly Serre[], etat: 'chauffage' | 'voile', f: (b: Serre) => T): T[] => batiments.filter((b) => b.ouvertures?.[etat] === true).flatMap((b) => partiesDe(b)).map(f);
 
-/** Une lueur par serre dont le chauffage est en marche. */
+/** Une lueur par serre (T127 : par partie d'une grande serre découpée) dont le chauffage est en marche. */
 export const lueursChauffage = (batiments: readonly Serre[]): LueurChauffage[] =>
   avec(batiments, 'chauffage', (b) => ({ id: b.id, x: b.x, z: b.z, angle: b.angle, largeur: b.largeur, profondeur: b.profondeur, y: 0.4 }));
 

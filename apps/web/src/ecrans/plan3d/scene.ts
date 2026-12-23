@@ -17,8 +17,9 @@ import { depuisRepereZone, repereZone, versRepereZone, type RepereZone } from '@
 import type { BatimentPlan, CheminPlan, CleFamille, LigneEmplacementPlan, LigneZonePlan, Plan, PointPlan, SemainePlan } from '../plan/calculs.ts';
 import { COULEUR_ESTOMPEE, COULEURS, FAMILLES } from '../../ui/jetons.ts';
 import { TERRE_VIDE, enTexte } from './palette-3d.ts';
-import { structureDeSerre, structureSansGrille as SANS_STRUCTURE } from './structure-serre.ts';
+import { structureDeSerre, structureSansGrille as SANS_STRUCTURE, type PanDeSerre, type PiecesDetaillees } from './structure-serre.ts';
 import { bandesDesSerres, type BandeScene } from './bandes-scene.ts';
+import type { RectangleDeScene } from './parties-serre.ts';
 
 export type { BandeScene };
 import { rangerDansZone, type Conteneur, type RectZone, type Taille } from './disposition.ts';
@@ -97,6 +98,12 @@ export interface BatimentScene {
   /** T108 : z locaux du centre de chaque allée entre tronçons (sol d'une autre teinte) ; vide sans allée. */
   readonly allees?: readonly number[];
   readonly largeurAllee?: number;
+  /** T127 : grille détaillée seulement : le toit chapelle par chapelle (repère de la serre), la largeur de chaque allée, l'emprise en repère de scène. */
+  readonly pans?: readonly PanDeSerre[];
+  readonly parties?: readonly RectangleDeScene[];
+  readonly largeursAllees?: readonly number[];
+  readonly contour?: readonly PointScene[];
+  readonly pieces?: PiecesDetaillees;
   /** Opacité de la bâche (1 pour un volume). */
   readonly opacite: number;
   readonly couleur: string;
@@ -220,7 +227,8 @@ function positionsArceaux(profondeur: number): number[] {
 function versBatimentScene(b: BatimentPlan): BatimentScene {
   const forme: FormeBatiment = b.type === 'serre_tunnel' ? 'tunnel' : b.type === 'serre_chapelle' ? 'chapelles' : 'volume';
   // T108 : les chapelles sont celles de la grille (T88), sans grille une seule nef.
-  const structure = forme === 'chapelles' ? structureDeSerre(b) : SANS_STRUCTURE;
+  // T127 : celle d'une grande serre découpée vient avec le plan.
+  const structure = b.structure ?? (forme === 'chapelles' ? structureDeSerre(b) : SANS_STRUCTURE);
   return {
     id: b.id,
     nom: b.nom,
@@ -234,13 +242,7 @@ function versBatimentScene(b: BatimentPlan): BatimentScene {
     angle: -b.orientationDeg * RAD,
     forme,
     arceaux: forme === 'volume' ? [] : positionsArceaux(b.longueurM),
-    nefs: structure.nefs,
-    lignesPoteaux: structure.lignesPoteaux,
-    rangeesPoteaux: structure.rangeesPoteaux,
-    gouttieres: structure.gouttieres,
-    serreModule: structure.serreModule,
-    allees: structure.allees,
-    largeurAllee: structure.largeurAllee,
+    ...structure,
     opacite: forme === 'volume' ? 1 : OPACITE_BACHE,
     couleur: COULEUR_BATIMENT[b.type],
   };
@@ -495,7 +497,7 @@ export function versScene(plan: Plan, semaine: number): Scene {
   const socleDe = (info: Porteur): SocleScene | null => {
     const { batiment, contour } = info;
     if (batiment !== null) {
-      return { id: info.id, nom: info.nom, x: batiment.centre.x, z: -batiment.centre.y, largeur: batiment.largeurM, profondeur: batiment.longueurM, angle: -batiment.orientationDeg * RAD, contour: null, placee: true, batimentId: batiment.id };
+      return { id: info.id, nom: info.nom, x: batiment.centre.x, z: -batiment.centre.y, largeur: batiment.largeurM, profondeur: batiment.longueurM, angle: -batiment.orientationDeg * RAD, contour: batiment.structure?.contour ?? null, placee: true, batimentId: batiment.id };
     }
     const points = (contour ?? []).map((p) => ({ x: p.x, z: -p.y }));
     const boite = etendre(null, points);
@@ -540,11 +542,13 @@ export function versScene(plan: Plan, semaine: number): Scene {
 
     // Les autres : rangées dans la zone, alignées sur son axe, sans toucher aux premières.
     if (aRanger.length > 0) {
-      const demi = batiment !== null ? { demiX: batiment.largeurM / 2, demiY: batiment.longueurM / 2 } : null;
+      // T127 : une grande serre découpée range dans son emprise réelle, comme un contour.
+      const emprise = batiment?.structure?.tour;
+      const demi = batiment !== null && emprise === undefined ? { demiX: batiment.largeurM / 2, demiY: batiment.longueurM / 2 } : null;
       const conteneur: Conteneur =
         demi !== null
           ? { sorte: 'rectangle', ...demi }
-          : { sorte: 'polygone', points: (contour ?? []).map((p) => versRepereZone(repere, p)) };
+          : { sorte: 'polygone', points: emprise ?? (contour ?? []).map((p) => versRepereZone(repere, p)) };
       const tailles: Taille[] = aRanger.map((l) => ({ longueur: l.longueurM * ECHELLE, largeur: largeurDe(l) }));
       const rangees = rangerDansZone(conteneur, deja, tailles);
       aRanger.forEach((l, k) => {

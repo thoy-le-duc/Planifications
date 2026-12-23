@@ -2,13 +2,14 @@
  * Une serre découpée en cases (T88) : une grille de chapelles (dans la largeur) × tronçons (dans la longueur), avec des allées
  * entre les tronçons. Les sous-zones qui portent leurs chapelles et leur tronçon (T112b) y sont posées ; les autres remplissent les
  * cases libres dans l'ordre naturel de leurs noms, tronçon par tronçon (tronçon 1 chapelles 1 à C, puis tronçon 2…). Grille nulle (nb_chapelles et nb_troncons nuls) : une chapelle par sous-zone, un seul
- * tronçon, soit les bandes de T86. Calcul pur, au millimètre ; rien n'est stocké que les trois colonnes du bâtiment.
+ * tronçon, soit les bandes de T86. Calcul pur, au millimètre ; rien n'est stocké que les colonnes de la grille du bâtiment
+ * (trois nombres, et depuis T127 le détail d'une grille aux tronçons inégaux ou aux cases absentes, ./grille-detail.ts).
  *
  * Repère du bâtiment (celui des bandes) : origine au centre, x dans la largeur, y dans la longueur ; chapelle 1 côté x négatif,
  * tronçon 1 côté y négatif.
  */
-import { comparerNoms, rangerDansRectangle, type RangementDeBande, type SousZoneDeSerre } from './bandes.ts';
-import type { PlancheDeParcelle } from './parcelle.ts';
+import type { SousZoneDeSerre } from './bandes.ts';
+import type { GrilleDetail } from './grille-detail.ts';
 
 /** Bornes de la grille, comprises (mêmes que la base). */
 export const GRILLE_SERRE = { chapellesMax: 100, tronconsMax: 50, alleeMaxM: 500 } as const;
@@ -19,8 +20,11 @@ export interface GrilleSerre {
   readonly nbChapelles?: number | null;
   readonly nbTroncons?: number | null;
   readonly largeurAlleeM?: number | null;
+  /** T127 : tronçons ou allées inégaux, cases absentes ou raccourcies ; nulle ou absente : la grille simple des trois nombres. */
+  readonly grilleDetail?: GrilleDetail | null;
 }
 
+/** Largeur d'une chapelle, longueur d'un tronçon (T127 : la longueur moyenne quand ils sont inégaux). */
 export interface DimensionsGrille {
   readonly largeurChapelleM: number;
   readonly longueurTronconM: number;
@@ -41,7 +45,7 @@ export interface CaseSerre {
 }
 
 export interface ResultatCases {
-  /** Toutes les cases (vides comprises), tronçon par tronçon. */
+  /** Toutes les cases présentes (vides comprises), tronçon par tronçon. */
   readonly cases: readonly CaseSerre[];
   /** Sous-zones sans case (surnuméraires, place prise, hors de la grille ou illisible), dans l'ordre naturel des noms. */
   readonly sansCase: readonly SousZoneDeSerre[];
@@ -54,12 +58,54 @@ const mm = (v: number): number => Math.round(v * 1000) / 1000 + 0;
 const positif = (v: number): boolean => Number.isFinite(v) && v > 0;
 const entierDans = (v: number, max: number): boolean => Number.isInteger(v) && v >= 1 && v <= max;
 
+// ── T127 : la forme d'une grille détaillée ──
+
+/** Une étendue sur la longueur de la serre : du début à la fin. */
+export interface Etendue {
+  readonly debut: number;
+  readonly fin: number;
+}
+
+export const enMm = (v: number): number => Math.round(v * 1000);
+
+/** Les tronçons et les cases d'une grille détaillée, en millimètres depuis le bout sud (y négatif). */
+export interface FormeDetaillee {
+  readonly troncons: readonly Etendue[];
+  /** [tronçon][chapelle], comptés de 0 ; null : case absente. */
+  readonly cases: readonly (readonly (Etendue | null)[])[];
+}
+
+/** La forme d'une serre en grille détaillée ; null sans détail, ou si le détail ne va pas avec le bâtiment (la serre est alors son rectangle). */
+export function formeDetaillee(serre: GrilleSerre): FormeDetaillee | null {
+  const d = serre.grilleDetail;
+  const chapelles = serre.nbChapelles;
+  if (d == null || chapelles == null || d.troncons_m.length !== (serre.nbTroncons ?? 1)) return null;
+  let y = 0;
+  const troncons = d.troncons_m.map((t, i): Etendue => {
+    const debut = y;
+    const fin = debut + enMm(t);
+    y = fin + enMm(d.allees_m[i] ?? 0);
+    return { debut, fin };
+  });
+  if (y !== enMm(serre.longueurM)) return null;
+  const cases = troncons.map((t, i) =>
+    Array.from({ length: chapelles }, (_, c) => {
+      const e = d.exceptions.find((x) => x.troncon === i + 1 && x.chapelle_debut <= c + 1 && x.chapelle_fin > c);
+      if (e === undefined) return t;
+      const debut = t.debut + enMm(e.debut_m);
+      return e.longueur_m > 0 ? { debut, fin: debut + enMm(e.longueur_m) } : null;
+    }),
+  );
+  return { troncons, cases };
+}
+
 interface Grille {
   readonly chapelles: number;
   readonly troncons: number;
-  readonly allee: number;
   readonly largeurChapelle: number;
   readonly longueurTroncon: number;
+  /** T127 : centre et longueur (m) d'une case, tronçon et chapelle comptés de 0 ; null : case absente. */
+  readonly caseEn: (t: number, c: number) => { readonly y: number; readonly longueur: number } | null;
 }
 
 /** Plus courte longueur d'un tronçon, et plus petite largeur d'une chapelle (m) : un millimètre, une fois arrondi. */
@@ -83,7 +129,14 @@ function grille(serre: GrilleSerre, nbSousZones: number): Grille | null {
   const longueurTroncon = reste / troncons;
   const largeurChapelle = serre.largeurM / chapelles;
   if (!(mm(longueurTroncon) >= TRONCON_MIN_M) || !(mm(largeurChapelle) >= TRONCON_MIN_M)) return null;
-  return { chapelles, troncons, allee: troncons === 1 ? 0 : allee, largeurChapelle, longueurTroncon };
+  const pas = longueurTroncon + (troncons === 1 ? 0 : allee);
+  const forme = formeDetaillee(serre);
+  const caseEn = (t: number, c: number): { y: number; longueur: number } | null => {
+    if (forme === null) return { y: -serre.longueurM / 2 + t * pas + longueurTroncon / 2, longueur: longueurTroncon };
+    const k = forme.cases[t]?.[c];
+    return k == null ? null : { y: (k.debut + k.fin) / 2000 - serre.longueurM / 2, longueur: (k.fin - k.debut) / 1000 };
+  };
+  return { chapelles, troncons, largeurChapelle, longueurTroncon, caseEn };
 }
 
 /** Largeur d'une chapelle et longueur d'un tronçon, au millimètre ; null si la grille ne tient pas. */
@@ -95,6 +148,10 @@ export function dimensionsGrille(serre: GrilleSerre, nbSousZones = 0): Dimension
 /** La serre a une grille renseignée (au moins une des trois colonnes ; sans nb_chapelles, elle est refusée et n'a pas de case). */
 export const aUneGrille = (serre: GrilleSerre): boolean =>
   (serre.nbChapelles ?? null) !== null || (serre.nbTroncons ?? null) !== null || (serre.largeurAlleeM ?? null) !== null;
+
+/** Ordre naturel des noms (« A2 » avant « A10 »). */
+export const comparerNoms = (a: SousZoneDeSerre, b: SousZoneDeSerre): number =>
+  a.nom.localeCompare(b.nom, 'fr', { numeric: true, sensitivity: 'base' }) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 const avertir = (n: number): string | null =>
   n === 0 ? null : n === 1 ? '1 zone n’a pas de place dans la serre.' : `${String(n)} zones n’ont pas de place dans la serre.`;
@@ -137,6 +194,9 @@ export function casesDeSerre(serre: GrilleSerre, sousZones: readonly SousZoneDeS
   // Occupant de chaque case, indice t * chapelles + c (0 compris).
   const occupants: (SousZoneDeSerre | undefined)[] = new Array<SousZoneDeSerre | undefined>(g.chapelles * g.troncons).fill(undefined);
   const sansPlace = new Set<SousZoneDeSerre>();
+  // T127 : les cases présentes ; une case absente n'accueille personne.
+  const places = occupants.map((_, i) => g.caseEn(Math.floor(i / g.chapelles), i % g.chapelles));
+  const libre = (i: number): boolean => occupants[i] === undefined && places[i] !== null;
   const libres: SousZoneDeSerre[] = [];
   const parTroncon: { readonly z: SousZoneDeSerre; readonly troncon: number }[] = [];
   for (const z of triees) {
@@ -147,45 +207,52 @@ export function casesDeSerre(serre: GrilleSerre, sousZones: readonly SousZoneDeS
     else {
       const debut = (place.troncon - 1) * g.chapelles;
       const indices = Array.from({ length: place.fin - place.debut + 1 }, (_, k) => debut + place.debut - 1 + k);
-      if (indices.some((i) => occupants[i] !== undefined)) sansPlace.add(z);
+      if (!indices.every(libre)) sansPlace.add(z);
       else for (const i of indices) occupants[i] = z;
     }
   }
   for (const { z, troncon } of parTroncon) {
     const debut = (troncon - 1) * g.chapelles;
-    const i = occupants.findIndex((o, k) => o === undefined && k >= debut && k < debut + g.chapelles);
+    const i = places.findIndex((_, k) => libre(k) && k >= debut && k < debut + g.chapelles);
     if (i < 0) sansPlace.add(z);
     else occupants[i] = z;
   }
   for (const z of libres) {
-    const i = occupants.indexOf(undefined);
+    const i = places.findIndex((_, k) => libre(k));
     if (i < 0) sansPlace.add(z);
     else occupants[i] = z;
   }
   const cases: CaseSerre[] = [];
-  for (let t = 0; t < g.troncons; t++) {
-    const y = -serre.longueurM / 2 + t * (g.longueurTroncon + g.allee) + g.longueurTroncon / 2;
-    for (let c = 0; c < g.chapelles; c++) {
-      const z = occupants[t * g.chapelles + c];
-      cases.push({
-        chapelle: c + 1,
-        troncon: t + 1,
-        id: z?.id ?? null,
-        nom: z?.nom ?? null,
-        centre: { x: mm(-serre.largeurM / 2 + g.largeurChapelle * (c + 0.5)), y: mm(y) },
-        longueurM: mm(g.longueurTroncon),
-        largeurM: mm(g.largeurChapelle),
-      });
-    }
-  }
+  places.forEach((k, i) => {
+    if (k === null) return;
+    const c = i % g.chapelles;
+    const z = occupants[i];
+    cases.push({
+      chapelle: c + 1,
+      troncon: Math.floor(i / g.chapelles) + 1,
+      id: z?.id ?? null,
+      nom: z?.nom ?? null,
+      centre: { x: mm(-serre.largeurM / 2 + g.largeurChapelle * (c + 0.5)), y: mm(k.y) },
+      longueurM: mm(k.longueur),
+      largeurM: mm(g.largeurChapelle),
+    });
+  });
   const sansCase = triees.filter((z) => sansPlace.has(z));
   return { cases, sansCase, avertissement: avertir(sansCase.length) };
 }
 
 /**
- * Range ces planches dans la case, côte à côte, le bloc centré dans la case (règle de T85, comme `rangerDansBande`). `null` :
- * aucune planche, passe-pied hors bornes ou longueur qui n'est pas un nombre positif.
+ * T112b : les cases d'une même sous-zone (chapelles qui se suivent, même tronçon) en une seule, de la première à la dernière ; T127 : sur
+ * la longueur qu'elles ont en commun, si bien qu'elle ne sort jamais de la serre. null : aucune case, ou des cases qui ne se font pas face.
  */
-export function rangerDansCase(c: CaseSerre, planches: readonly PlancheDeParcelle[], passePiedCm: number): RangementDeBande | null {
-  return rangerDansRectangle(c, planches, passePiedCm);
+export function reunirCases(cases: readonly CaseSerre[]): CaseSerre | null {
+  const [premiere] = cases;
+  const derniere = cases[cases.length - 1];
+  if (premiere === undefined || derniere === undefined) return null;
+  const gauche = premiere.centre.x - premiere.largeurM / 2;
+  const droite = derniere.centre.x + derniere.largeurM / 2;
+  const bas = Math.max(...cases.map((c) => c.centre.y - c.longueurM / 2));
+  const haut = Math.min(...cases.map((c) => c.centre.y + c.longueurM / 2));
+  const longueurM = mm(haut - bas);
+  return longueurM < TRONCON_MIN_M ? null : { ...premiere, centre: { x: mm((gauche + droite) / 2), y: mm((bas + haut) / 2) }, longueurM, largeurM: mm(droite - gauche) };
 }

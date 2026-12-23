@@ -108,6 +108,22 @@ function semer(b: BaseMemoire, options: { orientationDeM?: number; plancheSurAbr
   }
 }
 
+/** T127 relecture : tant qu'elle n'est pas tenue, la base « travaille » (une grande ferme met plusieurs secondes). */
+let retenue: Promise<void> | undefined;
+function retenir(): () => Promise<void> {
+  let lacher = (): void => undefined;
+  retenue = new Promise((r) => {
+    lacher = r;
+  });
+  return async () => {
+    retenue = undefined;
+    await act(async () => {
+      lacher();
+      await Promise.resolve();
+    });
+  };
+}
+
 async function ouvrir(options: Parameters<typeof semer>[1] = {}, role?: 'equipier'): Promise<BaseMemoire> {
   const b = creerBaseMemoire(SCHEMA_LOCAL);
   base = b;
@@ -116,8 +132,9 @@ async function ouvrir(options: Parameters<typeof semer>[1] = {}, role?: 'equipie
   const reelle = creerPorte(b, { utilisateurId: UTILISATEUR as Id<'Utilisateur'>, fermeId: FERME as Id<'Ferme'>, maintenant: () => MAINTENANT });
   const porte: PorteDonnees = {
     ...reelle,
-    placer: (changements) => {
+    placer: async (changements) => {
       placements.push(structuredClone(changements));
+      await retenue;
       return reelle.placer(changements);
     },
   };
@@ -312,5 +329,32 @@ describe('T112c : un historique d’état d’abri retient le regroupement', () 
     await cocher(...lesTrois());
     await attendre(() => un(TM.apercu) !== null, 'aperçu');
     expect(un(TM.refus)).toBeNull();
+  });
+});
+
+describe('T127 relecture : on voit que l’appli travaille', () => {
+  it('« Regroupement en cours… » puis « Annulation en cours… » dès l’appui, boutons inactifs, puis plus rien', async () => {
+    await ouvrir();
+    await ouvrirLaFiche();
+    await cocher(...lesTrois());
+    await remplir(champ(/nom/i, fiche()), 'Serre à légumes');
+    await attendre(() => !desactive(bouton(BM.confirmer, fiche())), '« Regrouper » activé');
+    let lacher = retenir();
+    await toucher(bouton(BM.confirmer, fiche()));
+    expect(document.body.textContent).toContain('Regroupement en cours…');
+    expect([...document.querySelectorAll('button')].filter((b) => /Regrouper|Regroupement/.test(b.textContent) && !b.disabled)).toEqual([]);
+    await lacher();
+    await attendre(() => un(T.annuler) !== null, '« Annuler l’enregistrement »');
+    expect(document.body.textContent).not.toContain('en cours…');
+    expect(un(TM.fiche)).toBeNull();
+
+    lacher = retenir();
+    const annuler = un(T.annuler);
+    if (annuler !== null) await toucher(annuler);
+    expect(document.body.textContent).toContain('Annulation en cours…');
+    expect([...document.querySelectorAll('button')].filter((b) => /Annuler l’enregistrement|Annulation/.test(b.textContent) && !b.disabled)).toEqual([]);
+    await lacher();
+    await attendre(() => compte("SELECT count(*) AS n FROM batiment WHERE nom = 'Serre à légumes' AND supprime_le IS NULL") === 0, 'module retiré');
+    await attendre(() => !document.body.textContent.includes('Annulation en cours…'), 'message parti');
   });
 });

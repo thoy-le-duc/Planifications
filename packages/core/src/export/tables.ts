@@ -98,6 +98,7 @@ export const TABLES_EXPORTEES: Readonly<Record<string, DescriptionTable>> = /* @
       nb_chapelles: entier('nombre de chapelles de la serre, dans la largeur (1 à 100) ; vide : une chapelle par sous-zone'),
       nb_troncons: entier('nombre de tronçons de la serre, dans la longueur (1 à 50) ; vide : un seul tronçon'),
       largeur_allee_m: reel('largeur des allées entre deux tronçons, en mètres ; les dimensions d’une case (chapelle × tronçon) se déduisent de la longueur et de la largeur du bâtiment'),
+      grille_detail: json('forme détaillée d’une serre aux tronçons inégaux ou aux chapelles absentes, en mètres : troncons_m (longueur de chaque tronçon), allees_m (largeur de chaque allée ; largeur_allee_m en est la moyenne), exceptions (chapelles absentes, de longueur 0, ou raccourcies, comptées de 1, debut_m depuis le début du tronçon) ; vide : grille simple'),
       ...HORODATAGE,
     }),
     campagne: table('Campagnes annuelles des plantations pérennes : récoltes et rendement prévus de l’année.', {

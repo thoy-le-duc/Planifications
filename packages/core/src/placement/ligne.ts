@@ -23,6 +23,8 @@ import {
   type ResultatPlacement,
 } from './validation.ts';
 import { GRILLE_SERRE, TRONCON_MIN_M } from './cases.ts';
+import type { GrilleDetail } from './grille-detail.ts';
+import { validerGrilleDetail } from './grille-regles.ts';
 
 // ── Placement d'une ligne ────────────────────────────────────────────────────────────────────
 
@@ -118,6 +120,7 @@ interface GrilleValide {
   readonly nb_chapelles: number | null;
   readonly nb_troncons: number | null;
   readonly largeur_allee_m: number | null;
+  readonly grille_detail?: GrilleDetail;
 }
 
 /** Au millimètre ; `+ 0` efface le zéro négatif. */
@@ -164,7 +167,12 @@ function validerGrille(ligne: Readonly<Record<string, unknown>>, longueur: numbe
       `Les tronçons de la serre feraient moins d’un millimètre : réduisez la largeur des allées ou le nombre de tronçons (${String(n)}).`,
     );
   }
-  return { ok: true, valeur: { nb_chapelles: chapelles, nb_troncons: troncons, largeur_allee_m: allee } };
+  const valeur: GrilleValide = { nb_chapelles: chapelles, nb_troncons: troncons, largeur_allee_m: allee };
+  if (estNul(ligne.grille_detail)) return { ok: true, valeur };
+  // T127 : le détail (tronçons inégaux, cases absentes) va avec les trois nombres ; une grille simple n'en garde pas.
+  const d = validerGrilleDetail(ligne.grille_detail, { longueurM: longueur, largeurM: largeur, nbChapelles: chapelles, nbTroncons: troncons, largeurAlleeM: allee });
+  if (!d.ok) return refus('dimension_invalide', 'grille_detail', d.message);
+  return { ok: true, valeur: d.valeur === null ? valeur : { ...valeur, grille_detail: d.valeur } };
 }
 
 function validerZone(ligne: Readonly<Record<string, unknown>>, abritee: boolean): ResultatPlacement<PlacementZone> {

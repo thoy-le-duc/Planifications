@@ -1,0 +1,2 @@
+ALTER TABLE "batiment" ADD COLUMN "grille_detail" jsonb;--> statement-breakpoint
+ALTER TABLE "batiment" ADD CONSTRAINT "batiment_grille_detail" CHECK ("batiment"."grille_detail" IS NULL OR (jsonb_typeof("batiment"."grille_detail") = 'object' AND "batiment"."nb_chapelles" IS NOT NULL));

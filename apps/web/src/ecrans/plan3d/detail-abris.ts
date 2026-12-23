@@ -7,7 +7,7 @@
  */
 import { COULEUR_BOIS_3D } from '../../ui/jetons.ts';
 import { METAL_CLAIR } from './palette-3d.ts';
-import type { PieceStructure } from './structure-serre.ts';
+import { pansDe, type PieceStructure } from './structure-serre.ts';
 import type { BatimentScene } from './scene.ts';
 
 /** Une chapelle : sa largeur et le segment de la longueur qu'elle couvre (un tronçon de la serre). */
@@ -72,12 +72,14 @@ const SANS_DETAIL: DetailAbri = { arceaux: 0, chapelles: [], pieces: [], portes:
 export function detailAbri(b: BatimentScene, ouvertes = false): DetailAbri {
   if (b.forme === 'volume') return SANS_DETAIL;
   const largeurNef = b.largeur / b.nefs;
-  const bornes = troncons(b);
   const chapelles: Chapelle[] = [];
   const pieces: PieceDetail[] = [];
-  for (const [z0, z1] of bornes) {
-    for (let j = 0; j < b.nefs; j += 1) {
-      const x = -b.largeur / 2 + (j + 0.5) * largeurNef;
+  const pans = pansDe(b);
+  // T127 : le toit d'une grille détaillée passe d'un tenant au-dessus de l'allée ; une grille simple garde ses longerons par tronçon.
+  const bornes = b.pans ? [null] : troncons(b);
+  for (const borne of bornes) {
+    for (const { x, z: zPan, profondeur } of pans) {
+      const [z0, z1] = borne ?? [zPan - profondeur / 2, zPan + profondeur / 2];
       chapelles.push({ x, largeur: largeurNef, z0, z1 });
       const longueur = Math.max(0.1, z1 - z0 - 0.1);
       const z = (z0 + z1) / 2;
@@ -92,10 +94,9 @@ export function detailAbri(b: BatimentScene, ouvertes = false): DetailAbri {
   const hauteurPorte = Math.min(HAUTEUR_PORTE_MAX_M, b.hauteur * 0.8);
   let portes = 0;
   for (const sens of [-1, 1]) {
-    for (let j = 0; j < b.nefs; j += 1) {
-      const x = -b.largeur / 2 + (j + 0.5) * largeurNef;
+    for (const p of pans) {
       const [ex, ez] = ouvertes ? [EPAISSEUR_PORTE_M, largeurPorte] : [largeurPorte, EPAISSEUR_PORTE_M];
-      pieces.push({ sorte: 'porte', x: x - (largeurPorte - ex) / 2, y: hauteurPorte / 2, z: sens * (b.profondeur - ez) / 2, ex, ey: hauteurPorte, ez, teinte: TEINTE_PORTE });
+      pieces.push({ sorte: 'porte', x: p.x - (largeurPorte - ex) / 2, y: hauteurPorte / 2, z: p.z + (sens * (p.profondeur - ez)) / 2, ex, ey: hauteurPorte, ez, teinte: TEINTE_PORTE });
       portes += 1;
     }
   }
