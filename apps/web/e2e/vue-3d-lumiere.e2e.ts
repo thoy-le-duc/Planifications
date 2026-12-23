@@ -60,6 +60,21 @@ async function ouvrir(page: Page, qualite?: 'belle'): Promise<void> {
   await expect(vue(page)).toHaveAttribute('data-etat', 'pret', { timeout: DELAI_MS });
 }
 
+/**
+ * T122c : la ferme animée (véhicules, fenêtres, lampadaires : un seul morceau) arrive après la vue, parfois tard, et roule alors 10 s.
+ * Une seconde sans image avant son arrivée n'est pas le repos : on attend qu'elle soit là, puis arrêtée. Sans aucun véhicule, rien ne
+ * roule : les fenêtres disent son arrivée, et l'attente s'arrête là.
+ */
+async function fermeAnimeeArretee(page: Page): Promise<void> {
+  await expect
+    .poll(() => toile(page).evaluate((t) => [t.dataset.vehicules, t.dataset.fenetres, t.dataset.lampadaires].some((n) => Number(n) > 0)), { timeout: DELAI_MS, message: 'ferme animée arrivée' })
+    .toBe(true);
+  if ((await toile(page).getAttribute('data-vehicules')) === '0') return;
+  // Sa première image, puis la fin de sa course.
+  await page.waitForTimeout(500);
+  await expect(toile(page)).toHaveAttribute('data-animation', 'figee', { timeout: DELAI_MS });
+}
+
 /** Attend que la vue ne dessine plus rien, et rend le compte d'images. */
 async function auRepos(page: Page): Promise<number> {
   let avant = -1;
@@ -107,6 +122,7 @@ test('T122b : « Belle » est fine sur un écran de densité 3, et rien ne se de
   await expect(vue(page)).toHaveAttribute(ATTRIBUTS_QUALITE.qualite, 'belle');
   const ratio = await toile(page).evaluate((t) => (t as HTMLCanvasElement).width / t.clientWidth);
   expect(ratio).toBeGreaterThan(2);
+  await fermeAnimeeArretee(page);
   const n = await auRepos(page);
   await page.waitForTimeout(2000);
   expect(await rendus(page), 'images dessinées sans que rien ne change').toBe(n);
