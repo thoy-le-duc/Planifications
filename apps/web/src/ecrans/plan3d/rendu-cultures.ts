@@ -40,7 +40,7 @@ import type { Silhouette } from './silhouettes.ts';
 /** Triangles des plants proches, au plus, selon la qualité et la largeur de l'écran. */
 export const ENVELOPPE_PLANTS: Readonly<Record<DetailPlant, { readonly large: number; readonly etroit: number }>> = {
   belle: { large: 110_000, etroit: 80_000 },
-  champ: { large: 45_000, etroit: 18_000 },
+  champ: { large: 22_000, etroit: 18_000 },
 };
 /** Mailles d'un tronçon du couvert, le long et en travers. */
 const MAILLES: Readonly<Record<DetailPlant, readonly [number, number]>> = { belle: [4, 5], champ: [3, 4] };
@@ -586,6 +586,19 @@ export class RenduCultures {
         const v = coupe(rang.dz, rang.y);
         if (v !== null) rangs.push({ ...v, p, r });
       });
+    }
+    // Petite ferme vue d'ensemble : tout est à peu près à la même distance, et la portée commune à tous les caps ne prendrait aucun
+    // plant. Ce cap-ci en montre alors ce que l'enveloppe permet.
+    if (this.prixDes(rangs, portee) === 0) {
+      let haut = rangs.reduce((m, v) => Math.max(m, this.cout(v.p).lisible), 0);
+      if (this.prixDes(rangs, haut) <= enveloppe) portee = haut;
+      else {
+        for (let i = 0; i < 9; i += 1) {
+          const m = (portee + haut) / 2;
+          if (this.prixDes(rangs, m) > enveloppe) haut = m;
+          else portee = m;
+        }
+      }
     }
     // La planche visée par « Suivant » garde ses plants (T37b), quitte à déborder un peu.
     const visee = active === null ? undefined : this.peuplements.find((p) => p.id === active);
