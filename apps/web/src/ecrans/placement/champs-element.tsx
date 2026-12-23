@@ -4,6 +4,7 @@
  * T111 : sortis du morceau de l'éditeur, au plafond de son budget (budget.json), pour y faire la place des arbres et des surfaces.
  */
 import { useId, type ReactElement } from 'react';
+import type { Couverture } from '@planif/core/placement';
 import type { ProprietesChamp } from './composants.tsx';
 import type { Batiment, Zone } from './donnees.ts';
 import type { Cote, RectanglePlace } from './gestes.ts';
@@ -47,11 +48,20 @@ export interface ProprietesChamps {
   readonly surZone: (zoneId: string) => void;
 }
 
+/** T128 : les couvertures, dans l'ordre de la liste, en mots simples ; une serre ou un autre bâtiment. */
+const COUVERTURES: { readonly serre: readonly (readonly [Couverture, string])[]; readonly autre: readonly (readonly [Couverture, string])[] } = {
+  serre: [['bache', 'Bâche'], ['verre', 'Verre'], ['verre_solaire', 'Verre et panneaux solaires']],
+  autre: [['tuile', 'Tuiles'], ['tole_rouge', 'Tôle rouge'], ['tole_grise', 'Tôle grise'], ['solaire', 'Panneaux solaires']],
+};
+
 /** Cap ramené dans [0, 360[. */
 const cap = (o: number): number => (((o % 360) + 360) % 360) % 360;
 
 export function ChampsElement({ outils: { Champ }, minimum, element, batiment, lecture, zones, surRectangle, surBatiment, surZone }: ProprietesChamps): ReactElement {
   const idZone = useId();
+  const idCouverture = useId();
+  const serre = batiment?.type === 'serre_tunnel' || batiment?.type === 'serre_chapelle';
+  const couvertures = COUVERTURES[serre ? 'serre' : 'autre'];
   const r = element.rect;
   const planche = element.sorte === 'planche';
   return (
@@ -65,7 +75,25 @@ export function ChampsElement({ outils: { Champ }, minimum, element, batiment, l
       {batiment !== undefined && (
         <>
           <Champ etiquette="Hauteur (m)" valeur={batiment.hauteurM} desactive={lecture} surChange={(hauteurM) => { surBatiment({ hauteurM }); }} />
-          {(batiment.type === 'serre_tunnel' || batiment.type === 'serre_chapelle') && (
+          <div className="pl-champ">
+            <label htmlFor={idCouverture}>Couverture</label>
+            <select
+              id={idCouverture}
+              value={batiment.couverture ?? ''}
+              disabled={lecture}
+              onChange={(e) => {
+                surBatiment({ couverture: couvertures.find(([v]) => v === e.target.value)?.[0] ?? null });
+              }}
+            >
+              <option value="">Comme aujourd’hui</option>
+              {couvertures.map(([v, libelle]) => (
+                <option key={v} value={v}>
+                  {libelle}
+                </option>
+              ))}
+            </select>
+          </div>
+          {serre && (
           <div className="pl-champ">
             <label htmlFor={idZone}>Zone abritée</label>
             <select
