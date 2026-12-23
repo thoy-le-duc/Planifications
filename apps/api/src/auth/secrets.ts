@@ -51,3 +51,8 @@ export function tirerJetonRenouvellement(): string {
 export function empreinteJeton(jeton: string): string {
   return sha256(Buffer.from(jeton, 'utf8')).toString('base64url');
 }
+
+/** Jeton d'un lien d'accès (T124) : 32 octets aléatoires, comme un jeton de renouvellement. */
+export function tirerJetonLien(): string {
+  return randomBytes(32).toString('base64url');
+}
