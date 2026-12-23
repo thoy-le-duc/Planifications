@@ -4,7 +4,7 @@
  * three ; le dessin (matériaux émissifs et halos instanciés, aucune vraie source de lumière) est dans ./Animation3d.tsx.
  * Contrat : ./eclairages.test.ts.
  */
-import { DIMENSIONS_VEHICULES, ECHELLE_VEHICULES, el, type EntreeCirculation, type EtatVehicule, type SorteVehicule } from './circulation.ts';
+import { DIMENSIONS_VEHICULES, el, type EntreeCirculation, type EtatVehicule, type SorteVehicule } from './circulation.ts';
 import type { Lumiere } from './lumiere.ts';
 import type { PointScene } from './scene.ts';
 import { partiesDe } from './parties-serre.ts';
@@ -84,6 +84,8 @@ export function genererEclairages(entree: Entree, route?: readonly PointScene[] 
     lampadaires.push(l);
   };
   for (const c of entree.chemins ?? []) {
+    // T133 : un passage dans l'herbe n'est pas éclairé.
+    if (c.nature === 'piste') continue;
     for (const g of c.segments) {
       const dx = (Math.sin(g.angle) * g.longueur) / 2;
       const dz = (Math.cos(g.angle) * g.longueur) / 2;
@@ -169,10 +171,10 @@ export function feuxDuVehicule(sorte: SorteVehicule, etat: EtatVehicule): FeuxVe
   const d = DIMENSIONS_VEHICULES[sorte];
   const avant = { x: Math.sin(etat.cap), z: Math.cos(etat.cap) };
   const droite = { x: avant.z, z: -avant.x };
-  const yAvant = (sorte === 'tracteur' ? 1.05 : 0.62) * ECHELLE_VEHICULES;
-  const yArriere = (sorte === 'tracteur' ? 1.5 : 0.75) * ECHELLE_VEHICULES;
+  const yAvant = sorte === 'tracteur' ? 1.05 : 0.62;
+  const yArriere = sorte === 'tracteur' ? 1.5 : 0.75;
   // Le tracteur porte ses feux arrière au dos de la cabine, pas au bout des grandes roues.
-  const arriere = sorte === 'tracteur' ? 1.15 * ECHELLE_VEHICULES : d.longueur / 2;
+  const arriere = sorte === 'tracteur' ? 1.15 : d.longueur / 2;
   const cote = d.largeur * 0.36;
   const poser = (longitudinal: number, lateral: number, y: number) => ({ x: etat.x + avant.x * longitudinal + droite.x * lateral, y, z: etat.z + avant.z * longitudinal + droite.z * lateral });
   return {

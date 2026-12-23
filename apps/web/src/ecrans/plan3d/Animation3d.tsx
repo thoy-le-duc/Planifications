@@ -15,14 +15,7 @@ import { animationEncore, PAS_ANIMATION_MS, tempsEcoule } from './animation.ts';
 import { imageDeBalancement, sonde } from './balancement.ts';
 import { etatVehiculeDans, type Circulation, type EtatVehicule, type SorteVehicule, type Vehicule } from './circulation.ts';
 import { HAUTEUR_LAMPADAIRE_M, feuxDuVehicule, type Eclairages } from './eclairages.ts';
-import { ASPHALTE, MARQUAGE_ROUTE } from './palette-3d.ts';
-import type { PointScene } from './scene.ts';
-import { geometrieHalo, geometrieTracteur, geometrieVoiture } from './formes-vehicules.ts';
-
-const PALETTES: Readonly<Record<SorteVehicule, readonly number[]>> = {
-  tracteur: [0x5cc46f, 0xf25c54, 0xffbe3d, 0x4da3f0, 0xf58549, 0xb197fc],
-  voiture: [0xf25c54, 0x4da3f0, 0xf6f7f8, 0xffd04a, 0x4fdcb1, 0xa9b8c6],
-};
+import { geometrieHalo, geometrieTracteur, geometrieVoiture, TEINTES_VEHICULES } from './formes-vehicules.ts';
 
 /** Couleurs des cubes émissifs : éteints le jour (gris, vitres sombres), allumés la nuit (au-dessus de 1 : le ton filmique les fait brûler). */
 const MAT: readonly [number, number, number] = [0.22, 0.24, 0.27];
@@ -57,37 +50,9 @@ interface Cube {
   readonly nuit: readonly [number, number, number];
 }
 
-const rvb = (hex: number, facteur = 1): readonly [number, number, number] => {
-  const c = new Color(hex);
-  return [c.r * facteur, c.g * facteur, c.b * facteur];
-};
-const ASPHALTE_JOUR = rvb(ASPHALTE);
-const ASPHALTE_NUIT = rvb(ASPHALTE, 0.55);
-const TIRET_JOUR = rvb(MARQUAGE_ROUTE);
-const TIRET_NUIT = rvb(MARQUAGE_ROUTE, 0.3);
-/** Largeur (m) de la route droite : deux voies de voitures et deux de tracteurs, plus un bord. */
-const LARGEUR_ROUTE_M = 11.6;
-
-/** La route droite : asphalte et une ligne centrale, en cubes plats du maillage des éclairages (aucun appel de dessin de plus). */
-function cubesRoute(route: readonly PointScene[]): Cube[] {
-  const cubes: Cube[] = [];
-  route.slice(1).forEach((b, i) => {
-    const a = route[i] ?? b;
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const l = Math.hypot(dx, dz);
-    if (l < 0.05) return;
-    const angle = Math.atan2(dx, dz);
-    const milieu = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-    cubes.push({ x: milieu.x, y: 0.02, z: milieu.z, angle, sx: LARGEUR_ROUTE_M, sy: 0.04, sz: l, jour: ASPHALTE_JOUR, nuit: ASPHALTE_NUIT });
-    cubes.push({ x: milieu.x, y: 0.045, z: milieu.z, angle, sx: 0.25, sy: 0.03, sz: l, jour: TIRET_JOUR, nuit: TIRET_NUIT });
-  });
-  return cubes;
-}
-
-function cubesFixes(e: Eclairages, route: readonly PointScene[] | null): Cube[] {
+function cubesFixes(e: Eclairages): Cube[] {
   const h = HAUTEUR_LAMPADAIRE_M;
-  const cubes: Cube[] = route === null ? [] : cubesRoute(route);
+  const cubes: Cube[] = [];
   for (const l of e.lampadaires) cubes.push({ x: l.x, y: h / 2, z: l.z, angle: 0, sx: 0.16, sy: h, sz: 0.16, jour: MAT, nuit: MAT });
   for (const l of e.lampadaires) cubes.push({ x: l.x, y: h + 0.06, z: l.z, angle: 0, sx: 0.7, sy: 0.18, sz: 0.7, jour: TETE_JOUR, nuit: TETE_NUIT });
   for (const f of e.fenetres) cubes.push({ x: f.x, y: f.y, z: f.z, angle: f.angle, sx: f.largeur, sy: f.hauteur, sz: 0.08, jour: VITRE_JOUR, nuit: VITRE_NUIT });
@@ -173,6 +138,8 @@ function envoyerPlage(m: InstancedMesh | null, debut: number, n: number): void {
 /** Échelle (m) des cubes des phares puis des feux. */
 const CUBE_PHARE: readonly [number, number, number] = [0.4, 0.24, 0.12];
 const CUBE_FEU: readonly [number, number, number] = [0.36, 0.2, 0.1];
+/** Hauteur (m) des roues : entre le dessus du gravier et celui de l'enrobé (./voirie.ts). */
+const HAUTEUR_VOIE_M = 0.09;
 /** Écart minimal (ms) entre deux écritures de la position témoin sur la toile (lue par les tests). */
 const ECART_TEMOIN_MS = 250;
 
@@ -182,7 +149,7 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
   const vehicules = useMemo<readonly Vehicule[]>(() => (circulationAffichee ? circulation.vehicules : []), [circulation, circulationAffichee]);
   const tracteurs = useMemo(() => vehicules.filter((v) => v.sorte === 'tracteur'), [vehicules]);
   const voitures = useMemo(() => vehicules.filter((v) => v.sorte === 'voiture'), [vehicules]);
-  const fixes = useMemo(() => cubesFixes(eclairages, circulation.route?.points ?? null), [eclairages, circulation]);
+  const fixes = useMemo(() => cubesFixes(eclairages), [eclairages]);
   const formes = useMemo(() => ({ tracteur: geometrieTracteur(), voiture: geometrieVoiture(), cube: new BoxGeometry(1, 1, 1), halo: geometrieHalo() }), []);
   const texture = useMemo(() => (typeof document === 'undefined' ? null : textureHalo()), []);
   useEffect(
@@ -230,14 +197,15 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
       const m = v.sorte === 'tracteur' ? mTracteurs.current : mVoitures.current;
       const i = v.sorte === 'tracteur' ? iT++ : iV++;
       if (m !== null) {
-        temp.position.set(e.x, 0, e.z);
+        temp.position.set(e.x, HAUTEUR_VOIE_M, e.z);
         temp.rotation.set(0, e.cap, 0);
-        temp.scale.set(1, 1, 1);
+        temp.scale.setScalar(e.echelle ?? 1);
         temp.updateMatrix();
         m.setMatrixAt(i, temp.matrix);
       }
       if (!feuxVehicules) continue;
       const f = feuxLocaux(v.sorte);
+      const grandeur = e.echelle ?? 1;
       const cos = Math.cos(e.cap);
       const sin = Math.sin(e.cap);
       for (let j = 0; j < 4; j += 1) {
@@ -250,12 +218,12 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
         if (mCubes.current !== null) {
           temp.position.set(x, y, z);
           temp.rotation.set(0, e.cap, 0);
-          temp.scale.set(echelle[0], echelle[1], echelle[2]);
+          temp.scale.set(echelle[0], echelle[1], echelle[2]).multiplyScalar(grandeur);
           temp.updateMatrix();
           mCubes.current.setMatrixAt(baseCube + 4 * k + j, temp.matrix);
         }
         if (mHalos.current !== null) {
-          const taille = j < 2 ? TAILLE_HALO.phare : TAILLE_HALO.feu;
+          const taille = (j < 2 ? TAILLE_HALO.phare : TAILLE_HALO.feu) * grandeur;
           temp.position.set(x, y, z);
           temp.rotation.set(0, 0, 0);
           temp.scale.set(taille, taille, taille);
@@ -339,7 +307,7 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
     const palette = (m: InstancedMesh | null, liste: readonly Vehicule[]): void => {
       if (m === null) return;
       liste.forEach((v, i) => {
-        const p = PALETTES[v.sorte];
+        const p = TEINTES_VEHICULES[v.sorte];
         m.setColorAt(i, couleur.set(p[v.teinte % p.length] ?? 0xffffff));
       });
       if (m.instanceColor !== null) m.instanceColor.needsUpdate = true;
