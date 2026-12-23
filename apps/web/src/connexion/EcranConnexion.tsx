@@ -5,14 +5,15 @@
  * Habillage (T16) : carte claire de la maquette « Connexion » ; le bandeau vert est dans App, les
  * styles dans ./connexion.css (chargée au démarrage par App).
  */
-import { useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { BoutonPrincipal } from '../ui/elements.tsx';
 import type { ClientConnexion, ResultatMotDePasse } from './client.ts';
 import type { SessionConnexion } from './session.ts';
 
 export interface ProprietesEcranConnexion {
   readonly client: ClientConnexion;
-  readonly surConnexion: (session: SessionConnexion) => void;
+  /** Rend un message si la session ne peut pas être rangée (T124b : autre compte connecté entre-temps). */
+  readonly surConnexion: (session: SessionConnexion) => unknown;
   /** Avertissements de l'appli (effacement en attente…), en tête de la carte. */
   readonly children?: ReactNode;
 }
@@ -47,6 +48,13 @@ export function EcranConnexion({ client, surConnexion, children }: ProprietesEcr
   const [enCours, setEnCours] = useState(false);
   // Garde synchrone : deux envois rapprochés partent avant que l'état React ne change.
   const envoiEnCours = useRef(false);
+  const monte = useRef(false);
+  useEffect(() => {
+    monte.current = true;
+    return () => {
+      monte.current = false;
+    };
+  }, []);
   const champMotDePasse = useRef<HTMLInputElement>(null);
 
   async function seConnecter(e: SyntheticEvent) {
@@ -65,10 +73,13 @@ export function EcranConnexion({ client, surConnexion, children }: ProprietesEcr
     setEnCours(true);
     setMessage(null);
     const r = await client.seConnecter(email, motDePasse);
+    // T124b : écran quitté entre-temps, la réponse ne connecte plus personne.
+    if (!monte.current) return;
     envoiEnCours.current = false;
     setEnCours(false);
     if (r.ok) {
-      surConnexion(r.session);
+      const refus = surConnexion(r.session);
+      if (typeof refus === 'string') setMessage(refus);
       return;
     }
     setMessage(messageEchec(r));
