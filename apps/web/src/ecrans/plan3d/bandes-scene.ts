@@ -6,7 +6,7 @@
  * bandes de T86 (une chapelle par sous-zone, un seul tronçon). Une case vide (moins de sous-zones que de cases) a sa limite au
  * sol mais ni nom ni sous-zone.
  */
-import { aUneGrille, casesDeSerre, depuisRepereZone, type CaseSerre } from '@planif/core/placement';
+import { aUneGrille, casesDeSerre, depuisRepereZone, reunirCases, type CaseSerre } from '@planif/core/placement';
 import type { BatimentPlan, SousZonePlan } from '../plan/calculs.ts';
 
 /** T86 : la bande d'une sous-zone dans une serre, posée au sol : un rectangle de la famille des bâtiments (largeur selon x local, profondeur selon z local, tourné de `angle`). */
@@ -38,24 +38,17 @@ const RAD = Math.PI / 180;
  * T112b : une sous-zone sur plusieurs chapelles (serre-module) occupe plusieurs cases d'un tronçon : elles se posent d'un tenant, une
  * seule bande de la première à la dernière chapelle. Les cases vides et les zones d'une seule case restent telles quelles.
  */
-function reunirCases(cases: readonly CaseSerre[]): { readonly c: CaseSerre; readonly fin: number }[] {
-  const r: { c: CaseSerre; fin: number }[] = [];
-  const parId = new Map<string, { c: CaseSerre; fin: number }>();
+function reunir(cases: readonly CaseSerre[]): { readonly c: CaseSerre; readonly fin: number }[] {
+  const groupes = new Map<string | CaseSerre, CaseSerre[]>();
   for (const c of cases) {
-    const deja = c.id === null ? undefined : parId.get(c.id);
-    if (deja === undefined) {
-      const entree = { c, fin: c.chapelle };
-      r.push(entree);
-      if (c.id !== null) parId.set(c.id, entree);
-      continue;
-    }
-    const gauche = deja.c.centre.x - deja.c.largeurM / 2;
-    const droite = c.centre.x + c.largeurM / 2;
-    const largeurM = Math.round((droite - gauche) * 1000) / 1000;
-    deja.c = { ...deja.c, centre: { x: Math.round(((gauche + droite) / 2) * 1000) / 1000 + 0, y: deja.c.centre.y }, largeurM };
-    deja.fin = c.chapelle;
+    const g = groupes.get(c.id ?? c);
+    if (g === undefined) groupes.set(c.id ?? c, [c]);
+    else g.push(c);
   }
-  return r;
+  return [...groupes.values()].flatMap((g) => {
+    const c = reunirCases(g);
+    return c === null ? [] : [{ c, fin: g.at(-1)?.chapelle ?? c.chapelle }];
+  });
 }
 
 /** Une bande (ou une case, T88) par sous-zone directe de chaque zone abritée par une serre (tunnel ou chapelle), même sans planche. */
@@ -68,7 +61,7 @@ export function bandesDesSerres(batimentDeZone: ReadonlyMap<string, BatimentPlan
     const enGrille = aUneGrille(serre);
     const { cases } = casesDeSerre(serre, filles);
     const nbTroncons = cases.reduce((n, c) => Math.max(n, c.troncon), 0);
-    const reunies = reunirCases(cases);
+    const reunies = reunir(cases);
     const occupees = reunies.filter(({ c }) => c.id !== null).length;
     let rang = 0;
     for (const { c, fin } of reunies) {

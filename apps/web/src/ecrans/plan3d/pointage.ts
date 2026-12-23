@@ -7,6 +7,8 @@
  * par sa zone ; un bâtiment sans zone répond par lui-même (`batimentId`).
  */
 import type { Point3 } from './cadrage.ts';
+import type { Scene } from './scene.ts';
+import { partiesDe } from './structure-serre.ts';
 
 export interface BoiteZone {
   /** Zone touchée ; vide pour un bâtiment qui n'abrite aucune zone de la scène. */
@@ -17,6 +19,26 @@ export interface BoiteZone {
   readonly angle?: number;
   /** Bâtiment touché, pour le vol vers un bâtiment sans zone. */
   readonly batimentId?: string;
+}
+
+/**
+ * Les boîtes des socles (au ras du sol) et des bâtiments. Une serre se touche par sa zone ; un bâtiment qui n'abrite aucune zone de la
+ * scène, par lui-même. T127 : une grande serre découpée se touche là où elle est, sol compris : rien dans la découpe.
+ */
+export function boitesDeScene(scene: Pick<Scene, 'socles' | 'batiments'>, epaisseurSocle: number): BoiteZone[] {
+  const zones = new Set(scene.socles.map((s) => s.id));
+  const boite = (r: { readonly x: number; readonly z: number; readonly largeur: number; readonly profondeur: number; readonly angle: number }, bas: number, haut: number) => ({
+    min: { x: r.x - r.largeur / 2, y: bas, z: r.z - r.profondeur / 2 },
+    max: { x: r.x + r.largeur / 2, y: haut, z: r.z + r.profondeur / 2 },
+    angle: r.angle,
+  });
+  return [
+    ...scene.socles.flatMap((s) => {
+      const serre = scene.batiments.find((b) => b.id === s.batimentId);
+      return (serre?.pans === undefined ? [s] : partiesDe(serre)).map((r) => ({ zoneId: s.id, ...boite(r, -epaisseurSocle, 0) }));
+    }),
+    ...scene.batiments.flatMap((b) => partiesDe(b).map((r) => ({ zoneId: b.zoneId !== null && zones.has(b.zoneId) ? b.zoneId : '', batimentId: b.id, ...boite(r, 0, b.hauteur) }))),
+  ];
 }
 
 /** Distance (en longueurs de `direction`) de l'entrée du rayon dans la boîte, `null` s'il la manque. */

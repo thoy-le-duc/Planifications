@@ -13,7 +13,7 @@
  * N'importe pas le morceau de l'éditeur : des types, React et le cœur.
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
-import { depuisRepereZone, regrouperEnModule, versRepereZone, type BatimentPourModule, type ModuleCree, type RepereZone, type ZonePourModule } from '@planif/core/placement';
+import { depuisRepereZone, lireGrilleDetail, regrouperEnModule, versRepereZone, type BatimentPourModule, type ModuleCree, type RepereZone, type ZonePourModule } from '@planif/core/placement';
 import type { ChangementPlacement, PorteDonnees } from '@planif/sync';
 
 type Ligne = Readonly<Record<string, unknown>>;
@@ -49,10 +49,10 @@ export async function lireFermePourRegrouper(porte: Pick<PorteDonnees, 'lire'>, 
   const lire = (sql: string): Promise<Ligne[]> => porte.lire<Ligne>(sql, [fermeId]);
   const [batiments, zones, emplacements, assolements, etatsAbri] = await Promise.all([
     lire(
-      `SELECT id, nom, type, centre_x_m, centre_y_m, orientation_deg, longueur_m, largeur_m, hauteur_m, nb_chapelles, nb_troncons, largeur_allee_m, zone_id
+      `SELECT id, nom, type, centre_x_m, centre_y_m, orientation_deg, longueur_m, largeur_m, hauteur_m, nb_chapelles, nb_troncons, largeur_allee_m, grille_detail, zone_id
          FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL AND type IN ('serre_tunnel', 'serre_chapelle') AND nb_chapelles IS NOT NULL ORDER BY nom, id`,
     ),
-    lire('SELECT id, nom, zone_parente_id FROM zone WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
+    lire('SELECT id, nom, zone_parente_id, chapelle_debut, chapelle_fin, troncon FROM zone WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     lire('SELECT id, zone_id, placement_x_m, placement_y_m, orientation_deg FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     lire('SELECT DISTINCT zone_id FROM assolement WHERE ferme_id = ? AND supprime_le IS NULL AND zone_id IS NOT NULL'),
     // T112c : l'historique d'état d'abri (le détail illisible ne désigne rien : json_extract n'est jamais appelé sur un texte qui n'est pas du JSON).
@@ -65,6 +65,7 @@ export async function lireFermePourRegrouper(porte: Pick<PorteDonnees, 'lire'>, 
     const [id, nom, type] = [texte(b.id), texte(b.nom), texte(b.type)];
     const [x, y, o, l, L, h] = [b.centre_x_m, b.centre_y_m, b.orientation_deg, b.longueur_m, b.largeur_m, b.hauteur_m].map(nombre);
     if (id === null || nom === null || type === null || x == null || y == null || o == null || l == null || L == null || h == null) return [];
+    const detail = lireGrilleDetail(b.grille_detail);
     return [
       {
         id,
@@ -78,13 +79,17 @@ export async function lireFermePourRegrouper(porte: Pick<PorteDonnees, 'lire'>, 
         nbChapelles: nombre(b.nb_chapelles),
         nbTroncons: nombre(b.nb_troncons),
         largeurAlleeM: nombre(b.largeur_allee_m),
+        ...(detail === null ? {} : { grilleDetail: detail }),
         zoneId: texte(b.zone_id),
       },
     ];
   });
   const zonesLues = zones.flatMap((z): ZonePourModule[] => {
     const id = texte(z.id);
-    return id === null ? [] : [{ id, nom: texte(z.nom) ?? '', parentId: texte(z.zone_parente_id) }];
+    if (id === null) return [];
+    const zone: ZonePourModule = { id, nom: texte(z.nom) ?? '', parentId: texte(z.zone_parente_id) };
+    // T127 : une serre déjà regroupée se regroupe encore : ses zones gardent leurs chapelles.
+    return (z.chapelle_debut ?? z.troncon) == null ? [zone] : [{ ...zone, chapelleDebut: nombre(z.chapelle_debut), chapelleFin: nombre(z.chapelle_fin), troncon: nombre(z.troncon) }];
   });
   const planches = emplacements.flatMap((e): PlancheLue[] => {
     const [id, zoneId] = [texte(e.id), texte(e.zone_id)];
@@ -103,9 +108,11 @@ export async function lireFermePourRegrouper(porte: Pick<PorteDonnees, 'lire'>, 
 
 const pluriel = (n: number, un: string): string => `${String(n)} ${un}${n > 1 ? 's' : ''}`;
 
-/** L'aperçu : « 3 serres regroupées : 6 chapelles × 3 tronçons, 18 zones », puis les allées s'il y en a (« allées de 4,70 m »). */
+/** L'aperçu : « 3 serres regroupées : 6 chapelles × 3 tronçons, 18 zones », puis les allées s'il y en a (« allées de 4,70 m ») ; T127 : celui du cœur pour une grille détaillée. */
 export function apercuDuModule(r: ModuleCree): string {
   const b = r.batiment;
+  // T127 : une grille détaillée se dit en clair : tronçons, allées, découpe.
+  if (b.grilleDetail != null) return `${r.resume}.`;
   const tete = `${pluriel(r.batimentsRetires.length, 'serre')} regroupées : ${pluriel(b.nbChapelles ?? 1, 'chapelle')} × ${pluriel(b.nbTroncons ?? 1, 'tronçon')}, ${pluriel(r.zones.length, 'zone')}`;
   const allee = (b.nbTroncons ?? 1) > 1 && (b.largeurAlleeM ?? 0) > 0 ? ` ; allées de ${(b.largeurAlleeM ?? 0).toFixed(2).replace('.', ',')} m` : '';
   return `${tete}${allee}.`;
@@ -153,6 +160,7 @@ export function changementsDuModule(ferme: FermePourRegrouper, r: ModuleCree, in
         nb_chapelles: b.nbChapelles,
         nb_troncons: b.nbTroncons,
         largeur_allee_m: b.largeurAlleeM,
+        ...(b.grilleDetail == null ? {} : { grille_detail: b.grilleDetail }),
       },
     },
   ];

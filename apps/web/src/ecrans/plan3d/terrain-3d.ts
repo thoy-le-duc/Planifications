@@ -157,14 +157,14 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
 
   // Le bord terreux des zones : un anneau dégradé, de la terre au bord du sol vers l'herbe du lieu.
   const bord = new Color(BORD_TERRE);
-  for (const e of p.empreintes) {
-    if (e.length < 3) continue;
+  /** Le tour `e` écarté de `m` vers l'extérieur. */
+  const ecarter = (e: readonly PointScene[], m: number): PointScene[] => {
     const aire = e.reduce((t, q, i) => {
       const r = e[(i + 1) % e.length];
       return r === undefined ? t : t + (q.x * r.z - r.x * q.z);
     }, 0);
     const sens = aire > 0 ? 1 : -1;
-    const dehors = e.map((q, i) => {
+    return e.map((q, i) => {
       const prec = e[(i + e.length - 1) % e.length];
       const suiv = e[(i + 1) % e.length];
       if (prec === undefined || suiv === undefined) return q;
@@ -183,8 +183,12 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
       mz /= l;
       // Angle vif : l'écart suit le biais du coin, borné pour ne pas s'allonger sans fin.
       const k = Math.min(2.5, 1 / Math.max(0.4, mx * n1.x + mz * n1.z));
-      return { x: q.x + mx * BORD_M * k, z: q.z + mz * BORD_M * k };
+      return { x: q.x + mx * m * k, z: q.z + mz * m * k };
     });
+  };
+  for (const e of p.empreintes) {
+    if (e.length < 3) continue;
+    const dehors = ecarter(e, BORD_M);
     for (let i = 0; i < e.length; i += 1) {
       const j = (i + 1) % e.length;
       const a = e[i];
@@ -214,9 +218,11 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
     const sombre = sable.clone().multiplyScalar(SOMBRE_OCCLUSION);
     for (const b of p.batiments) {
       const dedans = b.coins;
-      const dehors = elargir(b.coins, PORTEE_OCCLUSION_M);
-      for (let i = 0; i < 4; i += 1) {
-        const j = (i + 1) % 4;
+      // T127 : le tour d'une grande serre découpée a plus de quatre coins.
+      const n = dedans.length;
+      const dehors = n > 4 ? ecarter(dedans, PORTEE_OCCLUSION_M) : elargir(dedans, PORTEE_OCCLUSION_M);
+      for (let i = 0; i < n; i += 1) {
+        const j = (i + 1) % n;
         const [a0, a1, b0, b1] = [dehors[i], dehors[j], dedans[i], dedans[j]];
         if (a0 === undefined || a1 === undefined || b0 === undefined || b1 === undefined) continue;
         triangle(a0, a1, b1, Y_OCCLUSION, sable, sable, sombre);

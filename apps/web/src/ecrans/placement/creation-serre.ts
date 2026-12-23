@@ -2,6 +2,7 @@
  * T89 : ce que le brouillon de l'éditeur garde des créations (zones, sous-zones, planches, grille des bâtiments), et leur cumul.
  * Séparé de la fiche (./serre-fiche.tsx) pour que la duplication (T90, ./duplication.tsx) l'utilise sans importer la fiche.
  */
+import type { GrilleDetail } from '@planif/core/placement';
 import type { Zone } from './donnees.ts';
 
 /** Une planche créée par la fiche (son placement est celui que le brouillon de l'éditeur garde). */
@@ -21,6 +22,8 @@ export interface GrilleCreee {
   readonly nb_chapelles: number | null;
   readonly nb_troncons: number | null;
   readonly largeur_allee_m: number | null;
+  /** T127 : la forme d'une grande serre dupliquée ; absente : grille simple. */
+  readonly grille_detail?: GrilleDetail;
 }
 
 /** Les lignes que la fiche crée (une ou plusieurs serres avant « Enregistrer »), et la grille de chaque bâtiment créé. */

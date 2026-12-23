@@ -9,7 +9,7 @@
  * T88 : une serre qui a une grille (nb_chapelles ou nb_troncons) se dessine en cases (chapelles × tronçons, `casesDeSerre`) à la
  * place des bandes ; une sous-zone y occupe sa case, et ses planches s'y rangent (`rangerDansCase`, même règle).
  */
-import { aUneGrille, casesDeSerre, depuisRepereZone, rangerDansBande, rangerDansCase, type BandeSerre, type CaseSerre, type GrilleSerre, type RepereZone } from '@planif/core/placement';
+import { aUneGrille, casesDeSerre, contourDeSerre, dansLaSerre, depuisRepereZone, lireGrilleDetail, rangerDansBande, rangerDansCase, reunirCases, versRepereZone, type BandeSerre, type CaseSerre, type GrilleSerre, type RepereZone } from '@planif/core/placement';
 import type { ChangementPlacement } from '@planif/sync';
 import type { Batiment, EmplacementEnService, Planche, Zone } from './donnees.ts';
 import type { Point } from './tuiles.ts';
@@ -53,7 +53,18 @@ export function grilleDe(b: Batiment): GrilleSerre {
     nbChapelles: nombreOuNul(b.ligne?.nb_chapelles),
     nbTroncons: nombreOuNul(b.ligne?.nb_troncons),
     largeurAlleeM: nombreOuNul(b.ligne?.largeur_allee_m),
+    grilleDetail: lireGrilleDetail(b.ligne?.grille_detail),
   };
+}
+
+/** T127 : ce point (repère de la ferme) est-il dans le bâtiment ? La découpe d'une grande serre est dehors. */
+export const dansLeBatiment = (b: Batiment, p: Point): boolean => dansLaSerre(grilleDe(b), versRepereZone(b, p));
+
+/** T127 : la forme d'une grande serre dans son rectangle, en `clip-path` CSS (rien ne se voit ni ne se touche dans la découpe) ; absente : le rectangle. */
+export function decoupeDeSerre(b: Batiment): string | undefined {
+  const contour = contourDeSerre(grilleDe(b));
+  const part = (v: number, total: number): string => `${String(mm((v / total + 0.5) * 100))}%`;
+  return contour === null ? undefined : `polygon(${contour.map((p) => `${part(p.x, b.largeurM)} ${part(-p.y, b.longueurM)}`).join(',')})`;
 }
 
 const estSerre = (b: Batiment): boolean => b.type === 'serre_tunnel' || b.type === 'serre_chapelle';
@@ -87,16 +98,6 @@ export interface SerresDecoupees {
   readonly avertissements: readonly AvertissementSerre[];
 }
 
-/** T112b : les cases contiguës d'une zone (même tronçon, chapelles qui se suivent) en une seule, de la première à la dernière. */
-function reunir(liste: readonly CaseSerre[]): CaseSerre | null {
-  const [premiere] = liste;
-  if (premiere === undefined || liste.length === 1) return premiere ?? null;
-  const derniere = liste[liste.length - 1] ?? premiere;
-  const gauche = premiere.centre.x - premiere.largeurM / 2;
-  const droite = derniere.centre.x + derniere.largeurM / 2;
-  return { ...premiere, centre: { x: mm((gauche + droite) / 2), y: premiere.centre.y }, largeurM: mm(droite - gauche) };
-}
-
 /** Bandes (T86) ou cases (T88) des serres qui abritent une zone à sous-zones. */
 export function decouperSerres(zones: readonly Zone[], batiments: readonly Batiment[]): SerresDecoupees {
   const bandes = new Map<string, InfoBande>();
@@ -126,7 +127,7 @@ export function decouperSerres(zones: readonly Zone[], batiments: readonly Batim
       if (liste === undefined) parZone.set(c.id, [c]);
       else liste.push(c);
     }
-    const occupees = [...parZone.values()].flatMap((l) => reunir(l) ?? []);
+    const occupees = [...parZone.values()].flatMap((l) => reunirCases(l) ?? []);
     occupees.forEach((c, i) => {
       const zone = filles.find((z) => z.id === c.id);
       if (zone === undefined) return;

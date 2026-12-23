@@ -12,6 +12,7 @@
  * véhicules a deux voies (chacun roule à droite) ; un chemin étroit n'en a qu'une, au milieu.
  */
 import { coinsRectScene, type BatimentScene, type CheminScene, type PointScene, type SocleScene, type VolumeScene } from './scene.ts';
+import { partiesDe } from './structure-serre.ts';
 
 /** L'élément d'un tableau dont l'indice est connu valide (une exception sinon : un défaut du moteur, jamais une donnée). */
 export function el<T>(tableau: readonly T[], i: number): T {
@@ -23,7 +24,7 @@ export function el<T>(tableau: readonly T[], i: number): T {
 export interface EntreeCirculation {
   readonly socles: readonly (Pick<SocleScene, 'x' | 'z' | 'largeur' | 'profondeur' | 'angle'> & { readonly contour?: SocleScene['contour'] })[];
   readonly volumes: readonly Pick<VolumeScene, 'x' | 'z' | 'longueur' | 'largeur' | 'angle' | 'placee'>[];
-  readonly batiments: readonly Pick<BatimentScene, 'id' | 'nom' | 'type' | 'x' | 'z' | 'largeur' | 'profondeur' | 'angle'>[];
+  readonly batiments: readonly Pick<BatimentScene, 'id' | 'nom' | 'type' | 'x' | 'z' | 'largeur' | 'profondeur' | 'angle' | 'pans'>[];
   readonly chemins?: readonly CheminScene[] | undefined;
 }
 
@@ -159,7 +160,7 @@ const chevauche = (r: Rect, x0: number, x1: number, z0: number, z1: number): boo
 /** Les emprises du plan : bâtiments et planches placées, agrandies de `marge`. */
 function emprises(e: EntreeCirculation, marge: number): Rect[] {
   return [
-    ...e.batiments.map((b) => rect(b.x, b.z, b.largeur, b.profondeur, b.angle, marge)),
+    ...e.batiments.flatMap((b) => partiesDe(b)).map((b) => rect(b.x, b.z, b.largeur, b.profondeur, b.angle, marge)),
     ...e.volumes.filter((v) => v.placee).map((v) => rect(v.x, v.z, v.longueur, v.largeur, v.angle, marge)),
   ];
 }

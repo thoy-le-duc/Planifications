@@ -157,6 +157,9 @@ interface Objet {
   readonly rect: RectanglePlace;
   /** Planche : repère dans lequel son placement est gardé au brouillon (celui de sa zone, avant tout changement de contour). */
   readonly repere: Repere | null;
+  /** T127 : le bâtiment, et sa forme quand elle n'est pas un rectangle (`clip-path`). */
+  readonly batiment?: Batiment;
+  readonly decoupe?: string | undefined;
 }
 
 /** Une zone, avec son contour tel qu'affiché et ce qu'en dit le cœur. */
@@ -687,6 +690,8 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
       libelle: `${b.nom}, ${LIBELLE_TYPE[b.type].toLocaleLowerCase('fr')}`,
       rect: { centre: b.centre, orientationDeg: b.orientationDeg, longueurM: b.longueurM, largeurM: b.largeurM },
       repere: null,
+      batiment: b,
+      decoupe: mZone?.decoupeDeSerre(b),
     }));
     const planches: Objet[] = [];
     for (const p of planchesAff) {
@@ -715,7 +720,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
       vannes.push({ sorte: 'vanne', id: v.id, libelle: `Vanne ${v.nom}`, rect: { centre, orientationDeg: 0, longueurM: 1, largeurM: 1 }, repere: null });
     }
     return { batiments: liste, planches, vannes };
-  }, [batimentsAff, planchesAff, reperes, lusV, brouillonV]);
+  }, [batimentsAff, planchesAff, reperes, lusV, brouillonV, mZone]);
 
   const choisi = selection === null ? undefined : [...elements.batiments, ...elements.planches, ...elements.vannes].find((e) => e.id === selection);
   const decor = useMemo(() => mZone?.decorAffiche(lusD, brouillonD) ?? [], [mZone, lusD, brouillonD]);
@@ -1507,7 +1512,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
         data-longueur={arrondi(e.rect.longueurM)}
         data-largeur={arrondi(e.rect.largeurM)}
         className={`pl-forme pl-${e.sorte}${selectionne ? ' pl-choisi' : ''}${edition ? ' pl-mobile' : ''}`}
-        style={vanne ? { left: c.x - 22, top: c.y - 22, touchAction: 'none' } : styleRectangle(vue, e.rect)}
+        style={vanne ? { left: c.x - 22, top: c.y - 22, touchAction: 'none' } : { ...styleRectangle(vue, e.rect), clipPath: e.decoupe }}
         onPointerDown={(ev) => {
           commencer(ev, e, 'deplacer', null);
         }}

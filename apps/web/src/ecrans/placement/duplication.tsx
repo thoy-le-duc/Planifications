@@ -15,7 +15,7 @@
  */
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 // Le calcul (cœur) vient du morceau de la zone, déjà chargé avec l'éditeur : pas de morceau partagé de plus à citer (comme serre-fiche.tsx).
-import { ajouterCreation, comparerNoms, decouperSerres, COPIES_MAX, COPIES_PAR_DEFAUT, ECART_PAR_DEFAUT_M, erreurDuplication, largeurDuContour, nomsDesCopies, positionsDesCopies, repereZone } from './zone-ecran.tsx';
+import { ajouterCreation, comparerNoms, decouperSerres, lireGrilleDetail, COPIES_MAX, COPIES_PAR_DEFAUT, ECART_PAR_DEFAUT_M, erreurDuplication, largeurDuContour, nomsDesCopies, positionsDesCopies, repereZone } from './zone-ecran.tsx';
 import type { RepereZone } from '@planif/core/placement';
 import type { PorteDonnees } from '@planif/sync';
 import type { InfoBande } from './bandes-serre.ts';
@@ -171,7 +171,8 @@ export function preparerDuplication(c: ContexteDuplication, s: Source, d: { read
     pris.add(rendu.trim().toLowerCase());
     return rendu;
   };
-  const grille = ((l: Batiment['ligne']): GrilleCreee => ({ nb_chapelles: nombreOuNul(l?.nb_chapelles), nb_troncons: nombreOuNul(l?.nb_troncons), largeur_allee_m: nombreOuNul(l?.largeur_allee_m) }))(s.batiment?.ligne);
+  const detail = lireGrilleDetail(s.batiment?.ligne?.grille_detail);
+  const grille = ((l: Batiment['ligne']): GrilleCreee => ({ nb_chapelles: nombreOuNul(l?.nb_chapelles), nb_troncons: nombreOuNul(l?.nb_troncons), largeur_allee_m: nombreOuNul(l?.largeur_allee_m), ...(detail === null ? {} : { grille_detail: detail }) }))(s.batiment?.ligne);
   const zones: Zone[] = [];
   const surfaces: Record<string, number> = {};
   const creees: PlancheCreee[] = [];
@@ -184,7 +185,7 @@ export function preparerDuplication(c: ContexteDuplication, s: Source, d: { read
     const nouvelle = new Map(s.zones.map((z) => [z.id, nouvelId()]));
     for (const z of s.zones) {
       const id = nouvelle.get(z.id) ?? '';
-      zones.push({ id, nom: suivant(z.nom, zonesNoms), contour: null, parenteId: z === racine ? (z.parenteId ?? null) : (nouvelle.get(z.parenteId ?? '') ?? null), typeAbri: z.typeAbri ?? null });
+      zones.push({ id, nom: suivant(z.nom, zonesNoms), contour: null, parenteId: z === racine ? (z.parenteId ?? null) : (nouvelle.get(z.parenteId ?? '') ?? null), typeAbri: z.typeAbri ?? null, ...(detail === null || z.chapelleDebut == null ? {} : { chapelleDebut: z.chapelleDebut, chapelleFin: z.chapelleFin ?? null, troncon: z.troncon ?? null }) });
       const contour = s.batiment === null ? (c.infos.get(z.id)?.affiche ?? null) : null;
       if (contour !== null) {
         contours.set(id, contour.map((p) => ({ x: mm(p.x + copie.decalage.x), y: mm(p.y + copie.decalage.y) })));
