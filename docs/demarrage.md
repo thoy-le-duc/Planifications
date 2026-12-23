@@ -8,6 +8,7 @@ Chaque session part de zéro : rien n'est gardé d'une session à l'autre, tout 
 2. Les 15 premières lignes de `docs/journal.md` : `head -15 docs/journal.md`.
 3. Les questions ouvertes de `docs/questions.md` (sans « Réponse »).
 4. Les PR ouvertes de la boucle (branches `ticket/…`, `boucle/…`). **Ne jamais toucher à la PR #75.**
+5. **Sauvegardes** : les 7 derniers passages du workflow « Sauvegarde de production » (`gh api "repos/thoy-le-duc/Planifications/actions/workflows/sauvegarde-production.yml/runs?per_page=7" --jq '.workflow_runs[]|"\(.conclusion) \(.created_at)"'`). **Un seul rouge parmi les 7 (même suivi de verts), aucun passage, ou le dernier vieux de plus de 48 h : prévenir Théophane tout de suite**, avant tout ticket, et lui dire de télécharger la dernière bonne copie si le rouge dit « a trop baissé » : l'alerte peut s'éteindre sans que les données soient revenues. Vert ne suffit pas tant qu'il n'a pas posé les réglages : le passage écrit alors « AUCUNE SAUVEGARDE FAITE » (étape 10 de `docs/mise-en-ligne.md`).
 
 ## Règles de la session
 
@@ -60,4 +61,4 @@ CI rouge : le chef **n'appelle jamais `mcp__github__get_job_logs`** lui-même ; 
 
 ## Échéances
 
-- **Dépôt privé** (décision de Théophane du 2026-12-17 ; il avait été rendu public le 1er novembre 2026, et tout son historique a donc été visible). La règle reste : aucune valeur de jeton, de clé, de mot de passe ni de variable sensible dans un fichier, un commit, une PR ou un ticket : seulement leur nom et ce qu'il faut faire. Théophane saisit lui-même les secrets.
+- **Dépôt public** : l'API GitHub le disait public le 22 décembre 2026, alors que Théophane avait décidé de le rendre privé le 2026-12-17. **Ne pas lui demander de le faire avec l'offre GitHub gratuite** : d'après la documentation de GitHub, les secrets d'environnement (migrations, synchro, sauvegardes) y sont désactivés sur un dépôt privé, et les minutes de CI y sont comptées (environ 47 minutes par passage, pour 2 000 à 3 000 incluses par mois). Le code, l'historique et les journaux des workflows sont donc lisibles par tous. La règle reste : aucune valeur de jeton, de clé, de mot de passe ni de variable sensible dans un fichier, un commit, une PR ou un ticket : seulement leur nom et ce qu'il faut faire. Théophane saisit lui-même les secrets.

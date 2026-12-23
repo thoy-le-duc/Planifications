@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-22 — T123 : une sauvegarde chiffrée chaque nuit, hors de Neon
+
+- **Fait** : chaque nuit, copie complète de la base, chiffrée avec une clé que Théophane est seul à avoir, rangée chez un hébergeur européen, gardée 30 jours. La restauration est essayée à chaque PR, y compris sur un serveur neuf. Chaque session lit le dernier passage et prévient s'il est rouge ou trop vieux.
+- **Décidé** : environnement GitHub `sauvegarde` à part, avec un compte qui ne fait que lire ; les protections de `production` ne changent pas. La relecture a trouvé deux points bloquants, corrigés : une base vidée passait pour une réussite et faisait partir les bonnes copies ; une clé privée collée par erreur aurait été lisible dans les journaux.
+- **Bloquant** : **aucune sauvegarde ne tourne tant que Théophane n'a pas fait l'étape 10 de `docs/mise-en-ligne.md`**. Ne pas passer le dépôt en privé avec l'offre GitHub gratuite : les secrets d'environnement (migrations, synchro, sauvegardes) y seraient désactivés. Suite : T123b.
+
 ## 2026-12-22 — T111 : arbres, haies, bassins et cours
 
 - **Fait** : dans l'éditeur, un arbre se pose d'un tap (sorte, hauteur), se déplace et se retire ; un bassin ou une cour se dessine comme une zone. « Importer un plan » lit les clés `arbres` et `surfaces`. La 3D les montre, et la démo en a. Ils sont dans l'export JSON et CSV, et « Vider le plan » les retire aussi. Captures : `docs/suivi/T111-arbres.png`, `docs/suivi/T111-telephone.png`.
