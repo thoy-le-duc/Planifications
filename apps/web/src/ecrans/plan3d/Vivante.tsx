@@ -4,9 +4,8 @@
  */
 import { useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { Color, type InstancedMesh, Object3D } from 'three';
+import { BoxGeometry, Color, type InstancedMesh, Object3D } from 'three';
 import { COULEUR_LUEUR_CHAUFFAGE_3D } from '../../ui/jetons.ts';
-import { geometrieMurs } from './formes.ts';
 import type { BatimentScene } from './scene.ts';
 import { lueursChauffage, opaciteLueur, voilesTires } from './vivante.ts';
 
@@ -24,7 +23,7 @@ export function Vivante({ serres, nuit }: { readonly serres: readonly BatimentSc
   const invalider = useThree((s) => s.invalidate);
   const lueurs = useMemo(() => lueursChauffage(serres), [serres]);
   const voiles = useMemo(() => voilesTires(serres), [serres]);
-  const forme = useMemo(() => geometrieMurs(), []);
+  const forme = useMemo(() => new BoxGeometry(), []);
   useEffect(() => () => {
     forme.dispose();
   }, [forme]);

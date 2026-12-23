@@ -1081,6 +1081,7 @@ function Camera({
     return () => {
       // Un vol interrompu par une toile refaite : la nouvelle s'ouvre à son arrivée.
       if (enVol.current !== null) orbiteDepuis(enVol.current.vol.arrivee);
+      if (pointeur !== null) surGlisse(false);
       piloteRef.current = null;
       imageDuVol.current = null;
       hote?.removeEventListener('pointerdown', doigtPose, true);
@@ -1589,7 +1590,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const surErreur = useCallback(() => {
     surEchecRef.current(MESSAGE_ERREUR);
   }, []);
-  const { racine, configuree, cle: cleToile, imageDessinee } = useToile3d(toileRef, CHAMP_DEGRES, qualite, surErreur);
+  const { racine, configuree, cle: cleToile, imageDessinee, noterDoigt } = useToile3d(toileRef, CHAMP_DEGRES, qualite, surErreur);
   const imageDessineeRef = useRef(imageDessinee);
 
   // T119 : ce qu'un tap franc déclenche, et la planche allumée (posés par ./ChoixPlanche.tsx).
@@ -1766,6 +1767,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // Navigation trop lente (médiane des intervalles d'un glissé) : retour à la 2D.
   const surGlisse = useCallback((enCours: boolean) => {
     const s = suivi.current;
+    noterDoigt(enCours);
     s.glisse = enCours;
     s.dernier = -1;
     if (enCours) {
@@ -1780,7 +1782,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       if (q.qualite === 'belle' && q.reglage === 'auto') q.replier();
       else surEchecRef.current(MESSAGE_TROP_LENTE);
     }
-  }, []);
+  }, [noterDoigt]);
 
   // Première image trop lente à venir : retour à la 2D.
   useEffect(() => {

@@ -31,6 +31,8 @@ export interface Toile3d {
   readonly cle: string;
   /** À appeler après chaque image : l'image figée d'avant la nouvelle toile s'en va. */
   readonly imageDessinee: (etat: RootState) => void;
+  /** Un doigt se pose sur la toile, ou s'en va. */
+  readonly noterDoigt: (pose: boolean) => void;
 }
 
 /** L'état commun à la toile et au rendu : ce que l'image suivante doit refaire. */
@@ -104,19 +106,6 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
       ombresARefaire.delete(d.gl);
       d.invalidate();
     };
-    const poser = (): void => {
-      doigt.current.pose = true;
-    };
-    const lever = (): void => {
-      doigt.current.pose = false;
-      const { suite } = doigt.current;
-      doigt.current.suite = null;
-      // Après le tap lui-même, que la vue traite au même événement.
-      if (suite !== null) window.setTimeout(suite);
-    };
-    cadre.addEventListener('pointerdown', poser, true);
-    window.addEventListener('pointerup', lever, true);
-    window.addEventListener('pointercancel', lever, true);
     toile.addEventListener('webglcontextlost', perdu);
     toile.addEventListener('webglcontextrestored', rendu);
     const configurer = (): void => {
@@ -155,9 +144,6 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
       if (attente !== null) window.clearTimeout(attente);
       document.removeEventListener('visibilitychange', attendre);
       document.removeEventListener('visibilitychange', visibilite);
-      cadre.removeEventListener('pointerdown', poser, true);
-      window.removeEventListener('pointerup', lever, true);
-      window.removeEventListener('pointercancel', lever, true);
       // Toile refaite (l'ancienne vient d'être retirée du cadre, toujours là) : sa dernière image reste à sa place. Le contenu d'une
       // toile WebGL ne se copie que juste après son dessin.
       const d = dernier.current;
@@ -185,13 +171,20 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
     };
   }, [toileRef, champ, antialias, generation]);
 
+  const noterDoigt = useCallback((pose: boolean) => {
+    const { suite } = doigt.current;
+    // Après le tap lui-même, que la vue traite au même événement.
+    if (!pose && suite !== null) window.setTimeout(suite);
+    doigt.current = { pose, suite: null };
+  }, []);
+
   const imageDessinee = useCallback((etat: RootState) => {
     dernier.current = etat;
     figee.current?.remove();
     figee.current = null;
   }, []);
 
-  return { racine, configuree, cle: `${antialias ? 'lisse' : 'brute'}${String(generation)}`, imageDessinee };
+  return { racine, configuree, cle: `${antialias ? 'lisse' : 'brute'}${String(generation)}`, imageDessinee, noterDoigt };
 }
 
 /** Un nombre qui change dès qu'un objet qui porte ombre bouge, change de forme ou de nombre, ou que la lumière tourne. */

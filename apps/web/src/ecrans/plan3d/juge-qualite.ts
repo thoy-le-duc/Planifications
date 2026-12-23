@@ -14,7 +14,7 @@ import { sonde } from './balancement.ts';
 import { cadenceEcran, creerMesure, gesteTropLent, repliNecessaire, type MesureQualite } from './mesure-3d.ts';
 import type { Qualite } from './qualite-3d.ts';
 
-export { noterReussite, noterVerdict } from './essais-qualite.ts';
+export { MESSAGE_REPLI, noterReussite, noterVerdict } from './essais-qualite.ts';
 
 const IMAGES_GARDEES = 400;
 /** Images sans dessin que la sonde regarde passer pour lire la cadence de l'écran. */

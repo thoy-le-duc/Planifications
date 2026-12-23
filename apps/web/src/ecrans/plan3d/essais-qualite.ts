@@ -4,6 +4,7 @@
  */
 import { CLE_ESSAIS, ecrire, ecrireQualiteAuto, lireEssais, lireQualiteAuto, type Memoire, type Qualite } from './qualite-3d.ts';
 
+export const MESSAGE_REPLI = 'Affichage allégé (« Champ ») pour rester fluide. Réglable dans « Qualité ».';
 const ECHECS_MAX = 5;
 
 /** Une mesure de plus : « Belle » efface tout ; un « Champ » compte un essai manqué. */

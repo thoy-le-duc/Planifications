@@ -24,8 +24,6 @@ import {
 
 const MESSAGE_REPLI_MS = 8000;
 
-export const MESSAGE_REPLI = 'Affichage allégé (« Champ ») pour rester fluide. Réglable dans « Qualité ».';
-
 export type EtatMesure = 'attente' | 'faite' | 'sans';
 
 export interface Qualite3d {
@@ -90,10 +88,10 @@ export function useQualite3d(prete: boolean): Qualite3d {
 
   const replier = useCallback(() => {
     if (etat.current.reglage !== 'auto') return;
-    // Le juge n'est là qu'une fois la scène prête : avant, le repli ne vaut que pour cette ouverture.
+    // Le juge n'est là qu'une fois la scène prête : avant, le repli ne vaut que pour cette ouverture, sans message.
     module?.noterVerdict(memoire, 'champ');
     setAuto({ ...NEUF, verdict: 'champ' });
-    setMessage(MESSAGE_REPLI);
+    setMessage(module?.MESSAGE_REPLI ?? null);
   }, [memoire]);
 
   useEffect(() => {
