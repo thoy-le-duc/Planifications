@@ -38,7 +38,7 @@ type Plan = Partial<Record<(typeof TABLES)[number][0], Ligne[]>> & {
   readonly complement?: true;
   /** Modifications de l'existant ; un tel plan n'a rien d'autre. */
   readonly lots?: readonly Lot[];
-  /** Refus causés par l'atelier, à archiver comme le téléphone le fait après lecture ; un tel plan n'a rien d'autre. */
+  /** Refus causés par l'atelier, à archiver comme le téléphone le fait après lecture, une fois les lots acceptés. */
   readonly refusAArchiver?: readonly string[];
 };
 
@@ -109,7 +109,6 @@ const forme = (v: unknown): string => {
   return t.trim() !== '' && Number.isFinite(Number(t)) ? String(Number(t)) : t;
 };
 const refusAArchiver = plan.refusAArchiver ?? [];
-if (refusAArchiver.length > 0 && (lots.length > 0 || ecritures.length > 0)) throw new Error('un plan qui archive des refus ne porte rien d’autre : rien n’est écrit');
 const connues = new Set<string>(TABLES.map(([, t]) => t));
 for (const lot of lots) {
   if (lot.ecritures.length === 0 || lot.ecritures.length > 500 || lot.ecritures.some((e) => !connues.has(e.table))) throw new Error('lot vide, trop gros ou table inconnue : rien n’est écrit');
@@ -152,7 +151,7 @@ for (const [i, lot] of lots.entries()) {
   // Un lot refusé, même en partie, arrête tout : le suivant ne part pas.
   if (!(await envoyer(`lot ${String(i + 1)}`, ecrits)) || refus > 0) break;
 }
-for (let i = 0; i < refusAArchiver.length; i += 100) {
+for (let i = 0; refus === 0 && i < refusAArchiver.length; i += 100) {
   const archives = refusAArchiver.slice(i, i + 100).map((id): Ecriture => ({ op: 'PATCH', table: 'refus_synchro', id, donnees: { archive_le: new Date().toISOString() } }));
   if (!(await envoyer(`archivage ${String(i / 100 + 1)}`, archives))) break;
 }
