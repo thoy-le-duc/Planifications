@@ -51,6 +51,8 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
   const [absente, setAbsente] = useState<string | null>(null);
   /** La semaine visée dans une autre saison, posée dès que son plan arrive. */
   const visee = useRef<{ readonly saisonId: string; readonly lundi: string } | null>(null);
+  // Lire et dessiner une autre saison peut figer l'image (0,5 à 0,9 s sur la grande ferme, CPU ×4) : on le dit AVANT.
+  const [attente, setAttente] = useState<string | null>(null);
   const lundis = plan.semaines.map((s) => s.lundi);
   const lundi = lundis[semaine] ?? '';
   const mois = lundi === '' ? '' : moisDeSemaine(lundi);
@@ -60,6 +62,7 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
     const v = visee.current;
     if (v?.saisonId !== plan.saison.id) return;
     visee.current = null;
+    setAttente(null);
     surSemaine(indexDuLundi(plan.semaines.map((s) => s.lundi), v.lundi));
   }, [plan, surSemaine]);
 
@@ -68,7 +71,11 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
     if (cible.saisonId === plan.saison.id) surSemaine(indexDuLundi(lundis, cible.lundi));
     else {
       visee.current = cible;
-      surVoirSaison(cible.saisonId);
+      setAttente(saisons.find((s) => s.id === cible.saisonId)?.nom ?? '');
+      // Deux images : l'attente est peinte avant que le travail commence.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        surVoirSaison(cible.saisonId);
+      }));
     }
   };
   const voisine = (sens: 1 | -1) => {
@@ -176,6 +183,11 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
           À prévoir
         </button>
       </div>
+      {attente !== null && (
+        <p data-testid="attente-saison-3d" role="status" className="temps-absente">
+          Chargement de la saison {attente}…
+        </p>
+      )}
       {absente !== null && (
         <p data-testid="saison-absente-3d" role="status" className="temps-absente">
           <span>Aucune saison pour {absente}.</span>
