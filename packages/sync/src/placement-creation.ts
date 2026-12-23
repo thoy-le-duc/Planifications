@@ -15,13 +15,16 @@
  * T112c (contrat : en-tête de module-suites.test.ts) : une fois l'appel écrit, aucune zone fille hors de la grille de sa serre et aucune
  * zone sur la place d'une autre (exigerFinDAppel) ; une zone qu'un événement d'état d'abri de la ferme désigne ne se retire pas.
  */
-import { identifiantNormalise, instantNormalise, validerPlacement } from '@planif/core';
+import { identifiantNormalise, instantNormalise, validerEquipementsAbri, validerPlacement } from '@planif/core';
+import { lireGrilleDetail, placeDansLaGrille, placeReduite, type GrilleSerre } from '@planif/core/placement';
 import type { ChangementPlacement, TransactionLocale, ValeursEmplacementCreation, ValeursZoneCreation } from './types.ts';
 
 /** Ce que la porte sait d'elle-même (comme ContextePlacement de placement.ts). */
 export interface ContexteCreation {
   readonly fermeId: string;
   readonly maintenant: () => Date;
+  /** T127 : l'origine du plan a été lue, et posée, plus haut dans le même appel ; placement.ts l'oublie quand elle change. */
+  readonly memoire?: { origine: boolean };
 }
 
 type Ligne = Readonly<Record<string, unknown>>;
@@ -38,7 +41,7 @@ const LONGUEUR_MAX_M = 10_000;
 const LARGEUR_MAX_M = 1_000;
 const SURFACE_MAX_M2 = 10_000_000;
 
-const COLONNES_ZONE = ['nom', 'zone_parente_id', 'type_abri', 'surface_m2', 'supprime_le', 'chapelle_debut', 'chapelle_fin', 'troncon'] as const;
+const COLONNES_ZONE = ['nom', 'zone_parente_id', 'type_abri', 'surface_m2', 'supprime_le', 'chapelle_debut', 'chapelle_fin', 'troncon', 'equipements_abri'] as const;
 /** T112b : ce qui place une zone dans une serre-module ; sur une zone déjà enregistrée, ces colonnes peuvent changer (regroupement). */
 const COLONNES_PLACE_ZONE = ['zone_parente_id', 'chapelle_debut', 'chapelle_fin', 'troncon'] as const;
 /** Bornes de la base (CHECK zone_chapelle_debut, zone_chapelle_fin, zone_troncon). */
@@ -72,9 +75,12 @@ async function jourDeLaFerme(tx: TransactionLocale, ctx: ContexteCreation): Prom
   return jourDansFuseau(ctx.maintenant(), f?.fuseau_horaire);
 }
 
-async function exigerOrigine(tx: TransactionLocale, ctx: ContexteCreation): Promise<void> {
+/** Décision du chef (T28s) : aucun placement tant que l'origine du plan de la ferme n'est pas posée ; lue une fois par appel (T127). */
+export async function exigerOrigine(tx: TransactionLocale, ctx: ContexteCreation): Promise<void> {
+  if (ctx.memoire?.origine === true) return;
   const [ferme] = await lire<{ o: unknown }>(tx, 'SELECT origine_plan AS o FROM ferme WHERE id = ?', [ctx.fermeId]);
   if (ferme === undefined || ferme.o === null) throw new Error('Posez d’abord le point de départ du plan de la ferme (son origine), avant d’y placer des éléments.');
+  if (ctx.memoire !== undefined) ctx.memoire.origine = true;
 }
 
 function texte(v: unknown, quoi: string): string {
@@ -137,6 +143,22 @@ async function exigerSansBoucle(tx: TransactionLocale, ctx: ContexteCreation, zo
 
 const entierDans = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= max;
 
+/** Les colonnes d'un bâtiment qui font sa grille, et la serre que le cœur en lit (T127 : cases absentes ou raccourcies). */
+const COLONNES_GRILLE = 'longueur_m, largeur_m, nb_chapelles, nb_troncons, largeur_allee_m, grille_detail';
+const nombreOuNul = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+const serreDe = (l: Ligne): GrilleSerre => ({
+  longueurM: nombreOuNul(l.longueur_m) ?? 0,
+  largeurM: nombreOuNul(l.largeur_m) ?? 0,
+  nbChapelles: nombreOuNul(l.nb_chapelles),
+  nbTroncons: nombreOuNul(l.nb_troncons),
+  largeurAlleeM: nombreOuNul(l.largeur_allee_m),
+  grilleDetail: lireGrilleDetail(l.grille_detail),
+});
+/** T127 : ces chapelles manquent-elles à la serre, sur ce tronçon ? (Une grille simple les a toutes.) */
+const chapellesAbsentes = (serre: GrilleSerre, debut: unknown, fin: unknown, troncon: unknown): boolean =>
+  serre.grilleDetail !== null && typeof debut === 'number' && typeof fin === 'number' && placeDansLaGrille(serre, debut, fin, typeof troncon === 'number' ? troncon : 1) === null;
+const nomsDeChapelles = (debut: unknown, fin: unknown): string => (debut === fin ? `la chapelle ${String(debut)}` : `les chapelles ${String(debut)} à ${String(fin)}`);
+
 /**
  * T112b : chapelles et tronçon d'une zone (`ligne`, telle qu'elle sera écrite). Forme : début et fin ensemble, entiers de 1 à 100,
  * début ≤ fin ; tronçon de 1 à 50. Si `dansLaGrille` : ils tiennent dans la grille du bâtiment non supprimé, de la ferme, qui abrite
@@ -154,9 +176,9 @@ async function exigerPlaceDansLaSerre(tx: TransactionLocale, ctx: ContexteCreati
   if (!dansLaGrille) return;
   const parente = ligne.zone_parente_id ?? null;
   if (typeof parente !== 'string') throw new Error('Une zone posée sur des chapelles se range dans une serre : donnez-lui pour zone parente celle d’une serre à grille.');
-  const [serre] = await lire<{ nb_chapelles: unknown; nb_troncons: unknown }>(
+  const [serre] = await lire<Ligne>(
     tx,
-    'SELECT nb_chapelles, nb_troncons FROM batiment WHERE zone_id = ? AND ferme_id = ? AND supprime_le IS NULL',
+    `SELECT ${COLONNES_GRILLE} FROM batiment WHERE zone_id = ? AND ferme_id = ? AND supprime_le IS NULL`,
     [parente, ctx.fermeId],
   );
   const chapelles = serre?.nb_chapelles ?? null;
@@ -168,6 +190,9 @@ async function exigerPlaceDansLaSerre(tx: TransactionLocale, ctx: ContexteCreati
     throw new Error(`Les chapelles ${String(debut)} à ${String(fin)} sortent de la serre, qui en a ${String(chapelles)}.`);
   }
   if (troncon !== null && troncon > troncons) throw new Error(`Le tronçon ${String(troncon)} sort de la serre, qui en a ${String(troncons)}.`);
+  if (serre !== undefined && chapellesAbsentes(serreDe(serre), debut, fin, troncon)) {
+    throw new Error(`La serre n’a pas ${nomsDeChapelles(debut, fin)} sur le tronçon ${String(troncon ?? 1)} : sa forme y est découpée, choisissez d’autres chapelles.`);
+  }
 }
 
 /**
@@ -213,9 +238,9 @@ function nomsDeZones(noms: readonly string[]): string {
  * ni tronçon ne retient rien. Comme le serveur (verifierFillesDansLaGrille).
  */
 async function exigerFillesDansLaGrille(tx: TransactionLocale, ctx: ContexteCreation, zoneId: string): Promise<void> {
-  const [serre] = await lire<{ nb_chapelles: unknown; nb_troncons: unknown }>(
+  const [serre] = await lire<Ligne>(
     tx,
-    'SELECT nb_chapelles, nb_troncons FROM batiment WHERE zone_id = ? AND ferme_id = ? AND supprime_le IS NULL',
+    `SELECT ${COLONNES_GRILLE} FROM batiment WHERE zone_id = ? AND ferme_id = ? AND supprime_le IS NULL`,
     [zoneId, ctx.fermeId],
   );
   const filles = await lire<{ nom: unknown; chapelle_debut: unknown; chapelle_fin: unknown; troncon: unknown }>(
@@ -247,6 +272,29 @@ async function exigerFillesDansLaGrille(tx: TransactionLocale, ctx: ContexteCrea
     if (troncon > troncons) {
       throw new Error(`La serre n’aurait plus que ${String(troncons)} ${troncons > 1 ? 'tronçons' : 'tronçon'}, mais la zone « ${nom} » est au tronçon ${String(troncon)} : replacez-la d’abord.`);
     }
+    if (serre !== undefined && chapellesAbsentes(serreDe(serre), f.chapelle_debut, f.chapelle_fin, troncon)) {
+      throw new Error(`La serre n’aurait plus ${nomsDeChapelles(f.chapelle_debut, f.chapelle_fin)} au tronçon ${String(troncon)}, où se trouve la zone « ${nom} » : replacez-la d’abord.`);
+    }
+  }
+}
+
+/**
+ * T127 : une serre dont le détail de la grille change ne raccourcit pas une case où une zone est posée (`avant` et `apres` : la ligne du
+ * bâtiment). Vu au moment de l'écriture : la zone se replace d'abord. Comme le serveur (verifierPlacesGardees).
+ */
+export async function exigerPlacesGardees(tx: TransactionLocale, ctx: ContexteCreation, avant: Ligne, apres: Ligne): Promise<void> {
+  if ((avant.supprime_le ?? null) !== null || typeof apres.zone_id !== 'string' || avant.zone_id !== apres.zone_id || (apres.grille_detail ?? null) === (avant.grille_detail ?? null)) return;
+  const filles = await lire<Ligne>(
+    tx,
+    `SELECT nom, chapelle_debut, chapelle_fin, troncon FROM zone
+      WHERE zone_parente_id = ? AND ferme_id = ? AND supprime_le IS NULL AND chapelle_debut IS NOT NULL AND chapelle_fin IS NOT NULL ORDER BY chapelle_debut, nom`,
+    [apres.zone_id, ctx.fermeId],
+  );
+  for (const f of filles) {
+    const troncon = nombreOuNul(f.troncon) ?? 1;
+    if (placeReduite(serreDe(avant), serreDe(apres), nombreOuNul(f.chapelle_debut) ?? 1, nombreOuNul(f.chapelle_fin) ?? 0, troncon)) {
+      throw new Error(`La zone « ${String(f.nom)} » occupe ${nomsDeChapelles(f.chapelle_debut, f.chapelle_fin)} du tronçon ${String(troncon)}, que cette forme raccourcirait : replacez-la d’abord.`);
+    }
   }
 }
 
@@ -260,7 +308,8 @@ export function modulesTouches(ligne: Ligne, existant: Ligne | undefined): strin
   const ancienne = zoneDe(existant);
   const nouvelle = zoneDe(ligne);
   const grilleChange =
-    ancienne !== nouvelle || (ligne.nb_chapelles ?? null) !== (existant?.nb_chapelles ?? null) || (ligne.nb_troncons ?? null) !== (existant?.nb_troncons ?? null);
+    ancienne !== nouvelle || (ligne.nb_chapelles ?? null) !== (existant?.nb_chapelles ?? null) || (ligne.nb_troncons ?? null) !== (existant?.nb_troncons ?? null) ||
+    (ligne.grille_detail ?? null) !== (existant?.grille_detail ?? null);
   return [...(ancienne !== null && ancienne !== nouvelle ? [ancienne] : []), ...(nouvelle !== null && grilleChange ? [nouvelle] : [])];
 }
 
@@ -353,6 +402,11 @@ export async function placerZoneCreation(
   if (donnees.zone_parente_id !== undefined && donnees.zone_parente_id !== null) {
     donnees.zone_parente_id = identifiantNormalise(donnees.zone_parente_id) ?? fautif('Zone parente introuvable dans cette ferme.');
   }
+  if (donnees.equipements_abri !== undefined && donnees.equipements_abri !== null) {
+    const e = validerEquipementsAbri(donnees.equipements_abri);
+    if (!e.ok) throw new Error(`Équipements de la zone : ${e.message}.`);
+    donnees.equipements_abri = JSON.stringify(e.valeur);
+  }
   exigerInchangee(donnees, existante, ['supprime_le', ...COLONNES_PLACE_ZONE], 'Une zone');
   const ligne: Ligne = {
     zone_parente_id: null,
@@ -389,8 +443,8 @@ export async function placerZoneCreation(
   if (existante === undefined) {
     await tx.execute(
       `INSERT INTO zone (id, ferme_id, nom, zone_parente_id, type_abri, surface_m2, contour, equipements_abri, chapelle_debut, chapelle_fin, troncon, cree_le, modifie_le, supprime_le)
-       VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, NULL)`,
-      [id, ctx.fermeId, nom, parente, typeAbri, surface, ligne.chapelle_debut ?? null, ligne.chapelle_fin ?? null, ligne.troncon ?? null, instant, instant],
+       VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL)`,
+      [id, ctx.fermeId, nom, parente, typeAbri, surface, ligne.equipements_abri ?? null, ligne.chapelle_debut ?? null, ligne.chapelle_fin ?? null, ligne.troncon ?? null, instant, instant],
     );
     return { sorte: 'zone_creation', id, valeurs: { supprime_le: instant } };
   }
@@ -403,6 +457,7 @@ export async function placerZoneCreation(
     chapelle_debut: ligne.chapelle_debut ?? null,
     chapelle_fin: ligne.chapelle_fin ?? null,
     troncon: ligne.troncon ?? null,
+    equipements_abri: ligne.equipements_abri ?? null,
   };
   const modifiees = COLONNES_ZONE.filter((c) => Object.hasOwn(donnees, c));
   if (modifiees.length > 0) {

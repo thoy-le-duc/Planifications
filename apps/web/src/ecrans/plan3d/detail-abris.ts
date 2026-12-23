@@ -7,7 +7,7 @@
  */
 import { COULEUR_BOIS_3D } from '../../ui/jetons.ts';
 import { METAL_CLAIR } from './palette-3d.ts';
-import type { PieceStructure } from './structure-serre.ts';
+import { pansDe, type PieceStructure } from './structure-serre.ts';
 import type { BatimentScene } from './scene.ts';
 
 /** Une chapelle : sa largeur et le segment de la longueur qu'elle couvre (un tronçon de la serre). */
@@ -71,12 +71,14 @@ const SANS_DETAIL: DetailAbri = { arceaux: 0, chapelles: [], pieces: [], portes:
 export function detailAbri(b: BatimentScene): DetailAbri {
   if (b.forme === 'volume') return SANS_DETAIL;
   const largeurNef = b.largeur / b.nefs;
-  const bornes = troncons(b);
   const chapelles: Chapelle[] = [];
   const pieces: PieceDetail[] = [];
-  for (const [z0, z1] of bornes) {
-    for (let j = 0; j < b.nefs; j += 1) {
-      const x = -b.largeur / 2 + (j + 0.5) * largeurNef;
+  const pans = pansDe(b);
+  // T127 : le toit d'une grille détaillée passe d'un tenant au-dessus de l'allée ; une grille simple garde ses longerons par tronçon.
+  const bornes = b.pans ? [null] : troncons(b);
+  for (const borne of bornes) {
+    for (const { x, z: zPan, profondeur } of pans) {
+      const [z0, z1] = borne ?? [zPan - profondeur / 2, zPan + profondeur / 2];
       chapelles.push({ x, largeur: largeurNef, z0, z1 });
       const longueur = Math.max(0.1, z1 - z0 - 0.1);
       const z = (z0 + z1) / 2;
@@ -91,9 +93,8 @@ export function detailAbri(b: BatimentScene): DetailAbri {
   const hauteurPorte = Math.min(HAUTEUR_PORTE_MAX_M, b.hauteur * 0.8);
   let portes = 0;
   for (const sens of [-1, 1]) {
-    for (let j = 0; j < b.nefs; j += 1) {
-      const x = -b.largeur / 2 + (j + 0.5) * largeurNef;
-      pieces.push({ sorte: 'porte', x, y: hauteurPorte / 2, z: sens * (b.profondeur / 2 - EPAISSEUR_PORTE_M / 2), ex: largeurPorte, ey: hauteurPorte, ez: EPAISSEUR_PORTE_M, teinte: TEINTE_PORTE });
+    for (const p of pans) {
+      pieces.push({ sorte: 'porte', x: p.x, y: hauteurPorte / 2, z: p.z + sens * (p.profondeur / 2 - EPAISSEUR_PORTE_M / 2), ex: largeurPorte, ey: hauteurPorte, ez: EPAISSEUR_PORTE_M, teinte: TEINTE_PORTE });
       portes += 1;
     }
   }

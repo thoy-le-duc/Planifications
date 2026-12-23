@@ -42,8 +42,8 @@ import { useQualite3d } from './qualite-hook.ts';
 import { cleMatiereBache, fixerCielReflete, matiereBache, matiereSol } from './matieres-3d.ts';
 import { RenduToile, useToile3d } from './toile-3d.ts';
 import type { ReglageQualite } from './qualite-3d.ts';
-import { piecesDeStructure, type PieceStructure } from './structure-serre.ts';
-import { boiteSousRayon, type BoiteZone } from './pointage.ts';
+import { pansDe, piecesDeStructure, type PanDeSerre, type PieceStructure } from './structure-serre.ts';
+import { boite, boitesDeScene, boiteSousRayon, type BoiteZone } from './pointage.ts';
 import {
   appliquerFiltres,
   basculerFiltre,
@@ -347,7 +347,7 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres, familles }: { r
         epaisseur: EPAISSEUR_SOCLE,
         limites: limitesDeBandes(scene.bandes ?? []),
         planches: scene.volumes.flatMap((v) => (v.placee ? [{ coins: coinsRectScene(v.x, v.z, v.longueur, v.largeur, v.angle), occupee: false }] : [])),
-        batiments: scene.batiments.map((b) => ({ coins: coinsRectScene(b.x, b.z, b.largeur, b.profondeur, b.angle) })),
+        batiments: scene.batiments.map((b) => ({ coins: b.contour ?? coinsRectScene(b.x, b.z, b.largeur, b.profondeur, b.angle) })),
         occlusion,
         rayon,
         centre,
@@ -378,8 +378,6 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres, familles }: { r
  */
 export function appelsHorsPlants(scene: Scene, avecEtats = true, supplement = 0): number {
   const serres = scene.batiments.filter((b) => b.forme !== 'volume');
-  const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
-  const nefs = serres.reduce((n, b) => n + b.nefs, 0);
   const volumes = scene.batiments.length - serres.length;
   // T61 : les bandes des chemins, un InstancedMesh.
   const chemins = (scene.chemins ?? []).some((c) => c.segments.length > 0) ? 1 : 0;
@@ -387,9 +385,9 @@ export function appelsHorsPlants(scene: Scene, avecEtats = true, supplement = 0)
   const ouvrants = panneauxOuverts(serres).length > 0 ? 1 : 0;
   // T103 : lueur du chauffage et voile tiré, un seul InstancedMesh, seulement s'il y en a.
   const vivante = avecEtats && lueursChauffage(serres).length + voilesTires(serres).length > 0 ? 1 : 0;
-  // T108, T102 : poteaux, gouttières, faîtières, lisses et portes des serres, un InstancedMesh.
-  const structure = serres.length > 0 ? 1 : 0;
-  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante + supplement;
+  // Les arceaux, les bâches, et (T108, T102) les poteaux, gouttières, faîtières, lisses et portes des serres : trois InstancedMesh.
+  const structure = serres.length > 0 ? 3 : 0;
+  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante + supplement;
 }
 
 /** T61 : les chemins au sol, une bande plate par segment ; les bandes se rejoignent : chacune déborde d'une demi-largeur à ses bouts. */
@@ -425,18 +423,20 @@ function panneauxOuverts(serres: readonly BatimentScene[]): PanneauOuvert[] {
       const p = versScene(lx, lz);
       panneaux.push({ x: p.x, y, z: p.z, angle: b.angle, ex, ey, ez });
     };
-    const longueur = b.profondeur * 0.85;
+    const pans = pansDe(b);
     if (o.lateraux) {
       const y = Math.min(1.4, b.hauteur * 0.45);
-      for (const sens of [1, -1]) ajouter(sens * (b.largeur / 2 + 0.35), y, 0, 0.7, 0.06, longueur);
+      for (const sens of [1, -1]) {
+        for (const p of pans) if (!pans.some((q) => q.nef === p.nef + sens)) ajouter(p.x + sens * (p.largeur / 2 + 0.35), y, p.z, 0.7, 0.06, p.profondeur * 0.85);
+      }
     }
     if (o.faitage) {
-      const largeurNef = b.largeur / b.nefs;
-      for (let j = 0; j < b.nefs; j += 1) ajouter(-b.largeur / 2 + (j + 0.5) * largeurNef, b.hauteur + 0.35, 0, Math.min(1.2, largeurNef * 0.3), 0.06, longueur);
+      for (const p of pans) ajouter(p.x, b.hauteur + 0.35, p.z, Math.min(1.2, p.largeur * 0.3), 0.06, p.profondeur * 0.85);
     }
     if (o.portes) {
       const haut = Math.min(2.2, b.hauteur * 0.8);
-      ajouter(-0.6, haut / 2, b.profondeur / 2 + 0.6, 0.08, haut, 1.2);
+      const p = b.pans?.[0] ?? { x: 0, z: 0, profondeur: b.profondeur };
+      ajouter(p.x - 0.6, haut / 2, p.z + p.profondeur / 2 + 0.6, 0.08, haut, 1.2);
     }
   }
   return panneaux;
@@ -491,6 +491,8 @@ const FERME_VIDE: FermeVivante = { circulation: CIRCULATION_VIDE, eclairages: EC
 
 /** Part de la hauteur d'un volume simple occupée par les murs ; le reste est le toit. */
 const PART_MURS = 0.72;
+/** Les arceaux au-dessus d'un pan : ceux de la serre qu'il porte. */
+const arceauxDuPan = (b: BatimentScene, p: PanDeSerre): readonly number[] => b.arceaux.filter((z) => Math.abs(z - p.z) <= p.profondeur / 2 + 0.001);
 /** Pointe de l'arceau : le tube ne s'épaissit pas avec la serre (échelle z de l'instance). */
 const arceauEpais = (largeurNef: number, hauteurArc: number): number => Math.sqrt(largeurNef * hauteurArc);
 
@@ -504,8 +506,8 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const serres = useMemo(() => scene.batiments.filter((b) => b.forme !== 'volume'), [scene.batiments]);
   const ouvrants = useMemo(() => panneauxOuverts(serres), [serres]);
   const volumes = useMemo(() => scene.batiments.filter((b) => b.forme === 'volume'), [scene.batiments]);
-  const nefs = serres.reduce((n, b) => n + b.nefs, 0);
-  const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
+  const nefs = serres.flatMap(pansDe).length;
+  const arceaux = serres.flatMap((b) => pansDe(b).flatMap((p) => arceauxDuPan(b, p))).length;
   const formes = useMemo(() => ({ arceau: geometrieArceau(ombres ? 20 : 8), bache: geometrieBacheFermee(ombres ? 24 : 10), murs: geometrieMurs(), mursBatis: geometrieMursBatis(), toit: geometrieToitJeu() }), [ombres]);
   useEffect(
     () => () => {
@@ -532,40 +534,29 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       temporaire.updateMatrix();
       m.setMatrixAt(i, temporaire.matrix);
     };
+    const couleur = new Color();
     let iArceau = 0;
     let iBache = 0;
     for (const b of serres) {
       const cos = Math.cos(b.angle);
       const sin = Math.sin(b.angle);
-      const largeurNef = b.largeur / b.nefs;
       const hauteurArc = 2 * b.hauteur;
-      // Repère de la serre → scène : x local = largeur, z local = longueur.
-      const lx = (j: number): number => -b.largeur / 2 + (j + 0.5) * largeurNef;
-      for (let j = 0; j < b.nefs; j += 1) {
-        poser(mBaches.current, iBache, b.x + lx(j) * cos, 0, b.z - lx(j) * sin, b.angle, largeurNef, hauteurArc, b.profondeur);
+      // Repère de la serre → scène : x local = largeur, z local = longueur. Un pan par chapelle (T127 : ou par morceau de chapelle).
+      for (const p of pansDe(b)) {
+        poser(mBaches.current, iBache, b.x + p.x * cos + p.z * sin, 0, b.z - p.x * sin + p.z * cos, b.angle, p.largeur, hauteurArc, p.profondeur);
+        // T58 : filtre « Serres » : chaque bâche prend la couleur de son abri (ouvert, fermé, estompé).
+        if (couleurs !== null) mBaches.current?.setColorAt(iBache, couleur.set(couleurs.get(b.id) ?? b.couleur));
         iBache += 1;
-        for (const lz of b.arceaux) {
-          poser(mArceaux.current, iArceau, b.x + lx(j) * cos + lz * sin, 0, b.z - lx(j) * sin + lz * cos, b.angle, largeurNef, hauteurArc, arceauEpais(largeurNef, hauteurArc));
+        for (const lz of arceauxDuPan(b, p)) {
+          poser(mArceaux.current, iArceau, b.x + p.x * cos + lz * sin, 0, b.z - p.x * sin + lz * cos, b.angle, p.largeur, hauteurArc, arceauEpais(p.largeur, hauteurArc));
           iArceau += 1;
         }
       }
     }
-    const couleur = new Color();
     structure.forEach((p: PieceStructure, i) => {
       poser(mStructure.current, i, p.x, p.y, p.z, p.angle, p.ex, p.ey, p.ez);
       mStructure.current?.setColorAt(i, couleur.set(p.teinte));
     });
-    // T58 : filtre « Serres » : chaque bâche prend la couleur de son abri (ouvert, fermé, estompé).
-    if (couleurs !== null) {
-      let iB = 0;
-      for (const b of serres) {
-        couleur.set(couleurs.get(b.id) ?? b.couleur);
-        for (let j = 0; j < b.nefs; j += 1) {
-          mBaches.current?.setColorAt(iB, couleur);
-          iB += 1;
-        }
-      }
-    }
     volumes.forEach((b, i) => {
       const murs = b.hauteur * PART_MURS;
       poser(mMurs.current, i, b.x, murs / 2, b.z, b.angle, b.largeur, murs, b.profondeur);
@@ -602,11 +593,6 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
 
   return (
     <>
-      {arceaux > 0 && (
-        <instancedMesh key={`a${String(arceaux)}${ombres ? 'o' : ''}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false} castShadow={ombres}>
-          {ombres ? <meshStandardMaterial color={METAL_CLAIR} roughness={0.35} metalness={0.15} /> : <meshLambertMaterial color={METAL_CLAIR} />}
-        </instancedMesh>
-      )}
       {structure.length > 0 && (
         <instancedMesh key={`p${String(structure.length)}${ombres ? 'o' : ''}`} ref={mStructure} args={[formes.murs, undefined, structure.length]} frustumCulled={false} castShadow={ombres} receiveShadow={ombres}>
           <meshLambertMaterial />
@@ -614,6 +600,9 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       )}
       {nefs > 0 && (
         <>
+          <instancedMesh key={`a${String(arceaux)}${ombres ? 'o' : ''}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false} castShadow={ombres}>
+            {ombres ? <meshStandardMaterial color={METAL_CLAIR} roughness={0.35} metalness={0.15} /> : <meshLambertMaterial color={METAL_CLAIR} />}
+          </instancedMesh>
           <instancedMesh key={`b${String(nefs)}${teinte}${ombres ? 'o' : ''}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false} renderOrder={1}>
             {/* « Champ » : sans l'éclat du soleil, un calcul plus léger là où les bâches se superposent. */}
             {ombres ? <meshStandardMaterial ref={matBache} {...bache} roughness={0.22} metalness={0} /> : <meshLambertMaterial ref={matBache} {...bache} />}
@@ -1844,18 +1833,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // Ce que le pointeur peut toucher : les socles (au ras du sol) et les planches telles que dessinées.
   const boites = useMemo<readonly BoiteZone[]>(() => {
     if (filtree === null) return [];
-    const zones = new Set(filtree.socles.map((s) => s.id));
     return [
-      ...filtree.socles.map((s) => ({ zoneId: s.id, min: { x: s.x - s.largeur / 2, y: -EPAISSEUR_SOCLE, z: s.z - s.profondeur / 2 }, max: { x: s.x + s.largeur / 2, y: 0, z: s.z + s.profondeur / 2 }, angle: s.angle })),
-      ...filtree.volumes.map((v) => ({ zoneId: v.zoneId, min: { x: v.x - v.longueur / 2, y: 0, z: v.z - v.largeur / 2 }, max: { x: v.x + v.longueur / 2, y: v.hauteurRendue, z: v.z + v.largeur / 2 }, angle: v.angle })),
-      // Une serre se touche par sa zone ; un bâtiment qui n'abrite aucune zone de la scène, par lui-même.
-      ...filtree.batiments.map((b) => ({
-        zoneId: b.zoneId !== null && zones.has(b.zoneId) ? b.zoneId : '',
-        batimentId: b.id,
-        min: { x: b.x - b.largeur / 2, y: 0, z: b.z - b.profondeur / 2 },
-        max: { x: b.x + b.largeur / 2, y: b.hauteur, z: b.z + b.profondeur / 2 },
-        angle: b.angle,
-      })),
+      ...boitesDeScene(filtree, EPAISSEUR_SOCLE),
+      ...filtree.volumes.map((v) => ({ zoneId: v.zoneId, ...boite(v, v.longueur, v.largeur, 0, v.hauteurRendue) })),
     ];
   }, [filtree]);
 

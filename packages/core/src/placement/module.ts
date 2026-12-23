@@ -5,18 +5,24 @@
  * sous la zone du module, chacune sur sa case ou sur un groupe de chapelles. Pur : des lignes de la ferme, jamais de mutation, ni
  * base, ni réseau, ni horloge.
  *
- * Deux façons d'être alignées, sans mélange :
- * - bout à bout le long de la longueur (des tronçons) : même nombre de chapelles, centres sur le même axe, tronçons de même longueur,
- *   écarts égaux entre eux (la largeur d'allée) et égaux aux allées internes, sans chevauchement ;
- * - côte à côte dans la largeur (des chapelles) : même longueur et mêmes tronçons, accolées.
+ * T127 : les serres se posent côte à côte ET bout à bout sur une même grille. Chaque case garde sa vraie longueur ; un tronçon va du début
+ * de sa première case à la fin de sa dernière, une allée est l'espace entre deux tronçons. Si les tronçons et les allées sont égaux et
+ * qu'aucune case ne manque, la grille est simple (les trois nombres) ; sinon le bâtiment porte son détail (./grille-detail.ts).
+ * Conditions : les chapelles tombent les unes en face des autres sans vide entre elles, au moins une serre tient chaque tronçon d'un bout
+ * à l'autre, et la serre est d'un seul tenant. Un refus nomme la serre qui gêne.
+ * Une chapelle qui s'arrête à 20 cm au plus du bout de son tronçon garde sa vraie longueur mais touche l'allée (./grille-emprise.ts) : elle
+ * n'est ni annoncée raccourcie, ni découverte au-dessus de l'allée.
  * Tolérance : 1 cm sur les positions et longueurs, 1 mm sur la largeur de chapelle, 0,01° sur l'orientation (au demi-tour près : une
  * serre posée tête-bêche a le même axe ; ses cases sont replacées par leur position réelle).
  *
  * Repère du module (celui des bandes et des cases, ./cases.ts) : origine au centre, x dans la largeur, y dans la longueur ; chapelle 1
  * côté x négatif, tronçon 1 côté y négatif.
  */
-import { comparerNoms, type SousZoneDeSerre } from './bandes.ts';
-import { GRILLE_SERRE, casesDeSerre, dimensionsGrille } from './cases.ts';
+import type { SousZoneDeSerre } from './bandes.ts';
+import { GRILLE_SERRE, casesDeSerre, comparerNoms, dimensionsGrille, enMm, formeDetaillee, type CaseSerre } from './cases.ts';
+import type { ExceptionDeCase, GrilleDetail } from './grille-detail.ts';
+import { TOUCHE_ALLEE_MM, bandesDeForme, placeDansLaGrille, tourDesBandes } from './grille-emprise.ts';
+import { alleeMoyenne, validerGrilleDetail } from './grille-regles.ts';
 import { depuisRepereZone, versRepereZone, type RepereZone } from './repere.ts';
 import { PLAFONDS_BATIMENT } from './validation.ts';
 
@@ -37,6 +43,8 @@ export interface BatimentPourModule {
   readonly nbChapelles: number | null;
   readonly nbTroncons: number | null;
   readonly largeurAlleeM: number | null;
+  /** T127 : la forme détaillée ; omise ou nulle pour une grille simple. */
+  readonly grilleDetail?: GrilleDetail | null;
   readonly zoneId: string | null;
 }
 
@@ -44,6 +52,10 @@ export interface ZonePourModule {
   readonly id: string;
   readonly nom: string;
   readonly parentId: string | null;
+  /** T127 : la place de la zone dans la serre de sa parente, si elle en a une (une serre déjà regroupée se regroupe encore). */
+  readonly chapelleDebut?: number | null;
+  readonly chapelleFin?: number | null;
+  readonly troncon?: number | null;
 }
 
 /** Lignes non supprimées de la ferme ouverte. */
@@ -72,7 +84,10 @@ export interface ModuleCree {
   readonly batimentsRetires: readonly string[];
   /** Les zones abritantes vidées de leurs sous-zones (elles n'abritent plus rien). */
   readonly zonesRetirees: readonly string[];
-  /** Pour l'aperçu : « 3 serres regroupées : 6 chapelles × 3 tronçons, allées de 4,70 m, 18 zones ». */
+  /**
+   * Pour l'aperçu : « 3 serres regroupées : 6 chapelles × 3 tronçons, allées de 4,70 m, 18 zones », ou (T127) « 10 serres : 13 chapelles,
+   * 2 tronçons de 118,1 et 177,9 m, allée de 4,80 m, découpe de 3 chapelles, 1 chapelle raccourcie, 10 zones ».
+   */
   readonly resume: string;
   /** Les lignes d'avant, telles quelles : serres retirées, zones retirées et zones déplacées (pour annuler). */
   readonly avant: { readonly batiments: readonly BatimentPourModule[]; readonly zones: readonly ZonePourModule[] };
@@ -110,9 +125,7 @@ interface Serre {
   readonly b: BatimentPourModule;
   readonly chapelles: number;
   readonly troncons: number;
-  readonly allee: number;
   readonly largeurChapelle: number;
-  readonly longueurTroncon: number;
   /** Centre dans le repère de la première serre choisie. */
   readonly u: number;
   readonly v: number;
@@ -159,9 +172,7 @@ export function regrouperEnModule(
       b,
       chapelles: b.nbChapelles,
       troncons: b.nbTroncons ?? 1,
-      allee: (b.nbTroncons ?? 1) > 1 ? (b.largeurAlleeM ?? 0) : 0,
       largeurChapelle: d.largeurChapelleM,
-      longueurTroncon: d.longueurTronconM,
       u: p.x,
       v: p.y,
     });
@@ -176,14 +187,8 @@ export function regrouperEnModule(
     }
   }
 
-  // ── Bout à bout (même axe dans la largeur) ou côte à côte (même axe dans la longueur), sans mélange ──
-  const memeU = serres.every((s) => proches(s.u, reference.u));
-  const memeV = serres.every((s) => proches(s.v, reference.v));
-  if (memeU && memeV) return refuser('Ces serres se chevauchent : elles sont au même endroit.');
-  if (!memeU && !memeV) {
-    return refuser('Ces serres ne sont pas alignées : un module se fait de serres bout à bout sur un même axe, ou côte à côte, sans mélanger les deux.');
-  }
-  const grille = memeU ? boutABout(serres) : coteACote(serres);
+  // ── Toutes les cases sur une même grille ──
+  const grille = assembler(serres, repere, reference.largeurChapelle);
   if ('refus' in grille) return refuser(grille.refus);
 
   // ── Le module ──
@@ -199,6 +204,7 @@ export function regrouperEnModule(
     nbChapelles: grille.chapelles,
     nbTroncons: grille.troncons,
     largeurAlleeM: grille.troncons > 1 ? grille.allee : null,
+    ...(grille.detail === null ? {} : { grilleDetail: grille.detail }),
     zoneId: module.zoneId,
   };
   if (grille.chapelles > GRILLE_SERRE.chapellesMax || grille.troncons > GRILLE_SERRE.tronconsMax) {
@@ -209,13 +215,7 @@ export function regrouperEnModule(
       `Le module ferait ${fr(batiment.longueurM)} × ${fr(batiment.largeurM)} m : un bâtiment fait ${String(PLAFONDS_BATIMENT.longueurM)} m de long et ${String(PLAFONDS_BATIMENT.largeurM)} m de large au plus.`,
     );
   }
-  const dims = dimensionsGrille(batiment);
-  if (dims === null) return refuser('La grille du module ne tient pas : vérifiez les dimensions des serres.');
-  const repereModule: RepereZone = { centre, orientationDeg: batiment.orientationDeg };
-  const pas = dims.longueurTronconM + grille.allee;
-  const chapelleEn = (x: number): number => Math.round((x + batiment.largeurM / 2) / dims.largeurChapelleM - 0.5) + 1;
-  const tronconEn = (y: number): number => Math.round((y + batiment.longueurM / 2 - dims.longueurTronconM / 2) / pas) + 1;
-
+  if (dimensionsGrille(batiment) === null) return refuser('La grille du module ne tient pas : vérifiez les dimensions des serres.');
   // ── Les zones gardées ──
   const enfants = new Map<string, ZonePourModule[]>();
   for (const z of ferme.zones) {
@@ -259,9 +259,10 @@ export function regrouperEnModule(
       if (s.troncons > 1) {
         return refuser(`« ${abritee.nom} » couvre ${pluriel(s.troncons, 'tronçon')} de « ${s.b.nom} » : découpez-la en cases avant de regrouper.`);
       }
-      const p = versRepereZone(repereModule, s.b.centre);
-      const debut = chapelleEn(p.x - s.b.largeurM / 2 + dims.largeurChapelleM / 2);
-      zones.push({ id: abritee.id, parentId: module.zoneId, chapelleDebut: debut, chapelleFin: debut + s.chapelles - 1, troncon: tronconEn(p.y) });
+      const siennes = grille.cases.filter((c) => c.serre === s);
+      const place = tenir(batiment, siennes);
+      if (place === null || siennes.length < s.chapelles) return refuser(`« ${abritee.nom} » couvre des chapelles absentes de « ${s.b.nom} » : découpez-la en cases avant de regrouper.`);
+      zones.push({ id: abritee.id, parentId: module.zoneId, ...place });
       deplacees.push(abritee);
       continue;
     }
@@ -271,27 +272,21 @@ export function regrouperEnModule(
       const noms = [...sansCase].sort(comparerNoms).map((z) => `« ${z.nom} »`);
       return refuser(`« ${s.b.nom} » a plus de zones que de cases (${noms.join(', ')} sans case) : agrandissez sa grille avant de regrouper.`);
     }
-    const repereSerre: RepereZone = { centre: s.b.centre, orientationDeg: s.b.orientationDeg };
-    for (const c of cases) {
-      if (c.id === null) continue;
-      const fille = parZone.get(c.id);
+    for (const id of new Set(cases.map((c) => c.id))) {
+      const fille = id === null ? undefined : parZone.get(id);
       if (fille === undefined) continue;
-      const p = versRepereZone(repereModule, depuisRepereZone(repereSerre, c.centre));
-      const chapelle = chapelleEn(p.x);
-      zones.push({ id: c.id, parentId: module.zoneId, chapelleDebut: chapelle, chapelleFin: chapelle, troncon: tronconEn(p.y) });
+      const siennes = grille.cases.filter((k) => k.serre === s && cases.some((c) => c.id === id && c.chapelle === k.locale.chapelle && c.troncon === k.locale.troncon));
+      const place = tenir(batiment, siennes);
+      if (place === null) return refuser(`La zone « ${fille.nom} » de « ${s.b.nom} » ne tiendrait pas dans la serre regroupée : replacez-la avant de regrouper.`);
+      zones.push({ id: fille.id, parentId: module.zoneId, ...place });
       deplacees.push(fille);
     }
     zonesRetirees.push(abritee.id);
   }
-  for (const z of zones) {
-    if (z.chapelleDebut < 1 || z.chapelleFin > grille.chapelles || z.troncon < 1 || z.troncon > grille.troncons) {
-      return refuser('Une zone tomberait hors du module : vérifiez la position des serres.');
-    }
-  }
   zones.sort((a, b) => a.troncon - b.troncon || a.chapelleDebut - b.chapelleDebut || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   const allee = grille.troncons > 1 && grille.allee > 0 ? `, allées de ${metres(grille.allee)} m` : '';
-  const resume = `${String(serres.length)} serres regroupées : ${pluriel(grille.chapelles, 'chapelle')} × ${pluriel(grille.troncons, 'tronçon')}${allee}, ${pluriel(zones.length, 'zone')}`;
+  const resume = grille.detail !== null ? resumeDetaille(serres.length, grille.chapelles, grille.detail, zones.length) : `${String(serres.length)} serres regroupées : ${pluriel(grille.chapelles, 'chapelle')} × ${pluriel(grille.troncons, 'tronçon')}${allee}, ${pluriel(zones.length, 'zone')}`;
   const retirees = new Set(zonesRetirees);
   return {
     ok: true,
@@ -308,93 +303,194 @@ export function regrouperEnModule(
   };
 }
 
+/** « 118,1 et 177,9 », « 4,70, 5,00 et 8,00 » : les valeurs dans l'ordre, une seule fois si elles sont toutes égales. */
+function valeurs(l: readonly number[], ecrire: (v: number) => string): string {
+  const dites = new Set(l).size === 1 ? l.slice(0, 1).map(ecrire) : l.map(ecrire);
+  return dites.length <= 1 ? dites.join('') : `${dites.slice(0, -1).join(', ')} et ${dites.at(-1) ?? ''}`;
+}
+
+/** L'aperçu d'une grille détaillée, en clair. */
+function resumeDetaille(nbSerres: number, chapelles: number, d: GrilleDetail, nbZones: number): string {
+  // À 20 cm près, une chapelle va d'un bout à l'autre : rien à en dire.
+  const raccourcie = (e: ExceptionDeCase): boolean =>
+    e.longueur_m > 0 && Math.max(enMm(e.debut_m), enMm(d.troncons_m[e.troncon - 1] ?? 0) - enMm(e.debut_m) - enMm(e.longueur_m)) > TOUCHE_ALLEE_MM;
+  const compter = (absentes: boolean): number => {
+    const vues = new Set<number>();
+    for (const e of d.exceptions) if (absentes ? e.longueur_m === 0 : raccourcie(e)) for (let c = e.chapelle_debut; c <= e.chapelle_fin; c++) vues.add(c);
+    return vues.size;
+  };
+  const [absentes, courtes] = [compter(true), compter(false)];
+  const allees = d.allees_m.filter((a) => a > 0);
+  const parties = [
+    pluriel(chapelles, 'chapelle'),
+    `${pluriel(d.troncons_m.length, 'tronçon')} de ${valeurs(d.troncons_m, fr)} m`,
+    ...(allees.length === 0 ? [] : [`${allees.length > 1 ? 'allées' : 'allée'} de ${valeurs(allees, metres)} m`]),
+    ...(absentes === 0 ? [] : [`découpe de ${pluriel(absentes, 'chapelle')}`]),
+    ...(courtes === 0 ? [] : [pluriel(courtes, 'chapelle raccourcie', 'chapelles raccourcies')]),
+    pluriel(nbZones, 'zone'),
+  ];
+  return `${pluriel(nbSerres, 'serre')} : ${parties.join(', ')}`;
+}
+
+/** Une case d'une serre choisie, dans le repère de la première serre, puis sa place dans la grille du module. */
+interface CasePosee {
+  readonly serre: Serre;
+  /** La case dans la grille de sa serre. */
+  readonly locale: CaseSerre;
+  readonly u: number;
+  readonly bas: number;
+  readonly haut: number;
+}
+interface CaseDuModule extends CasePosee {
+  readonly chapelle: number;
+  readonly troncon: number;
+}
+
+/** Les chapelles et le tronçon d'une zone qui tient ces cases ; null si elles ne se suivent pas d'un tenant dans le module. */
+function tenir(module: BatimentPourModule, cases: readonly CaseDuModule[]): Pick<ZoneDuModule, 'chapelleDebut' | 'chapelleFin' | 'troncon'> | null {
+  const [premiere] = cases;
+  if (premiere === undefined) return null;
+  const chapelles = cases.map((c) => c.chapelle);
+  const [chapelleDebut, chapelleFin, troncon] = [Math.min(...chapelles), Math.max(...chapelles), premiere.troncon];
+  if (chapelleFin - chapelleDebut + 1 !== cases.length || cases.some((c) => c.troncon !== troncon)) return null;
+  return placeDansLaGrille(module, chapelleDebut, chapelleFin, troncon) === null ? null : { chapelleDebut, chapelleFin, troncon };
+}
+
 interface GrilleModule {
   readonly chapelles: number;
   readonly troncons: number;
   readonly allee: number;
+  /** Nul : grille simple. */
+  readonly detail: GrilleDetail | null;
   readonly longueurM: number;
   readonly largeurM: number;
   /** Centre du module dans le repère de la première serre choisie. */
   readonly centre: PointModule;
+  readonly cases: readonly CaseDuModule[];
 }
 
-/** Serres l'une derrière l'autre dans la longueur : les tronçons s'ajoutent, les écarts deviennent les allées. */
-function boutABout(serres: readonly Serre[]): GrilleModule | { readonly refus: string } {
-  const triees = [...serres].sort((a, b) => a.v - b.v);
-  const [a] = triees;
-  if (a === undefined) return { refus: 'Choisissez au moins deux serres à regrouper.' };
-  for (const s of triees) {
-    if (s.chapelles !== a.chapelles || !proches(s.b.largeurM, a.b.largeurM)) {
-      return { refus: `${nomme(s)} n’a pas le même nombre de chapelles que ${nomme(a)} (${String(s.chapelles)} contre ${String(a.chapelles)}) : des serres bout à bout ont la même largeur.` };
-    }
-    if (!proches(s.longueurTroncon, a.longueurTroncon)) {
-      return { refus: `Les tronçons de ${nomme(s)} (${fr(s.longueurTroncon)} m) et de ${nomme(a)} (${fr(a.longueurTroncon)} m) n’ont pas la même longueur.` };
-    }
-  }
-  const ecarts: number[] = [];
-  for (let i = 1; i < triees.length; i++) {
-    const avant = triees[i - 1];
-    const apres = triees[i];
-    if (avant === undefined || apres === undefined) continue;
-    const ecart = apres.v - apres.b.longueurM / 2 - (avant.v + avant.b.longueurM / 2);
-    if (ecart < -TOLERANCE_M) return { refus: `${nomme(avant)} et ${nomme(apres)} se chevauchent de ${fr(mm(-ecart))} m.` };
-    ecarts.push(Math.max(0, ecart));
-  }
-  // Les allées internes des serres à plusieurs tronçons comptent comme des écarts : toutes égales.
-  const allees = [...ecarts, ...triees.filter((s) => s.troncons > 1).map((s) => s.allee)];
-  const min = Math.min(...allees);
-  const max = Math.max(...allees);
-  if (max - min > TOLERANCE_M) {
-    return { refus: `Les écarts entre les serres ne sont pas égaux (de ${fr(mm(min))} m à ${fr(mm(max))} m) : l’allée d’un module a une seule largeur.` };
-  }
-  const allee = mm(allees.reduce((t, x) => t + x, 0) / allees.length);
-  const derniere = triees[triees.length - 1] ?? a;
-  const bas = a.v - a.b.longueurM / 2;
-  const haut = derniere.v + derniere.b.longueurM / 2;
-  return {
-    chapelles: a.chapelles,
-    troncons: triees.reduce((t, s) => t + s.troncons, 0),
-    allee,
-    longueurM: mm(haut - bas),
-    largeurM: mm(a.b.largeurM),
-    centre: { x: triees.reduce((t, s) => t + s.u, 0) / triees.length, y: (bas + haut) / 2 },
-  };
-}
+/** Longueur commune de deux étendues ; négative : l'écart entre elles. */
+const commun = (a0: number, a1: number, b0: number, b1: number): number => Math.min(a1, b1) - Math.max(a0, b0);
 
-/** Serres côte à côte dans la largeur : les chapelles s'ajoutent, elles doivent être accolées. */
-function coteACote(serres: readonly Serre[]): GrilleModule | { readonly refus: string } {
-  const triees = [...serres].sort((a, b) => a.u - b.u);
-  const [a] = triees;
-  if (a === undefined) return { refus: 'Choisissez au moins deux serres à regrouper.' };
-  for (const s of triees) {
-    if (!proches(s.b.longueurM, a.b.longueurM)) {
-      return { refus: `${nomme(s)} n’a pas la même longueur que ${nomme(a)} (${fr(mm(s.b.longueurM))} m contre ${fr(mm(a.b.longueurM))} m) : des serres côte à côte ont la même longueur.` };
-    }
-    if (s.troncons !== a.troncons || !proches(s.allee, a.allee)) {
-      return { refus: `${nomme(s)} n’a pas les mêmes tronçons que ${nomme(a)} : des serres côte à côte ont les mêmes tronçons et les mêmes allées.` };
-    }
-  }
-  for (let i = 1; i < triees.length; i++) {
-    const avant = triees[i - 1];
-    const apres = triees[i];
-    if (avant === undefined || apres === undefined) continue;
-    const ecart = apres.u - apres.b.largeurM / 2 - (avant.u + avant.b.largeurM / 2);
-    if (ecart < -TOLERANCE_M) return { refus: `${nomme(avant)} et ${nomme(apres)} se chevauchent de ${fr(mm(-ecart))} m.` };
-    if (ecart > TOLERANCE_M) {
-      return { refus: `${nomme(avant)} et ${nomme(apres)} ne sont pas accolées (vide de ${fr(mm(ecart))} m) : les chapelles d’un module se touchent.` };
+/** Pose les cases de toutes les serres sur une seule grille : chapelles par la largeur, tronçons par la longueur. */
+function assembler(serres: readonly Serre[], repere: RepereZone, largeurChapelle: number): GrilleModule | { readonly refus: string } {
+  const posees = serres.flatMap((serre) =>
+    casesDeSerre(serre.b, []).cases.map((locale): CasePosee => {
+      const p = versRepereZone(repere, depuisRepereZone({ centre: serre.b.centre, orientationDeg: serre.b.orientationDeg }, locale.centre));
+      return { serre, locale, u: p.x, bas: p.y - locale.longueurM / 2, haut: p.y + locale.longueurM / 2 };
+    }),
+  );
+  // Aucune serre sur une autre.
+  for (const [i, a] of posees.entries()) {
+    for (const b of posees.slice(i + 1)) {
+      if (a.serre === b.serre) continue;
+      const dx = largeurChapelle - Math.abs(a.u - b.u);
+      const dy = commun(a.bas, a.haut, b.bas, b.haut);
+      if (dx > TOLERANCE_M && dy > TOLERANCE_M) return { refus: `${nomme(a.serre)} et ${nomme(b.serre)} se chevauchent de ${fr(mm(Math.min(dx, dy)))} m.` };
     }
   }
-  const derniere = triees[triees.length - 1] ?? a;
-  const gauche = a.u - a.b.largeurM / 2;
-  const droite = derniere.u + derniere.b.largeurM / 2;
-  return {
-    chapelles: triees.reduce((t, s) => t + s.chapelles, 0),
-    troncons: a.troncons,
-    allee: a.allee,
-    longueurM: mm(a.b.longueurM),
-    largeurM: mm(droite - gauche),
-    centre: { x: (gauche + droite) / 2, y: triees.reduce((t, s) => t + s.v, 0) / triees.length },
+
+  // ── Les chapelles : toutes en face les unes des autres ; la serre qui gêne est celle qui ne suit pas le plus grand nombre ──
+  const bord = (s: Serre): number => s.u - s.b.largeurM / 2;
+  const decalage = (a: Serre, b: Serre): number => {
+    const d = bord(b) - bord(a);
+    const n = Math.round(d / largeurChapelle);
+    // Les largeurs de chapelle diffèrent d'un demi-millimètre au plus : de quoi dériver un peu sur toute la largeur.
+    return Math.abs(d - n * largeurChapelle) <= TOLERANCE_M + 0.0005 * Math.abs(n) ? 0 : d - n * largeurChapelle;
   };
+  const suivies = (a: Serre): number => serres.filter((b) => decalage(a, b) === 0).length;
+  const guide = serres.reduce((m, s) => (suivies(s) > suivies(m) ? s : m));
+  const detraque = serres.find((s) => decalage(guide, s) !== 0);
+  if (detraque !== undefined) {
+    return {
+      refus: `${nomme(detraque)} n’est pas alignée avec ${nomme(guide)} : elle est décalée de ${fr(mm(Math.abs(decalage(guide, detraque))))} m dans la largeur. Les chapelles d’un module se suivent et se touchent, sans vide entre elles.`,
+    };
+  }
+  const gauche = Math.min(...serres.map(bord));
+  const droite = Math.max(...serres.map((s) => bord(s) + s.b.largeurM));
+  const chapelles = Math.round((droite - gauche) / largeurChapelle);
+
+  // ── Les tronçons : les cases qui se font face, de proche en proche ──
+  const groupes: CasePosee[][] = [];
+  let fin = -Infinity;
+  for (const c of [...posees].sort((a, b) => a.bas - b.bas)) {
+    const groupe = groupes.at(-1);
+    if (groupe === undefined || c.bas >= fin - TOLERANCE_M) groupes.push([c]);
+    else groupe.push(c);
+    fin = Math.max(fin, c.haut);
+  }
+  const chapelleDe = (c: CasePosee): number => Math.round((c.u - gauche) / ((droite - gauche) / chapelles) - 0.5) + 1;
+  const cases = groupes.flatMap((g, t) => g.map((c): CaseDuModule => ({ ...c, chapelle: chapelleDe(c), troncon: t + 1 })));
+  const bornes: { readonly bas: number; readonly haut: number }[] = [];
+  for (const [t, g] of groupes.entries()) {
+    const siennes = cases.filter((c) => c.troncon === t + 1);
+    for (const [i, a] of siennes.entries()) {
+      const b = siennes.find((x, j) => j > i && x.chapelle === a.chapelle);
+      if (b === undefined) continue;
+      // Deux cases d'une même chapelle dans un seul tronçon : une autre serre leur fait face à toutes deux.
+      const gene = g.find((x) => commun(x.bas, x.haut, a.bas, a.haut) > TOLERANCE_M && commun(x.bas, x.haut, b.bas, b.haut) > TOLERANCE_M);
+      const deux = a.serre === b.serre ? `deux tronçons de ${nomme(a.serre)}` : `${nomme(a.serre)} et à ${nomme(b.serre)}, qui sont dans des tronçons différents`;
+      return {
+        refus: gene === undefined ? `${nomme(a.serre)} et ${nomme(b.serre)} se suivent, mais les serres voisines ne sont pas alignées sur les mêmes tronçons.` : `${nomme(gene.serre)} fait face à la fois à ${deux} : l’allée doit être au même endroit pour toutes les serres.`,
+      };
+    }
+    const bas = Math.min(...g.map((c) => c.bas));
+    const haut = Math.max(...g.map((c) => c.haut));
+    if (!g.some((c) => proches(c.bas, bas, TOUCHE_ALLEE_MM / 1000 + 0.0005) && proches(c.haut, haut, TOUCHE_ALLEE_MM / 1000 + 0.0005))) {
+      const [a, b] = [g.find((c) => c.bas === bas), g.find((c) => c.haut === haut)];
+      const noms = [a, b].flatMap((c) => (c === undefined ? [] : [nomme(c.serre)]));
+      return { refus: `${noms.join(' et ')} sont côte à côte mais ne sont pas alignées : l’une commence avant, l’autre finit après. Au moins une serre doit tenir le tronçon d’un bout à l’autre.` };
+    }
+    bornes.push({ bas, haut });
+  }
+  const bas = bornes[0]?.bas ?? 0;
+  const haut = bornes.at(-1)?.haut ?? 0;
+  const troncons = bornes.length;
+  const commune = { chapelles, troncons, largeurM: mm(droite - gauche), centre: { x: (gauche + droite) / 2, y: (bas + haut) / 2 }, cases };
+
+  // ── Grille simple : tout est égal (au centimètre) et aucune case ne manque ──
+  const ecarts = bornes.slice(1).map((b, i) => Math.max(0, b.bas - (bornes[i]?.haut ?? b.bas)));
+  const etalees = (l: readonly number[]): boolean => l.length > 0 && Math.max(...l) - Math.min(...l) > TOLERANCE_M;
+  const entiere = (c: CaseDuModule): boolean => proches(c.bas, bornes[c.troncon - 1]?.bas ?? NaN) && proches(c.haut, bornes[c.troncon - 1]?.haut ?? NaN);
+  if (cases.length === chapelles * troncons && cases.every(entiere) && !etalees(bornes.map((b) => b.haut - b.bas)) && !etalees(ecarts)) {
+    const allee = ecarts.length === 0 ? 0 : mm(ecarts.reduce((t, x) => t + x, 0) / ecarts.length);
+    return { ...commune, allee, detail: null, longueurM: mm(haut - bas) };
+  }
+
+  // ── Grille détaillée, en millimètres entiers depuis le bout sud ──
+  const bords: { readonly debut: number; readonly fin: number }[] = [];
+  for (const b of bornes) bords.push({ debut: Math.max(enMm(b.bas - bas), bords.at(-1)?.fin ?? 0), fin: enMm(b.haut - bas) });
+  const exceptions: ExceptionDeCase[] = [];
+  bords.forEach((b, t) => {
+    for (let c = 1; c <= chapelles; c++) {
+      const k = cases.find((x) => x.troncon === t + 1 && x.chapelle === c);
+      if (k !== undefined && entiere(k)) continue;
+      const borne = bornes[t];
+      const debut = k === undefined || borne === undefined || proches(k.bas, borne.bas) ? 0 : enMm(k.bas - bas) - b.debut;
+      const bout = k === undefined || borne === undefined ? 0 : proches(k.haut, borne.haut) ? b.fin - b.debut : enMm(k.haut - bas) - b.debut;
+      exceptions.push({ troncon: t + 1, chapelle_debut: c, chapelle_fin: c, debut_m: debut / 1000, longueur_m: (bout - debut) / 1000 });
+    }
+  });
+  const alleesMm = bords.slice(1).map((b, i) => b.debut - (bords[i]?.fin ?? 0));
+  const allee = alleeMoyenne(alleesMm) / 1000;
+  const longueurM = (bords.at(-1)?.fin ?? 0) / 1000;
+  const serre = { longueurM, largeurM: commune.largeurM, nbChapelles: chapelles, nbTroncons: troncons, largeurAlleeM: troncons > 1 ? allee : null };
+  const detail: GrilleDetail = { troncons_m: bords.map((b) => (b.fin - b.debut) / 1000), allees_m: alleesMm.map((a) => a / 1000), exceptions };
+  if (chapelles <= GRILLE_SERRE.chapellesMax && troncons <= GRILLE_SERRE.tronconsMax) {
+    // D'un seul tenant : sinon, nommer une serre du plus petit morceau.
+    const forme = formeDetaillee({ ...serre, grilleDetail: detail });
+    const bandes = forme === null ? [] : bandesDeForme(forme);
+    const { isolees } = tourDesBandes(bandes);
+    if (isolees.length > 0) {
+      const petit = isolees.length * 2 <= bandes.length ? isolees : bandes.filter((b) => !isolees.includes(b));
+      const seule = cases.find((c) => petit.some((b) => b.chapelle === c.chapelle && commun(c.bas - bas, c.haut - bas, b.debut / 1000, b.fin / 1000) > TOLERANCE_M));
+      return { refus: `${seule === undefined ? 'Une des serres' : nomme(seule.serre)} ne touche pas les autres : il y a un vide entre elles. Les serres d’un module sont accolées, ou bout à bout avec une allée entre elles.` };
+    }
+    const v = validerGrilleDetail(detail, serre);
+    if (!v.ok) return { refus: v.message };
+    return { ...commune, allee, detail: v.valeur, longueurM };
+  }
+  return { ...commune, allee, detail, longueurM };
 }
 
 /** La ferme d'après : les serres et les zones abritantes retirées, le module et sa zone ajoutés, les zones gardées sous le module. */
@@ -422,20 +518,8 @@ export function defaireModule(ferme: FermePourModule, r: ModuleCree): FermePourM
 
 /** Le rectangle de chaque zone du module, dans le repère du module (mètres, au millimètre). */
 export function rectanglesDeZones(module: Pick<ModuleCree, 'batiment' | 'zones'>): { id: string; centre: PointModule; longueurM: number; largeurM: number }[] {
-  const b = module.batiment;
-  const d = dimensionsGrille(b);
-  if (d === null) return [];
-  const allee = (b.nbTroncons ?? 1) > 1 ? (b.largeurAlleeM ?? 0) : 0;
-  return module.zones.map((z) => {
-    const largeurM = (z.chapelleFin - z.chapelleDebut + 1) * d.largeurChapelleM;
-    return {
-      id: z.id,
-      centre: {
-        x: mm(-b.largeurM / 2 + (z.chapelleDebut - 1) * d.largeurChapelleM + largeurM / 2),
-        y: mm(-b.longueurM / 2 + (z.troncon - 1) * (d.longueurTronconM + allee) + d.longueurTronconM / 2),
-      },
-      longueurM: mm(d.longueurTronconM),
-      largeurM: mm(largeurM),
-    };
+  return module.zones.flatMap((z) => {
+    const place = placeDansLaGrille(module.batiment, z.chapelleDebut, z.chapelleFin, z.troncon);
+    return place === null ? [] : [{ id: z.id, ...place }];
   });
 }

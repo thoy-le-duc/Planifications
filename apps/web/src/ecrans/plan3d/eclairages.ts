@@ -7,6 +7,7 @@
 import { DIMENSIONS_VEHICULES, ECHELLE_VEHICULES, el, type EntreeCirculation, type EtatVehicule, type SorteVehicule } from './circulation.ts';
 import type { Lumiere } from './lumiere.ts';
 import type { PointScene } from './scene.ts';
+import { partiesDe } from './parties-serre.ts';
 
 export interface Lampadaire {
   readonly x: number;
@@ -68,7 +69,7 @@ function repartir(a: PointScene, b: PointScene): { readonly p: PointScene; reado
 /** Les lampadaires, les fenêtres. `route` : l'anneau de la route du bord (sans répéter le premier point), s'il existe. */
 export function genererEclairages(entree: Entree, route?: readonly PointScene[] | null): Eclairages {
   const obstacles = [
-    ...entree.batiments.map((b) => ({ cx: b.x, cz: b.z, ex: b.largeur, ez: b.profondeur, angle: b.angle })),
+    ...entree.batiments.flatMap((b) => partiesDe(b)).map((b) => ({ cx: b.x, cz: b.z, ex: b.largeur, ez: b.profondeur, angle: b.angle })),
     ...entree.volumes.filter((v) => v.placee).map((v) => ({ cx: v.x, cz: v.z, ex: v.longueur, ez: v.largeur, angle: v.angle })),
   ];
   const libre = (p: PointScene): boolean => !obstacles.some((r) => dansRect(p, r.cx, r.cz, r.ex, r.ez, r.angle));

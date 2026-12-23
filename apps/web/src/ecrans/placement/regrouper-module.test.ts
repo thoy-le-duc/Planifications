@@ -125,3 +125,32 @@ describe('T112b : la fiche ne lit que la ferme ouverte', () => {
     }
   });
 });
+
+describe('T127 relecture : les équipements d’abri réglés sur les serres regroupées', () => {
+  const avec = (F: readonly string[] | null, M: readonly string[] | null): FermePourRegrouper => ({ ...ferme(), abris: new Map([['zF', { typeAbri: 'serre', equipementsAbri: F }], ['zM', { typeAbri: 'serre', equipementsAbri: M }]]) }) as unknown as FermePourRegrouper;
+  const equipements = (f: FermePourRegrouper): unknown => {
+    const creation = changementsDuModule(f, module(f), '2026-10-25T08:00:00.000Z').find((c) => c.sorte === 'zone_creation' && c.id === 'z-mod');
+    return creation?.sorte === 'zone_creation' ? (creation.valeurs as { equipements_abri?: unknown }).equipements_abri : undefined;
+  };
+  it('tous identiques : repris sur la serre regroupée, l’aperçu n’en parle pas', () => {
+    const f = avec(['ouvrants_lateraux', 'portes'], ['portes', 'ouvrants_lateraux']);
+    expect(equipements(f)).toEqual(['ouvrants_lateraux', 'portes']);
+    expect(apercuDuModule(module(f), f)).not.toMatch(/équipements/i);
+  });
+  it('différents : laissés vides, l’aperçu le dit', () => {
+    const f = avec(['ouvrants_lateraux'], ['portes']);
+    expect(equipements(f)).toBeUndefined();
+    expect(apercuDuModule(module(f), f)).toMatch(/équipements.*à régler/i);
+  });
+  it('réglés sur une seule des deux serres : différents aussi, sauf s’ils valent ceux par défaut de l’autre', () => {
+    expect(apercuDuModule(module(avec(['portes'], null)), avec(['portes'], null))).toMatch(/équipements.*à régler/i);
+    expect(apercuDuModule(module(avec(null, null)), avec(null, null))).not.toMatch(/équipements/i);
+  });
+  it('lus sur les zones de la ferme ouverte seulement', async () => {
+    const b = creerBaseMemoire(SCHEMA_LOCAL);
+    b.recevoir(`INSERT INTO zone (id, ferme_id, nom, type_abri, equipements_abri, supprime_le) VALUES ('z1', 'f1', 'A', 'serre', '["portes"]', NULL), ('z2', 'f2', 'B', 'serre', '["portes"]', NULL)`, []);
+    const lue = await lireFermePourRegrouper({ lire: (sql, p) => b.getAll(sql, p) }, 'f1');
+    b.fermer();
+    expect([...((lue as unknown as { abris: Map<string, unknown> }).abris).entries()]).toEqual([['z1', { typeAbri: 'serre', equipementsAbri: ['portes'] }]]);
+  });
+});

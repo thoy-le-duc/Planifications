@@ -72,6 +72,14 @@ export const precisionFilleHorsChapelles = (nom: string, debut: number, fin: num
   `la serre n’aurait plus que ${String(nb)} ${nb > 1 ? 'chapelles' : 'chapelle'}, mais la zone « ${nom} » est sur les chapelles ${String(debut)} à ${String(fin)} : replacez-la d’abord`;
 export const precisionFilleHorsTroncons = (nom: string, troncon: number, nb: number): string =>
   `la serre n’aurait plus que ${String(nb)} ${nb > 1 ? 'tronçons' : 'tronçon'}, mais la zone « ${nom} » est au tronçon ${String(troncon)} : replacez-la d’abord`;
+/** T127 : une grande serre n'a pas toutes ses chapelles sur tous ses tronçons. */
+const nomsDeChapelles = (debut: number, fin: number): string => (debut === fin ? `la chapelle ${String(debut)}` : `les chapelles ${String(debut)} à ${String(fin)}`);
+export const precisionChapellesAbsentes = (debut: number, fin: number, troncon: number): string =>
+  `la serre n’a pas ${nomsDeChapelles(debut, fin)} sur le tronçon ${String(troncon)}, où sa forme est découpée : choisissez d’autres chapelles`;
+export const precisionFilleCaseAbsente = (nom: string, debut: number, fin: number, troncon: number): string =>
+  `la serre n’aurait plus ${nomsDeChapelles(debut, fin)} au tronçon ${String(troncon)}, où se trouve la zone « ${nom} » : replacez-la d’abord`;
+export const precisionFilleReduite = (nom: string, debut: number, fin: number, troncon: number): string =>
+  `la zone « ${nom} » occupe ${nomsDeChapelles(debut, fin)} du tronçon ${String(troncon)}, que cette forme raccourcirait : replacez-la d’abord`;
 /** T112c (constat 2) : deux zones d'une même serre sur les mêmes chapelles du même tronçon. */
 export const precisionChevauchement = (nom: string, debut: number, fin: number): string =>
   `cette zone chevauche « ${nom} », qui tient les chapelles ${String(debut)} à ${String(fin)} de ce tronçon : choisissez d’autres chapelles`;
@@ -218,6 +226,7 @@ const LIBELLES_DES_CHAMPS: Readonly<Record<string, string>> = {
   nb_chapelles: 'nombre de chapelles',
   nb_troncons: 'nombre de tronçons',
   largeur_allee_m: 'largeur des allées',
+  grille_detail: 'forme de la serre',
   // T112b : place d'une zone dans une serre-module.
   chapelle_debut: 'chapelles de la zone',
   chapelle_fin: 'chapelles de la zone',
@@ -284,6 +293,8 @@ const GRILLE: Readonly<Record<string, string>> = {
   nb_chapelles: 'le nombre de chapelles de la serre doit être un nombre entier de 1 à 100',
   nb_troncons: 'le nombre de tronçons de la serre doit être un nombre entier de 1 à 50',
   largeur_allee_m: 'la largeur des allées de la serre doit être un nombre de mètres positif ou nul, au millimètre près',
+  // T127 : une seule phrase, celle qu'un téléphone d'avant lit quand il change la longueur d'une grande serre.
+  grille_detail: 'la forme de cette serre (longueur de chaque tronçon, allées, chapelles absentes) ne va pas avec ses dimensions, ou n’est pas d’un seul tenant',
 };
 
 /** Dimensions d'un bâtiment (champ d'une erreur du placement), en français. */
