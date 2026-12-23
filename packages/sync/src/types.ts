@@ -9,6 +9,7 @@
  * envoyées à POST /sync/upload.
  */
 import type { Evenement, GenerateurId, GenreSurface, Id, SorteArbre, TypeBatiment } from '@planif/core';
+import type { GrilleDetail } from '@planif/core/placement';
 
 export interface TransactionLocale {
   getAll<T>(sql: string, parametres?: readonly unknown[]): Promise<T[]>;
@@ -155,6 +156,8 @@ export interface ValeursBatiment {
   readonly nb_chapelles?: number | null;
   readonly nb_troncons?: number | null;
   readonly largeur_allee_m?: number | null;
+  /** T127 : la forme détaillée d'une grande serre (tronçons inégaux, chapelles absentes) ; null : grille simple. */
+  readonly grille_detail?: GrilleDetail | null;
 }
 
 /**

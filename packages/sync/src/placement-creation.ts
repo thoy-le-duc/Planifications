@@ -16,6 +16,7 @@
  * zone sur la place d'une autre (exigerFinDAppel) ; une zone qu'un événement d'état d'abri de la ferme désigne ne se retire pas.
  */
 import { identifiantNormalise, instantNormalise, validerPlacement } from '@planif/core';
+import { lireGrilleDetail, placeDansLaGrille, placeReduite, type GrilleSerre } from '@planif/core/placement';
 import type { ChangementPlacement, TransactionLocale, ValeursEmplacementCreation, ValeursZoneCreation } from './types.ts';
 
 /** Ce que la porte sait d'elle-même (comme ContextePlacement de placement.ts). */
@@ -137,6 +138,22 @@ async function exigerSansBoucle(tx: TransactionLocale, ctx: ContexteCreation, zo
 
 const entierDans = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= max;
 
+/** Les colonnes d'un bâtiment qui font sa grille, et la serre que le cœur en lit (T127 : cases absentes ou raccourcies). */
+const COLONNES_GRILLE = 'longueur_m, largeur_m, nb_chapelles, nb_troncons, largeur_allee_m, grille_detail';
+const nombreOuNul = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+const serreDe = (l: Ligne): GrilleSerre => ({
+  longueurM: nombreOuNul(l.longueur_m) ?? 0,
+  largeurM: nombreOuNul(l.largeur_m) ?? 0,
+  nbChapelles: nombreOuNul(l.nb_chapelles),
+  nbTroncons: nombreOuNul(l.nb_troncons),
+  largeurAlleeM: nombreOuNul(l.largeur_allee_m),
+  grilleDetail: lireGrilleDetail(l.grille_detail),
+});
+/** T127 : ces chapelles manquent-elles à la serre, sur ce tronçon ? (Une grille simple les a toutes.) */
+const chapellesAbsentes = (serre: GrilleSerre, debut: unknown, fin: unknown, troncon: unknown): boolean =>
+  serre.grilleDetail !== null && typeof debut === 'number' && typeof fin === 'number' && placeDansLaGrille(serre, debut, fin, typeof troncon === 'number' ? troncon : 1) === null;
+const nomsDeChapelles = (debut: unknown, fin: unknown): string => (debut === fin ? `la chapelle ${String(debut)}` : `les chapelles ${String(debut)} à ${String(fin)}`);
+
 /**
  * T112b : chapelles et tronçon d'une zone (`ligne`, telle qu'elle sera écrite). Forme : début et fin ensemble, entiers de 1 à 100,
  * début ≤ fin ; tronçon de 1 à 50. Si `dansLaGrille` : ils tiennent dans la grille du bâtiment non supprimé, de la ferme, qui abrite
@@ -154,9 +171,9 @@ async function exigerPlaceDansLaSerre(tx: TransactionLocale, ctx: ContexteCreati
   if (!dansLaGrille) return;
   const parente = ligne.zone_parente_id ?? null;
   if (typeof parente !== 'string') throw new Error('Une zone posée sur des chapelles se range dans une serre : donnez-lui pour zone parente celle d’une serre à grille.');
-  const [serre] = await lire<{ nb_chapelles: unknown; nb_troncons: unknown }>(
+  const [serre] = await lire<Ligne>(
     tx,
-    'SELECT nb_chapelles, nb_troncons FROM batiment WHERE zone_id = ? AND ferme_id = ? AND supprime_le IS NULL',
+    `SELECT ${COLONNES_GRILLE} FROM batiment WHERE zone_id = ? AND ferme_id = ? AND supprime_le IS NULL`,
     [parente, ctx.fermeId],
   );
   const chapelles = serre?.nb_chapelles ?? null;
@@ -168,6 +185,9 @@ async function exigerPlaceDansLaSerre(tx: TransactionLocale, ctx: ContexteCreati
     throw new Error(`Les chapelles ${String(debut)} à ${String(fin)} sortent de la serre, qui en a ${String(chapelles)}.`);
   }
   if (troncon !== null && troncon > troncons) throw new Error(`Le tronçon ${String(troncon)} sort de la serre, qui en a ${String(troncons)}.`);
+  if (serre !== undefined && chapellesAbsentes(serreDe(serre), debut, fin, troncon)) {
+    throw new Error(`La serre n’a pas ${nomsDeChapelles(debut, fin)} sur le tronçon ${String(troncon ?? 1)} : sa forme y est découpée, choisissez d’autres chapelles.`);
+  }
 }
 
 /**
@@ -213,9 +233,9 @@ function nomsDeZones(noms: readonly string[]): string {
  * ni tronçon ne retient rien. Comme le serveur (verifierFillesDansLaGrille).
  */
 async function exigerFillesDansLaGrille(tx: TransactionLocale, ctx: ContexteCreation, zoneId: string): Promise<void> {
-  const [serre] = await lire<{ nb_chapelles: unknown; nb_troncons: unknown }>(
+  const [serre] = await lire<Ligne>(
     tx,
-    'SELECT nb_chapelles, nb_troncons FROM batiment WHERE zone_id = ? AND ferme_id = ? AND supprime_le IS NULL',
+    `SELECT ${COLONNES_GRILLE} FROM batiment WHERE zone_id = ? AND ferme_id = ? AND supprime_le IS NULL`,
     [zoneId, ctx.fermeId],
   );
   const filles = await lire<{ nom: unknown; chapelle_debut: unknown; chapelle_fin: unknown; troncon: unknown }>(
@@ -247,6 +267,29 @@ async function exigerFillesDansLaGrille(tx: TransactionLocale, ctx: ContexteCrea
     if (troncon > troncons) {
       throw new Error(`La serre n’aurait plus que ${String(troncons)} ${troncons > 1 ? 'tronçons' : 'tronçon'}, mais la zone « ${nom} » est au tronçon ${String(troncon)} : replacez-la d’abord.`);
     }
+    if (serre !== undefined && chapellesAbsentes(serreDe(serre), f.chapelle_debut, f.chapelle_fin, troncon)) {
+      throw new Error(`La serre n’aurait plus ${nomsDeChapelles(f.chapelle_debut, f.chapelle_fin)} au tronçon ${String(troncon)}, où se trouve la zone « ${nom} » : replacez-la d’abord.`);
+    }
+  }
+}
+
+/**
+ * T127 : une serre dont le détail de la grille change ne raccourcit pas une case où une zone est posée (`avant` et `apres` : la ligne du
+ * bâtiment). Vu au moment de l'écriture : la zone se replace d'abord. Comme le serveur (verifierPlacesGardees).
+ */
+export async function exigerPlacesGardees(tx: TransactionLocale, ctx: ContexteCreation, avant: Ligne, apres: Ligne): Promise<void> {
+  if ((avant.supprime_le ?? null) !== null || typeof apres.zone_id !== 'string' || avant.zone_id !== apres.zone_id || (apres.grille_detail ?? null) === (avant.grille_detail ?? null)) return;
+  const filles = await lire<Ligne>(
+    tx,
+    `SELECT nom, chapelle_debut, chapelle_fin, troncon FROM zone
+      WHERE zone_parente_id = ? AND ferme_id = ? AND supprime_le IS NULL AND chapelle_debut IS NOT NULL AND chapelle_fin IS NOT NULL ORDER BY chapelle_debut, nom`,
+    [apres.zone_id, ctx.fermeId],
+  );
+  for (const f of filles) {
+    const troncon = nombreOuNul(f.troncon) ?? 1;
+    if (placeReduite(serreDe(avant), serreDe(apres), nombreOuNul(f.chapelle_debut) ?? 1, nombreOuNul(f.chapelle_fin) ?? 0, troncon)) {
+      throw new Error(`La zone « ${String(f.nom)} » occupe ${nomsDeChapelles(f.chapelle_debut, f.chapelle_fin)} du tronçon ${String(troncon)}, que cette forme raccourcirait : replacez-la d’abord.`);
+    }
   }
 }
 
@@ -260,7 +303,8 @@ export function modulesTouches(ligne: Ligne, existant: Ligne | undefined): strin
   const ancienne = zoneDe(existant);
   const nouvelle = zoneDe(ligne);
   const grilleChange =
-    ancienne !== nouvelle || (ligne.nb_chapelles ?? null) !== (existant?.nb_chapelles ?? null) || (ligne.nb_troncons ?? null) !== (existant?.nb_troncons ?? null);
+    ancienne !== nouvelle || (ligne.nb_chapelles ?? null) !== (existant?.nb_chapelles ?? null) || (ligne.nb_troncons ?? null) !== (existant?.nb_troncons ?? null) ||
+    (ligne.grille_detail ?? null) !== (existant?.grille_detail ?? null);
   return [...(ancienne !== null && ancienne !== nouvelle ? [ancienne] : []), ...(nouvelle !== null && grilleChange ? [nouvelle] : [])];
 }
 

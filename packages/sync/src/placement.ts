@@ -16,7 +16,7 @@
  * DELETE). Les messages de rejet sont en français (ceux du cœur pour ses règles).
  */
 import { identifiantNormalise, instantNormalise, TAILLE_MAX_PAR_LOT, TYPES_BATIMENT, validerPlacement, validerPositionVanne } from '@planif/core';
-import { exigerFinDAppel, modulesTouches, placerEmplacementCreation, placerZoneCreation, type FinDAppel } from './placement-creation.ts';
+import { exigerFinDAppel, exigerPlacesGardees, modulesTouches, placerEmplacementCreation, placerZoneCreation, type FinDAppel } from './placement-creation.ts';
 import { exigerPlafondArbres, exigerRangementVide, placerElementPlan } from './plan-chemins.ts';
 import type { BaseLocale, ChangementPlacement, PointPlacement, TransactionLocale, ValeursBatiment } from './types.ts';
 
@@ -45,6 +45,8 @@ const COLONNES_BATIMENT = [
   'nb_chapelles',
   'nb_troncons',
   'largeur_allee_m',
+  // T127 : sa forme détaillée, en texte JSON sur le téléphone.
+  'grille_detail',
 ] as const;
 type ColonneBatiment = (typeof COLONNES_BATIMENT)[number];
 const estColonneBatiment = (c: string): c is ColonneBatiment => (COLONNES_BATIMENT as readonly string[]).includes(c);
@@ -124,6 +126,7 @@ async function placerBatiment(tx: TransactionLocale, ctx: ContextePlacement, id:
 
   // Mêmes formats que le serveur (@planif/core) : zone en minuscules, suppression en instant ISO UTC.
   const recues: Record<string, unknown> = { ...valeurs };
+  const detailAvant = texteJson(existant?.grille_detail, 'Le détail de la grille de la serre');
   if (valeurs.zone_id !== undefined && valeurs.zone_id !== null) {
     recues.zone_id = identifiantNormalise(valeurs.zone_id) ?? fautif('Zone introuvable dans cette ferme.');
   }
@@ -131,7 +134,7 @@ async function placerBatiment(tx: TransactionLocale, ctx: ContextePlacement, id:
     if (existant === undefined) throw new Error('Un bâtiment ne se crée pas déjà supprimé.');
     recues.supprime_le = instantNormalise(valeurs.supprime_le) ?? fautif('Date de suppression illisible : un instant complet avec son fuseau est attendu.');
   }
-  const ligneRecue: Readonly<Record<string, unknown>> = { zone_id: null, supprime_le: null, ...existant, ...recues };
+  const ligneRecue: Readonly<Record<string, unknown>> = { zone_id: null, supprime_le: null, ...existant, grille_detail: detailAvant, ...recues };
   if (typeof ligneRecue.nom !== 'string' || ligneRecue.nom.trim() === '') throw new Error('Il manque le nom du bâtiment.');
   if (ligneRecue.nom.includes('\u0000')) throw new Error('Le nom du bâtiment contient un caractère interdit.');
   if (ligneRecue.nom.length > NOM_CARACTERES_MAX) throw new Error('Le nom du bâtiment est trop long.');
@@ -139,7 +142,12 @@ async function placerBatiment(tx: TransactionLocale, ctx: ContextePlacement, id:
   const r = validerPlacement({ table: 'batiment', ligne: ligneRecue });
   if (!r.ok) throw new Error(r.erreur.message);
   // T88 : la grille telle que le cœur la rend (allée arrondie au millimètre, comme la base l'exige).
-  const ligne: Readonly<Record<string, unknown>> = { ...ligneRecue, nb_chapelles: r.valeur.nb_chapelles, nb_troncons: r.valeur.nb_troncons, largeur_allee_m: r.valeur.largeur_allee_m };
+  const ligne: Readonly<Record<string, unknown>> = {
+    ...ligneRecue,
+    nb_chapelles: r.valeur.nb_chapelles, nb_troncons: r.valeur.nb_troncons, largeur_allee_m: r.valeur.largeur_allee_m,
+    // T127 : normalisée par le cœur ; une grille simple n'a pas de détail.
+    grille_detail: r.valeur.grille_detail === undefined ? null : JSON.stringify(r.valeur.grille_detail),
+  };
   const supprime = ligne.supprime_le;
   const zone = ligne.zone_id;
   if (zone !== null && typeof zone !== 'string') throw new Error('Zone introuvable dans cette ferme.');
@@ -148,6 +156,8 @@ async function placerBatiment(tx: TransactionLocale, ctx: ContextePlacement, id:
   if (supprime === null) await exigerOrigine(tx, ctx);
   // T112c : la grille ne se réduit pas sous ses zones filles, et la serre ne les quitte pas tant qu'elles y ont une place (vu en fin d'appel).
   fin.modules.push(...modulesTouches(ligne, existant));
+  // T127 : une case occupée ne se réduit pas.
+  if (existant !== undefined && supprime === null) await exigerPlacesGardees(tx, ctx, existant, ligne);
   // Relecture T61 : un bâtiment qui range encore des outils ou des places ne se retire pas.
   if (supprime !== null && existant?.supprime_le === null) await exigerRangementVide(tx, ctx.fermeId, 'batiment_id', id);
 
@@ -169,7 +179,7 @@ async function placerBatiment(tx: TransactionLocale, ctx: ContextePlacement, id:
       id,
     ]);
   }
-  return { sorte: 'batiment', id, valeurs: Object.fromEntries(modifiees.map((c) => [c, existant[c] ?? null])) };
+  return { sorte: 'batiment', id, valeurs: Object.fromEntries(modifiees.map((c) => [c, c === 'grille_detail' ? detailAvant : (existant[c] ?? null)])) };
 }
 
 async function placerZone(tx: TransactionLocale, ctx: ContextePlacement, id: string, contour: readonly PointPlacement[] | null): Promise<ChangementPlacement> {
