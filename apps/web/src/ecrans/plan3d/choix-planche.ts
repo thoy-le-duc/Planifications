@@ -26,6 +26,31 @@ export interface VolumeTouchable {
 
 export type Projeter = (x: number, y: number, z: number) => PointEcran | null;
 
+type Point = readonly [number, number, number];
+
+/** La part de [a, b] devant la caméra, en pixels ; `null` si les deux bouts sont derrière. */
+function visible(a: Point, b: Point, projeter: Projeter): readonly [PointEcran, PointEcran] | null {
+  const pa = projeter(...a);
+  const pb = projeter(...b);
+  if (pa !== null && pb !== null) return [pa, pb];
+  let devant = pa ?? pb;
+  if (devant === null) return null;
+  // Dichotomie jusqu'au bord de ce que la caméra voit (le plan proche).
+  const [vu, cache] = pa !== null ? [a, b] : [b, a];
+  const entre = (t: number): Point => [vu[0] + (cache[0] - vu[0]) * t, vu[1] + (cache[1] - vu[1]) * t, vu[2] + (cache[2] - vu[2]) * t];
+  const fixe = devant;
+  for (let bas = 0, haut = 1, i = 0; i < 20; i += 1) {
+    const milieu = (bas + haut) / 2;
+    const p = projeter(...entre(milieu));
+    if (p === null) haut = milieu;
+    else {
+      bas = milieu;
+      devant = p;
+    }
+  }
+  return pa !== null ? [fixe, devant] : [devant, fixe];
+}
+
 function distanceAuSegment(p: PointEcran, a: PointEcran, b: PointEcran): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -40,24 +65,21 @@ export function plancheAuDoigt(doigt: PointEcran, volumes: readonly VolumeToucha
     // Les quatre coins (convention de three, comme `coinsRectScene` ; refaits ici : importer la scène découperait le morceau 3D).
     const cos = Math.cos(v.angle);
     const sin = Math.sin(v.angle);
-    const coins = [
-      [-1, -1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
-    ].flatMap(([sx = 0, sz = 0]) => {
+    const au = (sx: number, sz: number): Point => {
       const dx = (sx * v.longueur) / 2;
       const dz = (sz * v.largeur) / 2;
-      return projeter(v.x + dx * cos + dz * sin, v.hauteur, v.z - dx * sin + dz * cos) ?? [];
-    });
-    const [a, b, c, d] = coins;
-    if (a === undefined || b === undefined || c === undefined || d === undefined) continue;
-    const cotes = [
+      return [v.x + dx * cos + dz * sin, v.hauteur, v.z - dx * sin + dz * cos];
+    };
+    const [a, b, c, d] = [au(-1, -1), au(1, -1), au(1, 1), au(-1, 1)];
+    // Le contour coupé à ce qui est devant la caméra : de près, une longue planche passe derrière elle.
+    const coins = [
       [a, b],
       [b, c],
       [c, d],
       [d, a],
-    ] as const;
+    ].flatMap(([p = a, q = a]) => visible(p, q, projeter) ?? []);
+    if (coins.length < 3) continue;
+    const cotes = coins.map((p, i) => [p, coins[(i + 1) % coins.length] ?? p] as const);
     let aire = 0;
     let plusLong = 0;
     let bord = Number.POSITIVE_INFINITY;
@@ -77,8 +99,8 @@ export function plancheAuDoigt(doigt: PointEcran, volumes: readonly VolumeToucha
     const distance = dedans ? 0 : bord;
     if (distance > RAYON_DOIGT_PX) continue;
     // À égalité (deux planches sous le doigt, vue rasante) : celle dont l'axe est le plus près.
-    const milieu = (p: PointEcran, q: PointEcran): PointEcran => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
-    const axe = distanceAuSegment(doigt, milieu(a, d), milieu(b, c));
+    const axeVu = visible(au(-1, 0), au(1, 0), projeter);
+    const axe = axeVu === null ? distance : distanceAuSegment(doigt, ...axeVu);
     if (meilleure === null || distance < meilleure.distance || (distance === meilleure.distance && axe < meilleure.axe)) meilleure = { id: v.id, distance, axe };
   }
   return meilleure?.id ?? null;

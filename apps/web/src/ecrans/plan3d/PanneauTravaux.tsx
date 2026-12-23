@@ -8,6 +8,7 @@
  */
 import { useEffect, useState } from 'react';
 import { travailSuivant, type Travail3d } from './choix-travail.ts';
+import { useFicheUnique } from './fiche-unique.ts';
 
 export interface ProprietesPanneauTravaux3d {
   readonly travaux: readonly Travail3d[];
@@ -45,6 +46,10 @@ export function PanneauTravaux3d({ travaux, actif, surChoisir, replieDepart, err
       requete.removeEventListener('change', surChangement);
     };
   }, []);
+  // T119 : déplié, il ferme la fiche ouverte ; une fiche qui s'ouvre le replie.
+  useFicheUnique('travaux', !replie, () => {
+    setChoix(true);
+  });
   if (travaux.length === 0 && !erreur) return null;
   const suivant = travailSuivant(travaux, actif);
   const annonce = actif === null ? '' : (travaux.find((t) => t.rang === actif)?.texte ?? '');
