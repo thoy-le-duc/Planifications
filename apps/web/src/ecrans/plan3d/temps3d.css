@@ -5,9 +5,10 @@
   z-index: 5;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  /* Sur ordinateur, dans le coin : le milieu de la scène reste à la ferme (et aux clics sur ses planches). */
+  align-items: flex-start;
   gap: var(--espace-s);
-  padding: calc(var(--espace-s) + 56px) var(--espace-s) calc(var(--barre-3d, env(safe-area-inset-bottom, 0px)) + var(--espace-s));
+  padding: var(--espace-s) var(--espace-s) calc(var(--barre-3d, env(safe-area-inset-bottom, 0px)) + var(--espace-s));
   pointer-events: none;
 }
 
@@ -196,6 +197,7 @@
  */
 @media (max-width: 1023px) {
   .plan3d-temps {
+    align-items: center;
     justify-content: flex-end;
     padding: calc(var(--espace-s) + 56px) 4px calc(env(safe-area-inset-bottom, 0px) + 2px);
   }
@@ -272,6 +274,7 @@
   /* Barre dépliée avec la fiche d'une planche ou les travaux du jour, posés juste au-dessus d'elle : la barre du mois monte en haut. */
   .plan3d:has(.plan3d-fiche-planche, .plan3d-travaux)[data-replie='non'] .plan3d-temps {
     justify-content: flex-start;
+    padding-top: calc(var(--espace-s) + 56px);
   }
 
   .plan3d:has(.plan3d-fiche-planche, .plan3d-travaux)[data-replie='non'] .temps-ligne {
