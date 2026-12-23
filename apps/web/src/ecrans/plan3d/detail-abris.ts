@@ -118,10 +118,10 @@ export function piecesDetail(serres: readonly BatimentScene[]): PieceStructure[]
 }
 
 /** Distance (m) sous laquelle la bâche commence à s'éclaircir, et au-delà de laquelle elle garde son opacité pleine. */
-const PROCHE_M = 8;
-const LOIN_M = 40;
+const PROCHE_M = 10;
+const LOIN_M = 90;
 /** Part de son opacité que la bâche garde quand la caméra est tout contre. */
-const PART_PROCHE = 0.45;
+const PART_PROCHE = 0.2;
 
 /** Opacité de la bâche vue d'une distance `distanceM` : plus transparente de près, pour ne pas masquer ce qu'on regarde. */
 export function opaciteBache(base: number, distanceM: number): number {

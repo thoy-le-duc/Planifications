@@ -14,7 +14,7 @@
  * demo`) ; le build de production n'en contient rien (scripts/demo.test.ts).
  */
 import { TABLES_LOCALES, type NomTableLocale } from '@planif/sync';
-import { fermeDuJour, SERIE } from '../ecrans/aujourdhui/test/ferme-du-jour.ts';
+import { fermeDuJour, SERIE, VARIETE } from '../ecrans/aujourdhui/test/ferme-du-jour.ts';
 import { FERME_REFUS, refusDuJeu, UTILISATEUR_REFUS } from '../ecrans/ferme/test/refus.ts';
 import { fermeItineraires } from '../ecrans/itineraires/test/ferme-itineraires.ts';
 import { fermeSerie } from '../ecrans/serie/test/ferme-serie.ts';
@@ -68,6 +68,8 @@ function jeuDuJour(jour: string): Jeu {
   const modifier = (l: Ligne, a: object | undefined): Ligne => ({ ...l, parametres: avecDensite(l.parametres, { facon: 'ecartement', ...a }) });
   const lignes = {
     ...duJour.lignes,
+    // T119 : un radis au poids de mille graines renseigné (donnée fictive), pour que la démo montre des grammes.
+    variete: (duJour.lignes.variete ?? []).map((l) => (l.id === VARIETE.flamboyant ? { ...l, poids_mille_graines_g: 10, taux_germination: 85 } : l)),
     serie: series.map((l) => modifier(l, ajouts.get(l.id))),
     itineraire: (duJour.lignes.itineraire ?? []).map((l) => modifier(l, ajoutsItineraire.get(l.id))),
   };

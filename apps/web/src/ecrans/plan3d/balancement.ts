@@ -9,9 +9,15 @@ export const DUREE_BALANCEMENT_MS = 2000;
 /** Écart (ms) entre deux images de balancement. */
 export const PAS_BALANCEMENT_MS = 80;
 
+/**
+ * T122b : pendant que la qualité lit la cadence de l'écran (un quart de seconde, sans aucun dessin), les plants et les véhicules se
+ * taisent : leurs images ralentiraient un appareil modeste, qui passerait pour un écran bridé.
+ */
+export const sonde = { enCours: false };
+
 /** Vrai si le balancement doit encore demander une image : récent geste ou animation, page visible. */
 export function balancementEncore(derniereActiviteMs: number | null, maintenantMs: number, pageCachee: boolean): boolean {
-  if (pageCachee || derniereActiviteMs === null) return false;
+  if (pageCachee || sonde.enCours || derniereActiviteMs === null) return false;
   return maintenantMs - derniereActiviteMs < DUREE_BALANCEMENT_MS;
 }
 

@@ -11,14 +11,14 @@
 import type { Lumiere } from './lumiere.ts';
 
 /** Herbe près de la ferme, et herbe lointaine (plus froide, plus sombre) : la prairie passe de l'une à l'autre. */
-export const HERBE = 0x78c24c;
-export const HERBE_LOIN = 0x5fa65a;
+export const HERBE = 0x7fbf5e;
+export const HERBE_LOIN = 0x77b36c;
 /** Les trois verts de la prairie : herbe au soleil, herbe moyenne (HERBE), herbe d'ombre profonde. */
-export const HERBE_CLAIRE = 0xa4d94c;
-export const HERBE_PROFONDE = 0x3a8c3e;
+export const HERBE_CLAIRE = 0x9fce66;
+export const HERBE_PROFONDE = 0x5ea552;
 /** Sol des zones et allées : sable chaud ; gravier clair des chemins et des limites de bandes. */
-export const SABLE = 0xecd79a;
-export const GRAVIER = 0xf4e6bd;
+export const SABLE = 0xe8d9ae;
+export const GRAVIER = 0xf1e7cc;
 /** T118 : la route du bord, en asphalte bleuté, et ses tirets centraux. */
 export const ASPHALTE = 0x4d535c;
 export const MARQUAGE_ROUTE = 0xf6efc8;
@@ -99,14 +99,14 @@ const melange = (a: number, b: number, t: number): number => {
 };
 
 /**
- * Le ciel en CSS : du zénith profond à l'horizon chaud (une lueur dorée de jour, rien de nuit). `brume` est la couleur de
- * l'horizon, celle de la brume qui y fond la prairie.
+ * Le ciel en CSS : du zénith profond à l'horizon clair (une lueur chaude de jour, rien de nuit). `brume` est la couleur de l'horizon,
+ * celle de la brume qui y fond la prairie. T122b : la vue fait glisser ce dégradé pour que son bas tombe sur l'horizon de la scène
+ * (./soleil-3d.ts, `horizonEcran`) ; sous l'horizon, la brume seule. Aucun appel de dessin.
  */
 export function cielDe(l: Lumiere): { readonly css: string; readonly brume: string } {
   const haut = hexDe(l.ciel.haut);
   const bas = hexDe(l.ciel.bas);
-  const horizon = l.nuit ? bas : melange(bas, 0xffd9a8, 0.28);
-  const milieu = melange(haut, bas, 0.62);
+  const horizon = l.nuit ? bas : melange(bas, 0xffe4bd, 0.35);
   const t = (n: number): string => enTexte(n);
-  return { css: `linear-gradient(to bottom, ${t(haut)} 0%, ${t(milieu)} 55%, ${t(horizon)} 100%)`, brume: t(horizon) };
+  return { css: `linear-gradient(to bottom, ${t(haut)} 20%, ${t(melange(haut, bas, 0.55))} 70%, ${t(horizon)} 100%)`, brume: t(horizon) };
 }

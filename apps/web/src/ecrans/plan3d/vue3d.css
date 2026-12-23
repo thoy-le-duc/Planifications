@@ -165,6 +165,14 @@
   overflow: hidden;
 }
 
+/* T122b : le ciel, dont le bas glisse avec l'horizon de la caméra (posé par la vue) ; sous lui, la brume. */
+.plan3d-ciel {
+  position: absolute;
+  inset: 0;
+  transform: translateY(-100%);
+  pointer-events: none;
+}
+
 .plan3d-toile {
   position: absolute;
   inset: 0;
@@ -219,6 +227,26 @@
   padding: 3px var(--espace-m);
   content-visibility: auto;
   contain-intrinsic-size: auto 24px;
+}
+
+/* T119 : chaque ligne ouvre la fiche de sa planche. */
+.plan3d-liste li > button {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--espace-s);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+@media (max-width: 1023px) {
+  .plan3d-liste li > button {
+    min-height: 48px;
+  }
 }
 
 .plan3d-liste i {

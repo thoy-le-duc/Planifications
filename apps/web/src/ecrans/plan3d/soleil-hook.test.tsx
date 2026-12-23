@@ -33,8 +33,16 @@ describe('useSoleil, « Maintenant », en pleine nuit', () => {
     act(() => {
       racine.render(createElement(Sonde));
     });
+    // T122b (règle 1) : on ouvre de jour, même à 23 h ; « Maintenant » se touche.
+    const ouverture = vus[vus.length - 1];
+    expect(ouverture?.mode).toBe('jour');
+    expect(ouverture?.lumiere.nuit).toBe(false);
+    act(() => {
+      ouverture?.maintenant();
+    });
     const premier = vus[vus.length - 1];
     expect(premier?.mode).toBe('maintenant');
+    expect(premier?.lumiere.nuit).toBe(true);
     expect(premier?.quarts).toBe(92); // 23 h de Paris
     act(() => {
       vi.advanceTimersByTime(15 * 60_000);
@@ -42,6 +50,30 @@ describe('useSoleil, « Maintenant », en pleine nuit', () => {
     const dernier = vus[vus.length - 1];
     expect(dernier?.quarts).toBe(93); // 23 h 15
     expect(dernier?.lumiere).toBe(premier?.lumiere);
+    act(() => {
+      racine.unmount();
+    });
+  });
+});
+
+describe('useSoleil, revenir de « Maintenant » au jour (T122b)', () => {
+  it('la lumière du jour revient, la même qu’à l’ouverture ; l’instant des vannes reste l’heure réelle', () => {
+    vi.setSystemTime(new Date('2026-12-17T22:00:00Z'));
+    const racine = createRoot(document.createElement('div'));
+    act(() => {
+      racine.render(createElement(Sonde));
+    });
+    const ouverture = vus[vus.length - 1];
+    expect(ouverture?.instantMs).toBe(Date.parse('2026-12-17T22:00:00Z'));
+    act(() => {
+      ouverture?.maintenant();
+    });
+    expect(vus[vus.length - 1]?.lumiere.nuit).toBe(true);
+    act(() => {
+      ouverture?.jour();
+    });
+    expect(vus[vus.length - 1]?.mode).toBe('jour');
+    expect(vus[vus.length - 1]?.lumiere).toEqual(ouverture?.lumiere);
     act(() => {
       racine.unmount();
     });

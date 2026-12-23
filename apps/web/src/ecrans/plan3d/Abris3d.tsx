@@ -18,6 +18,7 @@ import type { PorteDonnees } from '@planif/sync';
 import { BoutonEquipement, jourDuTelephone, StatutEtat, useAbris, useChangerEtat } from '../aujourdhui/serres-commun.tsx';
 import { COULEURS_SERRES_3D } from '../../ui/jetons.ts';
 import { colorerSerres, etatsBatiments, poserOuvertures, type EtatBatiment } from './abris.ts';
+import { useFicheUnique } from './fiche-unique.ts';
 import type { BatimentScene, Scene, SceneFiltree } from './scene.ts';
 import '../aujourdhui/serres.css';
 import './abris3d.css';
@@ -123,6 +124,10 @@ export function Abris3d({ porte, fermeId, batiments, couche, surEtat, afficherNo
   }, [surEtat, reperes, etats, filtre, afficherNoms]);
 
   const repereChoisi = choisi === null ? undefined : reperes.find(({ b }) => b.id === choisi);
+  // T119 : une seule fiche à la fois dans la 3D.
+  useFicheUnique('abri', repereChoisi !== undefined, () => {
+    setChoisi(null);
+  });
   const zoneChoisie = repereChoisi === undefined ? undefined : zones?.find((z) => z.id === repereChoisi.e.zoneId);
   const equipements = useMemo(
     () => (zoneChoisie === undefined || evenements === null ? [] : (etatsDesZones(evenements, [zoneChoisie], instant).get(zoneChoisie.id) ?? [])),
