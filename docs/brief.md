@@ -38,7 +38,7 @@ Deux objections reviennent contre les SaaS agricoles ([source](https://etsioui.f
 - **Agent conversationnel via un serveur MCP** exposant la ferme : « qu'est-ce que je sème cette semaine ? », « deux semaines de retard à cause de la pluie, replanifie ».
 - **Apprentissage sur les données réelles** : les durées et rendements observés chez l'utilisateur ajustent progressivement ses itinéraires, avec explication de chaque ajustement.
 - **Photo d'un ravageur ou d'une maladie** : piste d'identification et de biocontrôle, présentée comme une aide et non un diagnostic.
-- **Visualisation 3D des planches dans le temps** (Three.js), en vue secondaire.
+- **Visualisation 3D des planches dans le temps** (Three.js). D'abord prévue en vue secondaire, elle devient l'outil central à la demande de Théophane (22 décembre 2026) : on y plante, on y avance dans le temps, on y voit ce qui est à prévoir.
 - **Intégrations** : météo, capteurs, station de fertirrigation en Modbus.
 
 ### Secondaires (après le lancement)
