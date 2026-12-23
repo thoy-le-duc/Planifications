@@ -404,7 +404,7 @@ export function ajouterRoutesAcces(routes: Hono<Env>, ctx: Contexte, roleDe: Rol
     const moi = c.get('utilisateurId');
     const createur = await createurDeLaFerme(db, droit.fermeId);
     return c.json({
-      membres: membres.map((m) => ({ membreId: m.membreId, email: m.email, role: m.role, moi: m.utilisateurId === moi, createur: m.utilisateurId === createur })),
+      membres: membres.map((m) => ({ membreId: m.membreId, email: m.email, role: m.role, moi: m.utilisateurId === moi, createur: m.role === 'gerant' && m.utilisateurId === createur })),
     });
   });
 

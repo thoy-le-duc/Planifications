@@ -124,7 +124,8 @@ export function ajouterRoutesMembres(routes: Hono<Env>, ctx: Contexte): void {
       if (cible.role === d.role) return FAIT;
 
       const createur = await createurDeLaFerme(tx, fermeId);
-      const cibleCreatrice = cible.utilisateurId === createur;
+      // Protégé tant qu'il est gérant : revenu simple équipier, il se retire comme un autre.
+      const cibleCreatrice = cible.role === 'gerant' && cible.utilisateurId === createur;
       if (d.role !== 'gerant') {
         if (cibleCreatrice && cible.utilisateurId !== d.appelant) return { refus: 'createur_protege' };
         const autresGerants = actifs.filter((a) => a.role === 'gerant' && a.id !== cible.id && vivants.has(a.utilisateurId));
