@@ -158,6 +158,65 @@ describe('T124b, règle 1 : connexion ordinaire et lien', () => {
   });
 });
 
+describe('T125 : suites de la relecture de T124b', () => {
+  it('carte fermée en pleine reconnexion (sous-écran, autre onglet) : la suivante le dit', async () => {
+    enregistrerSession(localStorage, session(A, 'vieux'));
+    const carte = <Reconnexion session={session(A, 'vieux')} surReconnecte={() => undefined} />;
+    await monter(carte);
+    await envoyer();
+    await monter(null);
+    await repondre();
+    await monter(carte);
+    expect(conteneur.querySelector('[role="alert"]')?.textContent).toContain('interrompue');
+    // Dit une fois : une carte rouverte plus tard, sans demande en cours, ne le répète pas.
+    await monter(null);
+    await monter(carte);
+    expect(conteneur.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('lien sans réponse puis « plus valable » : « connectez-vous », même sur un téléphone déjà connecté', async () => {
+    enregistrerSession(localStorage, session(A, 'vieux'));
+    const base = globalThis.fetch;
+    let essais = 0;
+    vi.stubGlobal('fetch', (url: string) => {
+      if (!url.endsWith('/liens/accepter')) return base(url);
+      essais++;
+      return essais === 1 ? Promise.reject(new TypeError('coupé')) : Promise.resolve(new Response('{}', { status: 410 }));
+    });
+    await monter(<Accueil erreur={null} surConnexion={() => undefined} lien={`#lien=${'J'.repeat(43)}`} dejaConnecte="a@ferme.fr" surFinLien={() => undefined} />);
+    await saisir('input[name="motDePasse"]', 'bottes-vertes-2027');
+    const valider = async (): Promise<void> => {
+      act(() => {
+        conteneur.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+      });
+      await filer();
+    };
+    await valider();
+    expect(conteneur.querySelector('[role="alert"]')?.textContent).toContain('connectez-vous');
+    await valider();
+    expect(conteneur.textContent).toContain('plus valable');
+    expect(conteneur.textContent).toContain('Si vous avez déjà choisi votre mot de passe, connectez-vous.');
+  });
+
+  for (const lien of ['', `#lien=${'J'.repeat(43)}`]) {
+    it(`compte B déjà connecté dans un autre onglet (${lien === '' ? 'connexion' : 'lien'}) : rien ne part, à chaque essai`, async () => {
+      await monter(<Accueil erreur={null} surConnexion={() => undefined} lien={lien} surFinLien={() => undefined} />);
+      enregistrerSession(localStorage, session(B, 'de-b'));
+      if (lien === '') await saisir('input[name="email"]', 'a@ferme.fr');
+      await saisir('input[name="motDePasse"]', 'bottes-vertes-2027');
+      for (let i = 0; i < 2; i++) {
+        act(() => {
+          conteneur.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+        });
+        await filer();
+        expect(retenus).toHaveLength(0);
+        expect(conteneur.querySelector('[role="alert"]')?.textContent).toContain('autre compte');
+      }
+      expect(lireSession(localStorage)?.utilisateurId).toBe(B);
+    });
+  }
+});
+
 describe('T124b, règle 2 : renouvellement parti avant une session neuve', () => {
   const jwt = (exp: number): string => `e30.${btoa(JSON.stringify({ sub: A, exp: exp / 1000 }))}.x`;
 

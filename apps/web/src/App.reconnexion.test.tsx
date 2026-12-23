@@ -135,5 +135,21 @@ it('T124b, règle 5 : un sous-écran de Ferme ouvert, « Se reconnecter » reste
   });
   await attendre(() => conteneur.querySelector('[role="dialog"] [data-testid="reconnexion"]') !== null, 'formulaire par-dessus');
   expect(equipe(), 'le sous-écran reste ouvert dessous').toBeDefined();
+  // La ferme disparaît (accès retiré) alors que le sous-écran était noté ouvert : la carte revient.
+  act(() => {
+    racine.render(
+      <ContexteFerme value={null}>
+        <EcranFerme
+          session={{ utilisateurId: MOI, email: 'paul@ferme.fr', jetonAcces: 'a.b.c', jetonRenouvellement: 'vieux' }}
+          baseLocale={{ compterEnAttente: () => Promise.resolve(0), fermer: () => Promise.resolve() }}
+          surDeconnecte={() => undefined}
+          etatBase="sans-ferme"
+          expiree
+          surReconnecte={surReconnecte}
+        />
+      </ContexteFerme>,
+    );
+  });
+  await attendre(() => flottant() === null && conteneur.querySelector('[data-testid="reconnexion"]') !== null, 'carte de reconnexion sans ferme');
   base.fermer();
 });

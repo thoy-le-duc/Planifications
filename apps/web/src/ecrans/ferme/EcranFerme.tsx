@@ -52,6 +52,8 @@
  * Accès à la ferme (T124) : ligne de la même carte, pour le gérant seul (rôle lu dans la base du
  * téléphone ; le serveur le revérifie). Un tap charge l'écran (`import('./acces/index.ts')`).
  *
+ * Changer mon mot de passe (T125) : au-dessus de « Se déconnecter » (`import('./compte/index.ts')`).
+ *
  * Saisies refusées (T10i) : les refus de synchro de l'utilisateur (porte.surveillerRefus), en
  * tête de l'écran quand il y en a (./Refus.tsx). Marque MARQUE_REFUS_AFFICHES une fois par
  * ouverture, quand la liste est lue et dessinée (même vide).
@@ -60,11 +62,12 @@ import { startTransition, useContext, useEffect, useId, useLayoutEffect, useRef,
 import { urlApi } from '../../connexion/client.ts';
 import { deconnecterAvecConfirmation, effacementsEnAttente } from '../../connexion/deconnexion.ts';
 import { Reconnexion, ReconnexionFlottante } from '../../connexion/Reconnexion.tsx';
-import { stockageNavigateur, type SessionConnexion } from '../../connexion/session.ts';
+import { compteRange } from '../../connexion/reponse.ts';
+import { enregistrerSession, stockageNavigateur, type SessionConnexion } from '../../connexion/session.ts';
 import { ContexteFerme } from '../../donnees/contexte.ts';
 import { baseLocaleExiste, effacerDonneesLocales } from '../../donnees/effacer.ts';
-import type { PorteDonnees, RefusSynchro } from '@planif/sync';
-import type { EtatBase, PoigneeDonnees } from '../../donnees/etat-appli.ts';
+import type { RefusSynchro } from '@planif/sync';
+import type { EtatBase, PoigneeDonnees, PorteRefus } from '../../donnees/etat-appli.ts';
 import type * as ModuleExportType from '../export/index.ts';
 import type { EtatExport, InstantExport } from '../export/index.ts';
 import { AlerteOrange, BoutonSecondaire, CARTE } from '../../ui/elements.tsx';
@@ -149,6 +152,13 @@ const chargerAcces = () => import('./acces/index.ts');
 interface AccesCharge {
   readonly Ecran: Awaited<ReturnType<typeof chargerAcces>>['EcranAcces'];
   readonly appeler: ReturnType<Awaited<ReturnType<typeof chargerAcces>>['appelerAvecSession']>;
+}
+
+/** Changer mon mot de passe (T125), chargé à la demande (morceau à part). */
+const chargerCompte = () => import('./compte/index.ts');
+interface MotDePasseCharge {
+  readonly Ecran: Awaited<ReturnType<typeof chargerCompte>>['EcranMotDePasse'];
+  readonly appeler: AccesCharge['appeler'];
 }
 
 /** L'écran d'import d'un tableur (T14b), chargé à la demande (morceau à part). */
@@ -301,8 +311,9 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
 
   // Refus de synchro de l'utilisateur, tenus à jour (un refus qui arrive s'ajoute). Sans ferme
   // ouverte, rien à lire : la liste est vide.
-  const porteRefus = ouverte?.porte ?? null;
-  const [refusLus, setRefusLus] = useState<{ readonly porte: PorteDonnees; readonly refus: readonly RefusSynchro[] } | null>(null);
+  // T125 : plus de ferme (accès retiré) : les refus des dernières saisies se lisent quand même.
+  const porteRefus = ouverte?.porte ?? (etatBase === 'sans-ferme' ? (baseLocale.refus ?? null) : null);
+  const [refusLus, setRefusLus] = useState<{ readonly porte: PorteRefus; readonly refus: readonly RefusSynchro[] } | null>(null);
   useEffect(() => {
     if (porteRefus === null) return undefined;
     return porteRefus.surveillerRefus((r) => {
@@ -425,20 +436,14 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
   }
 
   // Accès à la ferme (T124) : gérant seul, jamais dans la démo (sans serveur).
+  // T125 : suivi en direct, un changement de rôle fait par un autre gérant se voit tout de suite.
   const fermeOuverte = itinerairesPossibles ? ouverte.fermeId : null;
   const [gerantDe, setGerantDe] = useState<string | null>(null);
   useEffect(() => {
     if (DEMO || fermeOuverte === null) return undefined;
-    let actif = true;
-    baseLocale.estGerant?.(fermeOuverte).then(
-      (gerant) => {
-        if (actif) setGerantDe(gerant ? fermeOuverte : null);
-      },
-      () => undefined, // Base fermée ou illisible : la ligne ne se montre pas.
-    );
-    return () => {
-      actif = false;
-    };
+    return baseLocale.surveillerGerant?.(fermeOuverte, (gerant) => {
+      setGerantDe(gerant ? fermeOuverte : null);
+    });
   }, [baseLocale, fermeOuverte]);
   const [acces, setAcces] = useState<AccesCharge | null>(null);
   function ouvrirAcces(): void {
@@ -451,6 +456,27 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
         console.error('Écran des accès introuvable', e);
       },
     );
+  }
+
+  // Changer mon mot de passe (T125) : tous les rôles, même sans ferme ; jamais dans la démo.
+  const [motDePasse, setMotDePasse] = useState<MotDePasseCharge | null>(null);
+  function ouvrirMotDePasse(): void {
+    Promise.all([chargerCompte(), chargerAcces()]).then(
+      ([m, a]) => {
+        setMotDePasse({ Ecran: m.EcranMotDePasse, appeler: a.appelerAvecSession(session) });
+      },
+      (e: unknown) => {
+        console.error('Écran du mot de passe introuvable', e);
+      },
+    );
+  }
+  function surSessionNeuve(jetons: { readonly jetonAcces: string; readonly jetonRenouvellement: string }): void {
+    // Déconnecté, ou autre compte connecté depuis un autre onglet (T124b) : rien n'est rangé.
+    if (compteRange(stockageNavigateur()) !== session.utilisateurId) return;
+    const { utilisateurId, email } = session;
+    const neuve: SessionConnexion = { utilisateurId, email, ...jetons };
+    enregistrerSession(stockageNavigateur(), neuve);
+    surReconnecte?.(neuve);
   }
 
   // Traitements phyto (T52) : chargés au tap, montrés avec la porte du contexte.
@@ -639,17 +665,19 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
   // T124b : un sous-écran plein écran couvre la carte de reconnexion ; un bouton posé par-dessus
   // l'ouvre dans une fenêtre, sans fermer le sous-écran ni perdre sa saisie.
   const sousEcran =
-    parcellaire !== null ||
-    (itinerairesOuverts && itineraires !== null) ||
-    EcranEquipe !== null ||
-    acces !== null ||
-    phyto !== null ||
-    fertilisation !== null ||
-    EditeurPlacement !== null ||
-    EcranImport !== null;
+    ouverte !== null &&
+    (parcellaire !== null ||
+      (itinerairesOuverts && itineraires !== null) ||
+      EcranEquipe !== null ||
+      acces !== null ||
+      phyto !== null ||
+      fertilisation !== null ||
+      EditeurPlacement !== null ||
+      EcranImport !== null ||
+      motDePasse !== null);
   return (
     <>
-      {expiree && surReconnecte !== undefined && !deconnexionEnCours && sousEcran && ouverte !== null && (
+      {expiree && surReconnecte !== undefined && !deconnexionEnCours && sousEcran && (
         <ReconnexionFlottante session={session} surReconnecte={surReconnecte} />
       )}
       {expiree && surReconnecte !== undefined && !deconnexionEnCours && !sousEcran && <Reconnexion session={session} surReconnecte={surReconnecte} />}
@@ -931,6 +959,14 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
       {!sansDeconnexion && (
         <div style={CARTE}>
           <Ligne
+            nom="Changer mon mot de passe"
+            detail="Vos autres téléphones devront se reconnecter."
+            signe="›"
+            couleur="var(--couleur-foret)"
+            desactivee={deconnexionEnCours || expiree}
+            surTap={ouvrirMotDePasse}
+          />
+          <Ligne
             nom="Se déconnecter"
             detail={`${session.email} · efface les données de ce téléphone`}
             signe=""
@@ -939,6 +975,15 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
             surTap={() => void seDeconnecter()}
           />
         </div>
+      )}
+      {motDePasse !== null && (
+        <motDePasse.Ecran
+          appeler={motDePasse.appeler}
+          surSession={surSessionNeuve}
+          surFermer={() => {
+            setMotDePasse(null);
+          }}
+        />
       )}
       {confirmation !== null && (
         <Confirmation

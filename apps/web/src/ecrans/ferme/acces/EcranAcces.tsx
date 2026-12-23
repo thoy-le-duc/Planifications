@@ -3,6 +3,9 @@
  * lui-même, révoquer un lien, donner un nouveau mot de passe à un équipier. Demande du réseau.
  * Contrat : apps/api/src/auth/test/contrat-lien.ts et ../acces.test.tsx.
  *
+ * T125 : retirer un membre, changer son rôle, après confirmation. Le créateur de la ferme n'est touché
+ * que par lui-même, et désigne alors son remplaçant. Contrat : contrat-membres.ts, ../membres.test.tsx.
+ *
  * Le jeton n'arrive qu'une fois, à la création : il reste dans l'état de l'écran, jamais rangé sur
  * le téléphone ; l'écran fermé, il faut créer un autre lien.
  */
@@ -32,6 +35,12 @@ interface Membre {
   readonly email: string;
   readonly role: Role;
   readonly moi: boolean;
+  readonly createur?: boolean;
+}
+/** Geste à confirmer sur un membre : retrait (`role` nul) ou nouveau rôle. */
+interface Geste {
+  readonly membre: Membre;
+  readonly role: Role | null;
 }
 interface LienNeuf {
   readonly id: string;
@@ -50,6 +59,16 @@ const TEXTES: CSSProperties = { flexBasis: 170 };
 /** Sur iPhone, l'appli installée a son propre stockage : un lien s'ouvre dans Safari, pas chez elle. */
 const AVERTISSEMENT_IPHONE = 'Sur iPhone, le lien s’ouvre dans Safari : dans l’appli installée, il faudra se reconnecter (onglet Ferme), sans se déconnecter, pour garder les saisies pas encore envoyées.';
 
+const CONFIRMATION: CSSProperties = {
+  flexBasis: '100%',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 12,
+  padding: 14,
+  border: '2px solid var(--couleur-orange)',
+  borderRadius: 'var(--rayon-case)',
+};
+
 const jour = (iso: string): string => new Date(iso).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 /** Message d'un refus du serveur. */
@@ -64,6 +83,13 @@ async function messageRefus(res: Response): Promise<string> {
     case 'reserve_au_gerant':
     case 'ferme_introuvable':
       return 'Seul un gérant de la ferme gère les accès.';
+    case 'dernier_gerant':
+      return 'Impossible : il faut au moins un gérant dans la ferme. Passez d’abord quelqu’un d’autre gérant.';
+    case 'createur_protege':
+      return 'Impossible : seul le créateur de la ferme peut se retirer ou changer son rôle.';
+    case 'successeur_requis':
+    case 'successeur_invalide':
+      return 'Choisissez un autre gérant de la ferme comme nouveau créateur.';
     case 'membre_introuvable':
       return 'Cette personne ne fait plus partie de la ferme.';
     default:
@@ -77,6 +103,7 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('equipier');
   const [neuf, setNeuf] = useState<LienNeuf | null>(null);
+  const [geste, setGeste] = useState<Geste | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
   const envoi = useRef(false);
@@ -150,6 +177,26 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
       if (neuf?.id === id) setNeuf(null);
       return relire();
     });
+
+  const confirmer = (g: Geste, successeur: string | null) =>
+    faire(async () => {
+      const chemin = `${base}/membres/${g.membre.membreId}`;
+      const res =
+        g.role === null
+          ? await appeler(`${chemin}${successeur === null ? '' : `?successeur=${encodeURIComponent(successeur)}`}`, { method: 'DELETE' })
+          : await appeler(chemin, { ...poster({ role: g.role, ...(successeur === null ? {} : { successeur }) }), method: 'PATCH' });
+      if (!res.ok) return messageRefus(res);
+      setGeste(null);
+      // Plus gérant, ou plus membre : cet écran n'est plus pour moi.
+      if (g.membre.moi && g.role !== 'gerant') {
+        surFermer?.();
+        return null;
+      }
+      return relire();
+    });
+  const autresGerants = (m: Membre): readonly Membre[] => (membres ?? []).filter((x) => x.role === 'gerant' && x.membreId !== m.membreId);
+  /** Le créateur ne se touche que lui-même ; se retirer ou se rétrograder demande un autre gérant. */
+  const modifiable = (m: Membre): boolean => (m.moi ? autresGerants(m).length > 0 : m.createur !== true);
 
   return (
     <Feuille titre="Accès à la ferme" surtitre="Ferme" surFermer={surFermer ?? (() => undefined)}>
@@ -250,6 +297,7 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
                   <strong>{m.email}</strong>
                   <span>
                     {ROLES[m.role]}
+                    {m.createur === true ? ' · Créateur de la ferme' : ''}
                     {m.moi ? ' · vous' : ''}
                   </span>
                 </span>
@@ -264,6 +312,46 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
                     Nouveau mot de passe
                   </button>
                 )}
+                {modifiable(m) && (
+                  <span className="parc-actions" style={{ margin: 0 }}>
+                    <button
+                      type="button"
+                      aria-label={`Passer ${m.email} ${m.role === 'gerant' ? 'équipier' : 'gérant'}`}
+                      className="parc-bouton-secondaire"
+                      disabled={occupe}
+                      onClick={() => {
+                        setErreur(null);
+                        setGeste({ membre: m, role: m.role === 'gerant' ? 'equipier' : 'gerant' });
+                      }}
+                    >
+                      {m.role === 'gerant' ? 'Passer équipier' : 'Passer gérant'}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Retirer ${m.email}`}
+                      className="parc-bouton-danger"
+                      disabled={occupe}
+                      onClick={() => {
+                        setErreur(null);
+                        setGeste({ membre: m, role: null });
+                      }}
+                    >
+                      Retirer
+                    </button>
+                  </span>
+                )}
+                {geste?.membre.membreId === m.membreId && (
+                  <ConfirmationAcces
+                    key={`${m.membreId}-${geste.role ?? 'retrait'}`}
+                    geste={geste}
+                    successeurs={m.moi && m.createur === true && geste.role !== 'gerant' ? autresGerants(m) : null}
+                    occupe={occupe}
+                    surConfirmer={(successeur) => void confirmer(geste, successeur)}
+                    surAnnuler={() => {
+                      setGeste(null);
+                    }}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -274,6 +362,83 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
         </section>
       )}
     </Feuille>
+  );
+}
+
+/** Ce qui va se passer, dit avant d'agir. */
+function explication({ membre: m, role }: Geste): string {
+  if (role === 'gerant') return `${m.email} aura tous les droits, comme vous : inviter, retirer quelqu’un, modifier le plan.`;
+  if (role === 'equipier') {
+    return m.moi
+      ? 'Vous perdrez les droits de gérant : inviter, retirer quelqu’un, modifier le plan. Seul un autre gérant pourra vous les rendre.'
+      : `${m.email} gardera l’accès pour voir et saisir le travail, sans les droits de gérant. Les liens que cette personne a créés seront annulés.`;
+  }
+  return m.moi
+    ? 'Vous perdrez l’accès à la ferme, et ses données s’effaceront de vos téléphones. Vos saisies passées restent, à votre nom. Seul un gérant pourra vous réinviter.'
+    : `${m.email} perd l’accès tout de suite ; les données de la ferme s’effacent de son téléphone à la prochaine connexion. Ses saisies passées restent, à son nom ; celles pas encore envoyées seront refusées. Sa fiche et ses travaux restent dans « Équipe » : retirez-les à part.`;
+}
+
+interface ProprietesConfirmationAcces {
+  readonly geste: Geste;
+  /** Le créateur part : les gérants parmi lesquels il choisit le suivant ; null sinon. */
+  readonly successeurs: readonly Membre[] | null;
+  readonly occupe: boolean;
+  readonly surConfirmer: (successeur: string | null) => void;
+  readonly surAnnuler: () => void;
+}
+
+function ConfirmationAcces({ geste, successeurs, occupe, surConfirmer, surAnnuler }: ProprietesConfirmationAcces): ReactElement {
+  const [successeur, setSuccesseur] = useState('');
+  const bloc = useRef<HTMLDivElement>(null);
+  const [titre, choix] = [useId(), useId()];
+  useEffect(() => {
+    bloc.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  const { membre: m, role } = geste;
+  return (
+    <div ref={bloc} role="alertdialog" aria-labelledby={titre} data-testid="confirmation-acces" style={CONFIRMATION}>
+      <strong id={titre} style={{ fontSize: 18, overflowWrap: 'anywhere' }}>
+        {role === null ? 'Retirer' : 'Passer'} {m.email}
+        {role === null ? '' : role === 'gerant' ? ' gérant' : ' équipier'} ?
+      </strong>
+      <p style={{ margin: 0, fontSize: 16 }}>{explication(geste)}</p>
+      {successeurs !== null && (
+        <div className="parc-champ-bloc">
+          <label className="parc-etiquette" htmlFor={choix}>
+            Nouveau créateur
+          </label>
+          <select
+            id={choix}
+            className="parc-champ"
+            value={successeur}
+            onChange={(e) => {
+              setSuccesseur(e.target.value);
+            }}
+          >
+            <option value="">Choisir un gérant…</option>
+            {successeurs.map((g) => (
+              <option key={g.membreId} value={g.membreId}>
+                {g.email}
+              </option>
+            ))}
+          </select>
+          <p className="parc-aide">Les autres gérants ne peuvent pas retirer le créateur de la ferme.</p>
+        </div>
+      )}
+      <button
+        type="button"
+        className={role === 'gerant' ? 'parc-bouton-principal' : 'parc-bouton-danger'}
+        disabled={occupe || (successeurs !== null && successeur === '')}
+        onClick={() => {
+          surConfirmer(successeurs === null ? null : successeur);
+        }}
+      >
+        Confirmer
+      </button>
+      <button type="button" className="parc-bouton-secondaire" onClick={surAnnuler}>
+        Annuler
+      </button>
+    </div>
   );
 }
 

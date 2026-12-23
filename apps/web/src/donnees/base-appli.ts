@@ -4,6 +4,8 @@
  * restent hors du JavaScript de démarrage ; ils sont dans le précache du service worker, la base
  * s'ouvre donc aussi hors ligne.
  */
+import type { Id } from '@planif/core';
+import { creerPorte } from '@planif/sync';
 import type { SessionConnexion } from '../connexion/session.ts';
 import type { EtatSynchro } from './connecteur.ts';
 import { ETAT_DONNEES_INITIAL, type EtatDonnees, type PoigneeDonnees } from './etat-appli.ts';
@@ -23,6 +25,8 @@ export interface OptionsBaseAppli {
 export function ouvrirBaseAppli(o: OptionsBaseAppli, surEtat: (e: EtatDonnees) => void): PoigneeDonnees {
   const utilisateurId = o.session.utilisateurId;
   const { base, fermer } = ouvrirBaseLocale(utilisateurId);
+  // T125 : les refus sont ceux de l'utilisateur, quelle que soit la ferme ; celle-ci ne sert à rien d'autre.
+  const porteRefus = creerPorte(base, { utilisateurId: utilisateurId as Id<'Utilisateur'>, fermeId: '' as Id<'Ferme'> });
   const arrets: (() => void)[] = [];
   let fermee = false;
   let prete = false;
@@ -81,7 +85,31 @@ export function ouvrirBaseAppli(o: OptionsBaseAppli, surEtat: (e: EtatDonnees) =
 
   return {
     compterEnAttente: () => (prete && !fermee ? compterEcrituresEnAttente(base) : Promise.resolve(null)),
-    estGerant: async (fermeId) => prete && !fermee && (await base.getAll(SQL_GERANT, [utilisateurId, fermeId])).length > 0,
+    refus: {
+      surveillerRefus: (rappel) => (prete && !fermee ? porteRefus.surveillerRefus(rappel) : () => undefined),
+      archiverRefus: (ids) => porteRefus.archiverRefus(ids),
+    },
+    surveillerGerant(fermeId, rappel) {
+      if (!prete || fermee) return () => undefined;
+      let actif = true;
+      let dernier: boolean | null = null;
+      const lire = () =>
+        base.getAll(SQL_GERANT, [utilisateurId, fermeId]).then(
+          (l) => {
+            const gerant = l.length > 0;
+            if (!actif || gerant === dernier) return;
+            dernier = gerant;
+            rappel(gerant);
+          },
+          () => undefined, // Base fermée ou illisible : l'écran garde ce qu'il montre.
+        );
+      void lire();
+      const arreter = base.onChange({ onChange: lire }, { tables: ['membre'] });
+      return () => {
+        actif = false;
+        arreter();
+      };
+    },
     reprendreSynchro: () => {
       if (!fermee) synchro?.reprendre();
     },
