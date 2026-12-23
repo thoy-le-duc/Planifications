@@ -458,6 +458,30 @@ Règles :
 - **Pas d'historique** dans `modification` : ce sont des consignes du jour, pas des données de culture. Les deux tables sont dans l'export (`personne.csv`, `attribution.csv`).
 - **Migration** `0039_equipe_attribution` (générée, avec l'ajout à la publication `powersync`) ; streams `personne` et `attribution` dans `powersync/sync-config.yaml` ; index local `attribution (ferme_id, cle_tache)`.
 
+## 7 ter. Accès des salariés par lien (T124)
+
+Aucun mail ne part (T94) : le gérant crée un lien et l'envoie lui-même. Le lien sert à rejoindre la ferme, ou à choisir un nouveau mot de passe.
+
+| Table | Colonnes | Rôle |
+| --- | --- | --- |
+| `securite.lien_acces` (migration `0054`, purement additive) | `sorte` (`invitation`, `remise_a_zero`), `ferme_id`, `email` (normalisée), `role`, `jeton_hache` (unique), `cree_par`, `cree_le`, `expire_le`, `utilise_le`, `revoque_le` | Un lien, pour une adresse et un rôle. Du serveur seul : jamais publiée, jamais sur un téléphone, jamais exportée. |
+
+Règles (`apps/api/src/auth/liens.ts`) :
+
+- **Jeton** : 256 bits de hasard, rendu une seule fois, à la création. La base n'en garde que l'empreinte SHA-256. Il voyage dans le fragment de l'adresse (`/#lien=…`), que le navigateur n'envoie pas au serveur web, puis dans le corps de la requête. L'appli le retire de la barre d'adresse dès la lecture et ne le range pas.
+- **Gérant seul** : créer, lister, révoquer un lien, et lire la liste des membres avec leur adresse. Il n'y a pas de rôle « propriétaire ». Au plus 50 liens par gérant et par heure.
+- **Invitation** : 7 jours, usage unique, révocable. Elle ne crée ni compte ni membre avant d'être acceptée. Compte neuf : le mot de passe saisi devient le sien. **Compte qui a déjà servi** (mot de passe, adhésion acceptée même retirée, ou session) : il faut son mot de passe actuel, et le lien ne l'écrit jamais. Un salarié qui ne le connaît pas doit être invité avec une autre adresse. **Quand il rejoint une ferme de plus, ses autres sessions sont fermées** : une session gardée ouverte par quelqu'un d'autre ne lit pas la nouvelle ferme. Ses téléphones se reconnectent avec le même compte, sans se déconnecter : les saisies en attente sont gardées et envoyées.
+- **Remise à zéro** : 24 h. Refusée pour soi-même, pour un autre gérant et pour un compte membre d'une autre ferme : sinon un gérant prendrait la main sur les données d'une ferme voisine. L'utiliser ferme toutes les sessions du compte et révoque ses autres liens de remise à zéro.
+- **Limite acceptée, mot de passe connu** : un gérant qui a créé un lien et l'a ouvert lui-même (invitation d'un compte neuf, ou remise à zéro) connaît le mot de passe du salarié. Si celui-ci rejoint ensuite une autre ferme, ce gérant peut se connecter et la lire. L'écran conseille au salarié de choisir d'abord un nouveau mot de passe, par un lien de remise à zéro : ce n'est possible qu'avant de rejoindre la seconde ferme. Il n'y a pas encore d'écran pour changer soi-même son mot de passe.
+- **Ancienne invitation (`membre.etat = 'invite'`, `POST /fermes/:id/membres`)** : elle ne s'accepte que par un code reçu par e-mail. Sans relais (`SMTP_HOTE` absent, cas de la production), aucun code n'est jamais écrit et elle ne s'accepte pas (test `liens-suites.integration.test.ts`). **Avant de rebrancher un relais**, il faut fermer ce cas : quelqu'un qui connaît déjà le mot de passe du compte lirait la ferme dès que le code est accepté.
+- **Limite acceptée** : après la fermeture des sessions d'un compte (remise à zéro, ou ferme de plus), un jeton d'accès déjà émis reste valable jusqu'à son échéance, **1 heure au plus**. Un téléphone déjà ouvert peut donc lire et écrire pendant ce temps ; il ne peut plus renouveler sa session. Dans le cas d'une ferme de plus, il peut lire aussi celle-ci pendant ce temps. L'écran du gérant le dit pour la remise à zéro.
+- **Revérifié à l'usage**, dans une transaction et sous verrou : lien en attente, ferme non supprimée, créateur encore gérant actif, cible toujours visée (membre retiré depuis : le lien ne le fait pas revenir). Deux ouvertures simultanées : une seule réussit.
+- **Réponses** : lien faux, expiré, utilisé, révoqué ou devenu invalide, même 410. L'existence d'un compte (`compteExistant`) n'est dite qu'au porteur d'un lien valide.
+- **Essais** : mêmes compteurs que la connexion par mot de passe (par adresse IP et par adresse e-mail).
+- **Conservation** : l'adresse est une donnée personnelle ; un lien est effacé 30 jours après son échéance, à la création suivante.
+- **Téléphones pas encore mis à jour** : connexion et renouvellement inchangés.
+- **Retour en arrière** : `DROP TABLE securite.lien_acces`. Seuls les liens en attente sont perdus ; comptes et membres restent.
+
 ## 8. Ce qui est calculé, pas stocké
 
 | Vue | Calculée à partir de |

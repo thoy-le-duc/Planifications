@@ -1,5 +1,5 @@
 {
-  "id": "ba7aa01c-273c-444e-a236-0ca845a52086",
+  "id": "976d03ec-de34-474b-bfdf-b7b30555db56",
   "prevId": "6486091a-d149-484b-9dae-682f26430894",
   "version": "7",
   "dialect": "postgresql",
@@ -5871,86 +5871,6 @@
       },
       "isRLSEnabled": false
     },
-    "securite.appel_assistant": {
-      "name": "appel_assistant",
-      "schema": "securite",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "utilisateur_id": {
-          "name": "utilisateur_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "cree_le": {
-          "name": "cree_le",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "jetons_entree": {
-          "name": "jetons_entree",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "jetons_sortie": {
-          "name": "jetons_sortie",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "appel_assistant_utilisateur_cree_idx": {
-          "name": "appel_assistant_utilisateur_cree_idx",
-          "columns": [
-            {
-              "expression": "utilisateur_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "cree_le",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "appel_assistant_cree_idx": {
-          "name": "appel_assistant_cree_idx",
-          "columns": [
-            {
-              "expression": "cree_le",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "securite.debit_synchro": {
       "name": "debit_synchro",
       "schema": "securite",
@@ -6150,6 +6070,181 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "securite.lien_acces": {
+      "name": "lien_acces",
+      "schema": "securite",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "sorte": {
+          "name": "sorte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ferme_id": {
+          "name": "ferme_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "jeton_hache": {
+          "name": "jeton_hache",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cree_par": {
+          "name": "cree_par",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expire_le": {
+          "name": "expire_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "utilise_le": {
+          "name": "utilise_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoque_le": {
+          "name": "revoque_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "lien_acces_ferme_idx": {
+          "name": "lien_acces_ferme_idx",
+          "columns": [
+            {
+              "expression": "ferme_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "lien_acces_cree_par_idx": {
+          "name": "lien_acces_cree_par_idx",
+          "columns": [
+            {
+              "expression": "cree_par",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "cree_le",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "lien_acces_expire_idx": {
+          "name": "lien_acces_expire_idx",
+          "columns": [
+            {
+              "expression": "expire_le",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "lien_acces_ferme_id_ferme_id_fk": {
+          "name": "lien_acces_ferme_id_ferme_id_fk",
+          "tableFrom": "lien_acces",
+          "tableTo": "ferme",
+          "columnsFrom": [
+            "ferme_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "lien_acces_cree_par_utilisateur_id_fk": {
+          "name": "lien_acces_cree_par_utilisateur_id_fk",
+          "tableFrom": "lien_acces",
+          "tableTo": "utilisateur",
+          "columnsFrom": [
+            "cree_par"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "lien_acces_jeton_hache_unique": {
+          "name": "lien_acces_jeton_hache_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "jeton_hache"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "lien_acces_sorte": {
+          "name": "lien_acces_sorte",
+          "value": "\"securite\".\"lien_acces\".\"sorte\" IN ('invitation', 'remise_a_zero')"
+        },
+        "lien_acces_role": {
+          "name": "lien_acces_role",
+          "value": "\"securite\".\"lien_acces\".\"role\" IN ('gerant', 'equipier')"
+        }
+      },
       "isRLSEnabled": false
     },
     "securite.mot_de_passe": {

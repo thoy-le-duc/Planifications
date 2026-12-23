@@ -95,7 +95,7 @@ export function messageCreation(raison: RaisonEchecCreation): string {
     case 'hors_ligne':
       return 'Pas de réseau : la ferme n’a pas été créée. Réessayez quand le téléphone capte.';
     case 'session_expiree':
-      return 'Votre session a expiré : déconnectez-vous depuis l’onglet Ferme, puis reconnectez-vous.';
+      return 'Votre session a expiré : reconnectez-vous en haut de l’onglet Ferme. Vos saisies sont gardées.';
     case 'nom_refuse':
       return 'Ce nom de ferme n’est pas accepté : retapez-le sans caractère spécial.';
     case 'erreur':

@@ -7,6 +7,7 @@ import { HTTPException } from 'hono/http-exception';
 import { routePath } from 'hono/route';
 import { VERSION_MODELE_DONNEES } from '@planif/core';
 import { ErreurEnvoiCourriel } from './auth/courriel.ts';
+import { routesLiens } from './auth/liens.ts';
 import { routesAuth } from './auth/routes.ts';
 import { corsListeBlanche } from './cors.ts';
 import { routesDictee } from './dictee/index.ts';
@@ -35,6 +36,7 @@ export function creerApp(deps: DependancesApp): Hono {
   if (ctx.corsOrigines.length > 0) racine.use('*', corsListeBlanche(ctx.corsOrigines));
   racine.route('/', app);
   racine.route('/', routesAuth(ctx));
+  racine.route('/', routesLiens(ctx));
   racine.route('/', routesDictee(ctx));
   racine.route('/', routesFermes(ctx));
   racine.route('/', routesSynchro(ctx));
