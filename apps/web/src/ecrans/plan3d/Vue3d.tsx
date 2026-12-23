@@ -1890,8 +1890,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Boites boites={chemins} couleur={GRAVIER} sol ombres={qualite.parametres.ombres} />
         {animee !== null && <animee.Decor3d scene={geometrie} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
-        <Volumes key={`v${String(nbVolumes)}`} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
-        {plants !== null && couche !== null && <couche.Plants key={`p${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
+        <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
+        {/* Jamais la même clé que Volumes : React perdrait l'un des deux, et le redessinerait à chaque rendu. */}
+        {plants !== null && couche !== null && <couche.Plants key={-1 - nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
         <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} orbiteRef={orbite} surGlisse={surGlisse} />
         {surbrillance}
         <RenduToile surImage={surImage} qualite={qualite.qualite} allege={qualite.allege} />

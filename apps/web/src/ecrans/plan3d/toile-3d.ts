@@ -153,7 +153,6 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
         copie.height = toile.height;
         copie.className = 'plan3d-toile';
         copie.dataset.testid = 'image-figee-3d';
-        copie.setAttribute('aria-hidden', 'true');
         d.gl.render(d.scene, d.camera);
         copie.getContext('2d')?.drawImage(toile, 0, 0);
         figee.current?.remove();
