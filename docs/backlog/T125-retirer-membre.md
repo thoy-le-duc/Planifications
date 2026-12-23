@@ -18,10 +18,10 @@ T124.
 
 ## Périmètre
 
-- `apps/api/src/auth/liens.ts`, `apps/api/src/fermes.ts`, `apps/api/src/sync/upload.ts`, `apps/api/src/sync/messages.ts`.
-- `apps/web/src/ecrans/ferme/acces/`, `apps/web/src/ecrans/ferme/Refus.tsx`, `apps/web/src/ecrans/creer-ferme/`, `apps/web/src/App.tsx`.
+- `apps/api/src/auth/liens.ts`, `apps/api/src/auth/routes.ts` (mot de passe), `apps/api/src/fermes.ts`, `apps/api/src/sync/upload.ts`, `apps/api/src/sync/messages.ts`.
+- `apps/web/src/ecrans/ferme/acces/`, `apps/web/src/ecrans/ferme/compte/` (nouveau), `apps/web/src/ecrans/ferme/EcranFerme.tsx`, `apps/web/src/ecrans/ferme/Refus.tsx`, `apps/web/src/ecrans/creer-ferme/`, `apps/web/src/App.tsx`.
 - `docs/modele-donnees.md`, `docs/mise-en-ligne.md`.
-- Aucune migration attendue : `membre.role` et `membre.supprime_le` existent. Si une colonne manque, le dire au chef avant.
+- `packages/db` : **une migration est nécessaire** pour enregistrer le créateur de la ferme (la base ne le garde pas, et la transmission ne se déduit pas des adhésions). `membre.role` et `membre.supprime_le` existent.
 
 ## Règles
 
@@ -35,7 +35,11 @@ T124.
 8. **Lien « gérant » accepté par un équipier** : le rôle ne change pas (T124). L'écran du gérant le montre et propose « Passer gérant ». `/liens/accepter` ne change pas.
 9. **Répéter est sans risque** : retirer un membre déjà retiré, ou redonner le même rôle, ne change rien et ne révoque rien de plus. Un membre retiré revient par un lien neuf (T124).
 
-Verrous : les comptes d'abord, puis les adhésions (T124, en-tête de `liens.ts`). Le verrou de la ferme (`ferme:<id>`) est pris par les envois avant leurs écritures : le contrat fixe sa place par rapport aux comptes, sans interblocage avec `/liens/accepter`.
+Verrous : le verrou de la ferme (`ferme:<id>`) d'abord, puis les comptes, puis les adhésions. Chaque lot d'envoi prend son compte (`FOR KEY SHARE`) avant de relire ses adhésions (`FOR SHARE`). `/liens/accepter` ne prend pas le verrou de la ferme.
+
+Précisions : un DELETE d'un membre déjà retiré répond 204 (la règle 9 l'emporte sur le 404 de la règle 1). Qui n'a jamais été membre garde la réponse actuelle. Redevenu membre avant d'envoyer, ses saisies en attente sont acceptées avec les droits de son nouveau rôle.
+
+Contrat détaillé : `apps/api/src/auth/test/contrat-membres.ts`.
 
 ## Critères d'acceptation
 
@@ -53,10 +57,11 @@ Verrous : les comptes d'abord, puis les adhésions (T124, en-tête de `liens.ts`
 
 ## Hors périmètre
 
-Quitter soi-même une ferme, supprimer une ferme ou un compte, changer son propre mot de passe, transférer la ferme.
+Un équipier qui quitte lui-même une ferme, supprimer une ferme ou un compte, transmettre le statut de créateur sans se retirer ni se rétrograder.
 
-## À trancher par le chef avant les tests
+## Décisions du chef (2026-12-23)
 
-1. **Un gérant peut-il retirer ou rétrograder un autre gérant ?** Proposition : oui, tant qu'il en reste un. Sinon, un associé qui part garde ses droits pour toujours. Contrepartie : un gérant malveillant peut écarter les autres.
-2. **Un gérant peut-il se rétrograder ou se retirer lui-même ?** Proposition : oui s'il en reste un autre, avec une confirmation plus nette.
-3. **Règle 8** : garder une trace du lien « gérant » accepté sans effet, ou seulement montrer le rôle actuel avec « Passer gérant » ? Proposition : le rôle et le bouton suffisent. `lien_acces` garde déjà le rôle demandé et la date d'usage, qu'on peut afficher sans migration.
+1. **Le créateur de la ferme** ne peut être ni retiré ni rétrogradé par un autre gérant ; lui seul peut se retirer. La base ne le garde pas : tant que rien n'est enregistré, c'est l'auteur de la plus ancienne adhésion de gérant (date de création, puis identifiant), supprimées comprises. Il est enregistré avant tout changement de rôle. Un gérant peut retirer ou rétrograder un autre gérant non créateur.
+2. **Se retirer ou se rétrograder soi-même** est permis s'il reste un autre gérant actif, avec une confirmation plus nette. Le créateur qui part transmet ce statut au gérant qu'il choisit.
+3. **Lien « gérant » accepté par un équipier** : le rôle ne change pas ; le gérant voit le rôle actuel et « Passer gérant ».
+4. **Changer son propre mot de passe**, ajouté à ce ticket (tous les rôles) : mot de passe actuel exigé, autres sessions fermées, mêmes limites d'essais que la connexion. Il révoque aussi les liens de remise à zéro en attente pour son adresse.
