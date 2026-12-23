@@ -7,7 +7,8 @@
  * `brancherSynchro` branche le connecteur sur la base et suit l'état de la synchro. Session
  * expirée ou révoquée (renouvellement refusé) : l'état passe à 'session-expiree' et y reste, la
  * base est déconnectée (plus d'appel en boucle à /auth/renouveler), les écritures restent dans
- * la file locale et partiront après reconnexion.
+ * la file locale et partiront après reconnexion : `reprendre()` (T124), une fois la session neuve
+ * du même compte rangée, rebranche la synchro sans fermer la base ni toucher à la file.
  */
 import type { CommonPowerSyncDatabase, PowerSyncBackendConnector, PowerSyncCredentials, SyncOptions, SyncStatus } from '@powersync/web';
 import { envoyerEcritures, SessionExpiree, type FileEcritures } from '@planif/sync';
@@ -79,10 +80,18 @@ export interface SynchroBranchee {
   etat(): EtatSynchro;
   /** Appelle `rappel` avec l'état tout de suite, puis à chaque changement ; rend le désabonnement. */
   surveillerEtat(rappel: (etat: EtatSynchro) => void): () => void;
+  /**
+   * T124 : une session neuve du même compte vient d'être rangée (lien accepté, reconnexion).
+   * Synchro arrêtée par une session expirée : elle repart. Sinon, rien ne change.
+   */
+  reprendre(): void;
 }
 
 export function brancherSynchro(base: BaseSynchronisable, options: OptionsBranchement): SynchroBranchee {
   let expiree = false;
+  /** Change à chaque reprise : un refus de l'ancienne session arrivé après elle ne compte plus. */
+  let reprise = 0;
+  let deconnexion: Promise<void> = Promise.resolve();
   const abonnes = new Set<(etat: EtatSynchro) => void>();
   const etat = (): EtatSynchro => (expiree ? 'session-expiree' : etatDepuisStatut(base.currentStatus, options.enLigne()));
   const signaler = () => {
@@ -92,11 +101,12 @@ export function brancherSynchro(base: BaseSynchronisable, options: OptionsBranch
 
   /** Session expirée : on arrête la synchro, sans attendre (on est peut-être dans un rappel du SDK). */
   function surveillerExpiration<T>(action: () => Promise<T>): Promise<T> {
+    const depart = reprise;
     return action().catch((erreur: unknown) => {
-      if (erreur instanceof SessionExpiree && !expiree) {
+      if (erreur instanceof SessionExpiree && !expiree && depart === reprise) {
         expiree = true;
         signaler();
-        void base.disconnect();
+        deconnexion = base.disconnect();
       }
       throw erreur;
     });
@@ -111,12 +121,14 @@ export function brancherSynchro(base: BaseSynchronisable, options: OptionsBranch
     },
   };
   base.registerListener({ statusChanged: signaler });
-  void base.connect(surveille, {
-    retryDelayMs: DELAI_ESSAI_MS,
-    // Une écriture faite au champ part vite quand le réseau est là.
-    crudUploadThrottleMs: 200,
-    ...options.connexion,
-  });
+  const connecter = () =>
+    base.connect(surveille, {
+      retryDelayMs: DELAI_ESSAI_MS,
+      // Une écriture faite au champ part vite quand le réseau est là.
+      crudUploadThrottleMs: 200,
+      ...options.connexion,
+    });
+  void connecter();
 
   return {
     etat,
@@ -126,6 +138,14 @@ export function brancherSynchro(base: BaseSynchronisable, options: OptionsBranch
       return () => {
         abonnes.delete(rappel);
       };
+    },
+    reprendre() {
+      reprise++;
+      if (!expiree) return;
+      expiree = false;
+      signaler();
+      // Déconnexion finie, réussie ou non : la connexion suivante part d'un état net.
+      void deconnexion.catch(() => undefined).then(connecter);
     },
   };
 }

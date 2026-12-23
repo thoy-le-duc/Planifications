@@ -34,4 +34,11 @@ export interface PoigneeDonnees {
   compterEnAttente(): Promise<number | null>;
   /** Ferme la base (et n'en ouvre plus) ; à attendre avant d'effacer la base IndexedDB. Ne rejette jamais. */
   fermer(): Promise<void>;
+  /**
+   * T124 : l'utilisateur est-il gérant actif de cette ferme, d'après la base du téléphone ? Pour
+   * montrer ou non un écran ; le serveur revérifie. Faux tant que la base n'est pas lisible.
+   */
+  estGerant?(fermeId: string): Promise<boolean>;
+  /** T124 : session neuve du même compte rangée ; la synchro repart, base ouverte et file gardée. */
+  reprendreSynchro?(): void;
 }

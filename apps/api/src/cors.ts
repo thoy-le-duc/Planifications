@@ -9,7 +9,7 @@ export function corsListeBlanche(origines: readonly string[]) {
   const permises = new Set(origines);
   return cors({
     origin: (origine) => (permises.has(origine) ? origine : null),
-    allowMethods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['authorization', 'content-type'],
     exposeHeaders: ['retry-after'],
     maxAge: 600,
