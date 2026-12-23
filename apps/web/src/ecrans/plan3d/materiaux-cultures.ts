@@ -156,7 +156,12 @@ float c = floor(vLieu.x / pas + .5); float dl = vLieu.x / pas - c;
 float propre = hacher(vec2(c, graine));
 float touffes = 1. - step(.5, vE.x);
 float r = length(vec2(dl * 2., vFlanc.x * .85));
-float dentelle = (bruit(vec2(vLieu.x, vLieu.y) / vE.z * 1.1 + graine) - .5);
+#ifdef LEGER
+// Une seule lecture de bruit : fine sur une touffe, large sur une haie.
+float dentelle = bruit(vec2(vLieu.x, vLieu.y) * mix(vec2(2.6, 1.3), vec2(1.1 / vE.z), touffes) + graine) - .5;
+#else
+float dentelle = bruit(vec2(vLieu.x, vLieu.y) / vE.z * 1.1 + graine) - .5;
+#endif
 float bord = r - couvre * (1.08 + .12 * propre) - dentelle * .55;
 float trou = touffes * net * smoothstep(-.04, .06, bord);
 float jour = (1. - touffes) * netFin * smoothstep(.06, .3, dentelle) * (vE.x > 1.5 ? .8 : smoothstep(.5, 1., vLieu.z) * .7);
@@ -167,8 +172,12 @@ float feuillage = bruit(vec2(vLieu.x, vLieu.y) / vE.z + graine * 1.7);
 feuillage = mix(.5, .62 * feuillage + .38 * bruit(vec2(vLieu.x, vLieu.y) / vE.z * 2.3 + 11.), netFin);
 #endif
 // Une haie se creuse d'ombres entre les pieds et se tache de clair, du haut en bas : elle se lit de loin, là où la feuille a disparu.
+#ifdef LEGER
+feuillage = mix(feuillage, .5 + dentelle * (1. - smoothstep(.12, .4, fin.x)), 1. - touffes);
+#else
 float masse = mix(.5, bruit(vec2(vLieu.x * 2.6, vLieu.y * 1.3) + graine), 1. - smoothstep(.12, .4, fin.x));
 feuillage = mix(feuillage, .25 * feuillage + .75 * masse, (1. - touffes) * .75);
+#endif
 float creux = mix(1., 1. - .42 * smoothstep(.45, 1.05, r), touffes * net);
 float hautE = mix(.5, 1.12, smoothstep(0., .85, vLieu.z));
 vec3 feuille = vC.rgb * (.3 + 1.05 * feuillage) * creux * hautE * (.92 + .16 * mix(.5, propre, net));

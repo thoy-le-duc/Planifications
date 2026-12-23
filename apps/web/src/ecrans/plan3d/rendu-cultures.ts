@@ -40,7 +40,7 @@ import type { Silhouette } from './silhouettes.ts';
 /** Triangles des plants proches, au plus, selon la qualité et la largeur de l'écran. */
 export const ENVELOPPE_PLANTS: Readonly<Record<DetailPlant, { readonly large: number; readonly etroit: number }>> = {
   belle: { large: 110_000, etroit: 80_000 },
-  champ: { large: 22_000, etroit: 18_000 },
+  champ: { large: 22_000, etroit: 14_000 },
 };
 /** Mailles d'un tronçon du couvert, le long et en travers. */
 const MAILLES: Readonly<Record<DetailPlant, readonly [number, number]>> = { belle: [4, 5], champ: [3, 4] };
@@ -243,8 +243,10 @@ const distanceA = (p: Peuplement, o: Vector3): number => Math.max(1, Math.hypot(
 const margeDe = (p: Peuplement, distance: number): number => MARGE_M + MARGE_PART * distance + p.largeurPlantM / 2 + p.hauteurM / 2;
 /** Entre deux caps vérifiés, le coût réel dépasse un peu le calcul : l'enveloppe garde ce jeu. */
 const JEU_ENVELOPPE = 0.85;
+/** Planches cultivées d'une petite ferme, au plus. */
+const PETITE_FERME = 40;
 /** Ce que la planche visée peut prendre en plus, en part de l'enveloppe. */
-const DEBORD_ACTIVE = 1.3;
+const DEBORD_ACTIVE = 1.65;
 
 /** Ce qu'une planche montrait à la semaine d'avant : repris tel quel si rien n'a changé. */
 interface Precedent {
@@ -589,7 +591,7 @@ export class RenduCultures {
     }
     // Petite ferme vue d'ensemble : tout est à peu près à la même distance, et la portée commune à tous les caps ne prendrait aucun
     // plant. Ce cap-ci en montre alors ce que l'enveloppe permet.
-    if (this.prixDes(rangs, portee) === 0) {
+    if (this.peuplements.length <= PETITE_FERME && this.prixDes(rangs, portee) === 0) {
       let haut = rangs.reduce((m, v) => Math.max(m, this.cout(v.p).lisible), 0);
       if (this.prixDes(rangs, haut) <= enveloppe) portee = haut;
       else {
