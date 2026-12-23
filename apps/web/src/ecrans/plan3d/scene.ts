@@ -253,6 +253,12 @@ function versBatimentScene(b: BatimentPlan): BatimentScene {
   };
 }
 
+/** T128 : une serre en verre telle qu'elle se dessine en attendant sa toiture (./Toiture3d.tsx, chargée à part) : sous bâche, comme avant. */
+export function sousBache(b: BatimentScene): BatimentScene {
+  const { couverture, ...reste } = b;
+  return !estEnVerre({ couverture }) ? b : { ...reste, arceaux: positionsArceaux(b.profondeur) };
+}
+
 /** T61 : un segment par paire de points qui se suivent ; milieu en repère de scène (x, −y), angle = −cap. */
 function versCheminScene(c: CheminPlan): CheminScene {
   const segments: SegmentScene[] = [];

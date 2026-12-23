@@ -57,6 +57,7 @@ import {
   hauteurRendue,
   optionsFiltres,
   sceneDeLaSemaine,
+  sousBache,
   versScene,
   type BatimentScene,
   type DimensionFiltre,
@@ -503,9 +504,9 @@ const arceauEpais = (largeurNef: number, hauteurArc: number): number => Math.sqr
  * magasin…) : murs et toit, chacun en un InstancedMesh. Les géométries sont uniques ; seule l'échelle
  * de l'instance change d'un bâtiment à l'autre. Les matrices se posent quand le plan change.
  */
-function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene: Scene; readonly couleurs?: ReadonlyMap<string, string> | null; readonly ombres?: boolean }) {
+function Batiments({ scene, toiture, couleurs = null, ombres = false }: { readonly scene: Scene; /** T128 : le morceau des toits en verre est là ; sinon ces serres restent sous bâche. */ readonly toiture: boolean; readonly couleurs?: ReadonlyMap<string, string> | null; readonly ombres?: boolean }) {
   const invalider = useThree((s) => s.invalidate);
-  const serres = useMemo(() => scene.batiments.filter((b) => b.forme !== 'volume'), [scene.batiments]);
+  const serres = useMemo(() => scene.batiments.filter((b) => b.forme !== 'volume').map((b) => (toiture ? b : sousBache(b))), [scene.batiments, toiture]);
   const ouvrants = useMemo(() => panneauxOuverts(serres), [serres]);
   const volumes = useMemo(() => scene.batiments.filter((b) => b.forme === 'volume'), [scene.batiments]);
   // T128 : les serres en verre ont leur toiture à part (./Toiture3d.tsx).
@@ -1936,7 +1937,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       <GardeErreur surErreur={surErreur}>
         <Lumieres lumiere={lumiere} rayon={portee} centre={centre} ombres={qualite.parametres.ombres} definition={qualite.parametres.definitionOmbres} />
         <Sol familles={familles} scene={geometrie} semaine={scene} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
-        <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
+        <Batiments scene={batimentsDessines ?? geometrie} toiture={animee !== null} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         {animee !== null && calques.arrosage && <animee.Vivante serres={(batimentsDessines ?? geometrie).batiments} nuit={lumiere.nuit} />}
         {animee !== null && <animee.Toiture3d batiments={(batimentsDessines ?? geometrie).batiments} couleurs={couleursSerres} plancheChoisie={surbrillance !== null || plancheActive !== null} belle={qualite.parametres.ombres} />}
         <Panneaux panneaux={routesSimples} couleur={ASPHALTE} />

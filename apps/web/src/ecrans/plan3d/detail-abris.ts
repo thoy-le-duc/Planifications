@@ -84,8 +84,8 @@ export function detailAbri(b: BatimentScene, ouvertes = false): DetailAbri {
       chapelles.push({ x, largeur: largeurNef, z0, z1 });
       const longueur = Math.max(0.1, z1 - z0 - 0.1);
       const z = (z0 + z1) / 2;
-      pieces.push({ sorte: 'faitiere', x, y: b.hauteur - SECTION_LONGERON_M / 2, z, ex: SECTION_LONGERON_M, ey: SECTION_LONGERON_M, ez: longueur, teinte: METAL_CLAIR });
-      // T128 : une serre en verre n'a pas de lisses.
+      // T128 : une serre en verre n'a pas de lisses ; sa faîtière s'efface avec son toit (./toiture.ts).
+      if (!verre) pieces.push({ sorte: 'faitiere', x, y: b.hauteur - SECTION_LONGERON_M / 2, z, ex: SECTION_LONGERON_M, ey: SECTION_LONGERON_M, ez: longueur, teinte: METAL_CLAIR });
       for (const sens of verre ? [] : [-1, 1]) {
         pieces.push({ sorte: 'lisse', x: x + sens * (largeurNef / 2) * COS_LISSE, y: b.hauteur * COS_LISSE, z, ex: SECTION_LONGERON_M * 0.75, ey: SECTION_LONGERON_M * 0.75, ez: longueur, teinte: METAL_CLAIR });
       }

@@ -3,46 +3,17 @@
  * et un maillage de verre, pour toute la ferme. Chargé avec la ferme animée (./ferme-animee.ts), après la première image.
  *
  * L'effacement de la toiture passe par la transparence de chaque sommet : chaque serre s'efface selon sa propre distance, sans maillage ni
- * programme de plus. Les deux matières se dessinent en une passe (`forceSinglePass`) ; le verre n'écrit pas la profondeur. Les joints
+ * programme de plus : par trame pour l'opaque, par transparence pour le verre, dessiné en une passe (`forceSinglePass`) sans écrire la profondeur. Les joints
  * entre panneaux et entre vitres sont calculés à la largeur du pixel (`fwidth`) et se fondent en une teinte moyenne quand ils
  * deviennent plus fins que lui : ni moiré ni scintillement de loin.
  */
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, type Mesh, type WebGLProgramParametersWithUniforms } from 'three';
+import { useEffect, useLayoutEffect, useMemo } from 'react';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshDepthMaterial } from 'three';
 import { serreAutour } from './detail-abris.ts';
-import { CIEL_REFLETE } from './matieres-3d.ts';
 import type { BatimentScene } from './scene.ts';
 import { distanceAuToit, maillagesToiture, OPACITE_VERRE, opaciteToiture, opaciteVerreDuToit, TEINTE_PANNEAU, TEINTE_SOUBASSEMENT, TEINTE_VERRE, type Maillage, type Plage } from './toiture.ts';
-
-const COMMUN_SOMMET = '#include <common>\nattribute vec2 joint;\nvarying vec2 vJoint;';
-const COMMUN_PIXEL = `#include <common>
-varying vec2 vJoint;
-uniform vec3 uCiel;
-float joints() {
-  vec2 w = max( fwidth( vJoint ), vec2( 1e-4 ) );
-  vec2 d = abs( fract( vJoint - 0.5 ) - 0.5 );
-  vec2 l = clamp( ( EPAISSEUR + w ) * 0.5 - d, vec2( 0.0 ), min( w, vec2( EPAISSEUR ) ) ) / w;
-  l = mix( l, vec2( EPAISSEUR ), smoothstep( 0.4, 1.0, w ) );
-  return 1.0 - ( 1.0 - l.x ) * ( 1.0 - l.y );
-}`;
-
-/** `apres` : ce que devient la couleur éclairée (joints, reflet du ciel en vue rasante). */
-function matiere(cle: string, epaisseur: string, apres: string): { readonly onBeforeCompile: (s: WebGLProgramParametersWithUniforms) => void; readonly customProgramCacheKey: () => string } {
-  return {
-    onBeforeCompile: (s) => {
-      s.uniforms.uCiel = CIEL_REFLETE;
-      s.vertexShader = s.vertexShader.replace('#include <common>', COMMUN_SOMMET).replace('#include <begin_vertex>', '#include <begin_vertex>\nvJoint = joint;');
-      s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', `#define EPAISSEUR ${epaisseur}\n${COMMUN_PIXEL}`)
-        .replace('#include <opaque_fragment>', `{\n  float rasant = pow( max( 0.0, 1.0 - abs( dot( normalize( vViewPosition ), normal ) ) ), 2.5 );\n  float joint = joints();\n${apres}\n}\n#include <opaque_fragment>`);
-    },
-    customProgramCacheKey: () => cle,
-  };
-}
-const MATIERE_OPAQUE = matiere('toiture', '0.08', `  outgoingLight = mix( outgoingLight, uCiel * 0.8, clamp( 0.6 * joint + ( gl_FrontFacing ? 0.45 : 0.1 ) * rasant, 0.0, 0.8 ) );`);
-/** Le verre prend la couleur du ciel et devient moins transparent en vue rasante et sur ses montants. */
-const MATIERE_VERRE = matiere('verre', '0.05', `  outgoingLight = mix( outgoingLight, uCiel, 0.15 + 0.6 * rasant );\n  diffuseColor.a *= 1.0 + 1.5 * max( rasant, joint );`);
+import { MATIERE_OMBRE, MATIERE_OPAQUE, MATIERE_VERRE } from './toiture-matieres.ts';
 
 type Rvb = readonly [number, number, number];
 function composantes(teinte: number | string): Rvb {
@@ -94,11 +65,13 @@ export function Toiture3d({ batiments, couleurs, plancheChoisie, belle }: Propri
   );
   // Une autre planche, un autre filtre : l'image suivante repeint.
   useLayoutEffect(invalider, [formes, couleurs, plancheChoisie, invalider]);
-  const mOpaque = useRef<Mesh>(null);
+  const ombre = useMemo(() => Object.assign(new MeshDepthMaterial(), MATIERE_OMBRE), []);
+  useEffect(() => () => {
+    ombre.dispose();
+  }, [ombre]);
 
   useFrame(({ camera }) => {
     const dessous = serreAutour(vitrees, camera.position, 0);
-    let ombre = false;
     /** La part du toit qui se voit ; le pan de panneaux d'un hangar, qui ne cache aucune planche, reste. */
     const part = ({ batiment: b }: Plage): number => (b.forme === 'volume' ? 1 : opaciteToiture({ distanceM: distanceAuToit(b, camera.position), dedans: dessous === b.id, plancheChoisie }));
     const teinteDe = (b: BatimentScene): Rvb | null => {
@@ -107,7 +80,6 @@ export function Toiture3d({ batiments, couleurs, plancheChoisie, belle }: Propri
     };
     for (const p of plages.opaque) {
       const o = part(p);
-      ombre ||= o > 0.5;
       peindre(formes.opaque, p.debut, p.toit, SOUBASSEMENT, 1);
       peindre(formes.opaque, p.toit, p.cheneaux, (p.batiment.forme === 'volume' ? null : teinteDe(p.batiment)) ?? PANNEAU, o);
       peindre(formes.opaque, p.cheneaux, p.fin, SOUBASSEMENT, o);
@@ -119,14 +91,13 @@ export function Toiture3d({ batiments, couleurs, plancheChoisie, belle }: Propri
       peindre(formes.verre, p.debut, p.toit, teinte ?? VERRE, teinte === null ? (dedans ? opaciteVerreDuToit(1, true) : OPACITE_VERRE) : 0.55);
       peindre(formes.verre, p.toit, p.fin, teinte ?? VERRE, teinte === null ? opaciteVerreDuToit(part(p), dedans) : 0.55 * part(p));
     }
-    if (mOpaque.current !== null) mOpaque.current.castShadow = belle && ombre;
   });
 
   return (
     <>
       {plages.opaque.length > 0 && (
-        <mesh ref={mOpaque} geometry={formes.opaque} frustumCulled={false}>
-          <meshLambertMaterial vertexColors transparent alphaTest={0.01} side={DoubleSide} forceSinglePass {...MATIERE_OPAQUE} />
+        <mesh geometry={formes.opaque} frustumCulled={false} castShadow={belle} customDepthMaterial={ombre}>
+          <meshLambertMaterial vertexColors side={DoubleSide} {...MATIERE_OPAQUE} />
         </mesh>
       )}
       {plages.verre.length > 0 && (

@@ -146,6 +146,7 @@ const SAILLIE_M = 0.12;
 /** Vus de haut, de larges chéneaux clairs séparent les chapelles ; ils s'effacent avec le toit (m, de chaque côté de la gouttière). */
 const DEMI_CHENEAU_M = 0.55;
 const CHENEAU_AU_DESSUS_M = 0.25;
+const DEMI_FAITIERE_M = 0.09;
 /** Débords du toit d'un bâtiment (m), ceux de la vue 3D. */
 export const DEBORD_TOIT = { largeur: 1.2, profondeur: 1, partMurs: 0.72 } as const;
 /** Passage laissé dans le soubassement, devant chaque porte de pignon (comme ./detail-abris.ts). */
@@ -156,7 +157,7 @@ export interface Plage {
   readonly batiment: BatimentScene;
   readonly debut: number;
   readonly toit: number;
-  /** Dans l'opaque, la fin des panneaux : ensuite viennent les chéneaux clairs ; égal à `fin` dans le verre. */
+  /** Dans l'opaque, la fin des panneaux : ensuite viennent les chéneaux et les faîtières, clairs ; égal à `fin` dans le verre. */
   readonly cheneaux: number;
   readonly fin: number;
 }
@@ -245,13 +246,17 @@ export function maillagesToiture(batiments: readonly BatimentScene[]): { readonl
     if (solaire !== null) opaque.quad(solaire, sousToit(solaire), PANNEAU_M);
     const finPanneaux = opaque.nombre;
     if (haut > 0) {
-      // Les chéneaux, puis les triangles des pignons, au bout de chaque chapelle.
+      // La faîtière et les chéneaux, puis les triangles des pignons, au bout de chaque chapelle.
       for (const m of pansDe(b)) {
-        for (const cote of [-1, 1]) {
-          const [bord, y, z0, z1] = [m.x + (cote * m.largeur) / 2, haut + CHENEAU_AU_DESSUS_M, m.z - m.profondeur / 2, m.z + m.profondeur / 2];
-          const dedansM = bord - cote * Math.min(DEMI_CHENEAU_M, m.largeur / 8);
-          const bande: Pan['coins'] = [p(bord, y, z0), p(bord, y, z1), p(dedansM, y, z1), p(dedansM, y, z0)];
+        const bandeClaire = (x0: number, x1: number, y: number): void => {
+          const [z0, z1] = [m.z - m.profondeur / 2, m.z + m.profondeur / 2];
+          const bande: Pan['coins'] = [p(x0, y, z0), p(x0, y, z1), p(x1, y, z1), p(x1, y, z0)];
           opaque.quad(bande, sousToit(bande), SANS_JOINT);
+        };
+        bandeClaire(m.x - DEMI_FAITIERE_M, m.x + DEMI_FAITIERE_M, b.hauteur);
+        for (const cote of [-1, 1]) {
+          const bord = m.x + (cote * m.largeur) / 2;
+          bandeClaire(bord, bord - cote * Math.min(DEMI_CHENEAU_M, m.largeur / 8), haut + CHENEAU_AU_DESSUS_M);
         }
         for (const bout of [-1, 1]) {
           const z = m.z + (bout * m.profondeur) / 2;
