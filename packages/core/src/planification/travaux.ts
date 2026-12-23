@@ -28,25 +28,43 @@ export function etapeDuRepere(repere: RepereTravail): EtapeSerie {
 }
 
 /**
- * Jours absolus des occurrences d'un travail, croissants : repère + décalage, puis tous les N
- * jours tant que la date ne dépasse pas le repère de fin (compris), au plus
- * `PLAFONDS_TRAVAUX.occurrences` (les premières, sans erreur). Repère absent des dates
- * (semis pépinière d'un semis direct) : aucune occurrence.
+ * Occurrences d'un travail, sans les énumérer : les jours absolus `debut + k × pas`, pour k de 0
+ * à `nombre − 1`.
  */
-export function joursTravailPrevu(travail: TravailPrevu, dates: DatesSerie): readonly number[] {
-  const repere = dates[etapeDuRepere(travail.repere)];
-  if (repere === undefined) return [];
-  const debut = jourAbsolu(repere) + travail.decalageJours;
+export interface SuiteTravail {
+  readonly debut: number;
+  readonly pas: number;
+  readonly nombre: number;
+}
+
+/**
+ * Suite des occurrences d'un travail : repère + décalage, puis tous les N jours tant que la date
+ * ne dépasse pas le repère de fin (compris), au plus `PLAFONDS_TRAVAUX.occurrences` (les
+ * premières, sans erreur). `jourEtape` donne le jour absolu d'une étape de la série ; repère
+ * absent (semis pépinière d'un semis direct) : `null`, aucune occurrence.
+ */
+export function suiteTravail(travail: TravailPrevu, jourEtape: (etape: EtapeSerie) => number | undefined): SuiteTravail | null {
+  const repere = jourEtape(etapeDuRepere(travail.repere));
+  if (repere === undefined) return null;
+  const debut = repere + travail.decalageJours;
   const repetition = travail.repetition;
-  if (repetition === null) return [debut];
-  const fin = dates[etapeDuRepere(repetition.repereFin)];
+  if (repetition === null) return { debut, pas: 1, nombre: 1 };
+  const jourFin = jourEtape(etapeDuRepere(repetition.repereFin));
   const pas = repetition.tousLesJours;
-  // Filet : une période non entière ou nulle (donnée non validée) ne boucle jamais.
-  if (fin === undefined || !Number.isSafeInteger(pas) || pas < 1) return [];
-  const jourFin = jourAbsolu(fin);
-  const jours: number[] = [];
-  for (let j = debut; j <= jourFin && jours.length < PLAFONDS_TRAVAUX.occurrences; j += pas) jours.push(j);
-  return jours;
+  // Filet : une période non entière ou nulle (donnée non validée) ne donne rien.
+  if (jourFin === undefined || !Number.isSafeInteger(pas) || pas < 1) return null;
+  if (!(debut <= jourFin)) return null;
+  return { debut, pas, nombre: Math.min(Math.floor((jourFin - debut) / pas) + 1, PLAFONDS_TRAVAUX.occurrences) };
+}
+
+/** Jours absolus des occurrences d'un travail dans une série, croissants (voir `suiteTravail`). */
+export function joursTravailPrevu(travail: TravailPrevu, dates: DatesSerie): readonly number[] {
+  const suite = suiteTravail(travail, (etape) => {
+    const date = dates[etape];
+    return date === undefined ? undefined : jourAbsolu(date);
+  });
+  if (suite === null) return [];
+  return Array.from({ length: suite.nombre }, (_, k) => suite.debut + k * suite.pas);
 }
 
 /** Dates des occurrences d'un travail prévu dans une série, croissantes. */
