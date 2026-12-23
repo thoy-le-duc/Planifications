@@ -61,7 +61,9 @@ async function reseauRevenu(): Promise<void> {
 describe('T105 : deux dictées au micro sans réseau', () => {
   beforeEach(async () => {
     // Le bouton « Parler » n'existe qu'avec un micro.
-    (window as unknown as { webkitSpeechRecognition: unknown }).webkitSpeechRecognition = class {};
+    (window as unknown as { webkitSpeechRecognition: unknown }).webkitSpeechRecognition = function FauxMicro() {
+      return undefined;
+    };
     b.jour = RECOLTE;
     b.reponse = { ok: false, raison: 'hors_ligne' };
     await b.monter();
@@ -136,7 +138,7 @@ describe('T105 : gardée jusqu’à « Valider » ou « Abandonner »', () => {
     await attendre(() => autre.lignes().length === 1, 'proposition de l’autre onglet');
     await b.noter();
     await toucher(autre.valider());
-    await attendre(() => /déjà été notée ou abandonnée/.test(texte(autre.un('message-dictee'))), `message : ${texte(autre.un('message-dictee'))}`);
+    await attendre(() => texte(autre.un('message-dictee')).includes('déjà été notée ou abandonnée'), `message : ${texte(autre.un('message-dictee'))}`);
     expect(b.evenements()).toHaveLength(1);
     expect(autre.un('proposition')).toBeNull();
     autre.demonter();
@@ -153,7 +155,7 @@ describe('T105 : gardée jusqu’à « Valider » ou « Abandonner »', () => {
     await b.envoyer();
     await attendre(() => b.lignes().length === 1, 'proposition');
     await toucher(b.valider());
-    await attendre(() => /déjà été notée/.test(texte(b.un('message-dictee'))), 'message');
+    await attendre(() => texte(b.un('message-dictee')).includes('déjà été notée'), 'message');
     expect(b.evenements()).toHaveLength(1);
   });
 });

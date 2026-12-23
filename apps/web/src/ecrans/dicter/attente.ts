@@ -1,6 +1,6 @@
 /**
  * T105 — ce que la dictée garde sur l'appareil : l'accord (envoi à DeepSeek) et les phrases dictées
- * jusqu'à leur réponse, chacune avec son jour, sa planche, son compte et sa ferme : jamais renvoyée pour
+ * jusqu'à « Valider » ou « Abandonner », chacune avec son identifiant, son jour, sa planche, son compte et sa ferme : jamais renvoyée pour
  * un autre, jamais datée d'un autre jour. Effacées à la déconnexion (connexion/deconnexion.ts, clés
  * « planif.dictee… »). Stockage indisponible : rien n'est gardé.
  */
@@ -10,16 +10,24 @@ export type StockageDictee = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 export const CLE_ACCORD = 'planif.dictee.accord';
 const CLE_ATTENTE = 'planif.dictee.attente';
-/** Au-delà, les plus anciennes partent : une journée au champ sans réseau tient largement. */
-const PHRASES_MAX = 30;
+
+/** Première ligne écrite pour une phrase : présente dans la base, la phrase est déjà notée. */
+export interface Preuve {
+  readonly table: 'serie' | 'evenement';
+  readonly id: string;
+}
 
 export interface PhraseGardee {
+  /** Deux phrases identiques restent deux phrases. */
+  readonly id: string;
   readonly texte: string;
   /** 'AAAA-MM-JJ' : le jour où elle a été dictée. */
   readonly jour: string;
   readonly ici: { readonly id: string; readonly nom: string } | null;
   /** Faute de réseau : elle repart d'elle-même. Sinon (refus, délai…), l'utilisateur la renvoie. */
   readonly automatique: boolean;
+  /** Posée juste avant d'écrire : l'appli peut être fermée avant d'oublier la phrase. */
+  readonly preuve?: Preuve;
 }
 
 export const demandeDe = (p: PhraseGardee): DemandeDictee => ({ texte: p.texte, aujourdhui: p.jour, ...(p.ici === null ? {} : { ici: p.ici.id }) });
@@ -55,8 +63,16 @@ const objet = (v: unknown): Readonly<Record<string, unknown>> => (typeof v === '
 function phrase(v: unknown): PhraseGardee | null {
   const p = objet(v);
   const ici = objet(p.ici);
-  if (typeof p.texte !== 'string' || typeof p.jour !== 'string') return null;
-  return { texte: p.texte, jour: p.jour, ici: typeof ici.id === 'string' && typeof ici.nom === 'string' ? { id: ici.id, nom: ici.nom } : null, automatique: p.automatique === true };
+  const preuve = objet(p.preuve);
+  if (typeof p.id !== 'string' || typeof p.texte !== 'string' || typeof p.jour !== 'string') return null;
+  return {
+    id: p.id,
+    texte: p.texte,
+    jour: p.jour,
+    ici: typeof ici.id === 'string' && typeof ici.nom === 'string' ? { id: ici.id, nom: ici.nom } : null,
+    automatique: p.automatique === true,
+    ...(typeof preuve.id === 'string' && (preuve.table === 'serie' || preuve.table === 'evenement') ? { preuve: { table: preuve.table, id: preuve.id } } : {}),
+  };
 }
 
 /** Toutes les phrases de l'appareil, par « utilisateur/ferme ». */
@@ -79,7 +95,7 @@ export function phrasesGardees(s: StockageDictee, utilisateurId: string, fermeId
 function ranger(s: StockageDictee, utilisateurId: string, fermeId: string, liste: readonly PhraseGardee[]): boolean {
   const cle = cleDe(utilisateurId, fermeId);
   const autres = Object.entries(lireTout(s)).filter(([c]) => c !== cle);
-  const suite = liste.length === 0 ? autres : [...autres, [cle, liste.slice(-PHRASES_MAX)]];
+  const suite = liste.length === 0 ? autres : [...autres, [cle, liste]];
   try {
     if (suite.length === 0) s.removeItem(CLE_ATTENTE);
     else s.setItem(CLE_ATTENTE, JSON.stringify(Object.fromEntries(suite)));
@@ -92,9 +108,15 @@ function ranger(s: StockageDictee, utilisateurId: string, fermeId: string, liste
 /** Garde la phrase (à sa place si elle y est déjà) ; vrai si c'est fait. */
 export function garderPhrase(s: StockageDictee, utilisateurId: string, fermeId: string, p: PhraseGardee): boolean {
   const liste = phrasesGardees(s, utilisateurId, fermeId);
-  return ranger(s, utilisateurId, fermeId, liste.some((x) => x.texte === p.texte) ? liste.map((x) => (x.texte === p.texte ? p : x)) : [...liste, p]);
+  return ranger(s, utilisateurId, fermeId, liste.some((x) => x.id === p.id) ? liste.map((x) => (x.id === p.id ? { ...x, ...p } : x)) : [...liste, p]);
 }
 
-export function oublierPhrase(s: StockageDictee, utilisateurId: string, fermeId: string, texte: string): void {
-  ranger(s, utilisateurId, fermeId, phrasesGardees(s, utilisateurId, fermeId).filter((x) => x.texte !== texte));
+export function oublierPhrase(s: StockageDictee, utilisateurId: string, fermeId: string, id: string): void {
+  ranger(s, utilisateurId, fermeId, phrasesGardees(s, utilisateurId, fermeId).filter((x) => x.id !== id));
+}
+
+/** Une validation à la fois entre les onglets de l'appareil (sans verrou dans le navigateur : dans la page seulement). */
+export async function chacunSonTour<T>(travail: () => Promise<T>): Promise<T> {
+  const { locks } = navigator as { readonly locks?: LockManager | null };
+  return locks == null ? travail() : await locks.request('planif-dictee', travail);
 }

@@ -28,7 +28,7 @@ import {
 import type { SerieAEcrire } from '../serie/ecritures.ts';
 import type { DonneesDictee, SerieAuPlan } from './lecture.ts';
 
-export type ProblemeLigne = ProblemeDictee | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue';
+export type ProblemeLigne = ProblemeDictee | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit';
 export type ModeSemis = 'semis_direct' | 'plant_maison';
 export type Alerte = 'conflit' | 'rotation' | 'deja_fait' | 'deja_prevu';
 
@@ -146,6 +146,9 @@ export function lieuEnClair(planches: readonly Pick<PlancheLue, 'code' | 'nomZon
 }
 
 const LIEUX_SEMIS: Readonly<Record<ModeSemis, string>> = { semis_direct: ' en place', plant_maison: ' en pépinière' };
+
+/** Codes des planches d'une ligne : « P3, P4 ». */
+export const lieuCourt = ({ bib }: DonneesDictee, l: Ligne): string => bib.planches.filter((p) => l.emplacementIds.includes(p.id)).map((p) => p.code).join(', ');
 
 function quandEnClair(l: Ligne, aujourdhui: string, etat: Etat, semis: ModeSemis | true | null): string {
   const jour = l.date === aujourdhui ? `aujourd’hui, ${jourDeSemaine(l.date)}` : `le ${jourDeSemaine(l.date)}`;
@@ -492,11 +495,25 @@ export const PROBLEMES_LIEU: ReadonlySet<ProblemeLigne> = new Set<ProblemeLigne>
 export const PROBLEMES_CULTURE: ReadonlySet<ProblemeLigne> = new Set<ProblemeLigne>(['espece_inconnue', 'culture_manquante']);
 export const PROBLEMES_DATE: ReadonlySet<ProblemeLigne> = new Set<ProblemeLigne>(['date_ambigue', 'date_passee', 'date_future', 'date_incomprise', 'date_discordante']);
 
+/** Ce qu'une écriture note fait sur une culture du plan ; deux fois la même clé serait refusé par la base. */
+function cleDuFait(e: Ecriture): string[] {
+  if (e.sorte === 'fait') return [`${e.culture.cibleId}:${e.etape}`];
+  if (e.sorte !== 'travail') return [];
+  const { tache, culture } = e.tache;
+  return [tache.etape === 'travail' ? e.tache.cle : `${culture.cibleId}:${tache.etape}`];
+}
+
 /** Analyse les lignes dans l'ordre : chacune voit la place prise par les précédentes. */
 export function analyserTout(ctx: ContexteAnalyse, lignes: readonly Ligne[]): readonly Analyse[] {
   const reservees: Reservation[] = [];
-  return lignes.map((l) => {
+  /** « Fait » déjà dits : numéro de la ligne qui les porte. */
+  const dits = new Map<string, number>();
+  return lignes.map((l, i) => {
     const a = analyser(ctx, l, reservees);
+    const faits = a.ecritures.flatMap(cleDuFait);
+    const premiere = faits.map((f) => dits.get(f)).find((n) => n !== undefined);
+    if (premiere !== undefined) return { ...a, problemes: ['deja_dit'], messages: [`Déjà dit à la ligne ${String(premiere)} : retirez l’une des deux.`], ecritures: [] };
+    for (const f of faits) dits.set(f, i + 1);
     for (const e of a.ecritures) {
       if (e.sorte === 'serie') reservees.push(...e.serie.emplacements.map((p) => ({ emplacementId: p.id, du: e.serie.dates.miseEnPlace, au: e.serie.dates.finRecolte })));
     }

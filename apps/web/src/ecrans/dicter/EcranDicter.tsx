@@ -10,13 +10,14 @@ import { TEXTE_DICTE_MAX, type DemandeDictee, type ResultatDictee } from '@plani
 import type { PorteDonnees } from '@planif/sync';
 import { BoutonPrincipal } from '../../ui/elements.tsx';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
-import { analyserTout, jourDeSemaine, ligneDe, type Analyse, type Ligne } from './analyse.ts';
-import { accordDonne, demandeDe, donnerAccord, garderPhrase, oublierPhrase, phrasesGardees, retirerAccord, type PhraseGardee, type StockageDictee } from './attente.ts';
-import { ecrireDictee, EcritureIncertaine } from './ecrire.ts';
+import { generateur } from '../serie/ecritures.ts';
+import { analyserTout, jourDeSemaine, lieuCourt, ligneDe, type Analyse, type Ligne } from './analyse.ts';
+import { accordDonne, chacunSonTour, demandeDe, donnerAccord, garderPhrase, oublierPhrase, phrasesGardees, retirerAccord, type PhraseGardee, type StockageDictee } from './attente.ts';
+import { ecrireDictee, EcritureIncertaine, estEcrit } from './ecrire.ts';
 import { lireDonnees, type DonneesDictee } from './lecture.ts';
 import { LigneDictee } from './LigneDictee.tsx';
 import { ecouter, microDisponible, type Ecoute } from './micro.ts';
-import { MESSAGES_ECHEC, MESSAGES_MICRO, RIEN_COMPRIS } from './textes.ts';
+import { DEJA_NOTEE, MESSAGES_ECHEC, MESSAGES_MICRO, NON_GARDEE, RIEN_COMPRIS } from './textes.ts';
 import './dicter.css';
 
 /** La planche à montrer dans la 3D, et le jour dont il s'agit. */
@@ -42,6 +43,7 @@ export interface ProprietesEcranDicter {
 }
 
 const DUREE_ANNULER_MS = 10_000;
+const nouvelId = generateur(() => new Date());
 
 interface Fait {
   readonly texte: string;
@@ -50,6 +52,9 @@ interface Fait {
 }
 
 interface Proposition {
+  readonly phrase: PhraseGardee;
+  /** La phrase est sur l'appareil : c'est elle qui dit si elle est encore à noter. */
+  readonly gardee: boolean;
   readonly donnees: DonneesDictee;
   readonly lignes: readonly Ligne[];
   /** Jour de la proposition : l'appli a pu rester ouverte depuis hier. */
@@ -75,8 +80,9 @@ function Micro() {
 export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null, aujourdhui = jourDuTelephone, stockage = localStorage, surVoir3d, exemple }: ProprietesEcranDicter) {
   const [accord, setAccord] = useState(() => exemple !== undefined || accordDonne(stockage));
   const [phrase, setPhrase] = useState(exemple ?? '');
-  /** La phrase envoyée ou reprise : tant que le texte n'a pas changé, elle garde son jour. */
+  /** La phrase du champ, envoyée ou reprise : intacte, elle garde son jour ; retouchée, son envoi remplace celle qui est gardée. */
   const [origine, setOrigine] = useState<PhraseGardee | null>(null);
+  const [retouchee, setRetouchee] = useState(false);
   const [gardees, setGardees] = useState<readonly PhraseGardee[]>([]);
   const [iciActif, setIciActif] = useState(ici);
   const [message, setMessage] = useState<string | null>(null);
@@ -88,7 +94,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   const idPhrase = useId();
   const idValider = useId();
   const micro = exemple === undefined && microDisponible();
-  const memePhrase = origine !== null && origine.texte === phrase ? origine : null;
+  const memePhrase = retouchee ? null : origine;
 
   const monte = useRef(true);
   const envoiEnCours = useRef(false);
@@ -109,12 +115,31 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
 
   // ── Envoyer ────────────────────────────────────────────────────────────────────────────────
 
-  /** Garde (ou oublie) une phrase sur l'appareil ; rien dans la démo. */
-  function garder(p: PhraseGardee, garde: boolean): void {
-    if (exemple !== undefined) return;
-    if (garde) garderPhrase(stockage, utilisateurId, fermeId, p);
-    else oublierPhrase(stockage, utilisateurId, fermeId, p.texte);
+  const relireGardees = (): void => {
     if (monte.current) setGardees(phrasesGardees(stockage, utilisateurId, fermeId));
+  };
+  /** Garde une phrase sur l'appareil ; faux si c'est impossible (stockage refusé, démo). */
+  function garder(p: PhraseGardee): boolean {
+    const gardee = exemple === undefined && garderPhrase(stockage, utilisateurId, fermeId, p);
+    relireGardees();
+    return gardee;
+  }
+  function oublier(p: PhraseGardee): void {
+    if (exemple === undefined) oublierPhrase(stockage, utilisateurId, fermeId, p.id);
+    relireGardees();
+  }
+
+  /** Le champ change, au clavier ou au micro : la proposition répondait à l'ancien texte. Vidé, il commence une autre phrase. */
+  function changerPhrase(texte: string): void {
+    setPhrase(texte);
+    setProposition(null);
+    if (texte.trim() === '') setOrigine(null);
+    setRetouchee(texte.trim() !== '');
+  }
+  function viderChamp(): void {
+    setPhrase(exemple ?? '');
+    setOrigine(null);
+    setRetouchee(false);
   }
 
   async function demander(p: PhraseGardee): Promise<void> {
@@ -125,25 +150,30 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     setFait(null);
     setProposition(null);
     setOrigine(p);
-    // Gardée jusqu'à la réponse : ni une coupure, ni un refus, ni un changement d'onglet ne la perd.
-    garder({ ...p, automatique: true }, true);
+    setRetouchee(false);
+    // Gardée jusqu'à « Valider » ou « Abandonner » : ni une coupure, ni un refus, ni l'appli fermée ne la perd.
+    const gardee = garder({ ...p, automatique: true });
     try {
       const r = await envoyer(fermeId, demandeDe(p));
       if (!r.ok) {
-        garder({ ...p, automatique: r.raison === 'hors_ligne' }, r.raison !== 'texte_trop_long');
-        if (monte.current) setMessage(MESSAGES_ECHEC[r.raison]);
+        const horsLigne = r.raison === 'hors_ligne';
+        garder({ ...p, automatique: horsLigne });
+        if (!monte.current) return;
+        // Sans réseau, le champ se libère pour la phrase suivante ; celle-ci attend dans « Phrase gardée ».
+        if (horsLigne && gardee) viderChamp();
+        setMessage(horsLigne && !gardee ? NON_GARDEE : MESSAGES_ECHEC[r.raison]);
         return;
       }
       const jour = aujourdhui();
       const donnees = r.actions.length > 0 ? await lireDonnees(porte, fermeId, jour) : null;
       // Écran quitté pendant la réponse : la phrase repart à sa réouverture.
       if (!monte.current) return;
-      garder(p, false);
+      garder({ ...p, automatique: false });
       if (donnees === null) setMessage(RIEN_COMPRIS);
-      else setProposition({ donnees, jour, lignes: r.actions.map((a) => ligneDe(a, ++derniereCle.current)) });
+      else setProposition({ phrase: p, gardee, donnees, jour, lignes: r.actions.map((a) => ligneDe(a, ++derniereCle.current)) });
     } catch (erreur) {
       console.error('Dictée : proposition illisible sur ce téléphone', erreur);
-      garder({ ...p, automatique: false }, true);
+      garder({ ...p, automatique: false });
       if (monte.current) setMessage(MESSAGES_ECHEC.erreur);
     } finally {
       envoiEnCours.current = false;
@@ -156,14 +186,15 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       void demander({ ...memePhrase, ici: iciActif });
       return;
     }
-    // Texte corrigé après un refus : la nouvelle phrase remplace l'ancienne (pas celles d'un moment sans réseau).
-    if (origine !== null && gardees.some((g) => g.texte === origine.texte && !g.automatique)) garder(origine, false);
-    void demander({ texte: phrase, jour: aujourdhui(), ici: iciActif, automatique: false });
+    // Phrase retouchée : la nouvelle remplace celle qui était gardée, elles ne s'ajoutent pas.
+    if (origine !== null) oublier(origine);
+    void demander({ id: nouvelId(), texte: phrase, jour: aujourdhui(), ici: iciActif, automatique: false });
   }
 
   function reprendre(p: PhraseGardee): void {
     setPhrase(p.texte);
     setOrigine(p);
+    setRetouchee(false);
     setIciActif(p.ici);
     setMessage(null);
   }
@@ -174,7 +205,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     const liste = phrasesGardees(stockage, utilisateurId, fermeId);
     setGardees(liste);
     const p = liste.find((x) => x.automatique) ?? liste[0];
-    const libre = phrase.trim() === '' ? iciActif === null || iciActif.id === p?.ici?.id : phrase === p?.texte;
+    const libre = phrase.trim() === '' ? iciActif === null || iciActif.id === p?.ici?.id : memePhrase !== null && memePhrase.id === p?.id;
     if (p === undefined || !libre || proposition !== null || ecoute !== null || envoiEnCours.current) return;
     reprendre(p);
     if (p.automatique) void demander(p);
@@ -207,7 +238,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     const avant = phrase.trim();
     const e = ecouter({
       surTexte: (t) => {
-        setPhrase([avant, t].filter((x) => x !== '').join(' ').slice(0, TEXTE_DICTE_MAX));
+        changerPhrase([avant, t].filter((x) => x !== '').join(' ').slice(0, TEXTE_DICTE_MAX));
       },
       surErreur: (raison) => {
         setMessage(MESSAGES_MICRO[raison]);
@@ -234,10 +265,12 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     setProposition((p) => (p === null ? null : { ...p, lignes: p.lignes.map((l) => (l.cle === cle ? { ...l, ...change } : l)) }));
   }
   function retirer(cle: number): void {
-    setProposition((p) => {
-      const restantes = p?.lignes.filter((l) => l.cle !== cle) ?? [];
-      return p === null || restantes.length === 0 ? null : { ...p, lignes: restantes };
-    });
+    if (lignes.length === 1) abandonner();
+    else setProposition((p) => (p === null ? null : { ...p, lignes: p.lignes.filter((l) => l.cle !== cle) }));
+  }
+  function abandonner(): void {
+    if (proposition !== null) oublier(proposition.phrase);
+    setProposition(null);
   }
 
   async function valider(): Promise<void> {
@@ -245,32 +278,52 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     setEcritureEnCours(true);
     setMessage(null);
     try {
-      // Le plan a pu changer depuis la proposition (synchro, autre onglet) : on n'écrit que ce qui a été lu à l'écran.
-      const donnees = await lireDonnees(porte, fermeId, proposition.jour);
-      const maintenant = analyserTout({ d: donnees, aujourdhui: proposition.jour }, proposition.lignes);
-      if (JSON.stringify(maintenant) !== JSON.stringify(analyses)) {
-        setProposition({ ...proposition, donnees });
-        setMessage('Le plan vient de changer : relisez les lignes, puis validez.');
-        return;
-      }
-      const defaire = await ecrireDictee(porte, fermeId, proposition.lignes.map((l, i) => ({ date: l.date, ecritures: analyses[i]?.ecritures ?? [] })));
-      const ecrites = analyses.filter((a) => a.ecritures.length > 0);
-      setFait({ texte: ecrites.map((a) => `${a.titre}, ${a.quand}`).join(' · '), voir: aVoir(proposition.lignes, analyses), defaire });
-      setProposition(null);
-      setPhrase(exemple ?? '');
-      setOrigine(null);
+      await chacunSonTour(() => noter(proposition));
     } catch (erreur) {
       console.error('Dictée non enregistrée', erreur);
       if (erreur instanceof EcritureIncertaine) {
-        // Ni « noté » ni « rien n'est noté » : on le dit, et la proposition se ferme pour ne rien doubler.
+        // Ni « noté » ni « rien n'est noté » : on le dit. La phrase reste gardée avec sa preuve : elle ne se notera pas deux fois.
         setProposition(null);
-        setMessage('Ce téléphone n’a pas répondu : impossible de dire si c’est noté. Regardez dans Aujourd’hui et Planches avant de redicter.');
+        setMessage('Ce téléphone n’a pas répondu : impossible de dire si c’est noté. Renvoyez la phrase : elle ne sera pas notée deux fois.');
         return;
       }
       setMessage('Rien n’a été enregistré : ce téléphone a refusé l’écriture. Relisez les lignes et réessayez.');
     } finally {
       setEcritureEnCours(false);
     }
+  }
+
+  async function noter({ phrase: p, gardee, lignes: aNoter, donnees: lues, jour }: Proposition): Promise<void> {
+    if (gardee) {
+      const rangee = phrasesGardees(stockage, utilisateurId, fermeId).find((x) => x.id === p.id);
+      if (rangee === undefined || (rangee.preuve !== undefined && (await estEcrit(porte, rangee.preuve)))) {
+        oublier(p);
+        setProposition(null);
+        viderChamp();
+        setMessage(DEJA_NOTEE);
+        return;
+      }
+    }
+    // Le plan a pu changer depuis la proposition (synchro, autre onglet) : on n'écrit que ce qui a été lu à l'écran.
+    const donnees = await lireDonnees(porte, fermeId, jour);
+    if (JSON.stringify(analyserTout({ d: donnees, aujourdhui: jour }, aNoter)) !== JSON.stringify(analyserTout({ d: lues, aujourdhui: jour }, aNoter))) {
+      setProposition({ phrase: p, gardee, lignes: aNoter, jour, donnees });
+      setMessage('Le plan vient de changer : relisez les lignes, puis validez.');
+      return;
+    }
+    const defaire = await ecrireDictee(
+      porte,
+      fermeId,
+      aNoter.map((l, i) => ({ date: l.date, ecritures: analyses[i]?.ecritures ?? [] })),
+      (preuve) => {
+        if (gardee) garder({ ...p, automatique: false, preuve });
+      },
+    );
+    oublier(p);
+    const ecrites = analyses.filter((x) => x.ecritures.length > 0);
+    setFait({ texte: ecrites.map((x) => `${x.titre}, ${x.quand}`).join(' · '), voir: aVoir(aNoter, analyses), defaire });
+    setProposition(null);
+    viderChamp();
   }
 
   const aDefaire = fait?.defaire ?? null;
@@ -356,7 +409,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   const enProposition = proposition !== null;
   const ecrites = analyses.filter((a) => a.ecritures.length > 0).length;
   const dicteLe = memePhrase !== null && memePhrase.jour !== aujourdhui() ? memePhrase.jour : null;
-  const autreGardee = enProposition || envoi ? undefined : gardees.find((g) => g.texte !== phrase);
+  const autresGardees = enProposition || envoi ? [] : gardees.filter((g) => g.id !== origine?.id);
   const peutEnvoyer = phrase.trim() !== '' && !envoi && !ecritureEnCours;
   return (
     <div className="dicter">
@@ -395,9 +448,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
           rows={enProposition ? 2 : 4}
           placeholder="En E1, planches 1 et 2, planté des tomates cœur de pigeon"
           onChange={(e) => {
-            setPhrase(e.target.value);
-            // La proposition répondait à l'ancien texte.
-            setProposition(null);
+            changerPhrase(e.target.value);
           }}
         />
       </div>
@@ -406,8 +457,8 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
           {message}
         </p>
       )}
-      {autreGardee !== undefined && (
-        <div data-testid="phrase-gardee" className="dicter-gardee">
+      {autresGardees.map((autreGardee) => (
+        <div key={autreGardee.id} data-testid="phrase-gardee" className="dicter-gardee">
           <p>
             <strong>Phrase gardée, dictée le {jourDeSemaine(autreGardee.jour)} :</strong> « {autreGardee.texte} »
           </p>
@@ -425,14 +476,14 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
             <button
               type="button"
               onClick={() => {
-                garder(autreGardee, false);
+                oublier(autreGardee);
               }}
             >
               Effacer
             </button>
           </div>
         </div>
-      )}
+      ))}
       {enProposition && (
         <section ref={section} data-testid="proposition" aria-label="Ce que j’ai compris" className="dicter-proposition">
           <h2>Ce que j’ai compris</h2>
@@ -487,6 +538,11 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
         {enProposition ? (
           <>
             {aConfirmer.length > 1 && (
+              <p data-testid="a-confirmer" className="dicter-reste">
+                {lignes.flatMap((l, i) => (aConfirmer.includes(l.cle) ? [`${analyses[i]?.titre ?? ''} (${lieuCourt(proposition.donnees, l)})`] : [])).join(', ')}
+              </p>
+            )}
+            {aConfirmer.length > 1 && (
               <button
                 type="button"
                 className="dicter-bouton-fin"
@@ -520,9 +576,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
               <button
                 type="button"
                 className="dicter-lien"
-                onClick={() => {
-                  setProposition(null);
-                }}
+                onClick={abandonner}
               >
                 Abandonner
               </button>
@@ -556,7 +610,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
                   setMessage(null);
                   setAccord(false);
                   setGardees([]);
-                  setOrigine(null);
+                  viderChamp();
                 }}
               >
                 Retirer mon accord

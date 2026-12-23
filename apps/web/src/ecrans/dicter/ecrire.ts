@@ -16,6 +16,7 @@ import {
 import type { Culture } from '../aujourdhui/calculs.ts';
 import { ordresSuppression, preparerCreation } from '../serie/ecritures.ts';
 import type { Ecriture } from './analyse.ts';
+import type { Preuve } from './attente.ts';
 
 export interface EcrituresLigne {
   readonly date: string;
@@ -47,10 +48,13 @@ class Lot {
   }
 }
 
-/** Le lot est-il dans la base ? Une transaction : une seule de ses lignes suffit à le dire. */
-async function estEcrit(porte: PorteDonnees, lot: Lot): Promise<boolean> {
-  const [table, id] = lot.series[0] === undefined ? ['evenement', lot.saisies[0]?.id ?? ''] : ['serie', lot.series[0]];
-  return (await porte.lire(`SELECT id FROM ${table} WHERE id = ?`, [id])).length > 0;
+/** Le lot est-il dans la base ? Une transaction : une seule de ses lignes suffit à le dire. Base muette : EcritureIncertaine. */
+export async function estEcrit(porte: PorteDonnees, { table, id }: Preuve): Promise<boolean> {
+  try {
+    return (await porte.lire(`SELECT id FROM ${table} WHERE id = ?`, [id])).length > 0;
+  } catch (cause) {
+    throw new EcritureIncertaine('écriture incertaine', { cause });
+  }
 }
 
 async function preparer(porte: PorteDonnees, fermeId: string, lignes: readonly EcrituresLigne[]): Promise<Lot> {
@@ -106,17 +110,16 @@ async function defaire(porte: PorteDonnees, fermeId: string, fait: Lot): Promise
 /**
  * Écrit tout le lot ; rend de quoi le défaire. Un rejet ordinaire veut dire « rien n'est écrit » : après
  * une erreur, la base est relue (l'écriture a pu passer malgré elle) ; si elle ne répond pas,
- * EcritureIncertaine.
+ * EcritureIncertaine. `avant` reçoit la preuve du lot juste avant de l'écrire.
  */
-export async function ecrireDictee(porte: PorteDonnees, fermeId: string, lignes: readonly EcrituresLigne[]): Promise<() => Promise<void>> {
+export async function ecrireDictee(porte: PorteDonnees, fermeId: string, lignes: readonly EcrituresLigne[], avant: (preuve: Preuve) => void): Promise<() => Promise<void>> {
   const lot = await preparer(porte, fermeId, lignes);
+  const preuve: Preuve = lot.series[0] === undefined ? { table: 'evenement', id: lot.saisies[0]?.id ?? '' } : { table: 'serie', id: lot.series[0] };
+  avant(preuve);
   try {
     await lot.ecrire(porte);
   } catch (erreur) {
-    const ecrit = await estEcrit(porte, lot).catch(() => {
-      throw new EcritureIncertaine('écriture incertaine', { cause: erreur });
-    });
-    if (!ecrit) throw erreur;
+    if (!(await estEcrit(porte, preuve))) throw erreur;
   }
   return () => defaire(porte, fermeId, lot);
 }

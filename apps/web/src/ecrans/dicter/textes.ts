@@ -15,6 +15,8 @@ export const MESSAGES_ECHEC: Readonly<Record<RaisonEchecDictee, string>> = {
   texte_trop_long: 'La phrase est trop longue (1 000 caractères au plus) : dites-la en deux fois.',
   erreur: 'La demande n’a pas abouti. Votre phrase reste ici : réessayez.',
 };
+export const DEJA_NOTEE = 'Cette phrase a déjà été notée ou abandonnée (autre onglet, ou appli fermée juste après) : rien de plus n’est écrit.';
+export const NON_GARDEE = 'Pas de réseau, et ce téléphone n’a pas pu garder la phrase : ne quittez pas cet écran, et renvoyez-la quand le réseau revient.';
 export const RIEN_COMPRIS = 'Aucune action reconnue dans cette phrase. Dites le geste, la culture et la planche : « semé du radis en E1, planche 3 ».';
 
 export const MESSAGES_MICRO: Readonly<Record<ErreurMicro, string>> = {
@@ -56,7 +58,7 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
     case 'date_future':
       return 'Ce jour n’est pas encore venu : quand est-ce que c’était ?';
     case 'date_incomprise':
-      return dit.quand == null ? 'Pour quel jour ? Choisissez-le.' : `Date${cite(dit.quand)} non comprise : choisissez le jour.`;
+      return dit.quand == null ? 'Pour quel jour ? Choisissez-le.' : `Quel jour exactement, pour${cite(dit.quand)} ?`;
     case 'date_discordante':
       return `Le jour et la date ne vont pas ensemble${dit.quand == null ? '' : ` (« ${dit.quand} »)`} : choisissez le bon.`;
     case 'fait_a_preciser':
@@ -65,6 +67,8 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
       return 'Une récolte ou un travail se note une fois fait : retirez la ligne, et dictez-la ce jour-là.';
     case 'semis_a_preciser':
       return 'Semis en place ou en pépinière ?';
+    case 'deja_dit':
+      return 'Le même geste est dit deux fois.';
     case 'serie_prevue':
       return 'Est-ce cette série ?';
     case 'itineraire_manquant':
