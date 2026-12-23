@@ -8,7 +8,8 @@
  */
 import { sql } from 'drizzle-orm';
 import { check, index, pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { utilisateur } from './schema.ts';
+import { ferme, utilisateur } from './schema.ts';
+import { ROLES_MEMBRE } from './valeurs.ts';
 
 export const securite = pgSchema('securite');
 
@@ -85,4 +86,46 @@ export const debitSynchro = securite.table(
     majLe: timestamp('maj_le', { withTimezone: true, mode: 'date' }).notNull(),
   },
   (t) => [index('debit_synchro_maj_idx').on(t.majLe)],
+);
+
+/** Ce que permet un lien d'accès : rejoindre une ferme, ou choisir un nouveau mot de passe. */
+export const SORTES_LIEN_ACCES = ['invitation', 'remise_a_zero'] as const;
+export type SorteLienAcces = (typeof SORTES_LIEN_ACCES)[number];
+
+/**
+ * Lien d'accès (T124) créé par le gérant et envoyé par lui : invitation d'une adresse dans la ferme
+ * avec un rôle (7 jours), ou remise à zéro du mot de passe d'un équipier (24 h). Usage unique.
+ * `jeton_hache` : empreinte SHA-256 du jeton ; le jeton lui-même n'est rendu qu'une fois, à la
+ * création, et n'est gardé nulle part. `cree_le` et `expire_le` viennent de l'horloge de l'API.
+ * Un lien en attente a `utilise_le` et `revoque_le` nuls et `expire_le` à venir ; ce qu'il permet
+ * est revérifié au moment de l'usage (apps/api/src/auth/liens.ts). Donnée personnelle (`email`) :
+ * effacé 30 jours après son échéance, à la création suivante. Jamais publiée ni exportée.
+ */
+export const lienAcces = securite.table(
+  'lien_acces',
+  {
+    id: uuid('id').primaryKey(),
+    sorte: text('sorte', { enum: SORTES_LIEN_ACCES }).notNull(),
+    fermeId: uuid('ferme_id')
+      .notNull()
+      .references(() => ferme.id),
+    /** Adresse normalisée (minuscules), comme `utilisateur.email`. */
+    email: text('email').notNull(),
+    role: text('role', { enum: ROLES_MEMBRE }).notNull(),
+    jetonHache: text('jeton_hache').notNull().unique(),
+    creePar: uuid('cree_par')
+      .notNull()
+      .references(() => utilisateur.id),
+    creeLe: timestamp('cree_le', { withTimezone: true, mode: 'date' }).notNull(),
+    expireLe: timestamp('expire_le', { withTimezone: true, mode: 'date' }).notNull(),
+    utiliseLe: timestamp('utilise_le', { withTimezone: true, mode: 'date' }),
+    revoqueLe: timestamp('revoque_le', { withTimezone: true, mode: 'date' }),
+  },
+  (t) => [
+    check('lien_acces_sorte', sql`${t.sorte} IN ('invitation', 'remise_a_zero')`),
+    check('lien_acces_role', sql`${t.role} IN ('gerant', 'equipier')`),
+    index('lien_acces_ferme_idx').on(t.fermeId),
+    index('lien_acces_cree_par_idx').on(t.creePar, t.creeLe),
+    index('lien_acces_expire_idx').on(t.expireLe),
+  ],
 );

@@ -256,13 +256,22 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T106](T106-irrigation-en-direct.md) | Irrigation en direct : l'application d'irrigation envoie, Planifications reçoit — **critique** | T57, T103, T09, T94 | à faire |
 | [T111](T111-arbres-haies-bassins.md) | Arbres, haies, bassins et cours : plan, import et 3D — **critique** | T95, T61, T101 | fait |
 | [T111b](T111b-retirer-arbres-groupe.md) | Plan : retirer des arbres par groupe, vider un grand plan (suite de T111) — **critique** | T111, T97 | à faire |
-| [T119](T119-3d-toucher-planche.md) | 3D : toucher une planche, voir ce qui y pousse, planter ici | T117, T12, T05 | à faire |
+| [T119](T119-3d-toucher-planche.md) | 3D : toucher une planche, voir ce qui y pousse, planter ici | T117, T12, T05 | fait |
 | [T120](T120-3d-voyager-dans-le-temps.md) | 3D : aller en avril prochain, voir ce qui est à prévoir (semences, plants) | T119 | à faire |
 | [T121](T121-3d-en-premier.md) | La 3D en premier : l'onglet Planches s'ouvre dessus, sans attendre | T119, T120 | à faire |
 | [T122](T122-3d-dans-la-ferme.md) | 3D : être dans la ferme, plus fluide et plus belle | T119 | à faire |
+| [T122a](T122a-cultures-naturelles.md) | 3D : des cultures qui ressemblent à des cultures, de loin comme de près | T119 | à faire |
+| [T122b](T122b-lumiere-iphone.md) | 3D : belle lumière, bel environnement, qualité juste sur iPhone 15 | T119 | fait |
+| [T122c](T122c-camera-allee.md) | 3D : descendre dans la ferme, à hauteur d'homme | T119, T122a, T122b | à faire |
+| [T124](T124-salaries-lien.md) | Un salarié rejoint la ferme par un lien, mot de passe remis à zéro par le propriétaire — **critique** | T94 | fait |
+| [T123](T123-sauvegardes-nuit.md) | Sauvegarde chiffrée chaque nuit, hors de Neon, restauration vérifiée — **critique** | T44 | fait |
+| [T123b](T123b-sauvegardes-pertes-partielles.md) | Sauvegardes : repérer une perte partielle, guide plus sûr (suites de T123) — **critique** | T123 | fait |
+| [T124b](T124b-reconnexion-sure.md) | Se reconnecter sans risque sur un téléphone partagé (suites de T124) — **critique** | T124 | à faire |
+| [T125](T125-retirer-membre.md) | Retirer un membre, changer son rôle, changer son mot de passe — **critique** | T124 | à faire |
+| [T126](T126-vol-camera-stable.md) | « Vue d'ensemble » part tout de suite (main verte) | T113 | fait |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
-**Ordre du 2026-12-22 (la 3D devient l'outil de travail)** : Théophane veut planifier dans la 3D plutôt que dans un tableau. T119, T120, T121, T122 dans cet ordre, l'un après l'autre (mêmes fichiers), puis la dictée (T107b, T105), dont le résultat se verra dans la 3D. T111b et tout nouveau décor passent après.
+**Ordre du 2026-12-22 (la 3D devient l'outil de travail)** : Théophane veut planifier dans la 3D plutôt que dans un tableau. T119, T122, T120, T121 dans cet ordre, l'un après l'autre (mêmes fichiers), et T123 (sauvegardes) en parallèle. Théophane a demandé de commencer le 22 décembre au soir, sans attendre la fin de la pause. Son téléphone est un iPhone 15 : la 3D y vise la qualité « Belle », puis la dictée (T107b, T105), dont le résultat se verra dans la 3D. T111b et tout nouveau décor passent après.
 
 **Ordre du 2026-12-21** : T117 d'abord (« plein d'informations à l'écran qui empêchent de naviguer », Théophane), puis T111.
 
