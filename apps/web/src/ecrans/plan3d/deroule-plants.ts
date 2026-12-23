@@ -180,11 +180,14 @@ export class AvancePlants {
     return plantsDeLaSemaine(entree);
   }
 
-  preparer(entree: EntreePlantsSemaine): void {
-    if (this.#entree !== null && concordent(this.#entree, entree)) return;
-    this.#plants = plantsDeLaSemaine(entree);
+  preparer(entree: EntreePlantsSemaine): readonly (PlantsPlanche | null)[] {
+    const pret = this.consulter(entree);
+    if (pret !== null) return pret;
+    const plants = plantsDeLaSemaine(entree);
+    this.#plants = plants;
     this.#entree = entree;
     this.#calculs += 1;
+    return plants;
   }
 
   /** Les plants préparés pour cette entrée, ou nul ; repris, ils sont oubliés. */

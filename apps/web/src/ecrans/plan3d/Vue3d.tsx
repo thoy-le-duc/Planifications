@@ -461,7 +461,6 @@ function Boites({ boites: panneaux, couleur, sol = false, ombres = false }: { re
       mesh.setMatrixAt(i, temporaire.matrix);
     });
     mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
     invalider();
   }, [panneaux, invalider]);
   if (panneaux.length === 0) return null;
@@ -1465,18 +1464,15 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     () => (sceneBrute === null || couche === null || occupations === null || lundi === undefined ? sceneBrute : couche.sceneSelonMode(sceneBrute, plan, occupations, couche.cultures, lundi as DateCalendaire, mode)),
     [sceneBrute, couche, occupations, plan, lundi, mode],
   );
-  // Un seul calcul de croissance par semaine affichée (ou par changement d'option ou de données), jamais à chaque image.
-  const plants = useMemo<readonly (PlantsPlanche | null)[] | null>(() => {
-    if (scene === null || couche === null || occupations === null || lundi === undefined) return null;
-    const entree = { scene, occupations, cultures: couche.cultures, jour: lundi as DateCalendaire, mode };
-    // Pendant la lecture, la semaine a souvent été calculée d'avance (au repos) : reprise telle quelle, sans
-    // effet de bord sur l'avance (un second appel, en StrictMode, rend le même tableau sans recalcul).
-    return couche.avance.plantsPour(entree);
-  }, [scene, couche, occupations, lundi, mode]);
-  const partages = useMemo(
-    () => (scene === null || couche === null || occupations === null || lundi === undefined || familles ? null : couche.partages({ scene, occupations, cultures: couche.cultures, jour: lundi as DateCalendaire, mode })),
-    [scene, couche, occupations, lundi, mode, familles],
+  const entree = useMemo(
+    () => (scene === null || couche === null || occupations === null || lundi === undefined ? null : { scene, occupations, cultures: couche.cultures, jour: lundi as DateCalendaire, mode }),
+    [scene, couche, occupations, lundi, mode],
   );
+  // Un seul calcul de croissance par semaine affichée (ou par changement d'option ou de données), jamais à chaque image.
+  // Pendant la lecture, la semaine a souvent été calculée d'avance (au repos) : reprise telle quelle, sans
+  // effet de bord sur l'avance (un second appel, en StrictMode, rend le même tableau sans recalcul).
+  const plants = useMemo<readonly (PlantsPlanche | null)[] | null>(() => (entree === null || couche === null ? null : couche.avance.plantsPour(entree)), [entree, couche]);
+  const partages = useMemo(() => (entree === null || couche === null || familles ? null : couche.partages(entree)), [entree, couche, familles]);
   // T59 : pendant la lecture, la semaine suivante se calcule quand le navigateur est au repos, pas au changement de semaine.
   useEffect(() => {
     if (!enLecture || couche === null || occupations === null || geometrie === null) return undefined;
@@ -1486,9 +1482,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     return auRepos(() => {
       const jour = lundiSuivant as DateCalendaire;
       const e = { scene: couche.sceneSelonMode(sceneDeLaSemaine(geometrie, plan, suivante), plan, occupations, couche.cultures, jour, mode), occupations, cultures: couche.cultures, jour, mode };
-      couche.avance.preparer(e);
+      const prets = couche.avance.preparer(e);
       // T132 : les partages et l'aspect des cultures aussi.
-      if (!familles) couche.naturel.prevoir(e.scene, couche.avance.plantsPour(e), couche.partages(e));
+      if (!familles) couche.naturel.prevoir(e.scene, prets, couche.partages(e));
     });
   }, [enLecture, couche, occupations, geometrie, plan, semaineBornee, mode, familles]);
   const rendu = couche?.rendu ?? null;
