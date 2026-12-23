@@ -44,8 +44,13 @@ const PENCHE_MAX = 0.9;
 const PAS_CLAVIER_M = 0.5;
 const PAS_CLAVIER_RAD = 0.12;
 const METRES_PAR_CRAN = 0.005;
-/** Une image très en retard ne fait pas un bond. */
-const IMAGE_MAX_S = 0.05;
+/** Touche tenue : elle se répète, le pas raccourcit. */
+const PAS_REPETE_M = 0.15;
+/** Un cran de molette, au plus. */
+const CRAN_MAX_M = 0.35;
+/** Le fondu, comme dans ./a-pied.css, et le message, à l'écran (ms). */
+const FONDU_MS = 300;
+const MESSAGE_MS = 5000;
 
 const estNotre = (etat: unknown): boolean => typeof etat === 'object' && etat !== null && 'planifAPied' in etat;
 
@@ -53,6 +58,9 @@ export function useAPied(proprietes: ProprietesAPied): APied {
   const { toileRef, piloteRef, marcheRef } = proprietes;
   const [actif, setActif] = useState(false);
   const [aide, setAide] = useState(false);
+  /** Numéro du fondu en cours (0 : aucun). */
+  const [fondu, setFondu] = useState(0);
+  const [message, setMessage] = useState(false);
   const regard = useRef<Regard>({ x: 0, z: 0, cap: 0, inclinaison: 0 });
   const recents = useRef(proprietes);
   useLayoutEffect(() => {
@@ -72,7 +80,11 @@ export function useAPied(proprietes: ProprietesAPied): APied {
         if (marcheRef.current === null) window.history.pushState({ planifAPied: true }, '');
         marcheRef.current = {
           pose: () => poseDe(recents.current.monde, regard.current),
-          trajet: (a, b, ms) => trajet(recents.current.monde, a, b, ms),
+          trajet: (a, b, ms) => {
+            const t = trajet(recents.current.monde, a, b, ms);
+            if (t.fondu === true) setFondu((n) => n + 1);
+            return t;
+          },
           fin: () => {
             setActif(false);
             if (estNotre(window.history.state)) window.history.back();
@@ -80,6 +92,7 @@ export function useAPied(proprietes: ProprietesAPied): APied {
         };
         return poseDe(m, r);
       });
+      setMessage(!pose);
       if (!pose) return false;
       setActif(true);
       setAide(true);
@@ -108,11 +121,12 @@ export function useAPied(proprietes: ProprietesAPied): APied {
       setAide(false);
       piloteRef.current?.(null);
     };
-    // Doigt tenu : on marche à chaque image, et seulement alors.
+    // On avance à chaque image, tant que le doigt en demande, et seulement alors.
     const marcher = (t: number): void => {
       image = 0;
-      if (geste.vitesse === 0) return;
-      bouger({ avance: geste.vitesse * Math.min(IMAGE_MAX_S, (t - avant) / 1000), tourne: 0, penche: 0 });
+      const avance = geste.image(Math.max(1, t - avant) / 1000);
+      if (avance === 0) return;
+      bouger({ avance, tourne: 0, penche: 0 });
       avant = t;
       image = requestAnimationFrame(marcher);
     };
@@ -120,15 +134,18 @@ export function useAPied(proprietes: ProprietesAPied): APied {
       const surToile = e.target === toileRef.current;
       // Un second doigt compte où qu'il se pose sur la scène ; le premier, sur la ferme seulement.
       if (enVol() || e.button !== 0 || (e.isPrimary && !surToile)) return;
+      // Un nouveau premier doigt : le précédent s'est levé sans que le téléphone le dise.
+      if (e.isPrimary) geste.annule();
       // T119 : au doigt, 10 px ; à la souris, ou relayé depuis un nom (déjà un glissé), 4.
       geste.pose(e.pointerId, e.clientX, e.clientY, e.pointerType === 'touch' && e.isTrusted ? 10 : 4);
       if (surToile) toileRef.current?.setPointerCapture(e.pointerId);
     };
     const bouge = (e: PointerEvent): void => {
       const m = geste.bouge(e.pointerId, e.clientX, e.clientY);
-      if (m !== null) bouger(m);
-      if (geste.vitesse !== 0 && image === 0) {
-        avant = performance.now();
+      if (m === null) return;
+      bouger({ ...m, avance: 0 });
+      if (m.avance !== 0 && image === 0) {
+        avant = performance.now() - 16;
         image = requestAnimationFrame(marcher);
       }
     };
@@ -140,7 +157,7 @@ export function useAPied(proprietes: ProprietesAPied): APied {
     };
     const molette = (e: WheelEvent): void => {
       e.preventDefault();
-      bouger({ avance: -e.deltaY * METRES_PAR_CRAN, tourne: 0, penche: 0 });
+      bouger({ avance: Math.min(CRAN_MAX_M, Math.max(-CRAN_MAX_M, -e.deltaY * METRES_PAR_CRAN)), tourne: 0, penche: 0 });
     };
     const touches: Readonly<Record<string, Mouvement>> = {
       ArrowUp: { avance: PAS_CLAVIER_M, tourne: 0, penche: 0 },
@@ -153,7 +170,7 @@ export function useAPied(proprietes: ProprietesAPied): APied {
       const m = Object.hasOwn(touches, e.key) ? touches[e.key] : undefined;
       if (e.key === 'Escape') remonter();
       else if (m === undefined) return;
-      else bouger(m);
+      else bouger(e.repeat ? { ...m, avance: Math.sign(m.avance) * PAS_REPETE_M } : m);
       e.preventDefault();
     };
     const retour = (e: PopStateEvent): void => {
@@ -168,6 +185,7 @@ export function useAPied(proprietes: ProprietesAPied): APied {
     window.addEventListener('popstate', retour);
     // Appli mise de côté doigt posé : on ne marche plus.
     window.addEventListener('blur', annule);
+    document.addEventListener('visibilitychange', annule);
     return () => {
       cancelAnimationFrame(image);
       hote.removeEventListener('pointerdown', bas);
@@ -178,8 +196,28 @@ export function useAPied(proprietes: ProprietesAPied): APied {
       hote.removeEventListener('keydown', touche);
       window.removeEventListener('popstate', retour);
       window.removeEventListener('blur', annule);
+      document.removeEventListener('visibilitychange', annule);
     };
   }, [actif, marcheRef, piloteRef, toileRef, remonter]);
+
+  useEffect(() => {
+    if (fondu === 0) return undefined;
+    const id = window.setTimeout(() => {
+      setFondu(0);
+    }, FONDU_MS);
+    return () => {
+      window.clearTimeout(id);
+    };
+  }, [fondu]);
+  useEffect(() => {
+    if (!message) return undefined;
+    const id = window.setTimeout(() => {
+      setMessage(false);
+    }, MESSAGE_MS);
+    return () => {
+      window.clearTimeout(id);
+    };
+  }, [message]);
 
   // La toile est refaite quand la qualité change : l'état y est réécrit à chaque rendu.
   useEffect(() => {
@@ -198,7 +236,7 @@ export function useAPied(proprietes: ProprietesAPied): APied {
     [marcheRef],
   );
 
-  const commandes = actif ? (
+  const auSol = actif ? (
     <div className="plan3d-a-pied">
       <button type="button" data-testid="remonter-3d" onClick={remonter}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -213,5 +251,16 @@ export function useAPied(proprietes: ProprietesAPied): APied {
       )}
     </div>
   ) : null;
+  const commandes = (
+    <>
+      {fondu !== 0 && <div key={fondu} data-testid="fondu-3d" aria-hidden="true" className="plan3d-fondu" />}
+      {auSol}
+      {message && (
+        <p role="status" data-testid="message-a-pied-3d" className="plan3d-message-a-pied">
+          Pas de place où se poser ici
+        </p>
+      )}
+    </>
+  );
   return { actif, entrer, commandes };
 }

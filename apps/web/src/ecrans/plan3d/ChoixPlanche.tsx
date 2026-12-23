@@ -122,8 +122,7 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
     toileRef, piloteRef, marcheRef, surTap: (e) => toucherRef.current?.(e, null) });
   const voirDePres = (sorte: 'planche' | 'zone', id: string): void => {
     setChoisie(null);
-    // Nulle part où se poser (planche hors de la ferme placée) : la vue d'au-dessus.
-    if (!aPied.entrer({ sorte, id })) piloteRef.current?.({ sorte, id });
+    aPied.entrer({ sorte, id });
   };
   useVoirDePres((zoneId) => {
     voirDePres('zone', zoneId);

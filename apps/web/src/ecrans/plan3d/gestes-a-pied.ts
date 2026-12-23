@@ -18,6 +18,8 @@ export interface GesteAPied {
   /** Le doigt se lève ; vrai : c'était un tap. */
   leve: (id: number) => boolean;
   annule: () => void;
+  /** Mètres à faire à cette image (`dtS` secondes après la précédente) : ce que le doigt a demandé et la marche, plafonnés. */
+  image: (dtS: number) => number;
   /** Vitesse (m/s) tant que le doigt reste loin de son départ, après un glissé vers le haut ou le bas. */
   readonly vitesse: number;
 }
@@ -32,6 +34,13 @@ const REPOS_PX = 40;
 const VITESSE_PAR_PX = 0.02;
 const VITESSE_MAX = 2.2;
 const VITESSE_RECUL = 1.2;
+/** Un coup de doigt n'est pas un bond : au plus cette allure (m/s), et cette avance gardée en réserve (m). */
+const ALLURE_MAX = 7;
+const RESERVE_MAX_M = 1.5;
+/** Une image très en retard compte pour celle-ci. */
+const IMAGE_MAX_S = 0.05;
+
+const borne = (v: number, max: number): number => Math.min(max, Math.max(-max, v));
 
 export function creerGeste(): GesteAPied {
   const doigts = new Map<number, { x: number; y: number }>();
@@ -39,6 +48,16 @@ export function creerGeste(): GesteAPied {
   let mode: 'attente' | 'tete' | 'marche' | 'deux' | 'fini' = 'attente';
   let depart = { x: 0, y: 0, seuil: 0 };
   let vitesse = 0;
+  /** Ce que le doigt a demandé et qui n'est pas encore fait ; perdu quand il se lève. */
+  let reste = 0;
+  const demander = (m: Mouvement): Mouvement => {
+    reste = borne(reste + m.avance, RESERVE_MAX_M);
+    return m;
+  };
+  const arreter = (): void => {
+    vitesse = 0;
+    reste = 0;
+  };
   const ecart = (): number => {
     const [a, b] = [...doigts.values()];
     return a === undefined || b === undefined ? 0 : Math.hypot(a.x - b.x, a.y - b.y);
@@ -54,7 +73,7 @@ export function creerGeste(): GesteAPied {
       }
       doigts.set(id, { x, y });
       if (doigts.size > 1) mode = doigts.size === 2 && mode !== 'fini' ? 'deux' : 'fini';
-      vitesse = 0;
+      arreter();
     },
     bouge(id, x, y) {
       const d = doigts.get(id);
@@ -65,7 +84,7 @@ export function creerGeste(): GesteAPied {
         d.x = x;
         d.y = y;
         // Chaque doigt compte pour moitié : les deux ensemble avancent comme un seul.
-        return { avance: ((ecart() - avant - dy) / 2) * METRES_PAR_PX, tourne: 0, penche: 0 };
+        return demander({ avance: ((ecart() - avant - dy) / 2) * METRES_PAR_PX, tourne: 0, penche: 0 });
       }
       if (mode === 'attente') {
         const [dx, dy] = [x - depart.x, y - depart.y];
@@ -84,19 +103,25 @@ export function creerGeste(): GesteAPied {
       const loin = depart.y - y;
       const v = Math.max(0, Math.abs(loin) - REPOS_PX) * VITESSE_PAR_PX;
       vitesse = loin > 0 ? Math.min(VITESSE_MAX, v) : -Math.min(VITESSE_RECUL, v);
-      return { avance: -dy * METRES_PAR_PX, tourne: dx * RADIANS_PAR_PX * PART_EN_MARCHE, penche: 0 };
+      return demander({ avance: -dy * METRES_PAR_PX, tourne: dx * RADIANS_PAR_PX * PART_EN_MARCHE, penche: 0 });
     },
     leve(id) {
       if (!doigts.delete(id)) return false;
       const tap = mode === 'attente';
-      vitesse = 0;
+      arreter();
       mode = 'fini';
       return tap;
     },
     annule() {
       doigts.clear();
-      vitesse = 0;
+      arreter();
       mode = 'fini';
+    },
+    image(dtS) {
+      const dt = Math.min(IMAGE_MAX_S, dtS);
+      const part = borne(reste, ALLURE_MAX * dt);
+      reste -= part;
+      return borne(part + vitesse * dt, ALLURE_MAX * dt);
     },
   };
 }

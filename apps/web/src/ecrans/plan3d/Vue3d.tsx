@@ -22,7 +22,7 @@
  */
 import { extend, flushSync, useFrame, useThree, type RootState } from '@react-three/fiber';
 import { Component, lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type RefObject, type ReactNode } from 'react';
-import { Color, DirectionalLight, DoubleSide, Fog, HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, Vector2 } from 'three';
+import { Color, DirectionalLight, DoubleSide, Fog, FrontSide, HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, Vector2 } from 'three';
 import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
 import { COULEUR_LUEUR_CHAUFFAGE_3D, COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
@@ -32,7 +32,7 @@ import type { Eclairages } from './eclairages.ts';
 import { boiteDe, cadrage, demarrerVol, empriseDe, poseAu, pointsDeFerme, porteeDe, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
 import { vueOuverture } from './vue-ouverture.ts';
 import { imageANoter } from './balancement.ts';
-import { opaciteBache, piecesDetail } from './detail-abris.ts';
+import { opaciteBache, piecesDetail, serreAutour } from './detail-abris.ts';
 import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limitesDeBandes } from './formes.ts';
 import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
 import type { Lumiere } from './lumiere.ts';
@@ -554,7 +554,9 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const mBaches = useRef<InstancedMesh>(null);
   const mMurs = useRef<InstancedMesh>(null);
   const mStructure = useRef<InstancedMesh>(null);
-  const structure = useMemo(() => [...piecesDeStructure(serres), ...piecesDetail(serres)], [serres]);
+  // T122c : à pied, les portes de la serre où l'on est (ou que l'on approche) sont ouvertes.
+  const [ouverte, setOuverte] = useState<string | null>(null);
+  const structure = useMemo(() => [...piecesDeStructure(serres), ...piecesDetail(serres, ouverte)], [serres, ouverte]);
   // T102 : la bâche s'éclaircit quand la caméra approche (sauf sous le filtre « Serres », qui a besoin d'une teinte lisible).
   const matBache = useRef<(MeshStandardMaterial & MeshLambertMaterial) | null>(null);
   const mToits = useRef<InstancedMesh>(null);
@@ -619,14 +621,22 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   }, [serres, volumes, structure, couleurs, formes, invalider]);
 
   useFrame(({ camera }) => {
+    setOuverte(serreAutour(serres, camera.position, 5));
     if (couleurs !== null || serres.length === 0) return;
     let distance = Infinity;
     for (const b of serres) {
       const horizontale = Math.max(0, Math.hypot(camera.position.x - b.x, camera.position.z - b.z) - Math.max(b.largeur, b.profondeur) / 2);
       distance = Math.min(distance, Math.hypot(horizontale, camera.position.y));
     }
-    const o = opaciteBache(Math.max(opacite, OPACITE_BACHE_RENDUE), distance);
-    if (matBache.current !== null) matBache.current.opacity = o;
+    const m = matBache.current;
+    if (m === null) return;
+    // T122c : de l'intérieur, la bâche se voit : un voile laiteux à travers lequel on devine le ciel.
+    const dedans = serreAutour(serres, camera.position, 0) !== null;
+    m.opacity = dedans ? 0.24 : opaciteBache(Math.max(opacite, OPACITE_BACHE_RENDUE), distance);
+    if (dedans === (m.side === DoubleSide)) return;
+    m.side = dedans ? DoubleSide : FrontSide;
+    m.emissive.set(dedans ? 0x9aa3a8 : 0);
+    m.needsUpdate = true;
   });
 
   // T58 : filtre « Serres » allumé : bâches teintées par instance (matériau blanc), plus opaques ;
@@ -919,6 +929,8 @@ function Camera({
       const v = enVol.current;
       return v === null ? (marcheRef.current?.pose() ?? poseDeOrbite()) : poseDuVol(v);
     };
+    /** T122c : au sol, ou en train d'en remonter : l'orbite n'écoute pas les gestes (elle figerait la vue près du sol). */
+    const auSol = (): boolean => marcheRef.current !== null || enVol.current?.trajet !== undefined;
     /** Le geste de l'utilisateur reprend la main : le vol s'arrête là où il en est. */
     const arreterVol = () => {
       if (enVol.current === null) return;
@@ -1000,7 +1012,7 @@ function Camera({
 
     let pointeur: { id: number; x: number; y: number; x0: number; y0: number; glisse: boolean; seuil: number } | null = null;
     const bas = (e: PointerEvent) => {
-      if (!e.isPrimary || e.button !== 0 || marcheRef.current !== null) return;
+      if (!e.isPrimary || e.button !== 0 || auSol()) return;
       // Un clic (T29) est un appui relâché sans avoir glissé de plus que le seuil.
       pointeur = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, glisse: false, seuil: seuilDeGlisse(e.pointerType, e.isTrusted) };
       toile.setPointerCapture(e.pointerId);
@@ -1016,7 +1028,7 @@ function Camera({
       return a === undefined || b === undefined ? 0 : Math.hypot(a.x - b.x, a.y - b.y);
     };
     const doigtPose = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse' || marcheRef.current !== null) return;
+      if (e.pointerType === 'mouse' || auSol()) return;
       if (doigts.size === 0) apresPincement = false;
       doigts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (doigts.size !== 2) return;
@@ -1074,7 +1086,7 @@ function Camera({
       if (clic) cliquer(e);
     };
     const molette = (e: WheelEvent) => {
-      if (marcheRef.current !== null) return;
+      if (auSol()) return;
       e.preventDefault();
       arreterVol();
       o.distance = Math.min(Math.max(distanceDepart * 3, o.distance), Math.max(Math.min(distanceDepart * 0.15, o.distance), o.distance * Math.exp(e.deltaY * 0.001)));
@@ -1102,7 +1114,7 @@ function Camera({
     };
     const touche = (e: KeyboardEvent) => {
       const action = Object.hasOwn(actions, e.key) ? actions[e.key] : undefined;
-      if (action === undefined || marcheRef.current !== null) return;
+      if (action === undefined || auSol()) return;
       arreterVol();
       action();
       e.preventDefault();

@@ -197,7 +197,7 @@ test('T122c : un geste pendant la remontée ne fige pas la vue ; sous serre, un 
   const boites = await Promise.all([page.getByTestId(A.remonter), page.getByTestId('retour-2d'), page.getByTestId('afficher-3d')].map((l) => l.boundingBox()));
   const [r] = boites;
   for (const b of boites.slice(1)) {
-    if (r === undefined || r === null || b === undefined || b === null) throw new Error('bouton absent');
+    if (r === undefined || r === null || b === null) throw new Error('bouton absent');
     expect(r.x + r.width <= b.x || b.x + b.width <= r.x || r.y + r.height <= b.y || b.y + b.height <= r.y, 'boutons séparés').toBe(true);
   }
   await page.setViewportSize({ width: 393, height: 852 });

@@ -46,6 +46,8 @@ export interface PoseVue extends Pose {
 export interface Trajet {
   readonly dureeMs: number;
   readonly au: (ecouleMs: number) => PoseVue;
+  /** Le chemin passerait à travers une bâche ou un bâtiment : on change de place au milieu d'un fondu. */
+  readonly fondu?: boolean;
 }
 
 /** Un rectangle au sol, tourné ; `rx`, `rz` : ses demi-côtés. */
@@ -218,53 +220,64 @@ export function avancer(monde: Monde, de: PointSol, dx: number, dz: number): Poi
 
 // ── Se poser ─────────────────────────────────────────────────────────────────────────────────
 
+/** Le point est dans le rectangle élargi de `m` : sans racine ni objet, il est lu des milliers de fois par recherche. */
+function dansRect(r: Rect, p: PointSol, m: number): boolean {
+  const dx = p.x - r.x;
+  const dz = p.z - r.z;
+  return Math.abs(dx * r.cos - dz * r.sin) < r.rx + m && Math.abs(dx * r.sin + dz * r.cos) < r.rz + m;
+}
+
 /** Un pied se pose là : hors de toute planche (basse ou haute) et loin de tout obstacle. */
-const posable = (monde: Monde, p: PointSol): boolean => monde.planches.every((l) => ecartA(l, p).d >= 0.1) && monde.obstacles.every((o) => enfonce(o, p) === 0);
-/** Une paroi ou un mur sépare les deux points. */
-function separes(monde: Monde, a: PointSol, b: PointSol): boolean {
-  const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.08);
-  for (let i = 0; i <= n; i += 1) {
-    const p = { x: a.x + ((b.x - a.x) * i) / n, z: a.z + ((b.z - a.z) * i) / n };
-    if (monde.parois.some((o) => ecartA(o, p).d < 0)) return true;
-  }
-  return false;
+const posable = (monde: Pick<Monde, 'planches' | 'obstacles'>, p: PointSol): boolean => !monde.planches.some((l) => dansRect(l, p, 0.1 - TOLERANCE)) && !monde.obstacles.some((o) => dansRect(o, p, o.marge));
+/** La serre ou le bâtiment qui contient la planche : on y reste. */
+const abriDe = (monde: Monde, lit: Rect): Rect | undefined => monde.batiments.find((b) => dansRect(b, lit, 0));
+/** Une paroi ou un mur coupe la ligne droite entre les deux points. */
+function separes(parois: readonly Rect[], a: PointSol, b: PointSol): boolean {
+  const vers = { x: b.x - a.x, y: 0, z: b.z - a.z };
+  return parois.some((o) => (entree(o, 1, { ...a, y: 0.5 }, vers) ?? Infinity) <= 1);
 }
 
 /** On se tient à tant du milieu de la planche, et on regarde ce milieu : la planche file devant soi. */
 const RECUL_M = 4;
 /** Largeur d'allée utile à côté d'une planche. */
 const ALLEE_MAX_M = 1.2;
+/** Plus près d'une paroi que cela, on la choisit en dernier. */
+const CONTRE_PAROI_M = 0.8;
 
 const regardVers = (monde: Monde, p: PointSol, vise: PointSol): Regard => {
   const d = Math.max(0.5, Math.hypot(vise.x - p.x, vise.z - p.z));
   return { x: p.x, z: p.z, cap: Math.atan2(vise.x - p.x, vise.z - p.z), inclinaison: Math.max(-0.9, -Math.atan2(hauteurOeil(monde, p) - 0.4, d)) };
 };
 
-/** Le point posable le plus près de `de`, du même côté des parois. */
+/** On ne cherche pas plus loin (m) : au-delà, ce n'est plus « près de la planche ». */
+const RECHERCHE_M = 12;
+
+/** Le point posable le plus près de `de`, du même côté des parois ; seuls comptent les voisins. */
 function pointLibre(monde: Monde, de: PointSol): PointSol | null {
-  for (let r = 0; r <= 40; r += 0.25) {
-    const n = Math.max(1, Math.ceil((2 * Math.PI * r) / 0.5));
+  const proche = (r: Rect): boolean => ecartA(r, de).d < RECHERCHE_M + 1;
+  const voisins = { planches: monde.planches.filter(proche), obstacles: monde.obstacles.filter((o) => ecartA(o, de).d < RECHERCHE_M + o.marge) };
+  const parois = monde.parois.filter(proche);
+  for (let r = 0; r <= RECHERCHE_M; r += 0.5) {
+    const n = Math.max(1, Math.ceil((2 * Math.PI * r) / 0.9));
     for (let k = 0; k < n; k += 1) {
       const p = { x: de.x + r * Math.cos((2 * Math.PI * k) / n), z: de.z + r * Math.sin((2 * Math.PI * k) / n) };
-      if (posable(monde, p) && !separes(monde, de, p)) return p;
+      if (posable(voisins, p) && !separes(parois, de, p)) return p;
     }
   }
   return null;
 }
 
-export function regardPlanche(monde: Monde, id: string, cap: number): Regard | null {
-  const lit = monde.planches.find((l) => l.id === id);
-  if (lit === undefined) return null;
-  const recul = borne(lit.rx - 0.3, 0, RECUL_M);
+/** À côté de la planche, dans la bande libre qui la borde. */
+function posteDeCote(monde: Monde, lit: Rect, recul: number, cap: number): PointSol | null {
+  const abri = abriDe(monde, lit);
   let meilleur: { readonly p: PointSol; readonly note: number } | null = null;
   for (const bout of [-1, 1]) {
     for (const cote of [-1, 1]) {
-      // La bande libre qui borde la planche de ce côté : son début et sa fin.
       let [debut, fin] = [-1, -1];
       for (let e = 0.1; e <= ALLEE_MAX_M + TOLERANCE; e += 0.05) {
         const p = versScene(lit, bout * recul, cote * (lit.rz + e));
-        // Une paroi, et c'est déjà dehors.
-        if (monde.parois.some((o) => ecartA(o, p).d < 0)) break;
+        // Une paroi, et c'est déjà dehors (la planche elle-même peut mordre sur l'arrondi de la bâche).
+        if (monde.parois.some((o) => ecartA(o, p).d < 0) || (abri !== undefined && !dansRect(abri, p, 0))) break;
         if (posable(monde, p)) {
           if (debut < 0) debut = e;
           fin = e;
@@ -272,14 +285,43 @@ export function regardPlanche(monde: Monde, id: string, cap: number): Regard | n
       }
       if (debut < 0 || debut > 0.6) continue;
       const p = versScene(lit, bout * recul, cote * (lit.rz + Math.min(0.6, (debut + fin) / 2)));
-      const { cap: vers } = regardVers(monde, p, lit);
+      // Contre la bâche, les arceaux barreraient l'écran : la planche de rive se regarde depuis l'intérieur.
+      const bord = monde.parois.some((o) => ecartA(o, p).d < CONTRE_PAROI_M);
       // Une vraie allée d'abord, dans le sens où l'on regardait déjà.
-      const note = Math.min(fin - debut, 0.6) + 2 * Math.cos(vers - cap);
+      const note = Math.min(fin - debut, 0.6) + 2 * Math.cos(regardVers(monde, p, lit).cap - cap) - (bord ? 1 : 0);
       if (meilleur === null || note > meilleur.note) meilleur = { p, note };
     }
   }
-  const p = meilleur?.p ?? pointLibre(monde, lit);
-  return p === null ? null : regardVers(monde, p, lit);
+  return meilleur?.p ?? null;
+}
+
+/** Planches collées : au bout de la planche, qui file devant soi. */
+function posteAuBout(monde: Monde, lit: Rect, cap: number): Regard | null {
+  const sens = Math.sin(cap) * lit.cos - Math.cos(cap) * lit.sin >= 0 ? -1 : 1;
+  const abri = abriDe(monde, lit);
+  for (const bout of [sens, -sens]) {
+    const fin = versScene(lit, bout * lit.rx, 0);
+    for (let e = 0.2; e <= 1.5; e += 0.1) {
+      const p = versScene(lit, bout * (lit.rx + e), 0);
+      if (posable(monde, p) && !separes(monde.parois, fin, p) && (abri === undefined || dansRect(abri, p, 0))) return regardVers(monde, p, versScene(lit, bout * Math.max(0, lit.rx - RECUL_M), 0));
+    }
+  }
+  return null;
+}
+
+/** Aucune place : sur la couture entre deux planches, du côté sans paroi ; à défaut, dans la planche. */
+function posteFaute(monde: Monde, lit: Rect, recul: number): PointSol {
+  const essais = [-1, 1].flatMap((bout) => [1, -1].map((cote) => versScene(lit, bout * recul, cote * (lit.rz + 0.03))));
+  return essais.find((p) => monde.parois.every((o) => enfonce(o, p) === 0)) ?? versScene(lit, -recul, 0);
+}
+
+export function regardPlanche(monde: Monde, id: string, cap: number): Regard | null {
+  const lit = monde.planches.find((l) => l.id === id);
+  if (lit === undefined) return null;
+  const recul = borne(lit.rx - 0.3, 0, RECUL_M);
+  const cote = posteDeCote(monde, lit, recul, cap);
+  if (cote !== null) return regardVers(monde, cote, lit);
+  return posteAuBout(monde, lit, cap) ?? regardVers(monde, pointLibre(monde, lit) ?? posteFaute(monde, lit, recul), lit);
 }
 
 export function regardZone(monde: Monde, zoneId: string, cap: number): Regard | null {
@@ -321,17 +363,18 @@ export function viseeDe({ position: p, cible: c }: Pose): { readonly cap: number
   return { cap: Math.atan2(dx, dz), inclinaison: Math.atan2(dy, plat), d: Math.hypot(plat, dy) };
 }
 
-/** Le vol traverse un bâtiment plein, ou une paroi s'il reste au ras du sol. */
+/** Le vol traverse un bâtiment, plein ou bâché ; au ras du sol, une paroi. */
 function traverse(monde: Monde, au: (t: number) => Point3, auSol: boolean): boolean {
-  let avant: PointSol = au(0);
+  if (auSol && separes(monde.parois, au(0), au(1))) return true;
   for (let i = 1; i <= 60; i += 1) {
     const p = au(i / 60);
-    if (monde.batiments.some((b) => b.plein && p.y < b.hauteur + 0.3 && ecartA(b, p).d < 0.3)) return true;
-    if (auSol && separes(monde, avant, p)) return true;
-    avant = p;
+    if (monde.batiments.some((b) => (b.plein || !auSol) && p.y < b.hauteur + 0.3 && ecartA(b, p).d < 0.3)) return true;
   }
   return false;
 }
+
+/** Durée d'un fondu : on change de place au milieu, l'écran couvert. */
+const FONDU_MS = 300;
 
 /**
  * Le regard tourne en angles (jamais de bascule), par le plus court. En descendant, on vient d'abord
@@ -349,7 +392,11 @@ export function trajet(monde: Monde, depart: PoseVue, arrivee: PoseVue, dureeMs:
   const tour = Math.atan2(Math.sin(vb.cap - va.cap), Math.cos(vb.cap - va.cap));
   const [ca, cb] = [depart.champ ?? CHAMP_EN_HAUT, arrivee.champ ?? CHAMP_EN_HAUT];
   const auSol = Math.max(a.y, b.y) < HAUTEUR_OEIL_M + 0.5;
-  const duree = dureeMs > 0 && traverse(monde, lieu, auSol) ? 0 : dureeMs;
+  let duree = dureeMs;
+  if (dureeMs > 0 && traverse(monde, lieu, auSol)) {
+    if (!auSol) return { dureeMs: FONDU_MS, fondu: true, au: (ms) => (ms < FONDU_MS / 2 ? depart : arrivee) };
+    duree = 0;
+  }
   return {
     dureeMs: duree,
     au: (ecouleMs) => {

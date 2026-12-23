@@ -29,7 +29,8 @@
   font-size: 16px;
 }
 
-.plan3d-a-pied p {
+.plan3d-a-pied p,
+.plan3d-message-a-pied {
   max-width: 260px;
   margin: 0;
   padding: var(--espace-s) var(--espace-m);
@@ -39,4 +40,41 @@
   font-size: 15px;
   font-weight: 600;
   text-align: center;
+}
+
+.plan3d-message-a-pied {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--barre-3d, 0px) + var(--espace-m));
+  z-index: 6;
+  transform: translateX(-50%);
+}
+
+/* Écran étroit : « Plan » et « Afficher » prennent toute la première ligne. */
+@media (max-width: 380px) {
+  .plan3d-a-pied {
+    top: calc(var(--espace-s) + 56px);
+  }
+}
+
+/* À travers la bâche d'une serre : l'écran se couvre, la caméra change de place, il se découvre (FONDU_MS, ./APied.tsx). */
+.plan3d-fondu {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: var(--couleur-fond);
+  pointer-events: none;
+  animation: plan3d-fondu 300ms linear both;
+}
+
+@keyframes plan3d-fondu {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  40%,
+  65% {
+    opacity: 1;
+  }
 }
