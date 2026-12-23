@@ -138,6 +138,8 @@ export interface CultureDePlanche {
   readonly ecartEntreRangsM?: number;
   /** T46 : rangs de la densité, lus seulement avec l'écart saisi (sans lui, la largeur décide, comme en T32b). */
   readonly rangsParPlanche?: number;
+  /** T122a : rangs de la densité, écart saisi ou non ; lus par le peuplement au naturel seulement. */
+  readonly rangsSemes?: number;
 }
 
 export interface EntreePlants {
@@ -182,6 +184,21 @@ export interface PlantsPlanche {
   readonly positions: readonly { readonly x: number; readonly z: number }[];
   /** T46 : centre de chaque ligne de rang (sillon, goutte-à-goutte), le long de la planche ; vide sans écart saisi ou sur une gouttière. */
   readonly lignesRangs: readonly { readonly x: number; readonly z: number }[];
+  /** T122a : ce qu'il faut pour peupler la planche à l'écartement réel (./peuplement.ts). */
+  readonly semis?: Semis;
+}
+
+/** T122a : la culture telle qu'elle est plantée, sans plafond de dessin. */
+export interface Semis {
+  readonly espece: string;
+  readonly ecartM: number;
+  /** Place de chaque rang en travers de la planche (m, depuis son milieu). */
+  readonly rangs: readonly number[];
+  readonly quinconce: boolean;
+  /** Largeur d'un plant adulte en travers (m). */
+  readonly largeurAdulteM: number;
+  /** Part de la hauteur adulte atteinte, de 0 à 1. */
+  readonly croissance: number;
 }
 
 export interface GroupeInstances {
@@ -251,6 +268,9 @@ export function plantsDePlanche(entree: EntreePlants): PlantsPlanche | null {
   // centrés ; quand ils ne tiennent pas, tous resserrés régulièrement pour que le feuillage du bord reste sur la planche.
   const pas = rangs > 1 ? Math.min(e, (volume.largeur - largeurAdulte) / (rangs - 1)) : 0;
   const dzs = Array.from({ length: rangs }, (_, r) => (e > 0 ? (r - (rangs - 1) / 2) * pas : ((r + 0.5) / rangs - 0.5) * volume.largeur));
+  // T122a : au naturel, les rangs de l'itinéraire, même sans écart saisi (la largeur ne décide qu'à défaut).
+  const nSemes = culture.rangsSemes ?? 0;
+  const rangsSemes = e > 0 || nSemes < 1 ? dzs : Array.from({ length: nSemes }, (_, r) => ((r + 0.5) / nSemes - 0.5) * volume.largeur);
   const positions = positionsDe(volume, dzs, parRang, quinconce);
   const surelevationM = surelevationHorsSolM(culture.espece, horsSol);
   const { recolte, jaunissement } = recolteDuJour(culture, jour);
@@ -279,6 +299,7 @@ export function plantsDePlanche(entree: EntreePlants): PlantsPlanche | null {
     jaunissement,
     positions,
     lignesRangs: e > 0 && !surelevationM ? dzs.map((dz) => versScene(volume, 0, dz)) : [],
+    semis: { espece: culture.espece, ecartM: ecart, rangs: rangsSemes, quinconce: culture.disposition === 'quinconce' && rangsSemes.length > 1, largeurAdulteM: largeurAdulte, croissance: auRepos ? 0 : adulte },
   };
 }
 

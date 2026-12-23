@@ -60,7 +60,10 @@ export const BORNES_FERME_T07: BornesDessin = { appelsMax: 4, trianglesMax: 14_0
  * T118 : 12 appels (8 + 4) : la ferme animée ajoute au plus 2 appels de véhicules (tracteur, voiture, un InstancedMesh par modèle) et 2
  * d'éclairages (cubes émissifs et route, halos, la nuit seulement) : budget du ticket, sans ombres portées des véhicules (pas d'appel de plus).
  */
-export const BORNES_JUMEAU_T07: BornesDessin = { appelsMax: 12, trianglesMax: 35_000 };
+// T122a : de vrais plants à leur écartement autour de la caméra (un appel par silhouette visible, enveloppe ENVELOPPE_PLANTS de rendu-cultures.ts),
+// le couvert de toute la ferme (un appel), le palissage (un appel), à la place des barres de couleur. Mesuré en CI : 12 appels et 39 494 triangles
+// (jumeau), 13 appels et 42 620 triangles (zoom serré en pleine récolte).
+export const BORNES_JUMEAU_T07: BornesDessin = { appelsMax: 16, trianglesMax: 55_000 };
 /**
  * T91 : jumeau de la ferme T07 placée, en détail serré en pleine récolte (plants, fruits et balises de T32e en plus des
  * serres) : mesuré 9 appels et de 35 258 à 36 218 triangles selon l'exécution (glissé de 60 images, e2e/vue-3d-recolte-ferme-t07.e2e.ts), contre 8 et 35 000
@@ -68,7 +71,7 @@ export const BORNES_JUMEAU_T07: BornesDessin = { appelsMax: 12, trianglesMax: 35
  * les serres, d'où un appel de plus et 258 triangles de plus ; bornes de temps (JavaScript par image) inchangées.
  */
 /** T118 : 13 appels (9 + 4 de la ferme animée, voir BORNES_JUMEAU_T07) ; mesuré 13, de nuit (heure fixée par instrumenter3d). */
-export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 13, trianglesMax: 38_000 };
+export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 17, trianglesMax: 60_000 };
 /**
  * Démo : 8 appels avant T32d ; 9 depuis (mesuré : 9 au plus en glissé, 6 974 triangles sur 8 000) : l'InstancedMesh des tuteurs de la tomate ajoute un appel.
  * T103 : 10 : la démo montre un chauffage en marche et un voile tiré, qui se dessinent ensemble en UN InstancedMesh (lueur et voile, 24 triangles) ; mesuré 11 avec deux appels séparés.
@@ -79,7 +82,8 @@ export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 13, triangle
  * de véhicules de moins de 200 triangles, mâts, têtes de lampadaires et fenêtres en cubes ; plus de route ni de tirets).
  */
 // T111 : + 2 appels au plus pour les arbres et les surfaces (16) ; 10 000 triangles pour 9 807 mesurés (38 arbres en silhouette légère, 2 surfaces).
-export const BORNES_DEMO: BornesDessin = { appelsMax: 16, trianglesMax: 10_000 };
+// T122a : cultures naturelles (voir BORNES_JUMEAU_T07) : sept silhouettes au plus dans la démo, enveloppe de 20 000 triangles au téléphone, 22 000 sur ordinateur, en « Champ » ; mesuré, après réunion avec T122b, 22 appels et 33 081 triangles.
+export const BORNES_DEMO: BornesDessin = { appelsMax: 24, trianglesMax: 36_000 };
 
 /** Script injecté dans chaque document, avant son code (page.addInitScript). Sans dépendance. */
 function scriptMesure(): void {

@@ -73,6 +73,9 @@ import { QUARTS_PAR_JOUR, horizonEcran, libelleHeure } from './soleil-3d.ts';
 import { useSoleil } from './soleil-hook.ts';
 import { MARQUE_LECTURE, piloterLecture, VITESSE_DEROULE_PAR_DEFAUT, VITESSES_DEROULE, type HorlogeDeroule, type PiloteDeroule, type VitesseDeroule } from './deroule.ts';
 import type { Plants } from './Plants.tsx';
+import type { Cultures } from './Cultures.tsx';
+import type { partagesDeLaSemaine } from './partages.ts';
+import type { RenduCultures } from './rendu-cultures.ts';
 import type { ProprietesPanneauTravaux3d } from './PanneauTravaux.tsx';
 import { APlacer } from './APlacer.tsx';
 import { CouchePastilles, placerPastilles, type PastilleDessinee, type PointPose } from './Pastilles.tsx';
@@ -91,7 +94,8 @@ import type { Masques } from '../aujourdhui/cache.ts';
 import type { LectureTravaux, pourDe, tachesVisibles, travauxDuJour3d, TravauxDuJour3d } from './travaux.ts';
 import type { ModeEquipe } from '../aujourdhui/cache.ts';
 import { etatDeLaCouche, vueEstPrete } from './pret-3d.ts';
-import { hauteurDalle, hauteurDeMasse } from './hauteurs-plants.ts';
+import { butteNaturelle, hauteurDalle, hauteurDeMasse } from './hauteurs-plants.ts';
+import { couleurDePlanche } from './couleurs-planches.ts';
 import type { BilanPlants, RenduPlants } from './plants-rendu.ts';
 import type { PlantsPlanche } from './plants.ts';
 import { mentionRecolte, phrasePlanchesARecolter, planchesARecolter } from './recolte.ts';
@@ -326,10 +330,11 @@ const temporaire = new Object3D();
  * les limites entre les bandes d'une serre (T86), et en « Belle » l'occlusion douce au pied des bâtiments. Un seul appel de dessin.
  * La terre d'une planche qui change d'état est repeinte seule : le terrain n'est pas recalculé pendant le déroulé.
  */
-function Sol({ scene, semaine, rayon, centre, occlusion, ombres }: { readonly scene: Scene; readonly semaine: Scene; readonly rayon: number; readonly centre: Point3; readonly occlusion: boolean; readonly ombres: boolean }) {
+function Sol({ scene, semaine, rayon, centre, occlusion, ombres, familles }: { readonly familles: boolean; readonly scene: Scene; readonly semaine: Scene; readonly rayon: number; readonly centre: Point3; readonly occlusion: boolean; readonly ombres: boolean }) {
   const invalider = useThree((s) => s.invalidate);
   const occupees = new Set<string>();
-  for (const v of semaine.volumes) if (v.occupationId !== null) occupees.add(v.id);
+  // T122a : au naturel, pas de liseré sombre autour d'une planche cultivée : le vert suffit à la dire occupée.
+  if (familles) for (const v of semaine.volumes) if (v.occupationId !== null) occupees.add(v.id);
   const cle = scene.volumes.map((v) => (occupees.has(v.id) ? '1' : '0')).join('');
   // T126b : le terrain ne dépend pas de la semaine (la terre est repeinte ci-dessous) : un seul calcul par plan.
   const geometrie = useMemo(
@@ -649,8 +654,14 @@ function Volumes({
   surGeometrie,
   surCouleurs,
   ombres,
+  familles,
+  terre,
 }: {
   readonly ombres: boolean;
+  /** T122a : calque « Familles » (planches à la couleur de leur famille, à la hauteur du feuillage). Décoché : des buttes de terre. */
+  readonly familles: boolean;
+  /** T122a : la matière des buttes de terre, chargée avec la couche des plants. */
+  readonly terre: RenduCultures['terres']['belle'] | null;
   readonly scene: Scene;
   readonly filtres: FiltresScene;
   readonly filtree: SceneFiltree;
@@ -677,9 +688,10 @@ function Volumes({
     scene.volumes.forEach((v, i) => {
       const p = plants?.[i] ?? null;
       const base = hauteurRendue(v);
+      const butte = familles ? null : butteNaturelle(base, p?.surelevationM ?? 0);
       const masse = p !== null && rendu !== null && !rendu.enDetail(i);
-      const h = masse ? hauteurDeMasse(base, p) : hauteurDalle(base, p);
-      const y0 = !masse && p !== null ? p.surelevationM : 0;
+      const h = butte?.h ?? (masse ? hauteurDeMasse(base, p) : hauteurDalle(base, p));
+      const y0 = butte?.y0 ?? (!masse && p !== null ? p.surelevationM : 0);
       temporaire.position.set(v.x, y0 + h / 2, v.z);
       temporaire.rotation.set(0, v.angle, 0);
       temporaire.scale.set(v.longueur, h, v.largeur);
@@ -688,7 +700,7 @@ function Volumes({
     });
     m.instanceMatrix.needsUpdate = true;
     m.computeBoundingSphere();
-  }, [scene, plants, rendu]);
+  }, [scene, plants, rendu, familles]);
   useLayoutEffect(() => {
     rendu?.lierDalles(poserDalles);
     poserDalles();
@@ -709,17 +721,17 @@ function Volumes({
     let estompes = 0;
     filtree.volumes.forEach((v, i) => {
       if (v.estompe) estompes += 1;
-      m.setColorAt(i, couleur.set(v.couleur));
+      m.setColorAt(i, couleur.set(couleurDePlanche(scene.volumes[i] ?? v, v, familles, (plants?.[i]?.surelevationM ?? 0) > 0)));
     });
     if (m.instanceColor !== null) m.instanceColor.needsUpdate = true;
     const avant = precedent.current;
     precedent.current = { scene, filtres };
     surCouleurs({ semaine: scene.semaine, semaineChangee: avant?.scene !== scene, filtresChanges: avant?.filtres !== filtres, estompes });
     invalider();
-  }, [scene, filtres, filtree, surCouleurs, invalider]);
+  }, [scene, filtres, filtree, plants, familles, surCouleurs, invalider]);
   return (
     <instancedMesh ref={maillage} args={[planche, undefined, scene.volumes.length]} frustumCulled={false} castShadow={ombres} receiveShadow={ombres}>
-      <meshLambertMaterial />
+      {familles || terre === null ? <meshLambertMaterial /> : <primitive object={terre} attach="material" />}
     </instancedMesh>
   );
 }
@@ -1132,6 +1144,10 @@ interface CouchePlants {
   readonly avance: AvancePlants;
   readonly Plants: typeof Plants;
   readonly rendu: RenduPlants;
+  /** T122a : les cultures au naturel. */
+  readonly Cultures: typeof Cultures;
+  readonly partages: typeof partagesDeLaSemaine;
+  readonly naturel: RenduCultures;
   readonly cultures: CulturesLues;
 }
 
@@ -1367,6 +1383,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     setCalques(c);
     ecrireCalques(c);
   }, []);
+  const familles = calques.familles === true;
   const [emplacements, setEmplacements] = useState<EmplacementsCalques>({ vannes: null, etat: null });
   // T117 : au téléphone, la barre des commandes et le panneau des travaux se replient en une ligne fine (dépliés, comme avant).
   const [replie, setReplie] = useState(true);
@@ -1413,7 +1430,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         if (!actif) return;
         // Le rendu des plants est créé une fois par ouverture, gardé quand le plan est relu.
         setCoucheEnEchec(null);
-        setCouche((avant) => ({ sceneSelonMode: m.sceneSelonMode, occupationsParPlanche: m.occupationsParPlanche, avance: avant?.avance ?? new m.AvancePlants(), Plants: m.Plants, rendu: avant?.rendu ?? new m.RenduPlants(), cultures }));
+        setCouche((avant) => ({ sceneSelonMode: m.sceneSelonMode, occupationsParPlanche: m.occupationsParPlanche, avance: avant?.avance ?? new m.AvancePlants(), Plants: m.Plants, rendu: avant?.rendu ?? new m.RenduPlants(), Cultures: m.Cultures, partages: m.partagesDeLaSemaine, naturel: avant?.naturel ?? new m.RenduCultures(), cultures }));
       })
       .catch((erreur: unknown) => {
         console.error('Plants 3D : lecture impossible', erreur);
@@ -1445,6 +1462,10 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     // effet de bord sur l'avance (un second appel, en StrictMode, rend le même tableau sans recalcul).
     return couche.avance.plantsPour(entree);
   }, [scene, couche, occupations, lundi, mode]);
+  const partages = useMemo(
+    () => (scene === null || couche === null || occupations === null || lundi === undefined || familles ? null : couche.partages({ scene, occupations, cultures: couche.cultures, jour: lundi as DateCalendaire, mode })),
+    [scene, couche, occupations, lundi, mode, familles],
+  );
   // T59 : pendant la lecture, la semaine suivante se calcule quand le navigateur est au repos, pas au changement de semaine.
   useEffect(() => {
     if (!enLecture || couche === null || occupations === null || geometrie === null) return undefined;
@@ -1884,15 +1905,15 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     flushSync(() => r.render(
       <GardeErreur surErreur={surErreur}>
         <Lumieres lumiere={lumiere} rayon={portee} centre={centre} ombres={qualite.parametres.ombres} definition={qualite.parametres.definitionOmbres} />
-        <Sol scene={geometrie} semaine={scene} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
+        <Sol familles={familles} scene={geometrie} semaine={scene} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         {animee !== null && calques.arrosage && <animee.Vivante serres={(batimentsDessines ?? geometrie).batiments} nuit={lumiere.nuit} />}
         <Boites boites={chemins} couleur={GRAVIER} sol ombres={qualite.parametres.ombres} />
         {animee !== null && <animee.Decor3d scene={geometrie} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
-        <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
-        {/* Jamais la même clé que Volumes : React perdrait l'un des deux, et le redessinerait à chaque rendu. */}
-        {plants !== null && couche !== null && <couche.Plants key={-1 - nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
+        <Volumes key={`planches-${String(nbVolumes)}`} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} familles={familles} terre={couche?.naturel.terres[qualite.qualite] ?? null} />
+        {plants !== null && couche !== null && partages !== null && <couche.Cultures key={`cultures-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} partages={partages} cultures={couche.naturel} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} plancheActive={plancheActive} qualite={qualite.qualite} />}
+        {plants !== null && couche !== null && familles && <couche.Plants key={`plants-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
         <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} orbiteRef={orbite} surGlisse={surGlisse} />
         {surbrillance}
         <RenduToile surImage={surImage} qualite={qualite.qualite} allege={qualite.allege} />
@@ -1986,7 +2007,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           )}
           {etiquettes.length > 0 && <Etiquettes3d etiquettes={etiquettes} couche={coucheEtiquettes} visibles={calques.noms} />}
           <Suspense>
-            <Calques3d calques={calques} surChange={changerCalques} surEmplacements={setEmplacements} />
+            <Calques3d calques={{ ...calques, familles }} surChange={changerCalques} surEmplacements={setEmplacements} />
           </Suspense>
           {porte !== undefined && filtree !== null && (
             <Suspense>
@@ -2010,7 +2031,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
               <BoutonsToutRien dimension="familles" surTout={toutCocher} surRien={toutDecocher} />
               <ul role="list" className="plan3d-cases">
                 {options.familles.map((cle) => (
-                  <CaseFiltre key={cle} testid="filtre-famille-3d" dimension="familles" valeur={cle} libelle={nomFamille(cle)} coche={estCoche('familles', cle)} couleur={FAMILLES[cle as CleFamille].bande} surBascule={basculer} />
+                  <CaseFiltre key={cle} testid="filtre-famille-3d" dimension="familles" valeur={cle} libelle={nomFamille(cle)} coche={estCoche('familles', cle)} {...(familles ? { couleur: FAMILLES[cle as CleFamille].bande } : {})} surBascule={basculer} />
                 ))}
               </ul>
               <p className="plan3d-vide-legende">

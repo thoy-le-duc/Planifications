@@ -42,6 +42,9 @@
  * saison de l'année, Z zones de P planches et S séries, dans la base de SON utilisateur de test
  * (e2e/demarrer-ferme.e2e.ts).
  *
+ * T122a — `?jeu=ferme-240` : une ferme fictive de 240 planches sous de grandes serres, de l'année du navigateur
+ * (src/ecrans/plan3d/test/ferme-240.ts), pour régler et mesurer la 3D à cette échelle.
+ *
  * Garde-fous : seule la base de l'utilisateur du jeu (identifiant de test, jamais un vrai compte)
  * est ouverte, sans session ; la synchro n'est jamais branchée (aucun appel à connect()), et la
  * file d'envoi est vidée : rien de ce jeu ne partira vers un serveur.
@@ -57,6 +60,7 @@ import { ecrireFermeSerie, fermeSerie } from '../ecrans/serie/test/ferme-serie.t
 import { ecrireFermeImport, fermeImport } from '../ecrans/import/test/ferme-import.ts';
 import { ecrireFermePlacement, fermePlacement } from '../ecrans/placement/test/ferme-placement.ts';
 import { ecrireFermeNeuve, fermeNeuve } from '../ecrans/parcellaire/test/ferme-neuve.ts';
+import { ecrireFerme240, ferme240 } from '../ecrans/plan3d/test/ferme-240.ts';
 import { ouvrirBaseLocale } from './ouvrir.ts';
 
 interface Amorcage {
@@ -207,6 +211,14 @@ async function amorcerPlacement(parametres: URLSearchParams): Promise<Amorcage> 
   return { utilisateurId: ferme.utilisateurId, fermeId: ferme.fermeId, lignes: ferme.total };
 }
 
+/** T122a : la ferme fictive de 240 planches. */
+async function amorcerFerme240(): Promise<Amorcage> {
+  const annee = new Date().getFullYear();
+  const f = ferme240(annee);
+  await remplirBase(f.utilisateurId, f.fermeId, (base) => ecrireFerme240(base, annee));
+  return { utilisateurId: f.utilisateurId, fermeId: f.fermeId, lignes: Object.values(f.lignes).reduce((n, l) => n + l.length, 0) };
+}
+
 /** T49 : la ferme neuve (rien que la ferme, son gérant et la bibliothèque commune). */
 async function amorcerFermeNeuve(parametres: URLSearchParams): Promise<Amorcage> {
   // T50 : `zones=Z&planches=P&series=S` : la saison de l'année, Z zones de P planches, S séries.
@@ -233,6 +245,7 @@ function amorcer(): Promise<Amorcage> {
   if (jeu === 'refus') return amorcerRefus(parametres.get('date') ?? '');
   if (jeu === 'import') return amorcerImport();
   if (jeu === 'placement') return amorcerPlacement(parametres);
+  if (jeu === 'ferme-240') return amorcerFerme240();
   if (jeu === 'ferme-neuve') return amorcerFermeNeuve(parametres);
   return Promise.reject(new Error(`jeu inconnu : « ${jeu} »`));
 }
