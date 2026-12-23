@@ -67,7 +67,6 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
     const cadre = toile?.parentElement;
     if (toile === null || cadre === null || cadre === undefined) return undefined;
     const r = createRoot(toile);
-    racine.current = r;
     let actif = true;
     let attente: number | null = null;
     const refaire = (): void => {
@@ -128,7 +127,11 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
         size: { width: largeur, height: hauteur, top: 0, left: 0 },
       }).then(
         () => {
-          if (actif) setConfiguree(true);
+          if (!actif) return;
+          // T136 : la vue ne voit la racine qu'une fois réglée. Une scène rendue avant (toile refaite) laisserait fiber la configurer avec
+          // ses réglages à lui : sans `onCreated`, l'image est délavée et les ombres refaites à chaque image.
+          racine.current = r;
+          setConfiguree(true);
         },
         (erreur: unknown) => {
           console.error('Vue 3D : WebGL indisponible', erreur);
