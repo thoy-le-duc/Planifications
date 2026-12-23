@@ -37,7 +37,18 @@ export interface Toile3d {
 const ombresARefaire = new WeakMap<object, number>();
 
 export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ: number, qualite: Qualite3d, surEchec: () => void): Toile3d {
-  const antialias = qualite.parametres.antialias;
+  const voulu = qualite.parametres.antialias;
+  const [antialias, setAntialias] = useState(voulu);
+  /** Un doigt touche la scène ; ce qui doit attendre qu'il se lève. */
+  const doigt = useRef<{ pose: boolean; suite: (() => void) | null }>({ pose: false, suite: null });
+  // Jamais de toile refaite sous un doigt : son tap serait perdu, ou viserait autre chose que ce qu'il montre.
+  useLayoutEffect(() => {
+    const refaire = (): void => {
+      setAntialias(voulu);
+    };
+    if (doigt.current.pose) doigt.current.suite = refaire;
+    else refaire();
+  }, [voulu]);
   const [generation, setGeneration] = useState(0);
   const racine = useRef<ReconcilerRoot<HTMLCanvasElement> | null>(null);
   const [configuree, setConfiguree] = useState(false);
@@ -93,6 +104,19 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
       ombresARefaire.delete(d.gl);
       d.invalidate();
     };
+    const poser = (): void => {
+      doigt.current.pose = true;
+    };
+    const lever = (): void => {
+      doigt.current.pose = false;
+      const { suite } = doigt.current;
+      doigt.current.suite = null;
+      // Après le tap lui-même, que la vue traite au même événement.
+      if (suite !== null) window.setTimeout(suite);
+    };
+    cadre.addEventListener('pointerdown', poser, true);
+    window.addEventListener('pointerup', lever, true);
+    window.addEventListener('pointercancel', lever, true);
     toile.addEventListener('webglcontextlost', perdu);
     toile.addEventListener('webglcontextrestored', rendu);
     const configurer = (): void => {
@@ -131,6 +155,9 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
       if (attente !== null) window.clearTimeout(attente);
       document.removeEventListener('visibilitychange', attendre);
       document.removeEventListener('visibilitychange', visibilite);
+      cadre.removeEventListener('pointerdown', poser, true);
+      window.removeEventListener('pointerup', lever, true);
+      window.removeEventListener('pointercancel', lever, true);
       // Toile refaite (l'ancienne vient d'être retirée du cadre, toujours là) : sa dernière image reste à sa place. Le contenu d'une
       // toile WebGL ne se copie que juste après son dessin.
       const d = dernier.current;

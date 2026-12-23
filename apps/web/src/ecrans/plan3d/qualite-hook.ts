@@ -12,8 +12,6 @@ import {
   departAuto,
   ecrireReglage,
   lireReglage,
-  noterReussite,
-  noterVerdict,
   oublierVerdict,
   parametresDe,
   qualiteDepart,
@@ -92,7 +90,8 @@ export function useQualite3d(prete: boolean): Qualite3d {
 
   const replier = useCallback(() => {
     if (etat.current.reglage !== 'auto') return;
-    noterVerdict(memoire, 'champ');
+    // Le juge n'est là qu'une fois la scène prête : avant, le repli ne vaut que pour cette ouverture.
+    module?.noterVerdict(memoire, 'champ');
     setAuto({ ...NEUF, verdict: 'champ' });
     setMessage(MESSAGE_REPLI);
   }, [memoire]);
@@ -114,8 +113,8 @@ export function useQualite3d(prete: boolean): Qualite3d {
           const { essai, discrete } = etat.current.auto;
           // En « Champ », sans rien montrer : seule une bonne mesure compte, elle rapproche du prochain essai de « Belle ».
           if (discrete) {
-            if (q === 'belle') noterReussite(memoire);
-          } else noterVerdict(memoire, q);
+            if (q === 'belle') m.noterReussite(memoire);
+          } else m.noterVerdict(memoire, q);
           // Un essai manqué se retient pour l'ouverture suivante : la vue ne change pas pendant qu'on travaille.
           const suite: DepartAuto = { ...NEUF, verdict: discrete ? 'champ' : essai ? 'belle' : q };
           etat.current = { ...etat.current, auto: suite, aMesurer: false };
