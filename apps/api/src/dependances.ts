@@ -7,6 +7,7 @@ import { creerGenerateurId, type GenerateurId } from '@planif/core';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { ExpediteurCourriel } from './auth/courriel.ts';
 import type { TrousseauCles } from './auth/cles.ts';
+import type { AssistantDictee } from './dictee/deepseek.ts';
 import { journalSur } from './journal.ts';
 import { ENVOIS_MAX_PAR_MINUTE } from './sync/upload.ts';
 
@@ -54,6 +55,8 @@ export interface DependancesApp {
    * (`jourAParis`). Injecté par les tests, jamais lu sur l'horloge réelle.
    */
   readonly jourServeur?: () => string;
+  /** Assistant de dictée (T105) ; absent sans DEEPSEEK_API_KEY : la route répond 503, le reste marche. */
+  readonly assistant?: AssistantDictee;
 }
 
 /** Fuseau du jour du serveur (T80) : celui des fermes françaises. */
@@ -74,9 +77,11 @@ export const journalParDefaut = (ligne: string): void => {
 };
 
 /** Dépendances complétées, partagées par les routes. */
-export interface Contexte extends Required<Omit<DependancesApp, 'expediteur'>> {
+export interface Contexte extends Required<Omit<DependancesApp, 'expediteur' | 'assistant'>> {
   /** Absent sans relais d'e-mail (T94). */
   readonly expediteur: ExpediteurCourriel | undefined;
+  /** Absent sans DEEPSEEK_API_KEY (T105). */
+  readonly assistant: AssistantDictee | undefined;
   /** Nouvel identifiant UUID v7 (monotone), horodaté par `maintenant`. */
   readonly nouvelId: GenerateurId;
 }
@@ -91,6 +96,7 @@ export function completer(deps: DependancesApp): Contexte {
   return {
     ...deps,
     expediteur: deps.expediteur,
+    assistant: deps.assistant,
     maintenant,
     nouvelId,
     corsOrigines: deps.corsOrigines ?? [],

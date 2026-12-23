@@ -7,6 +7,7 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 - **Fait** : T122 découpé en T122a (cultures), T122b (lumière, iPhone), T122c (caméra) ; T124 écrit (accès des salariés).
 - **Décidé** : Théophane autorise plusieurs agents en parallèle et laisse la boucle trancher (« abattre le travail d'une semaine en 6 heures »). Pour cette session seulement : plus de deux tickets à la fois, pause du mardi levée, et les agents lancent les tests ciblés en local, la CI complète restant obligatoire avant chaque fusion. Vision notée : un jour, des robots recevront leurs tâches depuis la 3D ; rien à construire maintenant, mais garder des positions réelles et des tâches précises.
 - **Bloquant** : rien.
+
 ## 2026-12-22 — T123 : une sauvegarde chiffrée chaque nuit, hors de Neon
 
 - **Fait** : chaque nuit, copie complète de la base, chiffrée avec une clé que Théophane est seul à avoir, rangée chez un hébergeur européen, gardée 30 jours. La restauration est essayée à chaque PR, y compris sur un serveur neuf. Chaque session lit le dernier passage et prévient s'il est rouge ou trop vieux.

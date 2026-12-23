@@ -126,6 +126,10 @@ export interface ProprietesVue3d {
   readonly surFermerRangement?: () => void;
   /** T119 : « Planter ici » depuis la fiche d'une planche. Absent (ouvrier, lecture seule) : pas de bouton. */
   readonly surPlanter?: ProprietesChoixPlanche['surPlanter'];
+  /** T105 : « Dicter ici » depuis la fiche. */
+  readonly surDicter?: ProprietesChoixPlanche['surDicter'];
+  /** T105 : planche à montrer dès l'ouverture, à la semaine de `date`. */
+  readonly aMontrer?: { readonly emplacementId: string; readonly date: string } | null;
 }
 
 /** Marques de performance (e2e/vue-3d.e2e.ts) ; celle du module est posée par l'écran Planches (./entree.ts). */
@@ -1325,12 +1329,15 @@ const TravauxDifferes = lazy(
       .catch(() => ({ default: () => null })),
 );
 
-export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter }: ProprietesVue3d) {
+export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter, surDicter, aMontrer }: ProprietesVue3d) {
   // T28k (Q36) : le gérant place la ferme aussi au téléphone, à tout écran.
   const peutModifier = gerant && surModifierPlan !== undefined;
   const sansPlacement = useMemo(() => fermeSansPlacement(plan), [plan]);
   const nbSemaines = plan.semaines.length;
-  const [semaine, setSemaine] = useState(() => Math.min(Math.max(0, nbSemaines - 1), plan.semaineCourante ?? 0));
+  const [semaine, setSemaine] = useState(() => {
+    const dite = aMontrer == null ? -1 : plan.semaines.findLastIndex((s) => s.lundi <= aMontrer.date);
+    return Math.min(Math.max(0, nbSemaines - 1), dite < 0 ? (plan.semaineCourante ?? 0) : dite);
+  });
   const [premiereImage, setPremiereImage] = useState(false);
   // T59 : lecture de la saison (Lecture / Pause), à 1 ou 4 semaines par seconde ; arrêt en fin de saison.
   const [enLecture, setEnLecture] = useState(false);
@@ -2018,7 +2025,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           </Suspense>
           {porte !== undefined && filtree !== null && (
             <Suspense>
-              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} surPlanter={surPlanter} forme={geometrieButte} surSurbrillance={setSurbrillance} />
+              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} surPlanter={surPlanter} surDicter={surDicter} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
             </Suspense>
           )}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && rangement !== null && (

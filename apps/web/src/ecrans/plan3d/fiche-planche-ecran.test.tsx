@@ -106,3 +106,16 @@ describe('T119 : la fiche à l’écran', () => {
     expect(un(T.manque)).toBeNull();
   });
 });
+
+describe('T105 : « Dicter ici » depuis la planche choisie dans la 3D', () => {
+  it('transmet la planche choisie', async () => {
+    const choisies: string[] = [];
+    await rendre({ plancheId: EMPLACEMENT.t2p01, semaine: semaine('2027-03-08'), surDicter: (id: string) => choisies.push(id) } as Parameters<typeof rendre>[0]);
+    const bouton = un('fiche-dicter');
+    expect(texte(bouton)).toBe('Dicter ici');
+    act(() => {
+      bouton?.click();
+    });
+    expect(choisies).toEqual([EMPLACEMENT.t2p01]);
+  });
+});
