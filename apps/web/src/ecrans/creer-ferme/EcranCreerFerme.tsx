@@ -15,8 +15,9 @@ import { urlApi } from '../../connexion/client.ts';
 import { stockageNavigateur, type SessionConnexion } from '../../connexion/session.ts';
 import type { EtatSynchro } from '../../donnees/connecteur.ts';
 import { cleFermeCreee, cleFermeEnCours, memoriserFerme } from '../../donnees/ferme-memorisee.ts';
+import { aEuUneFerme } from '../../donnees/ferme-eue.ts';
 import { gererJetons } from '../../donnees/jeton.ts';
-import { BoutonPrincipal } from '../../ui/elements.tsx';
+import { AlerteOrange, BoutonPrincipal } from '../../ui/elements.tsx';
 import { choisirEcranSansFerme, creerFerme, DELAI_ATTENTE_SYNCHRO_MS, messageCreation, messageNom, NOM_FERME_MAX, validerNomFerme } from './creer-ferme.ts';
 import './creer-ferme.css';
 
@@ -200,8 +201,16 @@ export default function EcranCreerFerme({ session, synchro, surReessayer = recha
       </BoutonPrincipal>
     </>
   );
+  // T125 : ce téléphone montrait une ferme et n'en reçoit plus aucune, synchro à jour : accès retiré.
+  const [avaitUneFerme] = useState(() => aEuUneFerme(stockageNavigateur(), utilisateurId));
   return (
     <section data-testid="creer-ferme" data-etat={etat} className="creer-ferme">
+      {avaitUneFerme && synchro === 'synchronise' && etat === 'formulaire' && (
+        <AlerteOrange titre="Vous n’avez plus accès à cette ferme">
+          Ses données ont été effacées de ce téléphone. Si c’est une erreur, demandez un nouveau lien au gérant. Les saisies qui n’ont pas pu partir sont
+          listées dans l’onglet Ferme.
+        </AlerteOrange>
+      )}
       {etat === 'creee' ? (
         <>
           <p role="status" className="creer-ferme-texte">

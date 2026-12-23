@@ -25,18 +25,24 @@ export interface ProprietesReconnexion {
   readonly surReconnecte: (session: SessionConnexion) => void;
 }
 
+/** Demande partie d'une carte démontée avant la réponse (sous-écran ouvert, autre onglet) : à dire ensuite. */
+let interrompue: string | null = null;
+const INTERROMPUE = 'La reconnexion a été interrompue : retapez votre mot de passe.';
+
 export function Reconnexion({ session, surReconnecte }: ProprietesReconnexion) {
   const [motDePasse, setMotDePasse] = useState('');
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(() => (interrompue === session.utilisateurId ? INTERROMPUE : null));
   const [enCours, setEnCours] = useState(false);
   const envoi = useRef(false);
   const monte = useRef(false);
   useEffect(() => {
     monte.current = true;
+    interrompue = null;
     return () => {
       monte.current = false;
+      if (envoi.current) interrompue = session.utilisateurId;
     };
-  }, []);
+  }, [session.utilisateurId]);
 
   async function reconnecter(e: SyntheticEvent): Promise<void> {
     e.preventDefault();

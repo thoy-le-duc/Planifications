@@ -30,6 +30,7 @@ import { lireSession, stockageNavigateur, surveillerSession, type SessionConnexi
 import './connexion/connexion.css';
 import { ContexteFerme } from './donnees/contexte.ts';
 import { ETAT_DONNEES_INITIAL, type EtatDonnees, type FermeOuverte, type PoigneeDonnees } from './donnees/etat-appli.ts';
+import { noterFermeEue } from './donnees/ferme-eue.ts';
 import { libelleSynchro } from './donnees/libelle-synchro.ts';
 import { lireRefusVus, noterRefusVus, refusNonVus } from './donnees/refus-vus.ts';
 import { marquerAppPrete } from './perf.ts';
@@ -243,7 +244,10 @@ export function App() {
     let ouverte: PoigneeDonnees | null = null;
     const p: PoigneeDonnees = {
       compterEnAttente: () => ouverte?.compterEnAttente() ?? Promise.resolve(null),
-      estGerant: (f) => ouverte?.estGerant?.(f) ?? Promise.resolve(false),
+      surveillerGerant: (f, rappel) => ouverte?.surveillerGerant?.(f, rappel) ?? (() => undefined),
+      get refus() {
+        return ouverte?.refus;
+      },
       reprendreSynchro: () => ouverte?.reprendreSynchro?.(),
       async fermer() {
         fermee = true;
@@ -263,6 +267,8 @@ export function App() {
       if (fermee) return;
       setDonnees(e);
       const f = e.ferme;
+      // T125 : retenu pour dire « Vous n'avez plus accès » si la ferme disparaît, même après rechargement.
+      if (f !== null) noterFermeEue(stockageNavigateur(), utilisateurId);
       if (f !== null && f !== prechargee) {
         prechargee = f;
         void prechargement.then((m) => m?.prechargerFerme(f));
@@ -287,7 +293,10 @@ export function App() {
     () => ({
       compterEnAttente: () => poignee.current?.compterEnAttente() ?? Promise.resolve(null),
       fermer: () => poignee.current?.fermer() ?? Promise.resolve(),
-      estGerant: (f) => poignee.current?.estGerant?.(f) ?? Promise.resolve(false),
+      surveillerGerant: (f, rappel) => poignee.current?.surveillerGerant?.(f, rappel) ?? (() => undefined),
+      get refus() {
+        return poignee.current?.refus;
+      },
     }),
     [],
   );

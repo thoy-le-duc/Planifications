@@ -56,6 +56,8 @@ Code à 6 chiffres reçu par e-mail, pas de mot de passe.
 | `POST /auth/deconnexion` | Jeton de renouvellement → 204. Révoque toute la session (T09b). Sans jeton d'accès. Jeton inconnu, révoqué ou expiré : 204 aussi |
 | `GET /.well-known/jwks.json` | Clés publiques, pour PowerSync |
 | `POST /liens/voir`, `POST /liens/accepter` | Lien d'accès (T124), sans jeton d'accès : le jeton du lien est dans le corps. Mêmes limites que `/auth/mot-de-passe` ; 410 `lien_invalide` dans tous les cas de refus du lien |
+| `DELETE`/`PATCH /fermes/:id/membres/:membreId` | Gérant seul (T125) : retirer un membre, changer son rôle. Règles : `docs/modele-donnees.md`, 7 quater |
+| `POST /auth/changer-mot-de-passe` | `Authorization: Bearer` (T125) : mot de passe actuel et nouveau ; ferme toutes les sessions, en rend une neuve |
 | `GET /fermes/:id/membres`, `GET`/`POST /fermes/:id/liens`, `DELETE /fermes/:id/liens/:lienId`, `POST /fermes/:id/membres/:membreId/lien` | Gérant seul (T124) : membres, liens d'invitation (7 jours) et de remise à zéro (24 h). Règles : `docs/modele-donnees.md`, 7 ter |
 | `GET /moi`, `POST /fermes`, `GET`/`PATCH /fermes/:id`, `POST /fermes/:id/membres` | Protégées par `Authorization: Bearer` |
 

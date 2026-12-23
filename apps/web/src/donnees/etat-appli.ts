@@ -28,6 +28,9 @@ export interface EtatDonnees {
 
 export const ETAT_DONNEES_INITIAL: EtatDonnees = { base: 'ouverture', ferme: null, synchro: 'connexion', enAttente: 0 };
 
+/** Les refus de synchro seuls. */
+export type PorteRefus = Pick<PorteDonnees, 'surveillerRefus' | 'archiverRefus'>;
+
 /** Base ouverte par l'appli : gardée pour les écrans, fermée à la déconnexion. */
 export interface PoigneeDonnees {
   /** Saisies en attente, ou null si la base n'est pas (encore) lisible. */
@@ -35,10 +38,12 @@ export interface PoigneeDonnees {
   /** Ferme la base (et n'en ouvre plus) ; à attendre avant d'effacer la base IndexedDB. Ne rejette jamais. */
   fermer(): Promise<void>;
   /**
-   * T124 : l'utilisateur est-il gérant actif de cette ferme, d'après la base du téléphone ? Pour
-   * montrer ou non un écran ; le serveur revérifie. Faux tant que la base n'est pas lisible.
+   * T124, T125 : suit si l'utilisateur est gérant actif de cette ferme, d'après la base du téléphone :
+   * tout de suite, puis à chaque changement. Pour montrer ou non un écran ; le serveur revérifie.
    */
-  estGerant?(fermeId: string): Promise<boolean>;
+  surveillerGerant?(fermeId: string, rappel: (gerant: boolean) => void): () => void;
+  /** T125 : refus de synchro de l'utilisateur, lisibles même sans ferme. */
+  readonly refus?: PorteRefus | undefined;
   /** T124 : session neuve du même compte rangée ; la synchro repart, base ouverte et file gardée. */
   reprendreSynchro?(): void;
 }

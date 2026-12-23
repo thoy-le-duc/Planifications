@@ -2,13 +2,14 @@
  * Ce que partagent les connexions par mot de passe (routes.ts, T94) et par lien d'accès (liens.ts,
  * T124) : mêmes compteurs d'essais, même ouverture de session.
  */
+import type { Id } from '@planif/core';
 import { jetonRenouvellement } from '@planif/db';
 import { echecMotDePasse } from '@planif/db/securite';
-import { and, asc, eq, gt, lte, sql } from 'drizzle-orm';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { and, asc, eq, gt, isNull, lte } from 'drizzle-orm';
 import type { Context } from 'hono';
 import type { Contexte } from '../dependances.ts';
 import { libreSelonFenetre, secondesAvant } from '../limites.ts';
+import type { Transaction } from '../verrous.ts';
 import { adresseClient, enregistrerDemandeIp, type ActionLimitee } from './limite-ip.ts';
 import { hacherMotDePasse, verifierMotDePasse } from './mot-de-passe.ts';
 import { empreinteJeton } from './secrets.ts';
@@ -26,9 +27,6 @@ export const DUREE_RENOUVELLEMENT_MS = 90 * JOUR;
  * le bon mot de passe) jusqu'à ce que le plus ancien sorte de la fenêtre.
  */
 export const ECHECS_MOT_DE_PASSE_PAR_JOUR = 10;
-
-/** Transaction en cours. */
-export type Transaction = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
 
 /**
  * Empreinte de référence, calculée une fois : quand aucune empreinte n'est à vérifier (compte
@@ -49,14 +47,6 @@ export async function limiteIp(ctx: Contexte, c: Context, action: ActionLimitee)
   if (apresS === null) return null;
   c.header('retry-after', String(apresS));
   return c.json({ erreur: 'trop_de_demandes' }, 429);
-}
-
-/**
- * Sérialise tout ce qui touche au mot de passe d'une adresse, jusqu'à la fin de la transaction :
- * la limite d'échecs ne se contourne pas en parallèle, et deux inscriptions ne font qu'un compte.
- */
-export async function verrouillerAdresse(tx: Transaction, email: string): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`mot_de_passe:${email}`}))`);
 }
 
 /** Secondes à attendre si l'adresse est bloquée par ses échecs, sinon null. Sous le verrou de l'adresse. */
@@ -95,4 +85,15 @@ export async function ouvrirSession(ctx: Contexte, tx: Transaction, utilisateurI
     familleId: id,
     connexionLe: maintenant,
   });
+}
+
+/**
+ * Ferme toutes les sessions du compte, tenu FOR UPDATE (verrous.comptes) : un renouvellement en
+ * cours est terminé (son jeton est révoqué ici) ou attend (il relira un jeton révoqué).
+ */
+export async function fermerSessions(tx: Transaction, compteId: Id<'Utilisateur'>, maintenant: Date): Promise<void> {
+  await tx
+    .update(jetonRenouvellement)
+    .set({ revoqueLe: maintenant })
+    .where(and(eq(jetonRenouvellement.utilisateurId, compteId), isNull(jetonRenouvellement.revoqueLe)));
 }
