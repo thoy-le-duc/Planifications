@@ -250,7 +250,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T103](T103-ferme-vivante.md) | Jumeau 2.0 : la ferme vit, de jour comme de nuit (équipements, arrosage, DAR) | T100, T102, T57, T58, T56 | fait |
 | [T117](T117-3d-epuree.md) | 3D épurée : la ferme d'abord, les informations à la demande (demande du 21 décembre) | T113, T114, T103 | fait |
 | [T118](T118-ferme-animee.md) | Jumeau 3D : la ferme s'anime (tracteurs, voitures, éclairages de nuit) | T117, T100, T61 | fait |
-| [T105](T105-jarvis-dictee.md) | « Jarvis » : dicter au champ, valider en un tap — **critique** | T104, T107, T107b, T12, T13 | à faire |
+| [T105](T105-jarvis-dictee.md) | « Jarvis » : dicter au champ, valider en un tap — **critique** | T104, T107, T107b, T12, T13 | fait |
 | [T107](T107-agent-role-lecture-seule.md) | L'agent : rôle Postgres en lecture seule, suites de la relecture T104 — **critique** | T104 | fait |
 | [T107b](T107b-agent-durcissement.md) | L'agent : durcir le rôle agent_lecture (verrous consultatifs, TEMP, transactions) — **critique** | T107 | à faire |
 | [T106](T106-irrigation-en-direct.md) | Irrigation en direct : l'application d'irrigation envoie, Planifications reçoit — **critique** | T57, T103, T09, T94 | à faire |
@@ -269,6 +269,8 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T124b](T124b-reconnexion-sure.md) | Se reconnecter sans risque sur un téléphone partagé (suites de T124) — **critique** | T124 | à faire |
 | [T125](T125-retirer-membre.md) | Retirer un membre, changer son rôle, changer son mot de passe — **critique** | T124 | à faire |
 | [T126](T126-vol-camera-stable.md) | « Vue d'ensemble » part tout de suite (main verte) | T113 | fait |
+| [T127](T127-serre-en-un-seul-batiment.md) | Une grande serre est un seul bâtiment : forme en L, allées intérieures — **critique** | T112b, T112c, T88 | à faire |
+| [T128](T128-serres-verre-solaire.md) | 3D : des serres en verre et panneaux solaires, comme les vraies | T122a, T122b, T127 | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
 **Ordre du 2026-12-22 (la 3D devient l'outil de travail)** : Théophane veut planifier dans la 3D plutôt que dans un tableau. T119, T122, T120, T121 dans cet ordre, l'un après l'autre (mêmes fichiers), et T123 (sauvegardes) en parallèle. Théophane a demandé de commencer le 22 décembre au soir, sans attendre la fin de la pause. Son téléphone est un iPhone 15 : la 3D y vise la qualité « Belle », puis la dictée (T107b, T105), dont le résultat se verra dans la 3D. T111b et tout nouveau décor passent après.
