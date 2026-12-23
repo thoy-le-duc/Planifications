@@ -38,6 +38,8 @@ type Plan = Partial<Record<(typeof TABLES)[number][0], Ligne[]>> & {
   readonly complement?: true;
   /** Modifications de l'existant ; un tel plan n'a rien d'autre. */
   readonly lots?: readonly Lot[];
+  /** Refus causés par l'atelier, à archiver comme le téléphone le fait après lecture ; un tel plan n'a rien d'autre. */
+  readonly refusAArchiver?: readonly string[];
 };
 
 const url = process.env.DATABASE_URL_PRODUCTION;
@@ -106,6 +108,8 @@ const forme = (v: unknown): string => {
   const t = typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : '?';
   return t.trim() !== '' && Number.isFinite(Number(t)) ? String(Number(t)) : t;
 };
+const refusAArchiver = plan.refusAArchiver ?? [];
+if (refusAArchiver.length > 0 && (lots.length > 0 || ecritures.length > 0)) throw new Error('un plan qui archive des refus ne porte rien d’autre : rien n’est écrit');
 const connues = new Set<string>(TABLES.map(([, t]) => t));
 for (const lot of lots) {
   if (lot.ecritures.length === 0 || lot.ecritures.length > 500 || lot.ecritures.some((e) => !connues.has(e.table))) throw new Error('lot vide, trop gros ou table inconnue : rien n’est écrit');
@@ -131,7 +135,12 @@ async function envoyer(nom: string, lot: readonly Ecriture[]): Promise<boolean> 
   const r = corps.refus ?? [];
   refus += r.length;
   console.log(`${nom} : statut ${String(res.status)}, ${String(lot.length - r.length)} acceptées, ${String(r.length)} refusées`);
-  for (const x of r) console.log(`  refus ${lot.find((e) => e.id === x.id)?.table ?? '?'} : ${x.motif}`);
+  const motifs = new Map<string, number>();
+  for (const x of r) {
+    const cle = `${lot.find((e) => e.id === x.id)?.table ?? '?'} : ${x.motif}`;
+    motifs.set(cle, (motifs.get(cle) ?? 0) + 1);
+  }
+  for (const [cle, n] of motifs) console.log(`  refus ${cle} (${String(n)})`);
   if (res.status !== 200) refus += 1;
   return res.status === 200;
 }
@@ -142,6 +151,10 @@ for (const [i, lot] of lots.entries()) {
   const ecrits = lot.ecritures.map((e) => (e.op === 'PUT' ? { ...e, donnees: { ...e.donnees, ferme_id: fermeId } } : e));
   // Un lot refusé, même en partie, arrête tout : le suivant ne part pas.
   if (!(await envoyer(`lot ${String(i + 1)}`, ecrits)) || refus > 0) break;
+}
+for (let i = 0; i < refusAArchiver.length; i += 100) {
+  const archives = refusAArchiver.slice(i, i + 100).map((id): Ecriture => ({ op: 'PATCH', table: 'refus_synchro', id, donnees: { archive_le: new Date().toISOString() } }));
+  if (!(await envoyer(`archivage ${String(i / 100 + 1)}`, archives))) break;
 }
 for (const [, t] of TABLES) {
   const n = Number((await q(`SELECT count(*)::int AS n FROM ${t} WHERE ferme_id = $1 AND supprime_le IS NULL`, [fermeId]))[0]?.n ?? -1);

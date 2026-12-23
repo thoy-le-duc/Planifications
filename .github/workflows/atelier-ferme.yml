@@ -69,6 +69,9 @@ jobs:
         run: |
           branche="atelier-sortie/${{ github.run_id }}"
           cd chiffre
+          # Cette branche n'est pas un site : sans ces fichiers, Vercel tente deux déploiements, échoue et écrit à Théophane.
+          mkdir -p apps/web
+          echo '{ "git": { "deploymentEnabled": false } }' | tee vercel.json > apps/web/vercel.json
           git init -q -b "$branche"
           git config user.name "atelier-ferme"
           git config user.email "atelier-ferme@users.noreply.github.com"
