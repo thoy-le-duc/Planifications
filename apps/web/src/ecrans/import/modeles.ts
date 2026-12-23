@@ -5,11 +5,12 @@
  * l'exécution, suite de la relecture de T14c) avant `appliquerModele` ou `creerModele`.
  */
 import { appliquerModele, creerModele, lireModele, serialiserModele, type Cellule, type Correspondance, type ModeleImport } from '@planif/core';
+import { cleModelesImport } from '../../donnees/cles-par-ferme.ts';
 
 /** Modèles gardés par ferme, au plus. */
 const MODELES_MAX = 20;
 
-const cleRangement = (fermeId: string): string => `planif:import:modeles:${fermeId}`;
+const cleRangement = cleModelesImport;
 
 /**
  * Relit un modèle rangé (texte JSON, ou objet relu d'IndexedDB ou du JSON). Rend le modèle,

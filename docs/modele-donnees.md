@@ -494,9 +494,9 @@ Règles (`apps/api/src/auth/membres.ts`, `createur.ts`) :
 
 - **Gérant seul**, en ligne. Retirer = `membre.supprime_le` : la ligne reste. Rôle : `equipier` ou `gerant`.
 - **Toujours au moins un gérant actif**, même quand deux gérants se retirent l'un l'autre au même instant (verrou de la ferme). Un gérant au compte supprimé ne compte pas.
-- **Créateur** : un autre gérant ne peut ni le retirer ni le rétrograder. S'il part, il désigne un autre gérant actif, protégé à son tour. Créateur retiré ou compte supprimé sans transmission : plus personne n'est protégé.
+- **Créateur** : tant qu'il est gérant, un autre gérant ne peut ni le retirer ni le rétrograder. S'il part, il désigne un autre gérant actif, protégé à son tour. Créateur retiré ou compte supprimé sans transmission : plus personne n'est protégé.
 - **Accès coupé tout de suite côté serveur** : droits relus à chaque requête, et dans la transaction de chaque lot d'envoi, où l'adhésion est tenue (`FOR SHARE`) jusqu'à la fin. Un envoi en cours finit avant le retrait, ou est refusé en entier.
-- **À la synchro suivante**, le téléphone efface les données de cette ferme, et elles seules. Sans autre ferme, il dit « Vous n'avez plus accès à cette ferme ».
+- **À la synchro suivante**, le téléphone efface les données de cette ferme, et elles seules : sa base, puis ce que le stockage du navigateur en gardait (instantanés, imports, phrases dictées ; clés réunies dans `apps/web/src/donnees/cles-par-ferme.ts`). Ce second effacement attend que le serveur confirme (`GET /moi`) : une liste vide par erreur ou un téléphone hors ligne n'effacent rien. Sans autre ferme, il dit « Vous n'avez plus accès à cette ferme ».
 - **L'historique reste, à son nom**, avec sa fiche d'équipe et ses travaux attribués : le gérant les retire à part, dans « Équipe ».
 - **Ses liens en attente** sont révoqués : ceux à son adresse et ceux qu'il a créés, dans cette ferme (rétrogradé : ceux qu'il a créés).
 - **Ses saisies pas encore envoyées** sont refusées (`ferme_interdite`, sans ferme ni culture) avec « Vous ne faites plus partie de cette ferme : saisie non enregistrée. ». Réinvité avant l'envoi, elles passent, avec les droits de son nouveau rôle.

@@ -9,7 +9,9 @@ import { creerPorte } from '@planif/sync';
 import type { SessionConnexion } from '../connexion/session.ts';
 import type { EtatSynchro } from './connecteur.ts';
 import { ETAT_DONNEES_INITIAL, type EtatDonnees, type PoigneeDonnees } from './etat-appli.ts';
-import { suivreFermeActive } from './ferme-active.ts';
+import { lireFermes, suivreFermeActive } from './ferme-active.ts';
+import { effacerFermesQuittees } from './fermes-quittees.ts';
+import type { StockageFermes } from './cles-par-ferme.ts';
 import { compterEcrituresEnAttente, ouvrirBaseLocale, synchroniser, type Synchro } from './ouvrir.ts';
 
 const SQL_GERANT = `SELECT 1 AS n FROM membre WHERE utilisateur_id = ? AND ferme_id = ? AND role = 'gerant' AND etat = 'accepte' AND supprime_le IS NULL`;
@@ -19,7 +21,7 @@ export interface OptionsBaseAppli {
   readonly urlApi: string;
   /** null : appli construite sans service de synchro, la base reste locale. */
   readonly urlPowerSync: string | null;
-  readonly stockage: Pick<Storage, 'getItem' | 'setItem'>;
+  readonly stockage: StockageFermes;
 }
 
 export function ouvrirBaseAppli(o: OptionsBaseAppli, surEtat: (e: EtatDonnees) => void): PoigneeDonnees {
@@ -68,11 +70,37 @@ export function ouvrirBaseAppli(o: OptionsBaseAppli, surEtat: (e: EtatDonnees) =
       void compter();
       arrets.push(base.onChange({ onChange: compter }, { tables: ['ps_crud'], throttleMs: 200 }));
       if (o.urlPowerSync !== null) {
+        /** T125 : ce que le stockage local garde d'une ferme quittée part aussi. Une vérification à la fois. */
+        let enCours = false;
+        let encore = false;
+        const nettoyer = (): void => {
+          encore = enCours;
+          if (enCours) return;
+          enCours = true;
+          void effacerFermesQuittees({
+            stockage: o.stockage,
+            utilisateurId,
+            synchronise: () => !fermee && etat.synchro === 'synchronise',
+            fermesDeLaBase: async () => (await lireFermes(base, utilisateurId)).map((f) => f.id),
+            fermesDuServeur: () => synchro?.fermesDuServeur() ?? Promise.resolve(null),
+          })
+            .catch((erreur: unknown) => {
+              console.error('Fermes quittées non vérifiées', erreur);
+            })
+            .finally(() => {
+              enCours = false;
+              // Changement arrivé pendant la vérification : il compte aussi.
+              if (encore) nettoyer();
+            });
+        };
         synchro = synchroniser(base, { session: o.session, urlApi: o.urlApi, urlPowerSync: o.urlPowerSync, stockage: o.stockage });
         arrets.push(
           synchro.surveillerEtat((s: EtatSynchro) => {
             if (s !== etat.synchro) publier({ synchro: s });
+            if (s === 'synchronise') nettoyer();
           }),
+          // Membre de deux fermes : celle qu'il quitte n'est pas forcément la ferme montrée.
+          base.onChange({ onChange: nettoyer }, { tables: ['membre', 'ferme'] }),
         );
       }
     },

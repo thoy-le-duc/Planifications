@@ -254,7 +254,7 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
             }}
           >
             <option value="equipier">Équipier : voit et saisit le travail</option>
-            <option value="gerant">Gérant : a tous les droits, comme vous</option>
+            <option value="gerant">Gérant : invite, retire, modifie le plan</option>
           </select>
         </div>
         <button type="submit" className="parc-bouton-principal" disabled={occupe || email.trim() === ''}>
@@ -324,7 +324,7 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
                     </button>
                     <button
                       type="button"
-                      aria-label={`Retirer ${m.email}`}
+                      aria-label={m.moi ? 'Quitter la ferme' : `Retirer ${m.email}`}
                       className="parc-bouton-danger"
                       style={{ flex: '1 1 auto' }}
                       disabled={occupe}
@@ -333,7 +333,7 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
                         setGeste({ membre: m, role: null });
                       }}
                     >
-                      Retirer
+                      {m.moi ? 'Quitter la ferme' : 'Retirer'}
                     </button>
                   </span>
                 )}
@@ -370,7 +370,7 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
 
 /** Ce qui va se passer, dit avant d'agir. */
 function explication({ membre: m, role }: Geste): string {
-  if (role === 'gerant') return `${m.email} aura tous les droits, comme vous : inviter, retirer quelqu’un, modifier le plan.`;
+  if (role === 'gerant') return `${m.email} pourra inviter et modifier le plan, et retirer n’importe qui, sauf le créateur de la ferme.`;
   if (role === 'equipier') {
     return m.moi
       ? 'Vous perdrez les droits de gérant : inviter, retirer quelqu’un, modifier le plan. Seul un autre gérant pourra vous les rendre.'
@@ -401,8 +401,7 @@ function ConfirmationAcces({ geste, successeurs, occupe, surConfirmer, surAnnule
   return (
     <div ref={bloc} role="alertdialog" aria-labelledby={titre} data-testid="confirmation-acces" style={CONFIRMATION}>
       <strong id={titre} style={{ fontSize: 18, overflowWrap: 'anywhere' }}>
-        {role === null ? 'Retirer' : 'Passer'} {m.email}
-        {role === null ? '' : role === 'gerant' ? ' gérant' : ' équipier'} ?
+        {role === null ? (m.moi ? 'Quitter la ferme' : `Retirer ${m.email}`) : `Passer ${m.email} ${role === 'gerant' ? 'gérant' : 'équipier'}`} ?
       </strong>
       <p style={{ margin: 0, fontSize: 16 }}>{explication(geste)}</p>
       {successeurs !== null && (
@@ -436,7 +435,7 @@ function ConfirmationAcces({ geste, successeurs, occupe, surConfirmer, surAnnule
           surConfirmer(successeurs === null ? null : successeur);
         }}
       >
-        Confirmer
+        {role === null ? (m.moi ? 'Quitter la ferme' : `Retirer ${m.email.split('@')[0] ?? m.email}`) : role === 'gerant' ? 'Passer gérant' : 'Passer équipier'}
       </button>
       <button type="button" className="parc-bouton-secondaire" onClick={surAnnuler}>
         Annuler

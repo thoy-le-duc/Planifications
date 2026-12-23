@@ -29,7 +29,7 @@ function remplir(fermeDesInstantanes: string): void {
   }
   localStorage.setItem('planif.theme', 'sombre');
 }
-const contenu = (): string => JSON.stringify(Object.entries({ ...localStorage }));
+const contenu = (): string => JSON.stringify(Object.keys(localStorage).map((c) => [c, localStorage.getItem(c)]));
 const effacer = (o: { locales?: readonly string[]; serveur?: readonly string[] | null; synchronise?: boolean }) =>
   effacerFermesQuittees({
     stockage: localStorage,
@@ -122,10 +122,11 @@ describe('T125 : ferme quittée', () => {
 
   it('chaque clé « planif… » du code est classée : par ferme (effacée ici) ou non', () => {
     const racine = join(import.meta.dirname, '..');
+    // Marques de mesure et événements (MARQUE…, EVENEMENT…) : des noms, rien de rangé.
     const cles = new Set<string>();
     for (const f of readdirSync(racine, { recursive: true, encoding: 'utf8' })) {
       if (!/\.tsx?$/.test(f) || /\.test\.|[\\/]test[\\/]|^(demo|diagnostic|mesures)[\\/]/.test(f)) continue;
-      for (const m of readFileSync(join(racine, f), 'utf8').matchAll(/(?:setItem|getItem|removeItem)\(\s*'(planif[^']+)'|(?:const|=>)[^\n]*?['`](planif[.:][^'`$]+)/g)) cles.add(m[1] ?? m[2] ?? '');
+      for (const m of readFileSync(join(racine, f), 'utf8').matchAll(/(?:setItem|getItem|removeItem)\(\s*'(planif[^']+)'|const (?!MARQUE|EVENEMENT)[^\n]*?['`](planif[.:][^'`$]+)/g)) cles.add(m[1] ?? m[2] ?? '');
     }
     expect([...cles].filter((c) => !Object.keys(CLES_CONNUES).some((connue) => c.startsWith(connue))), 'à ajouter à CLES_CONNUES (cles-par-ferme.ts)').toEqual([]);
     expect(cles.size).toBeGreaterThan(10);

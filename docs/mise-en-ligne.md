@@ -396,14 +396,14 @@ Plus de code par courriel : à chaque nouvelle connexion, ton adresse et ton mot
 Aucun mail ne part : tu crées un lien et tu l'envoies toi-même (SMS, WhatsApp…). Il faut du réseau. Rien à régler dans Neon, Vercel ni PowerSync : la table arrive avec les migrations (étape 2 ou 2 bis).
 
 1. Onglet **Ferme**, carte **Équipe**, touche **Accès à la ferme**. La ligne n'apparaît que pour un gérant.
-2. Sous **Inviter un salarié**, tape son adresse e-mail et choisis son rôle. **Équipier** convient presque toujours ; un **gérant** a tous les droits, comme toi. Touche **Créer le lien**.
+2. Sous **Inviter un salarié**, tape son adresse e-mail et choisis son rôle. **Équipier** convient presque toujours ; un **gérant** peut aussi inviter, retirer quelqu'un (sauf le créateur de la ferme) et modifier le plan. Touche **Créer le lien**.
 3. Touche **Partager** et choisis la conversation, ou **Copier le lien** pour le coller. Envoie-le à cette personne seulement : qui a le lien peut s'en servir. Il n'est plus affiché une fois l'écran fermé.
 4. Le salarié ouvre le lien, choisit son mot de passe (10 caractères au moins) et touche **Rejoindre la ferme**. Le lien sert une fois, pendant 7 jours.
 5. Il installe ensuite l'appli, comme au point 9 ci-dessus. **Sur iPhone**, l'appli installée demande de se connecter une nouvelle fois, avec la même adresse et le même mot de passe.
 
 - **Il a déjà un compte avec cette adresse** : l'appli lui demande son mot de passe actuel. S'il ne le connaît pas, invite-le avec une autre adresse.
-- **Il part** : dans « Qui a accès », **Retirer**, puis **Confirmer**. Il perd l'accès tout de suite ; les données de la ferme s'effacent de son téléphone à sa prochaine connexion au réseau. Ses saisies passées restent, à son nom. Retire aussi sa fiche dans **Équipe de la ferme**.
-- **Changer son rôle** : **Passer gérant** ou **Passer équipier**. Il reste toujours au moins un gérant, et personne d'autre que toi ne peut te retirer si tu as créé la ferme. Si tu t'en vas, l'appli te demande de choisir le nouveau créateur.
+- **Il part** : dans « Qui a accès », **Retirer**, puis confirme. Il perd l'accès tout de suite ; les données de la ferme s'effacent de son téléphone à sa prochaine connexion au réseau. Ses saisies passées restent, à son nom. Retire aussi sa fiche dans **Équipe de la ferme**.
+- **Changer son rôle** : **Passer gérant** ou **Passer équipier**. Il reste toujours au moins un gérant, et personne d'autre que toi ne peut te retirer si tu as créé la ferme. Si tu t'en vas (**Quitter la ferme**), l'appli te demande de choisir le nouveau créateur.
 - **Lien envoyé à la mauvaise personne** : **Révoquer**, dans « Liens en attente ».
 - **Il voit « Session expirée »** (mot de passe changé, ou il a rejoint une autre ferme) : onglet **Ferme**, **Se reconnecter** tout en haut. Surtout pas « Se déconnecter » : ses saisies pas encore envoyées seraient perdues.
 - **Avant un nouveau mot de passe** : si son appli s'ouvre encore, demande-lui d'attendre « À jour » en haut de l'écran. Sur iPhone, le lien s'ouvre dans Safari ; dans l'appli installée, il devra ensuite se reconnecter comme ci-dessus.
