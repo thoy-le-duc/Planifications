@@ -237,9 +237,17 @@ function couper(plans: Frustum, cx: number, y: number, cz: number, cos: number, 
   return { u0, u1, pied, ecart2: (cx + pied * cos - o.x) ** 2 + (cz - pied * sin - o.z) ** 2 + (o.y - ySol) ** 2 };
 }
 
+/** Le point du sol que la caméra regarde, à quelle distance et de quelle hauteur (sinus). */
+function regard(camera: Camera): { readonly cible: Vector3; readonly d: number; readonly s: number } {
+  const e = camera.matrixWorld.elements;
+  const s = Math.max(0.1, e[9]);
+  const d = e[13] / s;
+  return { cible: new Vector3(e[12] - e[8] * d, 0, e[14] - e[10] * d), d, s };
+}
+
 const HAUT = new Vector3(0, 1, 0);
 /** Distance (m) de l'œil au plus près d'une planche, au moins un mètre, et marge dont le champ s'élargit pour elle. */
-const distanceA = (p: Peuplement, o: Vector3): number => Math.max(1, Math.hypot(p.x - o.x, o.y, p.z - o.z) - p.longueur / 2);
+const distanceA = (p: Peuplement, o: Vector3): number => Math.max(1, Math.sqrt((p.x - o.x) ** 2 + o.y ** 2 + (p.z - o.z) ** 2) - p.longueur / 2);
 const margeDe = (p: Peuplement, distance: number): number => MARGE_M + MARGE_PART * distance + p.largeurPlantM / 2 + p.hauteurM / 2;
 /** Entre deux caps vérifiés, le coût réel dépasse un peu le calcul : l'enveloppe garde ce jeu. */
 const JEU_ENVELOPPE = 0.85;
@@ -295,16 +303,20 @@ export class RenduCultures {
   private readonly matBarreaux = new MeshLambertMaterial();
   private readonly barreau = geometrieBarreau();
   private barreaux: InstancedMesh | null = null;
+  /** Les barres posées sur ce maillage, dans l'ordre. */
+  private dressees: readonly Barres[] = [];
   private readonly palissages = new Map<string, Palissage>();
   /** Hauteur sous bâche de chaque planche : elle ne change qu'avec les bâtiments. */
   private readonly baches = new Map<string, number>();
   private batiments: Scene['batiments'] | null = null;
   private peuplements: readonly Peuplement[] = [];
   private precedents = new Map<string, Precedent>();
+  /** T132 : ce que la semaine suivante aura de nouveau, calculé d'avance pendant la lecture. */
+  private prevus = new Map<string, Precedent>();
   private aRefaire = true;
   private cleOmbre = '';
   private clePortee = '';
-  private couts = new Map<Silhouette, Omit<Cout, 'lisible'>>();
+  private silhouettes: ReadonlySet<Silhouette> = new Set();
   private readonly coutsParPlanche = new Map<Peuplement, Cout>();
   private lisibleDesCouts = 0;
   private detail: DetailPlant = 'champ';
@@ -312,6 +324,10 @@ export class RenduCultures {
   private readonly choix = { x: Infinity, y: 0, z: 0, dx: 0, dy: 0, dz: 0, h: 0 };
   /** Le point de vue pour lequel la portée a été calculée : point regardé, distance, hauteur (sinus), et la portée. */
   private readonly vue = { x: Infinity, z: 0, d: 1, s: 0, portee: 0 };
+  private readonly cles = new WeakMap<Peuplement, string>();
+  /** T132 : la caméra de la dernière image et son enveloppe, et la portée qu'elles donneront à la semaine suivante si elles ne changent pas. */
+  private derniere: { readonly camera: Camera; readonly enveloppe: number } | null = null;
+  private prevue: { readonly liste: readonly Peuplement[]; readonly vue: string; readonly portee: number } | null = null;
   private readonly champ = new Frustum();
   private readonly matrice = new Matrix4();
   private readonly sonde = new PerspectiveCamera();
@@ -357,50 +373,83 @@ export class RenduCultures {
     this.choix.x = Infinity;
   }
 
+  /** Les cultures de la scène, une à une : d'une planche, ou de chacune de ses parts. `f` reçoit la clé qui les suit d'une semaine à l'autre. */
+  private static parcourir(scene: Scene, plants: readonly (PlantsPlanche | null)[], partages: ReadonlyMap<string, readonly PartPlanche[]>, f: (p: PlantsPlanche, v: VolumeScene, cle: string, i: number) => void): void {
+    scene.volumes.forEach((v, i) => {
+      const parts = partages.get(v.id);
+      const p = plants[i] ?? null;
+      if (parts !== undefined) for (const x of parts) f(x.plants, segmentDe(v, x.de, x.a), `${v.id}/${x.occupationId}`, i);
+      else if (p !== null) f(p, v, v.id, i);
+    });
+  }
+
+  /** L'aspect d'une culture : celui préparé d'avance s'il convient, celui de la semaine d'avant s'il n'a pas changé, sinon calculé. */
+  private aspect(p: PlantsPlanche, v: VolumeScene, teinte: string | null, cle: string): Precedent | null {
+    for (const memoire of [this.prevus, this.precedents]) {
+      const a = memoire.get(cle);
+      if (a?.teinte === teinte && a.x === v.x && a.z === v.z && a.longueur === v.longueur && a.angle === v.angle && (a.plants === p || memeAspect(a.plants, p))) return a;
+    }
+    let bache = this.baches.get(v.id);
+    if (bache === undefined) this.baches.set(v.id, (bache = hauteurSousBache(v, this.batiments ?? [])));
+    const q = peuplementDe(p, v, teinte, bache, cle);
+    return q === null ? null : { plants: p, teinte, x: v.x, z: v.z, longueur: v.longueur, angle: v.angle, q };
+  }
+
+  /** T132 : prépare la semaine suivante, quand le navigateur est au repos ; rien ne change à l'écran. Les filtres sont supposés rester. */
+  prevoir(scene: Scene, plants: readonly (PlantsPlanche | null)[], partages: ReadonlyMap<string, readonly PartPlanche[]>): void {
+    if (this.batiments !== scene.batiments) return;
+    const prevus = new Map<string, Precedent>();
+    RenduCultures.parcourir(scene, plants, partages, (p, v, cle) => {
+      const a = this.aspect(p, v, this.precedents.get(cle)?.teinte ?? null, cle);
+      if (a !== null) prevus.set(cle, { ...a, plants: p });
+    });
+    this.prevus = prevus;
+    const liste = [...prevus.values()].map((a) => a.q);
+    this.prevue = null;
+    if (this.derniere !== null && this.cleDePortee(liste) !== this.clePortee) {
+      const { camera, enveloppe } = this.derniere;
+      this.prevue = { liste, vue: this.pointDeVue(camera, enveloppe), portee: this.calculerPortee(liste, camera, enveloppe) };
+    }
+  }
+
+  /** Ce dont la portée dépend : la qualité et ce qui est planté. Elle se garde quand les cultures poussent. */
+  private cleDePortee(liste: readonly Peuplement[]): string {
+    return `${this.detail} ${liste
+      .map((p) => {
+        let c = this.cles.get(p);
+        if (c === undefined) this.cles.set(p, (c = `${p.silhouette}${p.pas.toFixed(2)}${String(p.rangs.length)}`));
+        return c;
+      })
+      .join()}`;
+  }
+
   /** La semaine, un filtre ou la qualité ont changé : tout se rechoisit à la prochaine image. */
   peupler(scene: Scene, filtree: SceneFiltree, plants: readonly (PlantsPlanche | null)[], partages: ReadonlyMap<string, readonly PartPlanche[]> = new Map()): void {
     if (this.batiments !== scene.batiments) {
       this.batiments = scene.batiments;
       this.baches.clear();
       this.precedents.clear();
+      this.prevus.clear();
     }
     const liste: Peuplement[] = [];
     const suivants = new Map<string, Precedent>();
-    const ajouter = (p: PlantsPlanche, v: VolumeScene, teinte: string | null, cle: string): void => {
-      const a = this.precedents.get(cle);
-      if (a?.teinte === teinte && a.x === v.x && a.z === v.z && a.longueur === v.longueur && a.angle === v.angle && memeAspect(a.plants, p)) {
-        suivants.set(cle, a);
-        liste.push(a.q);
-        return;
-      }
-      let bache = this.baches.get(v.id);
-      if (bache === undefined) this.baches.set(v.id, (bache = hauteurSousBache(v, scene.batiments)));
-      const q = peuplementDe(p, v, teinte, bache, cle);
-      if (q === null) return;
-      liste.push(q);
-      suivants.set(cle, { plants: p, teinte, x: v.x, z: v.z, longueur: v.longueur, angle: v.angle, q });
-    };
-    plants.forEach((p, i) => {
-      const v = scene.volumes[i];
+    RenduCultures.parcourir(scene, plants, partages, (p, v, cle, i) => {
       const f = filtree.volumes[i];
-      if (v === undefined || f === undefined) return;
-      const teinte = f.estompe || f.couleur !== v.couleur ? f.couleur : null;
-      const parts = partages.get(v.id);
-      if (parts !== undefined) for (const x of parts) ajouter(x.plants, segmentDe(v, x.de, x.a), teinte, `${v.id}/${x.occupationId}`);
-      else if (p !== null) ajouter(p, v, teinte, v.id);
+      if (f === undefined) return;
+      const a = this.aspect(p, v, f.estompe || f.couleur !== scene.volumes[i]?.couleur ? f.couleur : null, cle);
+      if (a === null) return;
+      suivants.set(cle, a);
+      liste.push(a.q);
     });
     // Rien n'a changé (hiver, filtre sans effet) : ce qui est à l'écran reste, ombres comprises.
     if (!this.aRefaire && liste.length === this.peuplements.length && liste.every((q, i) => q === this.peuplements[i])) return;
     this.aRefaire = false;
     this.precedents = suivants;
     this.peuplements = liste;
-    this.couts = new Map(
-      [...new Set(liste.map((p) => p.silhouette))].map((s) => [s, { fin: mesureSilhouette(s, this.detail).triangles, leger: mesureSilhouette(s, 'champ').triangles }]),
-    );
+    this.silhouettes = new Set(liste.map((p) => p.silhouette));
     this.coutsParPlanche.clear();
     this.choix.x = Infinity;
-    // La portée ne dépend que de ce qui est planté : elle se garde quand les cultures poussent.
-    const clePortee = `${this.detail} ${liste.map((p) => `${p.silhouette}${p.pas.toFixed(2)}${String(p.rangs.length)}`).join()}`;
+    const clePortee = this.cleDePortee(liste);
     if (clePortee !== this.clePortee) this.vue.x = Infinity;
     this.clePortee = clePortee;
     this.chauffer();
@@ -442,7 +491,7 @@ export class RenduCultures {
    * avant que la caméra n'arrive, pas pendant son vol.
    */
   private chauffer(): void {
-    for (const s of this.couts.keys()) {
+    for (const s of this.silhouettes) {
       for (const d of this.detail === 'belle' ? (['belle', 'champ'] as const) : (['champ'] as const)) {
         const cle = `${s}/${d}`;
         if (this.lots.has(cle)) continue;
@@ -475,7 +524,7 @@ export class RenduCultures {
     }
     let c = this.coutsParPlanche.get(p);
     if (c === undefined) {
-      c = { ...(this.couts.get(p.silhouette) ?? { fin: 0, leger: 0 }), lisible: Math.min(PORTEE_MAX_M, lisible * p.tailleVueM) };
+      c = { fin: mesureSilhouette(p.silhouette, this.detail).triangles, leger: mesureSilhouette(p.silhouette, 'champ').triangles, lisible: Math.min(PORTEE_MAX_M, lisible * p.tailleVueM) };
       this.coutsParPlanche.set(p, c);
     }
     return c;
@@ -495,18 +544,28 @@ export class RenduCultures {
    * distance et la hauteur changent peu : tourner ne la recalcule pas.
    */
   private porteePour(camera: Camera, enveloppe: number): number {
-    const e = camera.matrixWorld.elements;
-    const o = new Vector3(e[12], e[13], e[14]);
-    const s = Math.max(0.1, e[9]);
-    const d = o.y / s;
-    const cible = new Vector3(o.x - e[8] * d, 0, o.z - e[10] * d);
+    const { cible, d, s } = regard(camera);
     const v = this.vue;
+    this.derniere = { camera, enveloppe };
     if (Math.hypot(cible.x - v.x, cible.z - v.z) < PAS_PORTEE * d && Math.abs(d - v.d) < PAS_PORTEE * v.d && Math.abs(s - v.s) < PAS_PORTEE) return v.portee;
     Object.assign(v, { x: cible.x, z: cible.z, d, s });
+    const p = this.prevue;
+    const prete = p !== null && p.liste.length === this.peuplements.length && p.liste.every((q, i) => q === this.peuplements[i]) && p.vue === this.pointDeVue(camera, enveloppe);
+    v.portee = prete ? p.portee : this.calculerPortee(this.peuplements, camera, enveloppe);
+    return v.portee;
+  }
+
+  /** Tout ce dont la portée dépend, hors cultures. */
+  private pointDeVue(camera: Camera, enveloppe: number): string {
+    return [this.detail, enveloppe, this.uniformes.uLisible.value, ...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].join();
+  }
+
+  private calculerPortee(peuplements: readonly Peuplement[], camera: Camera, enveloppe: number): number {
+    const { cible, d, s } = regard(camera);
     const c = Math.sqrt(1 - Math.min(1, s * s));
     const champ = new Frustum();
     const caps: { readonly coupe: Coupe; readonly densite: number; readonly cout: Cout }[][] = [];
-    const proches = this.peuplements.map((p) => ({ p, cout: this.cout(p), cos: Math.cos(p.angle), sin: Math.sin(p.angle) })).filter(({ p, cout }) => Math.hypot(p.x - cible.x, p.z - cible.z) < d + cout.lisible + p.longueur / 2);
+    const proches = peuplements.map((p) => ({ p, cout: this.cout(p), cos: Math.cos(p.angle), sin: Math.sin(p.angle) })).filter(({ p, cout }) => Math.hypot(p.x - cible.x, p.z - cible.z) < d + cout.lisible + p.longueur / 2);
     for (let k = 0; k < CAPS; k += 1) {
       const a = (2 * Math.PI * k) / CAPS;
       this.sonde.position.set(cible.x + d * c * Math.cos(a), d * s, cible.z + d * c * Math.sin(a));
@@ -547,7 +606,6 @@ export class RenduCultures {
         else bas = m;
       }
     }
-    v.portee = bas;
     return bas;
   }
 
@@ -730,6 +788,9 @@ export class RenduCultures {
       const distance = Math.hypot(p.x - oeil.x, oeil.y, p.z - oeil.z) - p.longueur / 2;
       return palissage.barres.filter((b) => (b.epaisseur * pixels) / Math.max(1, distance) >= BARREAU_LISIBLE_PX);
     });
+    // T132 : les mêmes barres qu'à la pose d'avant : rien à recopier, rien à renvoyer à la carte graphique.
+    if (visibles.length === this.dressees.length && visibles.every((b, i) => b === this.dressees[i])) return;
+    this.dressees = visibles;
     const n = visibles.reduce((t, b) => t + b.n, 0);
     let m = this.barreaux;
     if (n > (m?.instanceMatrix.count ?? 0)) {
