@@ -24,6 +24,8 @@ COURRIEL_CONSOLE=1 pnpm --filter @planif/api dev   # le script dev pose NODE_ENV
 | `SMTP_EXPEDITEUR` | En-tête From : une seule adresse, nue (`connexion@planif.fr`, le nom « Planifications » est alors ajouté) ou nommée (`Planifications <connexion@planif.fr>`) ; une liste est refusée (obligatoire avec `SMTP_HOTE`) |
 | `SMTP_UTILISATEUR`, `SMTP_MOT_DE_PASSE` | Identifiants du relais, les deux ou aucun ; le mot de passe n'apparaît dans aucun message d'erreur |
 | `PROXY_DE_CONFIANCE` | `1` derrière **exactement un** proxy de confiance (celui de production) : l'adresse du client est la **dernière** valeur de `X-Forwarded-For` (celle que ce proxy ajoute) ; si elle n'est pas une adresse IP valide, c'est l'adresse de la socket qui compte. Derrière deux proxys chaînés, la dernière valeur serait celle du premier proxy : ne pas l'utiliser ainsi. Absente ou `0` : adresse de la socket, en-têtes ignorés. Toute autre valeur est refusée |
+| `DEEPSEEK_API_KEY` | Clé de l'assistant de dictée (T105), facultative : sans elle, `POST /fermes/:id/dictee` répond 503 `assistant_non_configure` |
+| `DEEPSEEK_URL`, `DEEPSEEK_MODELE` | Adresse (https) et modèle, par défaut `https://api.deepseek.com` et `deepseek-flash` |
 | `CORS_ORIGINES` | Origines autorisées à appeler l'API depuis un navigateur, séparées par des virgules (`https://app.planif.fr,http://localhost:4174`). Origines exactes, sans `/` final ; aucune par défaut (même origine seulement) |
 
 Aucune valeur secrète par défaut : une variable obligatoire absente arrête le démarrage.
@@ -53,6 +55,10 @@ Code à 6 chiffres reçu par e-mail, pas de mot de passe.
 | `POST /auth/renouveler` | Jeton de renouvellement → nouveau jeton d'accès **et nouveau jeton de renouvellement** (rotation, T09b), **sans** jeton d'accès valide : les écritures faites hors ligne partent au retour du réseau |
 | `POST /auth/deconnexion` | Jeton de renouvellement → 204. Révoque toute la session (T09b). Sans jeton d'accès. Jeton inconnu, révoqué ou expiré : 204 aussi |
 | `GET /.well-known/jwks.json` | Clés publiques, pour PowerSync |
+| `POST /liens/voir`, `POST /liens/accepter` | Lien d'accès (T124), sans jeton d'accès : le jeton du lien est dans le corps. Mêmes limites que `/auth/mot-de-passe` ; 410 `lien_invalide` dans tous les cas de refus du lien |
+| `DELETE`/`PATCH /fermes/:id/membres/:membreId` | Gérant seul (T125) : retirer un membre, changer son rôle. Règles : `docs/modele-donnees.md`, 7 quater |
+| `POST /auth/changer-mot-de-passe` | `Authorization: Bearer` (T125) : mot de passe actuel et nouveau ; ferme toutes les sessions, en rend une neuve |
+| `GET /fermes/:id/membres`, `GET`/`POST /fermes/:id/liens`, `DELETE /fermes/:id/liens/:lienId`, `POST /fermes/:id/membres/:membreId/lien` | Gérant seul (T124) : membres, liens d'invitation (7 jours) et de remise à zéro (24 h). Règles : `docs/modele-donnees.md`, 7 ter |
 | `GET /moi`, `POST /fermes`, `GET`/`PATCH /fermes/:id`, `POST /fermes/:id/membres` | Protégées par `Authorization: Bearer` |
 
 - **Jeton d'accès** : JWT RS256, 1 heure, claims `sub`, `iss`, `aud`, `iat`, `exp` seulement. Jamais la liste des fermes : les droits sont relus en base à chaque requête (`fermesDeLUtilisateur`, `roleDansLaFerme` de `@planif/db`). Un membre retiré perd l'accès tout de suite.

@@ -62,6 +62,10 @@ test('T120 : aller en avril, ouvrir « À prévoir », toucher les carottes, lir
   await expect(temps(page)).toContainText(/(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre) \d{4} · S\d\d/, { timeout: DELAI_MS });
   await expect(toile(page)).toHaveAttribute('data-vol', 'non', { timeout: DELAI_MS });
   const camera = await toile(page).getAttribute('data-camera');
+  // Les cultures de la semaine de départ (formes et hauteurs dessinées).
+  await expect(toile(page)).toHaveAttribute('data-semaine-plants', /^\d+$/, { timeout: DELAI_MS });
+  const cultures = async (): Promise<string> => `${(await toile(page).getAttribute('data-plants')) ?? ''} ${(await toile(page).getAttribute('data-hauteurs-plants')) ?? ''}`;
+  const enDecembre = await cultures();
 
   await capture(page, 'T120-barre');
   // Aller en avril : un tap sur le mois.
@@ -69,6 +73,9 @@ test('T120 : aller en avril, ouvrir « À prévoir », toucher les carottes, lir
   await page.getByTestId('mois-3d').and(page.locator(`[data-mois="${String(annee)}-04"]`)).click();
   await expect(temps(page)).toContainText(`avril ${String(annee)} · S`, { timeout: DELAI_MS });
   expect(await toile(page).getAttribute('data-camera'), 'la caméra ne bouge pas').toBe(camera);
+  // En avril, les plants ont changé avec la saison.
+  await expect(toile(page)).toHaveAttribute('data-semaine-plants', (await vue(page).getAttribute('data-semaine')) ?? '', { timeout: DELAI_MS });
+  await expect.poll(cultures, { timeout: DELAI_MS, message: 'les cultures dessinées suivent le mois' }).not.toBe(enDecembre);
   // Un seul libellé de temps à l'écran, en bas : la ligne repliée ne redit pas la semaine.
   await expect(page.getByTestId('deplier-3d')).toBeVisible();
   expect((await page.locator('.plan3d-ligne-semaine').boundingBox())?.width ?? 0, 'libellé replié masqué').toBeLessThanOrEqual(1);

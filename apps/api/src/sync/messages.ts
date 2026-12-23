@@ -25,6 +25,9 @@ export const MESSAGES: Readonly<Record<MotifRefus, string>> = {
   recolte_annulee: 'Cette récolte a été annulée : elle ne se corrige plus. Pour la rétablir, saisissez une nouvelle récolte.',
 };
 
+/** T125 : saisie d'un ancien membre. Ne nomme ni la ferme ni rien d'elle (Q25). */
+export const MESSAGE_ANCIEN_MEMBRE = 'Vous ne faites plus partie de cette ferme : saisie non enregistrée.';
+
 /** Précision d'un refus 'ecriture_invalide' qui n'en a pas (ce que le serveur ne sait pas lire). */
 const PRECISION_INCOMPRISE = "ce n'est pas une saisie que l'appli sait enregistrer";
 
@@ -92,6 +95,7 @@ export const PRECISION_CONTENANTS_HORS_GOUTTIERE =
 
 /** Message enregistré dans refus_synchro : seul 'ecriture_invalide' porte une précision. */
 export function messageRefus(refus: Refus): string {
+  if (refus.ancienMembre === true) return MESSAGE_ANCIEN_MEMBRE;
   if (refus.motif !== 'ecriture_invalide') return MESSAGES[refus.motif];
   return `${MESSAGES.ecriture_invalide} : ${refus.precision ?? PRECISION_INCOMPRISE}.`;
 }

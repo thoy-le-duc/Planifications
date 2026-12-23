@@ -120,7 +120,7 @@ for (const theme of THEMES) {
     await page.getByRole('dialog', { name: 'Nouvelle série' }).getByRole('button', { name: 'Fermer' }).click();
 
     await onglet(page, 'Dicter').click();
-    await expect(page.getByText(/^Bientôt : .+/)).toBeVisible();
+    await expect(page.getByTestId('accord-dictee')).toBeVisible();
     await attendreEtVerifierTheme(page, theme);
     await capturer(page, `dicter-${theme}`);
 

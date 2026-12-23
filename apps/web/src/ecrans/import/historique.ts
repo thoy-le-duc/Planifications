@@ -24,6 +24,7 @@
 import { ECRITURES_MAX_PAR_LOT } from '@planif/core';
 import type { OrdreEcriture, PorteDonnees, RefusSynchro } from '@planif/sync';
 import { enFrancais, ORDRE_ANNULATION } from './constantes.ts';
+import { cleHistoriqueImport } from '../../donnees/cles-par-ferme.ts';
 
 type TableImport = (typeof ORDRE_ANNULATION)[number];
 
@@ -59,7 +60,7 @@ export interface RefusAnnulation {
 /** Imports gardés par ferme, au plus. */
 const IMPORTS_MAX = 30;
 
-const cle = (fermeId: string): string => `planif:import:historique:${fermeId}`;
+const cle = cleHistoriqueImport;
 
 function stockage(): Storage | null {
   try {

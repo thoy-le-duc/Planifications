@@ -12,7 +12,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactElement } from 'react';
 import { BoxGeometry, CanvasTexture, Color, type InstancedMesh, Object3D, type WebGLProgramParametersWithUniforms } from 'three';
 import { animationEncore, PAS_ANIMATION_MS, tempsEcoule } from './animation.ts';
-import { imageDeBalancement } from './balancement.ts';
+import { imageDeBalancement, sonde } from './balancement.ts';
 import { etatVehiculeDans, type Circulation, type EtatVehicule, type SorteVehicule, type Vehicule } from './circulation.ts';
 import { HAUTEUR_LAMPADAIRE_M, feuxDuVehicule, type Eclairages } from './eclairages.ts';
 import { ASPHALTE, MARQUAGE_ROUTE } from './palette-3d.ts';
@@ -20,8 +20,8 @@ import type { PointScene } from './scene.ts';
 import { geometrieHalo, geometrieTracteur, geometrieVoiture } from './formes-vehicules.ts';
 
 const PALETTES: Readonly<Record<SorteVehicule, readonly number[]>> = {
-  tracteur: [0x2f9e44, 0xe03131, 0xf59f00, 0x1c7ed6, 0xd9480f, 0x7048e8],
-  voiture: [0xe03131, 0x1c7ed6, 0xf1f3f5, 0xfab005, 0x20c997, 0x343a40],
+  tracteur: [0x5cc46f, 0xf25c54, 0xffbe3d, 0x4da3f0, 0xf58549, 0xb197fc],
+  voiture: [0xf25c54, 0x4da3f0, 0xf6f7f8, 0xffd04a, 0x4fdcb1, 0xa9b8c6],
 };
 
 /** Couleurs des cubes émissifs : éteints le jour (gris, vitres sombres), allumés la nuit (au-dessus de 1 : le ton filmique les fait brûler). */
@@ -414,11 +414,18 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
     ecrireDonnee(toile, 'animation', encore ? 'active' : 'figee');
     if (!encore) return;
     // Prochaine image : environ 30 par seconde, jamais comptée pour la qualité (comme le balancement des plants).
-    minuteur.current = setTimeout(() => {
+    const suivante = (): void => {
+      if (sonde.enCours) {
+        // T122b : les véhicules s'arrêtent le temps de lire la cadence de l'écran, et repartent d'où ils sont.
+        dernierImage.current = null;
+        minuteur.current = setTimeout(suivante, PAS_ANIMATION_MS);
+        return;
+      }
       minuteur.current = null;
       imageDeBalancement.attendue = true;
       invalider();
-    }, PAS_ANIMATION_MS);
+    };
+    minuteur.current = setTimeout(suivante, PAS_ANIMATION_MS);
   }, 0.4);
 
   return (

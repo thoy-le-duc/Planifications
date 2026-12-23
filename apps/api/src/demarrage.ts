@@ -64,6 +64,7 @@ export async function assemblerApp(config: Config, pool: pg.Pool, journal: (lign
     audience: config.audience,
     proxyDeConfiance: config.proxyDeConfiance,
     journal,
+    ...(config.assistant === undefined ? {} : { assistant: config.assistant }),
     ...(config.corsOrigines === undefined ? {} : { corsOrigines: config.corsOrigines }),
   });
 }

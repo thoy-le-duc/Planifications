@@ -1,5 +1,6 @@
 /**
- * Comptes et fermes (T09) : /moi, création de ferme, lecture, renommage, invitation.
+ * Comptes et fermes (T09) : /moi, création de ferme, lecture, renommage, invitation ; accès des
+ * salariés par lien (T124, ./auth/liens.ts).
  *
  * Isolement : pour une ferme dont l'utilisateur n'est pas membre actif, qui n'existe pas, ou
  * dont l'id n'est pas un UUID, toutes les routes /fermes/:id… répondent 404 ferme_introuvable
@@ -7,13 +8,17 @@
  */
 import type { Id } from '@planif/core';
 import { ferme, membre, roleDansLaFerme, utilisateur, type RoleMembre } from '@planif/db';
-import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { garde, type VariablesAuthentifiees } from './auth/garde.ts';
 import { estUuid } from './auth/jetons.ts';
+import { fixerCreateur, transmettreCreation } from './auth/createur.ts';
+import { ajouterRoutesAcces } from './auth/liens.ts';
+import { ajouterRoutesMembres } from './auth/membres.ts';
 import type { Contexte } from './dependances.ts';
 import { lireCorps, normaliserEmail } from './http.ts';
 import { libreSelonFenetre, secondesAvant } from './limites.ts';
+import { transactionVerrouillee } from './verrous.ts';
 
 const FUSEAU_PAR_DEFAUT = 'Europe/Paris';
 const HEURE = 60 * 60_000;
@@ -131,6 +136,7 @@ export function routesFermes(ctx: Contexte): Hono<Env> {
         creeLe: maintenant,
         modifieLe: maintenant,
       });
+      await transmettreCreation(tx, id, c.get('utilisateurId'), maintenant);
       return true;
     });
     if (!creee) return c.json({ erreur: 'ferme_existante' }, 409);
@@ -167,7 +173,8 @@ export function routesFermes(ctx: Contexte): Hono<Env> {
     const t = maintenant.getTime();
     const gerantId = c.get('utilisateurId');
     const { fermeId } = droit;
-    const resultat = await db.transaction(async (tx) => {
+    const resultat = await transactionVerrouillee(db, async (tx, verrous) => {
+      await verrous.comptes(or(eq(utilisateur.id, gerantId), eq(utilisateur.email, email)), 'key share');
       // Limite par gérant, sérialisée : elle ne se contourne pas en parallèle.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`invitation:${gerantId}`}))`);
       const recentes = (
@@ -186,11 +193,7 @@ export function routesFermes(ctx: Contexte): Hono<Env> {
         .onConflictDoNothing({ target: utilisateur.email });
       const [invite] = await tx.select({ id: utilisateur.id }).from(utilisateur).where(eq(utilisateur.email, email));
       if (invite === undefined) throw new Error('utilisateur invité introuvable après insertion');
-      const [existant] = await tx
-        .select({ id: membre.id, role: membre.role, supprimeLe: membre.supprimeLe })
-        .from(membre)
-        .where(and(eq(membre.utilisateurId, invite.id), eq(membre.fermeId, fermeId)))
-        .for('update');
+      const [existant] = await verrous.adhesions(and(eq(membre.utilisateurId, invite.id), eq(membre.fermeId, fermeId)), 'update');
       if (existant?.supprimeLe === null) {
         return { refus: false as const, role: existant.role, nouveau: false };
       }
@@ -207,7 +210,8 @@ export function routesFermes(ctx: Contexte): Hono<Env> {
           modifieLe: maintenant,
         });
       } else {
-        // Membre retiré puis réinvité : il revient en équipier, invité.
+        // Membre retiré puis réinvité : il revient en équipier, invité. Le créateur se fixe avant (T125).
+        await fixerCreateur(tx, fermeId, maintenant);
         await tx
           .update(membre)
           .set({ role: 'equipier', ...invitation, supprimeLe: null, modifieLe: maintenant })
@@ -238,6 +242,11 @@ export function routesFermes(ctx: Contexte): Hono<Env> {
     });
     return c.json(reponse, 201);
   });
+
+  // T124 : membres, liens d'invitation et de remise à zéro, réservés au gérant.
+  ajouterRoutesAcces(routes, ctx, roleDe);
+  // T125 : retirer un membre, changer son rôle.
+  ajouterRoutesMembres(routes, ctx);
 
   return routes;
 }

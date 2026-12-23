@@ -21,3 +21,20 @@ export const EPAISSEUR_DALLE_PLANTS_M = 0.03125;
 export function hauteurDalle(base: number, p: PlantsPlanche | null): number {
   return p === null ? base : Math.min(base, EPAISSEUR_DALLE_PLANTS_M);
 }
+
+/** T122a : sans le calque « Familles », une planche est une butte de terre de cette hauteur au plus, cultivée ou non : ce sont les plants qui montent. */
+export const HAUTEUR_BUTTE_M = 0.13;
+/** Épaisseur du bac d'une gouttière hors-sol, et ce qui en dépasse au-dessus de la hauteur de travail. */
+const BAC_M = 0.16;
+const BAC_DESSUS_M = 0.05;
+
+/** La butte (ou le bac) d'une planche vue au naturel : le bas et l'épaisseur du volume. */
+export function butteNaturelle(base: number, surelevationM: number): { readonly y0: number; readonly h: number } {
+  return surelevationM > 0 ? { y0: surelevationM + BAC_DESSUS_M - BAC_M, h: BAC_M } : { y0: 0, h: Math.min(base, HAUTEUR_BUTTE_M) };
+}
+
+/** Hauteur du sol sous un rang à `dz` du milieu d'une planche de largeur `largeur` : le dessus de la butte (./formes-jeu.ts), qui s'arrondit au bord. */
+export function solDuRang(base: number, surelevationM: number, dz: number, largeur: number): number {
+  const { y0, h } = butteNaturelle(base, surelevationM);
+  return y0 + h * (1 - 0.35 * Math.min(1, Math.max(0, (Math.abs(dz) / Math.max(largeur, 1e-6) - 0.3) / 0.2)));
+}

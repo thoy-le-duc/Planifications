@@ -81,6 +81,22 @@ const immobile = async (page: Page): Promise<void> => {
   await page.waitForTimeout(150);
 };
 
+/**
+ * T122b : la dernière image demandée est à l'écran. Une image demandée avant cet appel est dessinée au plus tard à la première des deux
+ * images de l'écran attendues ici : la caméra lue ensuite est celle qu'on voit, et le restera.
+ */
+const imageAffichee = (page: Page): Promise<void> =>
+  page.evaluate(
+    () =>
+      new Promise<void>((fini) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            fini();
+          });
+        });
+      }),
+  );
+
 async function capture(page: Page, nom: string): Promise<void> {
   if (process.env.CAPTURES === '1') await page.screenshot({ path: `${DOSSIER_CAPTURES}${nom}.png` });
 }
@@ -158,6 +174,7 @@ test('T119 : toucher une planche libre, planter des radis, les revoir dans la 3D
   await expect(fiche(page)).toHaveCount(0);
 
   // « Planter ici » : le formulaire existant, prérempli.
+  await imageAffichee(page);
   const retour = await pixelDe(page, planche);
   await page.touchscreen.tap(retour.x, retour.y);
   await expect(fiche(page)).toHaveAttribute('data-planche', planche.id);

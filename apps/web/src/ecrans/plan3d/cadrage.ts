@@ -296,12 +296,29 @@ export function cadragePoints(points: readonly Point3[], champVertical: number, 
   // h = v × r (unitaire, vers le haut de l'écran).
   const h = { x: v.y * r.z - v.z * r.y, y: v.z * r.x - v.x * r.z, z: v.x * r.y - v.y * r.x };
   const point = (a: Point3, p: Point3): number => a.x * p.x + a.y * p.y + a.z * p.z;
+  // T126 : ce calcul se fait au clic, avant le départ du vol. Chaque point est projeté une seule fois sur les trois axes de
+  // la caméra (droite, haut, vers la caméra) ; les passes ne relisent que ces nombres, sans allouer.
+  const n = points.length;
+  const pr = new Float64Array(n);
+  const ph = new Float64Array(n);
+  const pv = new Float64Array(n);
   let [r0, r1, h0, h1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+  let i = 0;
   for (const p of points) {
-    const a = point(r, p);
-    const b = point(h, p);
-    const c = point(v, p);
-    [r0, r1, h0, h1, v0, v1] = [Math.min(r0, a), Math.max(r1, a), Math.min(h0, b), Math.max(h1, b), Math.min(v0, c), Math.max(v1, c)];
+    const { x, y, z } = p;
+    const a = r.x * x + r.y * y + r.z * z;
+    const b = h.x * x + h.y * y + h.z * z;
+    const c = v.x * x + v.y * y + v.z * z;
+    pr[i] = a;
+    ph[i] = b;
+    pv[i] = c;
+    i += 1;
+    if (a < r0) r0 = a;
+    if (a > r1) r1 = a;
+    if (b < h0) h0 = b;
+    if (b > h1) h1 = b;
+    if (c < v0) v0 = c;
+    if (c > v1) v1 = c;
   }
   const ar = (r0 + r1) / 2;
   const bh = (h0 + h1) / 2;
@@ -309,15 +326,15 @@ export function cadragePoints(points: readonly Point3[], champVertical: number, 
   let cible: Point3 = { x: ar * r.x + bh * h.x + cv * v.x, y: ar * r.y + bh * h.y + cv * v.y, z: ar * r.z + bh * h.z + cv * v.z };
   const t = Math.tan((champVertical * Math.PI) / 360);
   const utile = 1 - MARGE_CADRAGE;
-  const relatif = (p: Point3, c: Point3): Point3 => ({ x: p.x - c.x, y: p.y - c.y, z: p.z - c.z });
   /** Le plus court recul qui fait tenir tous les points autour de `c` (exact pour une cible donnée). */
   const reculPour = (c: Point3): number => {
+    const [cr, ch, cp] = [point(r, c), point(h, c), point(v, c)];
     let recul = DISTANCE_MIN_M;
-    for (const p of points) {
-      const q = relatif(p, c);
-      const lateral = Math.abs(point(r, q)) / (utile * t * rapportEcran);
-      const vertical = Math.abs(point(h, q)) / (utile * t);
-      recul = Math.max(recul, point(v, q) + Math.max(lateral, vertical, PROFONDEUR_MIN_M));
+    for (let k = 0; k < n; k += 1) {
+      const lateral = Math.abs((pr[k] ?? 0) - cr) / (utile * t * rapportEcran);
+      const vertical = Math.abs((ph[k] ?? 0) - ch) / (utile * t);
+      const voulu = (pv[k] ?? 0) - cp + Math.max(lateral, vertical, PROFONDEUR_MIN_M);
+      if (voulu > recul) recul = voulu;
     }
     return recul;
   };
@@ -325,14 +342,17 @@ export function cadragePoints(points: readonly Point3[], champVertical: number, 
   // sur le milieu de l'étendue À L'ÉCRAN (quelques passes suffisent), le recul est refait à chaque passe.
   let recul = reculPour(cible);
   for (let passe = 0; passe < 12; passe += 1) {
+    const [cr, ch, cp] = [point(r, cible), point(h, cible), point(v, cible)];
     let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
-    for (const p of points) {
-      const q = relatif(p, cible);
-      const profondeur = recul - point(v, q);
+    for (let k = 0; k < n; k += 1) {
+      const profondeur = recul - ((pv[k] ?? 0) - cp);
       if (!(profondeur > 0)) continue;
-      const sx = point(r, q) / (profondeur * t * rapportEcran);
-      const sy = point(h, q) / (profondeur * t);
-      [x0, x1, y0, y1] = [Math.min(x0, sx), Math.max(x1, sx), Math.min(y0, sy), Math.max(y1, sy)];
+      const sx = ((pr[k] ?? 0) - cr) / (profondeur * t * rapportEcran);
+      const sy = ((ph[k] ?? 0) - ch) / (profondeur * t);
+      if (sx < x0) x0 = sx;
+      if (sx > x1) x1 = sx;
+      if (sy < y0) y0 = sy;
+      if (sy > y1) y1 = sy;
     }
     const dx = ((x0 + x1) / 2) * recul * t * rapportEcran;
     const dy = ((y0 + y1) / 2) * recul * t;
@@ -356,7 +376,7 @@ const LIBRE_MIN = 0.3;
  * pour une toile plus basse (champ et rapport réduits à la partie libre), puis on décale la caméra pour que le résultat
  * soit centré dans cette partie libre et non au milieu de la toile entière.
  */
-function cadragePointsReserve(points: readonly Point3[], champVertical: number, rapportEcran: number, direction: Direction, reserve: Reserve): Pose | null {
+export function cadragePointsReserve(points: readonly Point3[], champVertical: number, rapportEcran: number, direction: Direction, reserve: Reserve): Pose | null {
   const haut = Math.max(0, reserve.haut);
   const bas = Math.max(0, reserve.bas);
   const libre = Math.max(LIBRE_MIN, 1 - haut - bas);

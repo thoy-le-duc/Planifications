@@ -12,6 +12,7 @@ export const accueil = () => import('./ecrans/accueil/Accueil.tsx');
 export const ferme = () => import('./ecrans/ferme/EcranFerme.tsx');
 export const planches = () => import('./ecrans/plan/index.ts');
 export const aujourdhui = () => import('./ecrans/aujourdhui/index.ts');
+export const dicter = () => import('./ecrans/dicter/appli.tsx');
 export const creerFerme = () => import('./ecrans/creer-ferme/EcranCreerFerme.tsx');
 export const donneesAppli = () => import('./donnees/appli.ts');
 export const precharger = () => import('./donnees/precharger.ts');

@@ -22,7 +22,7 @@ import { FORMES, FRUITS_MAX_TOTAL, instancesParForme, piedsDeGouttiere, PLANTS_M
 import type { Scene, SceneFiltree } from './scene.ts';
 import type { DetailPlant } from './geometries-plants.ts';
 
-import { balancementEncore, imageDeBalancement, PAS_BALANCEMENT_MS } from './balancement.ts';
+import { useBalancement } from './balancement-hook.ts';
 
 /**
  * T102 : un matériau de feuillage qui se balance (vertex shader, sans coût sur le processeur) : le haut des plants bouge d'autant plus
@@ -72,8 +72,6 @@ export function Plants({
   readonly qualite?: DetailPlant;
 }) {
   const enDetail = useRef(false);
-  const derniereActivite = useRef<number | null>(null);
-  const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
   const materiau = useMemo(() => materiauFeuillage(qualite === 'belle'), [qualite]);
   useEffect(
     () => () => {
@@ -81,12 +79,7 @@ export function Plants({
     },
     [materiau],
   );
-  useEffect(
-    () => () => {
-      if (minuteur.current !== null) clearTimeout(minuteur.current);
-    },
-    [],
-  );
+  const balancer = useBalancement();
   const invalider = useThree((s) => s.invalidate);
   const lireEtat = useThree((s) => s.get);
   const besoin = useMemo(() => {
@@ -134,19 +127,9 @@ export function Plants({
       // Les balises grandissent de loin pour rester lisibles : reposées seulement quand un cran est franchi.
       rendu.ajusterBalises();
     }
-    // Balancement (Belle seulement) : seulement pendant un geste ou une animation de caméra et 2 s après (images qui ne sont pas les siennes),
-    // jamais page cachée. Ses propres images ne comptent pas pour la qualité (balancement.ts).
-    const maintenant = performance.now();
-    if (!imageDeBalancement.attendue) derniereActivite.current = maintenant;
-    if (qualite === 'belle' && enDetail.current && balancementEncore(derniereActivite.current, maintenant, document.hidden)) {
-      TEMPS.value = maintenant / 1000;
-      minuteur.current ??= setTimeout(() => {
-        minuteur.current = null;
-        if (!balancementEncore(derniereActivite.current, performance.now(), document.hidden)) return;
-        imageDeBalancement.attendue = true;
-        invalider();
-      }, PAS_BALANCEMENT_MS);
-    }
+    balancer(qualite === 'belle' && enDetail.current, (t) => {
+      TEMPS.value = t;
+    });
   }, 0.5);
 
   return (

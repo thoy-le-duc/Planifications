@@ -8,7 +8,8 @@ import { surveillerCsp } from './outils.ts';
  * T100 — le vrai soleil dans la vue 3D, de bout en bout, sur la ferme de T07 placée (`?jeu=t07-place`),
  * Chromium 1280 × 800, WebGL logiciel. Contrat : src/ecrans/plan3d/test/contrat-soleil.ts.
  *
- *   1. à l'ouverture : « Maintenant » actif, la lumière suit l'heure réelle ;
+ *   1. à l'ouverture : la lumière du jour, quelle que soit l'heure (T122b, règle 1) ; « Maintenant » touché, elle suit l'heure réelle, et le
+ *      toucher encore ramène au jour ;
  *   2. le curseur à 6 h, 12 h puis 21 h change la lumière (hauteur du soleil, ciel, nuit) et la scène est redessinée ;
  *   3. aucune tâche longue de plus de 50 ms pendant ces changements ;
  *   4. « Maintenant » ramène à l'heure réelle ; aucune violation de la CSP.
@@ -76,6 +77,17 @@ test('T100 : « Maintenant » puis le curseur à 6 h, 12 h et 21 h changent la l
       for (const e of liste.getEntries()) taches.push(e.duration);
     }).observe({ type: 'longtask', buffered: false });
   });
+
+  // T122b : on ouvre de jour ; « Maintenant » se touche, et se quitte pour revenir au jour.
+  await expect(vue(page)).toHaveAttribute(ATTRIBUTS_SOLEIL.mode, 'jour');
+  await expect(vue(page)).toHaveAttribute(ATTRIBUTS_SOLEIL.nuit, 'non');
+  await expect(page.getByTestId(TESTID_SOLEIL.maintenant)).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId(TESTID_SOLEIL.maintenant).click();
+  await expect(vue(page)).toHaveAttribute(ATTRIBUTS_SOLEIL.mode, 'maintenant');
+  await page.getByTestId(TESTID_SOLEIL.maintenant).click();
+  await expect(vue(page)).toHaveAttribute(ATTRIBUTS_SOLEIL.mode, 'jour');
+  await expect(vue(page)).toHaveAttribute(ATTRIBUTS_SOLEIL.nuit, 'non');
+  await page.getByTestId(TESTID_SOLEIL.maintenant).click();
 
   await expect(page.getByTestId(TESTID_SOLEIL.maintenant)).toHaveAttribute('aria-pressed', 'true');
   await expect(vue(page)).toHaveAttribute(ATTRIBUTS_SOLEIL.mode, 'maintenant');

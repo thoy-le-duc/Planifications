@@ -4,7 +4,8 @@
  * (contrats : apps/api/src/auth/mot-de-passe.integration.test.ts, auth.integration.test.ts).
  * Ni jose ni PowerSync : poids de démarrage.
  */
-import { sessionValide, type SessionConnexion } from './session.ts';
+import { borner } from './reponse.ts';
+import { normaliserEmail, sessionValide, type SessionConnexion } from './session.ts';
 
 export type ResultatDemande = { ok: true } | { ok: false; raison: 'trop_tot' | 'email_invalide' | 'hors_ligne' | 'erreur' };
 
@@ -35,13 +36,7 @@ export interface OptionsClient {
 /** Nombre de chiffres d'un code de connexion. */
 export const LONGUEUR_CODE = 6;
 
-/**
- * Adresse telle que l'API la stocke : espaces retirés, minuscules, forme NFC (un « é » saisi
- * décomposé part précomposé ; l'API refuse les caractères combinants).
- */
-export function normaliserEmail(email: string): string {
-  return email.trim().toLowerCase().normalize('NFC');
-}
+export { normaliserEmail };
 
 /** URL de l'API dans l'appli : VITE_API_URL, sinon '/api' (même origine). */
 export function urlApi(): string {
@@ -66,23 +61,21 @@ export function creerClientConnexion(options: OptionsClient): ClientConnexion {
   const envoyer = options.fetch;
 
   async function poster(chemin: string, corps: unknown): Promise<Reponse> {
-    let res: Response;
     try {
-      res = await envoyer(`${options.baseUrl}${chemin}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(corps),
+      return await borner(async (signal) => {
+        const res = await envoyer(`${options.baseUrl}${chemin}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(corps),
+          signal,
+        });
+        // Corps vide ou illisible : le statut suffit.
+        const json: unknown = await res.json().catch(() => null);
+        return { statut: res.status, corps: json, attenteS: lireAttente(res) };
       });
     } catch {
       return 'hors_ligne';
     }
-    let json: unknown = null;
-    try {
-      json = await res.json();
-    } catch {
-      // Corps vide ou illisible : le statut suffit.
-    }
-    return { statut: res.status, corps: json, attenteS: lireAttente(res) };
   }
 
   return {

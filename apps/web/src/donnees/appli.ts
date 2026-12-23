@@ -60,6 +60,12 @@ export function ouvrirDonneesAppli(utilisateurId: string, surEtat: (e: EtatDonne
 
   return {
     compterEnAttente: () => ouverte?.compterEnAttente() ?? Promise.resolve(null),
+    surveillerGerant: (fermeId, rappel) => ouverte?.surveillerGerant?.(fermeId, rappel) ?? (() => undefined),
+    refus: {
+      surveillerRefus: (rappel) => ouverte?.refus?.surveillerRefus(rappel) ?? (() => undefined),
+      archiverRefus: (ids) => ouverte?.refus?.archiverRefus(ids) ?? Promise.resolve(),
+    },
+    reprendreSynchro: () => ouverte?.reprendreSynchro?.(),
     async fermer() {
       arretee = true;
       await ouverte?.fermer();

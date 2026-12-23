@@ -187,6 +187,11 @@ export class RenduPlants {
     return this.drapeaux[i] === 1;
   }
 
+  /** T122a : place de la caméra, sans choisir de détail : les balises seules se posent, les plants sont dessinés par ./rendu-cultures.ts. */
+  fixerCamera(x: number, y: number, z: number): void {
+    this.camera = { x, y, z };
+  }
+
   /** La vue donne la fonction qui redessine les dalles des planches (le détail a changé). */
   lierDalles(f: (() => void) | null): void {
     this.dalles = f;

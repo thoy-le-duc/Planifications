@@ -8,6 +8,7 @@
  *   - l'écran Ferme (export, déconnexion) : ecrans/ferme/EcranFerme.tsx ;
  *   - l'écran Planches (T11) : ecrans/plan/ ;
  *   - l'écran Aujourd'hui (T13) : ecrans/aujourdhui/ ;
+ *   - l'écran Dicter (T105) : ecrans/dicter/ ;
  *   - l'écran « Créer ma ferme » (T39), base ouverte sans ferme : ecrans/creer-ferme/.
  * Tous sont dans le précache du service worker : ils s'ouvrent aussi hors ligne.
  *
@@ -29,6 +30,7 @@ import { lireSession, stockageNavigateur, surveillerSession, type SessionConnexi
 import './connexion/connexion.css';
 import { ContexteFerme } from './donnees/contexte.ts';
 import { ETAT_DONNEES_INITIAL, type EtatDonnees, type FermeOuverte, type PoigneeDonnees } from './donnees/etat-appli.ts';
+import { noterFermeEue } from './donnees/ferme-eue.ts';
 import { libelleSynchro } from './donnees/libelle-synchro.ts';
 import { lireRefusVus, noterRefusVus, refusNonVus } from './donnees/refus-vus.ts';
 import { marquerAppPrete } from './perf.ts';
@@ -97,6 +99,7 @@ const ferme = differe(() => vers('ferme'));
 const planches = differe(() => vers('planches'));
 const aujourdhui = differe(() => vers('aujourdhui'));
 const creerFerme = differe(() => vers('creerFerme'));
+const dicter = differe(() => vers('dicter'));
 /**
  * À attendre avant le premier rendu (main.tsx) : sans session, la carte de connexion est le
  * premier écran, son chargement part tout de suite et l'appli s'affiche d'un coup, carte
@@ -107,11 +110,6 @@ export function avantPremierRendu(): Promise<unknown> {
   void chargerAiguillage().catch(() => undefined);
   return lireSession(stockageNavigateur()) === null ? accueil.precharger() : Promise.resolve();
 }
-
-/** Onglets pas encore construits : un écran d'attente propre (phase 2). */
-const BIENTOT: Readonly<Record<Exclude<Onglet, 'ferme' | 'planches' | 'aujourdhui'>, string>> = {
-  dicter: 'Bientôt : dicter une récolte ou une tâche ; l’appli propose, vous validez.',
-};
 
 /**
  * Date de l'en-tête d'Aujourd'hui : « MAR. 29 SEPTEMBRE ». Formatée à l'affichage : créer un
@@ -184,19 +182,43 @@ export function App() {
   const [onglet, setOnglet] = useState<Onglet>('aujourdhui');
   /** T61 : outil et planche d'une consigne à montrer dans la 3D (tap dans la fiche du jour) ; nul en quittant Planches. */
   const [rangement, setRangement] = useState<{ readonly outilId: string; readonly plancheId: string | null } | null>(null);
+  /** T105 : planche dite par « Dicter ici » dans la 3D, et planche à montrer dans la 3D après une dictée. */
+  const [ici, setIci] = useState<{ readonly id: string; readonly nom: string } | null>(null);
+  const [aMontrer, setAMontrer] = useState<{ readonly emplacementId: string; readonly date: string } | null>(null);
   /** Changement d'onglet demandé par un écran (bandeau « Démarrer »…) : la cible du rangement s'efface aussi. */
   const allerA = (o: Onglet): void => {
     setRangement(null);
+    setAMontrer(null);
+    setIci(null);
     setOnglet(o);
   };
   /** Morceau de l'export (T15e), donné par l'écran Ferme une fois chargé : il porte le bandeau. */
   const [exportCharge, setExportCharge] = useState<ModuleExport | null>(null);
+
+  // T124 : lien d'accès (« #lien=… ») à l'ouverture, ou tapé alors que l'appli est déjà ouverte.
+  // Accueil le retire de la barre d'adresse ; il ne reste qu'en mémoire, jusqu'à la fin.
+  const [lien, setLien] = useState(() => (typeof location === 'undefined' ? '' : location.hash));
+  useEffect(() => {
+    const suivre = () => {
+      setLien(location.hash);
+    };
+    addEventListener('hashchange', suivre);
+    return () => {
+      removeEventListener('hashchange', suivre);
+    };
+  }, []);
 
   // Connecté : la coquille est le premier écran. Sinon, la carte de connexion pose la marque.
   const connecte = session !== null;
   useEffect(() => {
     if (connecte) marquerAppPrete();
   }, [connecte]);
+
+  /** Session ouverte ou renouvelée (T124) : même compte déjà ouvert, sa synchro repart, saisies gardées. */
+  function connecter(nouvelle: SessionConnexion): void {
+    setSession(nouvelle);
+    poignee.current?.reprendreSynchro?.();
+  }
 
   /** Retour à l'écran de connexion (déconnexion ici ou dans un autre onglet). */
   function finDeSession(message: string | null): void {
@@ -222,6 +244,11 @@ export function App() {
     let ouverte: PoigneeDonnees | null = null;
     const p: PoigneeDonnees = {
       compterEnAttente: () => ouverte?.compterEnAttente() ?? Promise.resolve(null),
+      surveillerGerant: (f, rappel) => ouverte?.surveillerGerant?.(f, rappel) ?? (() => undefined),
+      get refus() {
+        return ouverte?.refus;
+      },
+      reprendreSynchro: () => ouverte?.reprendreSynchro?.(),
       async fermer() {
         fermee = true;
         await ouverte?.fermer();
@@ -240,6 +267,8 @@ export function App() {
       if (fermee) return;
       setDonnees(e);
       const f = e.ferme;
+      // T125 : retenu pour dire « Vous n'avez plus accès » si la ferme disparaît, même après rechargement.
+      if (f !== null) noterFermeEue(stockageNavigateur(), utilisateurId);
       if (f !== null && f !== prechargee) {
         prechargee = f;
         void prechargement.then((m) => m?.prechargerFerme(f));
@@ -264,6 +293,10 @@ export function App() {
     () => ({
       compterEnAttente: () => poignee.current?.compterEnAttente() ?? Promise.resolve(null),
       fermer: () => poignee.current?.fermer() ?? Promise.resolve(),
+      surveillerGerant: (f, rappel) => poignee.current?.surveillerGerant?.(f, rappel) ?? (() => undefined),
+      get refus() {
+        return poignee.current?.refus;
+      },
     }),
     [],
   );
@@ -281,16 +314,24 @@ export function App() {
     });
   }, [utilisateurId]);
 
-  if (session === null) {
+  if (session === null || (!demo && lien.startsWith('#lien='))) {
     // Maquette « Connexion » : bandeau vert, carte claire en bas. Le motif des planches est dessiné
     // par Accueil (T11b : hors du JavaScript de démarrage ; Accueil est chargé avant le premier rendu sans session).
     return (
       <main data-testid="app" className="connexion">
         <div className="connexion-titre zone-entete">
           <h1>Planifications</h1>
-          <p>Ta ferme dans la poche, même sans réseau.</p>
+          <p>Votre ferme dans la poche, même sans réseau.</p>
         </div>
-        <accueil.Composant erreur={erreur} surConnexion={setSession} />
+        <accueil.Composant
+          erreur={erreur}
+          surConnexion={connecter}
+          lien={lien}
+          dejaConnecte={session?.email}
+          surFinLien={() => {
+            setLien('');
+          }}
+        />
       </main>
     );
   }
@@ -304,6 +345,17 @@ export function App() {
         <span data-testid="etat-synchro" role="status" className="etat-synchro">
           {demo ? 'Démo' : libelleSynchro(donnees.synchro, donnees.enAttente)}
         </span>
+        {donnees.synchro === 'session-expiree' && onglet !== 'ferme' && (
+          <button
+            type="button"
+            className="bouton-afficher"
+            onClick={() => {
+              allerA('ferme');
+            }}
+          >
+            Se reconnecter
+          </button>
+        )}
       </EnTete>
       <div className="coquille-contenu">
         {exportCharge && <exportCharge.BandeauExport onglet={onglet} fermeId={donnees.ferme?.fermeId} />}
@@ -311,7 +363,7 @@ export function App() {
           {onglet === 'ferme' ? (
             <>
               {creation}
-              <ferme.Composant session={session} baseLocale={baseLocale} surDeconnecte={finDeSession} sansDeconnexion={demo} etatBase={donnees.base} surExport={setExportCharge} />
+              <ferme.Composant session={session} baseLocale={baseLocale} surDeconnecte={finDeSession} sansDeconnexion={demo} etatBase={donnees.base} expiree={donnees.synchro === 'session-expiree'} surReconnecte={connecter} surExport={setExportCharge} />
             </>
           ) : onglet === 'planches' || onglet === 'aujourdhui' ? (
             // T13g (Aujourd'hui), T11g (Planches) : dessinés dès l'ouverture de la base, sans
@@ -328,6 +380,12 @@ export function App() {
                   rangement={rangement}
                   surFermerRangement={() => {
                     setRangement(null);
+                    setAMontrer(null);
+                  }}
+                  aMontrer={aMontrer}
+                  surDicter={(planche) => {
+                    allerA('dicter');
+                    setIci(planche);
                   }}
                 />
               ) : (
@@ -347,7 +405,16 @@ export function App() {
               creation || <p className="attente">Les données de ce téléphone n’ont pas pu s’ouvrir. Rechargez l’appli ; si cela recommence, signalez-le.</p>
             )
           ) : (
-            <p className="attente">{BIENTOT[onglet]}</p>
+            // T105 : sans ferme sur ce téléphone, l'écran le dit.
+            <dicter.Composant
+              session={session}
+              ferme={donnees.ferme}
+              ici={ici}
+              surVoir3d={(planche) => {
+                allerA('planches');
+                setAMontrer(planche);
+              }}
+            />
           )}
         </ContexteFerme>
       </div>
@@ -357,8 +424,8 @@ export function App() {
         // dans le tap (mesuré : 55 à 57 ms, CPU ×4, au retour sur Ferme pendant un export).
         surChoix={(o) => {
           startTransition(() => {
-            if (o !== 'planches') setRangement(null);
-            setOnglet(o);
+            if (o !== 'planches') allerA(o);
+            else setOnglet(o);
           });
         }}
         pastilleFerme={pastilleRefus}
