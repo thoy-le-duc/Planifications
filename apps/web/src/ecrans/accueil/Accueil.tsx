@@ -12,7 +12,7 @@ import {
   retirerEffacementEnAttente,
 } from '../../connexion/deconnexion.ts';
 import { EcranConnexion } from '../../connexion/EcranConnexion.tsx';
-import { AUTRE_COMPTE, compteRange, surveillerCompte } from '../../connexion/reponse.ts';
+import { AUTRE_COMPTE, autreCompteRange, compteRange, surveillerCompte } from '../../connexion/reponse.ts';
 import { EcranLien } from '../../connexion/EcranLien.tsx';
 import { appelerSansSession, jetonDuFragment, lireObjet, type Appeler } from '../../connexion/lien.ts';
 import { enregistrerSession, stockageNavigateur, type SessionConnexion } from '../../connexion/session.ts';
@@ -127,6 +127,9 @@ export default function Accueil({ erreur, surConnexion, lien = '', dejaConnecte,
     return appelerSansSession(chemin, init);
   });
 
+  /** Autre compte connecté dans un autre onglet : rien ne part tant qu'il ne s'est pas déconnecté. */
+  const avantEnvoi = (email: string): string | null => (autreCompteRange(stockageNavigateur(), email) ? AUTRE_COMPTE : null);
+
   /** Range la session ; rend le message de refus, ou null. */
   function entrer(nouvelle: SessionConnexion): string | null {
     if (peutRanger.current?.(nouvelle.utilisateurId) === false) return AUTRE_COMPTE;
@@ -177,6 +180,7 @@ export default function Accueil({ erreur, surConnexion, lien = '', dejaConnecte,
           jeton={jetonDuFragment(lien) ?? ''}
           appeler={appeler}
           dejaConnecte={dejaConnecte}
+          avantEnvoi={avantEnvoi}
           surFerme={(nom) => {
             nomFerme.current = nom;
           }}
@@ -196,6 +200,7 @@ export default function Accueil({ erreur, surConnexion, lien = '', dejaConnecte,
       ) : (
         <EcranConnexion
           client={client}
+          avantEnvoi={avantEnvoi}
           surConnexion={(nouvelle) => {
             const refus = entrer(nouvelle);
             if (refus === null) surConnexion(nouvelle);

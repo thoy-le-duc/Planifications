@@ -14,6 +14,8 @@ export interface ProprietesEcranConnexion {
   readonly client: ClientConnexion;
   /** Rend un message si la session ne peut pas être rangée (T124b : autre compte connecté entre-temps). */
   readonly surConnexion: (session: SessionConnexion) => unknown;
+  /** Raison de ne pas envoyer (T125 : autre compte connecté dans un autre onglet), ou null. */
+  readonly avantEnvoi?: ((email: string) => string | null) | undefined;
   /** Avertissements de l'appli (effacement en attente…), en tête de la carte. */
   readonly children?: ReactNode;
 }
@@ -40,7 +42,7 @@ function messageEchec(r: Echec): string {
   return MESSAGES[r.raison];
 }
 
-export function EcranConnexion({ client, surConnexion, children }: ProprietesEcranConnexion) {
+export function EcranConnexion({ client, surConnexion, avantEnvoi, children }: ProprietesEcranConnexion) {
   const [email, setEmail] = useState('');
   const [motDePasse, setMotDePasse] = useState('');
   const [visible, setVisible] = useState(false);
@@ -67,6 +69,11 @@ export function EcranConnexion({ client, surConnexion, children }: ProprietesEcr
     if (motDePasse === '') {
       setMessage(MOT_DE_PASSE_VIDE);
       champMotDePasse.current?.focus();
+      return;
+    }
+    const refusAvant = avantEnvoi?.(email) ?? null;
+    if (refusAvant !== null) {
+      setMessage(refusAvant);
       return;
     }
     envoiEnCours.current = true;

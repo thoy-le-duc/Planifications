@@ -75,6 +75,7 @@ import { ECRITURES_MAX_PAR_LOT, type Id } from '@planif/core';
 import {
   evenement,
   fermesDeLUtilisateur,
+  membre,
   modification,
   OPERATIONS_SYNCHRO,
   refusSynchro,
@@ -84,6 +85,7 @@ import {
 } from '@planif/db';
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import { transactionVerrouillee } from '../verrous.ts';
 import { Hono } from 'hono';
 import { garde, type VariablesAuthentifiees } from '../auth/garde.ts';
 import { estUuid } from '../auth/jetons.ts';
@@ -101,7 +103,7 @@ import { ecrireItineraire, estTableItineraire, TABLES_ITINERAIRE } from './itine
 import { ecrireSerie, fermesDesLignesVisees, TABLES_SERIE, verifierFinDeLot, type SeriesTouchees } from './serie.ts';
 import { RESUME_VIDE, resumerSaisies, type ResumeSaisie } from './resume.ts';
 import { ecrireStructure, estTableStructure, TABLES_STRUCTURE, verifierStructureFinDeLot, type FinDeLotStructure } from './structure.ts';
-import { ecrireOrigine, fermesDesOrigines, fermesGerees } from './structure-origine.ts';
+import { ecrireOrigine, fermesDesOrigines } from './structure-origine.ts';
 import { ecrireProduitPhyto, TABLE_PHYTO } from './phyto.ts';
 import { ecrireProduitFertilisant, TABLE_FERTILISANT } from './fertilisation.ts';
 import { ecrireRecetteFertirrigation, TABLE_RECETTE } from './fertirrigation.ts';
@@ -168,6 +170,25 @@ const TABLES_AJOUT_SEUL = new Set(['evenement', 'mouvement_stock']);
  * transaction du téléphone, un lot, tout ou rien.
  */
 const changeEtatAbri = (e: EcritureRecue): boolean => e.table === 'evenement' && e.donnees?.type === 'etat_abri';
+
+/** T125 : l'auteur a quitté la ferme visée. Sans ferme : le refus reste sur son téléphone quand elle en part. */
+const REFUS_ANCIEN_MEMBRE: Refus = { motif: 'ferme_interdite', ancienMembre: true, fermeId: null };
+
+/** T125 : l'auteur a rejoint une ferme pendant que son lot attendait ses verrous. */
+class FermeRejointe extends Error {
+  readonly fermes: readonly string[];
+  constructor(fermes: readonly string[]) {
+    super('ferme rejointe pendant le lot');
+    this.fermes = fermes;
+  }
+}
+
+/** Issue d'un lot : le premier refus, les fermes de l'auteur relues sous verrou, les écritures d'une ferme quittée. */
+interface IssueLot {
+  readonly echec: { readonly index: number; readonly refus: Refus } | null;
+  readonly fermes: ReadonlySet<string>;
+  readonly anciens: ReadonlySet<number>;
+}
 
 /** Précision du refus des autres écritures d'une saisie refusée en entier. */
 const PRECISION_SAISIE_REFUSEE = 'une autre partie de cette saisie est refusée, rien n’a été enregistré';
@@ -558,21 +579,19 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
    * première refusée (et rien n'est écrit). Une donnée refusée par la base est un refus de
    * l'écriture en cours ; une panne lève (500, PowerSync renverra le lot).
    */
-  async function ecrireEnsemble(
-    ecritures: readonly EcritureRecue[],
-    utilisateurId: Id<'Utilisateur'>,
-    fermes: ReadonlySet<string>,
-  ): Promise<{ readonly index: number; readonly refus: Refus } | null> {
+  async function ecrireEnsemble(ecritures: readonly EcritureRecue[], utilisateurId: Id<'Utilisateur'>, fermesLues: ReadonlySet<string>): Promise<IssueLot> {
     let courante = 0;
-    const touchees: SeriesTouchees = new Map();
-    const remplacements: RemplacementEcrit[] = [];
-    // T112c : grille des modules et chevauchement des zones, vérifiés une fois tout le lot écrit (structure.ts).
-    const finStructure: FinDeLotStructure = { zones: new Map(), modules: new Map() };
+    let fermes = fermesLues;
+    let anciens: ReadonlySet<number> = new Set();
     try {
-      await db.transaction(async (tx) => {
-        // T124b : le compte d'abord, comme /liens/accepter (auth/liens.ts). Sinon, tenant déjà la ferme
-        // ou ses lignes, l'envoi attendrait le compte (auteur_id) tenu par une acceptation qui l'attend.
-        await tx.select({ id: utilisateur.id }).from(utilisateur).where(eq(utilisateur.id, utilisateurId)).for('key share');
+      await transactionVerrouillee(db, async (tx, verrous) => {
+        // Rejouable depuis le début (verrous.ts) : tout ce qui s'accumule naît ici.
+        const touchees: SeriesTouchees = new Map();
+        const remplacements: RemplacementEcrit[] = [];
+        // T112c : grille des modules et chevauchement des zones, vérifiés une fois tout le lot écrit (structure.ts).
+        const finStructure: FinDeLotStructure = { zones: new Map(), modules: new Map() };
+        // T125 : le verrou des fermes d'abord, puis le compte, puis les adhésions, relues.
+        const visibles = fermesLues;
         // Un seul verrou par ferme visée (relecture T10c, T10e), pris avant toute écriture, fermes
         // triées : deux lots qui touchent le stock ou les séries d'une même ferme passent l'un
         // après l'autre (le second voit les écritures du premier), sans interblocage. Seulement
@@ -584,20 +603,29 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
         const tout = ecritures.filter((e) => TABLES_TOUT_OU_RIEN.has(e.table));
         const declarees = [...tout, ...ecritures.filter(remplacement)]
           .map(fermeDesDonnees)
-          .filter((f): f is string => f !== null && fermes.has(f));
+          .filter((f): f is string => f !== null && visibles.has(f));
         // T28s : un bâtiment modifié est trouvé avec le parcellaire (fermesDesLignesVisees) ; l'origine
         // du plan, PATCH de la ferme elle-même, prend le verrou de cette ferme.
         // T60 : une personne ou une attribution modifiée prend le verrou de sa ferme.
-        const equipe = await fermesDesLignesEquipe(tx, tout, fermes);
+        const equipe = await fermesDesLignesEquipe(tx, tout, visibles);
         // T61 : un chemin, un point, un lieu, une place ou un outil modifié prend le verrou de sa ferme.
-        const plan = await fermesDesLignesPlan(tx, tout, fermes);
-        const verrous = [...new Set([...declarees, ...fermesDesOrigines(tout, fermes), ...(await fermesDesLignesVisees(tx, tout, fermes)), ...equipe, ...plan])].sort();
-        for (const ferme of verrous) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`ferme:${ferme}`}, 0))`);
-        // T28s (Q31) : rôle relu dans la transaction du lot, après les verrous ; seulement si le lot touche au parcellaire.
-        const gerees = tout.length > 0 ? await fermesGerees(tx, utilisateurId, fermes) : new Set<string>();
+        const plan = await fermesDesLignesPlan(tx, tout, visibles);
+        await verrous.fermes([...declarees, ...fermesDesOrigines(tout, visibles), ...(await fermesDesLignesVisees(tx, tout, visibles)), ...equipe, ...plan]);
+        await verrous.comptes(eq(utilisateur.id, utilisateurId), 'key share');
+        // T125 : droits de tout le lot, tenus jusqu'à sa fin. Un retrait ou une rétrogradation attend que
+        // le lot finisse, ou le lot les voit.
+        const adhesions = await verrous.adhesions(eq(membre.utilisateurId, utilisateurId), 'share');
+        const actives = await fermesDeLUtilisateur(tx, utilisateurId);
+        // Ferme rejointe depuis la première lecture : son verrou n'est pas pris, on recommence.
+        if (actives.some((f) => !visibles.has(f))) throw new FermeRejointe(actives);
+        fermes = new Set<string>(actives);
+        // T28s (Q31) : le rôle est celui de chaque ferme visée, jamais celui d'une autre.
+        const gerees = new Set<string>(adhesions.filter((a) => a.role === 'gerant' && fermes.has(a.fermeId)).map((a) => a.fermeId));
+        const quittees = new Set<string>(adhesions.filter((a) => a.supprimeLe !== null).map((a) => a.fermeId));
+        anciens = await ecrituresDeFermesQuittees(tx, ecritures, quittees, fermes);
         for (const [i, e] of ecritures.entries()) {
           courante = i;
-          const refus = await traiter(tx, e, utilisateurId, fermes, gerees, touchees, i, remplacements, finStructure);
+          const refus = anciens.has(i) ? REFUS_ANCIEN_MEMBRE : await traiter(tx, e, utilisateurId, fermes, gerees, touchees, i, remplacements, finStructure);
           if (refus !== null) throw new RefusDansLot(i, refus);
         }
         // T10g, décision 8 : écart de stock des remplacements de récolte envoyés sans mouvement.
@@ -615,22 +643,50 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
         const arbres = await verifierPlafondArbres(tx, ecritures, gerees);
         if (arbres !== null) throw new RefusDansLot(arbres.index, arbres.refus);
       });
-      return null;
+      return { echec: null, fermes, anciens };
     } catch (erreur) {
-      if (erreur instanceof RefusDansLot) return { index: erreur.index, refus: erreur.refus };
+      if (erreur instanceof FermeRejointe) return ecrireEnsemble(ecritures, utilisateurId, new Set(erreur.fermes));
+      if (erreur instanceof RefusDansLot) return { echec: { index: erreur.index, refus: erreur.refus }, fermes, anciens };
       // Dernier recours : une donnée que la base refuse est un refus, jamais un 500.
       if (!refusParLaBase(erreur)) throw erreur;
       const e = ecritures[courante];
-      return {
-        index: courante,
-        refus: {
-          motif: 'ecriture_invalide',
-          precision: 'une valeur saisie n’est pas acceptée',
-          detail: detailSql(erreur),
-          fermeId: e === undefined ? null : fermeDesDonnees(e),
-        },
+      const refus: Refus = {
+        motif: 'ecriture_invalide',
+        precision: 'une valeur saisie n’est pas acceptée',
+        detail: detailSql(erreur),
+        fermeId: e === undefined ? null : fermeDesDonnees(e),
       };
+      return { echec: { index: courante, refus }, fermes, anciens };
     }
+  }
+
+  /**
+   * T125 : rangs des écritures qui visent une ferme que l'auteur a quittée. Pour une modification, la
+   * ligne existante fait foi (une ligne d'une ferme active reste jugée comme telle, quoi que les
+   * données déclarent) ; sinon, la ferme déclarée. Qui n'a jamais été membre n'apprend rien ici : seules
+   * les fermes quittées sont cherchées.
+   */
+  async function ecrituresDeFermesQuittees(
+    tx: TransactionDb,
+    ecritures: readonly EcritureRecue[],
+    quittees: ReadonlySet<string>,
+    actives: ReadonlySet<string>,
+  ): Promise<ReadonlySet<number>> {
+    const rangs = new Set<number>();
+    if (quittees.size === 0) return rangs;
+    for (const [i, e] of ecritures.entries()) {
+      if (!TABLES_ECRITES.has(e.table)) continue;
+      let visee = e.table === 'ferme' ? e.id.toLowerCase() : fermeDesDonnees(e);
+      if (e.op !== 'PUT' && e.table !== 'ferme' && estUuid(e.id)) {
+        const { rows } = await tx.execute<{ ferme_id: string }>(
+          sql`SELECT ferme_id::text AS ferme_id FROM ${sql.identifier(e.table)}
+              WHERE id = ${e.id.toLowerCase()}::uuid AND ferme_id = ANY(${sql.param([...quittees, ...actives])}::uuid[])`,
+        );
+        visee = rows[0]?.ferme_id ?? visee;
+      }
+      if (visee !== null && quittees.has(visee)) rangs.add(i);
+    }
+    return rangs;
   }
 
   /** Ligne de refus_synchro pour l'écriture `e`. */
@@ -729,10 +785,10 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
     const fermes = new Set<string>(await fermesDeLUtilisateur(db, utilisateurId));
     const ecritures = (brutes as unknown[]).map(lireEcriture);
     const refus: { table: string; id: string; motif: MotifRefus }[] = [];
-    const refuser = async (liste: readonly (readonly [EcritureRecue, Refus])[]): Promise<void> => {
+    const refuser = async (liste: readonly (readonly [EcritureRecue, Refus])[], fermesDuLot: ReadonlySet<string> = fermes): Promise<void> => {
       // T10j : le détail technique d'un refus va au journal, avant la réponse ; jamais au téléphone.
       for (const [e, r] of liste) if (r.detail !== undefined) journaliser(e, r);
-      await enregistrerRefus(liste, utilisateurId, fermes);
+      await enregistrerRefus(liste, utilisateurId, fermesDuLot);
       for (const [e, r] of liste) refus.push({ table: e.table, id: e.id, motif: r.motif });
     };
 
@@ -754,20 +810,20 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
 
     if (ecritures.some((e) => TABLES_TOUT_OU_RIEN.has(e.table) || changeEtatAbri(e))) {
       // T10c, T10e, T58 : une saisie de stock, une série ou un changement d'état de serre, tout ou rien. Chaque écriture d'un lot refusé a son refus.
-      const echec = await ecrireEnsemble(ecritures, utilisateurId, fermes);
+      const { echec, fermes: relues, anciens } = await ecrireEnsemble(ecritures, utilisateurId, fermes);
       if (echec !== null) {
+        const autre = (e: EcritureRecue, i: number): Refus =>
+          anciens.has(i) ? REFUS_ANCIEN_MEMBRE : { motif: 'ecriture_invalide', precision: PRECISION_SAISIE_REFUSEE, fermeId: fermeDesDonnees(e) };
         await refuser(
-          ecritures.map(
-            (e, i) =>
-              [e, i === echec.index ? echec.refus : { motif: 'ecriture_invalide', precision: PRECISION_SAISIE_REFUSEE, fermeId: fermeDesDonnees(e) }] as const,
-          ),
+          ecritures.map((e, i) => [e, i === echec.index ? echec.refus : autre(e, i)] as const),
+          relues,
         );
       }
     } else {
       // T10 : chaque écriture à part, un refus ne bloque pas les autres.
       for (const e of ecritures) {
-        const echec = await ecrireEnsemble([e], utilisateurId, fermes);
-        if (echec !== null) await refuser([[e, echec.refus]]);
+        const { echec, fermes: relues } = await ecrireEnsemble([e], utilisateurId, fermes);
+        if (echec !== null) await refuser([[e, echec.refus]], relues);
       }
     }
     return c.json({ refus });

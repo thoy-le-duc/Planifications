@@ -9,9 +9,13 @@ import { Hono } from 'hono';
 import type { Contexte } from '../dependances.ts';
 import { emailPiege, lireCorps, normaliserEmail } from '../http.ts';
 import { libreSelonFenetre, secondesAvant } from '../limites.ts';
+import { transactionVerrouillee } from '../verrous.ts';
 import { jwksPublic } from './cles.ts';
 import { messageCode } from './courriel.ts';
-import { attenteApresEchecs, DUREE_RENOUVELLEMENT_MS, effacerEchecs, limiteIp, noterEchec, ouvrirSession, verificationFactice, verrouillerAdresse } from './commun.ts';
+import { attenteApresEchecs, DUREE_RENOUVELLEMENT_MS, effacerEchecs, limiteIp, noterEchec, ouvrirSession, verificationFactice, fermerSessions } from './commun.ts';
+import { garde, type VariablesAuthentifiees } from './garde.ts';
+import { lireCompte, remisesEnAttente } from './liens.ts';
+import { revoquerLiens } from './membres.ts';
 import { emettreJetonAcces } from './jetons.ts';
 import { hacherMotDePasse, validerMotDePasse, verifierMotDePasse } from './mot-de-passe.ts';
 import { codeCorrespond, empreinteCode, empreinteJeton, tirerCode, tirerJetonRenouvellement } from './secrets.ts';
@@ -135,7 +139,7 @@ export function routesAuth(ctx: Contexte): Hono {
 
     const maintenant = ctx.maintenant();
     const jetonRenouvellementNeuf = tirerJetonRenouvellement();
-    const utilisateurId = await db.transaction(async (tx) => {
+    const utilisateurId = await transactionVerrouillee(db, async (tx, verrous) => {
       // Seul le dernier code demandé pour cette adresse compte ; verrouillé pour que deux
       // vérifications simultanées ne dépassent pas la limite de tentatives.
       const [ligne] = await tx
@@ -174,12 +178,11 @@ export function routesAuth(ctx: Contexte): Hono {
         .insert(utilisateur)
         .values({ id: ctx.nouvelId<'Utilisateur'>(), email, creeLe: maintenant, modifieLe: maintenant })
         .onConflictDoNothing({ target: utilisateur.email });
+      await verrous.comptes(eq(utilisateur.email, email), 'update');
       const [compte] = await tx
         .select({ id: utilisateur.id, supprimeLe: utilisateur.supprimeLe })
         .from(utilisateur)
-        .where(eq(utilisateur.email, email))
-        // Le compte avant ses adhésions, comme /liens/accepter (T124) : sinon les deux s'interbloquent.
-        .for('update');
+        .where(eq(utilisateur.email, email));
       if (compte === undefined) return null;
       if (compte.supprimeLe !== null) return null; // compte supprimé
 
@@ -233,9 +236,9 @@ export function routesAuth(ctx: Contexte): Hono {
     const maintenant = ctx.maintenant();
     const t = maintenant.getTime();
     const jetonRenouvellementNeuf = tirerJetonRenouvellement();
-    const resultat: IssueMotDePasse = await db.transaction(async (tx) => {
+    const resultat: IssueMotDePasse = await transactionVerrouillee(db, async (tx, verrous) => {
       // Deux inscriptions simultanées ne font qu'un compte, la limite tient en parallèle.
-      await verrouillerAdresse(tx, email);
+      await verrous.adresse(email);
       // Bloquée : même réponse que le compte existe ou non, et rien d'enregistré (un refus ne
       // prolonge pas le blocage).
       const apresS = await attenteApresEchecs(tx, email, t);
@@ -313,7 +316,7 @@ export function routesAuth(ctx: Contexte): Hono {
     });
   });
 
-  type Executeur = Pick<typeof db, 'update' | 'execute'>;
+  type Executeur = Pick<typeof db, 'update'>;
 
   /** Révoque toute la famille (même connexion) : `famille_id`, ou l'id pour une ligne écrite hors API. */
   async function revoquerFamille(executeur: Executeur, famille: string, maintenant: Date): Promise<void> {
@@ -326,16 +329,6 @@ export function routesAuth(ctx: Contexte): Hono {
           isNull(jetonRenouvellement.revoqueLe),
         ),
       );
-  }
-
-  /**
-   * Verrou de famille, jusqu'à la fin de la transaction : vérification et émission d'un jeton
-   * d'une part, révocation (rejeu, déconnexion) d'autre part, passent l'une après l'autre. Sans
-   * lui, un renouvellement concurrent d'un rejeu pourrait émettre un jeton que la révocation ne
-   * voit pas.
-   */
-  async function verrouillerFamille(executeur: Executeur, famille: string): Promise<void> {
-    await executeur.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`famille:${famille}`}))`);
   }
 
   /** Ligne d'un jeton présenté, relue sous le verrou de famille. */
@@ -371,15 +364,15 @@ export function routesAuth(ctx: Contexte): Hono {
     const t = maintenant.getTime();
     const empreinte = empreinteJeton(jeton);
     const jetonNeuf = tirerJetonRenouvellement();
-    const utilisateurId = await db.transaction(async (tx) => {
+    const utilisateurId = await transactionVerrouillee(db, async (tx, verrous) => {
       const premiere = await lireJeton(tx, empreinte);
       if (premiere === undefined) return null;
       const famille = premiere.familleId ?? premiere.id;
-      await verrouillerFamille(tx, famille);
+      await verrous.famille(famille);
       // T124 : une remise à zéro du mot de passe tient le compte (FOR UPDATE) pendant qu'elle révoque
       // ses sessions. On l'attend ici, avant de relire le jeton : sinon le jeton neuf, écrit après
       // elle, garderait ouverte une session qu'elle croit avoir fermée.
-      await tx.select({ id: utilisateur.id }).from(utilisateur).where(eq(utilisateur.id, premiere.utilisateurId)).for('key share');
+      await verrous.comptes(eq(utilisateur.id, premiere.utilisateurId), 'key share');
       // Relue sous le verrou : un rejeu ou une déconnexion a pu révoquer la famille entre-temps.
       const ligne = await lireJeton(tx, empreinte);
       if (ligne === undefined) return null;
@@ -452,7 +445,7 @@ export function routesAuth(ctx: Contexte): Hono {
 
     const maintenant = ctx.maintenant();
     const empreinte = empreinteJeton(jeton);
-    await db.transaction(async (tx) => {
+    await transactionVerrouillee(db, async (tx, verrous) => {
       const [ligne] = await tx
         .select({
           id: jetonRenouvellement.id,
@@ -468,14 +461,62 @@ export function routesAuth(ctx: Contexte): Hono {
       if (ligne?.revoqueLe === null && ligne.expireLe.getTime() > maintenant.getTime()) {
         const famille = ligne.familleId ?? ligne.id;
         // Sous le verrou : un renouvellement en cours ne rend pas un jeton que la révocation ignore.
-        await verrouillerFamille(tx, famille);
-        // Le compte avant ses jetons (T124) : même ordre que la fermeture de toutes ses sessions.
-        await tx.select({ id: utilisateur.id }).from(utilisateur).where(eq(utilisateur.id, ligne.utilisateurId)).for('key share');
+        await verrous.famille(famille);
+        await verrous.comptes(eq(utilisateur.id, ligne.utilisateurId), 'key share');
         await revoquerFamille(tx, famille, maintenant);
       }
     });
     return c.body(null, 204);
   });
+
+  // Changer son propre mot de passe (T125, contrat : test/contrat-membres.ts). Mêmes compteurs
+  // d'essais que la connexion. 403 et non 401 si l'actuel est faux : l'appli réessaie un 401.
+  const protegees = new Hono<{ Variables: VariablesAuthentifiees }>();
+  protegees.post('/auth/changer-mot-de-passe', garde(ctx), async (c) => {
+    const tropParIp = await limiteIp(ctx, c, 'mot_de_passe');
+    if (tropParIp !== null) return tropParIp;
+    const corps = await lireCorps(c);
+    const actuel = corps?.motDePasseActuel;
+    const nouveau = corps?.nouveauMotDePasse;
+    if (typeof actuel !== 'string' || typeof nouveau !== 'string') return c.json({ erreur: 'requete_invalide' }, 400);
+    const invalide = validerMotDePasse(nouveau);
+    if (invalide !== null) return c.json({ erreur: invalide }, 400);
+
+    const maintenant = ctx.maintenant();
+    const moi = c.get('utilisateurId');
+    const jetonNeuf = tirerJetonRenouvellement();
+    const resultat = await transactionVerrouillee(db, async (tx, verrous): Promise<IssueMotDePasse> => {
+      const [lu] = await tx.select({ email: utilisateur.email }).from(utilisateur).where(eq(utilisateur.id, moi));
+      if (lu === undefined) return { issue: 'echec' };
+      await verrous.adresse(lu.email);
+      await verrous.comptes(eq(utilisateur.id, moi), 'update');
+      const apresS = await attenteApresEchecs(tx, lu.email, maintenant.getTime());
+      if (apresS !== null) return { issue: 'bloque', apresS };
+      const compte = await lireCompte(tx, lu.email);
+      // Trop long pour être un mot de passe : faux, sans le hacher.
+      const plausible = validerMotDePasse(actuel) !== 'mot_de_passe_trop_long';
+      const bon =
+        compte?.supprimeLe === null && compte.hache !== null && plausible ? await verifierMotDePasse(actuel, compte.hache) : await verificationFactice('').then(() => false);
+      if (!bon) {
+        await noterEchec(ctx, tx, lu.email, maintenant);
+        return { issue: 'echec' };
+      }
+      await tx.update(tableMotDePasse).set({ hache: await hacherMotDePasse(nouveau), modifieLe: maintenant }).where(eq(tableMotDePasse.utilisateurId, moi));
+      await effacerEchecs(tx, lu.email);
+      await fermerSessions(tx, moi, maintenant);
+      // Un lien créé avant ce choix ne doit pas l'écraser.
+      await revoquerLiens(tx, remisesEnAttente(lu.email), maintenant);
+      await ouvrirSession(ctx, tx, moi, jetonNeuf, maintenant);
+      return { issue: 'connecte', utilisateurId: moi };
+    });
+    if (resultat.issue === 'bloque') {
+      c.header('retry-after', String(resultat.apresS));
+      return c.json({ erreur: 'trop_de_demandes' }, 429);
+    }
+    if (resultat.issue === 'echec') return c.json({ erreur: 'mot_de_passe_actuel_incorrect' }, 403);
+    return c.json({ jetonAcces: await emettreJetonAcces(ctx, moi, maintenant), jetonRenouvellement: jetonNeuf });
+  });
+  routes.route('/', protegees);
 
   return routes;
 }

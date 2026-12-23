@@ -11,6 +11,7 @@ import {
   CLE_MESURE_FORCEE,
   departAuto,
   ecrireReglage,
+  lire,
   lireReglage,
   oublierVerdict,
   parametresDe,
@@ -67,13 +68,7 @@ export function useQualite3d(prete: boolean): Qualite3d {
   const [reglage, setReglage] = useState<ReglageQualite>(() => lireReglage(memoire));
   const [auto, setAuto] = useState<DepartAuto>(() => departAuto(memoire));
   const [message, setMessage] = useState<string | null>(null);
-  const [pilote] = useState(() => {
-    try {
-      return navigator.webdriver && memoire?.getItem(CLE_MESURE_FORCEE) !== '1';
-    } catch {
-      return true;
-    }
-  });
+  const [pilote] = useState(() => navigator.webdriver && lire(memoire, CLE_MESURE_FORCEE) !== '1');
   const aMesurer = reglage === 'auto' && auto.verdict === null && !pilote;
   // Piloté, un appareil déclassé reste en « Champ » : personne ne le rejuge.
   const qualite = qualiteDepart(reglage, auto.verdict, aMesurer);

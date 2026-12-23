@@ -4,7 +4,8 @@
  * le téléphone (POST /sync/upload, toutes les règles du serveur), avec un jeton du gérant émis par une clé
  * jetable, propre à ce lancement. Le plan est chiffré (AES-256-GCM, clé = SHA-256 de l'identifiant de la
  * ferme visée, qui n'est jamais dans le dépôt) : il ne s'ouvre que pour cette ferme.
- * Garde-fous : chaque table écrite doit n'avoir aucune ligne vivante dans la ferme ; rien n'est supprimé.
+ * Garde-fous : chaque table écrite doit n'avoir aucune ligne vivante dans la ferme ; rien n'est supprimé. Un plan
+ * marqué `complement` s'ajoute à ce qui existe, à condition qu'aucun de ses identifiants ne soit déjà pris.
  * N'affiche que des comptes et les motifs de refus.
  * Usage : DATABASE_URL_PRODUCTION=… node apps/api/scripts/atelier-ecrire.ts <plan.enc>
  */
@@ -18,7 +19,7 @@ import { emettreJetonAcces, genererCleSignature, type ExpediteurCourriel } from 
 type Ligne = Record<string, unknown>;
 /** Tables écrites, dans l'ordre d'envoi : zones (parentes d'abord), bâtiments, planches, chemins, arbres, surfaces. Chacune facultative. */
 const TABLES = [['zones', 'zone'], ['batiments', 'batiment'], ['emplacements', 'emplacement'], ['chemins', 'chemin'], ['arbres', 'arbre'], ['surfaces', 'surface_plan']] as const;
-type Plan = Partial<Record<(typeof TABLES)[number][0], Ligne[]>>;
+type Plan = Partial<Record<(typeof TABLES)[number][0], Ligne[]>> & { /** Ajout à des tables déjà remplies : lignes neuves seulement. */ readonly complement?: true };
 
 const url = process.env.DATABASE_URL_PRODUCTION;
 if (url === undefined || url === '') throw new Error('DATABASE_URL_PRODUCTION absente');
@@ -50,7 +51,12 @@ for (const f of await q(`SELECT id FROM ferme WHERE supprime_le IS NULL`)) {
 if (plan === null) throw new Error('aucune ferme ne correspond au plan chiffré');
 
 const ecrites = TABLES.filter(([cle]) => (plan[cle]?.length ?? 0) > 0);
-for (const [, t] of ecrites) {
+for (const [cle, t] of ecrites) {
+  if (plan.complement === true) {
+    const pris = Number((await q(`SELECT count(*)::int AS n FROM ${t} WHERE id = ANY($1::uuid[])`, [(plan[cle] ?? []).map((l) => String(l.id))]))[0]?.n ?? -1);
+    if (pris !== 0) throw new Error(`${String(pris)} ${t} du plan existent déjà : rien n'est écrit`);
+    continue;
+  }
   const n = Number((await q(`SELECT count(*)::int AS n FROM ${t} WHERE ferme_id = $1 AND supprime_le IS NULL`, [fermeId]))[0]?.n ?? -1);
   if (n !== 0) throw new Error(`la ferme a déjà ${String(n)} ${t} vivant(s) : rien n'est écrit`);
 }
