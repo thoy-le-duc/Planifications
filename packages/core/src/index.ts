@@ -95,3 +95,5 @@ export {
   type OccupationHistorique,
   type SourceLigneRotation,
 } from './planification/rotation.ts';
+// T120 : les semis et plantations d'une période (« À prévoir » de la 3D), sur les besoins de T05.
+export { aPrevoir, type APrevoir, type OperationAPrevoir, type OriginePlants, type SerieAPrevoir, type SorteAPrevoir, type TotalAPrevoir } from './planification/a-prevoir.ts';

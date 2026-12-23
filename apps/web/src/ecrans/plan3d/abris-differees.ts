@@ -9,6 +9,7 @@ import type { ProprietesAbris3d } from './Abris3d.tsx';
 import type { ProprietesAPlacer } from './APlacer.tsx';
 import type { ProprietesCalques3d } from './Calques3d.tsx';
 import type { ProprietesChoixPlanche } from './ChoixPlanche.tsx';
+import type { ProprietesTemps3d } from './Temps3d.tsx';
 import type { ProprietesPanneauTravaux3d } from './PanneauTravaux.tsx';
 import type { ProprietesRangement3d } from './Rangement3d.tsx';
 
@@ -27,3 +28,5 @@ export const chargerTravaux3d = (): Promise<{ default: (p: ProprietesPanneauTrav
 export const chargerCalques3d = (): Promise<{ default: (p: ProprietesCalques3d) => ReactNode }> => import('./Calques3d.tsx').then((m) => ({ default: m.Calques3d }));
 export const chargerRangement3d = (): Promise<{ default: (p: ProprietesRangement3d) => ReactNode }> => import('./Rangement3d.tsx');
 export { chargerVannes3d } from './vannes-differees.ts';
+/** T120 : le temps en mois et « À prévoir ». */
+export const chargerTemps3d = (): Promise<{ default: (p: ProprietesTemps3d) => ReactNode }> => import('./Temps3d.tsx').then((m) => ({ default: m.Temps3d }));

@@ -12,10 +12,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, 
 import type { BufferGeometry, Camera } from 'three';
 import type { PorteDonnees } from '@planif/sync';
 import type { Plan } from '../plan/calculs.ts';
-import { COULEUR_CHOIX_3D } from '../../ui/jetons.ts';
 import { mondeDe, plancheVisee, planchesEnVue, type Monde } from './allee.ts';
 import { useAPied, type Marcheur, type PiloteVue } from './APied.tsx';
 import { plancheAuDoigt, type VolumeTouchable } from './choix-planche.ts';
+import { surbrillance } from './surbrillance.tsx';
 import { FichePlanche, type DemandePlantation, type StadeAffiche } from './FichePlanche.tsx';
 import { useFicheUnique, useVoirDePres } from './fiche-unique.ts';
 import type { BoiteZone } from './pointage.ts';
@@ -69,27 +69,6 @@ function degagement(camera: Camera, point: Point3): { readonly x: number; readon
   const rayon = camera.position.clone().set(p.x, 1 - 2 * PART_VISEE, 0.5).unproject(camera).sub(camera.position);
   const t = (point.y - camera.position.y) / rayon.y;
   return t > 0 ? { x: point.x - (camera.position.x + rayon.x * t), z: point.z - (camera.position.z + rayon.z * t) } : null;
-}
-
-/** Largeur du liseré (m), et débord autour de la planche. */
-const LISERE_M = 0.18;
-
-/** Voile et liseré autour de la planche, par-dessus tout. */
-function surbrillance(butte: BufferGeometry, { x, z, longueur, largeur, angle, hauteur }: VolumeTouchable): ReactNode {
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  const pieces: readonly (readonly [number, number, number, number, number])[] = [
-    [0, 0, longueur, largeur, 0.35],
-    [0, -(largeur + LISERE_M) / 2, longueur + 2 * LISERE_M, LISERE_M, 1],
-    [0, (largeur + LISERE_M) / 2, longueur + 2 * LISERE_M, LISERE_M, 1],
-    [-(longueur + LISERE_M) / 2, 0, LISERE_M, largeur, 1],
-    [(longueur + LISERE_M) / 2, 0, LISERE_M, largeur, 1],
-  ];
-  return pieces.map(([dx, dz, ex, ez, opacite], i) => (
-    <mesh key={i} geometry={butte} position={[x + dx * cos + dz * sin, hauteur + 0.06, z - dx * sin + dz * cos]} rotation={[0, angle, 0]} scale={[ex, 0.04, ez]} renderOrder={10}>
-      <meshBasicMaterial color={COULEUR_CHOIX_3D} transparent opacity={opacite} depthTest={false} depthWrite={false} />
-    </mesh>
-  ));
 }
 
 export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cameraRef, toileRef, toucherRef, piloteRef, marcheRef, surPlanter, surDicter, depart = null, forme, surSurbrillance }: ProprietesChoixPlanche) {

@@ -89,6 +89,7 @@ import type { EmplacementsCalques, ProprietesCalques3d } from './Calques3d.tsx';
 import { ecrireCalques, lireCalques, type Calques } from './calques.ts';
 import { distanceApresPincement, nomsLisibles, seuilDeGlisse } from './gestes-3d.ts';
 import type { ProprietesChoixPlanche, Toucher } from './ChoixPlanche.tsx';
+import type { ProprietesTemps3d } from './Temps3d.tsx';
 import type { Camera as CameraThree } from 'three';
 import type { Marcheur, PiloteVue as Pilote } from './APied.tsx';
 import type { PoseVue, Trajet } from './allee.ts';
@@ -135,6 +136,8 @@ export interface ProprietesVue3d {
   readonly surFermerRangement?: () => void;
   /** T119 : « Planter ici » depuis la fiche d'une planche. Absent (ouvrier, lecture seule) : pas de bouton. */
   readonly surPlanter?: ProprietesChoixPlanche['surPlanter'];
+  /** T120 : les saisons, pour passer de l'une à l'autre sans quitter la vue. Absent : pas de temps en mois. */
+  readonly temps?: Pick<ProprietesTemps3d, 'saisons' | 'surVoirSaison' | 'surCreerSaison'> | undefined;
   /** T105 : « Dicter ici » depuis la fiche. */
   readonly surDicter?: ProprietesChoixPlanche['surDicter'];
   /** T105 : planche à montrer dès l'ouverture, à la semaine de `date`. */
@@ -1355,7 +1358,10 @@ const APlacer = parRelais<ProprietesAPlacer>((m) => m.chargerAPlacer());
 
 const TravauxDifferes = parRelais<ProprietesPanneauTravaux3d>((m) => m.chargerTravaux3d());
 
-export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter, surDicter, aMontrer }: ProprietesVue3d) {
+// T120 : le temps en mois et « À prévoir ».
+const TempsDiffere = parRelais<ProprietesTemps3d>((m) => m.chargerTemps3d());
+
+export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter, surDicter, aMontrer, temps }: ProprietesVue3d) {
   // T28k (Q36) : le gérant place la ferme aussi au téléphone, à tout écran.
   const peutModifier = gerant && surModifierPlan !== undefined;
   const sansPlacement = useMemo(() => fermeSansPlacement(plan), [plan]);
@@ -1643,6 +1649,16 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const marcheur = useRef<Marcheur | null>(null);
   const orbite = useRef<Orbite | null>(null);
   const [surbrillance, setSurbrillance] = useState<ReactNode>(null);
+  // T120 : les planches à prévoir, marquées dans la scène (./Temps3d.tsx).
+  const [marquage, setMarquage] = useState<ReactNode>(null);
+  // T59 : toucher le temps reprend la main, la lecture se met en pause.
+  const allerSemaine = useCallback(
+    (n: number) => {
+      arreterLecture();
+      setSemaine(n);
+    },
+    [arreterLecture],
+  );
   const surImage = useCallback((etat: RootState) => {
     const { gl, camera, size, invalidate } = etat;
     const s = suivi.current;
@@ -1934,6 +1950,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         {plants !== null && couche !== null && partages !== null && <couche.Cultures key={`cultures-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} partages={partages} cultures={couche.naturel} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} plancheActive={plancheActive} qualite={qualite.qualite} />}
         {plants !== null && couche !== null && familles && <couche.Plants key={`plants-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
         <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} marcheRef={marcheur} orbiteRef={orbite} surGlisse={surGlisse} />
+        {marquage}
         {surbrillance}
         <RenduToile surImage={surImage} qualite={qualite.qualite} allege={qualite.allege} />
       </GardeErreur>,
@@ -1956,11 +1973,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           libelleSemaine={libelle}
           semaine={semaineBornee}
           nbSemaines={nbSemaines}
-          surSemaine={(n) => {
-            // T59 : toucher le curseur reprend la main, la lecture se met en pause.
-            arreterLecture();
-            setSemaine(n);
-          }}
+          surSemaine={allerSemaine}
           enLecture={enLecture}
           surLecture={enLecture ? arreterLecture : lancerLecture}
           soleil={{ mode: soleil.mode, quarts: soleil.quarts, quartsMax: QUARTS_PAR_JOUR, libelle: soleil.mode === 'jour' ? 'Jour' : libelleHeure(soleil.quarts), surMaintenant: soleil.mode === 'maintenant' ? soleil.jour : soleil.maintenant, surHeure: soleil.choisirHeure }}
@@ -2031,6 +2044,11 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           {porte !== undefined && filtree !== null && (
             <Suspense>
               <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} surPlanter={surPlanter} surDicter={surDicter} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
+            </Suspense>
+          )}
+          {temps !== undefined && porte !== undefined && fermeId !== undefined && filtree !== null && premiereImage && (
+            <Suspense>
+              <TempsDiffere {...temps} porte={porte} fermeId={fermeId} plan={plan} semaine={semaineBornee} surSemaine={allerSemaine} volumes={filtree.volumes} champDegres={CHAMP_DEGRES} toileRef={toileRef} piloteRef={pilote} forme={geometrieButte} surMarquage={setMarquage} />
             </Suspense>
           )}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && rangement !== null && (
