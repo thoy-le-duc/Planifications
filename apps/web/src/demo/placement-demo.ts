@@ -89,12 +89,12 @@ const CHAMP = { zone: 'Plein champ', u: 0, v: 52, forme: [[-13, -18], [13, -18],
  * serres (entre elles et le magasin), un accès au magasin et un au hangar, une piste à l'est qui remonte vers le champ. Aucun ne traverse
  * un bâtiment ni une planche ; les accès finissent à la façade (la circulation décorative les rogne à la marge d'un véhicule).
  */
-const CHEMINS: readonly { readonly id: number; readonly nom: string; readonly largeurM: number; readonly points: readonly (readonly [number, number])[] }[] = [
-  { id: 0xc1, nom: 'Route', largeurM: 6, points: [[-50, -70], [-50, 85]] },
+const CHEMINS: readonly { readonly id: number; readonly nom: string; readonly largeurM: number; readonly nature?: 'route' | 'piste'; readonly points: readonly (readonly [number, number])[] }[] = [
+  { id: 0xc1, nom: 'Route', nature: 'route', largeurM: 6, points: [[-50, -70], [-50, 85]] },
   { id: 0xc2, nom: 'Allée des serres', largeurM: 4, points: [[-50, -25], [36, -25]] },
   { id: 0xc3, nom: 'Accès au magasin', largeurM: 3, points: [[-6, -25], [-6, -32]] },
   { id: 0xc4, nom: 'Accès au hangar', largeurM: 3, points: [[18, -25], [18, -33.5]] },
-  { id: 0xc5, nom: 'Piste est', largeurM: 3, points: [[36, -25], [36, 30], [18, 30]] },
+  { id: 0xc5, nom: 'Piste est', nature: 'piste', largeurM: 3, points: [[36, -25], [36, 30], [18, 30]] },
 ];
 
 /**
@@ -208,6 +208,7 @@ export function placerLaDemo(tables: Tables): Map<string, Ligne[]> {
       nom: c.nom,
       points: JSON.stringify(c.points.map(([u, v]) => dansLaFerme(u, v))),
       largeur_m: c.largeurM,
+      nature: c.nature ?? null,
       cree_le: horodatage,
       modifie_le: horodatage,
       supprime_le: null,

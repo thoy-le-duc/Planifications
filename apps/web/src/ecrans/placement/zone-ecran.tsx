@@ -45,6 +45,8 @@ export {
   decorAffiche,
   decorNouveau,
   deplacerArbre,
+  ChoixNature,
+  estArbre,
   estSurface,
   lireDecor,
   PanneauDecor,

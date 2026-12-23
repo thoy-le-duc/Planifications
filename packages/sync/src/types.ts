@@ -240,6 +240,8 @@ export interface ValeursChemin {
   /** Tracé en mètres du repère de la ferme ; rangé en texte JSON `[{x, y}]`. */
   readonly points?: readonly PointPlacement[];
   readonly largeur_m?: number;
+  /** T133 : absente ou nulle, un chemin de la ferme. */
+  readonly nature?: 'route' | 'chemin' | 'piste' | null;
   readonly supprime_le?: string | null;
 }
 export interface ValeursPointPlan {

@@ -2,7 +2,7 @@
  * Jeu de données de T28c : la grande ferme de T07 (jeu-t07.ts), PLACÉE. Origine du plan posée ;
  * les 12 premières zones (« Tunnel 1 » à « Tunnel 12 ») sont abritées par une serre (8 tunnels,
  * 4 serres chapelles, certaines tournées), 14 « Îlots » ont un contour (rectangles, un sur quatre
- * en L), les 4 derniers restent non placés ; un magasin et un hangar n'abritent aucune zone ; trois
+ * en L), les 4 derniers restent non placés ; un magasin et un hangar n'abritent aucune zone, desservis depuis une route par des chemins (T133) ; trois
  * planches sur quatre sont placées dans le repère de leur zone, la quatrième garde le rangement
  * automatique. Déterministe, valable pour `validerPlacement` du moteur (T28a).
  *
@@ -103,6 +103,21 @@ export async function placerJeuT07(base: Pick<BaseLocale, 'writeTransaction'>, f
     }
     await insererBatiment('Magasin', 'magasin', 14, 8, 4, -60, 40, 0, null);
     await insererBatiment('Hangar', 'hangar', 20, 10, 6, -60, -20, 90, null);
+
+    // T133 (relecture) : une route communale, des chemins qui y sont raccordés et un passage : les e2e mesurent un cas réel.
+    const chemins: readonly (readonly [nom: string, nature: string | null, largeur: number, points: readonly (readonly [number, number])[]])[] = [
+      ['Route communale', 'route', 6, [[-88, -165], [-92, 20], [-90, 125]]],
+      ['Chemin des serres', 'chemin', 5, [[-88, -45], [30, -45], [208, -45]]],
+      ['Allée du milieu', null, 4, [[30, -45], [30, 122]]],
+      ['Accès au magasin', 'chemin', 4, [[-90, 40], [-68, 40]]],
+      ['Accès au hangar', 'chemin', 3, [[-60, -45], [-60, -28]]],
+      ['Passage du bas', 'piste', 3, [[150, -45], [150, -62], [280, -62]]],
+    ];
+    for (const [i, [nom, nature, largeur, points]] of chemins.entries()) {
+      await tx.execute('INSERT INTO chemin (id, ferme_id, nom, points, largeur_m, nature, cree_le, modifie_le, supprime_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)', [
+        idBatiment(0xc000 + i), fermeId, nom, JSON.stringify(points.map(([x, y]) => ({ x, y }))), largeur, nature, CREE, CREE,
+      ]);
+    }
 
     let planchesPlacees = 0;
     let planchesNonPlacees = 0;

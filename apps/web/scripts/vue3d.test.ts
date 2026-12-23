@@ -37,7 +37,7 @@ import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 
 const WEB = fileURLToPath(new URL('..', import.meta.url));
 
-const MARQUEURS_3D = ['WebGLRenderer', '__r3f'] as const;
+const MARQUEURS_3D = ['WebGLRenderer', '__r3f', 'data-calculs-plants'] as const;
 const BUDGET_DEMARRAGE_KIO = 71.2; // T40 : 71,1 → 71,2 (capture de beforeinstallprompt, morceau de l’installation) ; T54 : 71,2 → 71,3 (nom du morceau npk) ; T66 : 71,3 → 71,2 (démarrage allégé)
 const BORNES_BUDGET_3D_KIO = { min: 100, max: 260 } as const;
 

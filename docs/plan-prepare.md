@@ -1,6 +1,6 @@
 # Plan préparé : le format du fichier (version 1)
 
-Un plan préparé est un fichier JSON qui décrit d'un coup les bâtiments, les zones et les planches d'une ferme, et depuis T111 ses arbres, ses bassins et ses cours. On l'importe dans l'éditeur de placement : **Ajouter → Importer un plan**, aperçu, orientation, **Poser au centre de la vue**, puis **Enregistrer**. Rien n'est écrit avant « Enregistrer », et l'annulation de l'éditeur défait tout l'import. Tickets : [T95](backlog/T95-importer-un-plan.md), [T96](backlog/T96-caler-import.md) (plan calé sur un bâtiment déjà placé).
+Un plan préparé est un fichier JSON qui décrit d'un coup les bâtiments, les zones et les planches d'une ferme, depuis T111 ses arbres, ses bassins et ses cours, et depuis T133 ses routes et ses chemins. On l'importe dans l'éditeur de placement : **Ajouter → Importer un plan**, aperçu, orientation, **Poser au centre de la vue**, puis **Enregistrer**. Rien n'est écrit avant « Enregistrer », et l'annulation de l'éditeur défait tout l'import. Tickets : [T95](backlog/T95-importer-un-plan.md), [T96](backlog/T96-caler-import.md) (plan calé sur un bâtiment déjà placé).
 
 Le fichier se lit sur l'appareil : il n'est ni envoyé ni gardé en dehors du brouillon de l'éditeur.
 
@@ -13,7 +13,7 @@ Le fichier se lit sur l'appareil : il n'est ni envoyé ni gardé en dehors du br
 
 À la pose, trois façons de placer le plan :
 
-- **En deux points sur la photo** (proposé en premier ; choisi par défaut quand le fichier a une clé `reperes`) : « Poser » ferme la fiche, puis un bandeau demande de toucher sur la photo le premier repère, puis le second. Le plan se pose de lui-même : il est déplacé, tourné et mis à l'échelle pour que les deux repères tombent sur les deux points touchés. Longueurs, largeurs et largeur d'allée des grilles sont multipliées par l'échelle. Les arbres et les contours des surfaces suivent aussi l'échelle ; la couronne et la hauteur des arbres restent celles du fichier. Si l'échelle sort de ×0,8 à ×1,25, ou si un bâtiment mis à l'échelle dépasse les limites de l'appli (500 m de long, 200 m de large), rien n'est posé et l'on recommence ; hors de ×0,98 à ×1,02, l'éditeur dit « Plan mis à l'échelle ×k », sans bloquer. « Abandonner » ne pose rien. Pendant ces deux touchers, comme pendant le tracé d'un chemin, « Ajouter » attend ; et « Poser » ne démarre pas tant qu'un chemin est en cours de tracé. Sans clé `reperes`, les repères sont les deux bouts du grand axe du plus grand bâtiment : « bout ouest de … » et « bout est de … », ou « bout nord de … » et « bout sud de … » quand ce bâtiment est plutôt nord-sud ; l'option n'est alors proposée que si ce bâtiment fait 10 m de long au moins et si aucun bâtiment du plan ne sert déjà de calage.
+- **En deux points sur la photo** (proposé en premier ; choisi par défaut quand le fichier a une clé `reperes`) : « Poser » ferme la fiche, puis un bandeau demande de toucher sur la photo le premier repère, puis le second. Le plan se pose de lui-même : il est déplacé, tourné et mis à l'échelle pour que les deux repères tombent sur les deux points touchés. Longueurs, largeurs et largeur d'allée des grilles sont multipliées par l'échelle. Les arbres et les contours des surfaces suivent aussi l'échelle ; la couronne et la hauteur des arbres restent celles du fichier. Les points des chemins (T133) suivent l'échelle, leur largeur reste celle du fichier. Si l'échelle sort de ×0,8 à ×1,25, ou si un bâtiment mis à l'échelle dépasse les limites de l'appli (500 m de long, 200 m de large), rien n'est posé et l'on recommence ; hors de ×0,98 à ×1,02, l'éditeur dit « Plan mis à l'échelle ×k », sans bloquer. « Abandonner » ne pose rien. Pendant ces deux touchers, comme pendant le tracé d'un chemin, « Ajouter » attend ; et « Poser » ne démarre pas tant qu'un chemin est en cours de tracé. Sans clé `reperes`, les repères sont les deux bouts du grand axe du plus grand bâtiment : « bout ouest de … » et « bout est de … », ou « bout nord de … » et « bout sud de … » quand ce bâtiment est plutôt nord-sud ; l'option n'est alors proposée que si ce bâtiment fait 10 m de long au moins et si aucun bâtiment du plan ne sert déjà de calage.
 - **Calé sur un bâtiment déjà placé** (par défaut, quand un bâtiment du plan est déjà dans la ferme sous le même nom) : le plan tourne de « cap dans la ferme − cap dans le plan » autour de ce bâtiment, qui va à sa place dans la ferme. Tout le reste tombe à sa place. Un bâtiment étant le même retourné, « Retourner de 180° » ajoute un demi-tour autour du même point.
 - **Au centre de la vue** : le centre du rectangle englobant le plan va au centre de la vue, et le plan tourne de l'orientation choisie (0 à 359°, sens horaire) autour de ce centre.
 
@@ -48,13 +48,18 @@ Dans tous les cas, le plan se pose en entier, puis on retire ce qui est déjà d
   ],
   "surfaces": [
     { "genre": "bassin", "nom": "Bassin du bas", "contour": [[60,70],[80,70],[80,85],[60,85]] }
+  ],
+  "chemins": [
+    { "nom": "Route communale", "nature": "route", "largeurM": 6, "points": [[-20,-60],[-30,120]] },
+    { "nom": "Vers la serre", "largeurM": 4, "points": [[-24,64],[50,64]] },
+    { "nature": "piste", "largeurM": 3, "points": [[50,64],[130,64],[130,30]] }
   ]
 }
 ```
 
 ## Champs
 
-Racine : `format` (toujours `"planifications/plan"`), `version` (toujours `1`), `nom`, `batiments`, `zones`, `planches` (trois listes, éventuellement vides), et les clés facultatives `reperes`, `arbres` et `surfaces`. Les clés inconnues sont ignorées.
+Racine : `format` (toujours `"planifications/plan"`), `version` (toujours `1`), `nom`, `batiments`, `zones`, `planches` (trois listes, éventuellement vides), et les clés facultatives `reperes`, `arbres`, `surfaces` et `chemins`. Les clés inconnues sont ignorées.
 
 `reperes` (facultatif) : exactement deux points `{ "nom": texte, "x": nombre, "y": nombre }`, dans le repère du plan, à 10 m l'un de l'autre au moins (coordonnées de −5 000 à 5 000 m, nom comme les autres textes). Par exemple deux coins de serre bien visibles sur la photo : `"reperes": [{ "nom": "coin nord-ouest de la serre", "x": 0, "y": 0 }, { "nom": "coin nord-est de la serre", "x": 120, "y": 0 }]`. Ils ne comptent pas parmi les 500 éléments.
 
@@ -89,10 +94,16 @@ Racine : `format` (toujours `"planifications/plan"`), `version` (toujours `1`), 
 | Surface (`surfaces`) | `genre` | oui | `bassin`, `cour` |
 | | `nom` | oui | texte, différent des autres surfaces du même genre dans le fichier |
 | | `contour` | oui | comme celui d'une zone : 3 à 200 points `[x, y]`, sans croisement |
+| Chemin (`chemins`) | `nom` | non | texte |
+| | `nature` | non | `route` (voie publique goudronnée), `chemin` (chemin de la ferme, empierré, on y roule), `piste` (passage à pied ou au tracteur de temps en temps) ; absente ou `null` : `chemin` |
+| | `largeurM` | oui | plus de 0, 20 m au plus |
+| | `points` | oui | 2 à 200 points `[x, y]` dans l'ordre du tracé, sans deux points consécutifs confondus ; la ligne peut se croiser |
 
 **Une grande serre découpée (T127)** : la `grille` d'un plan préparé reste simple (tronçons et allées égaux). Pour une serre aux tronçons inégaux, aux allées différentes ou à laquelle il manque des chapelles, donner un bâtiment par morceau (même orientation, même largeur de chapelle, au millimètre), puis « Ajouter », « Regrouper en un module » : l'appli en fait un seul bâtiment, et les zones et les planches gardent leur place.
 
 `arbres` et `surfaces` sont deux listes facultatives (T111). Une surface n'est pas une zone de culture : elle n'a ni planche, ni série. Un fichier sans ces clés se lit comme avant.
+
+`chemins` est une liste facultative (T133), de 200 éléments au plus, comptée à part des 500 éléments. Pour que les véhicules de la 3D passent d'une ligne à l'autre, le bout d'un chemin tombe à moins de 3 m du bord de l'autre : inutile de le faire coïncider au centimètre. Un chemin qui suit l'allée d'une serre se trace d'un bout à l'autre de cette allée.
 
 Un texte (`nom`, `ref`, `code`, `groupe`) fait de 1 à 80 caractères, sans caractère de contrôle (ni retour à la ligne, ni tabulation) ni caractère invisible, de format ou de mise en page (catégories Unicode Cf, Zl et Zp : U+200B à U+200F, U+202A à U+202E, U+2066 à U+2069, U+FEFF, trait d'union conditionnel, U+2028, U+2029…). Les espaces insécables sont permises. Il est toujours affiché comme du texte, jamais interprété.
 
@@ -113,6 +124,8 @@ Un bâtiment ou une zone du plan qui porte le nom d'un bâtiment ou d'une zone d
 
 **Arbres et surfaces (T111).** Une surface de même genre et de même nom est déjà dans la ferme. Un arbre l'est aussi quand un arbre de même sorte se trouve à moins de 50 cm de la place où le plan le pose. Calé sur un bâtiment, le plan reconnaît aussi les arbres posés à l'échelle de ce bâtiment : si sa longueur et sa largeur ont le même rapport entre la ferme et le plan (de ×0,8 à ×1,25), c'est que le plan avait été posé en deux points, et l'appli cherche les arbres à cette échelle autour de lui. Cette échelle ne sert qu'à reconnaître : ce qui est créé garde les mesures du fichier. Réimporter le même plan, calé sur un bâtiment créé par le premier import et dont la taille n'a pas changé, ou posé de la même façon, ne crée donc aucun doublon, et un arbre retiré entre-temps est recréé. Posé ailleurs (autre orientation, autre centre), le plan recrée ses arbres.
 
+**Chemins (T133).** Un chemin de même nom (ou sans nom des deux côtés) et dont chaque point tombe à moins de 50 cm de ceux d'un chemin de la ferme, dans un sens ou dans l'autre, est déjà là : il n'est ni recréé, ni modifié, même si sa nature ou sa largeur a changé depuis. Un tracé différent, ou un nom changé, crée un nouveau chemin. Donné deux fois dans le même fichier, un chemin n'est créé qu'une fois : le premier.
+
 Un bâtiment dont la zone abritée est écartée, pour n'importe quelle raison (zone déjà dans la ferme, ou sous-zone d'une zone déjà dans la ferme), est écarté avec elle.
 
 Les bâtiments du plan qui sont dans la ferme sous leur nom servent de calage (« Caler sur »). Un nom porté par plusieurs bâtiments de la ferme n'est jamais proposé : on ne saurait sur lequel caler, l'aperçu le dit (« 2 bâtiments s'appellent Tunnel dans la ferme : renommez-en un pour caler dessus »). S'il ne reste aucun calage, le plan se pose au centre de la vue.
@@ -124,11 +137,11 @@ Si la longueur et la largeur du bâtiment de calage sont inversées entre le pla
 Rien n'est importé tant qu'il reste une erreur. Les erreurs sont listées en une fois, chacune avec son chemin (`zones[3].contour : 2 points, il en faut 3 au moins`) : les 30 premières, puis « et N autres erreurs ».
 
 - Un fichier de plus de 1 Mo est refusé sans être lu.
-- Un plan de plus de 500 éléments (bâtiments + zones + planches) est refusé avant d'en lire un seul : coupez-le en deux fichiers. Les arbres et les surfaces ont leur propre limite : 1 000 en tout par fichier.
+- Un plan de plus de 500 éléments (bâtiments + zones + planches) est refusé avant d'en lire un seul : coupez-le en deux fichiers. Les arbres et les surfaces ont leur propre limite : 1 000 en tout par fichier ; les chemins aussi : 200.
 - Une ferme a 2 000 arbres au plus, ceux déjà présents compris. Au-delà, « Poser » reste désactivé.
 - En deux points, dans une ferme qui a déjà des arbres, on ne sait qu'après les deux touchers lesquels sont déjà là : la fiche avertit d'abord, puis les limites de 500 écritures et de 2 000 arbres sont vérifiées, et rien n'est posé si elles sont dépassées. Au-delà de 500 écritures, le message dit d'enregistrer d'abord s'il y a des changements au brouillon, sinon de couper le fichier ou de le caler sur un bâtiment.
-- Un plan vide (ni bâtiment, ni zone, ni planche, ni arbre, ni surface) est refusé.
-- À la pose, l'enregistrement compte une écriture par élément (arbres et surfaces compris) et une par contour de zone. Au-delà de 500 avec ce qui est déjà au brouillon, « Poser » reste désactivé et le compte s'affiche.
+- Un plan vide (ni bâtiment, ni zone, ni planche, ni arbre, ni surface, ni chemin) est refusé.
+- À la pose, l'enregistrement compte une écriture par élément (arbres, surfaces et chemins compris) et une par contour de zone. Au-delà de 500 avec ce qui est déjà au brouillon, « Poser » reste désactivé et le compte s'affiche.
 - Un plan dont tout est déjà dans la ferme ne pose rien : il n'y a rien à créer.
 - Ce que le fichier permet mais que l'appli refuserait est dit dès l'aperçu, avec le nom de l'élément et la limite : bâtiment de plus de 500 m de long ou 200 m de large, hauteur de moins de 1 mm, grille impossible, planche de plus de 1 000 m de large, contour qui se recoupe ou sans surface.
 - Si un élément posé se trouvait à plus de 5 000 m de l'origine du plan de la ferme, ou une planche à plus de 5 000 m du centre de sa zone, « Poser » reste désactivé : déplacez la vue vers la ferme, ou vérifiez les coordonnées.
@@ -137,4 +150,4 @@ Une planche hors de la case, de la bande, du bâtiment ou du contour de sa zone 
 
 ## Hors de cette version
 
-Chemins et cours d'eau ne sont pas lus : une clé `chemins` est ignorée comme toute clé inconnue. Une haie se décrit arbre par arbre, avec un `groupe`. Il n'y a pas non plus d'export au même format, ni de fusion d'un élément du plan avec un élément de la ferme de nom différent, ni de déplacement de l'ensemble importé d'un seul geste après la pose.
+Les cours d'eau et les voies ferrées ne sont pas lus. Une haie se décrit arbre par arbre, avec un `groupe`. Il n'y a pas non plus d'export au même format, ni de fusion d'un élément du plan avec un élément de la ferme de nom différent, ni de déplacement de l'ensemble importé d'un seul geste après la pose.

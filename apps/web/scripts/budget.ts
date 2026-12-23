@@ -2,8 +2,8 @@
  * Budgets de poids (gzip) de budget.json, vérifiés sur dist/ :
  *   - jsInitialGzKio : le JavaScript chargé au démarrage (scripts et modulepreload de index.html) ;
  *   - jsVue3dGzKio (T27) : le morceau de la vue 3D, chargé à la demande seulement — les fichiers
- *     hors démarrage qui portent three ou @react-three/fiber, avec leurs imports statiques hors
- *     démarrage (même mesure que scripts/vue3d.test.ts) ;
+ *     hors démarrage qui portent three, @react-three/fiber ou la vue elle-même (Vue3d.tsx, que l'empaqueteur
+ *     range avec three ou à part : T133), avec leurs imports statiques hors démarrage ;
  *   - jsPlacementGzKio (T28b) : le morceau de l'éditeur de placement sur la photo aérienne, chargé
  *     à la demande seulement — les fichiers hors démarrage qui portent la couche de l'orthophoto,
  *     avec leurs imports statiques hors démarrage (même mesure que scripts/placement.test.ts).
@@ -28,8 +28,8 @@ interface Budget {
   catalogueEphyKio: number;
 }
 
-/** Chaînes qui survivent à la minification : messages de three, propriété posée par fiber. */
-const MARQUEURS_3D = ['WebGLRenderer', '__r3f'] as const;
+/** Chaînes qui survivent à la minification : messages de three, propriété posée par fiber, attribut de Vue3d.tsx. */
+const MARQUEURS_3D = ['WebGLRenderer', '__r3f', 'data-calculs-plants'] as const;
 
 /** Couche de l'orthophoto IGN (tuiles.ts) : elle n'est que dans le morceau de l'éditeur de placement. */
 const MARQUEUR_PLACEMENT = 'ORTHOIMAGERY.ORTHOPHOTOS';

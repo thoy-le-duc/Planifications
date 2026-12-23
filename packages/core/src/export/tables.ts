@@ -115,6 +115,7 @@ export const TABLES_EXPORTEES: Readonly<Record<string, DescriptionTable>> = /* @
       nom: texte('nom du chemin (facultatif)'),
       points: json('tracé du chemin : liste JSON de points {x, y} en mètres dans le repère local de la ferme (x vers l’est, y vers le nord depuis ferme.origine_plan)'),
       largeur_m: reel('largeur du chemin en mètres'),
+      nature: texte('nature : route (voie publique goudronnée), chemin (chemin de la ferme, on y roule) ou piste (passage à pied ou au tracteur) ; vide : chemin'),
       ...HORODATAGE,
     }),
     emplacement: table('Emplacements de culture : planches, rangs et gouttières de chaque zone.', {

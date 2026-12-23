@@ -172,6 +172,8 @@ export interface CheminScene {
   /** Épaisseur de la bande, posée au sol (quelques centimètres). */
   readonly epaisseur: number;
   readonly segments: readonly SegmentScene[];
+  /** T133 : route goudronnée ou passage ; absente : un chemin de la ferme. */
+  readonly nature?: 'route' | 'chemin' | 'piste';
 }
 
 /** T61 : une étiquette à la demande (nom d'un chemin ou d'un bâtiment), en repère de scène. */
@@ -259,7 +261,7 @@ function versCheminScene(c: CheminPlan): CheminScene {
     const dy = b.y - a.y;
     segments.push({ cx: (a.x + b.x) / 2, cz: -(a.y + b.y) / 2, longueur: Math.hypot(dx, dy), angle: -Math.atan2(dx, dy) });
   }
-  return { id: c.id, nom: c.nom, largeur: c.largeurM, epaisseur: EPAISSEUR_CHEMIN_M, segments };
+  return { id: c.id, nom: c.nom, largeur: c.largeurM, epaisseur: EPAISSEUR_CHEMIN_M, segments, ...(c.nature && { nature: c.nature }) };
 }
 
 /**

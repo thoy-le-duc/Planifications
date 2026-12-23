@@ -227,26 +227,6 @@ export const requeteVannes = (fermeId: string, jour: string): RequeteSurveillee<
   },
 });
 
-/** T61 : un chemin de la ferme (ligne ouverte, repère de la ferme). */
-export interface Chemin {
-  readonly id: string;
-  readonly nom: string | null;
-  readonly points: readonly Point[];
-  readonly largeurM: number;
-}
-
-export const requeteChemins = (fermeId: string): RequeteSurveillee<Chemin | null> => ({
-  sql: 'SELECT id, nom, points, largeur_m FROM chemin WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id',
-  parametres: [fermeId],
-  tables: ['chemin'],
-  convertir: (l: Ligne) => {
-    const id = texte(l.id);
-    const largeurM = nombre(l.largeur_m);
-    const points = pointsDe(l.points, 2);
-    return id === null || largeurM === null || points === null ? null : { id, nom: texte(l.nom), points, largeurM };
-  },
-});
-
 export interface Lectures {
   readonly ferme: FermeLue | null;
   readonly roles: readonly string[];
@@ -255,14 +235,13 @@ export interface Lectures {
   readonly planches: readonly Planche[];
   readonly emplacements: readonly EmplacementPlace[];
   readonly vannes: readonly Vanne[];
-  readonly chemins: readonly Chemin[];
 }
 
 export const sansNull = <T,>(l: readonly (T | null)[]): T[] => l.filter((x): x is T => x !== null);
 
 /** Relit tout d'un coup (après une écriture : l'affichage ne passe pas par un état intermédiaire). */
 export async function lireTout(porte: PorteDonnees, fermeId: string, utilisateurId: string, jour: string): Promise<Lectures> {
-  const [rf, rr, rb, rz, rp, re, rv, rc] = await Promise.all([
+  const [rf, rr, rb, rz, rp, re, rv] = await Promise.all([
     lireRequete(porte, requeteFerme(fermeId)),
     lireRequete(porte, requeteRoles(fermeId, utilisateurId)),
     lireRequete(porte, requeteBatiments(fermeId)),
@@ -270,9 +249,8 @@ export async function lireTout(porte: PorteDonnees, fermeId: string, utilisateur
     lireRequete(porte, requetePlanches(fermeId)),
     lireRequete(porte, requeteEmplacementsPlaces(fermeId)),
     lireRequete(porte, requeteVannes(fermeId, jour)),
-    lireRequete(porte, requeteChemins(fermeId)),
   ]);
-  return { ferme: rf[0] ?? null, roles: rr, batiments: sansNull(rb), zones: sansNull(rz), planches: sansNull(rp), emplacements: sansNull(re), vannes: sansNull(rv), chemins: sansNull(rc) };
+  return { ferme: rf[0] ?? null, roles: rr, batiments: sansNull(rb), zones: sansNull(rz), planches: sansNull(rp), emplacements: sansNull(re), vannes: sansNull(rv) };
 }
 
 async function lireRequete<T>(porte: PorteDonnees, r: RequeteSurveillee<T>): Promise<T[]> {

@@ -98,7 +98,7 @@ describe('T61 : liste blanche de l’export', () => {
   const HORO = { cree_le: 'instant', modifie_le: 'instant', supprime_le: 'instant' };
 
   it('chemin : colonnes et types dans l’ordre, points en JSON', () => {
-    expect(types('chemin')).toEqual({ id: 'texte', ferme_id: 'texte', nom: 'texte', points: 'json', largeur_m: 'reel', ...HORO });
+    expect(types('chemin')).toEqual({ id: 'texte', ferme_id: 'texte', nom: 'texte', points: 'json', largeur_m: 'reel', nature: 'texte', ...HORO });
     expect(Object.keys(description('chemin').colonnes)[0]).toBe('id');
   });
 

@@ -29,7 +29,6 @@ import type { MouvementBloc } from './bloc.ts';
 import {
   lireTout,
   requeteBatiments,
-  requeteChemins,
   requeteFerme,
   requetePlanches,
   requeteEmplacementsPlaces,
@@ -39,7 +38,6 @@ import {
   sansNull,
   TYPES,
   type Batiment,
-  type Chemin,
   type EmplacementEnService,
   type EmplacementPlace,
   type FermeLue,
@@ -420,8 +418,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   const [echecZone, setEchecZone] = useState(false);
   const [jour] = useState(() => new Date().toLocaleDateString('sv'));
   const [lusV, setLusV] = useState<readonly Vanne[]>([]);
-  // T61 : chemins posés ; le tracé d'un nouveau (./chemins.tsx) se charge au premier « Tracer un chemin ».
-  const [lusC, setLusC] = useState<readonly Chemin[]>([]);
+  // T61 : le tracé d'un chemin (./chemins.tsx) se charge au premier « Tracer un chemin » ; les chemins posés sont dans le décor (T133).
   const [mChemin, setMChemin] = useState<typeof ModuleChemins | null>(null);
   const [chemin, setChemin] = useState<ModuleChemins.BrouillonChemin | null>(null);
   useEffect(() => porte.surveiller(requeteFerme(fermeId), (l) => { setFerme({ valeur: l[0] ?? null }); }), [porte, fermeId]);
@@ -446,7 +443,6 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   }, []);
   useEffect(() => (mZone === null ? undefined : porte.surveiller(mZone.requeteEmplacementsEnService(fermeId), (l) => { setLusS(sansNull(l)); })), [mZone, porte, fermeId]);
   useEffect(() => porte.surveiller(requeteVannes(fermeId, jour), (l) => { setLusV(sansNull(l)); }), [porte, fermeId, jour]);
-  useEffect(() => porte.surveiller(requeteChemins(fermeId), (l) => { setLusC(sansNull(l)); }), [porte, fermeId]);
   // T111 : arbres, bassins et cours : ce qui est lu (le brouillon est plus bas) ; tout le reste est dans le morceau de la zone (./decor.tsx).
   const [lusD, setLusD] = useState<readonly ModuleZone.Decor[]>([]);
   useEffect(() => mZone?.surveillerDecor(porte, fermeId, setLusD), [mZone, porte, fermeId]);
@@ -1033,7 +1029,6 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
     setLusP(l.planches);
     setLusE(l.emplacements);
     setLusV(l.vannes);
-    setLusC(l.chemins);
   }
 
   /** Relit la base après une écriture réussie ; un échec ne défait rien : il est dit à part d'un refus. */
@@ -1776,13 +1771,6 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
                   {origine !== null && <circle className="pl-depart" cx={depart.x} cy={depart.y} r={5} />}
                 </svg>
               )}
-              {pret && (
-                <svg className="pl-svg" width={taille.w} height={taille.h}>
-                  {lusC.map((c) => (
-                    <polyline key={c.id} role="img" data-testid="chemin" data-id={c.id} data-points={c.points.length} data-largeur={c.largeurM} aria-label={c.nom ?? 'Chemin'} className="pl-chemin" strokeWidth={Math.max(2, c.largeurM / mpp)} points={enPoints(c.points)} />
-                  ))}
-                </svg>
-              )}
               {cheminEnCours !== null && <cheminEnCours.m.TraceSurPlan b={cheminEnCours.b} versEcran={(p) => versEcran(vue, p)} taille={taille} />}
 
               {pret && mZone !== null && (
@@ -2051,7 +2039,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
               {cheminEnCours !== null ? (
                 <cheminEnCours.m.PanneauChemin b={cheminEnCours.b} surChange={setChemin} />
               ) : decorChoisi !== undefined && mZone !== null ? (
-                <mZone.PanneauDecor key={decorChoisi.id} d={decorChoisi} edition={edition} outils={OUTILS} maj={setBrouillonD} />
+                <mZone.PanneauDecor key={decorChoisi.id} d={decorChoisi} edition={edition} ordinateur={surOrdinateur} outils={OUTILS} maj={setBrouillonD} />
               ) : choisi === undefined && zoneChoisie !== undefined ? (
                 mZone !== null && (
                 <mZone.PanneauZone

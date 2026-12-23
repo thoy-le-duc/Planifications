@@ -40,6 +40,7 @@ export { validerPlacement } from './ligne.ts';
 export {
   CHEMIN_POINTS_MAX,
   CHEMIN_POINTS_MIN,
+  NATURES_CHEMIN,
   NOM_CHEMIN_MAX,
   NOM_OUTIL_MAX,
   NOM_PLACE_RANGEMENT_MAX,
@@ -48,6 +49,7 @@ export {
   SORTES_POINT_PLAN,
   libelleRangement,
   nomComparable,
+  natureDeChemin,
   nomDeChemin,
   trouverOutil,
   validerChemin,
@@ -55,6 +57,7 @@ export {
   validerPlaceRangement,
   validerPointPlan,
   type CheminValide,
+  type NatureChemin,
   type OutilValide,
   type PlaceRangementValide,
   type PointPlanValide,
@@ -136,6 +139,7 @@ export {
 } from './duplication.ts';
 // T95 : un plan préparé (fichier JSON) : lecture stricte, conflits de noms, limites de l'appli, pose.
 export {
+  CHEMINS_MAX_PLAN,
   ECRITURES_MAX_PLAN,
   ELEMENTS_DECOR_MAX_PLAN,
   NOM_PLAN_MAX,
@@ -144,6 +148,7 @@ export {
   ECHELLE_MIN,
   REPERES_DISTANCE_MIN_M,
   centreDuPlan,
+  cheminsDejaPresents,
   decorDejaPresent,
   ecartDeTailleCalage,
   echelleDuCalage,
@@ -161,7 +166,9 @@ export {
   zonesEnConflit,
   zonesSansContour,
   type CalageDuPlan,
+  type CheminDeLaFerme,
   type DecorDeLaFerme,
+  type PlanChemin,
   type PlanArbre,
   type PlanSurface,
   type ElementsDejaPresents,
