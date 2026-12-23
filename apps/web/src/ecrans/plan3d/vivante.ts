@@ -4,7 +4,7 @@
  * `ouvertures` posées par ./abris.ts ; sans état saisi (abri sans équipement, état inconnu), rien n'est dessiné.
  */
 import type { BatimentScene } from './scene.ts';
-import { partiesDe } from './structure-serre.ts';
+import { partiesDe } from './parties-serre.ts';
 
 type Serre = Pick<BatimentScene, 'id' | 'x' | 'z' | 'angle' | 'largeur' | 'profondeur' | 'hauteur' | 'ouvertures' | 'parties'>;
 

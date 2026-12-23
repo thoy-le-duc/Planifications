@@ -8,6 +8,7 @@
  * début, une tous les `allée` mètres, et une à sa fin ; une allée est donc bordée de deux rangées, jamais traversée par une.
  */
 import { dimensionsGrille } from '@planif/core/placement';
+import type { RectangleDeScene } from './parties-serre.ts';
 
 /** Vert de la structure des serres de Théophane (poteaux et gouttières de la serre-module) : une teinte de la scène, pas un jeton. */
 export const TEINTE_STRUCTURE_MODULE = 0x2e7d32;
@@ -35,13 +36,14 @@ export interface StructureSerre {
 export interface StructureDetaillee extends StructureSerre {
   /** Le toit, chapelle par chapelle. */
   readonly pans: readonly PanDeSerre[];
-  /** Les pans voisins de même étendue réunis : l'emprise en peu de rectangles (`nef` : la première). */
-  readonly parties: readonly PanDeSerre[];
+  /** Les pans voisins de même étendue réunis, en repère de scène : l'emprise en peu de rectangles. */
+  readonly parties: readonly RectangleDeScene[];
   /** La largeur de chaque allée, dans l'ordre de `allees`. */
   readonly largeursAllees: readonly number[];
   /** Poteaux, gouttières et sols d'allée, là où un pan les couvre : rien dans la découpe. */
   readonly pieces: PiecesDetaillees;
-  /** Le tour de l'emprise, en repère de scène (x, z = −y). */
+  /** Le tour de l'emprise dans le repère du bâtiment (x, y), et en repère de scène (x, z = −y). */
+  readonly tour: readonly { readonly x: number; readonly y: number }[];
   readonly contour: readonly { readonly x: number; readonly z: number }[];
 }
 
@@ -65,21 +67,12 @@ interface RectangleEnPans {
   readonly largeur: number;
   readonly profondeur: number;
   readonly pans?: readonly PanDeSerre[];
-  readonly parties?: readonly PanDeSerre[];
 }
 
 /** Les pans d'une serre : ceux de sa grille détaillée, sinon un par chapelle, d'un bout à l'autre. */
 export function pansDe(b: RectangleEnPans & { readonly nefs: number }): readonly PanDeSerre[] {
   const largeur = b.largeur / b.nefs;
   return b.pans ?? Array.from({ length: b.nefs }, (_, j) => ({ nef: j + 1, x: -b.largeur / 2 + (j + 0.5) * largeur, z: 0, largeur, profondeur: b.profondeur }));
-}
-
-/** L'emprise réelle d'un bâtiment, en rectangles de scène : lui-même, ou (T127) ses pans voisins de même étendue réunis. */
-export function partiesDe<B extends RectangleEnPans & { readonly x: number; readonly z: number; readonly angle: number }>(b: B): readonly B[] {
-  if (b.parties === undefined) return [b];
-  const cos = Math.cos(b.angle);
-  const sin = Math.sin(b.angle);
-  return b.parties.map((p) => ({ ...b, x: b.x + p.x * cos + p.z * sin, z: b.z - p.x * sin + p.z * cos, largeur: p.largeur, profondeur: p.profondeur }));
 }
 
 export interface GrilleBatiment {
@@ -170,16 +163,14 @@ export function piecesDeStructure(serres: readonly SerreDessinee[]): PieceStruct
     const cos = Math.cos(b.angle);
     const sin = Math.sin(b.angle);
     const h = hauteurPoteau(b.hauteur);
-    const aScene = (lx: number, lz: number): { readonly x: number; readonly z: number } => ({ x: b.x + lx * cos + lz * sin, z: b.z - lx * sin + lz * cos });
     // Poteaux : sur chaque ligne entre chapelles et sur les deux parois extérieures (côtés longs).
-    const lignes = (b.rangeesPoteaux ?? []).length > 0 ? [-b.largeur / 2, ...(b.lignesPoteaux ?? []), b.largeur / 2] : [];
     const { poteaux, gouttieres, sols }: PiecesDetaillees = b.pieces ?? {
-      poteaux: lignes.flatMap((lx) => (b.rangeesPoteaux ?? []).map((lz) => [lx, lz] as const)),
+      poteaux: [-b.largeur / 2, ...(b.lignesPoteaux ?? []), b.largeur / 2].flatMap((lx) => (b.rangeesPoteaux ?? []).map((lz) => [lx, lz] as const)),
       gouttieres: (b.gouttieres ?? []).map((lx) => [lx, 0, b.profondeur]),
       sols: (b.allees ?? []).map((lz) => [0, lz, b.largeur, b.largeurAllee ?? 0]),
     };
     const poser = (lx: number, lz: number, y: number, ex: number, ey: number, ez: number, teinte: number): void => {
-      pieces.push({ ...aScene(lx, lz), y, angle: b.angle, ex, ey, ez, teinte });
+      pieces.push({ x: b.x + lx * cos + lz * sin, z: b.z - lx * sin + lz * cos, y, angle: b.angle, ex, ey, ez, teinte });
     };
     for (const [lx, lz] of poteaux) poser(lx, lz, h / 2, SECTION_POTEAU_M, h, SECTION_POTEAU_M, TEINTE_STRUCTURE_MODULE);
     for (const [lx, lz, ez] of gouttieres) poser(lx, lz, h, LARGEUR_GOUTTIERE_M, EPAISSEUR_GOUTTIERE_M, ez, TEINTE_STRUCTURE_MODULE);

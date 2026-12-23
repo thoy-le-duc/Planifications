@@ -17,9 +17,9 @@
  * côté x négatif, tronçon 1 côté y négatif.
  */
 import type { SousZoneDeSerre } from './bandes.ts';
-import { GRILLE_SERRE, casesDeSerre, comparerNoms, dimensionsGrille, enMm, formeDetaillee, placeDansLaGrille, type CaseSerre } from './cases.ts';
+import { GRILLE_SERRE, casesDeSerre, comparerNoms, dimensionsGrille, enMm, formeDetaillee, type CaseSerre } from './cases.ts';
 import type { ExceptionDeCase, GrilleDetail } from './grille-detail.ts';
-import { bandesDeForme, tourDesBandes } from './grille-emprise.ts';
+import { bandesDeForme, placeDansLaGrille, tourDesBandes } from './grille-emprise.ts';
 import { alleeMoyenne, validerGrilleDetail } from './grille-regles.ts';
 import { depuisRepereZone, versRepereZone, type RepereZone } from './repere.ts';
 import { PLAFONDS_BATIMENT } from './validation.ts';

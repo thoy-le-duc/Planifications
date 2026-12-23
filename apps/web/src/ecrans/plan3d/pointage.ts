@@ -8,7 +8,7 @@
  */
 import type { Point3 } from './cadrage.ts';
 import type { Scene } from './scene.ts';
-import { partiesDe } from './structure-serre.ts';
+import { partiesDe } from './parties-serre.ts';
 
 export interface BoiteZone {
   /** Zone touchée ; vide pour un bâtiment qui n'abrite aucune zone de la scène. */
@@ -21,23 +21,25 @@ export interface BoiteZone {
   readonly batimentId?: string;
 }
 
+/** La boîte d'un rectangle de scène, de `bas` à `haut` (m). */
+export const boite = (r: { readonly x: number; readonly z: number; readonly angle: number }, largeur: number, profondeur: number, bas: number, haut: number): Pick<BoiteZone, 'min' | 'max' | 'angle'> => ({
+  min: { x: r.x - largeur / 2, y: bas, z: r.z - profondeur / 2 },
+  max: { x: r.x + largeur / 2, y: haut, z: r.z + profondeur / 2 },
+  angle: r.angle,
+});
+
 /**
  * Les boîtes des socles (au ras du sol) et des bâtiments. Une serre se touche par sa zone ; un bâtiment qui n'abrite aucune zone de la
  * scène, par lui-même. T127 : une grande serre découpée se touche là où elle est, sol compris : rien dans la découpe.
  */
 export function boitesDeScene(scene: Pick<Scene, 'socles' | 'batiments'>, epaisseurSocle: number): BoiteZone[] {
   const zones = new Set(scene.socles.map((s) => s.id));
-  const boite = (r: { readonly x: number; readonly z: number; readonly largeur: number; readonly profondeur: number; readonly angle: number }, bas: number, haut: number) => ({
-    min: { x: r.x - r.largeur / 2, y: bas, z: r.z - r.profondeur / 2 },
-    max: { x: r.x + r.largeur / 2, y: haut, z: r.z + r.profondeur / 2 },
-    angle: r.angle,
-  });
   return [
     ...scene.socles.flatMap((s) => {
       const serre = scene.batiments.find((b) => b.id === s.batimentId);
-      return (serre === undefined ? [s] : partiesDe(serre)).map((r) => ({ zoneId: s.id, ...boite(r, -epaisseurSocle, 0) }));
+      return (serre === undefined ? [s] : partiesDe(serre)).map((r) => ({ zoneId: s.id, ...boite(r, r.largeur, r.profondeur, -epaisseurSocle, 0) }));
     }),
-    ...scene.batiments.flatMap((b) => partiesDe(b).map((r) => ({ zoneId: b.zoneId !== null && zones.has(b.zoneId) ? b.zoneId : '', batimentId: b.id, ...boite(r, 0, b.hauteur) }))),
+    ...scene.batiments.flatMap((b) => partiesDe(b).map((r) => ({ zoneId: b.zoneId !== null && zones.has(b.zoneId) ? b.zoneId : '', batimentId: b.id, ...boite(r, r.largeur, r.profondeur, 0, b.hauteur) }))),
   ];
 }
 

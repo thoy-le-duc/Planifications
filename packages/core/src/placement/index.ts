@@ -97,17 +97,15 @@ export {
   casesDeSerre,
   comparerNoms,
   dimensionsGrille,
-  placeDansLaGrille,
   reunirCases,
   type CaseSerre,
   type DimensionsGrille,
   type GrilleSerre,
-  type PlaceDeZone,
   type ResultatCases,
 } from './cases.ts';
 // T127 : la forme réelle d'une grande serre (tronçons inégaux, cases absentes, allées intérieures) ; la règle « dans la serre ».
 export { lireGrilleDetail, type ExceptionDeCase, type GrilleDetail } from './grille-detail.ts';
-export { bandesContinues, contourDeSerre, dansLaSerre, empriseDeSerre, type BandeContinue, type EmpriseDeSerre } from './grille-emprise.ts';
+export { bandesContinues, contourDeSerre, dansLaSerre, empriseDeSerre, placeDansLaGrille, type BandeContinue, type EmpriseDeSerre, type PlaceDeZone } from './grille-emprise.ts';
 export { placeReduite } from './grille-regles.ts';
 // T89 : la fiche « Serre ou tunnel » (valeurs par défaut, résumé, type et noms des zones).
 export {

@@ -12,7 +12,7 @@
  * véhicules a deux voies (chacun roule à droite) ; un chemin étroit n'en a qu'une, au milieu.
  */
 import { coinsRectScene, type BatimentScene, type CheminScene, type PointScene, type SocleScene, type VolumeScene } from './scene.ts';
-import { partiesDe } from './structure-serre.ts';
+import { partiesDe } from './parties-serre.ts';
 
 /** L'élément d'un tableau dont l'indice est connu valide (une exception sinon : un défaut du moteur, jamais une donnée). */
 export function el<T>(tableau: readonly T[], i: number): T {

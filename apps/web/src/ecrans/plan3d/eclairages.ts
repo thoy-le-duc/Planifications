@@ -7,7 +7,7 @@
 import { DIMENSIONS_VEHICULES, ECHELLE_VEHICULES, el, type EntreeCirculation, type EtatVehicule, type SorteVehicule } from './circulation.ts';
 import type { Lumiere } from './lumiere.ts';
 import type { PointScene } from './scene.ts';
-import { partiesDe } from './structure-serre.ts';
+import { partiesDe } from './parties-serre.ts';
 
 export interface Lampadaire {
   readonly x: number;

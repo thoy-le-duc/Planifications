@@ -39,15 +39,16 @@ const RAD = Math.PI / 180;
  * seule bande de la première à la dernière chapelle. Les cases vides et les zones d'une seule case restent telles quelles.
  */
 function reunir(cases: readonly CaseSerre[]): { readonly c: CaseSerre; readonly fin: number }[] {
-  const groupes = new Map<string | CaseSerre, CaseSerre[]>();
+  // Les cases viennent tronçon par tronçon : celles d'une même sous-zone se suivent.
+  const groupes: CaseSerre[][] = [];
   for (const c of cases) {
-    const g = groupes.get(c.id ?? c);
-    if (g === undefined) groupes.set(c.id ?? c, [c]);
-    else g.push(c);
+    const g = groupes.at(-1);
+    if (c.id !== null && g?.[0]?.id === c.id) g.push(c);
+    else groupes.push([c]);
   }
-  return [...groupes.values()].flatMap((g) => {
+  return groupes.flatMap((g) => {
     const c = reunirCases(g);
-    return c === null ? [] : [{ c, fin: g.at(-1)?.chapelle ?? c.chapelle }];
+    return c === null ? [] : [{ c, fin: c.chapelle + g.length - 1 }];
   });
 }
 

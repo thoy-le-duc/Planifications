@@ -43,7 +43,7 @@ import { cleMatiereBache, fixerCielReflete, matiereBache, matiereSol } from './m
 import { RenduToile, useToile3d } from './toile-3d.ts';
 import type { ReglageQualite } from './qualite-3d.ts';
 import { pansDe, piecesDeStructure, type PanDeSerre, type PieceStructure } from './structure-serre.ts';
-import { boitesDeScene, boiteSousRayon, type BoiteZone } from './pointage.ts';
+import { boite, boitesDeScene, boiteSousRayon, type BoiteZone } from './pointage.ts';
 import {
   appliquerFiltres,
   basculerFiltre,
@@ -375,8 +375,6 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres, familles }: { r
  */
 export function appelsHorsPlants(scene: Scene, avecEtats = true, supplement = 0): number {
   const serres = scene.batiments.filter((b) => b.forme !== 'volume');
-  const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
-  const nefs = serres.reduce((n, b) => n + b.nefs, 0);
   const volumes = scene.batiments.length - serres.length;
   // T61 : les bandes des chemins, un InstancedMesh.
   const chemins = (scene.chemins ?? []).some((c) => c.segments.length > 0) ? 1 : 0;
@@ -384,9 +382,9 @@ export function appelsHorsPlants(scene: Scene, avecEtats = true, supplement = 0)
   const ouvrants = panneauxOuverts(serres).length > 0 ? 1 : 0;
   // T103 : lueur du chauffage et voile tiré, un seul InstancedMesh, seulement s'il y en a.
   const vivante = avecEtats && lueursChauffage(serres).length + voilesTires(serres).length > 0 ? 1 : 0;
-  // T108, T102 : poteaux, gouttières, faîtières, lisses et portes des serres, un InstancedMesh.
-  const structure = serres.length > 0 ? 1 : 0;
-  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante + supplement;
+  // Les arceaux, les bâches, et (T108, T102) les poteaux, gouttières, faîtières, lisses et portes des serres : trois InstancedMesh.
+  const structure = serres.length > 0 ? 3 : 0;
+  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante + supplement;
 }
 
 /** T61 : les chemins au sol, une bande plate par segment ; les bandes se rejoignent : chacune déborde d'une demi-largeur à ses bouts. */
@@ -434,7 +432,7 @@ function panneauxOuverts(serres: readonly BatimentScene[]): PanneauOuvert[] {
     }
     if (o.portes) {
       const haut = Math.min(2.2, b.hauteur * 0.8);
-      const p = b.pans?.find((q) => q.nef * 2 >= b.nefs) ?? { x: 0, z: 0, profondeur: b.profondeur };
+      const p = b.pans?.[0] ?? { x: 0, z: 0, profondeur: b.profondeur };
       ajouter(p.x - 0.6, haut / 2, p.z + p.profondeur / 2 + 0.6, 0.08, haut, 1.2);
     }
   }
@@ -1829,7 +1827,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     if (filtree === null) return [];
     return [
       ...boitesDeScene(filtree, EPAISSEUR_SOCLE),
-      ...filtree.volumes.map((v) => ({ zoneId: v.zoneId, min: { x: v.x - v.longueur / 2, y: 0, z: v.z - v.largeur / 2 }, max: { x: v.x + v.longueur / 2, y: v.hauteurRendue, z: v.z + v.largeur / 2 }, angle: v.angle })),
+      ...filtree.volumes.map((v) => ({ zoneId: v.zoneId, ...boite(v, v.longueur, v.largeur, 0, v.hauteurRendue) })),
     ];
   }, [filtree]);
 

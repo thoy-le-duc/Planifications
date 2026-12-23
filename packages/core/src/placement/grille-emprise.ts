@@ -3,7 +3,7 @@
  * (`bandesContinues`), une chapelle d'un bout à l'autre de ce qu'elle couvre d'un tenant. Une allée est dedans, chapelle par chapelle, si
  * les deux cases qui la bordent la touchent. Tout ce qui dessine, touche ou contrôle l'emprise d'une serre part de ces bandes.
  */
-import { formeDetaillee, type Etendue, type FormeDetaillee, type GrilleSerre } from './cases.ts';
+import { casesDeSerre, formeDetaillee, reunirCases, type Etendue, type FormeDetaillee, type GrilleSerre } from './cases.ts';
 
 /** Une chapelle couverte d'un tenant, allées comprises : `debut` et `fin` en mètres dans le repère du bâtiment. */
 export interface BandeContinue extends Etendue {
@@ -113,4 +113,21 @@ export function empriseDeSerre(serre: GrilleSerre): EmpriseDeSerre | null {
     else voisine.chapelleFin = chapelle;
   }
   return { bandes, contour, parties };
+}
+
+/** Le rectangle d'une zone dans la serre (mètres, repère du bâtiment). */
+export interface PlaceDeZone {
+  readonly centre: { readonly x: number; readonly y: number };
+  readonly longueurM: number;
+  readonly largeurM: number;
+}
+
+/**
+ * La place d'une zone posée sur ces chapelles d'un tronçon (comptées de 1) d'une serre à grille : la longueur que toutes ses cases ont en
+ * commun. null : une case manque ou est hors de la grille, ou les cases ne se font pas face.
+ */
+export function placeDansLaGrille(serre: GrilleSerre, debut: number, fin: number, troncon: number): PlaceDeZone | null {
+  const siennes = casesDeSerre(serre, []).cases.filter((c) => c.troncon === troncon && c.chapelle >= debut && c.chapelle <= fin);
+  const place = siennes.length === fin - debut + 1 ? reunirCases(siennes) : null;
+  return place === null ? null : { centre: place.centre, longueurM: place.longueurM, largeurM: place.largeurM };
 }

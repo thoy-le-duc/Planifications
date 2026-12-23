@@ -19,6 +19,7 @@ import { COULEUR_ESTOMPEE, COULEURS, FAMILLES } from '../../ui/jetons.ts';
 import { TERRE_VIDE, enTexte } from './palette-3d.ts';
 import { structureDeSerre, structureSansGrille as SANS_STRUCTURE, type PanDeSerre, type PiecesDetaillees } from './structure-serre.ts';
 import { bandesDesSerres, type BandeScene } from './bandes-scene.ts';
+import type { RectangleDeScene } from './parties-serre.ts';
 
 export type { BandeScene };
 import { rangerDansZone, type Conteneur, type RectZone, type Taille } from './disposition.ts';
@@ -99,7 +100,7 @@ export interface BatimentScene {
   readonly largeurAllee?: number;
   /** T127 : grille détaillée seulement : le toit chapelle par chapelle (repère de la serre), la largeur de chaque allée, l'emprise en repère de scène. */
   readonly pans?: readonly PanDeSerre[];
-  readonly parties?: readonly PanDeSerre[];
+  readonly parties?: readonly RectangleDeScene[];
   readonly largeursAllees?: readonly number[];
   readonly contour?: readonly PointScene[];
   readonly pieces?: PiecesDetaillees;
@@ -542,12 +543,12 @@ export function versScene(plan: Plan, semaine: number): Scene {
     // Les autres : rangées dans la zone, alignées sur son axe, sans toucher aux premières.
     if (aRanger.length > 0) {
       // T127 : une grande serre découpée range dans son emprise réelle, comme un contour.
-      const emprise = batiment?.structure?.contour;
+      const emprise = batiment?.structure?.tour;
       const demi = batiment !== null && emprise === undefined ? { demiX: batiment.largeurM / 2, demiY: batiment.longueurM / 2 } : null;
       const conteneur: Conteneur =
         demi !== null
           ? { sorte: 'rectangle', ...demi }
-          : { sorte: 'polygone', points: (emprise?.map((p) => ({ x: p.x, y: -p.z })) ?? contour ?? []).map((p) => versRepereZone(repere, p)) };
+          : { sorte: 'polygone', points: emprise ?? (contour ?? []).map((p) => versRepereZone(repere, p)) };
       const tailles: Taille[] = aRanger.map((l) => ({ longueur: l.longueurM * ECHELLE, largeur: largeurDe(l) }));
       const rangees = rangerDansZone(conteneur, deja, tailles);
       aRanger.forEach((l, k) => {

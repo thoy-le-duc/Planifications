@@ -44,6 +44,10 @@ export function structureDetaillee(b: SerrePosee): StructureDetaillee | null {
     largeur: (a - de + 1) * largeur,
     profondeur: mm(e.fin - e.debut),
   });
+  const enScene = (p: { readonly x: number; readonly y: number }): { x: number; z: number } => {
+    const q = depuisRepereZone(b, p);
+    return { x: q.x, z: -q.y };
+  };
   const lignesPoteaux = Array.from({ length: nefs - 1 }, (_, i) => mm(-b.largeurM / 2 + (i + 1) * largeur));
   const pans = emprise.bandes.map((p) => pan(p.chapelle, p.chapelle, p));
   const [ouest, est] = [-b.largeurM / 2, b.largeurM / 2];
@@ -66,10 +70,11 @@ export function structureDetaillee(b: SerrePosee): StructureDetaillee | null {
     allees,
     largeurAllee: allee,
     largeursAllees: detail.allees_m,
-    parties: emprise.parties.map((p) => pan(p.chapelleDebut, p.chapelleFin, p)),
-    contour: emprise.contour.map((p) => {
-      const q = depuisRepereZone(b, p);
-      return { x: q.x, z: -q.y };
+    parties: emprise.parties.map((e) => {
+      const { x, z, largeur: l, profondeur } = pan(e.chapelleDebut, e.chapelleFin, e);
+      return { ...enScene({ x, y: -z }), largeur: l, profondeur };
     }),
+    tour: emprise.contour,
+    contour: emprise.contour.map(enScene),
   };
 }
