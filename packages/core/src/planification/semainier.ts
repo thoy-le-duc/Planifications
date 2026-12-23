@@ -19,8 +19,9 @@ import type {
   TravailPrevu,
 } from '../domaine/index.ts';
 import { ETAPES_SERIE, appliquerRealises } from './dates-serie.ts';
-import type { DatesSerie, EtapeSerie, RealisesSerie } from './dates-serie.ts';
-import { etapeDuRepere, joursTravailPrevu, tempsEstimeMinutes } from './travaux.ts';
+import type { EtapeSerie, RealisesSerie } from './dates-serie.ts';
+import { etapeDuRepere, suiteTravail, tempsEstimeMinutes } from './travaux.ts';
+import type { SuiteTravail } from './travaux.ts';
 
 export interface EmplacementConcerne {
   readonly id: Id<'Emplacement'>;
@@ -155,8 +156,13 @@ function etapeTache(etape: EtapeSerie, mode: ModeItineraire): EtapeTache {
   }
 }
 
+/** Deux chaînes identiques sont égales sans passer par le collator, qui est coûteux. */
+function comparerTextes(a: string, b: string): number {
+  return a === b ? 0 : COLLATOR.compare(a, b);
+}
+
 function comparerEmplacements(a: EmplacementConcerne, b: EmplacementConcerne): number {
-  return COLLATOR.compare(a.zone, b.zone) || COLLATOR.compare(a.code, b.code);
+  return comparerTextes(a.zone, b.zone) || comparerTextes(a.code, b.code);
 }
 
 /** Copie triée (les entrées ne sont jamais modifiées). */
@@ -179,7 +185,12 @@ interface Candidate {
   readonly idCible: string;
   /** Indice du travail prévu (0 pour une étape) : départage final. */
   readonly indice: number;
+  /** Rang du premier emplacement parmi ceux de la semaine, posé avant le tri (`classer`). */
+  rangEmplacement: number;
 }
+
+/** Sans emplacement : en dernier. */
+const SANS_EMPLACEMENT = Number.MAX_SAFE_INTEGER;
 
 /** Bornes de la semaine et date du jour, en jours absolus, calculées une seule fois. */
 interface Fenetre {
@@ -212,17 +223,8 @@ function comparerCandidates(a: Candidate, b: Candidate): number {
   if (a.jour !== b.jour) {
     return a.jour - b.jour;
   }
-  const ea = ta.emplacements[0];
-  const eb = tb.emplacements[0];
-  if (ea === undefined || eb === undefined) {
-    if (ea !== eb) {
-      return ea === undefined ? 1 : -1;
-    }
-  } else {
-    const parEmplacement = comparerEmplacements(ea, eb);
-    if (parEmplacement !== 0) {
-      return parEmplacement;
-    }
+  if (a.rangEmplacement !== b.rangEmplacement) {
+    return a.rangEmplacement - b.rangEmplacement;
   }
   if (a.rangEtape !== b.rangEtape) {
     return a.rangEtape - b.rangEtape;
@@ -230,6 +232,31 @@ function comparerCandidates(a: Candidate, b: Candidate): number {
   // Ordre des chaînes (pas de collator) : le résultat ne dépend jamais de l'ordre d'entrée.
   if (a.idCible !== b.idCible) return a.idCible < b.idCible ? -1 : 1;
   return a.indice - b.indice;
+}
+
+/**
+ * Trie les candidates. Les premiers emplacements sont d'abord classés une fois entre eux, pour
+ * que le tri des tâches ne compare plus que des nombres. Tout est local à l'appel.
+ */
+function classer(candidates: Candidate[]): void {
+  const rangs = new Map<EmplacementConcerne, number>();
+  for (const c of candidates) {
+    const premier = c.tache.emplacements[0];
+    if (premier !== undefined) rangs.set(premier, 0);
+  }
+  let rang = 0;
+  let precedent: EmplacementConcerne | undefined;
+  for (const e of [...rangs.keys()].sort(comparerEmplacements)) {
+    // Deux emplacements que l'ordre naturel ne départage pas ('P9' et 'P09') gardent le même rang.
+    if (precedent !== undefined && comparerEmplacements(precedent, e) !== 0) rang++;
+    rangs.set(e, rang);
+    precedent = e;
+  }
+  for (const c of candidates) {
+    const premier = c.tache.emplacements[0];
+    if (premier !== undefined) c.rangEmplacement = rangs.get(premier) ?? SANS_EMPLACEMENT;
+  }
+  candidates.sort(comparerCandidates);
 }
 
 /**
@@ -251,91 +278,103 @@ function nombreDistincts(emplacements: readonly EmplacementConcerne[]): number {
   return new Set(emplacements.map((e) => e.id)).size;
 }
 
+/** Indice de la première occurrence au jour `jour` ou après ; `suite.nombre` s'il n'y en a pas. */
+function premiereDepuis(suite: SuiteTravail, jour: number): number {
+  const k = Math.ceil((jour - suite.debut) / suite.pas);
+  // Un jour illisible (NaN) ne passe aucune occurrence.
+  if (!(k > 0)) return 0;
+  return k < suite.nombre ? k : suite.nombre;
+}
+
 /**
- * Nombre d'occurrences de `jours` soldées par les interventions : chacune solde l'occurrence la
+ * Nombre d'occurrences de la suite soldées par les interventions : chacune solde l'occurrence la
  * plus proche de sa date de référence (à égalité, la plus ancienne) et toutes les précédentes
  * (Q11). Date de référence : l'occurrence visée si l'intervention en porte une (T22b, Q24 :
  * jamais une occurrence postérieure à la carte touchée), sinon sa date réelle.
  */
-function occurrencesSoldees(jours: readonly number[], travail: TravailPrevu, interventions: readonly InterventionRealisee[]): number {
+function occurrencesSoldees(suite: SuiteTravail, travail: TravailPrevu, interventions: readonly InterventionRealisee[]): number {
   let soldees = 0;
   for (const i of interventions) {
     if (i.categorie !== travail.categorie || i.type !== travail.type) continue;
     const jour = jourAbsolu(i.occurrenceVisee ?? i.date);
-    // Première occurrence au jour de l'intervention ou après (recherche dichotomique).
-    let bas = 0;
-    let haut = jours.length;
-    while (bas < haut) {
-      const milieu = (bas + haut) >>> 1;
-      if ((jours[milieu] ?? 0) < jour) bas = milieu + 1;
-      else haut = milieu;
+    const apres = premiereDepuis(suite, jour);
+    let plusProche = apres;
+    if (apres === suite.nombre || (apres > 0 && jour - (suite.debut + (apres - 1) * suite.pas) <= suite.debut + apres * suite.pas - jour)) {
+      plusProche = apres - 1;
     }
-    const apres = jours[bas];
-    const avant = jours[bas - 1];
-    let plusProche = bas;
-    if (apres === undefined || (avant !== undefined && jour - avant <= apres - jour)) plusProche = bas - 1;
     if (plusProche + 1 > soldees) soldees = plusProche + 1;
   }
   return soldees;
 }
 
-/**
- * Tâches des travaux prévus d'une série (T22). `dates` : recalées par les réalisés ;
- * `dernierRealise` : index (ETAPES_SERIE) de la dernière étape réalisée, −1 sans réalisé.
- */
+/** Ce que les tâches d'une série partagent, le temps d'un appel. */
+interface ContexteSerie {
+  readonly serie: SerieSemainier;
+  /** Jour absolu de chaque étape (dates recalées), dans l'ordre d'`ETAPES_SERIE`. */
+  readonly jours: readonly (number | undefined)[];
+  /** Index (ETAPES_SERIE) de la dernière étape réalisée, −1 sans réalisé. */
+  readonly dernierRealise: number;
+  readonly emplacements: () => readonly EmplacementConcerne[];
+}
+
+/** Date d'un jour absolu, formatée une seule fois par appel du semainier. */
+type FormaterJour = (jour: number) => DateCalendaire;
+
+/** Tâches des travaux prévus d'une série (T22). */
 function ajouterTravaux(
-  serie: SerieSemainier,
+  contexte: ContexteSerie,
   travaux: readonly TravailPrevu[],
-  dates: DatesSerie,
-  dernierRealise: number,
   interventions: readonly InterventionRealisee[],
   fenetre: Fenetre,
-  emplacementsTries: () => readonly EmplacementConcerne[],
+  dateDuJour: FormaterJour,
   sortie: Candidate[],
 ): void {
-  for (const [indice, travail] of travaux.entries()) {
-    const jours = joursTravailPrevu(travail, dates);
-    if (jours.length === 0) continue;
-    let premiere = interventions.length === 0 ? 0 : occurrencesSoldees(jours, travail, interventions);
+  const { serie, jours, dernierRealise } = contexte;
+  const jourEtape = (etape: EtapeSerie): number | undefined => jours[ETAPES_SERIE.indexOf(etape)];
+  let distincts: number | null = null;
+  for (let indice = 0; indice < travaux.length; indice++) {
+    const travail = travaux[indice];
+    if (travail === undefined) continue;
+    const suite = suiteTravail(travail, jourEtape);
+    if (suite === null) continue;
+    let premiere = interventions.length === 0 ? 0 : occurrencesSoldees(suite, travail, interventions);
     // Caducité (Q23) : l'étape repère réalisée (ou rendue faite par une étape postérieure, Q11)
     // efface les occurrences datées avant elle, même sans intervention.
-    const etapeRepere = etapeDuRepere(travail.repere);
-    const repere = dates[etapeRepere];
-    if (repere !== undefined && ETAPES_SERIE.indexOf(etapeRepere) <= dernierRealise) {
-      const jourRepere = jourAbsolu(repere);
-      while (premiere < jours.length && (jours[premiere] ?? 0) < jourRepere) premiere++;
+    const rangRepere = ETAPES_SERIE.indexOf(etapeDuRepere(travail.repere));
+    const jourRepere = jours[rangRepere];
+    if (jourRepere !== undefined && rangRepere <= dernierRealise) {
+      premiere = Math.max(premiere, premiereDepuis(suite, jourRepere));
     }
-    let retardRetenu: { jour: number; retard: number } | null = null;
-    const semaine: { jour: number; retard: number }[] = [];
-    for (let k = premiere; k < jours.length; k++) {
-      const jour = jours[k] ?? 0;
-      if (jour > fenetre.dimanche) break;
-      const retard = retardSiDansLaSemaine(jour, fenetre);
-      if (retard === null) continue;
-      // Une seule ligne en retard par travail : la plus récente (les dates sont croissantes).
-      if (retard > 0) retardRetenu = { jour, retard };
-      else semaine.push({ jour, retard });
-    }
-    const occurrences = retardRetenu === null ? semaine : [retardRetenu, ...semaine];
-    if (occurrences.length === 0) continue;
-    const tempsMinutes = tempsEstimeMinutes(travail.tempsEstime, { taille: serie.taille, nombreEmplacements: nombreDistincts(serie.emplacements) });
+    // Occurrences [premiere, fin[ : ni soldées, ni caduques, ni après la semaine.
+    const fin = premiereDepuis(suite, fenetre.dimanche + 1);
+    if (premiere >= fin) continue;
+    // Une seule ligne en retard par travail : la plus récente avant aujourd'hui.
+    const retard = Math.min(fin, premiereDepuis(suite, fenetre.aujourdhui)) - 1;
+    const aVenir = Math.max(premiere, premiereDepuis(suite, Math.max(fenetre.lundi, fenetre.aujourdhui)));
+    const enRetard = retard >= premiere;
+    if (!enRetard && aVenir >= fin) continue;
+    distincts ??= nombreDistincts(serie.emplacements);
+    const tempsMinutes = tempsEstimeMinutes(travail.tempsEstime, { taille: serie.taille, nombreEmplacements: distincts });
     const travailDeTache: TravailDeTache = { ...travail, indice };
-    for (const { jour, retard } of occurrences) {
+    for (let k = enRetard ? retard : aVenir; k < fin; k = k === retard ? aVenir : k + 1) {
+      const jour = suite.debut + k * suite.pas;
+      const joursDeRetard = jour < fenetre.aujourdhui ? fenetre.aujourdhui - jour : 0;
       sortie.push({
         jour,
         rangEtape: RANG_TRAVAIL,
         idCible: serie.id,
         indice,
+        rangEmplacement: SANS_EMPLACEMENT,
         tache: {
           etape: 'travail',
           cible: { sorte: 'serie', serieId: serie.id },
           culture: serie.culture,
           variete: serie.variete,
-          emplacements: emplacementsTries(),
+          emplacements: contexte.emplacements(),
           taille: serie.taille,
-          datePrevue: dateDepuisJourAbsolu(jour),
-          enRetard: retard > 0,
-          joursDeRetard: retard,
+          datePrevue: dateDuJour(jour),
+          enRetard: joursDeRetard > 0,
+          joursDeRetard,
           travail: travailDeTache,
           tempsEstimeMinutes: tempsMinutes,
         },
@@ -349,6 +388,7 @@ function ajouterSerie(
   realises: RealisesSerie | undefined,
   interventions: readonly InterventionRealisee[],
   fenetre: Fenetre,
+  dateDuJour: FormaterJour,
   sortie: Candidate[],
 ): void {
   const prevues = serie.datesPrevues;
@@ -364,14 +404,18 @@ function ajouterSerie(
     }
   }
   let emplacements: readonly EmplacementConcerne[] | null = null;
+  const jours = ETAPES_SERIE.map((etape) => {
+    const date = dates[etape];
+    return date === undefined ? undefined : jourAbsolu(date);
+  });
   // Q12 : une seule ligne en retard par série, la première rencontrée (étapes en ordre chronologique).
   let retardListe = false;
   for (const [index, etape] of ETAPES_SERIE.entries()) {
     const date = dates[etape];
-    if (index <= dernierRealise || date === undefined) {
+    const jour = jours[index];
+    if (index <= dernierRealise || date === undefined || jour === undefined) {
       continue;
     }
-    const jour = jourAbsolu(date);
     const retard = retardSiDansLaSemaine(jour, fenetre);
     if (retard === null || (retard > 0 && retardListe)) {
       continue;
@@ -383,6 +427,7 @@ function ajouterSerie(
       rangEtape: RANG_TRI[etape],
       idCible: serie.id,
       indice: 0,
+      rangEmplacement: SANS_EMPLACEMENT,
       tache: {
         etape: etapeTache(etape, serie.mode),
         cible: { sorte: 'serie', serieId: serie.id },
@@ -399,7 +444,7 @@ function ajouterSerie(
   const travaux = serie.travauxPrevus;
   if (travaux !== undefined && travaux.length > 0) {
     const tries = () => (emplacements ??= trierEmplacements(serie.emplacements));
-    ajouterTravaux(serie, travaux, dates, dernierRealise, interventions, fenetre, tries, sortie);
+    ajouterTravaux({ serie, jours, dernierRealise, emplacements: tries }, travaux, interventions, fenetre, dateDuJour, sortie);
   }
 }
 
@@ -419,6 +464,7 @@ function ajouterCampagne(campagne: CampagneSemainier, fenetre: Fenetre, sortie: 
     rangEtape: RANG_TRI.debutRecolte,
     idCible: campagne.id,
     indice: 0,
+    rangEmplacement: SANS_EMPLACEMENT,
     tache: {
       etape: 'debut_recolte',
       cible: { sorte: 'campagne', campagneId: campagne.id },
@@ -465,9 +511,15 @@ export function semainier(
 
   const candidates: Candidate[] = [];
   const aucune: readonly InterventionRealisee[] = [];
+  const formatees = new Map<number, DateCalendaire>();
+  const formater: FormaterJour = (jour) => {
+    let date = formatees.get(jour);
+    if (date === undefined) formatees.set(jour, (date = dateDepuisJourAbsolu(jour)));
+    return date;
+  };
   for (const serie of series) {
     if (serie.statut === 'prevue' || serie.statut === 'en_cours') {
-      ajouterSerie(serie, realises.series.get(serie.id), realises.interventions?.get(serie.id) ?? aucune, fenetre, candidates);
+      ajouterSerie(serie, realises.series.get(serie.id), realises.interventions?.get(serie.id) ?? aucune, fenetre, formater, candidates);
     }
   }
   for (const campagne of campagnes) {
@@ -475,6 +527,6 @@ export function semainier(
       ajouterCampagne(campagne, fenetre, candidates);
     }
   }
-  candidates.sort(comparerCandidates);
+  classer(candidates);
   return candidates.map((c) => c.tache);
 }

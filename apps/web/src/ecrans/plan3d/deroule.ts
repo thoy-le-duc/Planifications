@@ -102,12 +102,12 @@ export function piloterLecture(o: OptionsPilote): PiloteDeroule | null {
     annuler?.();
     annuler = null;
   };
-  const programmer = (): void => {
+  const programmer = (maintenant = horloge.maintenant()): void => {
     if (!active || lecture === null) return;
     // Délai null : la dernière semaine est atteinte à l'instant (le temps a passé pendant l'annonce de la
     // précédente, fil principal occupé). Le rappel suivant la rend tout de suite, puis finit la lecture ;
     // sans lui, la lecture resterait « en lecture » pour toujours (T98).
-    const delai = delaiAvantSemaineSuivante(lecture, horloge.maintenant()) ?? 0;
+    const delai = delaiAvantSemaineSuivante(lecture, maintenant) ?? 0;
     annuler = horloge.programmer(tic, delai);
   };
   function tic(): void {
@@ -118,7 +118,8 @@ export function piloterLecture(o: OptionsPilote): PiloteDeroule | null {
     // Léger retard (fil occupé un instant) : une semaine à la fois, rattrapée vite ; aucune ne saute.
     // Gros retard (onglet en arrière-plan) : droit à la semaine du moment.
     const suivante = semaine > annoncee + 1 && retardMs(lecture, annoncee + 1, maintenant) < RETARD_RATTRAPE_MAX_MS ? annoncee + 1 : semaine;
-    if (suivante !== annoncee) {
+    const tropTot = suivante === annoncee;
+    if (!tropTot) {
       annoncee = suivante;
       o.surSemaine(suivante);
     }
@@ -131,7 +132,9 @@ export function piloterLecture(o: OptionsPilote): PiloteDeroule | null {
       annuler = horloge.programmer(tic, DELAI_RATTRAPAGE_MS);
       return;
     }
-    programmer();
+    // T132 : réveillé un rien trop tôt, l'échéance se compte depuis l'instant déjà lu : relue, l'horloge peut l'avoir dépassée, et la
+    // semaine attendrait un tour entier.
+    programmer(tropTot ? maintenant : undefined);
   }
 
   // Départ sur la dernière semaine : la lecture repart de la première, annoncée tout de suite.
