@@ -87,9 +87,11 @@ export interface ModuleFichePlanche {
 
 export interface DemandePlantation {
   readonly emplacementId: string;
-  /** 'AAAA-Www' : la semaine affichée. */
-  readonly semaine: string;
+  /** 'AAAA-Www' : la semaine affichée, ou la première libre ; absente : la planche n'est libre aucune semaine de la saison. */
+  readonly semaine?: string;
   readonly saisonId: string;
+  /** Ce qui reste libre (mètres ou pains), quand la planche ne l'est qu'en partie. */
+  readonly quantite?: number;
 }
 
 export interface ProprietesFichePlanche {
@@ -101,4 +103,15 @@ export interface ProprietesFichePlanche {
   /** « Planter ici » ; absent (ouvrier, lecture seule) : pas de bouton. */
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
   readonly surFermer: () => void;
+}
+
+/** Relecture : la première semaine, à partir de `depuis`, où il reste de la place, et combien ; null : aucune dans la saison. */
+export interface ModulePlaceLibre {
+  premierCreneau(
+    plan: Plan,
+    plancheId: string,
+    depuis: number,
+    quantites: ReadonlyMap<string, number | null>,
+    capacite: number,
+  ): { readonly semaine: number; readonly libre: number } | null;
 }

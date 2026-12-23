@@ -95,6 +95,8 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Outils de sauvegarde (age, client PostgreSQL), pour l'essai de restauration
+        run: bash scripts/sauvegarde/installer-outils.sh
       - name: Tests unitaires et d'intégration
         run: pnpm test
 
