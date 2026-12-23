@@ -20,16 +20,17 @@
  *
  * Aucun calcul agronomique : tout vient de `versScene`, qui ne fait que placer le plan de la 2D.
  */
-import { createRoot, extend, flushSync, useFrame, useThree, type ReconcilerRoot, type RootState } from '@react-three/fiber';
+import { extend, flushSync, useFrame, useThree, type RootState } from '@react-three/fiber';
 import { Component, lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type RefObject, type ReactNode } from 'react';
-import { ACESFilmicToneMapping, Color, DirectionalLight, DoubleSide, Fog, HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, Vector2 } from 'three';
+import { Color, DirectionalLight, DoubleSide, Fog, HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, Vector2 } from 'three';
 import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
-import { COULEUR_LUEUR_CHAUFFAGE_3D, COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
-import { lueursChauffage, opaciteLueur, voilesTires } from './vivante.ts';
+import { COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
+import { lueursChauffage, voilesTires } from './vivante.ts';
 import type { Circulation } from './circulation.ts';
 import type { Eclairages } from './eclairages.ts';
-import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, porteeDe, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
+import { boiteDe, cadrage, demarrerVol, empriseDe, poseAu, pointsDeFerme, porteeDe, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
+import { vueOuverture } from './vue-ouverture.ts';
 import { imageANoter } from './balancement.ts';
 import { opaciteBache, piecesDetail } from './detail-abris.ts';
 import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limitesDeBandes } from './formes.ts';
@@ -38,6 +39,8 @@ import type { Lumiere } from './lumiere.ts';
 import { BACHE, GRAVIER, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
 import { geometrieTerrain, repeindrePlanches } from './terrain-3d.ts';
 import { useQualite3d } from './qualite-hook.ts';
+import { cleMatiereBache, fixerCielReflete, matiereBache, matiereSol } from './matieres-3d.ts';
+import { RenduToile, useToile3d } from './toile-3d.ts';
 import type { ReglageQualite } from './qualite-3d.ts';
 import { piecesDeStructure, type PieceStructure } from './structure-serre.ts';
 import { boiteSousRayon, type BoiteZone } from './pointage.ts';
@@ -66,7 +69,7 @@ import { fermeSansPlacement } from './invitation.ts';
 // T71 : la couche des plants (lecture, calcul, rendu) se charge à la demande (./couche-plants.ts) ; ici, ses types seulement.
 import type { CulturesLues } from './donnees-plants.ts';
 import type { AvancePlants, ModeDates, occupationsParPlanche, sceneSelonMode } from './deroule-plants.ts';
-import { QUARTS_PAR_JOUR, libelleHeure } from './soleil-3d.ts';
+import { QUARTS_PAR_JOUR, horizonEcran, libelleHeure } from './soleil-3d.ts';
 import { useSoleil } from './soleil-hook.ts';
 import { MARQUE_LECTURE, piloterLecture, VITESSE_DEROULE_PAR_DEFAUT, VITESSES_DEROULE, type HorlogeDeroule, type PiloteDeroule, type VitesseDeroule } from './deroule.ts';
 import type { Plants } from './Plants.tsx';
@@ -241,6 +244,8 @@ interface Suivi {
   intervalles: number[];
   /** Caméra (T29) : ce que regarde la caméra, un vol est en cours, vols lancés depuis l'ouverture, cible du vol arrivé (marque à l'image suivante). */
   cible: Point3;
+  /** T122b : la caméra et sa cible telles que la dernière image les a montrées : c'est elle que vise un tap, pas la suivante, pas encore dessinée. */
+  affichee: { readonly camera: CameraThree; cible: Point3 } | null;
   vol: boolean;
   /** Valeur de `data-vol` déjà écrite. */
   volEcrit: boolean;
@@ -254,6 +259,12 @@ interface Suivi {
 
 // ── Scène three (fiber) ──────────────────────────────────────────────────────────────────────
 
+/** T122b : la lune, haute et de côté ; un bleu clair. */
+const DIRECTION_LUNE = [-0.45, 0.75, 0.48] as const;
+const COULEUR_LUNE = 0xa9c1ff;
+/** T122b : un soleil rasant n'éclaire presque plus le sol : pour le dessin, il ne descend pas sous cette hauteur (sinus) ; sa teinte reste celle du matin. */
+const SOLEIL_MIN = 0.3;
+
 /**
  * La lumière de la scène (T100, T101) : le ciel et le sol d'un côté (hémisphère : les faces vers le haut prennent la teinte du
  * ciel, celles vers le bas le reflet chaud du sol, d'où du volume sans ombre), le soleil de l'autre, et en « Belle » ses ombres
@@ -263,7 +274,7 @@ interface Suivi {
 function Lumieres({ lumiere, rayon, centre, ombres, definition }: { readonly lumiere: Lumiere; readonly rayon: number; readonly centre: Point3; readonly ombres: boolean; readonly definition: number }) {
   const cible = useMemo(() => new Object3D(), []);
   const soleil = useRef<DirectionalLight>(null);
-  const sol = useMemo(() => new Color(lumiere.ambiante.couleur).lerp(new Color(REFLET_SOL), lumiere.nuit ? 0.15 : 0.45), [lumiere.ambiante.couleur, lumiere.nuit]);
+  const sol = useMemo(() => new Color(lumiere.ambiante.couleur).lerp(new Color(REFLET_SOL), lumiere.nuit ? 0.15 : 0.3), [lumiere.ambiante.couleur, lumiere.nuit]);
   useLayoutEffect(() => {
     cible.position.set(centre.x, 0, centre.z);
     cible.updateMatrixWorld();
@@ -280,35 +291,34 @@ function Lumieres({ lumiere, rayon, centre, ombres, definition }: { readonly lum
     c.updateProjectionMatrix();
     l.shadow.mapSize.set(definition, definition);
     l.shadow.bias = -0.0004;
-    l.shadow.normalBias = (2 * e * 1.5) / Math.max(1, definition);
+    l.shadow.normalBias = (2 * e * 1.2) / Math.max(1, definition);
+    l.shadow.radius = 2.4;
   }, [cible, centre, rayon, ombres, definition]);
-  const [dx, dy, dz] = lumiere.directionnelle.position;
+  // T122b : la nuit, une lune bleutée à la place du soleil couché : les volumes et les ombres restent, sans fausse clarté.
+  const lune = Math.min(1, Math.max(0, (-lumiere.directionnelle.position[1] - 0.03) / 0.15));
+  const [dx, dy, dz] = lune > 0 ? DIRECTION_LUNE : lumiere.directionnelle.position;
   const d = rayon * 1.2;
-  // Soleil franc et légèrement doré ; en « Belle », l'ombre pèse : moins d'ambiance, un peu plus de soleil.
-  const dore = useMemo(() => new Color(lumiere.directionnelle.couleur).lerp(new Color(SOLEIL_DORE), lumiere.nuit ? 0 : 0.35), [lumiere.directionnelle.couleur, lumiere.nuit]);
+  // T122b : le matin et le soir, le soleil bas compte double : l'heure se lit à la couleur et aux ombres longues, pas à la pénombre.
+  const rasant = Math.min(1, Math.max(0, (0.6 - dy) / 0.4));
+  // Soleil franc et légèrement doré ; en « Belle », l'ombre pèse : moins d'ambiance, plus de soleil.
+  const dore = useMemo(() => (lune > 0 ? new Color(COULEUR_LUNE) : new Color(lumiere.directionnelle.couleur).lerp(new Color(SOLEIL_DORE), 0.35)), [lumiere.directionnelle.couleur, lune]);
+  // L'ombre prend un peu du bleu du ciel.
+  const ambiance = useMemo(() => new Color(lumiere.ambiante.couleur).lerp(new Color(lumiere.ciel.haut), lumiere.nuit ? 0 : 0.1), [lumiere]);
   const brume = useMemo(() => cielDe(lumiere).brume, [lumiere]);
+  useLayoutEffect(() => {
+    fixerCielReflete(new Color(brume), lumiere.nuit ? 1.6 : 1);
+  }, [brume, lumiere.nuit]);
   return (
     <>
       <fog attach="fog" args={[brume, rayon * 4, rayon * 6]} />
-      <hemisphereLight color={lumiere.ambiante.couleur} groundColor={sol} intensity={lumiere.ambiante.intensite * (ombres ? 0.8 : 1)} />
+      <hemisphereLight color={ambiance} groundColor={sol} intensity={lumiere.ambiante.intensite * (lumiere.nuit ? 1.05 : ombres ? 0.72 : 0.85)} />
       <primitive object={cible} />
-      <directionalLight ref={soleil} target={cible} color={dore} position={[centre.x + dx * d, dy * d, centre.z + dz * d]} intensity={lumiere.directionnelle.intensite * (ombres ? 1.15 : 1)} castShadow={ombres} />
+      <directionalLight ref={soleil} target={cible} color={dore} position={[centre.x + dx * d, Math.max(dy, SOLEIL_MIN) * d, centre.z + dz * d]} intensity={lune > 0 ? 1.15 * lune : lumiere.directionnelle.intensite * (ombres ? 1.6 : 1.35) * (1 + rasant)} castShadow={ombres} />
     </>
   );
 }
 
-/** Dessine l'image (priorité 1 : fiber nous laisse le rendu), puis compte. */
-function Rendu({ surImage }: { readonly surImage: (etat: RootState) => void }) {
-  useFrame((etat) => {
-    etat.gl.render(etat.scene, etat.camera);
-    surImage(etat);
-  }, 1);
-  return null;
-}
-
 const temporaire = new Object3D();
-/** Exposition du ton filmique, réglée à l'œil sur la démo et sur la ferme de Théophane. */
-const EXPOSITION = 1.0;
 
 /**
  * Le terrain (T101) : une seule géométrie, posée une fois (un contour reste un contour, une serre son rectangle tourné) : la
@@ -349,7 +359,7 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres }: { readonly sc
   }, [geometrie, invalider]);
   return (
     <mesh geometry={geometrie} frustumCulled={false} receiveShadow={ombres}>
-      <meshLambertMaterial vertexColors side={DoubleSide} />
+      <meshLambertMaterial key={String(ombres)} vertexColors side={DoubleSide} {...matiereSol(ombres)} />
     </mesh>
   );
 }
@@ -425,7 +435,7 @@ function panneauxOuverts(serres: readonly BatimentScene[]): PanneauOuvert[] {
 }
 
 /** Des boîtes d'une même couleur (ouvrants des abris, chemins), en UN InstancedMesh (géométrie de la boîte unité des murs). */
-function Boites({ boites: panneaux, couleur }: { readonly boites: readonly PanneauOuvert[]; readonly couleur: string | number }) {
+function Boites({ boites: panneaux, couleur, sol = false, ombres = false }: { readonly boites: readonly PanneauOuvert[]; readonly couleur: string | number; /** T122b : posées au sol : elles en prennent le grain, et les ombres. */ readonly sol?: boolean; readonly ombres?: boolean }) {
   const invalider = useThree((s) => s.invalidate);
   const forme = useMemo(() => geometrieMurs(), []);
   useEffect(() => () => {
@@ -448,16 +458,12 @@ function Boites({ boites: panneaux, couleur }: { readonly boites: readonly Panne
   }, [panneaux, invalider]);
   if (panneaux.length === 0) return null;
   return (
-    <instancedMesh key={panneaux.length} ref={m} args={[forme, undefined, panneaux.length]} frustumCulled={false}>
-      <meshLambertMaterial color={couleur} />
+    <instancedMesh key={panneaux.length} ref={m} args={[forme, undefined, panneaux.length]} frustumCulled={false} receiveShadow={ombres}>
+      <meshLambertMaterial key={String(ombres)} color={couleur} {...(sol ? matiereSol(ombres) : {})} />
     </instancedMesh>
   );
 }
 
-/** Part de la largeur d'une serre que prend le voile : plus étroit que la bâche, car il est tiré sous l'arrondi. */
-const PART_VOILE = 0.75;
-const COULEUR_VOILE = 0xf4f1e6;
-const AUCUN_BATIMENT: readonly BatimentScene[] = [];
 /** T118 : la ferme animée (véhicules, éclairages de nuit), demandée après la première image, une seule fois. */
 type FermeAnimee = typeof import('./ferme-animee.ts');
 let fermeAnimee: Promise<FermeAnimee> | null = null;
@@ -476,54 +482,6 @@ interface FermeVivante {
 }
 const FERME_VIDE: FermeVivante = { circulation: CIRCULATION_VIDE, eclairages: ECLAIRAGES_VIDES };
 
-/**
- * T103 : l'état saisi des serres se voit. Chauffage en marche : une lueur chaude sur toute la serre, franche la nuit, discrète le
- * jour ; voile tiré : une nappe claire sous la bâche. Les deux sont UN SEUL InstancedMesh (une couleur par instance), absent
- * (aucun appel de dessin) sans état saisi ; aucune animation : l'image ne change qu'avec l'état, l'heure ou la caméra.
- */
-function Vivante({ serres, nuit }: { readonly serres: readonly BatimentScene[]; readonly nuit: boolean }) {
-  const invalider = useThree((s) => s.invalidate);
-  const lueurs = useMemo(() => lueursChauffage(serres), [serres]);
-  const voiles = useMemo(() => voilesTires(serres), [serres]);
-  const forme = useMemo(() => geometrieMurs(), []);
-  useEffect(() => () => {
-    forme.dispose();
-  }, [forme]);
-  const m = useRef<InstancedMesh>(null);
-  const n = lueurs.length + voiles.length;
-  useLayoutEffect(() => {
-    const mesh = m.current;
-    if (mesh === null) return;
-    const lueur = new Color(COULEUR_LUEUR_CHAUFFAGE_3D);
-    // La nuit, le voile (sans lumière propre) s'assombrit : il ne brille pas comme le chauffage.
-    const voile = new Color(COULEUR_VOILE).multiplyScalar(nuit ? 0.45 : 1);
-    const poser = (i: number, c: Color, x: number, y: number, z: number, angle: number, ex: number, ey: number, ez: number): void => {
-      temporaire.position.set(x, y, z);
-      temporaire.rotation.set(0, angle, 0);
-      temporaire.scale.set(ex, ey, ez);
-      temporaire.updateMatrix();
-      mesh.setMatrixAt(i, temporaire.matrix);
-      mesh.setColorAt(i, c);
-    };
-    lueurs.forEach((l, i) => {
-      poser(i, lueur, l.x, l.y, l.z, l.angle, l.largeur * 0.9, 0.04, l.profondeur * 0.95);
-    });
-    voiles.forEach((v, i) => {
-      poser(lueurs.length + i, voile, v.x, v.y, v.z, v.angle, v.largeur * PART_VOILE, 0.03, v.profondeur * 0.97);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor !== null) mesh.instanceColor.needsUpdate = true;
-    mesh.computeBoundingSphere();
-    invalider();
-  }, [lueurs, voiles, nuit, invalider]);
-  if (n === 0) return null;
-  return (
-    <instancedMesh key={`v${String(n)}`} ref={m} args={[forme, undefined, n]} frustumCulled={false}>
-      <meshBasicMaterial transparent opacity={opaciteLueur(nuit)} depthWrite={false} />
-    </instancedMesh>
-  );
-}
-
 /** Part de la hauteur d'un volume simple occupée par les murs ; le reste est le toit. */
 const PART_MURS = 0.72;
 /** Pointe de l'arceau : le tube ne s'épaissit pas avec la serre (échelle z de l'instance). */
@@ -541,7 +499,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const volumes = useMemo(() => scene.batiments.filter((b) => b.forme === 'volume'), [scene.batiments]);
   const nefs = serres.reduce((n, b) => n + b.nefs, 0);
   const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
-  const formes = useMemo(() => ({ arceau: geometrieArceau(), bache: geometrieBacheFermee(), murs: geometrieMurs(), mursBatis: geometrieMursBatis(), toit: geometrieToitJeu() }), []);
+  const formes = useMemo(() => ({ arceau: geometrieArceau(ombres ? 20 : 8), bache: geometrieBacheFermee(ombres ? 24 : 10), murs: geometrieMurs(), mursBatis: geometrieMursBatis(), toit: geometrieToitJeu() }), [ombres]);
   useEffect(
     () => () => {
       for (const g of Object.values(formes)) g.dispose();
@@ -555,7 +513,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const mStructure = useRef<InstancedMesh>(null);
   const structure = useMemo(() => [...piecesDeStructure(serres), ...piecesDetail(serres)], [serres]);
   // T102 : la bâche s'éclaircit quand la caméra approche (sauf sous le filtre « Serres », qui a besoin d'une teinte lisible).
-  const matBache = useRef<MeshStandardMaterial>(null);
+  const matBache = useRef<(MeshStandardMaterial & MeshLambertMaterial) | null>(null);
   const mToits = useRef<InstancedMesh>(null);
 
   useLayoutEffect(() => {
@@ -615,7 +573,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       m.computeBoundingSphere();
     }
     invalider();
-  }, [serres, volumes, structure, couleurs, invalider]);
+  }, [serres, volumes, structure, couleurs, formes, invalider]);
 
   useFrame(({ camera }) => {
     if (couleurs !== null || serres.length === 0) return;
@@ -633,12 +591,13 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const teinte = couleurs === null ? '' : 's';
   const couleurBacheRendue = couleurs === null ? BACHE : COULEURS_SERRES_3D.texte;
   const opaciteRendue = couleurs === null ? Math.max(opacite, OPACITE_BACHE_RENDUE) : Math.max(opacite, 0.55);
+  const bache = { color: couleurBacheRendue, transparent: true, opacity: opaciteRendue, depthWrite: false, ...(couleurs === null ? { onBeforeCompile: matiereBache, customProgramCacheKey: cleMatiereBache } : {}) };
 
   return (
     <>
       {arceaux > 0 && (
-        <instancedMesh key={`a${String(arceaux)}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false}>
-          <meshStandardMaterial color={METAL_CLAIR} roughness={0.35} metalness={0.15} />
+        <instancedMesh key={`a${String(arceaux)}${ombres ? 'o' : ''}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false} castShadow={ombres}>
+          {ombres ? <meshStandardMaterial color={METAL_CLAIR} roughness={0.35} metalness={0.15} /> : <meshLambertMaterial color={METAL_CLAIR} />}
         </instancedMesh>
       )}
       {structure.length > 0 && (
@@ -648,8 +607,9 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       )}
       {nefs > 0 && (
         <>
-          <instancedMesh key={`b${String(nefs)}${teinte}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false} renderOrder={1}>
-            <meshStandardMaterial ref={matBache} color={couleurBacheRendue} transparent opacity={opaciteRendue} depthWrite={false} roughness={0.28} metalness={0.05} />
+          <instancedMesh key={`b${String(nefs)}${teinte}${ombres ? 'o' : ''}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false} renderOrder={1}>
+            {/* « Champ » : sans l'éclat du soleil, un calcul plus léger là où les bâches se superposent. */}
+            {ombres ? <meshStandardMaterial ref={matBache} {...bache} roughness={0.22} metalness={0} /> : <meshLambertMaterial ref={matBache} {...bache} />}
           </instancedMesh>
         </>
       )}
@@ -779,6 +739,19 @@ interface VolEnCours {
   readonly cible: string;
 }
 
+/** T122b : un doigt (ou la souris) posé sur la toile, avec ce que la vue montrait à cet instant : c'est cela qu'un tap vise. */
+interface Appui {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly x0: number;
+  readonly y0: number;
+  glisse: boolean;
+  readonly seuil: number;
+  readonly cadre: DOMRect;
+  readonly camera: CameraThree;
+}
+
 /** Les pilotes de la caméra, donnés à la vue pour ses boutons : voler vers une cible. */
 /** T119 : une cible donnée en fonction dit elle-même où arriver (un simple glissement, sans boîte à cadrer). */
 type Pilote = (cible: CibleVol | ((depart: Pose) => Pose)) => void;
@@ -803,8 +776,11 @@ function Camera({
   suiviRef,
   piloteRef,
   toucherRef,
+  orbiteRef,
   surGlisse,
 }: {
+  /** T122b : où regarde la caméra, gardé par la vue : une toile refaite reprend au même endroit. */
+  readonly orbiteRef: RefObject<Orbite | null>;
   readonly rayon: number;
   readonly portee: number;
   /** Le point regardé au départ : le centre de la ferme (au sol). */
@@ -819,7 +795,6 @@ function Camera({
   const lireEtat = useThree((s) => s.get);
   const toile = useThree((s) => s.gl.domElement);
   const invalider = useThree((s) => s.invalidate);
-  const orbite = useRef<Orbite | null>(null);
   const enVol = useRef<VolEnCours | null>(null);
   const imageDuVol = useRef<(() => void) | null>(null);
   const sceneRef = useRef(scene);
@@ -844,16 +819,17 @@ function Camera({
     // Vue de départ : celle de « Vue d'ensemble » (toute la ferme cadrée, marge de 10 %), vue de biais du côté de l'azimut de départ.
     const cadre = toile.getBoundingClientRect();
     const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
-    const vueDepart = meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()));
+    const vueDepart = vueOuverture(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()));
     const poseDepart = vueDepart?.pose ?? null;
     const distanceDepart = poseDepart === null ? rayon * 3 : Math.hypot(poseDepart.position.x - poseDepart.cible.x, poseDepart.position.y - poseDepart.cible.y, poseDepart.position.z - poseDepart.cible.z);
-    const o: Orbite = orbite.current ?? {
+    const o: Orbite = orbiteRef.current ?? {
       azimut: vueDepart?.azimut ?? AZIMUT_DEPART,
       elevation: poseDepart === null ? ELEVATION_DEPART : Math.asin((poseDepart.position.y - poseDepart.cible.y) / distanceDepart),
       distance: distanceDepart,
       cible: poseDepart?.cible ?? centre,
     };
-    orbite.current = o;
+    orbiteRef.current = o;
+    if (enVol.current === null) suiviRef.current.vol = false;
     const marquerGeste = (en: boolean): void => {
       if (hote === null) return;
       if (en) hote.dataset.geste = 'oui';
@@ -907,7 +883,9 @@ function Camera({
     /** Le geste de l'utilisateur reprend la main : le vol s'arrête là où il en est. */
     const arreterVol = () => {
       if (enVol.current === null) return;
-      const pose = poseCourante();
+      // Arrêté sur la dernière image montrée : rien ne saute sous le doigt.
+      const a = suiviRef.current.affichee;
+      const pose = a === null ? poseCourante() : { position: { x: a.camera.position.x, y: a.camera.position.y, z: a.camera.position.z }, cible: a.cible };
       enVol.current = null;
       suiviRef.current.vol = false;
       orbiteDepuis(pose);
@@ -915,6 +893,11 @@ function Camera({
     };
 
     const aller: Pilote = (cible) => {
+      // T122b : rien ne recadre la vue pendant qu'un doigt la touche ; la demande attend qu'il se lève.
+      if (pointeur !== null) {
+        volDemande = cible;
+        return;
+      }
       // Toute la ferme : exactement la vue d'ouverture (meilleur azimut, cadrage sur les vrais coins) ; le reste, la boîte de la cible.
       const glisse = typeof cible === 'function' ? cible : null;
       const boite = typeof cible === 'function' || cible.sorte === 'ferme' ? null : boiteDe(sceneRef.current, cible);
@@ -925,7 +908,7 @@ function Camera({
       const direction = Math.hypot(dx, dz) > 1e-9 ? { x: dx, z: dz } : { x: Math.sin(o.azimut), z: Math.cos(o.azimut) };
       const cadre = toile.getBoundingClientRect();
       const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
-      const arrivee = glisse !== null ? glisse(depart) : boite === null ? (meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
+      const arrivee = glisse !== null ? glisse(depart) : boite === null ? (vueOuverture(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
       if (arrivee === null) return;
       const vol = demarrerVol(depart, arrivee, mouvementReduit());
       enVol.current = { vol, debut: performance.now(), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id };
@@ -958,25 +941,26 @@ function Camera({
     };
 
     /** Clic sur la scène : la zone touchée par le rayon du pointeur (socle, planche ou serre), ou le bâtiment. */
-    const cliquer = (e: PointerEvent) => {
-      const cadre = toile.getBoundingClientRect();
+    const cliquer = ({ x0, y0, cadre, camera }: Appui) => {
       if (cadre.width <= 0 || cadre.height <= 0) return;
-      const { raycaster, camera } = lireEtat();
-      camera.updateMatrixWorld();
-      raycaster.setFromCamera(new Vector2(((e.clientX - cadre.left) / cadre.width) * 2 - 1, -(((e.clientY - cadre.top) / cadre.height) * 2 - 1)), camera);
+      const { raycaster } = lireEtat();
+      raycaster.setFromCamera(new Vector2(((x0 - cadre.left) / cadre.width) * 2 - 1, -(((y0 - cadre.top) / cadre.height) * 2 - 1)), camera);
       const touchee = boiteSousRayon(raycaster.ray.origin, raycaster.ray.direction, boitesRef.current);
       // T119 : d'abord la planche sous le doigt (./ChoixPlanche.tsx) ; sinon le vol, comme avant.
-      if (toucherRef.current?.(e, touchee) === true || touchee === null) return;
+      if (toucherRef.current?.({ x: x0 - cadre.left, y: y0 - cadre.top, camera, cadre }, touchee) === true || touchee === null) return;
       // Une serre répond par sa zone ; un bâtiment qui n'abrite aucune zone vole vers lui-même.
       if (touchee.zoneId === '' && touchee.batimentId !== undefined) aller({ sorte: 'batiment', id: touchee.batimentId });
       else aller({ sorte: 'zone', id: touchee.zoneId });
     };
 
-    let pointeur: { id: number; x: number; y: number; x0: number; y0: number; glisse: boolean; seuil: number } | null = null;
+    let pointeur: Appui | null = null;
+    let volDemande: Parameters<Pilote>[0] | null = null;
     const bas = (e: PointerEvent) => {
       if (!e.isPrimary || e.button !== 0) return;
       // Un clic (T29) est un appui relâché sans avoir glissé de plus que le seuil.
-      pointeur = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, glisse: false, seuil: seuilDeGlisse(e.pointerType, e.isTrusted) };
+      pointeur = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, glisse: false, seuil: seuilDeGlisse(e.pointerType, e.isTrusted), cadre: toile.getBoundingClientRect(), camera: (suiviRef.current.affichee?.camera ?? lireEtat().camera).clone() };
+      volDemande = null;
+      arreterVol();
       toile.setPointerCapture(e.pointerId);
       surGlisse(true);
     };
@@ -1000,6 +984,7 @@ function Camera({
       // Le glissé d'un seul doigt s'arrête : deux doigts ne font plus tourner la vue.
       if (pointeur !== null) {
         pointeur = null;
+        volDemande = null;
         surGlisse(false);
       }
       marquerGeste(true);
@@ -1041,11 +1026,16 @@ function Camera({
     };
     const haut = (e: PointerEvent) => {
       if (pointeur?.id !== e.pointerId) return;
-      const clic = !pointeur.glisse;
+      const appui = pointeur;
+      const demande = volDemande;
       pointeur = null;
+      volDemande = null;
       surGlisse(false);
       if (doigts.size <= 1) marquerGeste(false);
-      if (clic) cliquer(e);
+      if (appui.glisse) return;
+      if (demande !== null) aller(demande);
+      // Un appui repris par le système (`pointercancel`) n'est pas un tap.
+      else if (e.type === 'pointerup') cliquer(appui);
     };
     const molette = (e: WheelEvent) => {
       e.preventDefault();
@@ -1093,6 +1083,9 @@ function Camera({
     toile.addEventListener('wheel', molette, { passive: false });
     toile.addEventListener('keydown', touche);
     return () => {
+      // Un vol interrompu par une toile refaite : la nouvelle s'ouvre à son arrivée.
+      if (enVol.current !== null) orbiteDepuis(enVol.current.vol.arrivee);
+      if (pointeur !== null) surGlisse(false);
       piloteRef.current = null;
       imageDuVol.current = null;
       hote?.removeEventListener('pointerdown', doigtPose, true);
@@ -1108,7 +1101,7 @@ function Camera({
       toile.removeEventListener('wheel', molette);
       toile.removeEventListener('keydown', touche);
     };
-  }, [lireEtat, toile, invalider, rayon, centre, suiviRef, piloteRef, toucherRef, surGlisse]);
+  }, [lireEtat, toile, invalider, rayon, centre, suiviRef, piloteRef, toucherRef, orbiteRef, surGlisse]);
   return null;
 }
 
@@ -1434,6 +1427,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // T100 : le vrai soleil de la ferme, « Maintenant » ou à l'heure du curseur (la même d'une semaine à l'autre).
   const soleil = useSoleil(porte, fermeId, lundi);
   const lumiere = soleil.lumiere;
+  const ciel = useMemo(() => cielDe(lumiere), [lumiere]);
   // T59 : « Prévu seul » ignore les dates réelles ; par défaut, elles remplacent les prévues (T32a).
   const [prevuSeul, setPrevuSeul] = useState(false);
   const mode: ModeDates = prevuSeul ? 'prevu' : 'realise';
@@ -1578,7 +1572,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   }, []);
   const estCoche = (dimension: DimensionFiltre, valeur: string): boolean => filtres[dimension]?.has(valeur) ?? true;
 
-  const suivi = useRef<Suivi>({ rendus: 0, premiere: false, semaineEnAttente: null, filtreEnAttente: null, geometries: 0, glisse: false, dernier: -1, intervalles: [], cible: { x: 0, y: 0, z: 0 }, vol: false, volEcrit: false, cameraAEcrire: true, vols: 0, volFinEnAttente: null, plantsEnAttente: null });
+  const suivi = useRef<Suivi>({ rendus: 0, premiere: false, semaineEnAttente: null, filtreEnAttente: null, geometries: 0, glisse: false, dernier: -1, intervalles: [], cible: { x: 0, y: 0, z: 0 }, affichee: null, vol: false, volEcrit: false, cameraAEcrire: true, vols: 0, volFinEnAttente: null, plantsEnAttente: null });
   const surEchecRef = useRef(surEchec);
   useLayoutEffect(() => {
     surEchecRef.current = surEchec;
@@ -1590,18 +1584,30 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   }, [porte, fermeId]);
 
   // T101 : la qualité (Champ ou Belle) : mesurée au premier lancement, repliée si la vue rame, choisie à la main sinon.
-  const qualite = useQualite3d();
+  const qualite = useQualite3d(prete);
   const noterImageRef = useRef(qualite.noterImage);
+  const qualiteRef = useRef(qualite);
   useLayoutEffect(() => {
-    noterImageRef.current = qualite.noterImage;
-  }, [qualite.noterImage]);
-  const parametres = qualite.parametres;
+    qualiteRef.current = qualite;
+  }, [qualite]);
+
+  // T122b : la toile, son contexte WebGL et sa définition (./toile-3d.ts).
+  const toileRef = useRef<HTMLCanvasElement>(null);
+  const cielRef = useRef<HTMLDivElement>(null);
+  const surErreur = useCallback(() => {
+    surEchecRef.current(MESSAGE_ERREUR);
+  }, []);
+  const { racine, configuree, cle: cleToile, imageDessinee, noterDoigt } = useToile3d(toileRef, CHAMP_DEGRES, qualite, surErreur);
+  const imageDessineeRef = useRef(imageDessinee);
 
   // T119 : ce qu'un tap franc déclenche, et la planche allumée (posés par ./ChoixPlanche.tsx).
   const toucher = useRef<Toucher | null>(null);
+  const orbite = useRef<Orbite | null>(null);
   const [surbrillance, setSurbrillance] = useState<ReactNode>(null);
-  const surImage = useCallback(({ gl, camera, size, invalidate }: RootState) => {
+  const surImage = useCallback((etat: RootState) => {
+    const { gl, camera, size, invalidate } = etat;
     const s = suivi.current;
+    imageDessineeRef.current(etat);
     derniereCamera.current = camera;
     derniereTaille.current = size;
     // Taille de la toile lue par fiber (T37b) : aucune lecture de mise en page à chaque image.
@@ -1613,10 +1619,18 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     s.rendus += 1;
     const ds = gl.domElement.dataset;
     ds.rendus = String(s.rendus);
+    // T122b : une image demandée par une animation compte comme celle du geste si la caméra a bougé.
+    s.affichee ??= { camera: camera.clone(), cible: s.cible };
+    s.affichee.camera.copy(camera);
+    s.affichee.cible = s.cible;
+    const voulue = imageANoter() || s.cameraAEcrire;
     // La caméra (T29), lue par les tests et, plus tard, par la voix : réécrite seulement quand elle a bougé, par gabarit.
     if (s.cameraAEcrire) {
       const { x, y, z } = camera.position;
       const c = s.cible;
+      // T122b : le ciel glisse avec l'horizon de la caméra ; quand elle plonge, il est entièrement hors de l'écran et ne se compose plus.
+      const pose = `translateY(${(Math.max(0, horizonEcran(camera.position, c, Math.hypot(x - c.x, z - c.z), CHAMP_DEGRES)) * 100 - 100).toFixed(1)}%)`;
+      if (cielRef.current !== null && cielRef.current.style.transform !== pose) cielRef.current.style.transform = pose;
       ds.camera = `{"position":{"x":${String(x)},"y":${String(y)},"z":${String(z)}},"cible":{"x":${String(c.x)},"y":${String(c.y)},"z":${String(c.z)}}}`;
       s.cameraAEcrire = false;
     }
@@ -1659,10 +1673,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       if (s.dernier >= 0) s.intervalles.push(t - s.dernier);
       s.dernier = t;
     }
-    if (imageANoter()) noterImageRef.current(invalidate);
+    noterImageRef.current(invalidate, voulue);
   }, []);
 
-  const toileRef = useRef<HTMLCanvasElement>(null);
   const surEtatVannes = useCallback((e: EtatVannes3d) => {
     reperesRef.current = e.reperes;
     const taille = derniereTaille.current;
@@ -1761,6 +1774,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // Navigation trop lente (médiane des intervalles d'un glissé) : retour à la 2D.
   const surGlisse = useCallback((enCours: boolean) => {
     const s = suivi.current;
+    noterDoigt(enCours);
     s.glisse = enCours;
     s.dernier = -1;
     if (enCours) {
@@ -1769,8 +1783,13 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     }
     const tries = [...s.intervalles].sort((a, b) => a - b);
     const mediane = tries[Math.floor(tries.length / 2)] ?? 0;
-    if (tries.length >= IMAGES_JUGEES && mediane > INTERVALLE_TROP_LENT_MS) surEchecRef.current(MESSAGE_TROP_LENTE);
-  }, []);
+    if (tries.length >= IMAGES_JUGEES && mediane > INTERVALLE_TROP_LENT_MS) {
+      // T122b : trop lent en « Belle », on allège d'abord ; le retour au plan est pour « Champ », ou un choix manuel.
+      const q = qualiteRef.current;
+      if (q.qualite === 'belle' && q.reglage === 'auto') q.replier();
+      else surEchecRef.current(MESSAGE_TROP_LENTE);
+    }
+  }, [noterDoigt]);
 
   // Première image trop lente à venir : retour à la 2D.
   useEffect(() => {
@@ -1781,62 +1800,6 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       clearTimeout(minuterie);
     };
   }, []);
-
-  const surErreur = useCallback(() => {
-    surEchecRef.current(MESSAGE_ERREUR);
-  }, []);
-
-  // La toile et sa racine fiber : créées une fois, à la taille du cadre (suivie au redimensionnement).
-  const racine = useRef<ReconcilerRoot<HTMLCanvasElement> | null>(null);
-  const [configuree, setConfiguree] = useState(false);
-  useLayoutEffect(() => {
-    const toile = toileRef.current;
-    const cadre = toile?.parentElement;
-    if (toile === null || cadre === null || cadre === undefined) return undefined;
-    const r = createRoot(toile);
-    racine.current = r;
-    let actif = true;
-    const perdu = (e: Event) => {
-      e.preventDefault();
-      surEchecRef.current(MESSAGE_ERREUR);
-    };
-    toile.addEventListener('webglcontextlost', perdu);
-    const configurer = () => {
-      r.configure({
-        frameloop: 'demand',
-        dpr: [1, parametres.ratioMax],
-        shadows: parametres.ombres,
-        // T101 : ton filmique (ACES, par défaut de fiber) : les hautes lumières ne brûlent plus ; exposition réglée à l'œil.
-        onCreated: ({ gl }) => {
-          gl.toneMapping = ACESFilmicToneMapping;
-          gl.toneMappingExposure = EXPOSITION;
-        },
-        gl: { antialias: parametres.antialias, alpha: true, powerPreference: 'high-performance' },
-        camera: { fov: CHAMP_DEGRES },
-        size: { width: Math.max(1, cadre.clientWidth), height: Math.max(1, cadre.clientHeight), top: 0, left: 0 },
-      }).then(
-        () => {
-          if (actif) setConfiguree(true);
-        },
-        (erreur: unknown) => {
-          console.error('Vue 3D : WebGL indisponible', erreur);
-          if (actif) surEchecRef.current(MESSAGE_ERREUR);
-        },
-      );
-    };
-    const observateur = new ResizeObserver(configurer);
-    observateur.observe(cadre);
-    return () => {
-      actif = false;
-      observateur.disconnect();
-      // Le démontage libère le contexte WebGL : ce n'est pas une perte à signaler.
-      toile.removeEventListener('webglcontextlost', perdu);
-      r.unmount();
-      racine.current = null;
-      setConfiguree(false);
-    };
-    // Le contexte WebGL ne change pas d'antialiasing ni d'ombres après sa création : un autre niveau de qualité refait la toile.
-  }, [parametres]);
 
   // Ce que le pointeur peut toucher : les socles (au ras du sol) et les planches telles que dessinées.
   const boites = useMemo<readonly BoiteZone[]>(() => {
@@ -1923,15 +1886,16 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Lumieres lumiere={lumiere} rayon={portee} centre={centre} ombres={qualite.parametres.ombres} definition={qualite.parametres.definitionOmbres} />
         <Sol scene={geometrie} semaine={scene} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
-        <Vivante serres={calques.arrosage ? (batimentsDessines ?? geometrie).batiments : AUCUN_BATIMENT} nuit={lumiere.nuit} />
-        <Boites boites={chemins} couleur={GRAVIER} />
+        {animee !== null && calques.arrosage && <animee.Vivante serres={(batimentsDessines ?? geometrie).batiments} nuit={lumiere.nuit} />}
+        <Boites boites={chemins} couleur={GRAVIER} sol ombres={qualite.parametres.ombres} />
         {animee !== null && <animee.Decor3d scene={geometrie} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
-        {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
-        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} surGlisse={surGlisse} />
+        {/* Jamais la même clé que Volumes : React perdrait l'un des deux, et le redessinerait à chaque rendu. */}
+        {plants !== null && couche !== null && <couche.Plants key={-1 - nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
+        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} orbiteRef={orbite} surGlisse={surGlisse} />
         {surbrillance}
-        <Rendu surImage={surImage} />
+        <RenduToile surImage={surImage} qualite={qualite.qualite} allege={qualite.allege} />
       </GardeErreur>,
     ));
   });
@@ -1959,7 +1923,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           }}
           enLecture={enLecture}
           surLecture={enLecture ? arreterLecture : lancerLecture}
-          soleil={{ mode: soleil.mode, quarts: soleil.quarts, quartsMax: QUARTS_PAR_JOUR, libelle: libelleHeure(soleil.quarts), surMaintenant: soleil.maintenant, surHeure: soleil.choisirHeure }}
+          soleil={{ mode: soleil.mode, quarts: soleil.quarts, quartsMax: QUARTS_PAR_JOUR, libelle: soleil.mode === 'jour' ? 'Jour' : libelleHeure(soleil.quarts), surMaintenant: soleil.mode === 'maintenant' ? soleil.jour : soleil.maintenant, surHeure: soleil.choisirHeure }}
           vitesse={vitesse}
           vitesses={VITESSES_DEROULE}
           surVitesse={(n) => {
@@ -1994,7 +1958,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         </p>
       )}
       <div className="plan3d-corps">
-        <div className="plan3d-scene" style={{ background: cielDe(lumiere).css }}>
+        <div className="plan3d-scene" style={{ background: ciel.brume }}>
+          <div ref={cielRef} className="plan3d-ciel" aria-hidden="true" style={{ background: ciel.css }} />
           {sansPlacement && (
             <div data-testid="encart-placement" role="status" className="plan3d-encart">
               {peutModifier ? (
@@ -2010,7 +1975,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
               {zoneChoisie !== null && <p>Vue sur la zone {zoneChoisie}</p>}
             </div>
           )}
-          <canvas key={qualite.qualite} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-vehicules={nbVehicules} data-vehicule="" data-animation="figee" data-eclairages={lumiere.nuit ? 'allumes' : 'eteints'} data-lampadaires={eclairages.lampadaires.length} data-fenetres={eclairages.fenetres.length} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
+          <canvas key={cleToile} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-vehicules={nbVehicules} data-vehicule="" data-animation="figee" data-eclairages={lumiere.nuit ? 'allumes' : 'eteints'} data-lampadaires={eclairages.lampadaires.length} data-fenetres={eclairages.fenetres.length} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
           <CouchePastilles pastilles={pastillesAffichees} actif={plancheActive} couche={couchePastilles} />
           {calques.travaux && <Suspense><TravauxDifferes travaux={jour.travaux} actif={travailActif} surChoisir={choisirTravail} erreur={erreurTravaux} /></Suspense>}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && <Suspense><VannesDifferees porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheVannes} surEtat={surEtatVannes} jour={lundi} instant={soleil.instantMs} afficherVannes={calques.vannes} afficherDar={calques.travaux} afficherArrosage={calques.arrosage} emplacementFiltre={emplacements.vannes} /></Suspense>}

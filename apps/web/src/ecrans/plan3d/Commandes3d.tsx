@@ -17,7 +17,8 @@ export interface ProprietesCommandes3d {
   readonly enLecture: boolean;
   readonly surLecture: () => void;
   readonly soleil: {
-    readonly mode: 'maintenant' | 'curseur';
+    /** T122b : « jour » à l'ouverture, une belle lumière sans heure. */
+    readonly mode: 'jour' | 'maintenant' | 'curseur';
     readonly quarts: number;
     readonly quartsMax: number;
     readonly libelle: string;

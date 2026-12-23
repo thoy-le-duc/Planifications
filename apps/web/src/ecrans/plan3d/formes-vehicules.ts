@@ -12,10 +12,10 @@ type V3 = readonly [number, number, number];
 type RVB = readonly [number, number, number];
 
 const CARROSSERIE: RVB = [1, 1, 1];
-const PNEU: RVB = [0.09, 0.09, 0.1];
-const FLANC: RVB = [0.34, 0.34, 0.37];
-const VITRE: RVB = [0.28, 0.42, 0.55];
-const SOMBRE: RVB = [0.2, 0.21, 0.23];
+const PNEU: RVB = [0.16, 0.16, 0.18];
+const FLANC: RVB = [0.5, 0.5, 0.54];
+const VITRE: RVB = [0.42, 0.6, 0.74];
+const SOMBRE: RVB = [0.3, 0.31, 0.34];
 const METAL: RVB = [0.62, 0.64, 0.68];
 
 class Constructeur {

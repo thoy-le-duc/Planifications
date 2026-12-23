@@ -376,7 +376,7 @@ const LIBRE_MIN = 0.3;
  * pour une toile plus basse (champ et rapport réduits à la partie libre), puis on décale la caméra pour que le résultat
  * soit centré dans cette partie libre et non au milieu de la toile entière.
  */
-function cadragePointsReserve(points: readonly Point3[], champVertical: number, rapportEcran: number, direction: Direction, reserve: Reserve): Pose | null {
+export function cadragePointsReserve(points: readonly Point3[], champVertical: number, rapportEcran: number, direction: Direction, reserve: Reserve): Pose | null {
   const haut = Math.max(0, reserve.haut);
   const bas = Math.max(0, reserve.bas);
   const libre = Math.max(LIBRE_MIN, 1 - haut - bas);

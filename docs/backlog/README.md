@@ -261,7 +261,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T121](T121-3d-en-premier.md) | La 3D en premier : l'onglet Planches s'ouvre dessus, sans attendre | T119, T120 | à faire |
 | [T122](T122-3d-dans-la-ferme.md) | 3D : être dans la ferme, plus fluide et plus belle | T119 | à faire |
 | [T122a](T122a-cultures-naturelles.md) | 3D : des cultures qui ressemblent à des cultures, de loin comme de près | T119 | à faire |
-| [T122b](T122b-lumiere-iphone.md) | 3D : belle lumière, bel environnement, qualité juste sur iPhone 15 | T119 | à faire |
+| [T122b](T122b-lumiere-iphone.md) | 3D : belle lumière, bel environnement, qualité juste sur iPhone 15 | T119 | fait |
 | [T122c](T122c-camera-allee.md) | 3D : descendre dans la ferme, à hauteur d'homme | T119, T122a, T122b | à faire |
 | [T124](T124-salaries-lien.md) | Un salarié rejoint la ferme par un lien, mot de passe remis à zéro par le propriétaire — **critique** | T94 | fait |
 | [T123](T123-sauvegardes-nuit.md) | Sauvegarde chiffrée chaque nuit, hors de Neon, restauration vérifiée — **critique** | T44 | fait |

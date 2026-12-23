@@ -1,37 +1,29 @@
 /**
- * T101 — la qualité de la vue 3D côté React : le réglage mémorisé sur l'appareil, la mesure des 60 premières images au premier
- * lancement et le repli sous 30 images par seconde. La décision est pure (./qualite-3d.ts) ; ici, seulement l'horloge, le
- * stockage et l'état.
+ * T101 — la qualité de la vue 3D côté React : le réglage et le verdict mémorisés sur l'appareil, et l'état. T122b : le juge
+ * (./juge-qualite.ts : mesure, sonde, repli, définition pendant un geste) se charge une fois la scène prête.
  *
- * La mesure force des images (une demande de dessin par image) tant qu'elle dure, environ une seconde, et ignore les premières
- * images (compilation des programmes de la carte graphique, sans rapport avec la vitesse de l'appareil). Un navigateur piloté
- * ne mesure pas, pour ne pas ajouter d'images aux mesures des essais, sauf demande (CLE_MESURE_FORCEE) : il reste en « Champ ».
+ * Un navigateur piloté n'a pas de juge, pour ne pas ajouter d'images aux mesures des essais, sauf demande (CLE_MESURE_FORCEE) : il reste
+ * en « Champ ».
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import type { Juge } from './juge-qualite.ts';
 import {
   CLE_MESURE_FORCEE,
-  ecrireQualiteAuto,
+  departAuto,
   ecrireReglage,
-  lireQualiteAuto,
+  lire,
   lireReglage,
+  oublierVerdict,
   parametresDe,
-  qualiteEffective,
-  qualiteMesuree,
-  repliNecessaire,
+  qualiteDepart,
+  type DepartAuto,
   type Memoire,
   type ParametresQualite,
   type Qualite,
   type ReglageQualite,
 } from './qualite-3d.ts';
 
-/** Images écartées au départ de la mesure : la première image compile les programmes de la carte graphique. */
-const IMAGES_DE_CHAUFFE = 5;
-/** Le repli se juge toutes les tant d'images : assez souvent pour réagir en une demi-seconde, assez peu pour ne rien coûter. */
-const PAS_JUGEMENT = 30;
-const IMAGES_GARDEES = 400;
 const MESSAGE_REPLI_MS = 8000;
-
-export const MESSAGE_REPLI = 'Affichage allégé (« Champ ») pour rester fluide. Réglable dans « Qualité ».';
 
 export type EtatMesure = 'attente' | 'faite' | 'sans';
 
@@ -43,8 +35,15 @@ export interface Qualite3d {
   /** Message discret après un repli automatique, sinon nul. */
   readonly message: string | null;
   readonly choisir: (r: ReglageQualite) => void;
-  /** À appeler à chaque image dessinée ; `demander` redemande une image (la mesure en veut une de plus). */
-  readonly noterImage: (demander: () => void) => void;
+  /**
+   * À appeler à chaque image dessinée ; `demander` redemande une image (la mesure en veut une de plus). `voulue` : faux pour une image
+   * que seule une animation (balancement, véhicules) a demandée.
+   */
+  readonly noterImage: (demander: () => void, voulue?: boolean) => void;
+  /** T122b : vrai pendant un geste que l'appareil ne tient pas en pleine définition ; lu avant chaque image. */
+  readonly allege: RefObject<boolean>;
+  /** T122b : passe en « Champ », avec le message (fluidité perdue, mémoire de la carte graphique épuisée) ; rien si le choix est manuel. */
+  readonly replier: () => void;
 }
 
 function memoireAppareil(): Memoire | null {
@@ -55,37 +54,100 @@ function memoireAppareil(): Memoire | null {
   }
 }
 
-function lire(m: Memoire | null, cle: string): string | null {
-  try {
-    return m?.getItem(cle) ?? null;
-  } catch {
-    return null;
-  }
+/** Le module du juge, gardé d'une ouverture à l'autre. */
+let module: typeof import('./juge-qualite.ts') | null = null;
+export async function chargerJuge(): Promise<typeof import('./juge-qualite.ts')> {
+  module ??= await import('./juge-qualite.ts');
+  return module;
 }
 
-export function useQualite3d(): Qualite3d {
+const NEUF: DepartAuto = { verdict: null, essai: false, discrete: false };
+
+export function useQualite3d(prete: boolean): Qualite3d {
   const [memoire] = useState<Memoire | null>(memoireAppareil);
   const [reglage, setReglage] = useState<ReglageQualite>(() => lireReglage(memoire));
-  const [auto, setAuto] = useState<Qualite | null>(() => lireQualiteAuto(memoire));
+  const [auto, setAuto] = useState<DepartAuto>(() => departAuto(memoire));
   const [message, setMessage] = useState<string | null>(null);
-  const [pilote] = useState(() => typeof navigator !== 'undefined' && navigator.webdriver && lire(memoire, CLE_MESURE_FORCEE) !== '1');
-  const aMesurer = reglage === 'auto' && auto === null && !pilote;
-  const qualite = qualiteEffective(reglage, auto);
+  const [pilote] = useState(() => navigator.webdriver && lire(memoire, CLE_MESURE_FORCEE) !== '1');
+  const aMesurer = reglage === 'auto' && auto.verdict === null && !pilote;
+  // Piloté, un appareil déclassé reste en « Champ » : personne ne le rejuge.
+  const qualite = qualiteDepart(reglage, auto.verdict, aMesurer);
 
-  const images = useRef<number[]>([]);
-  const vues = useRef(0);
-  const etat = useRef({ aMesurer, qualite, reglage });
+  const allege = useRef(false);
+  const juge = useRef<Juge | null>(null);
+  const demanderRef = useRef<(() => void) | null>(null);
+  const etat = useRef({ aMesurer, qualite, reglage, auto });
   useLayoutEffect(() => {
-    etat.current = { aMesurer, qualite, reglage };
-  }, [aMesurer, qualite, reglage]);
+    etat.current = { aMesurer, qualite, reglage, auto };
+  }, [aMesurer, qualite, reglage, auto]);
 
-  const choisir = useCallback((r: ReglageQualite) => {
-    ecrireReglage(memoire, r);
-    images.current = [];
-    vues.current = 0;
-    setMessage(null);
-    setReglage(r);
+  const replier = useCallback(() => {
+    if (etat.current.reglage !== 'auto') return;
+    // Le juge n'est là qu'une fois la scène prête : avant, le repli ne vaut que pour cette ouverture, sans message.
+    module?.noterVerdict(memoire, 'champ');
+    setAuto({ ...NEUF, verdict: 'champ' });
+    setMessage(module?.MESSAGE_REPLI ?? null);
   }, [memoire]);
+
+  useEffect(() => {
+    if (!prete || pilote) return undefined;
+    let actif = true;
+    const commencer = (m: typeof import('./juge-qualite.ts')): void => {
+      if (!actif) return;
+      juge.current = m.creerJuge({
+        allege,
+        demander: () => {
+          demanderRef.current?.();
+        },
+        aMesurer: () => etat.current.aMesurer || (etat.current.reglage === 'auto' && etat.current.auto.discrete),
+        peutReplier: () => etat.current.qualite === 'belle' && etat.current.reglage === 'auto',
+        replier,
+        verdict: (q) => {
+          const { essai, discrete } = etat.current.auto;
+          // En « Champ », sans rien montrer : seule une bonne mesure compte, elle rapproche du prochain essai de « Belle ».
+          if (discrete) {
+            if (q === 'belle') m.noterReussite(memoire);
+          } else m.noterVerdict(memoire, q);
+          // Un essai manqué se retient pour l'ouverture suivante : la vue ne change pas pendant qu'on travaille.
+          const suite: DepartAuto = { ...NEUF, verdict: discrete ? 'champ' : essai ? 'belle' : q };
+          etat.current = { ...etat.current, auto: suite, aMesurer: false };
+          setAuto(suite);
+        },
+      });
+      juge.current.veiller();
+    };
+    if (module !== null) commencer(module);
+    else {
+      chargerJuge()
+        .then(commencer)
+        .catch(() => {
+          // Morceau introuvable (hors ligne avant tout précache) : la qualité reste celle de l'ouverture.
+        });
+    }
+    return () => {
+      actif = false;
+      juge.current?.arreter();
+      juge.current = null;
+    };
+  }, [prete, pilote, reglage, replier, memoire]);
+
+  const choisir = useCallback(
+    (r: ReglageQualite) => {
+      ecrireReglage(memoire, r);
+      if (r === 'auto') {
+        oublierVerdict(memoire);
+        setAuto(NEUF);
+      }
+      allege.current = false;
+      setMessage(null);
+      setReglage(r);
+    },
+    [memoire],
+  );
+  const noterImage = useCallback((demander: () => void, voulue = true) => {
+    demanderRef.current = demander;
+    juge.current?.noterImage(voulue);
+  }, []);
 
   useEffect(() => {
     if (message === null) return undefined;
@@ -97,42 +159,6 @@ export function useQualite3d(): Qualite3d {
     };
   }, [message]);
 
-  const noterImage = useCallback((demander: () => void) => {
-    const e = etat.current;
-    const maintenant = performance.now();
-    vues.current += 1;
-    if (e.aMesurer) {
-      if (vues.current <= IMAGES_DE_CHAUFFE) {
-        demander();
-        return;
-      }
-      images.current.push(maintenant);
-      const verdict = qualiteMesuree(images.current);
-      if (verdict === null) {
-        demander();
-        return;
-      }
-      images.current = [];
-      ecrireQualiteAuto(memoire, verdict);
-      etat.current = { ...e, aMesurer: false };
-      setAuto(verdict);
-      return;
-    }
-    if (e.qualite === 'belle' && e.reglage === 'auto') {
-      const h = images.current;
-      h.push(maintenant);
-      if (h.length > IMAGES_GARDEES) h.splice(0, h.length - IMAGES_GARDEES);
-      if (vues.current % PAS_JUGEMENT === 0 && repliNecessaire(h)) {
-        images.current = [];
-        ecrireQualiteAuto(memoire, 'champ');
-        etat.current = { ...e, qualite: 'champ' };
-        setAuto('champ');
-        setMessage(MESSAGE_REPLI);
-      }
-    }
-  }, [memoire]);
-
-  const mesure: EtatMesure = reglage !== 'auto' ? 'sans' : auto !== null ? 'faite' : 'attente';
-  return { reglage, qualite, parametres: parametresDe(qualite), mesure, message, choisir, noterImage };
+  const mesure: EtatMesure = reglage !== 'auto' ? 'sans' : auto.verdict !== null ? 'faite' : 'attente';
+  return { reglage, qualite, parametres: parametresDe(qualite), mesure, message, choisir, noterImage, allege, replier };
 }
-
