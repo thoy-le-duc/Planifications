@@ -19,13 +19,17 @@
  *   Marges : les chemins sont rognés à la demi-largeur du véhicule (+ sa voie) des bâtiments et des planches : un chemin qui finit
  *     contre une façade est raccourci, pas jeté ; les virages sont arrondis ; les véhicules sont agrandis (×1,4).
  *
+ * T133 (docs/backlog/T133-route-et-chemins.md) remplace, et ./circulation-routes.test.ts fait foi : plus de route droite de secours
+ * (`route` nulle), voitures sur la seule route et vers le magasin, tracteurs d'un bâtiment à l'autre, une ligne raccordée à rien ne
+ * porte personne, véhicules à leur taille réelle (plus de × 1,4).
+ *
  * Règles : 2 à 4 tracteurs et 2 à 5 voitures selon la taille ; tracteur ≈ 3 m/s, voiture ≈ 8 m/s ; tracteurs sur les chemins s'il y
  * en a, voitures sur la route du bord ; à défaut de chemin, tout sur la route ; jamais dans une emprise de bâtiment, serre ou
  * planche ; une voiture fait l'aller-retour jusqu'au bâtiment « magasin » s'il existe ; le mouvement suit le temps écoulé.
  */
 import { describe, expect, it } from 'vitest';
-import { appelsCirculation, cleCirculation, DIMENSIONS_VEHICULES, el, etatDuVehicule, etatVehiculeDans, genererCirculation, type Circulation, type EntreeCirculation, type Vehicule } from './circulation.ts';
-import { coinsRectScene, type CheminScene, type PointScene } from './scene.ts';
+import { appelsCirculation, cleCirculation, el, etatDuVehicule, etatVehiculeDans, genererCirculation, type Circulation, type EntreeCirculation, type Vehicule } from './circulation.ts';
+import { type CheminScene, type PointScene } from './scene.ts';
 
 const dansRect = (p: PointScene, cx: number, cz: number, ex: number, ez: number, angle: number, marge = 0): boolean => {
   const c = Math.cos(angle);
@@ -55,7 +59,10 @@ function planches(n: number): EntreeCirculation['volumes'] {
   return Array.from({ length: n }, (_, i) => ({ x: 0, z: -30 + i * 6, longueur: 40, largeur: 1.2, angle: 0, placee: true }));
 }
 
-/** Une ferme d'environ 200 × 150 m : une zone de planches, une serre, un hangar, un magasin, deux chemins en équerre. */
+/** T133 : la même, en ligne droite ; `nature` « route » pour la voie publique. */
+const route = (id: string, pts: readonly PointScene[], largeur = 6): CheminScene => ({ ...chemin(id, pts, largeur), nature: 'route' }) as CheminScene;
+
+/** Une ferme d'environ 320 × 150 m : une zone de planches, une serre, un hangar, un magasin ; (T133) une route et des chemins raccordés à elle. */
 function ferme(avecChemins: boolean, avecMagasin = true): EntreeCirculation {
   return {
     socles: [{ x: 0, z: 0, largeur: 60, profondeur: 80, angle: 0 }],
@@ -67,8 +74,10 @@ function ferme(avecChemins: boolean, avecMagasin = true): EntreeCirculation {
     ],
     chemins: avecChemins
       ? [
-          chemin('allee', [{ x: -90, z: -60 }, { x: 90, z: -60 }, { x: 90, z: 20 }]),
-          chemin('traverse', [{ x: 35, z: -60 }, { x: 35, z: 70 }]),
+          route('route', [{ x: -160, z: -60 }, { x: 160, z: -60 }]),
+          chemin('allee', [{ x: -90, z: -60 }, { x: -90, z: 45 }, { x: -80, z: 45 }]),
+          chemin('acces-serre', [{ x: -90, z: -20 }, { x: -62, z: -20 }]),
+          chemin('traverse', [{ x: 35, z: -60 }, { x: 35, z: 30 }, { x: 70, z: 30 }, { x: 70, z: 42 }]),
         ]
       : [],
   };
@@ -85,11 +94,6 @@ function echantillons(c: Circulation, v: Vehicule, duree = 900, pas = 0.25): { x
   return r;
 }
 
-const emprisesCoins = (e: EntreeCirculation): PointScene[] => [
-  ...e.batiments.flatMap((b) => coinsRectScene(b.x, b.z, b.largeur, b.profondeur, b.angle)),
-  ...e.volumes.flatMap((v) => coinsRectScene(v.x, v.z, v.longueur, v.largeur, v.angle)),
-];
-
 const distanceSegment = (p: PointScene, a: PointScene, b: PointScene): number => {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
@@ -101,7 +105,12 @@ const distanceSegment = (p: PointScene, a: PointScene, b: PointScene): number =>
 describe('T118 : effectifs et vitesses', () => {
   it('2 à 4 tracteurs et 2 à 5 voitures, plus nombreux sur une grande ferme que sur une petite', () => {
     const grande = genererCirculation(ferme(true), 'ferme-1');
-    const petiteEntree: EntreeCirculation = { socles: [], volumes: planches(2).map((v) => ({ ...v, longueur: 8 })), batiments: [], chemins: [] };
+    const petiteEntree: EntreeCirculation = {
+      socles: [],
+      volumes: [],
+      batiments: [bat('o', 'hangar', -20, 12, 8, 8), bat('e', 'hangar', 20, 12, 8, 8)],
+      chemins: [route('r', [{ x: -40, z: -10 }, { x: 40, z: -10 }]), chemin('o', [{ x: -20, z: -10 }, { x: -20, z: 5 }]), chemin('e', [{ x: 20, z: -10 }, { x: 20, z: 5 }])],
+    };
     const petite = genererCirculation(petiteEntree, 'ferme-1');
     for (const c of [grande, petite]) {
       const tracteurs = c.vehicules.filter((v) => v.sorte === 'tracteur').length;
@@ -132,6 +141,11 @@ describe('T118 : effectifs et vitesses', () => {
       for (let t = dt; t <= 120; t += dt) {
         const e = etatDuVehicule(c, v, t);
         const d = Math.hypot(e.x - prec.x, e.z - prec.z);
+        // T133 : une voiture de passage disparaît à un bout de la route (x = ±160) et réapparaît à un bout.
+        if (v.sorte === 'voiture' && !v.versMagasin && Math.abs(prec.x) > 145 && Math.abs(e.x) > 145 && d > v.vitesse * dt * 1.001 + 1e-6) {
+          prec = e;
+          continue;
+        }
         expect(d).toBeLessThanOrEqual(v.vitesse * dt * 1.001 + 1e-6);
         parcouru += d;
         prec = e;
@@ -151,7 +165,8 @@ describe('T118 : trajets sur les chemins, jamais dans une emprise', () => {
     expect(tracteurs.length).toBeGreaterThanOrEqual(2);
     for (const v of tracteurs) {
       expect(c.trajets.find((t) => t.id === v.trajet)?.sorte).toBe('chemin');
-      for (const p of echantillons(c, v)) expect(Math.min(...axes.map((s) => distanceSegment(p, s.a, s.b)))).toBeLessThan(1.5);
+      // T133 : la route (6 m, deux voies à 1,5 m de l'axe) sert à passer d'un chemin à un autre.
+      for (const p of echantillons(c, v)) expect(Math.min(...axes.map((s) => distanceSegment(p, s.a, s.b)))).toBeLessThan(1.8);
     }
   });
 
@@ -175,14 +190,6 @@ describe('T118 : trajets sur les chemins, jamais dans une emprise', () => {
     ];
     for (const v of c.vehicules) for (const p of echantillons(c, v, 600, 0.5)) expect(rects.some((f) => f(p)), `${v.id} en (${String(p.x)}, ${String(p.z)})`).toBe(false);
   });
-
-  it('toutes les voitures et tous les tracteurs d’une ferme à chemins roulent sur eux : aucune route du bord', () => {
-    const c = genererCirculation(ferme(true), 'ferme-1');
-    expect(c.route).toBeNull();
-    expect(c.trajets.some((t) => t.sorte === 'route')).toBe(false);
-    for (const v of c.vehicules) expect(['chemin', 'magasin']).toContain(c.trajets.find((t) => t.id === v.trajet)?.sorte);
-    expect(c.vehicules.filter((v) => v.sorte === 'voiture').length).toBeGreaterThanOrEqual(2);
-  });
 });
 
 describe('T118 : marges, rognage, voies et virages des chemins', () => {
@@ -190,7 +197,8 @@ describe('T118 : marges, rognage, voies et virages des chemins', () => {
 
   it('un chemin qui finit contre une façade est rogné, pas jeté : le véhicule s’en approche sans passer sous 0,9 m', () => {
     // Le chemin traverse le hangar de part en part : seul le bout libre, côté ouest, reste emprunté.
-    const e: EntreeCirculation = { socles: [], volumes: [], batiments: [hangar], chemins: [chemin('acces', [{ x: -100, z: 45 }, { x: -60, z: 45 }])] };
+    // T133 : deux chemins raccordés et un second bâtiment à relier.
+    const e: EntreeCirculation = { socles: [], volumes: [], batiments: [hangar, bat('nord', 'hangar', -100, -12, 8, 8)], chemins: [chemin('acces', [{ x: -100, z: 45 }, { x: -60, z: 45 }]), chemin('montee', [{ x: -100, z: 45 }, { x: -100, z: -5 }])] };
     const c = genererCirculation(e, 'g');
     const tracteurs = c.vehicules.filter((v) => v.sorte === 'tracteur');
     expect(tracteurs.length).toBeGreaterThanOrEqual(2);
@@ -207,7 +215,10 @@ describe('T118 : marges, rognage, voies et virages des chemins', () => {
   });
 
   it('un chemin large offre deux voies (à droite du sens de marche, des deux côtés de l’axe) ; un chemin étroit, une seule', () => {
-    const large: EntreeCirculation = { socles: [], volumes: [], batiments: [], chemins: [chemin('large', [{ x: -80, z: 0 }, { x: 80, z: 0 }], 8)] };
+    // T133 : deux chemins bout à bout entre deux bâtiments (un chemin seul ne porte personne).
+    const aux = [bat('o', 'hangar', -92, 0, 10, 10), bat('e', 'hangar', 92, 0, 10, 10)];
+    const deux = (largeur: number) => [chemin('large', [{ x: -80, z: 0 }, { x: 0, z: 0 }], largeur), chemin('suite', [{ x: 0, z: 0 }, { x: 80, z: 0 }], largeur)];
+    const large: EntreeCirculation = { socles: [], volumes: [], batiments: aux, chemins: deux(8) };
     const cl = genererCirculation(large, 'g');
     const trajetsLarges = cl.trajets.filter((t) => t.sorte === 'chemin');
     expect(trajetsLarges.length).toBeGreaterThan(0);
@@ -220,14 +231,20 @@ describe('T118 : marges, rognage, voies et virages des chemins', () => {
     expect(Math.min(...lateraux), 'l’autre voie, au retour').toBeLessThan(-0.7);
     expect(Math.max(...lateraux.map(Math.abs)), 'jamais hors du chemin').toBeLessThan(4);
 
-    const etroit: EntreeCirculation = { socles: [], volumes: [], batiments: [], chemins: [chemin('etroit', [{ x: -80, z: 0 }, { x: 80, z: 0 }], 3)] };
+    const etroit: EntreeCirculation = { socles: [], volumes: [], batiments: aux, chemins: deux(3) };
     const ce = genererCirculation(etroit, 'g');
     for (const t of ce.trajets.filter((x) => x.sorte === 'chemin')) expect(t.voie).toBe(0);
     for (const v of ce.vehicules.filter((x) => x.sorte === 'tracteur')) for (const p of echantillons(ce, v, 300, 0.5)) expect(Math.abs(p.z)).toBeLessThan(1e-6);
   });
 
   it('les virages sont lisses : un tracteur ne change jamais de direction de plus de 0,3 rad en 0,1 s', () => {
-    const e: EntreeCirculation = { socles: [], volumes: [], batiments: [], chemins: [chemin('equerre', [{ x: -60, z: -60 }, { x: 60, z: -60 }, { x: 60, z: 60 }, { x: -20, z: 60 }])] };
+    // T133 : deux chemins raccordés entre deux bâtiments.
+    const e: EntreeCirculation = {
+      socles: [],
+      volumes: [],
+      batiments: [bat('a', 'hangar', -72, -60, 10, 10), bat('b', 'hangar', -32, 60, 10, 10)],
+      chemins: [chemin('equerre', [{ x: -60, z: -60 }, { x: 60, z: -60 }]), chemin('retour', [{ x: 60, z: -60 }, { x: 60, z: 60 }, { x: -20, z: 60 }])],
+    };
     const c = genererCirculation(e, 'g');
     let virages = 0;
     for (const v of c.vehicules.filter((x) => x.sorte === 'tracteur')) {
@@ -255,19 +272,13 @@ describe('T118 : marges, rognage, voies et virages des chemins', () => {
     expect(virages, 'des virages ont bien été pris').toBeGreaterThan(0);
   });
 
-  it('les véhicules sont agrandis : un tracteur de 2,4 à 3 m de large, une voiture d’au moins 5,4 m de long', () => {
-    expect(DIMENSIONS_VEHICULES.tracteur.largeur).toBeGreaterThanOrEqual(2.4);
-    expect(DIMENSIONS_VEHICULES.tracteur.largeur).toBeLessThanOrEqual(3);
-    expect(DIMENSIONS_VEHICULES.voiture.longueur).toBeGreaterThanOrEqual(5.4);
-  });
-
   it('proche de la vraie ferme : une route à l’ouest, une allée entre parcelles et bâtiments, des accès aux façades', () => {
     const e: EntreeCirculation = {
       socles: [{ x: 0, z: 0, largeur: 60, profondeur: 50, angle: 0 }],
       volumes: Array.from({ length: 12 }, (_, i) => ({ x: 0, z: -22 + i * 4, longueur: 50, largeur: 1.4, angle: 0, placee: true })),
       batiments: [bat('serre', 'serre_tunnel', -20, 55, 9, 32), bat('hangar', 'hangar', 20, 45, 20, 9), bat('magasin', 'magasin', 55, 40, 14, 9)],
       chemins: [
-        chemin('route', [{ x: -48, z: -70 }, { x: -48, z: 90 }], 4),
+        route('route', [{ x: -48, z: -70 }, { x: -48, z: 90 }], 4),
         chemin('allee', [{ x: -48, z: 30 }, { x: 60, z: 30 }], 3),
         chemin('acces-hangar', [{ x: 20, z: 30 }, { x: 20, z: 45 }], 3),
         chemin('acces-magasin', [{ x: 55, z: 30 }, { x: 55, z: 40 }], 3),
@@ -306,40 +317,6 @@ describe('T118 : déterminisme (graine fixe par ferme)', () => {
 });
 
 describe('T118 : ferme sans chemin ni bâtiment', () => {
-  it('sans chemin : une simple route droite le long d’un seul côté (le sud), pas un anneau ; tout y roule, hors de toute emprise', () => {
-    const e = ferme(false);
-    const c = genererCirculation(e, 'ferme-1');
-    expect(c.vehicules.length).toBeGreaterThanOrEqual(4);
-    expect(c.route).not.toBeNull();
-    for (const v of c.vehicules) expect(c.trajets.find((t) => t.id === v.trajet)?.sorte).toMatch(/route|magasin/);
-    const pts = c.route?.points ?? [];
-    expect(c.route?.boucle).toBe(false);
-    expect(pts.length).toBeGreaterThanOrEqual(2);
-    const z0 = el(pts, 0).z;
-    for (const p of pts) expect(p.z).toBeCloseTo(z0, 6);
-    // Au sud (z grand) de toute emprise, à 8 à 20 m ; elle déborde la ferme de part et d’autre.
-    const zMax = Math.max(...emprisesCoins(e).map((p) => p.z));
-    expect(z0).toBeGreaterThan(zMax + 8);
-    expect(z0).toBeLessThan(zMax + 20);
-    const xs = pts.map((p) => p.x);
-    expect(Math.min(...xs)).toBeLessThan(-77);
-    expect(Math.max(...xs)).toBeGreaterThan(77);
-    // Les voitures et tracteurs de la route restent dans sa bande (deux voies et demi-tours aux bouts).
-    for (const v of c.vehicules) {
-      if (c.trajets.find((t) => t.id === v.trajet)?.sorte !== 'route') continue;
-      for (const p of echantillons(c, v, 300, 0.5)) expect(Math.abs(p.z - z0)).toBeLessThanOrEqual(5);
-    }
-  });
-
-  it('ni chemin ni bâtiment : quelques véhicules sur la route seulement', () => {
-    const e: EntreeCirculation = { socles: [], volumes: planches(4), batiments: [], chemins: [] };
-    const c = genererCirculation(e, 'ferme-1');
-    expect(c.vehicules.length).toBeGreaterThanOrEqual(4);
-    for (const v of c.vehicules) expect(c.trajets.find((t) => t.id === v.trajet)?.sorte).toBe('route');
-    const dedans = emprises(e);
-    for (const v of c.vehicules) for (const p of echantillons(c, v, 300, 0.5)) expect(dedans.some((f) => f(p))).toBe(false);
-  });
-
   it('plan vide : aucun véhicule, aucune exception', () => {
     const c = genererCirculation({ socles: [], volumes: [], batiments: [], chemins: [] }, 'x');
     expect(c.vehicules).toEqual([]);
@@ -353,11 +330,11 @@ describe('T118 : ferme sans chemin ni bâtiment', () => {
 });
 
 describe('T118 : la voiture du magasin', () => {
-  it('avec un bâtiment « magasin » : une voiture fait l’aller-retour jusqu’à lui, sans entrer dedans', () => {
+  it('avec un bâtiment « magasin » : des voitures font l’aller-retour jusqu’à lui, sans entrer dedans', () => {
     const e = ferme(true);
     const c = genererCirculation(e, 'ferme-1');
     const vers = c.vehicules.filter((v) => v.versMagasin);
-    expect(vers.length).toBe(1);
+    expect(vers.length).toBeGreaterThanOrEqual(1);
     const v = el(vers, 0);
     expect(v.sorte).toBe('voiture');
     expect(c.trajets.find((t) => t.id === v.trajet)?.sorte).toBe('magasin');
@@ -388,11 +365,6 @@ describe('T118 : la voiture du magasin', () => {
     const c = genererCirculation(ferme(true, false), 'ferme-1');
     expect(c.vehicules.some((v) => v.versMagasin)).toBe(false);
     expect(c.trajets.some((t) => t.sorte === 'magasin')).toBe(false);
-  });
-
-  it('sans chemin mais avec magasin : la voiture du magasin existe aussi', () => {
-    const c = genererCirculation(ferme(false), 'ferme-1');
-    expect(c.vehicules.filter((v) => v.versMagasin).length).toBe(1);
   });
 });
 
@@ -430,9 +402,10 @@ describe('T118 : relance du moteur et allocations', () => {
     const segs: PointScene[] = Array.from({ length: 541 }, (_, i) => ({ x: (i % 2) * 8 + Math.floor(i / 2) * 0.3, z: i * 1.5 }));
     const e: EntreeCirculation = {
       socles: [],
-      volumes: Array.from({ length: 300 }, (_, i) => ({ x: 20 + (i % 20) * 6, z: Math.floor(i / 20) * 12, longueur: 30, largeur: 1.2, angle: 0, placee: true })),
-      batiments: [bat('h', 'hangar', -40, 100, 14, 10)],
-      chemins: [chemin('g', segs)],
+      // T133 : les planches à l'ouest du chemin (il ne les traverse pas), un bâtiment à chaque bout et une route raccordée.
+      volumes: Array.from({ length: 300 }, (_, i) => ({ x: -200 + (i % 20) * 6, z: Math.floor(i / 20) * 12, longueur: 30, largeur: 1.2, angle: 0, placee: true })),
+      batiments: [bat('h', 'hangar', -15, 0, 14, 10), bat('h2', 'hangar', 96, 810, 14, 10)],
+      chemins: [route('r', [{ x: -100, z: 0 }, { x: 0, z: 0 }]), chemin('g', segs)],
     };
     const t0 = performance.now();
     const c = genererCirculation(e, 'g');
