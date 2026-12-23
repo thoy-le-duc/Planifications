@@ -9,6 +9,17 @@
 import type { PointLocal } from '../domaine/entites.ts';
 import { tropLoin, type CodeErreurPlacement, type ResultatPlacement } from './validation.ts';
 
+/**
+ * T133 : la nature d'un chemin. « route » : voie publique goudronnée ; « chemin » : chemin de la ferme, empierré, on y roule ; « piste » :
+ * passage à pied ou au tracteur de temps en temps, où aucun véhicule du décor ne va.
+ */
+export const NATURES_CHEMIN = ['route', 'chemin', 'piste'] as const;
+export type NatureChemin = (typeof NATURES_CHEMIN)[number];
+/** Nature lue d'une ligne ou d'un fichier : absente ou nulle (fermes et téléphones d'avant), c'est un chemin ; inconnue : undefined. */
+export function natureDeChemin(v: unknown): NatureChemin | undefined {
+  return v === null || v === undefined ? 'chemin' : NATURES_CHEMIN.find((n) => n === v);
+}
+
 export const CHEMIN_POINTS_MIN = 2;
 export const CHEMIN_POINTS_MAX = 200;
 /** Largeur maximale d'un chemin, en mètres (borne comprise). */

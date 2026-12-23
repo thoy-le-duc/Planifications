@@ -61,6 +61,7 @@ import {
   MOTIFS_MOUVEMENT,
   NATURES_OBSERVATION,
   NATURES_ASSOLEMENT,
+  NATURES_CHEMIN,
   OPERATIONS_LIGNE,
   OPERATIONS_SYNCHRO,
   ROLES_MEMBRE,
@@ -446,12 +447,15 @@ export const chemin = pgTable(
     nom: text('nom'),
     points: jsonb('points').$type<readonly PointLocal[]>().notNull(),
     largeurM: decimal('largeur_m').notNull(),
+    // T133 : route, chemin ou piste ; nulle (fermes d'avant) : chemin.
+    nature: text('nature', { enum: NATURES_CHEMIN }),
     ...horodatages(),
   },
   (t) => [
     verif('chemin', 'nom', sql`${t.nom} IS NULL OR length(btrim(${t.nom})) BETWEEN 1 AND 80`),
     verif('chemin', 'points_valides', sql`chemin_points_valides(${t.points})`),
     verif('chemin', 'largeur', sql`${t.largeurM} > 0 AND ${t.largeurM} <= 20`),
+    verif('chemin', 'nature', sql`${t.nature} IS NULL OR ${parmi(t.nature, NATURES_CHEMIN)}`),
     index('chemin_ferme_idx').on(t.fermeId),
   ],
 );
