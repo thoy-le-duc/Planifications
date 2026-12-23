@@ -461,7 +461,6 @@ function Boites({ boites: panneaux, couleur, sol = false, ombres = false }: { re
       mesh.setMatrixAt(i, temporaire.matrix);
     });
     mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
     invalider();
   }, [panneaux, invalider]);
   if (panneaux.length === 0) return null;
@@ -690,8 +689,8 @@ function Volumes({
       temporaire.updateMatrix();
       m.setMatrixAt(i, temporaire.matrix);
     });
+    // Ni coupe par le champ, ni lancer de rayon sur ce maillage : sa sphère ne sert pas.
     m.instanceMatrix.needsUpdate = true;
-    m.computeBoundingSphere();
   }, [scene, plants, rendu, familles]);
   useLayoutEffect(() => {
     rendu?.lierDalles(poserDalles);
@@ -1454,18 +1453,15 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     () => (sceneBrute === null || couche === null || occupations === null || lundi === undefined ? sceneBrute : couche.sceneSelonMode(sceneBrute, plan, occupations, couche.cultures, lundi as DateCalendaire, mode)),
     [sceneBrute, couche, occupations, plan, lundi, mode],
   );
-  // Un seul calcul de croissance par semaine affichée (ou par changement d'option ou de données), jamais à chaque image.
-  const plants = useMemo<readonly (PlantsPlanche | null)[] | null>(() => {
-    if (scene === null || couche === null || occupations === null || lundi === undefined) return null;
-    const entree = { scene, occupations, cultures: couche.cultures, jour: lundi as DateCalendaire, mode };
-    // Pendant la lecture, la semaine a souvent été calculée d'avance (au repos) : reprise telle quelle, sans
-    // effet de bord sur l'avance (un second appel, en StrictMode, rend le même tableau sans recalcul).
-    return couche.avance.plantsPour(entree);
-  }, [scene, couche, occupations, lundi, mode]);
-  const partages = useMemo(
-    () => (scene === null || couche === null || occupations === null || lundi === undefined || familles ? null : couche.partages({ scene, occupations, cultures: couche.cultures, jour: lundi as DateCalendaire, mode })),
-    [scene, couche, occupations, lundi, mode, familles],
+  const entree = useMemo(
+    () => (scene === null || couche === null || occupations === null || lundi === undefined ? null : { scene, occupations, cultures: couche.cultures, jour: lundi as DateCalendaire, mode }),
+    [scene, couche, occupations, lundi, mode],
   );
+  // Un seul calcul de croissance par semaine affichée (ou par changement d'option ou de données), jamais à chaque image.
+  // Pendant la lecture, la semaine a souvent été calculée d'avance (au repos) : reprise telle quelle, sans
+  // effet de bord sur l'avance (un second appel, en StrictMode, rend le même tableau sans recalcul).
+  const plants = useMemo<readonly (PlantsPlanche | null)[] | null>(() => (entree === null || couche === null ? null : couche.avance.plantsPour(entree)), [entree, couche]);
+  const partages = useMemo(() => (entree === null || couche === null || familles ? null : couche.partages(entree)), [entree, couche, familles]);
   // T59 : pendant la lecture, la semaine suivante se calcule quand le navigateur est au repos, pas au changement de semaine.
   useEffect(() => {
     if (!enLecture || couche === null || occupations === null || geometrie === null) return undefined;
@@ -1474,9 +1470,12 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     if (lundiSuivant === undefined) return undefined;
     return auRepos(() => {
       const jour = lundiSuivant as DateCalendaire;
-      couche.avance.preparer({ scene: couche.sceneSelonMode(sceneDeLaSemaine(geometrie, plan, suivante), plan, occupations, couche.cultures, jour, mode), occupations, cultures: couche.cultures, jour, mode });
+      const e = { scene: couche.sceneSelonMode(sceneDeLaSemaine(geometrie, plan, suivante), plan, occupations, couche.cultures, jour, mode), occupations, cultures: couche.cultures, jour, mode };
+      const prets = couche.avance.preparer(e);
+      // T132 : les partages et l'aspect des cultures aussi.
+      if (!familles) couche.naturel.prevoir(e.scene, prets, couche.partages(e));
     });
-  }, [enLecture, couche, occupations, geometrie, plan, semaineBornee, mode]);
+  }, [enLecture, couche, occupations, geometrie, plan, semaineBornee, mode, familles]);
   const rendu = couche?.rendu ?? null;
   // T59 : les vrais calculs de plants depuis l'ouverture (préparés d'avance et faits sur place), lus par l'e2e ; écrits sans rendu.
   const vueRef = useRef<HTMLElement>(null);
@@ -1575,16 +1574,15 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     // T58 : filtre « Serres » (filtre éteint : la scène reçue elle-même).
     return abris === null ? g : abris.colorer(g);
   }, [filtreeBrute, coloration, colorationRangement, abris]);
-  const univers = useCallback(
-    (dimension: DimensionFiltre): readonly string[] => (dimension === 'zones' ? options.zones.map((z) => z.id) : options[dimension]),
-    [options],
-  );
-  const basculer = useCallback(
-    (dimension: DimensionFiltre, valeur: string) => {
-      setFiltres((f) => basculerFiltre(f, dimension, valeur, univers(dimension)));
-    },
-    [univers],
-  );
+  // T132 : lues au clic, pour que les cases ne se refassent pas toutes à chaque semaine.
+  const optionsRef = useRef(options);
+  useLayoutEffect(() => {
+    optionsRef.current = options;
+  }, [options]);
+  const basculer = useCallback((dimension: DimensionFiltre, valeur: string) => {
+    const o = optionsRef.current;
+    setFiltres((f) => basculerFiltre(f, dimension, valeur, dimension === 'zones' ? o.zones.map((z) => z.id) : o[dimension]));
+  }, []);
   const toutCocher = useCallback((dimension: DimensionFiltre) => {
     setFiltres((f) => cocherTout(f, dimension));
   }, []);
