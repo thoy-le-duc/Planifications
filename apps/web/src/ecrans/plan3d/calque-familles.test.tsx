@@ -70,4 +70,11 @@ describe('T122a : la couleur d’une planche', () => {
       expect(couleurDePlanche(plein, { couleur: '#1F6FB2', estompe: false }, familles)).toBe('#1F6FB2');
     }
   });
+
+  it('un bac hors-sol est clair, et suit lui aussi la couleur d’un filtre', () => {
+    const bac = couleurDePlanche(plein, { couleur: FAMILLE, estompe: false }, false, true);
+    expect(bac).not.toBe(couleurDePlanche(plein, { couleur: FAMILLE, estompe: false }, false));
+    expect(couleurDePlanche(plein, { couleur: '#1F6FB2', estompe: false }, false, true)).toBe('#1F6FB2');
+    expect(couleurDePlanche(plein, { couleur: '#D5D9D3', estompe: true }, false, true)).toBe('#D5D9D3');
+  });
 });
