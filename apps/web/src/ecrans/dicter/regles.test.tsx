@@ -160,7 +160,7 @@ describe('T105 : planche occupée', () => {
     expect(ligne().dataset.alertes).toContain('conflit');
     expect(texte(ligne())).toContain('P1 est déjà occupée : Tomate Capriccio.');
     expect(texte(ligne())).toContain('Tomate Capriccio');
-    expect(texte(ligne())).toContain('planté aujourd’hui 30/09');
+    expect(texte(ligne())).toContain('planté aujourd’hui, mer. 30/09');
     // Le rappel est à côté de « Valider », même si la ligne est plus haut.
     expect(texte(un('a-lire'))).toContain('1 alerte');
     const libre = un('semaine-libre');
@@ -169,7 +169,7 @@ describe('T105 : planche occupée', () => {
     expect(b.transactions()).toBe(0);
     if (libre !== null) await toucher(libre);
     expect(ligne().dataset.alertes).not.toContain('conflit');
-    expect(texte(ligne())).toContain('à planter le 11/01/2027 (S02)');
+    expect(texte(ligne())).toContain('à planter le lun. 11/01/2027 (S02)');
     await validerEtAttendre();
     // À venir : au plan, jamais « Fait ».
     expect(series(b).filter((s) => ![SERIE_E1, SERIE_LAITUE].includes(String(s.id))).map((s) => [s.ancre_date, s.saison_id])).toEqual([['2027-01-11', SAISON.s2027]]);
@@ -225,7 +225,7 @@ describe('T105 : jour à préciser', () => {
     expect(texte(ligne())).toContain('jeudi');
     await toucher(bouton(/^jeu\. 1 oct\./, ligne()));
     expect(ligne().dataset.problemes).toBe('');
-    expect(texte(ligne())).toContain('à planter le 01/10');
+    expect(texte(ligne())).toContain('à planter le jeu. 01/10');
   });
 
   it('déjà au plan pour cette date à venir : rien à ajouter', async () => {
@@ -243,16 +243,14 @@ describe('T105 : après « Valider »', () => {
     expect(vues).toEqual([{ emplacementId: D.planches[2], date: JOUR }]);
   });
 
-  it('une écriture refusée en route : tout est défait, on le dit', async () => {
+  it('une écriture refusée : rien n’est écrit (une seule transaction), on le dit', async () => {
     await proposer([action({}), action({ varieteId: D.capriccio, emplacementIds: [D.planches[3]] })]);
     const erreurs = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const vrai = b.porte.ecrireEnsemble.bind(b.porte);
-    let n = 0;
-    const espion = vi.spyOn(b.porte, 'ecrireEnsemble').mockImplementation((ordres, verifier) => (++n === 3 ? Promise.reject(new Error('base pleine')) : vrai(ordres, verifier)));
+    const espion = vi.spyOn(b.porte, 'ecrireEnsemble').mockRejectedValue(new Error('base pleine'));
     await toucher(valider());
     await attendre(() => texte(un('message-dictee')).startsWith('Rien n’a été enregistré'), 'message');
-    expect(series(b).filter((s) => s.id !== SERIE_LAITUE).every((s) => s.supprime_le !== null)).toBe(true);
-    expect(evenements().filter((e) => e.remplace_sorte === 'annulation')).toHaveLength(1);
+    expect(series(b).filter((s) => s.id !== SERIE_LAITUE)).toEqual([]);
+    expect(evenements()).toEqual([]);
     expect(un('proposition')).not.toBeNull();
     espion.mockRestore();
     erreurs.mockRestore();

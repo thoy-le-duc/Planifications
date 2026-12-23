@@ -370,8 +370,8 @@ describe('T105 : ambigu ou inconnu, en évidence et corrigé d’un tap', () => 
     await toucher(bouton('Retirer', lignes()[0]));
     await validerEtAttendre();
     expect(nouvellesSeries().map((s) => emplacementsDe(String(s.id)))).toEqual([[D.planches[3]]]);
-    // La ligne valide a écrit sa série puis son « Fait » ; on repart de zéro pour la suivante.
-    expect(b.transactions()).toBe(2);
+    // La ligne valide a écrit sa série et son « Fait », en une transaction ; on repart de zéro pour la suivante.
+    expect(b.transactions()).toBe(1);
     b.remiseAZero();
     await proposer([action({ especeId: inconnu, varieteId: null })]);
     await bloquee('espece_inconnue');

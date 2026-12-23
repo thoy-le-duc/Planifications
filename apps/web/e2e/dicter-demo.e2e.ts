@@ -51,7 +51,7 @@ test('T105 : exemple fictif, valider, voir dans la 3D, dicter ici (hors ligne)',
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await expect(page.getByTestId('ligne-dictee')).toHaveCount(2);
   await expect(page.getByTestId('ligne-dictee').first()).toContainText('planté aujourd’hui');
-  await expect(page.getByTestId('ligne-dictee').last()).toContainText('à semer le');
+  await expect(page.getByTestId('ligne-dictee').last()).toContainText('à semer en place le');
   for (const nom of ['Valider', 'Abandonner', 'Retirer', 'Corriger']) {
     const boite = await page.getByRole('button', { name: nom }).first().boundingBox();
     expect(Math.min(boite?.width ?? 0, boite?.height ?? 0), nom).toBeGreaterThanOrEqual(48);

@@ -23,8 +23,8 @@ async function capture(page: Page, nom: string): Promise<void> {
 
 const commun = { date: JOUR, quantite: null, unite: null, tache: null };
 const ACTIONS = [
-  { ...commun, type: 'planter', dit: { espece: 'batavia', variete: 'grenobloise', zone: 'Tunnel 2' }, especeId: ESPECE.batavia, varieteId: VARIETE.grenobloise, emplacementIds: [EMPLACEMENT.t2p03], problemes: [] },
-  { ...commun, type: 'planter', dit: { espece: 'batavia', variete: null, zone: 'C3' }, especeId: ESPECE.batavia, varieteId: null, emplacementIds: [], problemes: ['rangs_sans_planche'] },
+  { ...commun, type: 'planter', dit: { espece: 'batavia', variete: 'grenobloise', zone: 'Tunnel 2' }, especeId: ESPECE.batavia, varieteId: VARIETE.grenobloise, emplacementIds: [EMPLACEMENT.t2p03], temps: 'passe', problemes: [] },
+  { ...commun, type: 'planter', dit: { espece: 'batavia', variete: null, zone: 'C3' }, especeId: ESPECE.batavia, varieteId: null, emplacementIds: [], temps: null, problemes: ['rangs_sans_planche'] },
 ];
 
 for (const theme of ['clair', 'sombre'] as const) {
@@ -75,17 +75,26 @@ for (const theme of ['clair', 'sombre'] as const) {
 
     const [occupee, aCocher] = [page.getByTestId('ligne-dictee').first(), page.getByTestId('ligne-dictee').last()];
     await expect(occupee).toHaveAttribute('data-alertes', /conflit/);
-    await expect(aCocher).toHaveAttribute('data-problemes', 'rangs_sans_planche');
+    await expect(aCocher).toHaveAttribute('data-problemes', 'rangs_sans_planche fait_a_preciser');
     await expect(page.getByRole('button', { name: 'Valider' })).toBeDisabled();
     await capture(page, `corriger-${theme}`);
     await aCocher.scrollIntoViewIfNeeded();
     await expect(aCocher.getByLabel('Zone')).toHaveValue(ZONE.c3);
     await aCocher.getByRole('checkbox', { name: 'C3 C3-P01' }).check();
-    await expect(aCocher).toHaveAttribute('data-problemes', '');
+    await expect(aCocher).toHaveAttribute('data-problemes', 'fait_a_preciser');
     await aCocher.evaluate((e) => {
       e.scrollIntoView({ block: 'start' });
     });
     await capture(page, `coche-${theme}`);
+    await aCocher.getByRole('button', { name: 'C’est fait' }).click();
+    await expect(aCocher).toHaveAttribute('data-problemes', '');
     await expect(page.getByRole('button', { name: 'Valider' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Valider' })).toHaveText('Valider les 2 lignes');
+    // Du haut de la liste, la seconde ligne est cachée : c'est dit à côté de « Valider ».
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+    });
+    await expect(page.getByTestId('hors-ecran')).toBeVisible();
+    await capture(page, `valider-${theme}`);
   });
 }
