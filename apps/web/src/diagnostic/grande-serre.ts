@@ -1,7 +1,7 @@
 /**
  * T127 — la grande serre sur la page de diagnostic de la synchro (`/diagnostic/synchro.html?ferme=<id>&serre=oui`) : le gérant pose trois
- * serres collées (deux au sud, une plus longue au nord), les regroupe en un bâtiment par le même code que l'éditeur, puis annule par
- * l'annulation que la porte a rendue. La liste montre les bâtiments que CE téléphone a en base locale. Contrat : en-tête de
+ * serres collées (deux au sud, une plus longue au nord), chacune avec deux planches, les regroupe en un bâtiment par le même code que l'éditeur, puis annule par
+ * l'annulation que la porte a rendue. Les listes montrent les bâtiments et les planches que CE téléphone a en base locale. Contrat : en-tête de
  * e2e-synchro/grande-serre.e2e.ts. La section se crée ici : la page n'a rien à en savoir sans le paramètre.
  */
 import { regrouperEnModule } from '@planif/core/placement';
@@ -24,6 +24,7 @@ const SERRES = [
 export function brancherSectionGrandeSerre({ porte, fermeId, afficherErreur }: OptionsSectionGrandeSerre): void {
   const section = document.createElement('section');
   const liste = document.createElement('ul');
+  const planches = document.createElement('ul');
   let annulation: readonly ChangementPlacement[] = [];
   const bouton = (texte: string, action: () => Promise<readonly ChangementPlacement[]>): void => {
     const b = document.createElement('button');
@@ -49,6 +50,7 @@ export function brancherSectionGrandeSerre({ porte, fermeId, afficherErreur }: O
         return [
           { sorte: 'zone_creation', id: zone, valeurs: { nom, type_abri: 'serre' } },
           { sorte: 'batiment', id: crypto.randomUUID(), valeurs: { nom, type: 'serre_chapelle', longueur_m: longueur, largeur_m: 9.6 * chapelles, hauteur_m: 5, centre_x_m: x, centre_y_m: y, orientation_deg: 0, zone_id: zone, nb_chapelles: chapelles } },
+          ...[-1.5, 1.5].map((px, i): ChangementPlacement => ({ sorte: 'emplacement_creation', id: crypto.randomUUID(), valeurs: { zone_id: zone, code: `${nom} ${String(i + 1)}`, longueur_m: 30, largeur_m: 0.8, placement: { x: px, y: 2, orientation_deg: 0 } } })),
         ];
       }),
     ]),
@@ -62,7 +64,7 @@ export function brancherSectionGrandeSerre({ porte, fermeId, afficherErreur }: O
     return porte.placer(changementsDuModule(ferme, r, new Date().toISOString()));
   });
   bouton('Annuler le regroupement', () => porte.placer(annulation));
-  section.append(liste);
+  section.append(liste, planches);
   document.body.append(section);
   porte.surveiller<Readonly<Record<string, string | null>>>(
     { sql: 'SELECT id, nom, grille_detail AS grille FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY nom', parametres: [fermeId], tables: ['batiment'] },
@@ -75,6 +77,19 @@ export function brancherSectionGrandeSerre({ porte, fermeId, afficherErreur }: O
           li.dataset.nom = l.nom ?? '';
           li.dataset.grille = l.grille ?? '';
           li.textContent = l.nom ?? '';
+          return li;
+        }),
+      );
+    },
+  );
+  porte.surveiller<Readonly<Record<string, string | number | null>>>(
+    { sql: 'SELECT code, placement_x_m AS x, placement_y_m AS y FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL AND placement_x_m IS NOT NULL ORDER BY code', parametres: [fermeId], tables: ['emplacement'] },
+    (lignes) => {
+      planches.replaceChildren(
+        ...lignes.map((l) => {
+          const li = document.createElement('li');
+          li.dataset.testid = 'planche-locale';
+          li.textContent = `${String(l.code)} : ${String(l.x)} ; ${String(l.y)}`;
           return li;
         }),
       );

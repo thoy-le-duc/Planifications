@@ -14,8 +14,11 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { depuisRepereZone, lireGrilleDetail, regrouperEnModule, versRepereZone, type BatimentPourModule, type ModuleCree, type RepereZone, type ZonePourModule } from '@planif/core/placement';
+import type { EquipementAbri, TypeAbri } from '@planif/core';
+import { equipementsDeZone, validerEquipementsAbri, type ZoneAbri } from '@planif/core/abris';
 import type { ChangementPlacement, PorteDonnees } from '@planif/sync';
 
+const TYPES_ABRI: readonly TypeAbri[] = ['plein_champ', 'tunnel', 'serre', 'hors_sol'];
 type Ligne = Readonly<Record<string, unknown>>;
 const texte = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const nombre = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -42,6 +45,8 @@ export interface FermePourRegrouper {
   readonly zonesAvecHistorique: ReadonlySet<string>;
   /** T112c : zones qu'un événement d'état d'abri de la ferme désigne (annulations comprises) ; absent : aucune. */
   readonly zonesAvecEtatAbri?: ReadonlySet<string>;
+  /** T127 : le type d'abri et les équipements réglés de chaque zone (nuls : ceux du type) ; absent : rien de réglé. */
+  readonly abris?: ReadonlyMap<string, Pick<ZoneAbri, 'typeAbri' | 'equipementsAbri'>>;
 }
 
 /** Les lignes de la ferme `fermeId` dont le regroupement a besoin, non supprimées. Chaque requête filtre la ferme. */
@@ -52,7 +57,7 @@ export async function lireFermePourRegrouper(porte: Pick<PorteDonnees, 'lire'>, 
       `SELECT id, nom, type, centre_x_m, centre_y_m, orientation_deg, longueur_m, largeur_m, hauteur_m, nb_chapelles, nb_troncons, largeur_allee_m, grille_detail, zone_id
          FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL AND type IN ('serre_tunnel', 'serre_chapelle') AND nb_chapelles IS NOT NULL ORDER BY nom, id`,
     ),
-    lire('SELECT id, nom, zone_parente_id, chapelle_debut, chapelle_fin, troncon FROM zone WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
+    lire('SELECT id, nom, zone_parente_id, chapelle_debut, chapelle_fin, troncon, type_abri, equipements_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     lire('SELECT id, zone_id, placement_x_m, placement_y_m, orientation_deg FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
     lire('SELECT DISTINCT zone_id FROM assolement WHERE ferme_id = ? AND supprime_le IS NULL AND zone_id IS NOT NULL'),
     // T112c : l'historique d'état d'abri (le détail illisible ne désigne rien : json_extract n'est jamais appelé sur un texte qui n'est pas du JSON).
@@ -97,7 +102,16 @@ export async function lireFermePourRegrouper(porte: Pick<PorteDonnees, 'lire'>, 
     const [x, y, o] = [nombre(e.placement_x_m), nombre(e.placement_y_m), nombre(e.orientation_deg)];
     return [{ id, zoneId, placement: x === null || y === null || o === null ? null : { x, y, orientation_deg: o } }];
   });
+  const abris = new Map(
+    zones.flatMap((z): [string, Pick<ZoneAbri, 'typeAbri' | 'equipementsAbri'>][] => {
+      const [id, typeAbri] = [texte(z.id), TYPES_ABRI.find((t) => t === z.type_abri)];
+      if (id === null || typeAbri === undefined) return [];
+      const lus = z.equipements_abri == null ? null : validerEquipementsAbri(z.equipements_abri);
+      return [[id, { typeAbri, equipementsAbri: lus?.ok === true ? lus.valeur : null }]];
+    }),
+  );
   return {
+    abris,
     serres,
     zones: zonesLues,
     planches,
@@ -106,10 +120,28 @@ export async function lireFermePourRegrouper(porte: Pick<PorteDonnees, 'lire'>, 
   };
 }
 
+/**
+ * T127 : les équipements d'abri de la serre regroupée. Ceux réglés sur les serres d'avant s'ils sont les mêmes partout (une serre sans
+ * réglage a ceux de son type) ; `null` : rien n'était réglé ; 'differents' : ils ne se reprennent pas, l'aperçu le dit.
+ */
+export function equipementsDuModule(ferme: FermePourRegrouper, r: ModuleCree): readonly EquipementAbri[] | null | 'differents' {
+  const abris = r.avant.batiments.flatMap((b) => (b.zoneId === null ? [] : (ferme.abris?.get(b.zoneId) ?? [])));
+  if (abris.every((a) => a.equipementsAbri === null)) return null;
+  const [premiers = [], ...autres] = abris.map(equipementsDeZone);
+  return autres.every((l) => l.join() === premiers.join()) ? premiers : 'differents';
+}
+
 const pluriel = (n: number, un: string): string => `${String(n)} ${un}${n > 1 ? 's' : ''}`;
 
 /** L'aperçu : « 3 serres regroupées : 6 chapelles × 3 tronçons, 18 zones », puis les allées s'il y en a (« allées de 4,70 m ») ; T127 : celui du cœur pour une grille détaillée. */
-export function apercuDuModule(r: ModuleCree): string {
+export function apercuDuModule(r: ModuleCree, ferme?: FermePourRegrouper): string {
+  const forme = apercuDeLaForme(r);
+  return ferme !== undefined && equipementsDuModule(ferme, r) === 'differents'
+    ? `${forme} Équipements (ouvrants, portes, chauffage, voile) différents d’une serre à l’autre : à régler de nouveau sur la serre regroupée.`
+    : forme;
+}
+
+function apercuDeLaForme(r: ModuleCree): string {
   const b = r.batiment;
   // T127 : une grille détaillée se dit en clair : tronçons, allées, découpe.
   if (b.grilleDetail != null) return `${r.resume}.`;
@@ -142,8 +174,13 @@ export function refusDesZonesRetirees(ferme: FermePourRegrouper, r: ModuleCree):
 export function changementsDuModule(ferme: FermePourRegrouper, r: ModuleCree, instant: string): ChangementPlacement[] {
   const b = r.batiment;
   const tunnels = r.avant.batiments.every((x) => ferme.serres.find((s) => s.id === x.id)?.type === 'serre_tunnel');
+  const equipements = equipementsDuModule(ferme, r);
   const lot: ChangementPlacement[] = [
-    { sorte: 'zone_creation', id: r.zoneModule.id, valeurs: { nom: r.zoneModule.nom, type_abri: tunnels ? 'tunnel' : 'serre', zone_parente_id: r.zoneModule.parentId } },
+    {
+      sorte: 'zone_creation',
+      id: r.zoneModule.id,
+      valeurs: { nom: r.zoneModule.nom, type_abri: tunnels ? 'tunnel' : 'serre', zone_parente_id: r.zoneModule.parentId, ...(equipements === null || equipements === 'differents' ? {} : { equipements_abri: equipements }) },
+    },
     {
       sorte: 'batiment',
       id: b.id,
@@ -205,6 +242,8 @@ export function FicheModule(p: ProprietesFicheModule): ReactElement {
   const [etat, setEtat] = useState<{ readonly ferme: FermePourRegrouper } | { readonly echec: string } | null>(null);
   const [choisies, setChoisies] = useState<readonly string[]>([]);
   const [nom, setNom] = useState('');
+  // T127 : le lot s'écrit (plusieurs secondes sur une grande ferme) : la fiche reste, le dit, et ne se touche plus.
+  const [enCours, setEnCours] = useState(false);
   // Les identifiants du module, tirés une fois à l'ouverture de la fiche.
   const [ids] = useState(() => ({ batimentId: nouvelId(), zoneId: nouvelId() }));
   useEffect(() => {
@@ -236,7 +275,7 @@ export function FicheModule(p: ProprietesFicheModule): ReactElement {
   }, [ferme, choisies, nom, ids]);
   const refus = etat !== null && 'echec' in etat ? etat.echec : calcul !== null && 'refus' in calcul ? calcul.refus : null;
   const module = calcul !== null && 'module' in calcul ? calcul.module : null;
-  const possible = ferme !== null && module !== null && refus === null && nom.trim() !== '';
+  const possible = ferme !== null && module !== null && refus === null && nom.trim() !== '' && !enCours;
 
   return (
     <div className="pl-voile-modale">
@@ -248,7 +287,7 @@ export function FicheModule(p: ProprietesFicheModule): ReactElement {
         data-testid="fiche-module"
         className="pl-modale"
         onKeyDown={(e) => {
-          if (e.key === 'Escape') p.fermer();
+          if (e.key === 'Escape' && !enCours) p.fermer();
           if (e.key === 'Tab') {
             const tous = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCALISABLES)];
             const bout = e.shiftKey ? tous[0] : tous.at(-1);
@@ -299,7 +338,7 @@ export function FicheModule(p: ProprietesFicheModule): ReactElement {
         {ferme !== null && choisies.length < 2 && <p className="pl-aide">Cochez au moins deux serres.</p>}
         {module !== null && refus === null && (
           <p role="status" data-testid="apercu-module" data-zones={module.zones.length} className="pl-resume-serre">
-            {apercuDuModule(module)}
+            {enCours ? 'Regroupement en cours…' : apercuDuModule(module, ferme ?? undefined)}
           </p>
         )}
         {refus !== null && (
@@ -316,13 +355,14 @@ export function FicheModule(p: ProprietesFicheModule): ReactElement {
             onClick={() => {
               if (!possible) return;
               const lot = changementsDuModule(ferme, { ...module, batiment: { ...module.batiment, nom: nom.trim() }, zoneModule: { ...module.zoneModule, nom: nom.trim() } }, new Date().toISOString());
-              p.fermer();
-              void p.ecrire(lot);
+              setEnCours(true);
+              // Un refus de la porte se lit dans l'éditeur.
+              void p.ecrire(lot).finally(p.fermer);
             }}
           >
             Regrouper
           </button>
-          <button type="button" className="pl-bouton" onClick={p.fermer}>
+          <button type="button" className="pl-bouton" disabled={enCours} onClick={p.fermer}>
             Annuler
           </button>
         </div>

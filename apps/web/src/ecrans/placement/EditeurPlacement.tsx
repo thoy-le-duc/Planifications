@@ -493,6 +493,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   const champAdresse = useRef<HTMLInputElement>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
+  const [defait, setDefait] = useState(false);
   const [dernier, setDernier] = useState<Enregistrement | null>(null);
   const [tuilesEnErreur, setTuilesEnErreur] = useState<ReadonlySet<string>>(() => new Set());
   const [taille, setTaille] = useState<{ readonly w: number; readonly h: number }>(TAILLE_PAR_DEFAUT);
@@ -1106,6 +1107,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   async function defaire(entree: Enregistrement | undefined): Promise<void> {
     if (entree === undefined || occupe) return;
     setOccupe(true);
+    setDefait(true);
     setErreur(null);
     try {
       await porte.placer(entree.annulation);
@@ -1114,12 +1116,14 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
       console.error('Annulation impossible', e);
       setErreur(`Rien n’a été annulé : ${messageDe(e)}`);
       setOccupe(false);
+      setDefait(false);
       return;
     }
     pile.current = pile.current.filter((x) => x !== entree);
     setDernier((n) => (n === entree ? null : n));
     await relireApresEcriture();
     setOccupe(false);
+    setDefait(false);
   }
 
   /** Écrit un lot hors du brouillon (l'origine, T97 : un retrait) ; « Annuler l'enregistrement » le défait. */
@@ -1542,6 +1546,8 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
       >
         Annuler l’enregistrement
       </button>
+    ) : defait ? (
+      <p role="status">Annulation en cours…</p>
     ) : null;
   // T90, T95, T97 : ce que « Dupliquer », « Importer un plan » et le retrait (morceau de la zone) reçoivent, un seul tableau : poser au
   // brouillon, puis écrire un lot hors du brouillon (son annulation gardée), lire la ferme ouverte, l'état non enregistré (T97 : le retrait attend).

@@ -8,7 +8,7 @@
  * (`toISOString()`), jsonb et tableaux en texte JSON. C'est aussi le format des `donnees`
  * envoyées à POST /sync/upload.
  */
-import type { Evenement, GenerateurId, GenreSurface, Id, SorteArbre, TypeBatiment } from '@planif/core';
+import type { EquipementAbri, Evenement, GenerateurId, GenreSurface, Id, SorteArbre, TypeBatiment } from '@planif/core';
 import type { GrilleDetail } from '@planif/core/placement';
 
 export interface TransactionLocale {
@@ -212,6 +212,8 @@ export interface ValeursZoneCreation {
   readonly chapelle_debut?: number | null;
   readonly chapelle_fin?: number | null;
   readonly troncon?: number | null;
+  /** T127 : équipements d'abri d'une zone créée (repris des serres regroupées) ; absents ou null : ceux du type d'abri. Jamais sur une zone enregistrée. */
+  readonly equipements_abri?: readonly EquipementAbri[] | null;
 }
 
 /**

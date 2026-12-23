@@ -13,7 +13,13 @@ export interface BandeContinue extends Etendue {
 /** Tolérance des bords (m) : l'imprécision des flottants. */
 const EPSILON_M = 1e-6;
 
-/** Les bandes d'une forme, en millimètres : deux cases qui bordent toutes deux une allée ne font qu'une bande, allée comprise. */
+/**
+ * Jusqu'à 20 cm du bout de son tronçon, une case touche l'allée (en millimètres) : un relevé ne tombe pas au centimètre, et quelques
+ * centimètres de moins ne font pas un trou dans le toit. Au-delà, la chapelle est vraiment raccourcie.
+ */
+export const TOUCHE_ALLEE_MM = 200;
+
+/** Les bandes d'une forme, en millimètres : deux cases qui touchent toutes deux une allée ne font qu'une bande, allée comprise. */
 export function bandesDeForme({ troncons, cases }: FormeDetaillee): BandeContinue[] {
   const bandes: BandeContinue[] = [];
   (cases[0] ?? []).forEach((_, c) => {
@@ -21,7 +27,8 @@ export function bandesDeForme({ troncons, cases }: FormeDetaillee): BandeContinu
       const k = cases[i]?.[c];
       if (k == null) return;
       const derniere = bandes.at(-1);
-      const suit = derniere?.chapelle === c + 1 && k.debut === t.debut && derniere.fin === troncons[i - 1]?.fin;
+      const precedent = troncons[i - 1];
+      const suit = derniere?.chapelle === c + 1 && precedent !== undefined && cases[i - 1]?.[c] != null && k.debut - t.debut <= TOUCHE_ALLEE_MM && precedent.fin - derniere.fin <= TOUCHE_ALLEE_MM;
       if (suit) bandes.pop();
       bandes.push({ chapelle: c + 1, debut: suit ? derniere.debut : k.debut, fin: k.fin });
     });

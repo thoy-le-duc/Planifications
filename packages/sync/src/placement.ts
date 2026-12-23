@@ -16,7 +16,7 @@
  * DELETE). Les messages de rejet sont en français (ceux du cœur pour ses règles).
  */
 import { identifiantNormalise, instantNormalise, TAILLE_MAX_PAR_LOT, TYPES_BATIMENT, validerPlacement, validerPositionVanne } from '@planif/core';
-import { exigerFinDAppel, exigerPlacesGardees, modulesTouches, placerEmplacementCreation, placerZoneCreation, type FinDAppel } from './placement-creation.ts';
+import { exigerFinDAppel, exigerOrigine, exigerPlacesGardees, modulesTouches, placerEmplacementCreation, placerZoneCreation, type FinDAppel } from './placement-creation.ts';
 import { exigerPlafondArbres, exigerRangementVide, placerElementPlan } from './plan-chemins.ts';
 import type { BaseLocale, ChangementPlacement, PointPlacement, TransactionLocale, ValeursBatiment } from './types.ts';
 
@@ -27,6 +27,8 @@ export interface ContextePlacement {
   readonly fermeId: string;
   readonly utilisateurId: string;
   readonly maintenant: () => Date;
+  /** T127 : posée par `ecrirePlacement`, une par appel. */
+  readonly memoire?: { origine: boolean };
 }
 
 /** Colonnes d'un bâtiment que `placer` écrit. */
@@ -83,12 +85,6 @@ async function verifierGerant(tx: TransactionLocale, ctx: ContextePlacement): Pr
     lignes = [];
   }
   if (lignes.length === 0) throw new Error(SEUL_LE_GERANT);
-}
-
-/** Décision du chef (T28s) : aucun placement tant que l'origine du plan de la ferme n'est pas posée. */
-async function exigerOrigine(tx: TransactionLocale, ctx: ContextePlacement): Promise<void> {
-  const [ferme] = await lire<{ o: unknown }>(tx, 'SELECT origine_plan AS o FROM ferme WHERE id = ?', [ctx.fermeId]);
-  if (ferme === undefined || ferme.o === null) throw new Error('Posez d’abord le point de départ du plan de la ferme (son origine), avant d’y placer des éléments.');
 }
 
 /** La ferme de la porte a-t-elle un placement (bâtiment, zone avec contour, emplacement ou vanne placés, chemin ou point du plan (T61), arbre ou surface (T111), non supprimés) ? */
@@ -200,32 +196,46 @@ async function placerZone(tx: TransactionLocale, ctx: ContextePlacement, id: str
   return { sorte: 'zone', id, contour: Array.isArray(avant) ? (avant as PointPlacement[]) : null };
 }
 
-async function placerEmplacement(
-  tx: TransactionLocale,
-  ctx: ContextePlacement,
-  id: string,
-  placement: { readonly x: number; readonly y: number; readonly orientation_deg: number } | null,
-): Promise<ChangementPlacement> {
-  const [e] = await lire<{ ferme_id: unknown; x: unknown; y: unknown; o: unknown }>(
+type ChangementEmplacement = Extract<ChangementPlacement, { readonly sorte: 'emplacement' }>;
+
+/**
+ * Place des emplacements DISTINCTS (identifiants normalisés) de la ferme : une lecture et une écriture pour tous (T127 : chaque requête est
+ * un aller-retour avec la base du téléphone, et une grande serre a cent planches). Mêmes contrôles que pour un seul, dans l'ordre du lot.
+ * Rend l'annulation de chacun, dans le même ordre.
+ */
+async function placerEmplacements(tx: TransactionLocale, ctx: ContextePlacement, lot: readonly ChangementEmplacement[]): Promise<ChangementPlacement[]> {
+  const lus = await lire<{ id: string; ferme_id: unknown; x: unknown; y: unknown; o: unknown }>(
     tx,
-    'SELECT ferme_id, placement_x_m AS x, placement_y_m AS y, orientation_deg AS o FROM emplacement WHERE id = ?',
-    [id],
+    'SELECT id, ferme_id, placement_x_m AS x, placement_y_m AS y, orientation_deg AS o FROM emplacement WHERE id IN (SELECT value FROM json_each(?))',
+    [JSON.stringify(lot.map((c) => c.id))],
   );
-  if (e?.ferme_id !== ctx.fermeId) throw new Error('Emplacement introuvable dans cette ferme.');
-  const ligne = { placement_x_m: placement?.x ?? null, placement_y_m: placement?.y ?? null, orientation_deg: placement?.orientation_deg ?? null };
-  const r = validerPlacement({ table: 'emplacement', ligne });
-  if (!r.ok) throw new Error(r.erreur.message);
-  if (placement !== null) await exigerOrigine(tx, ctx);
-  await tx.execute('UPDATE emplacement SET placement_x_m = ?, placement_y_m = ?, orientation_deg = ?, modifie_le = ? WHERE id = ?', [
-    r.valeur.placement_x_m,
-    r.valeur.placement_y_m,
-    r.valeur.orientation_deg,
-    ctx.maintenant().toISOString(),
-    id,
-  ]);
-  const place = typeof e.x === 'number' && typeof e.y === 'number' && typeof e.o === 'number';
-  return { sorte: 'emplacement', id, placement: place ? { x: e.x as number, y: e.y as number, orientation_deg: e.o as number } : null };
+  const parId = new Map(lus.map((e) => [e.id, e]));
+  const ecrits: (readonly [string, number | null, number | null, number | null])[] = [];
+  const annulation: ChangementPlacement[] = [];
+  for (const { id, placement } of lot) {
+    const e = parId.get(id);
+    if (e?.ferme_id !== ctx.fermeId) throw new Error('Emplacement introuvable dans cette ferme.');
+    const r = validerPlacement({ table: 'emplacement', ligne: { placement_x_m: placement?.x ?? null, placement_y_m: placement?.y ?? null, orientation_deg: placement?.orientation_deg ?? null } });
+    if (!r.ok) throw new Error(r.erreur.message);
+    if (placement !== null) await exigerOrigine(tx, ctx);
+    ecrits.push([id, r.valeur.placement_x_m, r.valeur.placement_y_m, r.valeur.orientation_deg]);
+    const place = typeof e.x === 'number' && typeof e.y === 'number' && typeof e.o === 'number';
+    annulation.push({ sorte: 'emplacement', id, placement: place ? { x: e.x as number, y: e.y as number, orientation_deg: e.o as number } : null });
+  }
+  const instant = ctx.maintenant().toISOString();
+  for (let i = 0; i < ecrits.length; i += PLACES_PAR_ECRITURE) {
+    const part = ecrits.slice(i, i + PLACES_PAR_ECRITURE);
+    const colonne = (rang: number): string => `(SELECT json_extract(value, '$[${String(rang)}]') FROM json_each(?1) WHERE json_extract(value, '$[0]') = emplacement.id)`;
+    await tx.execute(
+      `UPDATE emplacement SET placement_x_m = ${colonne(1)}, placement_y_m = ${colonne(2)}, orientation_deg = ${colonne(3)}, modifie_le = ?2
+        WHERE ferme_id = ?3 AND id IN (SELECT json_extract(value, '$[0]') FROM json_each(?1))`,
+      [JSON.stringify(part), instant, ctx.fermeId],
+    );
+  }
+  return annulation;
 }
+/** Emplacements par requête d'écriture : chacun y cherche sa place dans la liste. */
+const PLACES_PAR_ECRITURE = 100;
 
 /** T57 : pose (ou retire du plan) une vanne de la ferme, non supprimée ; position validée par le cœur. */
 async function placerVanne(tx: TransactionLocale, ctx: ContextePlacement, id: string, position: { readonly x: number; readonly y: number } | null): Promise<ChangementPlacement> {
@@ -264,6 +274,8 @@ async function placerOrigine(
   const change = avant === null ? origine !== null : avant.latitude !== origine?.latitude || avant.longitude !== origine.longitude;
   // Décision du chef (T28s) : l'origine ne se pose, ne se déplace ni ne s'efface tant qu'un placement existe.
   if (change && (await aUnPlacement(tx, ctx))) throw new Error('Le point de départ du plan (son origine) ne se déplace ni ne s’efface tant que des éléments sont placés.');
+  // Relue au prochain placement de l'appel.
+  if (ctx.memoire !== undefined) ctx.memoire.origine = false;
   // Seule l'origine change : le serveur refuse toute autre colonne de la ferme.
   await tx.execute('UPDATE ferme SET origine_plan = ? WHERE id = ?', [origine === null ? null : JSON.stringify({ latitude: origine.latitude, longitude: origine.longitude }), ctx.fermeId]);
   return { sorte: 'origine', origine: avant };
@@ -283,7 +295,7 @@ function appliquer(tx: TransactionLocale, ctx: ContextePlacement, c: ChangementP
     case 'zone':
       return placerZone(tx, ctx, id, c.contour);
     case 'emplacement':
-      return placerEmplacement(tx, ctx, id, c.placement);
+      return placerEmplacements(tx, ctx, [{ ...c, id }]).then(([a]) => a ?? fautif('Emplacement introuvable dans cette ferme.'));
     case 'origine':
       return placerOrigine(tx, ctx, c.origine);
     case 'vanne':
@@ -305,19 +317,40 @@ function appliquer(tx: TransactionLocale, ctx: ContextePlacement, c: ChangementP
   return Promise.reject(new Error('Changement de placement inconnu.'));
 }
 
+/** Les placements d'emplacements qui se suivent à partir de `i`, tous distincts : ils s'écrivent ensemble. */
+function emplacementsDaffilee(changements: readonly ChangementPlacement[], i: number): ChangementEmplacement[] {
+  const vus = new Map<string, ChangementEmplacement>();
+  for (const c of changements.slice(i)) {
+    if (c.sorte !== 'emplacement') break;
+    const id = identifiantNormalise(c.id) ?? fautif('Identifiant invalide : rien n’est écrit.');
+    if (vus.has(id)) break;
+    vus.set(id, { ...c, id });
+  }
+  return [...vus.values()];
+}
+
 /**
  * Écrit `changements` (non vide, ECRITURES_MAX_PAR_LOT au plus : vérifié par la porte) en UNE
  * transaction locale ; rend l'annulation. Un rejet n'écrit rien.
  */
-export async function ecrirePlacement(base: BaseLocale, ctx: ContextePlacement, changements: readonly ChangementPlacement[]): Promise<ChangementPlacement[]> {
+export async function ecrirePlacement(base: BaseLocale, contexte: ContextePlacement, changements: readonly ChangementPlacement[]): Promise<ChangementPlacement[]> {
   // Comme ecrireEnsemble : un envoi trop lourd serait refusé par le serveur, rejet avant d'ouvrir quoi que ce soit.
   if (new TextEncoder().encode(JSON.stringify(changements)).length > TAILLE_MAX_PAR_LOT) throw new Error('Trop de changements à la fois : placez-les en plusieurs fois.');
   return base.writeTransaction(async (tx) => {
+    const ctx: ContextePlacement = { ...contexte, memoire: { origine: false } };
     await verifierGerant(tx, ctx);
     const annulation: ChangementPlacement[] = [];
     // T112c : grille des modules et chevauchement des zones, vérifiés une fois tout l'appel écrit, comme le serveur en fin de lot.
     const fin: FinDAppel = { zones: [], modules: [] };
-    for (const c of changements) annulation.unshift(await appliquer(tx, ctx, c, fin));
+    for (let i = 0; i < changements.length; ) {
+      const c = changements[i];
+      if (c === undefined) break;
+      const faites = c.sorte === 'emplacement' ? await placerEmplacements(tx, ctx, emplacementsDaffilee(changements, i)) : [await appliquer(tx, ctx, c, fin)];
+      annulation.push(...faites);
+      i += faites.length;
+    }
+    // La dernière écriture se défait en premier.
+    annulation.reverse();
     await exigerFinDAppel(tx, ctx, fin);
     // T111 : le plafond se compte une fois tout l'appel écrit (retirer puis poser dans le même appel est permis), comme le serveur.
     if (changements.some((c) => c.sorte === 'arbre')) await exigerPlafondArbres(tx, ctx);

@@ -10,6 +10,8 @@
  * qu'aucune case ne manque, la grille est simple (les trois nombres) ; sinon le bâtiment porte son détail (./grille-detail.ts).
  * Conditions : les chapelles tombent les unes en face des autres sans vide entre elles, au moins une serre tient chaque tronçon d'un bout
  * à l'autre, et la serre est d'un seul tenant. Un refus nomme la serre qui gêne.
+ * Une chapelle qui s'arrête à 20 cm au plus du bout de son tronçon garde sa vraie longueur mais touche l'allée (./grille-emprise.ts) : elle
+ * n'est ni annoncée raccourcie, ni découverte au-dessus de l'allée.
  * Tolérance : 1 cm sur les positions et longueurs, 1 mm sur la largeur de chapelle, 0,01° sur l'orientation (au demi-tour près : une
  * serre posée tête-bêche a le même axe ; ses cases sont replacées par leur position réelle).
  *
@@ -19,7 +21,7 @@
 import type { SousZoneDeSerre } from './bandes.ts';
 import { GRILLE_SERRE, casesDeSerre, comparerNoms, dimensionsGrille, enMm, formeDetaillee, type CaseSerre } from './cases.ts';
 import type { ExceptionDeCase, GrilleDetail } from './grille-detail.ts';
-import { bandesDeForme, placeDansLaGrille, tourDesBandes } from './grille-emprise.ts';
+import { TOUCHE_ALLEE_MM, bandesDeForme, placeDansLaGrille, tourDesBandes } from './grille-emprise.ts';
 import { alleeMoyenne, validerGrilleDetail } from './grille-regles.ts';
 import { depuisRepereZone, versRepereZone, type RepereZone } from './repere.ts';
 import { PLAFONDS_BATIMENT } from './validation.ts';
@@ -309,9 +311,12 @@ function valeurs(l: readonly number[], ecrire: (v: number) => string): string {
 
 /** L'aperçu d'une grille détaillée, en clair. */
 function resumeDetaille(nbSerres: number, chapelles: number, d: GrilleDetail, nbZones: number): string {
+  // À 20 cm près, une chapelle va d'un bout à l'autre : rien à en dire.
+  const raccourcie = (e: ExceptionDeCase): boolean =>
+    e.longueur_m > 0 && Math.max(enMm(e.debut_m), enMm(d.troncons_m[e.troncon - 1] ?? 0) - enMm(e.debut_m) - enMm(e.longueur_m)) > TOUCHE_ALLEE_MM;
   const compter = (absentes: boolean): number => {
     const vues = new Set<number>();
-    for (const e of d.exceptions) if ((e.longueur_m === 0) === absentes) for (let c = e.chapelle_debut; c <= e.chapelle_fin; c++) vues.add(c);
+    for (const e of d.exceptions) if (absentes ? e.longueur_m === 0 : raccourcie(e)) for (let c = e.chapelle_debut; c <= e.chapelle_fin; c++) vues.add(c);
     return vues.size;
   };
   const [absentes, courtes] = [compter(true), compter(false)];
@@ -431,7 +436,7 @@ function assembler(serres: readonly Serre[], repere: RepereZone, largeurChapelle
     }
     const bas = Math.min(...g.map((c) => c.bas));
     const haut = Math.max(...g.map((c) => c.haut));
-    if (!g.some((c) => proches(c.bas, bas) && proches(c.haut, haut))) {
+    if (!g.some((c) => proches(c.bas, bas, TOUCHE_ALLEE_MM / 1000 + 0.0005) && proches(c.haut, haut, TOUCHE_ALLEE_MM / 1000 + 0.0005))) {
       const [a, b] = [g.find((c) => c.bas === bas), g.find((c) => c.haut === haut)];
       const noms = [a, b].flatMap((c) => (c === undefined ? [] : [nomme(c.serre)]));
       return { refus: `${noms.join(' et ')} sont côte à côte mais ne sont pas alignées : l’une commence avant, l’autre finit après. Au moins une serre doit tenir le tronçon d’un bout à l’autre.` };
