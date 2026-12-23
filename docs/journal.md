@@ -2,6 +2,36 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-23 (soir) — La ferme ressemble à la vraie (T127, T133, T122c, T132, T134, T135)
+
+- **Fait** : une grande serre est un seul bâtiment, allées dedans (T127) ; la route communale et les chemins ne se ressemblent plus et chacun roule au bon endroit (T133) ; marcher dans les allées (T122c). `main` était rouge depuis T122a : déroulé, vol de caméra et ouverture de la 3D remis au large de leurs bornes (T132, T134, T135). En production, par l'atelier : les deux grandes serres regroupées, la route et les chemins retracés d'après la vue aérienne ; 237 planches à moins de 1 mm de leur place.
+- **Décidé** : budget du morceau 3D 225 → 227 Kio (T127). Avant toute capture montrée à Théophane, la 3D se regarde avec sa vraie ferme, sur la machine de travail seulement. Une zone qui a un historique d'état d'abri devient celle de la serre regroupée (à porter dans l'appli : T131).
+- **Bloquant** : aucun. Erreurs du jour : T122a fusionné sans regarder la CI de `main` ensuite ; une répétition d'écriture sans le journal de la ferme (23 refus, archivés) ; deux mails d'échec de Vercel, causés par les branches de sortie de l'atelier (corrigé).
+
+## 2026-12-23 — La 3D devient l'outil de travail (T119, T120, T122a, T122b, T126, T126b)
+
+- **Fait** : planter depuis la 3D (T119) ; aller en avril et voir ce qui est à prévoir, grammes et mottes compris (T120) ; vraies silhouettes de cultures (T122a) ; lumière et toucher précis (T122b) ; vol de caméra et déroulé plus rapides (T126, T126b). Les planches se dessinaient plusieurs fois l'une sur l'autre (deux clés React identiques) : corrigé, 15 dessins au lieu de 17 en démo.
+- **Décidé** : budget du morceau 3D porté de 216,5 à 225 Kio, pour les silhouettes ; le démarrage ne bouge pas. Bornes de dessin relevées sur le mesuré dans T122a, bornes de temps inchangées. L'e2e de T119 lit la caméra une fois la dernière image affichée : le tap raté en CI venait du test.
+- **Bloquant** : fluidité non vérifiée sur un vrai iPhone 15.
+
+## 2026-12-23 — Comptes, dictée et calcul (T105, T124, T124b, T125, T129)
+
+- **Fait** : dicter au champ et valider d'un tap (T105) ; un salarié rejoint par un lien (T124), se reconnecte sans risque sur un téléphone partagé (T124b), se retire de la ferme (T125) ; les travaux de la semaine se calculent deux fois plus vite, mêmes résultats (T129).
+- **Décidé** : la limite de 60 ms du calcul n'est pas relevée. Elle échouait par moments (63 ms) parce que le code était vraiment au ras.
+- **Bloquant** : `DEEPSEEK_API_KEY` à saisir par Théophane dans Vercel pour la dictée ; réglages de sauvegarde absents, donc aucune sauvegarde faite.
+
+## 2026-12-23 — Atelier : arbres, bassins et cours écrits en production
+
+- **Fait** : à la demande de Théophane, 514 arbres, 3 bassins et 3 cours posés d'après ses photos de drone et la vue aérienne (#336, #337). Relecture après écriture : 28 bâtiments, 41 zones, 237 planches et 14 chemins toujours là.
+- **Décidé** : l'atelier accepte un plan « complément » qui n'ajoute que des lignes neuves et refuse tout identifiant déjà présent.
+- **Bloquant** : rien.
+
+## 2026-12-23 — Vercel refusait la mise en ligne
+
+- **Fait** : l'offre gratuite accepte 100 déploiements par 24 h, et chaque envoi sur une branche en créait deux. Seule `main` se déploie désormais (#339).
+- **Décidé** : plus d'aperçu par branche. Les captures dans `docs/suivi/` en tiennent lieu.
+- **Bloquant** : tant que le quota n'est pas libéré, l'appli reste sur la version du 23 décembre au matin.
+
 ## 2026-12-22 — Session accélérée (décision de Théophane)
 
 - **Fait** : T122 découpé en T122a (cultures), T122b (lumière, iPhone), T122c (caméra) ; T124 écrit (accès des salariés).
