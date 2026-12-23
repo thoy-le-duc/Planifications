@@ -6,6 +6,8 @@
  * ferme visée, qui n'est jamais dans le dépôt) : il ne s'ouvre que pour cette ferme.
  * Garde-fous : chaque table écrite doit n'avoir aucune ligne vivante dans la ferme ; rien n'est supprimé. Un plan
  * marqué `complement` s'ajoute à ce qui existe, à condition qu'aucun de ses identifiants ne soit déjà pris.
+ * Un plan à `lots` modifie l'existant (regroupement de serres) : chaque ligne touchée doit être vivante et avoir exactement
+ * les valeurs d'avant notées dans le plan, sinon rien n'est écrit. Un lot part en un seul envoi, comme depuis le téléphone.
  * N'affiche que des comptes et les motifs de refus.
  * Usage : DATABASE_URL_PRODUCTION=… node apps/api/scripts/atelier-ecrire.ts <plan.enc>
  */
@@ -19,7 +21,24 @@ import { emettreJetonAcces, genererCleSignature, type ExpediteurCourriel } from 
 type Ligne = Record<string, unknown>;
 /** Tables écrites, dans l'ordre d'envoi : zones (parentes d'abord), bâtiments, planches, chemins, arbres, surfaces. Chacune facultative. */
 const TABLES = [['zones', 'zone'], ['batiments', 'batiment'], ['emplacements', 'emplacement'], ['chemins', 'chemin'], ['arbres', 'arbre'], ['surfaces', 'surface_plan']] as const;
-type Plan = Partial<Record<(typeof TABLES)[number][0], Ligne[]>> & { /** Ajout à des tables déjà remplies : lignes neuves seulement. */ readonly complement?: true };
+interface Ecriture {
+  readonly op: 'PUT' | 'PATCH';
+  readonly table: string;
+  readonly id: string;
+  readonly donnees: Ligne;
+}
+interface Lot {
+  readonly nom: string;
+  readonly ecritures: readonly Ecriture[];
+  /** Valeurs attendues en base avant l'écriture, pour chaque ligne modifiée. */
+  readonly avant: readonly { readonly table: string; readonly id: string; readonly valeurs: Ligne }[];
+}
+type Plan = Partial<Record<(typeof TABLES)[number][0], Ligne[]>> & {
+  /** Ajout à des tables déjà remplies : lignes neuves seulement. */
+  readonly complement?: true;
+  /** Modifications de l'existant ; un tel plan n'a rien d'autre. */
+  readonly lots?: readonly Lot[];
+};
 
 const url = process.env.DATABASE_URL_PRODUCTION;
 if (url === undefined || url === '') throw new Error('DATABASE_URL_PRODUCTION absente');
@@ -70,23 +89,59 @@ const expediteur: ExpediteurCourriel = { envoyer: () => Promise.resolve() };
 const app = creerApp({ db: drizzle(pool), expediteur, cles, emetteur: EMETTEUR, audience: AUDIENCE, maintenant: () => new Date(), envoisMaxParMinute: 1_000 });
 const jeton = await emettreJetonAcces({ cles, emetteur: EMETTEUR, audience: AUDIENCE }, String(gerant.utilisateur_id), new Date());
 
-const ecriture = (table: string, l: Ligne): { op: 'PUT'; table: string; id: string; donnees: Ligne } => {
+const ecriture = (table: string, l: Ligne): Ecriture => {
   const donnees: Ligne = {};
   for (const [k, v] of Object.entries(l)) if (!['id', 'cree_le', 'modifie_le'].includes(k)) donnees[k] = v;
   donnees.ferme_id = fermeId;
   return { op: 'PUT', table, id: String(l.id), donnees };
 };
 const ecritures = ecrites.flatMap(([cle, t]) => (plan[cle] ?? []).map((l) => ecriture(t, l)));
+const lots = plan.lots ?? [];
+if (lots.length > 0 && ecritures.length > 0) throw new Error('un plan à lots ne porte rien d’autre : rien n’est écrit');
+
+/** Même valeur, que la base rende un nombre en texte ou un objet JSON. */
+const forme = (v: unknown): string => {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'object') return JSON.stringify(v);
+  const t = typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : '?';
+  return t.trim() !== '' && Number.isFinite(Number(t)) ? String(Number(t)) : t;
+};
+const connues = new Set<string>(TABLES.map(([, t]) => t));
+for (const lot of lots) {
+  if (lot.ecritures.length === 0 || lot.ecritures.length > 500 || lot.ecritures.some((e) => !connues.has(e.table))) throw new Error('lot vide, trop gros ou table inconnue : rien n’est écrit');
+  const attendues = new Map(lot.avant.map((x) => [x.id, x]));
+  for (const e of lot.ecritures) {
+    const ligne = (await q(`SELECT * FROM ${e.table} WHERE id = $1`, [e.id]))[0];
+    if (e.op === 'PUT') {
+      if (ligne !== undefined) throw new Error(`une ligne neuve de ${e.table} existe déjà : rien n'est écrit`);
+      continue;
+    }
+    const attendue = attendues.get(e.id);
+    if (ligne === undefined || attendue === undefined) throw new Error(`une ligne de ${e.table} manque : rien n'est écrit`);
+    if (ligne.ferme_id !== fermeId || ligne.supprime_le !== null || Object.keys(e.donnees).some((k) => !(k in attendue.valeurs)) || Object.entries(attendue.valeurs).some(([k, v]) => forme(ligne[k]) !== forme(v))) {
+      throw new Error(`une ligne de ${e.table} a changé depuis la préparation du plan : rien n'est écrit`);
+    }
+  }
+}
+
 let refus = 0;
-for (let i = 0; i < ecritures.length; i += 100) {
-  const lot = ecritures.slice(i, i + 100);
+async function envoyer(nom: string, lot: readonly Ecriture[]): Promise<boolean> {
   const res = await app.request('/sync/upload', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${jeton}` }, body: JSON.stringify({ ecritures: lot }) });
   const corps = (await res.json()) as { refus?: { id: string; motif: string }[] };
   const r = corps.refus ?? [];
   refus += r.length;
-  console.log(`lot ${String(i / 100 + 1)} : statut ${String(res.status)}, ${String(lot.length - r.length)} acceptées, ${String(r.length)} refusées`);
-  for (const x of r) console.log(`  refus ${ecritures.find((e) => e.id === x.id)?.table ?? '?'} : ${x.motif}`);
-  if (res.status !== 200) break;
+  console.log(`${nom} : statut ${String(res.status)}, ${String(lot.length - r.length)} acceptées, ${String(r.length)} refusées`);
+  for (const x of r) console.log(`  refus ${lot.find((e) => e.id === x.id)?.table ?? '?'} : ${x.motif}`);
+  if (res.status !== 200) refus += 1;
+  return res.status === 200;
+}
+for (let i = 0; i < ecritures.length; i += 100) {
+  if (!(await envoyer(`lot ${String(i / 100 + 1)}`, ecritures.slice(i, i + 100)))) break;
+}
+for (const [i, lot] of lots.entries()) {
+  const ecrits = lot.ecritures.map((e) => (e.op === 'PUT' ? { ...e, donnees: { ...e.donnees, ferme_id: fermeId } } : e));
+  // Un lot refusé, même en partie, arrête tout : le suivant ne part pas.
+  if (!(await envoyer(`lot ${String(i + 1)}`, ecrits)) || refus > 0) break;
 }
 for (const [, t] of TABLES) {
   const n = Number((await q(`SELECT count(*)::int AS n FROM ${t} WHERE ferme_id = $1 AND supprime_le IS NULL`, [fermeId]))[0]?.n ?? -1);
