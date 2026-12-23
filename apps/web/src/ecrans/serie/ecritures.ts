@@ -219,6 +219,13 @@ function nouvelleOccupation(ctx: ContexteEcriture, id: string, serieId: string, 
 
 /** Création : INSERT serie puis une INSERT occupation par planche. Rend l'id de la série. */
 export async function creerSerie(ctx: ContexteEcriture, s: SerieAEcrire): Promise<string> {
+  const { id, ordres } = preparerCreation(ctx, s);
+  await ctx.porte.ecrireEnsemble(ordres);
+  return id;
+}
+
+/** Les ordres d'une création, pour l'écrire dans une transaction avec autre chose (dictée, T105). */
+export function preparerCreation(ctx: ContexteEcriture, s: SerieAEcrire): { readonly id: string; readonly ordres: readonly OrdreEcriture[] } {
   const iso = ctx.maintenant().toISOString();
   const nouvelId = generateur(ctx.maintenant);
   const id = nouvelId();
@@ -239,8 +246,7 @@ export async function creerSerie(ctx: ContexteEcriture, s: SerieAEcrire): Promis
     occupationValide(o, lue, true);
     ordres.push(inserer('occupation', o));
   }
-  await ctx.porte.ecrireEnsemble(ordres);
-  return id;
+  return { id, ordres };
 }
 
 /**
@@ -296,8 +302,14 @@ export async function modifierSerie(ctx: ContexteEcriture, serieId: string, s: S
  * comme T24). Rien si elle est déjà supprimée.
  */
 export async function supprimerSerieCreee(ctx: ContexteEcriture, serieId: string): Promise<null> {
+  const ordres = await ordresSuppression(ctx, serieId);
+  if (ordres.length > 0) await ctx.porte.ecrireEnsemble(ordres);
+  return null;
+}
+
+export async function ordresSuppression(ctx: ContexteEcriture, serieId: string): Promise<readonly OrdreEcriture[]> {
   const courant = await lireEtatSerie(ctx.porte, serieId);
-  if (courant === null) return null;
+  if (courant === null) return [];
   const iso = ctx.maintenant().toISOString();
   const ordres: OrdreEcriture[] = [];
   const o = mettreAJour('serie', courant.serie, { supprime_le: courant.serie.supprime_le ?? iso }, iso);
@@ -306,8 +318,7 @@ export async function supprimerSerieCreee(ctx: ContexteEcriture, serieId: string
     const x = mettreAJour('occupation', occ, { supprime_le: occ.supprime_le ?? iso }, iso);
     if (x !== null) ordres.push(x);
   }
-  if (ordres.length > 0) await ctx.porte.ecrireEnsemble(ordres);
-  return null;
+  return ordres;
 }
 
 /**

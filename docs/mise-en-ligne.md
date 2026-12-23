@@ -42,6 +42,9 @@ Chaque variable est détaillée à l'étape où tu la poses. Ce tableau est la l
 | `SMTP_PORT` | facultative | rien : 587 par défaut, c'est le bon |
 | `SMTP_SECURITE` | facultative | rien : `starttls` par défaut, c'est le bon |
 | `CORS_ORIGINES` | facultative | rien : appli et API sont sur la même adresse |
+| `DEEPSEEK_API_KEY` | facultative (Vercel) | la clé de l'assistant de dictée (étape 11) ; sans elle, l'onglet Dicter le dit et tout le reste marche |
+| `DEEPSEEK_URL` | facultative | rien : `https://api.deepseek.com` par défaut |
+| `DEEPSEEK_MODELE` | facultative | rien : `deepseek-flash` par défaut ; à poser seulement si DeepSeek retire ce nom |
 | `VITE_API_URL` | construction (Vercel) | **vide** ou absente : l'appli appelle `/api` sur sa propre adresse (étape 5) |
 | `VITE_POWERSYNC_URL` | construction (Vercel) | l'adresse de ton instance PowerSync (étapes 3 et 5) |
 | `PORT` | ne pas poser | sert en local seulement, Vercel l'ignore |
@@ -331,7 +334,7 @@ Pour chaque ligne : écris le nom **exactement** comme ci-dessous (majuscules, t
 19. `PROXY_DE_CONFIANCE` : `1` (le chiffre un). **Obligatoire** : sans elle, la limite de tentatives de connexion se trompe d'adresse.
 20. `VITE_POWERSYNC_URL` : l'adresse de ton instance PowerSync (étape 3, point 18).
 21. `VITE_API_URL` : **ne la crée pas**, ou crée-la vide. L'appli appelle alors `/api` sur sa propre adresse.
-22. Ne crée **pas** `PORT`, `COURRIEL_CONSOLE`, `CORS_ORIGINES`, `SMTP_PORT` ni `SMTP_SECURITE`.
+22. `DEEPSEEK_API_KEY` se pose plus tard, à l'étape 11. Ne crée **pas** `PORT`, `COURRIEL_CONSOLE`, `CORS_ORIGINES`, `SMTP_PORT` ni `SMTP_SECURITE`.
 
 ### Déployer
 
@@ -730,6 +733,42 @@ Ne supprime rien, et préviens Claude avant de commencer (sans adresse, sans cl�
 5. Ce qui a été saisi après la dernière copie manque sur le serveur. Les téléphones l'ont peut-être encore : **ne déconnecte aucun téléphone et ne réinstalle pas l'appli** avant d'en avoir parlé avec Claude.
 
 Sources, consultées le 22 décembre 2026 : [prix Scaleway](https://www.scaleway.com/en/pricing/storage/) et [hausse de janvier 2027](https://www.scaleway.com/en/blog/navigating-the-hardware-supercycle-and-impact-on-scaleway-pricing/), [créer un espace](https://www.scaleway.com/en/docs/object-storage/buckets/create-a-bucket/), [droits](https://www.scaleway.com/en/docs/iam/policies-permissions/permission-sets/), [clés d'accès](https://www.scaleway.com/en/docs/iam/credentials/create-api-keys/), [droits OVHcloud](https://docs.ovhcloud.com/en/guides/storage-and-backup/object-storage/s3-identity-and-access-management), [tâches planifiées GitHub](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), [rôles et droits chez Neon](https://neon.com/docs/manage/roles), [age](https://github.com/FiloSottile/age).
+
+---
+
+## Étape 11 — DeepSeek : l'assistant de l'onglet Dicter (facultatif)
+
+Tu parles au téléphone, l'appli prépare les écritures, tu valides. La mise en forme de la phrase est faite par DeepSeek, appelé par notre serveur, jamais par ton téléphone. **Service payant à l'usage**, prépayé.
+
+### Ce qui part chez DeepSeek, et ce qui n'y part pas
+
+- **Part** : la phrase dictée, et les noms de ta ferme qui servent à la comprendre (zones, codes de planches, cultures, variétés). DeepSeek est une société chinoise : ces mots sortent d'Europe. L'appli demande ton accord avant le premier envoi ; « Retirer mon accord » l'arrête.
+- **Ne part pas** : ton nom, ton adresse e-mail, le nom de la ferme, tes dates, tes quantités, ton stock, tes notes, les données d'une autre ferme. Évite de dicter le nom d'une personne.
+- Le son de ta voix ne passe pas par nous : c'est la reconnaissance vocale de ton téléphone (Apple ou Google, qui peuvent s'aider de leurs serveurs).
+- Notre serveur ne garde ni la phrase ni la réponse, seulement le **nombre** de jetons de chaque appel, pour suivre le coût. Au plus 30 phrases par heure et par compte.
+
+### Créer la clé
+
+1. Va sur https://platform.deepseek.com et crée un compte.
+2. Ouvre **Top up** et ajoute une petite somme, la plus petite proposée.
+3. Ouvre **API keys**, **Create new API key**, nomme-la `planifications`. La clé n'est montrée **qu'une fois** : copie-la dans ton gestionnaire sous `DeepSeek clé`. Ne l'écris ni dans un message, ni dans le dépôt, ni dans une conversation avec Claude.
+
+### Fixer un plafond de dépense
+
+4. Le compte est **prépayé** : le crédit ajouté est le plafond. N'active aucun rechargement automatique. Crédit épuisé, DeepSeek refuse les appels : l'onglet Dicter dit « assistant indisponible » et rien d'autre ne s'arrête.
+5. Ordre de grandeur, d'après leurs prix de décembre 2026 : bien moins d'un centime par phrase. La page **Usage** du site montre la dépense ; les prix sont sur https://api-docs.deepseek.com/quick_start/pricing.
+
+### Poser la clé dans Vercel
+
+6. Vercel, projet de l'appli, **Settings**, **Environment Variables**. Nom : `DEEPSEEK_API_KEY`. Valeur : la clé. Coche **Production** seulement et active **Sensitive**, puis **Save**.
+7. Onglet **Deployments**, dernier déploiement, menu « … », **Redeploy**.
+8. Premier essai, dans l'appli, onglet **Dicter**, après **J'accepte**. Écris ou dis, avec une de tes zones et une culture de ta bibliothèque : « **Aujourd'hui j'ai planté des tomates en E1, planche 1, et lundi prochain je sème du radis planche 2** ». Touche **Envoyer**. En quelques secondes, tu dois voir **deux lignes** :
+   - « Plantation, Tomate, E1 · planche P1, Planté aujourd'hui » avec la date du jour ;
+   - « Semis, Radis, E1 · planche P2, À semer en place (ou en pépinière) le lun. » avec la date de lundi prochain.
+
+   Une ligne orange n'est pas une panne : l'appli demande ce qu'elle n'a pas pu trancher (culture absente de ta bibliothèque, planche déjà prise, semis en place ou en pépinière). Termine par **Abandonner** : rien n'est écrit.
+   Si tu vois « pas encore configuré », la clé n'est pas lue : refais les points 6 et 7. « Indisponible » : crédit épuisé, clé refusée ou DeepSeek en panne ; l'onglet **Logs** de Vercel donne le statut (402 : crédit, 401 : clé). « N'a pas compris » : envoie-moi la phrase.
+9. Clé perdue ou montrée par erreur : supprime-la dans **API keys**, crées-en une autre et refais les points 6 et 7.
 
 ---
 
