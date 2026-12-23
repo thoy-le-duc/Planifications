@@ -67,7 +67,7 @@ const COS_ROTATION = Math.cos(0.04);
 const MARGE_M = 1.2;
 const MARGE_PART = 0.05;
 /** Caps d'où l'enveloppe de triangles est vérifiée, et part dont le point de vue peut changer avant de la recalculer. */
-const CAPS = 8;
+const CAPS = 12;
 const PAS_PORTEE = 0.06;
 /** Une barre de palissage plus fine que ce nombre de pixels ne se dessine pas. */
 const BARREAU_LISIBLE_PX = 0.8;
@@ -244,6 +244,36 @@ const margeDe = (p: Peuplement, distance: number): number => MARGE_M + MARGE_PAR
 /** Entre deux caps vérifiés, le coût réel dépasse un peu le calcul : l'enveloppe garde ce jeu. */
 const JEU_ENVELOPPE = 0.85;
 
+/** Ce qu'une planche montrait à la semaine d'avant : repris tel quel si rien n'a changé. */
+interface Precedent {
+  readonly plants: PlantsPlanche;
+  readonly teinte: string | null;
+  readonly x: number;
+  readonly z: number;
+  readonly longueur: number;
+  readonly angle: number;
+  readonly q: Peuplement;
+}
+/** Deux semaines où une planche a le même aspect : même culture, même taille, mêmes fruits, même feuillage. */
+function memeAspect(a: PlantsPlanche, b: PlantsPlanche): boolean {
+  return (
+    a.hauteurM === b.hauteurM &&
+    a.stade === b.stade &&
+    a.jaunissement === b.jaunissement &&
+    a.structureM === b.structureM &&
+    a.surelevationM === b.surelevationM &&
+    a.recolte.phase === b.recolte.phase &&
+    a.recolte.maturite === b.recolte.maturite &&
+    a.semis?.espece === b.semis?.espece &&
+    a.semis?.croissance === b.semis?.croissance &&
+    a.semis?.ecartM === b.semis?.ecartM &&
+    a.semis?.largeurAdulteM === b.semis?.largeurAdulteM &&
+    a.semis?.quinconce === b.semis?.quinconce &&
+    a.semis?.rangs.length === b.semis?.rangs.length &&
+    (a.semis?.rangs.every((dz, i) => dz === b.semis?.rangs[i]) ?? true)
+  );
+}
+
 export class RenduCultures {
   /** Tout ce que les cultures dessinent. */
   readonly groupe = new Group();
@@ -266,7 +296,13 @@ export class RenduCultures {
   private readonly baches = new Map<string, number>();
   private batiments: Scene['batiments'] | null = null;
   private peuplements: readonly Peuplement[] = [];
+  private precedents = new Map<string, Precedent>();
+  private aRefaire = true;
+  private cleOmbre = '';
+  private clePortee = '';
   private couts = new Map<Silhouette, Omit<Cout, 'lisible'>>();
+  private readonly coutsParPlanche = new Map<Peuplement, Cout>();
+  private lisibleDesCouts = 0;
   private detail: DetailPlant = 'champ';
   private bilan: BilanCultures = VIDE;
   private readonly choix = { x: Infinity, y: 0, z: 0, dx: 0, dy: 0, dz: 0, h: 0 };
@@ -304,7 +340,10 @@ export class RenduCultures {
   }
 
   fixerQualite(detail: DetailPlant): void {
-    if (detail !== this.detail) this.couvert.vider();
+    if (detail !== this.detail) {
+      this.couvert.vider();
+      this.aRefaire = true;
+    }
     this.detail = detail;
     this.couvert.maillage.receiveShadow = detail === 'belle';
   }
@@ -314,13 +353,23 @@ export class RenduCultures {
     if (this.batiments !== scene.batiments) {
       this.batiments = scene.batiments;
       this.baches.clear();
+      this.precedents.clear();
     }
     const liste: Peuplement[] = [];
-    const ajouter = (p: PlantsPlanche, v: VolumeScene, teinte: string | null, cle?: string): void => {
+    const suivants = new Map<string, Precedent>();
+    const ajouter = (p: PlantsPlanche, v: VolumeScene, teinte: string | null, cle: string): void => {
+      const a = this.precedents.get(cle);
+      if (a?.teinte === teinte && a.x === v.x && a.z === v.z && a.longueur === v.longueur && a.angle === v.angle && memeAspect(a.plants, p)) {
+        suivants.set(cle, a);
+        liste.push(a.q);
+        return;
+      }
       let bache = this.baches.get(v.id);
       if (bache === undefined) this.baches.set(v.id, (bache = hauteurSousBache(v, scene.batiments)));
       const q = peuplementDe(p, v, teinte, bache, cle);
-      if (q !== null) liste.push(q);
+      if (q === null) return;
+      liste.push(q);
+      suivants.set(cle, { plants: p, teinte, x: v.x, z: v.z, longueur: v.longueur, angle: v.angle, q });
     };
     plants.forEach((p, i) => {
       const v = scene.volumes[i];
@@ -329,23 +378,38 @@ export class RenduCultures {
       const teinte = f.estompe || f.couleur !== v.couleur ? f.couleur : null;
       const parts = partages.get(v.id);
       if (parts !== undefined) for (const x of parts) ajouter(x.plants, segmentDe(v, x.de, x.a), teinte, `${v.id}/${x.occupationId}`);
-      else if (p !== null) ajouter(p, v, teinte);
+      else if (p !== null) ajouter(p, v, teinte, v.id);
     });
+    // Rien n'a changé (hiver, filtre sans effet) : ce qui est à l'écran reste, ombres comprises.
+    if (!this.aRefaire && liste.length === this.peuplements.length && liste.every((q, i) => q === this.peuplements[i])) return;
+    this.aRefaire = false;
+    this.precedents = suivants;
     this.peuplements = liste;
     this.couts = new Map(
       [...new Set(liste.map((p) => p.silhouette))].map((s) => [s, { fin: mesureSilhouette(s, this.detail).triangles, leger: mesureSilhouette(s, 'champ').triangles }]),
     );
+    this.coutsParPlanche.clear();
     this.choix.x = Infinity;
-    this.vue.x = Infinity;
+    // La portée ne dépend que de ce qui est planté : elle se garde quand les cultures poussent.
+    const clePortee = `${this.detail} ${liste.map((p) => `${p.silhouette}${p.pas.toFixed(2)}${String(p.rangs.length)}`).join()}`;
+    if (clePortee !== this.clePortee) this.vue.x = Infinity;
+    this.clePortee = clePortee;
     this.chauffer();
     this.palisser();
     if (this.detail === 'belle') this.ombrer();
-    else this.ombre.vider();
+    else {
+      this.ombre.vider();
+      this.cleOmbre = '';
+    }
   }
 
   /** Le couvert entier, pour la carte d'ombres. Une salade ne porte pas d'ombre qui se voie : seules les cultures un peu hautes. */
   private ombrer(): void {
     const hauts = this.peuplements.filter((p) => p.hauteurM > 0.18 && p.couverture > 0.05);
+    // Une carte d'ombres coûte une image entière : elle attend que les cultures aient poussé d'une dizaine de centimètres.
+    const cle = hauts.map((p) => `${String(p.graine)}:${p.hauteurM.toFixed(1)}:${p.couverture.toFixed(1)}`).join();
+    if (cle === this.cleOmbre) return;
+    this.cleOmbre = cle;
     const troncons = (p: Peuplement): number => Math.ceil(p.longueur / TRONCON_LONG_M);
     this.ombre.preparer(hauts.reduce((n, p) => n + p.rangs.length * troncons(p), 0));
     for (const p of hauts) {
@@ -395,8 +459,17 @@ export class RenduCultures {
   }
 
   private cout(p: Peuplement): Cout {
-    const c = this.couts.get(p.silhouette) ?? { fin: 0, leger: 0 };
-    return { ...c, lisible: Math.min(PORTEE_MAX_M, this.uniformes.uLisible.value * p.tailleVueM) };
+    const lisible = this.uniformes.uLisible.value;
+    if (lisible !== this.lisibleDesCouts) {
+      this.lisibleDesCouts = lisible;
+      this.coutsParPlanche.clear();
+    }
+    let c = this.coutsParPlanche.get(p);
+    if (c === undefined) {
+      c = { ...(this.couts.get(p.silhouette) ?? { fin: 0, leger: 0 }), lisible: Math.min(PORTEE_MAX_M, lisible * p.tailleVueM) };
+      this.coutsParPlanche.set(p, c);
+    }
+    return c;
   }
 
   /** Bornes (k0, k1 exclu) des plants du rang jusqu'à `rayon`. */
@@ -439,24 +512,29 @@ export class RenduCultures {
         }),
       );
     }
-    const prix = (portee: number): number =>
-      Math.max(
-        ...caps.map((vus) =>
-          vus.reduce((n, { coupe, cout, densite }) => {
-            const tous = dansLaSphere(coupe, Math.min(portee, cout.lisible));
-            if (tous === null) return n;
-            const fins = dansLaSphere(coupe, Math.min(portee, cout.lisible) * PART_FINE);
-            return n + densite * ((tous[1] - tous[0]) * cout.leger + (fins === null ? 0 : (fins[1] - fins[0]) * (cout.fin - cout.leger)));
-          }, 0),
-        ),
-      );
+    const prise = (c: Coupe, rayon: number): number => {
+      const demi = rayon * rayon - c.ecart2;
+      return demi <= 0 ? 0 : Math.max(0, Math.min(c.u1, c.pied + Math.sqrt(demi)) - Math.max(c.u0, c.pied - Math.sqrt(demi)));
+    };
+    /** Un cap au moins dépasse-t-il l'enveloppe à cette portée ? */
+    const trop = (portee: number): boolean =>
+      caps.some((vus) => {
+        let n = 0;
+        for (const { coupe, cout, densite } of vus) {
+          const rayon = Math.min(portee, cout.lisible);
+          const tous = prise(coupe, rayon);
+          if (tous > 0) n += densite * (tous * cout.leger + (cout.fin === cout.leger ? 0 : prise(coupe, rayon * PART_FINE) * (cout.fin - cout.leger)));
+          if (n > enveloppe) return true;
+        }
+        return false;
+      });
     let haut = proches.reduce((m, { cout }) => Math.max(m, cout.lisible), 0);
     let bas = haut;
-    if (prix(haut) > enveloppe) {
+    if (trop(haut)) {
       bas = 0;
-      for (let i = 0; i < 11; i += 1) {
+      for (let i = 0; i < 9; i += 1) {
         const m = (bas + haut) / 2;
-        if (prix(m) > enveloppe) haut = m;
+        if (trop(m)) haut = m;
         else bas = m;
       }
     }
@@ -478,8 +556,8 @@ export class RenduCultures {
     // Un mètre vu à la distance d fait `pixels / d` pixels.
     const pixels = (camera.projectionMatrix.elements[5] * hauteurPx) / 2;
     this.uniformes.uLisible.value = pixels / PLANT_LISIBLE_PX[ecran];
-    const portee = this.porteePour(camera, JEU_ENVELOPPE * ENVELOPPE_PLANTS[this.detail][ecran]);
-    this.uniformes.uPortee.value = portee;
+    const enveloppe = ENVELOPPE_PLANTS[this.detail][ecran];
+    let portee = this.porteePour(camera, JEU_ENVELOPPE * enveloppe);
     const oeil = this.uniformes.uOeil.value.set(ox, oy, oz);
     this.champ.setFromProjectionMatrix(this.matrice.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
 
@@ -502,10 +580,28 @@ export class RenduCultures {
         if (v !== null) rangs.push({ ...v, p, r });
       });
     }
+    // Vue de très haut, un cap entre deux caps vérifiés peut prendre beaucoup plus : l'enveloppe tient quand même.
+    while (portee > 1 && this.prixDes(rangs, portee) > enveloppe) portee *= 0.94;
+    this.uniformes.uPortee.value = portee;
     this.planter(rangs, portee);
     this.couvrir(rangs, nappes, portee);
     this.dresser(oeil, pixels);
     return this.bilan;
+  }
+
+  /** Triangles des plants que ces rangs dessineraient jusqu'à `portee`. */
+  private prixDes(vus: readonly RangVu[], portee: number): number {
+    let n = 0;
+    for (const v of vus) {
+      const rang = v.p.rangs[v.r];
+      if (rang === undefined) continue;
+      const { fin, leger, lisible } = this.cout(v.p);
+      const rayon = Math.min(portee, lisible);
+      const [k0, k1] = RenduCultures.plantsA(v, rang, v.p.pas, rayon);
+      const [f0, f1] = RenduCultures.plantsA(v, rang, v.p.pas, rayon * PART_FINE);
+      n += (k1 - k0) * leger + (f1 - f0) * (fin - leger);
+    }
+    return n;
   }
 
   /** Les plants, un à un, jusqu'à la portée. */

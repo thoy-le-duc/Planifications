@@ -80,7 +80,7 @@ describe.each(['belle', 'champ'] as const)('T122a : rendu des cultures en « %s 
   });
 
   it('dans la zone de fondu, le couvert est en tronçons d’au plus 6 m', () => {
-    const c = camera(20);
+    const c = camera(8);
     const { portee } = r.suivre(c, 700, 393);
     const couvert = maillages(r)[0];
     const [iA, iB] = [couvert?.geometry.getAttribute('iA'), couvert?.geometry.getAttribute('iB')];
