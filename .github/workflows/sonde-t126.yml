@@ -31,9 +31,9 @@ jobs:
             (cd "$RUNNER_TEMP/$v" && pnpm install --frozen-lockfile && pnpm build && pnpm build:essais)
           done
           cd "$RUNNER_TEMP/45f23d8e" && pnpm --filter @planif/web exec playwright install --with-deps chromium
-      - name: Dix tours en alternance
+      - name: Six tours en alternance
         run: |
-          for tour in 1 2 3 4 5 6 7 8 9 10; do
+          for tour in 1 2 3 4 5 6; do
             for v in $VERSIONS; do
               (cd "$RUNNER_TEMP/$v/apps/web" && pnpm exec playwright test vue-3d-deroule.e2e.ts -g "grande ferme de T07" --reporter=list 2>&1 | grep -E "changement de semaine [0-9]|caméra glissée : intervalle" | sed "s/^/SONDE tour $tour $v /") || true
             done
