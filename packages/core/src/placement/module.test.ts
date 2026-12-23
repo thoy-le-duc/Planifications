@@ -209,6 +209,21 @@ describe('T112 : pivoines + attente + asperges deviennent un module de 13 chapel
 
 describe('T112 : refus clair si les serres ne s\'alignent pas (rien n\'est écrit)', () => {
   const regrouper = (f: Ferme, ids: string[]): Resultat => exige('regrouperEnModule')(geler(f), ids, MODULE);
+  /** Le rectangle de chaque zone, sur le terrain (cap 0°), est celui de sa serre (`chapelles` = 1) ou de sa chapelle : ses planches ne bougent pas. */
+  const placesGardees = (f: Ferme, c: Cree, chapelles: number): void => {
+    const rects = exige('rectanglesDeZones')(c);
+    expect(rects).toHaveLength(c.zones.length);
+    for (const r of rects) {
+      const zone = f.zones.find((z) => z.id === r.id);
+      const serre = f.batiments.find((b) => b.zoneId === (chapelles === 1 ? r.id : zone?.parentId));
+      if (zone === undefined || serre === undefined) throw new Error(r.id);
+      const rang = chapelles === 1 ? 1 : Number(zone.nom.slice(1));
+      expect(c.batiment.centre.x + r.centre.x, r.id).toBeCloseTo(serre.centre.x - serre.largeurM / 2 + 9.6 * (rang - 0.5), 3);
+      expect(c.batiment.centre.y + r.centre.y, r.id).toBeCloseTo(serre.centre.y, 3);
+      expect(r.longueurM, r.id).toBeCloseTo(serre.longueurM, 3);
+      expect(r.largeurM, r.id).toBeCloseTo(9.6, 3);
+    }
+  };
 
   it('orientation différente : refusé, la phrase parle d\'orientation et nomme la serre', () => {
     const { ferme } = legumes();
@@ -230,10 +245,15 @@ describe('T112 : refus clair si les serres ne s\'alignent pas (rien n\'est écri
     expect(refus(regrouper(f, ['b-F', 'b-M', 'b-E']))).toMatch(/align/i);
   });
 
-  it('écarts inégaux entre les tronçons (4,70 m puis 8 m) : refusé, la phrase parle d\'écart', () => {
+  // T127 (règle 1 : une largeur d'allée par intervalle) remplace le refus de T112.
+  it('écarts inégaux entre les tronçons (4,70 m puis 8 m) : accepté, chaque allée garde sa largeur et chaque planche sa place', () => {
     const { ferme } = legumes();
     const f: Ferme = { ...ferme, batiments: ferme.batiments.map((b) => (b.id === 'b-E' ? { ...b, centre: { x: 100, y: b.centre.y + 3.3 } } : b)) };
-    expect(refus(regrouper(f, ['b-F', 'b-M', 'b-E']))).toMatch(/écart/i);
+    const c = ok(regrouper(f, ['b-F', 'b-M', 'b-E']));
+    expect(c.batiment).toMatchObject({ longueurM: 137.2, largeurM: 57.6, nbChapelles: 6, nbTroncons: 3, largeurAlleeM: 6.35 });
+    expect((c.batiment as Bat & { grilleDetail?: unknown }).grilleDetail).toEqual({ troncons_m: [41.5, 41.5, 41.5], allees_m: [4.7, 8], exceptions: [] });
+    expect(c.zones).toHaveLength(18);
+    placesGardees(f, c, 6);
   });
 
   it('serres qui se chevauchent : refusé', () => {
@@ -260,18 +280,36 @@ describe('T112 : refus clair si les serres ne s\'alignent pas (rien n\'est écri
     expect(refus(regrouper(f, ['b0', 'absent']))).toMatch(/introuvable|inconnu|absent/i);
   });
 
-  it('en carré (2 serres bout à bout et 2 côte à côte) : refusé, pas de mélange', () => {
-    const l = 40;
-    const f: Ferme = {
-      batiments: [
-        bat('a', 'A', { x: 4.8, y: 20 }, l, 9.6, 1, 'za'),
-        bat('b', 'B', { x: 14.4, y: 20 }, l, 9.6, 1, 'zb'),
-        bat('c', 'C', { x: 4.8, y: 64.7 }, l, 9.6, 1, 'zc'),
-        bat('d', 'D', { x: 14.4, y: 64.7 }, l, 9.6, 1, 'zd'),
-      ],
-      zones: ['a', 'b', 'c', 'd'].map((x) => ({ id: `z${x}`, nom: x.toUpperCase(), parentId: null })),
-    };
-    expect(refus(regrouper(f, ['a', 'b', 'c', 'd']))).toMatch(/align|ligne|mélang/i);
+  /** Quatre serres d'une chapelle en carré, 4,70 m d'allée ; `d` : la quatrième, au nord-est. */
+  const carre = (d: Pt): Ferme => ({
+    batiments: [
+      bat('a', 'A', { x: 4.8, y: 20 }, 40, 9.6, 1, 'za'),
+      bat('b', 'B', { x: 14.4, y: 20 }, 40, 9.6, 1, 'zb'),
+      bat('c', 'C', { x: 4.8, y: 64.7 }, 40, 9.6, 1, 'zc'),
+      bat('d', 'D', d, 40, 9.6, 1, 'zd'),
+    ],
+    zones: ['a', 'b', 'c', 'd'].map((x) => ({ id: `z${x}`, nom: x.toUpperCase(), parentId: null })),
+  });
+
+  // T127 (« côte à côte ET bout à bout ») remplace le refus de T112.
+  it('en carré (2 serres bout à bout et 2 côte à côte) : accepté, grille simple 2 × 2, allée de 4,70 m, chaque zone à sa place', () => {
+    const f = carre({ x: 14.4, y: 64.7 });
+    const c = ok(regrouper(f, ['a', 'b', 'c', 'd']));
+    expect(c.batiment).toMatchObject({ longueurM: 84.7, largeurM: 19.2, nbChapelles: 2, nbTroncons: 2, largeurAlleeM: 4.7 });
+    expect(c.batiment.centre.x).toBeCloseTo(9.6, 6);
+    expect(c.batiment.centre.y).toBeCloseTo(42.35, 6);
+    expect((c.batiment as Bat & { grilleDetail?: unknown }).grilleDetail ?? null).toBeNull();
+    expect(c.zones.map((z) => [z.id, z.chapelleDebut, z.chapelleFin, z.troncon])).toEqual([['za', 1, 1, 1], ['zb', 2, 2, 1], ['zc', 1, 1, 2], ['zd', 2, 2, 2]]);
+    placesGardees(f, c, 1);
+  });
+
+  it.each<[string, Pt]>([
+    ['une serre décalée d’un mètre de travers', { x: 15.4, y: 64.7 }],
+    ['une allée de 4,70 m d’un côté et de 5,70 m de l’autre', { x: 14.4, y: 65.7 }],
+  ])('carré irrégulier, %s : toujours refusé, la serre est nommée', (_nom, d) => {
+    const dit = refus(regrouper(carre(d), ['a', 'b', 'c', 'd']));
+    expect(dit).toMatch(/align/i);
+    expect(dit).toContain('« D »');
   });
 });
 
