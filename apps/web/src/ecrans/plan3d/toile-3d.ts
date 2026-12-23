@@ -1,9 +1,9 @@
 /**
  * T122b — la toile de la vue 3D et son contexte WebGL : création, qualité, définition, ombres, perte et retour.
  *
- * Changer de qualité ne refait la toile que si elle n'a pas l'antialiasing que « Belle » demande (il se choisit à la création du
- * contexte) ; tout le reste (ombres, définition) change sur place. Quand il faut la refaire, la dernière image reste dessous jusqu'à la
- * première de la nouvelle.
+ * L'antialiasing se choisit à la création du contexte : « Belle » l'a, « Champ » non (un appareil déclassé n'a pas à payer quatre
+ * échantillons par pixel). Changer de qualité refait donc la toile ; la dernière image reste dessous jusqu'à la première de la nouvelle,
+ * et la caméra ne bouge pas (la vue garde son orbite).
  *
  * Contexte perdu (Safari le reprend à une page en arrière-plan ou trop gourmande) : on attend que le navigateur le rende, three remet
  * alors tout en place ; sinon une toile neuve le remplace. À la deuxième perte rapprochée, « Champ » (moins de mémoire) ; à la troisième,
@@ -12,11 +12,13 @@
 import { createRoot, useFrame, type ReconcilerRoot, type RootState } from '@react-three/fiber';
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { NeutralToneMapping, type InstancedMesh, type Mesh } from 'three';
-import { parametresDe, ratioToile, type Qualite } from './qualite-3d.ts';
+import { ratioToile, type Qualite } from './qualite-3d.ts';
 import type { Qualite3d } from './qualite-hook.ts';
 
 /** Temps (ms) laissé au navigateur pour rendre le contexte avant de refaire la toile. */
 const ATTENTE_CONTEXTE_MS = 1200;
+/** Une perte signalée juste après le retour sur la page a eu lieu pendant qu'elle était cachée. */
+const RETOUR_MS = 2000;
 /** Des pertes plus rapprochées que cela (ms) disent que l'appareil n'y arrive pas. */
 const FENETRE_PERTES_MS = 60_000;
 /** Exposition, réglée à l'œil sur la démo et sur la ferme de Théophane. */
@@ -29,24 +31,19 @@ export interface Toile3d {
   readonly cle: string;
   /** À appeler après chaque image : l'image figée d'avant la nouvelle toile s'en va. */
   readonly imageDessinee: (etat: RootState) => void;
-  /** À appeler avant de passer à cette qualité. */
-  readonly preparer: (q: Qualite) => void;
 }
 
 /** L'état commun à la toile et au rendu : ce que l'image suivante doit refaire. */
 const ombresARefaire = new WeakMap<object, number>();
 
 export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ: number, qualite: Qualite3d, surEchec: () => void): Toile3d {
-  const parametres = qualite.parametres;
-  const [antialias, setAntialias] = useState(parametres.antialias);
-  if (parametres.antialias && !antialias) setAntialias(true);
+  const antialias = qualite.parametres.antialias;
   const [generation, setGeneration] = useState(0);
   const racine = useRef<ReconcilerRoot<HTMLCanvasElement> | null>(null);
   const [configuree, setConfiguree] = useState(false);
   const dernier = useRef<RootState | null>(null);
   const figee = useRef<HTMLCanvasElement | null>(null);
   const pertes = useRef<number[]>([]);
-  const configurerRef = useRef<(() => void) | null>(null);
   const courant = useRef({ qualite, surEchec });
   useLayoutEffect(() => {
     courant.current = { qualite, surEchec };
@@ -70,14 +67,21 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
       attente = window.setTimeout(refaire, ATTENTE_CONTEXTE_MS);
     };
     // three demande déjà au navigateur de rendre le contexte (`preventDefault`).
+    let retour = -Infinity;
+    const visibilite = (): void => {
+      if (!document.hidden) retour = performance.now();
+    };
+    document.addEventListener('visibilitychange', visibilite);
     const perdu = (): void => {
       const t = performance.now();
-      pertes.current = [...pertes.current.filter((x) => t - x < FENETRE_PERTES_MS), t];
+      // Page cachée, le navigateur reprend le contexte à tout le monde : cela ne dit rien de l'appareil.
+      const cachee = document.hidden || t - retour < RETOUR_MS;
+      pertes.current = [...pertes.current.filter((x) => t - x < FENETRE_PERTES_MS), ...(cachee ? [] : [t])];
       if (pertes.current.length > 2) {
         courant.current.surEchec();
         return;
       }
-      if (pertes.current.length === 2) courant.current.qualite.replier();
+      if (!cachee && pertes.current.length === 2) courant.current.qualite.replier();
       attendre();
     };
     const rendu = (): void => {
@@ -119,15 +123,31 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
         },
       );
     };
-    configurerRef.current = configurer;
     const observateur = new ResizeObserver(configurer);
     observateur.observe(cadre);
     return () => {
       actif = false;
-      configurerRef.current = null;
       observateur.disconnect();
       if (attente !== null) window.clearTimeout(attente);
       document.removeEventListener('visibilitychange', attendre);
+      document.removeEventListener('visibilitychange', visibilite);
+      // Toile refaite (l'ancienne vient d'être retirée du cadre, toujours là) : sa dernière image reste à sa place. Le contenu d'une
+      // toile WebGL ne se copie que juste après son dessin.
+      const d = dernier.current;
+      if (d !== null && !toile.isConnected && cadre.isConnected) {
+        const copie = document.createElement('canvas');
+        copie.width = toile.width;
+        copie.height = toile.height;
+        copie.className = 'plan3d-toile';
+        copie.dataset.testid = 'image-figee-3d';
+        copie.setAttribute('aria-hidden', 'true');
+        d.gl.render(d.scene, d.camera);
+        copie.getContext('2d')?.drawImage(toile, 0, 0);
+        figee.current?.remove();
+        // Juste au-dessus du ciel, sous tout le reste.
+        cadre.firstElementChild?.after(copie);
+        figee.current = copie;
+      }
       // Le démontage libère le contexte WebGL : ce n'est pas une perte à signaler.
       toile.removeEventListener('webglcontextlost', perdu);
       toile.removeEventListener('webglcontextrestored', rendu);
@@ -138,47 +158,13 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
     };
   }, [toileRef, champ, antialias, generation]);
 
-  // Même toile, autre qualité : ombres et définition changent sur place.
-  const premiere = useRef(true);
-  useLayoutEffect(() => {
-    if (premiere.current) premiere.current = false;
-    else configurerRef.current?.();
-  }, [parametres]);
-
-  const oterFigee = useCallback(() => {
+  const imageDessinee = useCallback((etat: RootState) => {
+    dernier.current = etat;
     figee.current?.remove();
     figee.current = null;
   }, []);
 
-  const imageDessinee = useCallback(
-    (etat: RootState) => {
-      dernier.current = etat;
-      oterFigee();
-    },
-    [oterFigee],
-  );
-  const preparer = useCallback(
-    (q: Qualite) => {
-      const d = dernier.current;
-      if (antialias || !parametresDe(q).antialias || d === null) return;
-      // Le contenu d'une toile WebGL ne se copie que juste après son dessin.
-      const source = d.gl.domElement;
-      const copie = document.createElement('canvas');
-      copie.width = source.width;
-      copie.height = source.height;
-      copie.className = 'plan3d-toile';
-      copie.dataset.testid = 'image-figee-3d';
-      copie.setAttribute('aria-hidden', 'true');
-      d.gl.render(d.scene, d.camera);
-      copie.getContext('2d')?.drawImage(source, 0, 0);
-      oterFigee();
-      source.before(copie);
-      figee.current = copie;
-    },
-    [antialias, oterFigee],
-  );
-
-  return { racine, configuree, cle: `${antialias ? 'lisse' : 'brute'}${String(generation)}`, imageDessinee, preparer };
+  return { racine, configuree, cle: `${antialias ? 'lisse' : 'brute'}${String(generation)}`, imageDessinee };
 }
 
 /** Un nombre qui change dès qu'un objet qui porte ombre bouge, change de forme ou de nombre, ou que la lumière tourne. */

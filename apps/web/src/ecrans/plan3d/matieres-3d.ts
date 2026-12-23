@@ -44,12 +44,13 @@ const FINE = `
   float brins = texture2D( uGrain, p.yx / 1.9 ).r - 0.5;
   float herbe = gFin.r * 0.5 + brins * 0.45 + ( texture2D( uGrain, vSol.yx / 23.0 ).r - 0.5 ) * 0.42 + ( texture2D( uGrain, vSol.xy / 97.0 ).b - 0.5 ) * 0.35;
   float terre = gFin.g * 0.36;`;
+/** Jamais de couleur négative : la conversion vers l'écran est une puissance. */
 const GRAIN_FIN = `
 #include <color_fragment>
 {${FINE}
   float vert = smoothstep( 0.02, 0.16, diffuseColor.g - max( diffuseColor.r, diffuseColor.b ) );
   diffuseColor.rgb *= 1.0 + mix( terre, herbe, vert );
-  diffuseColor.rgb += vert * herbe * vec3( 0.075, 0.03, -0.02 );
+  diffuseColor.rgb = max( vec3( 0.0 ), diffuseColor.rgb + vert * herbe * vec3( 0.075, 0.03, -0.02 ) );
 }`;
 /** « Champ » : la place dans la texture et la force du grain se calculent par sommet ; il reste une lecture par pixel. */
 const GRAIN_SIMPLE = '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 + ( texture2D( uGrain, vSol.xy ).r - 0.5 ) * vSol.z;';
@@ -81,10 +82,11 @@ export function fixerCielReflete(couleur: Color, force: number): void {
   CIEL_REFLETE.value.copy(couleur).multiplyScalar(force);
 }
 
+/** `face` peut dépasser 1 d'un cheveu : la puissance d'un négatif n'est pas définie (points noirs ou blancs sur les puces d'Apple). */
 const REFLET = `
 {
   float face = abs( dot( normalize( vViewPosition ), normal ) );
-  float rasant = pow( 1.0 - face, 2.2 );
+  float rasant = pow( max( 0.0, 1.0 - face ), 2.2 );
   outgoingLight = mix( outgoingLight, uCiel, 0.25 + 0.6 * rasant );
   diffuseColor.a = min( 0.92, diffuseColor.a * ( 0.55 + 2.1 * rasant ) );
 #ifdef STANDARD

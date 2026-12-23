@@ -29,7 +29,8 @@ import { COULEUR_LUEUR_CHAUFFAGE_3D, COULEURS_SERRES_3D, FAMILLES, type CleFamil
 import { lueursChauffage, opaciteLueur, voilesTires } from './vivante.ts';
 import type { Circulation } from './circulation.ts';
 import type { Eclairages } from './eclairages.ts';
-import { boiteDe, cadrage, demarrerVol, empriseDe, meilleureVueDeFerme, poseAu, pointsDeFerme, porteeDe, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
+import { boiteDe, cadrage, demarrerVol, empriseDe, poseAu, pointsDeFerme, porteeDe, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
+import { vueOuverture } from './vue-ouverture.ts';
 import { imageANoter } from './balancement.ts';
 import { opaciteBache, piecesDetail } from './detail-abris.ts';
 import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limitesDeBandes } from './formes.ts';
@@ -304,9 +305,9 @@ function Lumieres({ lumiere, rayon, centre, ombres, definition }: { readonly lum
   return (
     <>
       <fog attach="fog" args={[brume, rayon * 4, rayon * 6]} />
-      <hemisphereLight color={ambiance} groundColor={sol} intensity={lumiere.ambiante.intensite * (ombres ? 0.72 : 0.85)} />
+      <hemisphereLight color={ambiance} groundColor={sol} intensity={lumiere.ambiante.intensite * (lumiere.nuit ? 1.05 : ombres ? 0.72 : 0.85)} />
       <primitive object={cible} />
-      <directionalLight ref={soleil} target={cible} color={dore} position={[centre.x + dx * d, Math.max(dy, SOLEIL_MIN) * d, centre.z + dz * d]} intensity={lune > 0 ? 0.75 * lune : lumiere.directionnelle.intensite * (ombres ? 1.6 : 1.35) * (1 + rasant)} castShadow={ombres} />
+      <directionalLight ref={soleil} target={cible} color={dore} position={[centre.x + dx * d, Math.max(dy, SOLEIL_MIN) * d, centre.z + dz * d]} intensity={lune > 0 ? 1.15 * lune : lumiere.directionnelle.intensite * (ombres ? 1.6 : 1.35) * (1 + rasant)} castShadow={ombres} />
     </>
   );
 }
@@ -803,8 +804,11 @@ function Camera({
   suiviRef,
   piloteRef,
   toucherRef,
+  orbiteRef,
   surGlisse,
 }: {
+  /** T122b : où regarde la caméra, gardé par la vue : une toile refaite reprend au même endroit. */
+  readonly orbiteRef: RefObject<Orbite | null>;
   readonly rayon: number;
   readonly portee: number;
   /** Le point regardé au départ : le centre de la ferme (au sol). */
@@ -819,7 +823,6 @@ function Camera({
   const lireEtat = useThree((s) => s.get);
   const toile = useThree((s) => s.gl.domElement);
   const invalider = useThree((s) => s.invalidate);
-  const orbite = useRef<Orbite | null>(null);
   const enVol = useRef<VolEnCours | null>(null);
   const imageDuVol = useRef<(() => void) | null>(null);
   const sceneRef = useRef(scene);
@@ -844,16 +847,17 @@ function Camera({
     // Vue de départ : celle de « Vue d'ensemble » (toute la ferme cadrée, marge de 10 %), vue de biais du côté de l'azimut de départ.
     const cadre = toile.getBoundingClientRect();
     const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
-    const vueDepart = meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()));
+    const vueDepart = vueOuverture(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()));
     const poseDepart = vueDepart?.pose ?? null;
     const distanceDepart = poseDepart === null ? rayon * 3 : Math.hypot(poseDepart.position.x - poseDepart.cible.x, poseDepart.position.y - poseDepart.cible.y, poseDepart.position.z - poseDepart.cible.z);
-    const o: Orbite = orbite.current ?? {
+    const o: Orbite = orbiteRef.current ?? {
       azimut: vueDepart?.azimut ?? AZIMUT_DEPART,
       elevation: poseDepart === null ? ELEVATION_DEPART : Math.asin((poseDepart.position.y - poseDepart.cible.y) / distanceDepart),
       distance: distanceDepart,
       cible: poseDepart?.cible ?? centre,
     };
-    orbite.current = o;
+    orbiteRef.current = o;
+    if (enVol.current === null) suiviRef.current.vol = false;
     const marquerGeste = (en: boolean): void => {
       if (hote === null) return;
       if (en) hote.dataset.geste = 'oui';
@@ -925,7 +929,7 @@ function Camera({
       const direction = Math.hypot(dx, dz) > 1e-9 ? { x: dx, z: dz } : { x: Math.sin(o.azimut), z: Math.cos(o.azimut) };
       const cadre = toile.getBoundingClientRect();
       const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
-      const arrivee = glisse !== null ? glisse(depart) : boite === null ? (meilleureVueDeFerme(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
+      const arrivee = glisse !== null ? glisse(depart) : boite === null ? (vueOuverture(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
       if (arrivee === null) return;
       const vol = demarrerVol(depart, arrivee, mouvementReduit());
       enVol.current = { vol, debut: performance.now(), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id };
@@ -1093,6 +1097,8 @@ function Camera({
     toile.addEventListener('wheel', molette, { passive: false });
     toile.addEventListener('keydown', touche);
     return () => {
+      // Un vol interrompu par une toile refaite reprend d'où il en était.
+      if (enVol.current !== null) orbiteDepuis(poseCourante());
       piloteRef.current = null;
       imageDuVol.current = null;
       hote?.removeEventListener('pointerdown', doigtPose, true);
@@ -1108,7 +1114,7 @@ function Camera({
       toile.removeEventListener('wheel', molette);
       toile.removeEventListener('keydown', touche);
     };
-  }, [lireEtat, toile, invalider, rayon, centre, suiviRef, piloteRef, toucherRef, surGlisse]);
+  }, [lireEtat, toile, invalider, rayon, centre, suiviRef, piloteRef, toucherRef, orbiteRef, surGlisse]);
   return null;
 }
 
@@ -1590,9 +1596,10 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // T101 : la qualité (Champ ou Belle) : mesurée au premier lancement, repliée si la vue rame, choisie à la main sinon.
   const qualite = useQualite3d(prete);
   const noterImageRef = useRef(qualite.noterImage);
+  const qualiteRef = useRef(qualite);
   useLayoutEffect(() => {
-    noterImageRef.current = qualite.noterImage;
-  }, [qualite.noterImage]);
+    qualiteRef.current = qualite;
+  }, [qualite]);
 
   // T122b : la toile, son contexte WebGL et sa définition (./toile-3d.ts).
   const toileRef = useRef<HTMLCanvasElement>(null);
@@ -1600,11 +1607,12 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const surErreur = useCallback(() => {
     surEchecRef.current(MESSAGE_ERREUR);
   }, []);
-  const { racine, configuree, cle: cleToile, imageDessinee, preparer } = useToile3d(toileRef, CHAMP_DEGRES, qualite, surErreur);
+  const { racine, configuree, cle: cleToile, imageDessinee } = useToile3d(toileRef, CHAMP_DEGRES, qualite, surErreur);
   const imageDessineeRef = useRef(imageDessinee);
 
   // T119 : ce qu'un tap franc déclenche, et la planche allumée (posés par ./ChoixPlanche.tsx).
   const toucher = useRef<Toucher | null>(null);
+  const orbite = useRef<Orbite | null>(null);
   const [surbrillance, setSurbrillance] = useState<ReactNode>(null);
   const surImage = useCallback((etat: RootState) => {
     const { gl, camera, size, invalidate } = etat;
@@ -1621,6 +1629,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     s.rendus += 1;
     const ds = gl.domElement.dataset;
     ds.rendus = String(s.rendus);
+    // T122b : une image demandée par une animation compte comme celle du geste si la caméra a bougé.
+    const voulue = imageANoter() || s.cameraAEcrire;
     // La caméra (T29), lue par les tests et, plus tard, par la voix : réécrite seulement quand elle a bougé, par gabarit.
     if (s.cameraAEcrire) {
       const { x, y, z } = camera.position;
@@ -1670,7 +1680,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       if (s.dernier >= 0) s.intervalles.push(t - s.dernier);
       s.dernier = t;
     }
-    noterImageRef.current(invalidate, imageANoter());
+    noterImageRef.current(invalidate, voulue);
   }, []);
 
   const surEtatVannes = useCallback((e: EtatVannes3d) => {
@@ -1779,7 +1789,12 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     }
     const tries = [...s.intervalles].sort((a, b) => a - b);
     const mediane = tries[Math.floor(tries.length / 2)] ?? 0;
-    if (tries.length >= IMAGES_JUGEES && mediane > INTERVALLE_TROP_LENT_MS) surEchecRef.current(MESSAGE_TROP_LENTE);
+    if (tries.length >= IMAGES_JUGEES && mediane > INTERVALLE_TROP_LENT_MS) {
+      // T122b : trop lent en « Belle », on allège d'abord ; le retour au plan est pour « Champ », ou un choix manuel.
+      const q = qualiteRef.current;
+      if (q.qualite === 'belle' && q.reglage === 'auto') q.replier();
+      else surEchecRef.current(MESSAGE_TROP_LENTE);
+    }
   }, []);
 
   // Première image trop lente à venir : retour à la 2D.
@@ -1883,7 +1898,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
         <Volumes key={nbVolumes} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} />
         {plants !== null && couche !== null && <couche.Plants key={nbVolumes} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
-        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} surGlisse={surGlisse} />
+        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} orbiteRef={orbite} surGlisse={surGlisse} />
         {surbrillance}
         <RenduToile surImage={surImage} qualite={qualite.qualite} allege={qualite.allege} />
       </GardeErreur>,
@@ -1935,7 +1950,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           surModifierPlan={() => {
             surModifierPlan?.();
           }}
-          qualite={{ reglage: qualite.reglage, libelleAuto: `Auto (${qualite.qualite === 'belle' ? 'Belle' : 'Champ'})`, surChoisir: (r) => { if (r === 'belle') preparer('belle'); qualite.choisir(r as ReglageQualite); } }}
+          qualite={{ reglage: qualite.reglage, libelleAuto: `Auto (${qualite.qualite === 'belle' ? 'Belle' : 'Champ'})`, surChoisir: (r) => { qualite.choisir(r as ReglageQualite); } }}
           replie={replie}
           surDeplier={() => { setReplie(false); }}
           surReplier={() => { setReplie(true); }}

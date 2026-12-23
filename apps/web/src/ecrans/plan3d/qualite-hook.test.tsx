@@ -5,8 +5,8 @@
  */
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useQualite3d, type Qualite3d } from './qualite-hook.ts';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chargerJuge, useQualite3d, type Qualite3d } from './qualite-hook.ts';
 import { balancementEncore, sonde } from './balancement.ts';
 import { CLE_QUALITE_AUTO, CLE_REGLAGE_QUALITE } from './qualite-3d.ts';
 
@@ -88,6 +88,8 @@ function ecran(dureeMs: number, o: Ecran = {}): void {
   });
 }
 
+// Le juge est un morceau à part : chargé d'avance, les images du faux écran restent synchrones.
+beforeAll(chargerJuge);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
   vi.stubGlobal('requestAnimationFrame', (r: FrameRequestCallback) => enAttente.push(r));
@@ -124,6 +126,16 @@ describe('T122b (relecture) : une mesure faussée ne juge pas l’appareil', () 
       expect(etat(), `caché après ${String(avant)} ms`).toMatchObject({ qualite: 'belle', mesure: 'faite' });
       expect(localStorage.getItem(CLE_QUALITE_AUTO)).toBe('belle');
     }
+  });
+
+  it('le système gèle la page pendant la mesure sans la dire cachée : la mesure recommence', () => {
+    rendre(true);
+    ecran(1000);
+    act(() => {
+      vi.advanceTimersByTime(8000);
+    });
+    ecran(4000);
+    expect(etat()).toMatchObject({ qualite: 'belle', mesure: 'faite' });
   });
 
   it('écran verrouillé pendant un geste : pas de repli au retour', () => {
