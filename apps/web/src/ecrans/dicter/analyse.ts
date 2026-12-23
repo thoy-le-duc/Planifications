@@ -1,0 +1,522 @@
+/**
+ * T105 — ce qu'une ligne dictée veut dire dans CETTE base : le texte montré, ce qui manque, ce qui
+ * prévient, et les écritures exactes de « Valider ». Pur : aucune lecture, aucune écriture. Les dates,
+ * conflits, rotations et besoins viennent du cœur par ../serie/calculs.ts ; les tâches, du semainier.
+ *
+ * Rien n'est noté « fait » sans certitude : il faut que la phrase le dise (temps passé) ou que
+ * l'utilisateur réponde « C'est fait ». À venir : la série entre au plan, c'est tout.
+ */
+import { ecartEnJours, type DateCalendaire, type EtapeRealisee, type UniteRecolte } from '@planif/core';
+import { designes, lundiApres, motsDe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
+import { capitale, ETAPES_FAITES, nomCulture, quantiteAvecUnite, type Culture, type TacheJour } from '../aujourdhui/calculs.ts';
+import { alerteRecolte } from '../aujourdhui/dar.ts';
+import {
+  calculer,
+  comparerNoms,
+  enContenants,
+  itinerairePropose,
+  itinerairesDe,
+  libelleCulture,
+  modeDe,
+  objetJson,
+  semaineDe,
+  type Calcul,
+  type ChoixCulture,
+  type ItineraireLu,
+  type PlancheLue,
+} from '../serie/calculs.ts';
+import type { SerieAEcrire } from '../serie/ecritures.ts';
+import type { DonneesDictee, SerieAuPlan } from './lecture.ts';
+
+export type ProblemeLigne = ProblemeDictee | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit';
+export type ModeSemis = 'semis_direct' | 'plant_maison';
+export type Alerte = 'conflit' | 'rotation' | 'deja_fait' | 'deja_prevu';
+
+/** Une ligne de la proposition, telle que corrigée à l'écran. */
+export interface Ligne {
+  readonly cle: number;
+  readonly action: ActionProposee;
+  readonly especeId: string | null;
+  readonly varieteId: string | null;
+  readonly emplacementIds: readonly string[];
+  readonly date: string;
+  readonly quantite: number | null;
+  readonly unite: UniteRecolte | null;
+  /** Ce qui reste à corriger de ce que le serveur a signalé. */
+  readonly aCorriger: readonly ProblemeDictee[];
+  /** Culture récoltée ou travail fait, choisi dans la liste. */
+  readonly cible: string | null;
+  readonly itineraireId: string | null;
+  readonly recolteAcceptee: boolean;
+  /** Réponse à « C'est fait ? » ; null tant qu'elle n'est pas donnée. */
+  readonly reponse: 'fait' | 'pas_encore' | null;
+  /** Semis en place ou en pépinière : dit, ou choisi. */
+  readonly semis: ModeSemis | null;
+  /** Une série sans variété est prévue là, la phrase en donne une : noter celle-là (vrai) ou en créer une autre. */
+  readonly seriePrevue: boolean | null;
+}
+
+export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
+  cle,
+  action,
+  especeId: action.especeId,
+  varieteId: action.varieteId,
+  emplacementIds: action.emplacementIds,
+  date: action.date,
+  quantite: action.quantite,
+  unite: action.unite,
+  aCorriger: action.problemes,
+  cible: null,
+  itineraireId: null,
+  recolteAcceptee: false,
+  reponse: null,
+  semis: action.semis == null ? null : action.semis === 'place' ? 'semis_direct' : 'plant_maison',
+  seriePrevue: null,
+});
+
+export type Ecriture =
+  | { readonly sorte: 'serie'; readonly serie: Omit<SerieAEcrire, 'rotationAcceptee'>; readonly rotation: { readonly famille: string; readonly delaiAns: number } | null; readonly culture: Omit<Culture, 'cible' | 'cibleId'>; readonly etape: EtapeRealisee | null }
+  | { readonly sorte: 'fait'; readonly culture: Culture; readonly etape: EtapeRealisee }
+  | { readonly sorte: 'recolte'; readonly culture: Culture; readonly quantite: number; readonly unite: UniteRecolte; readonly note: string | null }
+  | { readonly sorte: 'travail'; readonly tache: TacheJour };
+
+export interface Choix {
+  readonly cle: string;
+  readonly libelle: string;
+}
+
+export interface Analyse {
+  readonly titre: string;
+  /** « planté le 22/12 », « à semer le 12/04 (S15) », « désherbage fait le 22/12 ». */
+  readonly quand: string;
+  readonly lieu: string;
+  readonly problemes: readonly ProblemeLigne[];
+  readonly alertes: readonly Alerte[];
+  /** Ce que les alertes disent, une phrase chacune. */
+  readonly messages: readonly string[];
+  /** Conflit de place : lundi de la première semaine libre ; jamais choisi à la place de l'utilisateur. */
+  readonly semaineLibre: string | null;
+  readonly itineraires: readonly ItineraireLu[];
+  readonly itineraireId: string | null;
+  /** Modes de semis que les itinéraires de la culture permettent. */
+  readonly modesSemis: readonly ModeSemis[];
+  readonly cibles: readonly Choix[];
+  /** Ce que « Valider » écrira ; [] si rien n'est à écrire. */
+  readonly ecritures: readonly Ecriture[];
+}
+
+const ecart = (a: string, b: string): number => ecartEnJours(a as DateCalendaire, b as DateCalendaire);
+const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
+/** « jeu. 17/12 ». */
+export const jourDeSemaine = (d: string): string => `${JOURS[new Date(`${d}T00:00:00Z`).getUTCDay()] ?? ''} ${jourMois(d)}`;
+
+/** Ce qu'on sait du geste : fait, à venir, ou à demander. */
+type Etat = 'fait' | 'a_venir' | 'a_dire';
+
+function etatDe(l: Ligne, aujourdhui: string): Etat {
+  const enPlace = l.action.type === 'planter' || l.action.type === 'semer';
+  // Un jour à venir : au plan, jamais fait (une récolte à venir est refusée plus loin).
+  if (enPlace && l.date > aujourdhui) return 'a_venir';
+  if (l.reponse !== null) return l.reponse === 'fait' ? 'fait' : 'a_venir';
+  if (l.action.temps === 'passe' || l.action.temps === undefined) return 'fait';
+  // Prévu pour un jour déjà passé (phrase envoyée plus tard) : c'est peut-être fait.
+  return enPlace && l.action.temps === 'futur' && l.date === aujourdhui ? 'a_venir' : 'a_dire';
+}
+
+/** « 22/12 ». */
+export const jourMois = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+
+/** Une mise en place prévue vaut pour une date dictée à moins de huit semaines ; au-delà, c'est une autre série. */
+const ECART_PREVU_MAX = 56;
+/** Une étape déjà notée à moins d'une semaine : la même, redite. */
+const ECART_REDITE_MAX = 7;
+/** Récolte ou travail d'une culture dont la fin prévue est passée depuis peu. */
+const APRES_FIN_MAX = 60;
+
+const uniques = <T>(l: readonly T[]): T[] => [...new Set(l)];
+
+/** « E1 : P1, P2 · Tunnel 2 : T2-P01 ». */
+export function lieuEnClair(planches: readonly Pick<PlancheLue, 'code' | 'nomZone'>[]): string {
+  return uniques(planches.map((p) => p.nomZone))
+    .map((z) => {
+      const codes = planches.filter((p) => p.nomZone === z).map((p) => p.code);
+      return `${z} · planche${codes.length > 1 ? 's' : ''} ${codes.join(', ')}`;
+    })
+    .join(' + ');
+}
+
+const LIEUX_SEMIS: Readonly<Record<ModeSemis, string>> = { semis_direct: ' en place', plant_maison: ' en pépinière' };
+
+/** Codes des planches d'une ligne : « P3, P4 ». */
+export const lieuCourt = ({ bib }: DonneesDictee, l: Ligne): string => bib.planches.filter((p) => l.emplacementIds.includes(p.id)).map((p) => p.code).join(', ');
+
+function quandEnClair(l: Ligne, aujourdhui: string, etat: Etat, semis: ModeSemis | true | null): string {
+  const jour = l.date === aujourdhui ? `aujourd’hui, ${jourDeSemaine(l.date)}` : `le ${jourDeSemaine(l.date)}`;
+  const annee = l.date.slice(0, 4) === aujourdhui.slice(0, 4) ? '' : `/${l.date.slice(0, 4)}`;
+  const futur = l.date > aujourdhui;
+  const semaine = futur ? ` (S${semaineDe(l.date).slice(6)})` : '';
+  if (etat === 'a_dire') return `${jour}${annee}${semaine}`;
+  const venir = etat === 'a_venir';
+  const lieu = semis === null || semis === true ? '' : LIEUX_SEMIS[semis];
+  const verbe =
+    l.action.type === 'recolter' ? (venir ? 'à récolter' : 'récolté') : l.action.type === 'fait' ? (venir ? 'à faire' : 'fait') : `${semis === null ? (venir ? 'à planter' : 'planté') : venir ? 'à semer' : 'semé'}${lieu}`;
+  return `${verbe} ${jour}${annee}${semaine}`;
+}
+
+/** Étape que la ligne note faite sur une série de ce mode ; null si elle n'en a pas (semer un plant acheté). */
+function etapeDe(type: ActionProposee['type'], mode: SerieAuPlan['mode']): EtapeRealisee | null {
+  if (mode === null) return null;
+  if (mode === 'semis_direct') return 'semis_direct';
+  if (type === 'planter') return 'plantation';
+  return mode === 'plant_maison' ? 'semis_pepiniere' : null;
+}
+
+export interface ContexteAnalyse {
+  readonly d: DonneesDictee;
+  readonly aujourdhui: string;
+}
+
+/** Ce qu'une ligne précédente de la même proposition occupera déjà. */
+interface Reservation {
+  readonly emplacementId: string;
+  readonly du: string;
+  readonly au: string;
+}
+
+interface Partie {
+  readonly problemes: readonly ProblemeLigne[];
+  readonly alertes?: readonly Alerte[];
+  readonly messages?: readonly string[];
+  readonly semaineLibre?: string | null;
+  readonly itineraires?: readonly ItineraireLu[];
+  readonly itineraireId?: string | null;
+  readonly cibles?: readonly Choix[];
+  readonly ecritures: readonly Ecriture[];
+  readonly titre?: string;
+  /** Semis : son mode, ou `true` tant qu'il n'est pas choisi ; null pour une plantation. */
+  readonly semis?: ModeSemis | true | null;
+  readonly modesSemis?: readonly ModeSemis[];
+}
+
+function choixCulture({ bib }: DonneesDictee, l: Ligne): ChoixCulture | null {
+  const e = bib.especes.find((x) => x.id === l.especeId);
+  if (e === undefined) return null;
+  const v = bib.varietes.find((x) => x.id === l.varieteId && x.especeId === e.id);
+  return { especeId: e.id, varieteId: v?.id ?? null, nomEspece: e.nom, nomVariete: v?.nom ?? null };
+}
+
+// ── Planter, semer ───────────────────────────────────────────────────────────────────────────
+
+/** Itinéraires de la culture qui conviennent au geste : semer n'accepte pas un plant acheté ; planter préfère un plant. */
+function itinerairesPour(d: DonneesDictee, type: ActionProposee['type'], c: ChoixCulture, planches: readonly PlancheLue[]): ItineraireLu[] {
+  const gouttieres = planches.some((p) => p.sorte === 'gouttiere');
+  const mode = (i: ItineraireLu) => modeDe(objetJson(i.parametresTexte));
+  const tous = itinerairesDe(d.bib, c).filter((i) => mode(i) !== null && !(type === 'semer' && mode(i) === 'plant_achete'));
+  const surPlace = tous.filter((i) => enContenants(objetJson(i.parametresTexte)) === gouttieres);
+  const possibles = surPlace.length > 0 ? surPlace : tous;
+  const plants = type === 'planter' ? possibles.filter((i) => mode(i) !== 'semis_direct') : possibles;
+  return plants.length > 0 ? plants : possibles;
+}
+
+function mettreEnPlace({ d }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[], reservees: readonly Reservation[], etat: Etat): Partie {
+  const { bib } = d;
+  const culture = choixCulture(d, l);
+  const semer = l.action.type === 'semer';
+  const semis: ModeSemis | true | null = semer ? (l.semis ?? true) : null;
+  if (culture === null || planches.length === 0 || etat === 'a_dire') return { problemes: [], ecritures: [], semis };
+  const futur = etat === 'a_venir';
+  const dites = new Set(planches.map((p) => p.id));
+
+  // Séries du plan de la même culture, les plus proches d'abord. Pas encore faite : entièrement sur les
+  // planches dites, sinon elle serait notée faite là où rien n'a été dit. Déjà faite : une partie suffit.
+  const auPlan = [...d.series.values()].flatMap((s) => {
+    const c = s.culture;
+    const etape = etapeDe(l.action.type, s.mode);
+    if (etape === null || c.especeId !== culture.especeId || (culture.varieteId !== null && c.varieteId !== null && c.varieteId !== culture.varieteId)) return [];
+    // Prévue sans variété, dictée avec : proposée, sauf refus.
+    const sansVariete = culture.varieteId !== null && c.varieteId === null;
+    if ((sansVariete && l.seriePrevue === false) || (semer && l.semis !== null && s.mode !== l.semis)) return [];
+    const fait = s.faits.get(etape) ?? (etape === 'semis_pepiniere' ? s.faits.get('plantation') : undefined) ?? null;
+    const prevu = etape === 'semis_pepiniere' ? s.prevuPepiniere : s.prevuMiseEnPlace;
+    const reference = fait ?? prevu;
+    const communes = c.emplacements.filter((e) => dites.has(e.id));
+    if (reference === null || communes.length === 0 || (fait === null && communes.length < c.emplacements.length)) return [];
+    const jours = Math.abs(ecart(reference, l.date));
+    return jours > (fait === null ? ECART_PREVU_MAX : ECART_REDITE_MAX) ? [] : [{ culture: c, mode: s.mode, sansVariete, communes, etape, fait, prevu: reference, jours }];
+  });
+  auPlan.sort((a, b) => Number(a.sansVariete) - Number(b.sansVariete) || a.jours - b.jours || (a.culture.cibleId < b.culture.cibleId ? -1 : 1));
+  const couvertes = new Set<string>();
+  const retenues = auPlan.filter((s) => {
+    if (s.communes.some((e) => couvertes.has(e.id))) return false;
+    for (const e of s.communes) couvertes.add(e.id);
+    return true;
+  });
+
+  const incomplete = retenues.find((s) => s.sansVariete);
+  if (incomplete !== undefined && l.seriePrevue === null) {
+    const quoi = `${incomplete.culture.espece} sans variété, ${incomplete.fait === null ? 'prévue' : 'notée'} le ${jourDeSemaine(incomplete.prevu)} sur ${incomplete.communes.map((e) => e.code).join(', ')}`;
+    return { problemes: ['serie_prevue'], messages: [`Au plan : ${quoi}.`], ecritures: [], semis };
+  }
+
+  const alertes: Alerte[] = [];
+  const messages: string[] = [];
+  const ecritures: Ecriture[] = [];
+  for (const s of retenues) {
+    const codes = s.communes.map((e) => e.code).join(', ');
+    if (s.fait !== null) {
+      alertes.push('deja_fait');
+      messages.push(`Déjà noté le ${jourDeSemaine(s.fait)} sur ${codes} : rien à écrire.`);
+    } else if (futur) {
+      alertes.push('deja_prevu');
+      messages.push(`Déjà au plan pour le ${jourDeSemaine(s.prevu)} sur ${codes} : rien à ajouter.`);
+    } else {
+      ecritures.push({ sorte: 'fait', culture: s.culture, etape: s.etape });
+      messages.push(`${nomCulture(s.culture)} était au plan pour le ${jourDeSemaine(s.prevu)} sur ${codes} : la série sera notée faite, sans doublon.${s.sansVariete ? ' Sa variété reste à compléter dans Planches.' : ''}`);
+    }
+  }
+  const modePrevu = retenues[0]?.mode;
+  const semisPrevu: ModeSemis | true | null = semis !== null && (modePrevu === 'semis_direct' || modePrevu === 'plant_maison') ? modePrevu : semis;
+  const base = { alertes, messages, semis: semisPrevu };
+  const reste = planches.filter((p) => !couvertes.has(p.id));
+  if (reste.length === 0) return { ...base, problemes: [], ecritures };
+
+  const possibles = itinerairesPour(d, l.action.type, culture, reste);
+  const modes = possibles.map((i) => modeDe(objetJson(i.parametresTexte)));
+  const modesSemis = semer ? (['semis_direct', 'plant_maison'] as const).filter((m) => modes.includes(m)) : [];
+  // En place ou en pépinière : pas la même date ni le même travail, on ne choisit pas.
+  if (modesSemis.length > 1 && l.semis === null) return { ...base, modesSemis, problemes: ['semis_a_preciser'], ecritures };
+  const itineraires = l.semis === null ? possibles : possibles.filter((_, i) => modes[i] === l.semis);
+  const itineraire = itineraires.find((i) => i.id === l.itineraireId) ?? itinerairePropose(itineraires, semaineDe(l.date));
+  if (itineraire === null) return { ...base, modesSemis, problemes: ['itineraire_manquant'], ecritures };
+  const mode = modeDe(objetJson(itineraire.parametresTexte));
+  const ancre = semer || mode === 'semis_direct' ? 'semis' : 'plantation';
+  const calculAu = (date: string): Calcul =>
+    calculer(
+      { bib, exclure: new Set() },
+      {
+        culture,
+        itineraireId: itineraire.id,
+        parametresTexte: itineraire.parametresTexte,
+        ancre,
+        semaine: semaineDe(date),
+        ancreGardee: date as DateCalendaire,
+        emplacements: reste.map((p) => ({ id: p.id, longueur: String(p.sorte === 'gouttiere' ? (p.nombrePains ?? 0) : p.longueurM) })),
+      },
+    );
+  /** Une ligne précédente de la dictée prend déjà la place. */
+  const prise = (c: Calcul): string | undefined => {
+    const { dates } = c;
+    return dates === null ? undefined : reste.find((p) => reservees.some((r) => r.emplacementId === p.id && r.du < dates.finRecolte && dates.miseEnPlace < r.au))?.code;
+  };
+  const calcul = calculAu(l.date);
+  const commun = { ...base, itineraires, itineraireId: itineraire.id, modesSemis, semis: ancre !== 'semis' ? null : mode === 'plant_maison' ? mode : ('semis_direct' as const) };
+  if (calcul.manque !== null || calcul.dates === null || calcul.ancreDate === null) {
+    if (calcul.manque !== null) messages.push(calcul.manque);
+    return { ...commun, problemes: ['itineraire_manquant'], ecritures };
+  }
+  const { dates } = calcul;
+
+  let semaineLibre: string | null = null;
+  const redite = prise(calcul);
+  if (calcul.conflits.length > 0 || redite !== undefined) {
+    alertes.push('conflit');
+    messages.push(
+      ...calcul.conflits.map((c) => {
+        const code = reste.find((p) => p.id === c.emplacementId)?.code ?? '';
+        const [, cultures] = c.texte.split(' : ');
+        return cultures !== undefined && (c.sorte === 'surcharge' || c.sorte === 'chevauchement') ? `${code} est déjà occupée : ${cultures}.` : `${c.texte}.`;
+      }),
+    );
+    if (redite !== undefined) messages.push(`${redite} est déjà prise par une autre ligne de cette dictée.`);
+    // Les mêmes règles, semaine après semaine, tant qu'une saison de la ferme existe (deux ans au plus).
+    for (let n = 1; n <= 104 && semaineLibre === null; n++) {
+      const lundi = lundiApres(l.date as DateCalendaire, n);
+      const c = calculAu(lundi);
+      if (c.saisonId === null) break;
+      if (c.conflits.length === 0 && prise(c) === undefined) semaineLibre = lundi;
+    }
+    if (semaineLibre === null) messages.push('Aucune semaine libre d’ici la fin des saisons de la ferme.');
+  }
+  const [rouge] = calcul.alertes.filter((a) => a.niveau === 'rouge');
+  if (calcul.alertes.length > 0) {
+    alertes.push('rotation');
+    messages.push(...calcul.alertes.map((a) => `Rotation : ${a.nomFamille} en ${String(a.annee)} sur ${a.lieu}, ${String(a.alerte.delais[a.niveau === 'rouge' ? 'minimalAns' : 'conseilleAns'])} ans ${a.niveau === 'rouge' ? 'au moins' : 'conseillés'} avant ${a.code}.`));
+  }
+  if (calcul.saisonId === null) return { ...commun, problemes: ['saison_manquante'], semaineLibre, ecritures };
+  const famille = bib.especes.find((e) => e.id === culture.especeId)?.familleId ?? '';
+  ecritures.push({
+    sorte: 'serie',
+    serie: {
+      saisonId: calcul.saisonId,
+      especeId: culture.especeId,
+      varieteId: culture.varieteId,
+      itineraireId: itineraire.id,
+      parametresTexte: itineraire.parametresTexte,
+      ancre,
+      ancreDate: calcul.ancreDate,
+      dates,
+      emplacements: reste.map((p) => (p.sorte === 'gouttiere' ? { id: p.id, unite: 'pains', pains: p.nombrePains ?? 0 } : { id: p.id, unite: 'longueur', longueurM: p.longueurM })),
+      taille: calcul.nombrePlants === null ? { unite: 'longueur', longueurM: calcul.longueurTotale } : { unite: 'plants', nombrePlants: calcul.nombrePlants },
+    },
+    rotation: rouge === undefined ? null : { famille, delaiAns: rouge.alerte.delais.minimalAns },
+    culture: {
+      especeId: culture.especeId,
+      varieteId: culture.varieteId,
+      espece: culture.nomEspece,
+      variete: culture.nomVariete,
+      unite: 'kg',
+      famille: null,
+      emplacements: reste.map((p) => ({ id: p.emplacement.id, code: p.code, zone: p.nomZone })),
+    },
+    etape: futur ? null : etapeDe(l.action.type, mode),
+  });
+  return { ...commun, problemes: [], semaineLibre, ecritures };
+}
+
+// ── Récolter ─────────────────────────────────────────────────────────────────────────────────
+
+const convient = (c: Culture, l: Ligne): boolean => (l.especeId === null || c.especeId === l.especeId) && (l.varieteId === null || c.varieteId === null || c.varieteId === l.varieteId);
+
+function recolter({ d }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
+  if (planches.length === 0) return { problemes: [], ecritures: [] };
+  // Sur chaque planche, la dernière culture mise en place avant la récolte.
+  const trouvees = new Map<string, Culture>();
+  for (const p of planches) {
+    const possibles = (d.enPlace.get(p.id) ?? []).filter((c) => convient(c.culture, l) && c.du <= l.date && (c.au === null || ecart(c.au, l.date) <= APRES_FIN_MAX));
+    const [derniere] = possibles.sort((a, b) => (a.du < b.du ? 1 : -1));
+    if (derniere !== undefined) trouvees.set(derniere.culture.cibleId, derniere.culture);
+  }
+  const cibles = [...trouvees.values()].map((c) => ({ cle: c.cibleId, libelle: `${nomCulture(c)} (${c.emplacements.map((e) => e.code).join(', ')})` })).sort((a, b) => comparerNoms(a.libelle, b.libelle));
+  const entiere = trouvees.size === 1 ? [...trouvees.values()][0] : trouvees.get(l.cible ?? '');
+  if (entiere === undefined) return { problemes: [trouvees.size === 0 ? 'culture_introuvable' : 'culture_a_choisir'], cibles, ecritures: [] };
+  // Seules les planches dites sont notées récoltées (et jugées pour le délai avant récolte).
+  const dites = new Set(planches.map((p) => p.id));
+  const culture = { ...entiere, emplacements: entiere.emplacements.filter((e) => dites.has(e.id)) };
+  const interdite = alerteRecolte(d.traitements, culture.emplacements, l.date, culture.cibleId);
+  const unite = l.unite ?? culture.unite;
+  return {
+    titre: l.quantite === null ? nomCulture(culture) : `${nomCulture(culture)} : ${quantiteAvecUnite(l.quantite, unite)}`,
+    cibles: trouvees.size > 1 ? cibles : [],
+    problemes: interdite !== null && !l.recolteAcceptee ? ['recolte_interdite'] : [],
+    messages: interdite === null ? [] : [interdite],
+    ecritures: l.quantite === null ? [] : [{ sorte: 'recolte', culture, quantite: l.quantite, unite, note: interdite }],
+  };
+}
+
+// ── Fait : un travail prévu ──────────────────────────────────────────────────────────────────
+
+/** « désherbage », « désherber », « désherbage manuel » : le même travail (début de mot commun). */
+function ressemble(dit: string, libelle: string): boolean {
+  const racines = (t: string) => motsDe(t).filter((m) => m.length >= 4).map((m) => m.slice(0, 6));
+  const connues = new Set(racines(libelle));
+  return racines(dit).some((r) => connues.has(r));
+}
+
+const libelleTache = (t: TacheJour): string => (t.tache.etape === 'travail' ? t.tache.travail.type : t.tache.etape === 'debut_recolte' ? '' : ETAPES_FAITES[t.tache.etape]);
+
+function travailFait({ d }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
+  const dites = new Set(planches.map((p) => p.id));
+  const ici = d.taches.filter((t) => t.tache.etape !== 'debut_recolte' && convient(t.culture, l) && t.culture.emplacements.some((e) => dites.has(e.id)));
+  // Une tâche par culture et par travail : la dernière occurrence due (elle solde les précédentes), sinon la prochaine.
+  const parTravail = new Map<string, TacheJour>();
+  for (const t of ici) {
+    const cle = `${t.culture.cibleId}:${libelleTache(t)}`;
+    const autre = parTravail.get(cle);
+    const due = (x: TacheJour) => x.tache.datePrevue <= l.date;
+    if (autre === undefined || (due(t) && (!due(autre) || t.tache.datePrevue > autre.tache.datePrevue)) || (!due(autre) && t.tache.datePrevue < autre.tache.datePrevue)) parTravail.set(cle, t);
+  }
+  const taches = [...parTravail.values()];
+  const noms = uniques(taches.map(libelleTache)).sort(comparerNoms);
+  const cibles = noms.map((nom) => ({ cle: nom, libelle: capitale(nom) }));
+  const dit = l.action.tache ?? '';
+  const exacts = designes(dit, noms.map((nom) => ({ nom }))).map((x) => x.nom);
+  const proches = exacts.length > 0 ? exacts : noms.filter((n) => ressemble(dit, n));
+  const choisi = l.cible !== null && noms.includes(l.cible) ? l.cible : proches.length === 1 ? proches[0] : undefined;
+  const titre = capitale(choisi ?? (dit === '' ? 'Travail' : dit));
+  if (choisi === undefined) {
+    return { titre, cibles, problemes: planches.length === 0 ? [] : ['travail_introuvable'], messages: planches.length > 0 && noms.length === 0 ? ['Aucun travail prévu sur ces planches cette semaine.'] : [], ecritures: [] };
+  }
+  const retenues = taches.filter((t) => libelleTache(t) === choisi);
+  const ailleurs = uniques(retenues.flatMap((t) => t.culture.emplacements).filter((e) => !dites.has(e.id)).map((e) => e.code));
+  return {
+    titre: `${titre} : ${uniques(retenues.map((t) => nomCulture(t.culture))).join(', ')}`,
+    cibles: proches.length === 1 ? [] : cibles,
+    problemes: [],
+    messages: ailleurs.length === 0 ? [] : [`La série couvre aussi ${ailleurs.join(', ')} : le travail y sera noté fait également.`],
+    ecritures: retenues.map((tache) => ({ sorte: 'travail', tache })),
+  };
+}
+
+// ── Une ligne, puis toutes ───────────────────────────────────────────────────────────────────
+
+type Partielle = (ctx: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[], reservees: readonly Reservation[], etat: Etat) => Partie;
+const PARTIES: Readonly<Record<ActionProposee['type'], Partielle>> = { planter: mettreEnPlace, semer: mettreEnPlace, recolter, fait: travailFait };
+
+function analyser(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Reservation[]): Analyse {
+  const { bib } = ctx.d;
+  const planches = l.emplacementIds.flatMap((id) => bib.planches.find((p) => p.id === id && p.proposee) ?? []);
+  const problemes: ProblemeLigne[] = [...l.aCorriger];
+  if (planches.length < l.emplacementIds.length) problemes.push('planche_inconnue');
+  else if (planches.length === 0 && !problemes.some((p) => PROBLEMES_LIEU.has(p))) problemes.push('emplacement_manquant');
+  if (l.especeId !== null && !bib.especes.some((e) => e.id === l.especeId)) problemes.push('espece_inconnue');
+  if (l.varieteId !== null && !bib.varietes.some((v) => v.id === l.varieteId && v.especeId === l.especeId)) problemes.push('variete_inconnue');
+  const etat = etatDe(l, ctx.aujourdhui);
+  const enPlace = l.action.type === 'planter' || l.action.type === 'semer';
+  const partie = PARTIES[l.action.type](ctx, l, planches, reservees, etat);
+  problemes.push(...partie.problemes);
+  // Le jour d'abord, puis « C'est fait ? ».
+  if (!enPlace && l.date > ctx.aujourdhui) problemes.push('date_future');
+  if (enPlace && etat === 'a_venir' && l.date < ctx.aujourdhui) problemes.push('date_passee');
+  if (!problemes.some((p) => PROBLEMES_DATE.has(p))) {
+    if (etat === 'a_dire') problemes.push('fait_a_preciser');
+    else if (!enPlace && etat === 'a_venir') problemes.push('pas_encore_fait');
+  }
+  // La culture non dite se lit sur la planche quand il n'y en a qu'une.
+  const trouvee = l.action.type === 'recolter' && partie.ecritures.length > 0;
+  const restants = uniques(problemes).filter((p) => !(trouvee && p === 'culture_manquante'));
+  const culture = choixCulture(ctx.d, l);
+  return {
+    titre: partie.titre ?? (culture === null ? (l.action.dit.variete ?? l.action.dit.espece ?? 'Culture à choisir') : libelleCulture(culture)),
+    quand: quandEnClair(l, ctx.aujourdhui, etat, partie.semis ?? null),
+    lieu: planches.length === 0 ? (l.action.dit.zone ?? 'Planche à choisir') : lieuEnClair(planches),
+    problemes: restants,
+    alertes: uniques(partie.alertes ?? []),
+    messages: uniques(partie.messages ?? []),
+    semaineLibre: partie.semaineLibre ?? null,
+    itineraires: partie.itineraires ?? [],
+    itineraireId: partie.itineraireId ?? null,
+    modesSemis: partie.modesSemis ?? [],
+    cibles: partie.cibles ?? [],
+    ecritures: restants.length > 0 ? [] : partie.ecritures,
+  };
+}
+
+export const PROBLEMES_LIEU: ReadonlySet<ProblemeLigne> = new Set<ProblemeLigne>(['zone_inconnue', 'zone_manquante', 'planche_inconnue', 'planche_ambigue', 'rangs_sans_planche', 'emplacement_manquant']);
+export const PROBLEMES_CULTURE: ReadonlySet<ProblemeLigne> = new Set<ProblemeLigne>(['espece_inconnue', 'culture_manquante']);
+export const PROBLEMES_DATE: ReadonlySet<ProblemeLigne> = new Set<ProblemeLigne>(['date_ambigue', 'date_passee', 'date_future', 'date_incomprise', 'date_discordante']);
+
+/** Ce qu'une écriture note fait sur une culture du plan ; deux fois la même clé serait refusé par la base. */
+function cleDuFait(e: Ecriture): string[] {
+  if (e.sorte === 'fait') return [`${e.culture.cibleId}:${e.etape}`];
+  if (e.sorte !== 'travail') return [];
+  const { tache, culture } = e.tache;
+  return [tache.etape === 'travail' ? e.tache.cle : `${culture.cibleId}:${tache.etape}`];
+}
+
+/** Analyse les lignes dans l'ordre : chacune voit la place prise par les précédentes. */
+export function analyserTout(ctx: ContexteAnalyse, lignes: readonly Ligne[]): readonly Analyse[] {
+  const reservees: Reservation[] = [];
+  /** « Fait » déjà dits : numéro de la ligne qui les porte. */
+  const dits = new Map<string, number>();
+  return lignes.map((l, i) => {
+    const a = analyser(ctx, l, reservees);
+    const faits = a.ecritures.flatMap(cleDuFait);
+    const premiere = faits.map((f) => dits.get(f)).find((n) => n !== undefined);
+    if (premiere !== undefined) return { ...a, problemes: ['deja_dit'], messages: [`Déjà dit à la ligne ${String(premiere)} : retirez l’une des deux.`], ecritures: [] };
+    for (const f of faits) dits.set(f, i + 1);
+    for (const e of a.ecritures) {
+      if (e.sorte === 'serie') reservees.push(...e.serie.emplacements.map((p) => ({ emplacementId: p.id, du: e.serie.dates.miseEnPlace, au: e.serie.dates.finRecolte })));
+    }
+    return a;
+  });
+}

@@ -8,6 +8,7 @@
  *   - l'écran Ferme (export, déconnexion) : ecrans/ferme/EcranFerme.tsx ;
  *   - l'écran Planches (T11) : ecrans/plan/ ;
  *   - l'écran Aujourd'hui (T13) : ecrans/aujourdhui/ ;
+ *   - l'écran Dicter (T105) : ecrans/dicter/ ;
  *   - l'écran « Créer ma ferme » (T39), base ouverte sans ferme : ecrans/creer-ferme/.
  * Tous sont dans le précache du service worker : ils s'ouvrent aussi hors ligne.
  *
@@ -98,6 +99,7 @@ const ferme = differe(() => vers('ferme'));
 const planches = differe(() => vers('planches'));
 const aujourdhui = differe(() => vers('aujourdhui'));
 const creerFerme = differe(() => vers('creerFerme'));
+const dicter = differe(() => vers('dicter'));
 /**
  * À attendre avant le premier rendu (main.tsx) : sans session, la carte de connexion est le
  * premier écran, son chargement part tout de suite et l'appli s'affiche d'un coup, carte
@@ -108,11 +110,6 @@ export function avantPremierRendu(): Promise<unknown> {
   void chargerAiguillage().catch(() => undefined);
   return lireSession(stockageNavigateur()) === null ? accueil.precharger() : Promise.resolve();
 }
-
-/** Onglets pas encore construits : un écran d'attente propre (phase 2). */
-const BIENTOT: Readonly<Record<Exclude<Onglet, 'ferme' | 'planches' | 'aujourdhui'>, string>> = {
-  dicter: 'Bientôt : dicter une récolte ou une tâche ; l’appli propose, vous validez.',
-};
 
 /**
  * Date de l'en-tête d'Aujourd'hui : « MAR. 29 SEPTEMBRE ». Formatée à l'affichage : créer un
@@ -185,9 +182,14 @@ export function App() {
   const [onglet, setOnglet] = useState<Onglet>('aujourdhui');
   /** T61 : outil et planche d'une consigne à montrer dans la 3D (tap dans la fiche du jour) ; nul en quittant Planches. */
   const [rangement, setRangement] = useState<{ readonly outilId: string; readonly plancheId: string | null } | null>(null);
+  /** T105 : planche dite par « Dicter ici » dans la 3D, et planche à montrer dans la 3D après une dictée. */
+  const [ici, setIci] = useState<{ readonly id: string; readonly nom: string } | null>(null);
+  const [aMontrer, setAMontrer] = useState<{ readonly emplacementId: string; readonly date: string } | null>(null);
   /** Changement d'onglet demandé par un écran (bandeau « Démarrer »…) : la cible du rangement s'efface aussi. */
   const allerA = (o: Onglet): void => {
     setRangement(null);
+    setAMontrer(null);
+    setIci(null);
     setOnglet(o);
   };
   /** Morceau de l'export (T15e), donné par l'écran Ferme une fois chargé : il porte le bandeau. */
@@ -378,6 +380,12 @@ export function App() {
                   rangement={rangement}
                   surFermerRangement={() => {
                     setRangement(null);
+                    setAMontrer(null);
+                  }}
+                  aMontrer={aMontrer}
+                  surDicter={(planche) => {
+                    allerA('dicter');
+                    setIci(planche);
                   }}
                 />
               ) : (
@@ -397,7 +405,16 @@ export function App() {
               creation || <p className="attente">Les données de ce téléphone n’ont pas pu s’ouvrir. Rechargez l’appli ; si cela recommence, signalez-le.</p>
             )
           ) : (
-            <p className="attente">{BIENTOT[onglet]}</p>
+            // T105 : sans ferme sur ce téléphone, l'écran le dit.
+            <dicter.Composant
+              session={session}
+              ferme={donnees.ferme}
+              ici={ici}
+              surVoir3d={(planche) => {
+                allerA('planches');
+                setAMontrer(planche);
+              }}
+            />
           )}
         </ContexteFerme>
       </div>
@@ -407,8 +424,8 @@ export function App() {
         // dans le tap (mesuré : 55 à 57 ms, CPU ×4, au retour sur Ferme pendant un export).
         surChoix={(o) => {
           startTransition(() => {
-            if (o !== 'planches') setRangement(null);
-            setOnglet(o);
+            if (o !== 'planches') allerA(o);
+            else setOnglet(o);
           });
         }}
         pastilleFerme={pastilleRefus}

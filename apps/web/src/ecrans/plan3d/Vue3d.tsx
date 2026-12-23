@@ -36,7 +36,7 @@ import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limi
 import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
 import type { Lumiere } from './lumiere.ts';
 import { BACHE, GRAVIER, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
-import { geometrieTerrain } from './terrain-3d.ts';
+import { geometrieTerrain, repeindrePlanches } from './terrain-3d.ts';
 import { useQualite3d } from './qualite-hook.ts';
 import type { ReglageQualite } from './qualite-3d.ts';
 import { piecesDeStructure, type PieceStructure } from './structure-serre.ts';
@@ -126,6 +126,10 @@ export interface ProprietesVue3d {
   readonly surFermerRangement?: () => void;
   /** T119 : « Planter ici » depuis la fiche d'une planche. Absent (ouvrier, lecture seule) : pas de bouton. */
   readonly surPlanter?: ProprietesChoixPlanche['surPlanter'];
+  /** T105 : « Dicter ici » depuis la fiche. */
+  readonly surDicter?: ProprietesChoixPlanche['surDicter'];
+  /** T105 : planche à montrer dès l'ouverture, à la semaine de `date`. */
+  readonly aMontrer?: { readonly emplacementId: string; readonly date: string } | null;
 }
 
 /** Marques de performance (e2e/vue-3d.e2e.ts) ; celle du module est posée par l'écran Planches (./entree.ts). */
@@ -310,28 +314,33 @@ const EXPOSITION = 1.0;
  * Le terrain (T101) : une seule géométrie, posée une fois (un contour reste un contour, une serre son rectangle tourné) : la
  * prairie autour des zones, le sol de sable des zones, la terre sous chaque planche (sombre si elle est occupée cette semaine),
  * les limites entre les bandes d'une serre (T86), et en « Belle » l'occlusion douce au pied des bâtiments. Un seul appel de dessin.
- * La terre ne se recalcule que si une planche change d'état : pas à chaque semaine du déroulé.
+ * La terre d'une planche qui change d'état est repeinte seule : le terrain n'est pas recalculé pendant le déroulé.
  */
 function Sol({ scene, semaine, rayon, centre, occlusion, ombres }: { readonly scene: Scene; readonly semaine: Scene; readonly rayon: number; readonly centre: Point3; readonly occlusion: boolean; readonly ombres: boolean }) {
   const invalider = useThree((s) => s.invalidate);
   const occupees = new Set<string>();
   for (const v of semaine.volumes) if (v.occupationId !== null) occupees.add(v.id);
   const cle = scene.volumes.map((v) => (occupees.has(v.id) ? '1' : '0')).join('');
+  // T126b : le terrain ne dépend pas de la semaine (la terre est repeinte ci-dessous) : un seul calcul par plan.
   const geometrie = useMemo(
     () =>
       geometrieTerrain({
         empreintes: scene.socles.map(empreinteDe),
         epaisseur: EPAISSEUR_SOCLE,
         limites: limitesDeBandes(scene.bandes ?? []),
-        planches: scene.volumes.flatMap((v, i) => (v.placee ? [{ coins: coinsRectScene(v.x, v.z, v.longueur, v.largeur, v.angle), occupee: cle[i] === '1' }] : [])),
+        planches: scene.volumes.flatMap((v) => (v.placee ? [{ coins: coinsRectScene(v.x, v.z, v.longueur, v.largeur, v.angle), occupee: false }] : [])),
         batiments: scene.batiments.map((b) => ({ coins: coinsRectScene(b.x, b.z, b.largeur, b.profondeur, b.angle) })),
         occlusion,
         rayon,
         centre,
       }),
-    // `cle` porte l'occupation des planches : la terre se refait seulement quand l'une d'elles change d'état.
-    [scene.socles, scene.bandes, scene.volumes, scene.batiments, cle, occlusion, rayon, centre],
+    [scene.socles, scene.bandes, scene.volumes, scene.batiments, occlusion, rayon, centre],
   );
+  // `cle` porte l'occupation des planches : la terre de celles qui changent d'état est repeinte, avant l'image.
+  useLayoutEffect(() => {
+    repeindrePlanches(geometrie, scene.volumes.flatMap((v, i) => (v.placee ? [cle[i] === '1'] : [])));
+    invalider();
+  }, [geometrie, scene.volumes, cle, invalider]);
   useLayoutEffect(() => {
     invalider();
     return () => {
@@ -1320,12 +1329,15 @@ const TravauxDifferes = lazy(
       .catch(() => ({ default: () => null })),
 );
 
-export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter }: ProprietesVue3d) {
+export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter, surDicter, aMontrer }: ProprietesVue3d) {
   // T28k (Q36) : le gérant place la ferme aussi au téléphone, à tout écran.
   const peutModifier = gerant && surModifierPlan !== undefined;
   const sansPlacement = useMemo(() => fermeSansPlacement(plan), [plan]);
   const nbSemaines = plan.semaines.length;
-  const [semaine, setSemaine] = useState(() => Math.min(Math.max(0, nbSemaines - 1), plan.semaineCourante ?? 0));
+  const [semaine, setSemaine] = useState(() => {
+    const dite = aMontrer == null ? -1 : plan.semaines.findLastIndex((s) => s.lundi <= aMontrer.date);
+    return Math.min(Math.max(0, nbSemaines - 1), dite < 0 ? (plan.semaineCourante ?? 0) : dite);
+  });
   const [premiereImage, setPremiereImage] = useState(false);
   // T59 : lecture de la saison (Lecture / Pause), à 1 ou 4 semaines par seconde ; arrêt en fin de saison.
   const [enLecture, setEnLecture] = useState(false);
@@ -2013,7 +2025,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           </Suspense>
           {porte !== undefined && filtree !== null && (
             <Suspense>
-              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} surPlanter={surPlanter} forme={geometrieButte} surSurbrillance={setSurbrillance} />
+              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} surPlanter={surPlanter} surDicter={surDicter} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
             </Suspense>
           )}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && rangement !== null && (

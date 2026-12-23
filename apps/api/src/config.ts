@@ -42,7 +42,12 @@
  *   CORS_ORIGINES      origines autorisées à appeler l'API depuis un navigateur, séparées par des
  *                      virgules (ex. https://app.planif.fr,http://localhost:4174). Liste blanche
  *                      exacte, aucune par défaut : sans elle, seule la même origine fonctionne.
+ *   DEEPSEEK_API_KEY   clé de l'assistant de dictée (T105), facultative : sans elle, l'API démarre
+ *                      et POST /fermes/:id/dictee répond 503. Jamais dans le dépôt ni un journal
+ *   DEEPSEEK_URL       adresse du service, sans / final ; défaut https://api.deepseek.com (https seul)
+ *   DEEPSEEK_MODELE    nom du modèle ; défaut dans dictee/deepseek.ts
  */
+import type { AssistantDictee } from './dictee/deepseek.ts';
 import type { OptionsSmtp, SecuriteSmtp } from './auth/courriel-smtp.ts';
 
 export interface Config {
@@ -58,6 +63,8 @@ export interface Config {
   readonly proxyDeConfiance: boolean;
   /** Origines CORS autorisées ; absent si CORS_ORIGINES est vide. */
   readonly corsOrigines?: readonly string[];
+  /** Assistant de dictée ; absent sans DEEPSEEK_API_KEY. */
+  readonly assistant?: AssistantDictee;
 }
 
 export type ConfigCourriel =
@@ -117,6 +124,7 @@ export function lireConfig(env: Environnement): Config {
 
   const courriel = lireCourriel(env);
   const proxyDeConfiance = lireProxyDeConfiance(env);
+  const assistant = lireAssistant(env);
   return {
     databaseUrl,
     jwtClesPrivees,
@@ -126,6 +134,7 @@ export function lireConfig(env: Environnement): Config {
     courriel,
     proxyDeConfiance,
     ...(corsOrigines.length > 0 ? { corsOrigines } : {}),
+    ...(assistant === undefined ? {} : { assistant }),
   };
 }
 
@@ -142,6 +151,16 @@ function estSecuriteSmtp(v: string): v is SecuriteSmtp {
 function facultative(env: Environnement, nom: string): string | undefined {
   const valeur = env[nom] ?? '';
   return valeur === '' ? undefined : valeur;
+}
+
+/** T105 : la clé partirait en clair vers une adresse en http ; aucun message ne la cite. */
+function lireAssistant(env: Environnement): AssistantDictee | undefined {
+  const cle = facultative(env, 'DEEPSEEK_API_KEY')?.trim();
+  if (cle === undefined || cle === '') return undefined;
+  const urlBase = facultative(env, 'DEEPSEEK_URL');
+  if (urlBase !== undefined && !/^https:\/\/[^\s?#@]*[^\s?#@/]$/.test(urlBase)) throw new Error('DEEPSEEK_URL invalide : une adresse https, sans / final.');
+  const modele = facultative(env, 'DEEPSEEK_MODELE');
+  return { cle, ...(urlBase === undefined ? {} : { urlBase }), ...(modele === undefined ? {} : { modele }) };
 }
 
 /**

@@ -1,6 +1,6 @@
 {
-  "id": "3f12ea1e-bb01-4b7f-8c42-77348996089f",
-  "prevId": "976d03ec-de34-474b-bfdf-b7b30555db56",
+  "id": "a4e10bae-db3f-4d18-b767-8210b65b3ae2",
+  "prevId": "d42c92ce-9d07-4506-8d69-faa47afdbfef",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5869,6 +5869,86 @@
           "value": "contour_zone_valide(\"zone\".\"contour\")"
         }
       },
+      "isRLSEnabled": false
+    },
+    "securite.appel_assistant": {
+      "name": "appel_assistant",
+      "schema": "securite",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "utilisateur_id": {
+          "name": "utilisateur_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "jetons_entree": {
+          "name": "jetons_entree",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "jetons_sortie": {
+          "name": "jetons_sortie",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "appel_assistant_utilisateur_cree_idx": {
+          "name": "appel_assistant_utilisateur_cree_idx",
+          "columns": [
+            {
+              "expression": "utilisateur_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "cree_le",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "appel_assistant_cree_idx": {
+          "name": "appel_assistant_cree_idx",
+          "columns": [
+            {
+              "expression": "cree_le",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "securite.debit_synchro": {

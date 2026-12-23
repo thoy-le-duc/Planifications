@@ -173,12 +173,13 @@ export async function deconnecter(session: SessionConnexion, options: OptionsDec
     // Celles d'un autre compte ne sont pas touchées.
     const id = session.utilisateurId;
     // T14b : modèles et imports récents (planif:import:*), de toutes les fermes du téléphone.
+    // T105 : accord et phrases dictées en attente (planif.dictee.*).
     const s = options.stockage as Partial<Storage>;
     const cles = [cleRefusVus(id), cleInstantane(id), cleInstantanePlan(id), cleChoix(id), cleMontree(id), cleFermeCreee(id), cleFermeEnCours(id), cleFermeEue(id)];
     try {
       for (let i = 0; i < (s.length ?? 0); i++) {
         const c = s.key?.(i);
-        if (c?.startsWith('planif:import:') === true) cles.push(c);
+        if (c != null && /^planif(:import:|\.dictee\.)/.test(c)) cles.push(c);
       }
     } catch {
       // Stockage illisible : rien à lister.
