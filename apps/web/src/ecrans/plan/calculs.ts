@@ -216,6 +216,8 @@ export interface CheminPlan {
   readonly nom: string | null;
   readonly points: readonly PointPlan[];
   readonly largeurM: number;
+  /** T133 : absente : un chemin de la ferme. */
+  readonly nature?: 'route' | 'piste';
 }
 
 export interface OptionsPlan {
@@ -688,7 +690,7 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
   const chemins = (donnees.chemin ?? []).flatMap((c): CheminPlan[] => {
     const points = c.supprime_le == null ? lireContour(c.points, 2) : null;
     const largeurM = c.largeur_m;
-    return points === null || typeof largeurM !== 'number' ? [] : [{ id: texte(c.id), nom: texteOuNul(c.nom), points, largeurM }];
+    return points === null || typeof largeurM !== 'number' ? [] : [{ id: texte(c.id), nom: texteOuNul(c.nom), points, largeurM, ...(c.nature === 'route' || c.nature === 'piste' ? { nature: c.nature } : {}) }];
   });
   chemins.sort((a, b) => (a.nom === null) !== (b.nom === null) ? (a.nom === null ? 1 : -1) : comparerTexte(a.nom ?? '', a.id, b.nom ?? '', b.id));
   // T111 : le décor, recopié de même.
@@ -795,7 +797,7 @@ async function lireStructure(porte: PorteDonnees, fermeId: string): Promise<Stru
     porte.lire<LigneLocale>(`SELECT ${COLONNES.reference} FROM variete WHERE ferme_id = ? OR ferme_id IS NULL`, [fermeId]),
     porte.lire<LigneLocale>(`SELECT ${COLONNES.reference} FROM famille WHERE ferme_id = ? OR ferme_id IS NULL`, [fermeId]),
     porte.lire<LigneLocale>(`SELECT ${COLONNES.batiment} FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL`, [fermeId]),
-    porte.lire<LigneLocale>('SELECT id, nom, points, largeur_m, supprime_le FROM chemin WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
+    porte.lire<LigneLocale>('SELECT id, nom, points, largeur_m, nature, supprime_le FROM chemin WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, x_m, y_m, rayon_m, hauteur_m, sorte FROM arbre WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, genre, contour FROM surface_plan WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
   ]);

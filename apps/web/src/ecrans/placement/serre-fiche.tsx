@@ -104,11 +104,12 @@ export function avecCreation(c: CreationSerre | null, changements: ChangementPla
 }
 
 /** Ce que l'éditeur affiche tant que le brouillon contient des créations (et les compte, pour les tests). */
-export function BrouillonSerre({ c, d = { arbres: 0, surfaces: 0 } }: { readonly c: CreationSerre | null; readonly d?: { readonly arbres: number; readonly surfaces: number } | undefined }): ReactElement | null {
+export function BrouillonSerre({ c, d = { arbres: 0, surfaces: 0, chemins: 0 } }: { readonly c: CreationSerre | null; readonly d?: { readonly arbres: number; readonly surfaces: number; readonly chemins: number } | undefined }): ReactElement | null {
   // T111 : les arbres, les bassins et les cours du brouillon, dits avec le reste (ou seuls).
   const decor = [
     ...(d.arbres > 0 ? [`${String(d.arbres)} arbre${d.arbres > 1 ? 's' : ''}`] : []),
     ...(d.surfaces > 0 ? [d.surfaces > 1 ? `${String(d.surfaces)} bassins et cours` : '1 bassin ou cour'] : []),
+    ...(d.chemins > 0 ? [`${String(d.chemins)} chemin${d.chemins > 1 ? 's' : ''}`] : []),
   ].join(' et ');
   if (c === null) {
     return decor === '' ? null : (

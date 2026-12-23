@@ -8,7 +8,7 @@
  */
 import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import { ARBRES_MAX_PAR_FERME, NOM_SURFACE_MAX, validerArbre, validerSurfacePlan, type GenreSurface, type SorteArbre } from '@planif/core/placement';
-import { ChoixSorte, estSurface, type Decor, type Surface } from './zone-ecran.tsx';
+import { ChoixSorte, estArbre, estSurface, type Decor, type Surface } from './zone-ecran.tsx';
 import type * as ModuleChemins from './chemins.tsx';
 import type { ProprietesChamp } from './composants.tsx';
 import type { Point } from './tuiles.ts';
@@ -76,7 +76,7 @@ const echap = (cle: string): null | undefined => (cle === 'Escape' ? null : unde
 
 /** « Arbre » : un tap sur la photo le met au brouillon. */
 export function outilArbre({ decor, ajouter, Champ }: ContextePose, id: string): OutilDePose {
-  const plein = decor.filter((d) => !estSurface(d)).length >= ARBRES_MAX_PAR_FERME;
+  const plein = decor.filter(estArbre).length >= ARBRES_MAX_PAR_FERME;
   const depart: TraceArbre = { ...VIDE, id, sorte: 'feuillu', ...MESURES.feuillu, erreur: null };
   const module = {
     nouveau: (): Trace => depart,
