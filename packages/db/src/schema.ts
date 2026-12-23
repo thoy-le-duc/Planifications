@@ -62,6 +62,9 @@ import {
   NATURES_OBSERVATION,
   NATURES_ASSOLEMENT,
   NATURES_CHEMIN,
+  COUVERTURES_BATIMENT,
+  COUVERTURES_SERRE,
+  TYPES_SERRE,
   OPERATIONS_LIGNE,
   OPERATIONS_SYNCHRO,
   ROLES_MEMBRE,
@@ -341,6 +344,8 @@ export const batiment = pgTable(
      * nombres, qui restent remplis pour un téléphone d'avant. La règle complète est au cœur (validerGrilleDetail), rejouée par le serveur.
      */
     grilleDetail: jsonb('grille_detail').$type<GrilleDetail>(),
+    /** T128 : la couverture (bâche, verre, tuile, tôle, panneaux), qui va avec le type ; nulle : non précisée, l'aspect d'avant. */
+    couverture: text('couverture', { enum: [...COUVERTURES_SERRE, ...COUVERTURES_BATIMENT] }),
     ...horodatages(),
   },
   (t) => [
@@ -351,6 +356,11 @@ export const batiment = pgTable(
     // Tronçons ou allée sans nombre de chapelles : refusé (aucun nombre de chapelles n'est déduit).
     verif('batiment', 'grille_chapelles', sql`${t.nbChapelles} IS NOT NULL OR (${t.nbTroncons} IS NULL AND ${t.largeurAlleeM} IS NULL)`),
     verif('batiment', 'grille_detail', sql`${t.grilleDetail} IS NULL OR (jsonb_typeof(${t.grilleDetail}) = 'object' AND ${t.nbChapelles} IS NOT NULL)`),
+    verif(
+      'batiment',
+      'couverture',
+      sql`${t.couverture} IS NULL OR CASE WHEN ${parmi(t.type, TYPES_SERRE)} THEN ${parmi(t.couverture, COUVERTURES_SERRE)} ELSE ${parmi(t.couverture, COUVERTURES_BATIMENT)} END`,
+    ),
     // Une chapelle, arrondie au millimètre, fait au moins un millimètre de large.
     verif('batiment', 'grille_chapelle', sql`CASE WHEN coalesce(${t.nbChapelles}, 0) < 1 THEN true ELSE round(${t.largeurM} / ${t.nbChapelles}, 3) >= 0.001 END`),
     // Un tronçon, arrondi au millimètre, fait au moins un millimètre.

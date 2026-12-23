@@ -9,7 +9,7 @@
  * envoyées à POST /sync/upload.
  */
 import type { EquipementAbri, Evenement, GenerateurId, GenreSurface, Id, SorteArbre, TypeBatiment } from '@planif/core';
-import type { GrilleDetail } from '@planif/core/placement';
+import type { Couverture, GrilleDetail } from '@planif/core/placement';
 
 export interface TransactionLocale {
   getAll<T>(sql: string, parametres?: readonly unknown[]): Promise<T[]>;
@@ -158,6 +158,8 @@ export interface ValeursBatiment {
   readonly largeur_allee_m?: number | null;
   /** T127 : la forme détaillée d'une grande serre (tronçons inégaux, chapelles absentes) ; null : grille simple. */
   readonly grille_detail?: GrilleDetail | null;
+  /** T128 : la couverture, qui va avec le type ; null : l'aspect d'avant. */
+  readonly couverture?: Couverture | null;
 }
 
 /**

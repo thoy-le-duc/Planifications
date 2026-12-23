@@ -12,6 +12,7 @@ import { ARBRE_HAUTEUR_MAX_M, ARBRE_HAUTEUR_MIN_M, ARBRE_RAYON_MAX_M, ARBRE_RAYO
 import { dimensionsGrille, GRILLE_SERRE } from './cases.ts';
 import { CHEMIN_POINTS_MAX, CHEMIN_POINTS_MIN, NATURES_CHEMIN, natureDeChemin, nomComparable, PLAFOND_LARGEUR_CHEMIN_M, validerChemin, type NatureChemin } from './chemins.ts';
 import { repereZone, versRepereZone, type RepereZone } from './repere.ts';
+import { couverturesDe, lireCouverture, type Couverture } from './couverture.ts';
 import { CONTOUR_SOMMETS_MAX, CONTOUR_SOMMETS_MIN, PLAFONDS_BATIMENT, tropLoin, TYPES_BATIMENT, validerContour } from './validation.ts';
 
 /** Un fichier de plus de 1 Mo (octets UTF-8) est refusé avant toute lecture. */
@@ -59,6 +60,8 @@ export interface PlanBatiment {
   /** La zone abritée (son `ref`), ou null. */
   readonly zone: string | null;
   readonly grille: GrillePlan | null;
+  /** T128 : la couverture ; absente quand le fichier ne la donne pas. */
+  readonly couverture?: Couverture;
 }
 
 export interface PlanZone {
@@ -311,8 +314,11 @@ function lireBatiment(l: Lecteur, v: unknown, chemin: string): PlanBatiment | nu
   const orientationDeg = l.nombre(v, 'orientationDeg', c, BORNES.orientation, '°');
   const zone = l.referenceFacultative(v, 'zone', c);
   const grille = lireGrille(l, champ(v, 'grille'), `${c}grille`);
-  if (ref === null || nom === null || type === null || x === null || y === null || longueurM === null || largeurM === null || hauteurM === null || orientationDeg === null || zone === undefined || grille === undefined) return null;
-  return { ref, nom, type, x, y, longueurM, largeurM, hauteurM, orientationDeg, zone, grille };
+  const couvertureBrute = champ(v, 'couverture') ?? null;
+  const couverture = type === null ? null : lireCouverture(type, couvertureBrute);
+  if (type !== null && couvertureBrute !== null && couverture === null) l.erreur(`${c}couverture`, `valeur inconnue pour ce type de bâtiment (${couverturesDe(type).join(', ')})`);
+  if (ref === null || nom === null || type === null || x === null || y === null || longueurM === null || largeurM === null || hauteurM === null || orientationDeg === null || zone === undefined || grille === undefined || (couvertureBrute !== null && couverture === null)) return null;
+  return { ref, nom, type, x, y, longueurM, largeurM, hauteurM, orientationDeg, zone, grille, ...(couverture === null ? {} : { couverture }) };
 }
 
 function lireZone(l: Lecteur, v: unknown, chemin: string): PlanZone | null {

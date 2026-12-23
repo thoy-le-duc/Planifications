@@ -45,6 +45,8 @@ export interface BatimentPourModule {
   readonly largeurAlleeM: number | null;
   /** T127 : la forme détaillée ; omise ou nulle pour une grille simple. */
   readonly grilleDetail?: GrilleDetail | null;
+  /** T128 : la couverture telle que lue, comparée sans être interprétée ; omise ou nulle : l'aspect d'avant. */
+  readonly couverture?: string | null;
   readonly zoneId: string | null;
 }
 
@@ -205,6 +207,8 @@ export function regrouperEnModule(
     nbTroncons: grille.troncons,
     largeurAlleeM: grille.troncons > 1 ? grille.allee : null,
     ...(grille.detail === null ? {} : { grilleDetail: grille.detail }),
+    // T128 : gardée si elle est la même partout, sinon vide (rien n'est deviné).
+    ...(premiere.couverture != null && serres.every((s) => s.b.couverture === premiere.couverture) ? { couverture: premiere.couverture } : {}),
     zoneId: module.zoneId,
   };
   if (grille.chapelles > GRILLE_SERRE.chapellesMax || grille.troncons > GRILLE_SERRE.tronconsMax) {
