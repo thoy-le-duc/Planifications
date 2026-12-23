@@ -16,7 +16,7 @@ const T = 'texte';
 const HORO = { cree_le: T, modifie_le: T, supprime_le: T };
 
 const ATTENDU: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  chemin: { ferme_id: T, nom: T, points: T, largeur_m: 'reel', ...HORO },
+  chemin: { ferme_id: T, nom: T, points: T, largeur_m: 'reel', nature: T, ...HORO },
   point_plan: { ferme_id: T, nom: T, sorte: T, x_m: 'reel', y_m: 'reel', ...HORO },
   lieu_rangement: { ferme_id: T, batiment_id: T, point_plan_id: T, ...HORO },
   place_rangement: { ferme_id: T, lieu_rangement_id: T, nom: T, ...HORO },

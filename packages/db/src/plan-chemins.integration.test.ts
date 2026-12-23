@@ -51,7 +51,7 @@ const VIOLATION_UNICITE = '23505';
 const TABLES_T61 = ['chemin', 'point_plan', 'lieu_rangement', 'place_rangement', 'outil'] as const;
 const HORODATAGES = ['cree_le', 'ferme_id', 'id', 'modifie_le', 'supprime_le'];
 const COLONNES = {
-  chemin: [...HORODATAGES, 'largeur_m', 'nom', 'points'].sort(),
+  chemin: [...HORODATAGES, 'largeur_m', 'nature', 'nom', 'points'].sort(),
   point_plan: [...HORODATAGES, 'nom', 'sorte', 'x_m', 'y_m'].sort(),
   lieu_rangement: [...HORODATAGES, 'batiment_id', 'point_plan_id'].sort(),
   place_rangement: [...HORODATAGES, 'lieu_rangement_id', 'nom'].sort(),

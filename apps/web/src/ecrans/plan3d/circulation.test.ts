@@ -60,7 +60,7 @@ function planches(n: number): EntreeCirculation['volumes'] {
 }
 
 /** T133 : la même, en ligne droite ; `nature` « route » pour la voie publique. */
-const route = (id: string, pts: readonly PointScene[], largeur = 6): CheminScene => ({ ...chemin(id, pts, largeur), nature: 'route' }) as CheminScene;
+const route = (id: string, pts: readonly PointScene[], largeur = 6): CheminScene => ({ ...chemin(id, pts, largeur), nature: 'route' });
 
 /** Une ferme d'environ 320 × 150 m : une zone de planches, une serre, un hangar, un magasin ; (T133) une route et des chemins raccordés à elle. */
 function ferme(avecChemins: boolean, avecMagasin = true): EntreeCirculation {
