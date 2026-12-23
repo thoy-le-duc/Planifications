@@ -72,7 +72,7 @@ function sejoursDe(ids: readonly string[], cultures: CulturesLues, v: VolumeScen
 const memoire = new WeakMap<CulturesLues, Map<string, readonly Sejour[]>>();
 function sejoursMemorises(v: VolumeScene, ids: readonly string[], cultures: CulturesLues, mode: ModeDates): readonly Sejour[] {
   let m = memoire.get(cultures);
-  if (m === undefined) memoire.set(cultures, (m = new Map()));
+  if (m === undefined) memoire.set(cultures, (m = new Map<string, readonly Sejour[]>()));
   const cle = `${mode}/${v.id}/${String(v.longueur)}/${ids.join()}`;
   let s = m.get(cle);
   if (s === undefined) m.set(cle, (s = sejoursDe(ids, cultures, v, mode)));

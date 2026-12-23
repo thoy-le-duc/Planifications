@@ -68,13 +68,14 @@ export function Cultures({
     rendu.fixerPlancheActive(plancheActive);
     pose.current = rendu.poser(scene, filtree, plants);
     dernier.current = null;
+    cultures.rechoisir();
     invalider();
-  }, [rendu, scene, filtree, plants, balises, nbBalises, plancheActive, lireEtat, invalider]);
+  }, [rendu, cultures, scene, filtree, plants, balises, nbBalises, plancheActive, lireEtat, invalider]);
 
   // Avant chaque image, après le vol de la caméra : les plants proches se choisissent, les balises gardent leur taille à l'écran.
   useFrame(({ camera, size }) => {
     camera.updateMatrixWorld();
-    const b = cultures.suivre(camera, size.height, size.width);
+    const b = cultures.suivre(camera, size.height, size.width, plancheActive);
     if (b !== dernier.current && pose.current !== null) {
       dernier.current = b;
       surBilan({ ...pose.current, plants: b.plants, formes: b.silhouettes, fruits: b.fruits, activeEnDetail: pose.current.activeEnDetail === null || plancheActive === null ? null : b.enDetail.has(plancheActive) });

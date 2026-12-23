@@ -40,7 +40,7 @@ import type { Silhouette } from './silhouettes.ts';
 /** Triangles des plants proches, au plus, selon la qualité et la largeur de l'écran. */
 export const ENVELOPPE_PLANTS: Readonly<Record<DetailPlant, { readonly large: number; readonly etroit: number }>> = {
   belle: { large: 110_000, etroit: 80_000 },
-  champ: { large: 20_000, etroit: 14_000 },
+  champ: { large: 45_000, etroit: 18_000 },
 };
 /** Mailles d'un tronçon du couvert, le long et en travers. */
 const MAILLES: Readonly<Record<DetailPlant, readonly [number, number]>> = { belle: [4, 5], champ: [3, 4] };
@@ -243,6 +243,8 @@ const distanceA = (p: Peuplement, o: Vector3): number => Math.max(1, Math.hypot(
 const margeDe = (p: Peuplement, distance: number): number => MARGE_M + MARGE_PART * distance + p.largeurPlantM / 2 + p.hauteurM / 2;
 /** Entre deux caps vérifiés, le coût réel dépasse un peu le calcul : l'enveloppe garde ce jeu. */
 const JEU_ENVELOPPE = 0.85;
+/** Ce que la planche visée peut prendre en plus, en part de l'enveloppe. */
+const DEBORD_ACTIVE = 1.3;
 
 /** Ce qu'une planche montrait à la semaine d'avant : repris tel quel si rien n'a changé. */
 interface Precedent {
@@ -346,6 +348,11 @@ export class RenduCultures {
     }
     this.detail = detail;
     this.couvert.maillage.receiveShadow = detail === 'belle';
+  }
+
+  /** La planche visée a changé : les plants se rechoisissent à la prochaine image. */
+  rechoisir(): void {
+    this.choix.x = Infinity;
   }
 
   /** La semaine, un filtre ou la qualité ont changé : tout se rechoisit à la prochaine image. */
@@ -543,7 +550,7 @@ export class RenduCultures {
   }
 
   /** Choisit et pose ce qui se dessine si la caméra a assez bougé ; rend le bilan, le même objet tant que rien ne change. */
-  suivre(camera: Camera, hauteurPx: number, largeurPx: number): BilanCultures {
+  suivre(camera: Camera, hauteurPx: number, largeurPx: number, active: string | null = null): BilanCultures {
     const e = camera.matrixWorld.elements;
     const [ox, oy, oz] = [e[12], e[13], e[14]];
     const [dx, dy, dz] = [e[8], e[9], e[10]];
@@ -580,13 +587,26 @@ export class RenduCultures {
         if (v !== null) rangs.push({ ...v, p, r });
       });
     }
+    // La planche visée par « Suivant » garde ses plants (T37b), quitte à déborder un peu.
+    const visee = active === null ? undefined : this.peuplements.find((p) => p.id === active);
+    const atteinte = visee === undefined ? 0 : this.jusquA(visee, oeil);
+    const plafond = atteinte > portee ? enveloppe * DEBORD_ACTIVE : enveloppe;
+    portee = Math.max(portee, atteinte);
     // Vue de très haut, un cap entre deux caps vérifiés peut prendre beaucoup plus : l'enveloppe tient quand même.
-    while (portee > 1 && this.prixDes(rangs, portee) > enveloppe) portee *= 0.94;
+    while (portee > 1 && this.prixDes(rangs, portee) > plafond) portee *= 0.94;
     this.uniformes.uPortee.value = portee;
     this.planter(rangs, portee);
     this.couvrir(rangs, nappes, portee);
     this.dresser(oeil, pixels);
     return this.bilan;
+  }
+
+  /** La portée qu'il faut pour que les plants d'une planche soient entiers en son point le plus proche. */
+  private jusquA(p: Peuplement, o: Vector3): number {
+    const cos = Math.cos(p.angle);
+    const sin = Math.sin(p.angle);
+    const u = Math.max(-p.longueur / 2, Math.min(p.longueur / 2, (o.x - p.x) * cos - (o.z - p.z) * sin));
+    return (1.05 * (Math.hypot(p.x + u * cos - o.x, p.z - u * sin - o.z, o.y - p.surelevationM) + p.largeur / 2)) / PLANTS_ENTIERS;
   }
 
   /** Triangles des plants que ces rangs dessineraient jusqu'à `portee`. */
