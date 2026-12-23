@@ -99,6 +99,8 @@ export function gererJetons(depart: SessionConnexion, options: OptionsJetons): G
   const envoyer = options.fetch;
   const maintenant = options.maintenant ?? (() => Date.now());
   let session = depart;
+  /** Session rangée à l'ouverture : elle fait foi (T124b). Sinon (stockage indisponible), seule la mémoire compte. */
+  const suivie = lireRangee()?.utilisateurId === depart.utilisateurId;
   /** Un seul renouvellement à la fois (synchro et envoi le demandent en même temps). */
   let enCours: Promise<string> | null = null;
   /** Jeton refusé par le serveur : à renouveler même s'il paraît valide. */
@@ -122,8 +124,7 @@ export function gererJetons(depart: SessionConnexion, options: OptionsJetons): G
    * (même utilisateur) si elle diffère. Vrai si on l'a reprise.
    */
   function relireRangee(): boolean {
-    const stockage = options.stockage;
-    const rangee = stockage.getItem === undefined ? null : lireSession({ getItem: (cle) => stockage.getItem?.(cle) ?? null });
+    const rangee = lireRangee();
     if (rangee?.utilisateurId !== session.utilisateurId || rangee.jetonRenouvellement === session.jetonRenouvellement) {
       return false;
     }
@@ -133,6 +134,12 @@ export function gererJetons(depart: SessionConnexion, options: OptionsJetons): G
     // Un jeton d'accès neuf n'a pas été refusé par le serveur.
     if (nouvelAcces) invalide = false;
     return true;
+  }
+
+  /** Session rangée, ou null (aucune, stockage indisponible ou sans lecture). */
+  function lireRangee(): SessionConnexion | null {
+    const { stockage } = options;
+    return stockage.getItem === undefined ? null : lireSession({ getItem: (cle) => stockage.getItem?.(cle) ?? null });
   }
 
   /** Sous le verrou entre onglets : jeton rangé encore valable rendu sans réseau, sinon renouvelé. */
@@ -168,10 +175,11 @@ export function gererJetons(depart: SessionConnexion, options: OptionsJetons): G
   }
 
   async function echanger(signal: AbortSignal): Promise<string> {
+    const envoye = session.jetonRenouvellement;
     const res = await envoyer(`${options.urlApi}/auth/renouveler`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jetonRenouvellement: session.jetonRenouvellement }),
+      body: JSON.stringify({ jetonRenouvellement: envoye }),
       signal,
     });
     if (res.status === 401) throw new SessionExpiree();
@@ -181,6 +189,12 @@ export function gererJetons(depart: SessionConnexion, options: OptionsJetons): G
     if (signal.aborted) throw new Error('renouvellement du jeton : abandonné');
     const nouvelle = sessionValide({ ...session, ...(typeof corps === 'object' && corps !== null ? corps : {}) });
     if (nouvelle === null) throw new Error('renouvellement du jeton : réponse illisible');
+    // T124b : la session rangée a changé pendant l'attente (lien accepté, reconnexion : l'ancienne
+    // famille est fermée) ou a disparu (déconnexion). Ces jetons-là ne la remplacent pas.
+    if (suivie && lireRangee()?.jetonRenouvellement !== envoye) {
+      if (relireRangee() && accesValable()) return session.jetonAcces;
+      throw new Error('renouvellement du jeton : la session du téléphone a changé');
+    }
     invalide = false;
     const iat = emissionJeton(nouvelle.jetonAcces);
     if (iat !== null) ecart = iat - maintenant();

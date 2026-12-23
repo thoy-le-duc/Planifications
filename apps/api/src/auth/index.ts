@@ -19,5 +19,6 @@ export {
 export { echapperHtml, ErreurEnvoiCourriel, expediteurConsole, messageCode, verifierEnTetes, type ExpediteurCourriel, type MessageCourriel } from './courriel.ts';
 export { DUREE_JETON_ACCES_S, emettreJetonAcces, verifierJetonAcces } from './jetons.ts';
 export { garde, type VariablesAuthentifiees } from './garde.ts';
+export { DUREE_INVITATION_MS, DUREE_REMISE_A_ZERO_MS, routesLiens } from './liens.ts';
 export { routesAuth } from './routes.ts';
 export { DELAI_SMTP_MS, expediteurSmtp, nettoyeurSecrets, type ExpediteurSmtp, type OptionsSmtp, type SecuriteSmtp } from './courriel-smtp.ts';

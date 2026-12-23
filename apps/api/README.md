@@ -53,6 +53,8 @@ Code à 6 chiffres reçu par e-mail, pas de mot de passe.
 | `POST /auth/renouveler` | Jeton de renouvellement → nouveau jeton d'accès **et nouveau jeton de renouvellement** (rotation, T09b), **sans** jeton d'accès valide : les écritures faites hors ligne partent au retour du réseau |
 | `POST /auth/deconnexion` | Jeton de renouvellement → 204. Révoque toute la session (T09b). Sans jeton d'accès. Jeton inconnu, révoqué ou expiré : 204 aussi |
 | `GET /.well-known/jwks.json` | Clés publiques, pour PowerSync |
+| `POST /liens/voir`, `POST /liens/accepter` | Lien d'accès (T124), sans jeton d'accès : le jeton du lien est dans le corps. Mêmes limites que `/auth/mot-de-passe` ; 410 `lien_invalide` dans tous les cas de refus du lien |
+| `GET /fermes/:id/membres`, `GET`/`POST /fermes/:id/liens`, `DELETE /fermes/:id/liens/:lienId`, `POST /fermes/:id/membres/:membreId/lien` | Gérant seul (T124) : membres, liens d'invitation (7 jours) et de remise à zéro (24 h). Règles : `docs/modele-donnees.md`, 7 ter |
 | `GET /moi`, `POST /fermes`, `GET`/`PATCH /fermes/:id`, `POST /fermes/:id/membres` | Protégées par `Authorization: Bearer` |
 
 - **Jeton d'accès** : JWT RS256, 1 heure, claims `sub`, `iss`, `aud`, `iat`, `exp` seulement. Jamais la liste des fermes : les droits sont relus en base à chaque requête (`fermesDeLUtilisateur`, `roleDansLaFerme` de `@planif/db`). Un membre retiré perd l'accès tout de suite.
