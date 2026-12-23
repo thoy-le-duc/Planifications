@@ -154,7 +154,7 @@
 
 .aprevoir-culture strong {
   color: var(--couleur-foret);
-  font-size: 1.15rem;
+  font-size: 1rem;
 }
 
 .aprevoir-culture em {
@@ -267,5 +267,14 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  /* Barre dépliée avec la fiche d'une planche ou les travaux du jour, posés juste au-dessus d'elle : la barre du mois monte en haut. */
+  .plan3d:has(.plan3d-fiche-planche, .plan3d-travaux)[data-replie='non'] .plan3d-temps {
+    justify-content: flex-start;
+  }
+
+  .plan3d:has(.plan3d-fiche-planche, .plan3d-travaux)[data-replie='non'] .temps-ligne {
+    order: 0;
   }
 }

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { CLE_REGLAGE_QUALITE } from '../src/ecrans/plan3d/qualite-3d.ts';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 
 /**
@@ -41,6 +42,15 @@ async function capture(page: Page, nom: string): Promise<void> {
 test('T120 : aller en avril, ouvrir « À prévoir », toucher les carottes, lire les grammes (hors ligne)', async ({ page, context }) => {
   test.setTimeout(240_000);
   const annee = prochainAvril();
+  // En plein jour (heure arrêtée à midi et demi) ; les captures en qualité « Belle ».
+  const midi = new Date();
+  midi.setHours(12, 30, 0, 0);
+  await page.clock.setFixedTime(midi);
+  if (process.env.CAPTURES === '1') {
+    await page.addInitScript((cle) => {
+      localStorage.setItem(cle, 'belle');
+    }, CLE_REGLAGE_QUALITE);
+  }
   await page.goto('/');
   await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: DELAI_MS });
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: DELAI_MS });
@@ -53,6 +63,7 @@ test('T120 : aller en avril, ouvrir « À prévoir », toucher les carottes, lir
   await expect(toile(page)).toHaveAttribute('data-vol', 'non', { timeout: DELAI_MS });
   const camera = await toile(page).getAttribute('data-camera');
 
+  await capture(page, 'T120-barre');
   // Aller en avril : un tap sur le mois.
   await temps(page).click();
   await page.getByTestId('mois-3d').and(page.locator(`[data-mois="${String(annee)}-04"]`)).click();
