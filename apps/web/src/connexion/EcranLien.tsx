@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { BoutonPrincipal, BoutonSecondaire } from '../ui/elements.tsx';
 import { lireObjet, messageTropDEssais, poster, type Appeler } from './lien.ts';
+import { borner } from './reponse.ts';
 import { sessionValide, type SessionConnexion } from './session.ts';
 
 interface LienOuvert {
@@ -20,7 +21,8 @@ interface LienOuvert {
 export interface ProprietesEcranLien {
   readonly jeton: string;
   readonly appeler: Appeler;
-  readonly surConnexion: (session: SessionConnexion) => void;
+  /** Rend un message si la session ne peut pas être rangée (T124b : autre compte connecté entre-temps). */
+  readonly surConnexion: (session: SessionConnexion) => unknown;
   /** Adresse déjà connectée sur ce téléphone : un lien pour une autre adresse n'y touche pas. */
   readonly dejaConnecte?: string | undefined;
   /** Quitter le lien (écran de connexion, ou retour à l'appli). */
@@ -36,17 +38,24 @@ const ERREUR = 'Le serveur ne répond pas correctement. Réessayez dans un insta
 /** `mort` : rien à réessayer. */
 type Etat = { readonly etape: 'lecture' } | { readonly etape: 'echec'; readonly message: string; readonly mort: boolean } | { readonly etape: 'ouvert'; readonly lien: LienOuvert };
 
+/** POST borné dans le temps, corps lu. */
+const demander = (appeler: Appeler, chemin: string, corps: unknown): Promise<[Response, Readonly<Record<string, unknown>>]> =>
+  borner(async (signal) => {
+    const res = await appeler(chemin, { ...poster(corps), signal });
+    return [res, await lireObjet(res)];
+  });
+
 async function voir(appeler: Appeler, jeton: string): Promise<Etat> {
   const echec = (message: string, mort = false): Etat => ({ etape: 'echec', message, mort });
   let res: Response;
+  let c: Readonly<Record<string, unknown>>;
   try {
-    res = await appeler('/liens/voir', poster({ jeton }));
+    [res, c] = await demander(appeler, '/liens/voir', { jeton });
   } catch {
     return echec(HORS_LIGNE);
   }
   if (res.status === 410) return echec(LIEN_MORT, true);
   if (res.status === 429) return echec(messageTropDEssais(res));
-  const c = await lireObjet(res);
   if (res.status !== 200 || typeof c.nomFerme !== 'string' || typeof c.email !== 'string') return echec(ERREUR);
   return { etape: 'ouvert', lien: { remise: c.sorte === 'remise_a_zero', nomFerme: c.nomFerme, email: c.email, compteExistant: c.compteExistant === true } };
 }
@@ -131,7 +140,7 @@ interface ProprietesFormulaire {
   readonly lien: LienOuvert;
   readonly jeton: string;
   readonly appeler: Appeler;
-  readonly surConnexion: (session: SessionConnexion) => void;
+  readonly surConnexion: ProprietesEcranLien['surConnexion'];
   readonly surMort: () => void;
 }
 
@@ -142,6 +151,13 @@ function Formulaire({ lien, jeton, appeler, surConnexion, surMort }: ProprietesF
   const [enCours, setEnCours] = useState(false);
   // Garde synchrone du double tap : l'état React n'est relu qu'au rendu suivant.
   const envoi = useRef(false);
+  const monte = useRef(false);
+  useEffect(() => {
+    monte.current = true;
+    return () => {
+      monte.current = false;
+    };
+  }, []);
   const actuel = lien.compteExistant && !lien.remise;
 
   function echouer(m: string): void {
@@ -161,12 +177,15 @@ function Formulaire({ lien, jeton, appeler, surConnexion, surMort }: ProprietesF
     setEnCours(true);
     setMessage(null);
     let res: Response;
+    let corps: Readonly<Record<string, unknown>>;
     try {
-      res = await appeler('/liens/accepter', poster({ jeton, motDePasse }));
+      [res, corps] = await demander(appeler, '/liens/accepter', { jeton, motDePasse });
     } catch {
       echouer('Pas de réseau : il en faut pour continuer. Réessayez quand le téléphone capte.');
       return;
     }
+    // T124b : écran quitté entre-temps, la réponse ne connecte plus personne.
+    if (!monte.current) return;
     if (res.status === 410) {
       surMort();
       return;
@@ -175,7 +194,6 @@ function Formulaire({ lien, jeton, appeler, surConnexion, surMort }: ProprietesF
       echouer(messageTropDEssais(res));
       return;
     }
-    const corps = await lireObjet(res);
     if (res.status === 401) {
       echouer('Mot de passe incorrect.');
       return;
@@ -196,7 +214,8 @@ function Formulaire({ lien, jeton, appeler, surConnexion, surMort }: ProprietesF
       return;
     }
     // Le bouton reste éteint : l'appli s'ouvre.
-    surConnexion(session);
+    const refus = surConnexion(session);
+    if (typeof refus === 'string') echouer(refus);
   }
 
   return (
