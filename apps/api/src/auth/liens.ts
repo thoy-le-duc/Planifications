@@ -12,9 +12,7 @@
  *     sinon un gérant prendrait la main sur les données d'une ferme voisine ;
  *   - faux, expiré, utilisé, révoqué, devenu invalide : même réponse 410.
  *
- * Ordre des verrous (le même dans /auth/verifier, /auth/renouveler, /auth/deconnexion,
- * /sync/upload et POST /fermes/:id/membres, qui en prennent une partie) : adresse, lien, COMPTES (celui de l'adresse et celui du gérant créateur, par
- * id), puis adhésions, puis sessions. Deux demandes croisées s'attendent, sans interblocage.
+ * Ordre des verrous : ../verrous.ts.
  */
 import type { Id } from '@planif/core';
 import { ferme, jetonRenouvellement, membre, ROLES_MEMBRE, utilisateur, type RoleMembre } from '@planif/db';
@@ -24,9 +22,12 @@ import { Hono, type Context } from 'hono';
 import type { Contexte } from '../dependances.ts';
 import { lireCorps, normaliserEmail } from '../http.ts';
 import { libreSelonFenetre, secondesAvant } from '../limites.ts';
-import { attenteApresEchecs, effacerEchecs, limiteIp, noterEchec, ouvrirSession, verificationFactice, verrouillerAdresse, type Transaction } from './commun.ts';
+import { transactionVerrouillee, type Transaction, type Verrous } from '../verrous.ts';
+import { attenteApresEchecs, effacerEchecs, fermerSessions, limiteIp, noterEchec, ouvrirSession, verificationFactice } from './commun.ts';
+import { createurDeLaFerme, fixerCreateur } from './createur.ts';
 import type { VariablesAuthentifiees } from './garde.ts';
 import { emettreJetonAcces, estUuid } from './jetons.ts';
+import { revoquerLiens } from './membres.ts';
 import { hacherMotDePasse, validerMotDePasse, verifierMotDePasse } from './mot-de-passe.ts';
 import { empreinteJeton, tirerJetonLien, tirerJetonRenouvellement } from './secrets.ts';
 
@@ -53,19 +54,22 @@ const estRole = (v: unknown): v is RoleMembre => ROLES_MEMBRE.some((r) => r === 
 
 // ── Règles ───────────────────────────────────────────────────────────────────────────────────
 
+/** Liens de remise à zéro encore ouverts à cette adresse : morts dès que son mot de passe change. */
+export const remisesEnAttente = (email: string) =>
+  and(eq(lienAcces.email, email), eq(lienAcces.sorte, 'remise_a_zero'), isNull(lienAcces.utiliseLe), isNull(lienAcces.revoqueLe));
+
 /** Le lien est-il en attente à cet instant (ni utilisé, ni révoqué, ni expiré) ? */
 function enAttente(lien: Lien, maintenant: Date): boolean {
   return lien.utiliseLe === null && lien.revoqueLe === null && lien.expireLe.getTime() > maintenant.getTime();
 }
 
-/** Adhésions d'un compte, avec de quoi décider ; verrouillées si `verrou`. */
-function lireAdhesions(q: Lecteur, compteId: Id<'Utilisateur'>, verrou: boolean) {
-  const requete = q
+/** Adhésions d'un compte, avec de quoi décider ; sans verrou. */
+function lireAdhesions(q: Lecteur, compteId: Id<'Utilisateur'>) {
+  return q
     .select({ id: membre.id, fermeId: membre.fermeId, role: membre.role, etat: membre.etat, supprimeLe: membre.supprimeLe })
     .from(membre)
     .where(eq(membre.utilisateurId, compteId))
     .orderBy(asc(membre.id));
-  return verrou ? requete.for('update') : requete;
 }
 type Adhesion = Awaited<ReturnType<typeof lireAdhesions>>[number];
 
@@ -80,8 +84,8 @@ function remisePermise(adhesions: readonly Adhesion[], fermeId: string): boolean
 }
 
 /** Nom de la ferme du lien, si son créateur en est encore gérant actif ; sinon null. */
-async function fermeSiCreateurGerant(q: Lecteur, lien: Lien, verrou: boolean): Promise<string | null> {
-  const requete = q
+async function fermeSiCreateurGerant(q: Lecteur, lien: Lien): Promise<string | null> {
+  const [ligne] = await q
     .select({ nom: ferme.nom })
     .from(membre)
     .innerJoin(ferme, eq(ferme.id, membre.fermeId))
@@ -97,7 +101,6 @@ async function fermeSiCreateurGerant(q: Lecteur, lien: Lien, verrou: boolean): P
         isNull(utilisateur.supprimeLe),
       ),
     );
-  const [ligne] = await (verrou ? requete.for('share', { of: membre }) : requete);
   return ligne?.nom ?? null;
 }
 
@@ -108,10 +111,9 @@ interface Compte {
   readonly hache: string | null;
 }
 
-/** Compte d'une adresse. Verrou FOR UPDATE : ni session ni adhésion ne s'ajoutent d'ici la fin. */
-async function lireCompte(q: Lecteur, email: string, verrou: boolean): Promise<Compte | null> {
-  const requete = q.select({ id: utilisateur.id, supprimeLe: utilisateur.supprimeLe }).from(utilisateur).where(eq(utilisateur.email, email));
-  const [compte] = await (verrou ? requete.for('update') : requete);
+/** Compte d'une adresse, sans verrou. */
+export async function lireCompte(q: Lecteur, email: string): Promise<Compte | null> {
+  const [compte] = await q.select({ id: utilisateur.id, supprimeLe: utilisateur.supprimeLe }).from(utilisateur).where(eq(utilisateur.email, email));
   if (compte === undefined) return null;
   const [secret] = await q.select({ hache: tableMotDePasse.hache }).from(tableMotDePasse).where(eq(tableMotDePasse.utilisateurId, compte.id));
   return { ...compte, hache: secret?.hache ?? null };
@@ -156,9 +158,9 @@ export function routesLiens(ctx: Contexte): Hono {
     if (typeof jeton !== 'string') return requeteInvalide(c);
     const [lien] = await db.select().from(lienAcces).where(eq(lienAcces.jetonHache, empreinteJeton(jeton)));
     if (lien === undefined || !enAttente(lien, ctx.maintenant())) return lienInvalide(c);
-    const nomFerme = await fermeSiCreateurGerant(db, lien, false);
-    const compte = await lireCompte(db, lien.email, false);
-    const adhesions = compte === null ? [] : await lireAdhesions(db, compte.id, false);
+    const nomFerme = await fermeSiCreateurGerant(db, lien);
+    const compte = await lireCompte(db, lien.email);
+    const adhesions = compte === null ? [] : await lireAdhesions(db, compte.id);
     if (nomFerme === null || !cibleValable(lien, compte, adhesions)) return lienInvalide(c);
     return c.json({
       sorte: lien.sorte,
@@ -184,7 +186,7 @@ export function routesLiens(ctx: Contexte): Hono {
 
     const maintenant = ctx.maintenant();
     const jetonRenouvellementNeuf = tirerJetonRenouvellement();
-    const resultat = await db.transaction((tx) => accepter(tx, empreinteJeton(jeton), motDePasse, jetonRenouvellementNeuf, maintenant));
+    const resultat = await transactionVerrouillee(db, (tx, verrous) => accepter(tx, verrous, empreinteJeton(jeton), motDePasse, jetonRenouvellementNeuf, maintenant));
     switch (resultat.issue) {
       case 'lien_invalide':
         return lienInvalide(c);
@@ -202,30 +204,27 @@ export function routesLiens(ctx: Contexte): Hono {
     }
   });
 
-  async function accepter(tx: Transaction, jetonHache: string, motDePasse: string, jetonNeuf: string, maintenant: Date): Promise<Issue> {
+  async function accepter(tx: Transaction, verrous: Verrous, jetonHache: string, motDePasse: string, jetonNeuf: string, maintenant: Date): Promise<Issue> {
     const duLien = eq(lienAcces.jetonHache, jetonHache);
     const [vu] = await tx.select({ email: lienAcces.email }).from(lienAcces).where(duLien);
     if (vu === undefined) return { issue: 'lien_invalide' };
     // Même verrou que /auth/mot-de-passe, puis la ligne du lien : la seconde ouverture attend ici,
     // et relit un lien déjà utilisé.
-    await verrouillerAdresse(tx, vu.email);
-    const [lien] = await tx.select().from(lienAcces).where(duLien).for('update');
+    await verrous.adresse(vu.email);
+    const [lien] = await verrous.liens((t) => t.select().from(lienAcces).where(duLien).for('update'));
     if (lien === undefined || !enAttente(lien, maintenant)) return { issue: 'lien_invalide' };
-    // Les deux comptes d'un coup, dans l'ordre des id, avant toute adhésion.
-    await tx
-      .select({ id: utilisateur.id })
-      .from(utilisateur)
-      .where(or(eq(utilisateur.email, lien.email), eq(utilisateur.id, lien.creePar as Id<'Utilisateur'>)))
-      .orderBy(asc(utilisateur.id))
-      .for('update');
-    if ((await fermeSiCreateurGerant(tx, lien, true)) === null) return { issue: 'lien_invalide' };
-    const compte = await lireCompte(tx, lien.email, true);
-    const adhesions = compte === null ? [] : await lireAdhesions(tx, compte.id, true);
+    // Le compte de l'adresse et celui du gérant créateur, d'un coup.
+    const creePar = lien.creePar as Id<'Utilisateur'>;
+    await verrous.comptes(or(eq(utilisateur.email, lien.email), eq(utilisateur.id, creePar)), 'update');
+    await verrous.adhesions(and(eq(membre.fermeId, lien.fermeId as Id<'Ferme'>), eq(membre.utilisateurId, creePar)), 'share');
+    if ((await fermeSiCreateurGerant(tx, lien)) === null) return { issue: 'lien_invalide' };
+    const compte = await lireCompte(tx, lien.email);
+    const adhesions = compte === null ? [] : await verrous.adhesions(eq(membre.utilisateurId, compte.id), 'update');
     if (!cibleValable(lien, compte, adhesions)) return { issue: 'lien_invalide' };
 
     const issue =
       lien.sorte === 'invitation'
-        ? await rejoindre(tx, lien, compte, adhesions, motDePasse, maintenant)
+        ? await rejoindre(tx, verrous, lien, compte, adhesions, motDePasse, maintenant)
         : compte === null
           ? ({ issue: 'lien_invalide' } as const)
           : await remettreAZero(tx, lien, compte.id, motDePasse, maintenant);
@@ -238,7 +237,7 @@ export function routesLiens(ctx: Contexte): Hono {
   }
 
   /** Invitation : le mot de passe est vérifié (compte existant) ou choisi (compte neuf), puis l'adhésion. */
-  async function rejoindre(tx: Transaction, lien: Lien, connu: Compte | null, adhesionsConnues: readonly Adhesion[], motDePasse: string, maintenant: Date): Promise<Issue> {
+  async function rejoindre(tx: Transaction, verrous: Verrous, lien: Lien, connu: Compte | null, adhesionsConnues: readonly Adhesion[], motDePasse: string, maintenant: Date): Promise<Issue> {
     const apresS = await attenteApresEchecs(tx, lien.email, maintenant.getTime());
     if (apresS !== null) return { issue: 'bloque', apresS };
 
@@ -250,9 +249,10 @@ export function routesLiens(ctx: Contexte): Hono {
         .values({ id: ctx.nouvelId<'Utilisateur'>(), email: lien.email, creeLe: maintenant, modifieLe: maintenant })
         .onConflictDoNothing({ target: utilisateur.email });
       // Relu : une invitation par l'ancienne route ou une connexion par code a pu le créer entre-temps.
-      compte = await lireCompte(tx, lien.email, true);
+      await verrous.compteCree(eq(utilisateur.email, lien.email));
+      compte = await lireCompte(tx, lien.email);
       if (compte === null) throw new Error('compte introuvable après insertion');
-      adhesions = await lireAdhesions(tx, compte.id, true);
+      adhesions = await verrous.adhesions(eq(membre.utilisateurId, compte.id), 'update');
     }
 
     if (await dejaServi(tx, compte, adhesions)) {
@@ -274,20 +274,11 @@ export function routesLiens(ctx: Contexte): Hono {
     if (ici === undefined) {
       await tx.insert(membre).values({ id: ctx.nouvelId(), utilisateurId: compte.id, fermeId: lien.fermeId as Id<'Ferme'>, ...adhesion, creeLe: maintenant });
     } else if (!actif(ici)) {
+      // T125 : un membre qui revient garde sa date d'adhésion ; il ne doit pas passer pour le créateur.
+      await fixerCreateur(tx, lien.fermeId as Id<'Ferme'>, maintenant);
       await tx.update(membre).set({ ...adhesion, supprimeLe: null }).where(eq(membre.id, ici.id));
     }
     return { issue: 'connecte', utilisateurId: compte.id };
-  }
-
-  /**
-   * Ferme toutes les sessions du compte, tenu FOR UPDATE : un renouvellement en cours est terminé
-   * (son jeton est révoqué ici) ou attend (il relira un jeton révoqué) ; voir /auth/renouveler.
-   */
-  async function fermerSessions(tx: Transaction, compteId: Id<'Utilisateur'>, maintenant: Date): Promise<void> {
-    await tx
-      .update(jetonRenouvellement)
-      .set({ revoqueLe: maintenant })
-      .where(and(eq(jetonRenouvellement.utilisateurId, compteId), isNull(jetonRenouvellement.revoqueLe)));
   }
 
   /** Remise à zéro : mot de passe écrit, toutes les sessions du compte fermées. */
@@ -299,18 +290,7 @@ export function routesLiens(ctx: Contexte): Hono {
       .onConflictDoUpdate({ target: tableMotDePasse.utilisateurId, set: { hache, modifieLe: maintenant } });
     await fermerSessions(tx, compteId, maintenant);
     // Un autre lien de remise à zéro oublié ne doit pas changer ce mot de passe à son tour.
-    await tx
-      .update(lienAcces)
-      .set({ revoqueLe: maintenant })
-      .where(
-        and(
-          eq(lienAcces.email, lien.email),
-          eq(lienAcces.sorte, 'remise_a_zero'),
-          ne(lienAcces.id, lien.id),
-          isNull(lienAcces.utiliseLe),
-          isNull(lienAcces.revoqueLe),
-        ),
-      );
+    await revoquerLiens(tx, and(remisesEnAttente(lien.email), ne(lienAcces.id, lien.id)), maintenant);
     return { issue: 'connecte', utilisateurId: compteId };
   }
 
@@ -338,7 +318,12 @@ export function ajouterRoutesAcces(routes: Hono<Env>, ctx: Contexte, roleDe: Rol
     const jeton = tirerJetonLien();
     const id = ctx.nouvelId();
     const expireLe = new Date(t + l.dureeMs);
-    const apresS = await db.transaction(async (tx) => {
+    const apresS = await transactionVerrouillee(db, async (tx, verrous) => {
+      // T125 : le droit relu sous verrou. Un gérant retiré ou rétrogradé au même instant ne laisse pas
+      // derrière lui un lien que son retrait n'a pas vu.
+      await verrous.comptes(eq(utilisateur.id, creePar), 'key share');
+      const [droit] = await verrous.adhesions(and(eq(membre.fermeId, l.fermeId), eq(membre.utilisateurId, creePar)), 'share');
+      if (droit === undefined || !actif(droit) || droit.role !== 'gerant') return 'plus_gerant';
       // Limite par gérant, sérialisée : elle ne se contourne pas en parallèle.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`lien:${creePar}`}))`);
       await tx.delete(lienAcces).where(lt(lienAcces.expireLe, new Date(t - CONSERVATION_LIEN_MS)));
@@ -364,6 +349,7 @@ export function ajouterRoutesAcces(routes: Hono<Env>, ctx: Contexte, roleDe: Rol
       });
       return null;
     });
+    if (apresS === 'plus_gerant') return c.json({ erreur: 'reserve_au_gerant' }, 403);
     if (apresS !== null) {
       c.header('retry-after', String(apresS));
       return c.json({ erreur: 'trop_de_demandes' }, 429);
@@ -416,7 +402,10 @@ export function ajouterRoutesAcces(routes: Hono<Env>, ctx: Contexte, roleDe: Rol
       .where(and(eq(membre.fermeId, droit.fermeId), eq(membre.etat, 'accepte'), isNull(membre.supprimeLe), isNull(utilisateur.supprimeLe)))
       .orderBy(asc(utilisateur.email));
     const moi = c.get('utilisateurId');
-    return c.json({ membres: membres.map((m) => ({ membreId: m.membreId, email: m.email, role: m.role, moi: m.utilisateurId === moi })) });
+    const createur = await createurDeLaFerme(db, droit.fermeId);
+    return c.json({
+      membres: membres.map((m) => ({ membreId: m.membreId, email: m.email, role: m.role, moi: m.utilisateurId === moi, createur: m.utilisateurId === createur })),
+    });
   });
 
   routes.post('/fermes/:id/membres/:membreId/lien', async (c) => {
@@ -432,7 +421,7 @@ export function ajouterRoutesAcces(routes: Hono<Env>, ctx: Contexte, roleDe: Rol
       .where(and(eq(membre.id, membreId), eq(membre.fermeId, droit.fermeId), eq(membre.etat, 'accepte'), isNull(membre.supprimeLe), isNull(utilisateur.supprimeLe)));
     if (cible === undefined) return introuvable();
     // Soi-même, un gérant, un compte d'une autre ferme : même refus, sans dire lequel.
-    if (!remisePermise(await lireAdhesions(db, cible.utilisateurId, false), droit.fermeId)) {
+    if (!remisePermise(await lireAdhesions(db, cible.utilisateurId), droit.fermeId)) {
       return c.json({ erreur: 'remise_a_zero_refusee' }, 403);
     }
     return creerLien(c, { sorte: 'remise_a_zero', fermeId: droit.fermeId, email: cible.email, role: cible.role, dureeMs: DUREE_REMISE_A_ZERO_MS });
