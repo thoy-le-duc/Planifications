@@ -95,3 +95,45 @@ it('session expirée : « Se reconnecter », mot de passe, et la synchro reprend
   expect(localStorage.getItem(CLE_SESSION)).toContain('neuf');
   expect(banc.fermetures, 'base jamais fermée').toBe(0);
 });
+
+it('T124b, règle 5 : un sous-écran de Ferme ouvert, « Se reconnecter » reste accessible par-dessus et ne le ferme pas', async () => {
+  const { default: EcranFerme } = await import('./ecrans/ferme/EcranFerme.tsx');
+  const { ContexteFerme } = await import('./donnees/contexte.ts');
+  const { creerBaseMemoire } = await import('../../../packages/sync/src/test/base-memoire.ts');
+  const { creerPorte, SCHEMA_LOCAL } = await import('@planif/sync');
+  const FERME = '0192f0c1-1111-7000-8000-000000000001';
+  const base = creerBaseMemoire(SCHEMA_LOCAL);
+  const porte = creerPorte(base, { utilisateurId: MOI as never, fermeId: FERME as never });
+  const surReconnecte = vi.fn();
+  const ecran = (expiree: boolean) => (
+    <ContexteFerme value={{ porte, fermeId: FERME }}>
+      <EcranFerme
+        session={{ utilisateurId: MOI, email: 'paul@ferme.fr', jetonAcces: 'a.b.c', jetonRenouvellement: 'vieux' }}
+        baseLocale={{ compterEnAttente: () => Promise.resolve(0), fermer: () => Promise.resolve() }}
+        surDeconnecte={() => undefined}
+        etatBase="prete"
+        expiree={expiree}
+        surReconnecte={surReconnecte}
+      />
+    </ContexteFerme>
+  );
+  act(() => {
+    racine.render(ecran(false));
+  });
+  act(() => {
+    conteneur.querySelector<HTMLButtonElement>('button[aria-label="Équipe de la ferme"]')?.click();
+  });
+  const equipe = () => [...conteneur.querySelectorAll('[role="dialog"]')].find((d) => d.querySelector('h2')?.textContent.trim() === 'Équipe');
+  await attendre(() => equipe() !== undefined, 'sous-écran « Équipe » ouvert');
+  act(() => {
+    racine.render(ecran(true));
+  });
+  const flottant = () => conteneur.querySelector<HTMLButtonElement>('[data-testid="reconnexion-flottante"]');
+  await attendre(() => flottant() !== null, 'bouton au-dessus du sous-écran');
+  act(() => {
+    flottant()?.click();
+  });
+  await attendre(() => conteneur.querySelector('[role="dialog"] [data-testid="reconnexion"]') !== null, 'formulaire par-dessus');
+  expect(equipe(), 'le sous-écran reste ouvert dessous').toBeDefined();
+  base.fermer();
+});
