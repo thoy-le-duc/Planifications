@@ -27,8 +27,7 @@ import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
 import { COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
 import { lueursChauffage, voilesTires } from './vivante.ts';
-import type { Circulation } from './circulation.ts';
-import type { Eclairages } from './eclairages.ts';
+import { useFermeVivante } from './ferme-vivante-hook.ts';
 import { avanceAuDepart, boiteDe, cadrage, demarrerVol, empriseDe, poseAu, pointsDeFerme, porteeDe, volArrive, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
 import { vueOuverture } from './vue-ouverture.ts';
 import { imageANoter } from './balancement.ts';
@@ -381,7 +380,7 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres, familles }: { r
 export function appelsHorsPlants(scene: Scene, avecEtats = true, supplement = 0): number {
   const serres = scene.batiments.filter((b) => b.forme !== 'volume');
   const volumes = scene.batiments.length - serres.length;
-  // T133 : toute la voirie, un InstancedMesh (./Voirie3d.tsx).
+  // T133 : toute la voirie, un maillage (./Voirie3d.tsx).
   const chemins = scene.chemins?.some((c) => c.segments.length > 0) ? 1 : 0;
   // T58 : ouvrants relevés et portes ouvertes des serres, un InstancedMesh.
   const ouvrants = panneauxOuverts(serres).length > 0 ? 1 : 0;
@@ -483,11 +482,6 @@ function chargerFermeAnimee(): Promise<FermeAnimee> {
   });
   return fermeAnimee;
 }
-interface FermeVivante {
-  readonly circulation: Circulation;
-  readonly eclairages: Eclairages;
-}
-const FERME_VIDE: FermeVivante = { circulation: { trajets: [], vehicules: [], route: null }, eclairages: { lampadaires: [], fenetres: [] } };
 
 /** Part de la hauteur d'un volume simple occupée par les murs ; le reste est le toit. */
 const PART_MURS = 0.72;
@@ -1885,18 +1879,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       actif = false;
     };
   }, [premiereImage]);
-  // Le moteur de trajets n'est relancé que si les chemins, les emprises ou la graine changent (clé de ce qui le détermine), pas à chaque
-  // recalcul du plan.
-  const cleFerme = useMemo(() => (geometrie === null || animee === null ? '' : animee.cleCirculation(geometrie, fermeId ?? 'ferme')), [geometrie, animee, fermeId]);
-  const { circulation, eclairages } = useMemo<FermeVivante>(
-    () => {
-      if (geometrie === null || animee === null) return FERME_VIDE;
-      return { circulation: animee.genererCirculation(geometrie, fermeId ?? 'ferme'), eclairages: animee.genererEclairages(geometrie) };
-    },
-    // La clé résume ce qui détermine la circulation : le moteur ne repart que si elle change, pas à chaque recalcul du plan.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cleFerme, animee],
-  );
+  // Le moteur de trajets n'est relancé que si les chemins, les emprises ou la graine changent, et la vue fermée l'arrête (./ferme-vivante-hook.ts).
+  const { ferme: fermePrete, circulation, eclairages } = useFermeVivante(animee, geometrie, fermeId ?? 'ferme', auRepos);
   const nbVehicules = calques.circulation ? circulation.vehicules.length : 0;
   const appelsFerme = useMemo(
     () =>
@@ -1933,12 +1917,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Lumieres lumiere={lumiere} rayon={portee} centre={centre} ombres={qualite.parametres.ombres} definition={qualite.parametres.definitionOmbres} />
         <Sol familles={familles} scene={geometrie} semaine={scene} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
-        {animee !== null && calques.arrosage && <animee.Vivante serres={(batimentsDessines ?? geometrie).batiments} nuit={lumiere.nuit} />}
         <Panneaux panneaux={routesSimples} couleur={ASPHALTE} />
         <Panneaux panneaux={cheminsSimples} couleur={GRAVIER} />
-        {animee !== null && <animee.Voirie3d scene={geometrie} belle={qualite.parametres.ombres} />}
-        {animee !== null && <animee.Decor3d scene={geometrie} belle={qualite.parametres.ombres} />}
-        {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
+        {animee !== null && <animee.FermeAnimee scene={geometrie} semaine={semaineBornee} abris={batimentsDessines ?? geometrie} etats={calques.arrosage} belle={qualite.parametres.ombres} prete={fermePrete !== ''} auRepos={auRepos} circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
         <Volumes key={`planches-${String(nbVolumes)}`} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} familles={familles} terre={couche?.naturel.terres[qualite.qualite] ?? null} />
         {plants !== null && couche !== null && partages !== null && <couche.Cultures key={`cultures-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} partages={partages} cultures={couche.naturel} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} plancheActive={plancheActive} qualite={qualite.qualite} />}
         {plants !== null && couche !== null && familles && <couche.Plants key={`plants-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
