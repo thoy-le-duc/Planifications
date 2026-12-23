@@ -159,3 +159,33 @@ describe('T102 : la bâche fermée est une seule géométrie (un appel de dessin
     expect(g.getIndex()?.count).toBe(10 * 6 + 2 * 30);
   });
 });
+
+describe('T122c (relecture) : dans la serre', () => {
+  const CHEMIN = './detail-abris.ts';
+  interface Dedans {
+    piecesDetail(serres: readonly BatimentScene[], ouverte?: string | null): readonly { readonly x: number; readonly z: number; readonly ex: number; readonly ez: number }[];
+    serreAutour(serres: readonly BatimentScene[], p: { readonly x: number; readonly y: number; readonly z: number }, abordsM: number): string | null;
+  }
+
+  it('portes ouvertes : le passage est libre, les battants restent dans l’emprise, le nombre de pièces ne change pas', async () => {
+    const m = (await import(/* @vite-ignore */ CHEMIN)) as Dedans;
+    const b = { ...scene(batiment({})), x: 0, z: 0, angle: 0 };
+    const auPassage = (l: ReturnType<Dedans['piecesDetail']>) => l.filter((p) => Math.abs(p.z) + p.ez / 2 > b.profondeur / 2 - 0.2 && p.ez < 3 && Math.abs(p.x) - p.ex / 2 < 0.3);
+    const [fermees, ouvertes] = [m.piecesDetail([b]), m.piecesDetail([b], b.id)];
+    expect(auPassage(fermees)).toHaveLength(2);
+    expect(auPassage(ouvertes)).toHaveLength(0);
+    expect(m.piecesDetail([b], 'autre')).toEqual(fermees);
+    expect(ouvertes).toHaveLength(fermees.length);
+    for (const p of ouvertes) expect(Math.abs(p.z) + p.ez / 2).toBeLessThanOrEqual(b.profondeur / 2 + 1e-6);
+  });
+
+  it('la serre où l’on est, ou dont on approche ; vue d’en haut, aucune', async () => {
+    const m = (await import(/* @vite-ignore */ CHEMIN)) as Dedans;
+    const b = { ...scene(batiment({})), x: 10, z: 0, angle: 0.5 };
+    expect(m.serreAutour([b], { x: 10, y: 1.65, z: 0 }, 0)).toBe('b');
+    expect(m.serreAutour([b], { x: 10, y: 30, z: 0 }, 0)).toBeNull();
+    const devantLaPorte = { x: 10 + 23 * Math.sin(0.5), y: 1.65, z: 23 * Math.cos(0.5) };
+    expect(m.serreAutour([b], devantLaPorte, 0)).toBeNull();
+    expect(m.serreAutour([b], devantLaPorte, 5)).toBe('b');
+  });
+});

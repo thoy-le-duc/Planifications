@@ -1,12 +1,13 @@
 /**
- * T118 (règle 4) — les éclairages de nuit : lampadaires le long des chemins et de la route du bord (un tous les 25 à 40 m
- * environ), fenêtres éclairées des bâtiments (magasin, hangar, local…), phares et feux arrière des véhicules. Pur : ni React ni
+ * T118 (règle 4) — les éclairages de nuit : lampadaires contre les bâtiments, fenêtres éclairées des bâtiments (magasin, hangar, local…), phares et feux arrière des véhicules. Pur : ni React ni
  * three ; le dessin (matériaux émissifs et halos instanciés, aucune vraie source de lumière) est dans ./Animation3d.tsx.
  * Contrat : ./eclairages.test.ts.
  */
-import { DIMENSIONS_VEHICULES, ECHELLE_VEHICULES, el, type EntreeCirculation, type EtatVehicule, type SorteVehicule } from './circulation.ts';
+import { DIMENSIONS_VEHICULES, type EntreeCirculation, type EtatVehicule, type SorteVehicule } from './circulation.ts';
 import type { Lumiere } from './lumiere.ts';
+import { lignesDe, plusProche } from './reseau-chemins.ts';
 import type { PointScene } from './scene.ts';
+import { partiesDe } from './parties-serre.ts';
 
 export interface Lampadaire {
   readonly x: number;
@@ -34,12 +35,13 @@ export interface Eclairages {
 
 /** Hauteur (m) du feu d'un lampadaire. */
 export const HAUTEUR_LAMPADAIRE_M = 5.2;
-const ECART_LAMPADAIRES_M = 32;
-const ECART_MIN_M = 25;
-const DECALAGE_ROUTE_M = 5.9;
-const MARGE_BORD_CHEMIN_M = 0.7;
+/** Distance (m) d'un mât à sa façade. */
+const ECART_FACADE_M = 0.6;
+/** Un mât laisse au moins cela (m) au bord de toute route, chemin ou passage. */
+const DEGAGEMENT_M = 0.5;
 const MAX_LAMPADAIRES = 120;
-const ECART_MINI_ENTRE_LAMPES_M = 8;
+/** Serres et tunnels : des bâches, ni mât ni fenêtre. */
+const estAbri = (type: string): boolean => type === 'serre_tunnel' || type === 'serre_chapelle';
 
 type Entree = Pick<EntreeCirculation, 'volumes' | 'batiments' | 'chemins'>;
 
@@ -52,82 +54,36 @@ const dansRect = (p: PointScene, cx: number, cz: number, ex: number, ez: number,
   return Math.abs((p.x - cx) * c - (p.z - cz) * s) < ex / 2 && Math.abs((p.x - cx) * s + (p.z - cz) * c) < ez / 2;
 };
 
-/** Des points régulièrement espacés (25 à 40 m) le long d'un tronçon, et la normale (à droite) de chaque tronçon. */
-function repartir(a: PointScene, b: PointScene): { readonly p: PointScene; readonly nx: number; readonly nz: number }[] {
-  const l = Math.hypot(b.x - a.x, b.z - a.z);
-  if (l < ECART_MIN_M * 0.4) return [];
-  const n = Math.max(1, Math.round(l / ECART_LAMPADAIRES_M));
-  const dx = (b.x - a.x) / l;
-  const dz = (b.z - a.z) / l;
-  return Array.from({ length: n }, (_, i) => {
-    const t = ((i + 0.5) / n) * l;
-    return { p: { x: a.x + dx * t, z: a.z + dz * t }, nx: dz, nz: -dx };
-  });
-}
-
-/** Les lampadaires, les fenêtres. `route` : l'anneau de la route du bord (sans répéter le premier point), s'il existe. */
-export function genererEclairages(entree: Entree, route?: readonly PointScene[] | null): Eclairages {
+/** Les lampadaires (T133 : contre les bâtiments seulement, une ferme de campagne n'éclaire ni sa route ni ses chemins) et les fenêtres. */
+export function genererEclairages(entree: Entree): Eclairages {
   const obstacles = [
-    ...entree.batiments.map((b) => ({ cx: b.x, cz: b.z, ex: b.largeur, ez: b.profondeur, angle: b.angle })),
+    ...entree.batiments.flatMap((b) => partiesDe(b)).map((b) => ({ cx: b.x, cz: b.z, ex: b.largeur, ez: b.profondeur, angle: b.angle })),
     ...entree.volumes.filter((v) => v.placee).map((v) => ({ cx: v.x, cz: v.z, ex: v.longueur, ez: v.largeur, angle: v.angle })),
   ];
-  const libre = (p: PointScene): boolean => !obstacles.some((r) => dansRect(p, r.cx, r.cz, r.ex, r.ez, r.angle));
+  const lignes = lignesDe(entree.chemins ?? []);
+  const libre = (p: PointScene): boolean => !obstacles.some((r) => dansRect(p, r.cx, r.cz, r.ex, r.ez, r.angle)) && !lignes.some((l) => plusProche(p, l.points).d < l.largeur / 2 + DEGAGEMENT_M);
   const lampadaires: Lampadaire[] = [];
-  const poser = (p: PointScene, nx: number, nz: number, decalage: number): void => {
-    if (lampadaires.length >= MAX_LAMPADAIRES) return;
-    // De l'autre côté du chemin si le premier se trouve dans une emprise.
-    const candidats = [{ x: p.x + nx * decalage, z: p.z + nz * decalage }, { x: p.x - nx * decalage, z: p.z - nz * decalage }];
-    const l = candidats.find(libre);
-    if (l === undefined) return;
-    if (lampadaires.some((q) => Math.hypot(q.x - l.x, q.z - l.z) < ECART_MINI_ENTRE_LAMPES_M)) return;
-    lampadaires.push(l);
-  };
-  for (const c of entree.chemins ?? []) {
-    for (const g of c.segments) {
-      const dx = (Math.sin(g.angle) * g.longueur) / 2;
-      const dz = (Math.cos(g.angle) * g.longueur) / 2;
-      const a = { x: g.cx - dx, z: g.cz - dz };
-      const b = { x: g.cx + dx, z: g.cz + dz };
-      for (const k of repartir(a, b)) poser(k.p, k.nx, k.nz, c.largeur / 2 + MARGE_BORD_CHEMIN_M);
+  for (const b of entree.batiments) {
+    if (estAbri(b.type)) continue;
+    // Aux deux bouts d'une façade longue ; de l'autre côté si la place est prise (une voie, un bâtiment voisin).
+    const long = b.profondeur >= b.largeur;
+    const [demiLong, demiTravers] = [Math.max(b.profondeur, b.largeur) / 2, Math.min(b.profondeur, b.largeur) / 2];
+    for (const bout of [-1, 1]) {
+      const place = [1, -1]
+        .map((cote) => {
+          const [le, travers] = [bout * (demiLong - 0.6), cote * (demiTravers + ECART_FACADE_M)];
+          const [dx, dz] = long ? [travers, le] : [le, travers];
+          return { x: b.x + dx * Math.cos(b.angle) + dz * Math.sin(b.angle), z: b.z - dx * Math.sin(b.angle) + dz * Math.cos(b.angle) };
+        })
+        .find(libre);
+      if (place !== undefined && lampadaires.length < MAX_LAMPADAIRES) lampadaires.push(place);
     }
-  }
-  if (route !== undefined && route !== null && route.length >= 2) {
-    // La route est droite et ouverte : les lampadaires la longent, du côté opposé à la ferme.
-    const centres = [...entree.batiments.map((b) => ({ x: b.x, z: b.z })), ...entree.volumes.filter((v) => v.placee).map((v) => ({ x: v.x, z: v.z }))];
-    const cx = centres.length === 0 ? 0 : centres.reduce((t, p) => t + p.x, 0) / centres.length;
-    const cz = centres.length === 0 ? 0 : centres.reduce((t, p) => t + p.z, 0) / centres.length;
-    const longueurs = route.slice(1).map((b, i) => {
-      const a = el(route, i);
-      return Math.hypot(b.x - a.x, b.z - a.z);
-    });
-    const tour = longueurs.reduce((t, l) => t + l, 0);
-    const nLampes = Math.max(1, Math.round(tour / ECART_LAMPADAIRES_M));
-    const pas = tour / nLampes;
-    let cumul = 0;
-    let prochaine = pas / 2;
-    longueurs.forEach((l, i) => {
-      const a = el(route, i);
-      const b = el(route, i + 1);
-      while (l > 0 && prochaine < cumul + l) {
-        const t = (prochaine - cumul) / l;
-        const p = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
-        let nx = (b.z - a.z) / l;
-        let nz = -(b.x - a.x) / l;
-        if (nx * (p.x - cx) + nz * (p.z - cz) < 0) {
-          nx = -nx;
-          nz = -nz;
-        }
-        poser(p, nx, nz, DECALAGE_ROUTE_M);
-        prochaine += pas;
-      }
-      cumul += l;
-    });
   }
 
   const fenetres: Fenetre[] = [];
   for (const b of entree.batiments) {
     // Les serres sont des bâches : leurs fenêtres seraient celles de la structure, qui reste sombre et translucide.
-    if (b.type === 'serre_tunnel' || b.type === 'serre_chapelle') continue;
+    if (estAbri(b.type)) continue;
     const hauteurMurs = 3;
     const c = Math.cos(b.angle);
     const s = Math.sin(b.angle);
@@ -168,10 +124,10 @@ export function feuxDuVehicule(sorte: SorteVehicule, etat: EtatVehicule): FeuxVe
   const d = DIMENSIONS_VEHICULES[sorte];
   const avant = { x: Math.sin(etat.cap), z: Math.cos(etat.cap) };
   const droite = { x: avant.z, z: -avant.x };
-  const yAvant = (sorte === 'tracteur' ? 1.05 : 0.62) * ECHELLE_VEHICULES;
-  const yArriere = (sorte === 'tracteur' ? 1.5 : 0.75) * ECHELLE_VEHICULES;
+  const yAvant = sorte === 'tracteur' ? 1.05 : 0.62;
+  const yArriere = sorte === 'tracteur' ? 1.5 : 0.75;
   // Le tracteur porte ses feux arrière au dos de la cabine, pas au bout des grandes roues.
-  const arriere = sorte === 'tracteur' ? 1.15 * ECHELLE_VEHICULES : d.longueur / 2;
+  const arriere = sorte === 'tracteur' ? 1.15 : d.longueur / 2;
   const cote = d.largeur * 0.36;
   const poser = (longitudinal: number, lateral: number, y: number) => ({ x: etat.x + avant.x * longitudinal + droite.x * lateral, y, z: etat.z + avant.z * longitudinal + droite.z * lateral });
   return {

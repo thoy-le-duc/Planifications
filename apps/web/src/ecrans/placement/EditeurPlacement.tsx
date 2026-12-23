@@ -29,7 +29,6 @@ import type { MouvementBloc } from './bloc.ts';
 import {
   lireTout,
   requeteBatiments,
-  requeteChemins,
   requeteFerme,
   requetePlanches,
   requeteEmplacementsPlaces,
@@ -39,7 +38,6 @@ import {
   sansNull,
   TYPES,
   type Batiment,
-  type Chemin,
   type EmplacementEnService,
   type EmplacementPlace,
   type FermeLue,
@@ -157,6 +155,9 @@ interface Objet {
   readonly rect: RectanglePlace;
   /** Planche : repère dans lequel son placement est gardé au brouillon (celui de sa zone, avant tout changement de contour). */
   readonly repere: Repere | null;
+  /** T127 : le bâtiment, et sa forme quand elle n'est pas un rectangle (`clip-path`). */
+  readonly batiment?: Batiment;
+  readonly decoupe?: string | undefined;
 }
 
 /** Une zone, avec son contour tel qu'affiché et ce qu'en dit le cœur. */
@@ -417,8 +418,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   const [echecZone, setEchecZone] = useState(false);
   const [jour] = useState(() => new Date().toLocaleDateString('sv'));
   const [lusV, setLusV] = useState<readonly Vanne[]>([]);
-  // T61 : chemins posés ; le tracé d'un nouveau (./chemins.tsx) se charge au premier « Tracer un chemin ».
-  const [lusC, setLusC] = useState<readonly Chemin[]>([]);
+  // T61 : le tracé d'un chemin (./chemins.tsx) se charge au premier « Tracer un chemin » ; les chemins posés sont dans le décor (T133).
   const [mChemin, setMChemin] = useState<typeof ModuleChemins | null>(null);
   const [chemin, setChemin] = useState<ModuleChemins.BrouillonChemin | null>(null);
   useEffect(() => porte.surveiller(requeteFerme(fermeId), (l) => { setFerme({ valeur: l[0] ?? null }); }), [porte, fermeId]);
@@ -443,7 +443,6 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   }, []);
   useEffect(() => (mZone === null ? undefined : porte.surveiller(mZone.requeteEmplacementsEnService(fermeId), (l) => { setLusS(sansNull(l)); })), [mZone, porte, fermeId]);
   useEffect(() => porte.surveiller(requeteVannes(fermeId, jour), (l) => { setLusV(sansNull(l)); }), [porte, fermeId, jour]);
-  useEffect(() => porte.surveiller(requeteChemins(fermeId), (l) => { setLusC(sansNull(l)); }), [porte, fermeId]);
   // T111 : arbres, bassins et cours : ce qui est lu (le brouillon est plus bas) ; tout le reste est dans le morceau de la zone (./decor.tsx).
   const [lusD, setLusD] = useState<readonly ModuleZone.Decor[]>([]);
   useEffect(() => mZone?.surveillerDecor(porte, fermeId, setLusD), [mZone, porte, fermeId]);
@@ -490,6 +489,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   const champAdresse = useRef<HTMLInputElement>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
+  const [defait, setDefait] = useState(false);
   const [dernier, setDernier] = useState<Enregistrement | null>(null);
   const [tuilesEnErreur, setTuilesEnErreur] = useState<ReadonlySet<string>>(() => new Set());
   const [taille, setTaille] = useState<{ readonly w: number; readonly h: number }>(TAILLE_PAR_DEFAUT);
@@ -687,6 +687,8 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
       libelle: `${b.nom}, ${LIBELLE_TYPE[b.type].toLocaleLowerCase('fr')}`,
       rect: { centre: b.centre, orientationDeg: b.orientationDeg, longueurM: b.longueurM, largeurM: b.largeurM },
       repere: null,
+      batiment: b,
+      decoupe: mZone?.decoupeDeSerre(b),
     }));
     const planches: Objet[] = [];
     for (const p of planchesAff) {
@@ -715,7 +717,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
       vannes.push({ sorte: 'vanne', id: v.id, libelle: `Vanne ${v.nom}`, rect: { centre, orientationDeg: 0, longueurM: 1, largeurM: 1 }, repere: null });
     }
     return { batiments: liste, planches, vannes };
-  }, [batimentsAff, planchesAff, reperes, lusV, brouillonV]);
+  }, [batimentsAff, planchesAff, reperes, lusV, brouillonV, mZone]);
 
   const choisi = selection === null ? undefined : [...elements.batiments, ...elements.planches, ...elements.vannes].find((e) => e.id === selection);
   const decor = useMemo(() => mZone?.decorAffiche(lusD, brouillonD) ?? [], [mZone, lusD, brouillonD]);
@@ -1027,7 +1029,6 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
     setLusP(l.planches);
     setLusE(l.emplacements);
     setLusV(l.vannes);
-    setLusC(l.chemins);
   }
 
   /** Relit la base après une écriture réussie ; un échec ne défait rien : il est dit à part d'un refus. */
@@ -1101,6 +1102,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
   async function defaire(entree: Enregistrement | undefined): Promise<void> {
     if (entree === undefined || occupe) return;
     setOccupe(true);
+    setDefait(true);
     setErreur(null);
     try {
       await porte.placer(entree.annulation);
@@ -1109,12 +1111,14 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
       console.error('Annulation impossible', e);
       setErreur(`Rien n’a été annulé : ${messageDe(e)}`);
       setOccupe(false);
+      setDefait(false);
       return;
     }
     pile.current = pile.current.filter((x) => x !== entree);
     setDernier((n) => (n === entree ? null : n));
     await relireApresEcriture();
     setOccupe(false);
+    setDefait(false);
   }
 
   /** Écrit un lot hors du brouillon (l'origine, T97 : un retrait) ; « Annuler l'enregistrement » le défait. */
@@ -1507,7 +1511,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
         data-longueur={arrondi(e.rect.longueurM)}
         data-largeur={arrondi(e.rect.largeurM)}
         className={`pl-forme pl-${e.sorte}${selectionne ? ' pl-choisi' : ''}${edition ? ' pl-mobile' : ''}`}
-        style={vanne ? { left: c.x - 22, top: c.y - 22, touchAction: 'none' } : styleRectangle(vue, e.rect)}
+        style={vanne ? { left: c.x - 22, top: c.y - 22, touchAction: 'none' } : { ...styleRectangle(vue, e.rect), clipPath: e.decoupe }}
         onPointerDown={(ev) => {
           commencer(ev, e, 'deplacer', null);
         }}
@@ -1537,6 +1541,8 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
       >
         Annuler l’enregistrement
       </button>
+    ) : defait ? (
+      <p role="status">Annulation en cours…</p>
     ) : null;
   // T90, T95, T97 : ce que « Dupliquer », « Importer un plan » et le retrait (morceau de la zone) reçoivent, un seul tableau : poser au
   // brouillon, puis écrire un lot hors du brouillon (son annulation gardée), lire la ferme ouverte, l'état non enregistré (T97 : le retrait attend).
@@ -1763,13 +1769,6 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
                     ),
                   )}
                   {origine !== null && <circle className="pl-depart" cx={depart.x} cy={depart.y} r={5} />}
-                </svg>
-              )}
-              {pret && (
-                <svg className="pl-svg" width={taille.w} height={taille.h}>
-                  {lusC.map((c) => (
-                    <polyline key={c.id} role="img" data-testid="chemin" data-id={c.id} data-points={c.points.length} data-largeur={c.largeurM} aria-label={c.nom ?? 'Chemin'} className="pl-chemin" strokeWidth={Math.max(2, c.largeurM / mpp)} points={enPoints(c.points)} />
-                  ))}
                 </svg>
               )}
               {cheminEnCours !== null && <cheminEnCours.m.TraceSurPlan b={cheminEnCours.b} versEcran={(p) => versEcran(vue, p)} taille={taille} />}
@@ -2040,7 +2039,7 @@ function EditeurFerme({ porte, fermeId, utilisateurId, surFermer, ordinateur, en
               {cheminEnCours !== null ? (
                 <cheminEnCours.m.PanneauChemin b={cheminEnCours.b} surChange={setChemin} />
               ) : decorChoisi !== undefined && mZone !== null ? (
-                <mZone.PanneauDecor key={decorChoisi.id} d={decorChoisi} edition={edition} outils={OUTILS} maj={setBrouillonD} />
+                <mZone.PanneauDecor key={decorChoisi.id} d={decorChoisi} edition={edition} ordinateur={surOrdinateur} outils={OUTILS} maj={setBrouillonD} />
               ) : choisi === undefined && zoneChoisie !== undefined ? (
                 mZone !== null && (
                 <mZone.PanneauZone

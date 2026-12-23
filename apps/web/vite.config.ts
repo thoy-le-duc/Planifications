@@ -170,10 +170,22 @@ const MODULE_HORODATAGE = fileURLToPath(new URL('../../packages/sync/src/horodat
 const MORCEAU_CROISSANCE = 'croissance';
 const DOSSIER_CROISSANCE = fileURLToPath(new URL('../../packages/core/src/croissance/', import.meta.url));
 
+/**
+ * T127 : l'emprise réelle d'une serre (« dans la serre », contour) est calculée avec le plan et par l'éditeur, jamais par la vue 3D :
+ * dans son propre morceau, elle ne se mêle pas aux cases de la serre, que la vue 3D charge.
+ */
+const MORCEAU_EMPRISE = 'emprise';
+const MORCEAU_CASES = 'cases';
+const placementDuCoeur = (noms: readonly string[]): string[] => noms.map((f) => fileURLToPath(new URL(`../../packages/core/src/placement/${f}`, import.meta.url)));
+const MODULES_EMPRISE = placementDuCoeur(['grille-detail.ts', 'grille-emprise.ts']);
+const MODULES_CASES = placementDuCoeur(['cases.ts']);
+
 function morceauManuel(id: string): string | undefined {
   if (MODULES_IDENTIFIANTS.includes(id)) return MORCEAU_IDENTIFIANTS;
   if (id === MODULE_FAIT_UNIQUE) return MORCEAU_FAIT;
   if (id === MODULE_HORODATAGE) return MORCEAU_HORODATAGE;
+  if (MODULES_CASES.includes(id)) return MORCEAU_CASES;
+  if (MODULES_EMPRISE.includes(id)) return MORCEAU_EMPRISE;
   return id.startsWith(DOSSIER_CROISSANCE) && !id.endsWith('.test.ts') ? MORCEAU_CROISSANCE : undefined;
 }
 

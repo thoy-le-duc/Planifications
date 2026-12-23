@@ -87,18 +87,33 @@ export function herbeA(x: number, z: number, echelle: number, distance: number):
   return c.lerp(VERT_LOIN, Math.min(1, distance * 0.5));
 }
 
-/** Rectangle `coins` élargi de `m` de chaque côté (ses coins sont ceux de `coinsRectScene` : −1−1, 1−1, 11, −11). */
-function elargir(coins: readonly PointScene[], m: number): PointScene[] {
-  const [a, b, , d] = coins;
-  if (a === undefined || b === undefined || d === undefined) return [...coins];
-  const lu = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-  const lv = Math.hypot(d.x - a.x, d.z - a.z) || 1;
-  const u = { x: (b.x - a.x) / lu, z: (b.z - a.z) / lu };
-  const v = { x: (d.x - a.x) / lv, z: (d.z - a.z) / lv };
-  return coins.map((p, i) => {
-    const sx = i === 0 || i === 3 ? -1 : 1;
-    const sz = i < 2 ? -1 : 1;
-    return { x: p.x + sx * m * u.x + sz * m * v.x, z: p.z + sx * m * u.z + sz * m * v.z };
+/** Le tour `e` écarté de `m` vers l'extérieur. */
+function ecarter(e: readonly PointScene[], m: number): PointScene[] {
+  const aire = e.reduce((t, q, i) => {
+    const r = e[(i + 1) % e.length];
+    return r === undefined ? t : t + (q.x * r.z - r.x * q.z);
+  }, 0);
+  const sens = aire > 0 ? 1 : -1;
+  return e.map((q, i) => {
+    const prec = e[(i + e.length - 1) % e.length];
+    const suiv = e[(i + 1) % e.length];
+    if (prec === undefined || suiv === undefined) return q;
+    const normale = (u: PointScene, v: PointScene): { x: number; z: number } => {
+      const dx = v.x - u.x;
+      const dz = v.z - u.z;
+      const l = Math.hypot(dx, dz) || 1;
+      return { x: (sens * dz) / l, z: (-sens * dx) / l };
+    };
+    const n1 = normale(prec, q);
+    const n2 = normale(q, suiv);
+    let mx = n1.x + n2.x;
+    let mz = n1.z + n2.z;
+    const l = Math.hypot(mx, mz) || 1;
+    mx /= l;
+    mz /= l;
+    // Angle vif : l'écart suit le biais du coin, borné pour ne pas s'allonger sans fin.
+    const k = Math.min(2.5, 1 / Math.max(0.4, mx * n1.x + mz * n1.z));
+    return { x: q.x + mx * m * k, z: q.z + mz * m * k };
   });
 }
 
@@ -159,32 +174,7 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
   const bord = new Color(BORD_TERRE);
   for (const e of p.empreintes) {
     if (e.length < 3) continue;
-    const aire = e.reduce((t, q, i) => {
-      const r = e[(i + 1) % e.length];
-      return r === undefined ? t : t + (q.x * r.z - r.x * q.z);
-    }, 0);
-    const sens = aire > 0 ? 1 : -1;
-    const dehors = e.map((q, i) => {
-      const prec = e[(i + e.length - 1) % e.length];
-      const suiv = e[(i + 1) % e.length];
-      if (prec === undefined || suiv === undefined) return q;
-      const normale = (u: PointScene, v: PointScene): { x: number; z: number } => {
-        const dx = v.x - u.x;
-        const dz = v.z - u.z;
-        const l = Math.hypot(dx, dz) || 1;
-        return { x: (sens * dz) / l, z: (-sens * dx) / l };
-      };
-      const n1 = normale(prec, q);
-      const n2 = normale(q, suiv);
-      let mx = n1.x + n2.x;
-      let mz = n1.z + n2.z;
-      const l = Math.hypot(mx, mz) || 1;
-      mx /= l;
-      mz /= l;
-      // Angle vif : l'écart suit le biais du coin, borné pour ne pas s'allonger sans fin.
-      const k = Math.min(2.5, 1 / Math.max(0.4, mx * n1.x + mz * n1.z));
-      return { x: q.x + mx * BORD_M * k, z: q.z + mz * BORD_M * k };
-    });
+    const dehors = ecarter(e, BORD_M);
     for (let i = 0; i < e.length; i += 1) {
       const j = (i + 1) % e.length;
       const a = e[i];
@@ -203,7 +193,7 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
   const vide = new Color(TERRE_VIDE);
   const occupee = new Color(TERRE_OCCUPEE);
   const debutPlanches = couleurs.length / 3;
-  for (const planche of p.planches) quad(elargir(planche.coins, LISERE_M), Y_TERRE, planche.occupee ? occupee : vide);
+  for (const planche of p.planches) quad(ecarter(planche.coins, LISERE_M), Y_TERRE, planche.occupee ? occupee : vide);
 
   // Les limites entre les bandes.
   const gravier = new Color(GRAVIER);
@@ -214,9 +204,11 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
     const sombre = sable.clone().multiplyScalar(SOMBRE_OCCLUSION);
     for (const b of p.batiments) {
       const dedans = b.coins;
-      const dehors = elargir(b.coins, PORTEE_OCCLUSION_M);
-      for (let i = 0; i < 4; i += 1) {
-        const j = (i + 1) % 4;
+      // T127 : le tour d'une grande serre découpée a plus de quatre coins.
+      const n = dedans.length;
+      const dehors = ecarter(dedans, PORTEE_OCCLUSION_M);
+      for (let i = 0; i < n; i += 1) {
+        const j = (i + 1) % n;
         const [a0, a1, b0, b1] = [dehors[i], dehors[j], dedans[i], dedans[j]];
         if (a0 === undefined || a1 === undefined || b0 === undefined || b1 === undefined) continue;
         triangle(a0, a1, b1, Y_OCCLUSION, sable, sable, sombre);

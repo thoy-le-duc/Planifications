@@ -7,7 +7,7 @@
  */
 import { COULEUR_BOIS_3D } from '../../ui/jetons.ts';
 import { METAL_CLAIR } from './palette-3d.ts';
-import type { PieceStructure } from './structure-serre.ts';
+import { pansDe, type PieceStructure } from './structure-serre.ts';
 import type { BatimentScene } from './scene.ts';
 
 /** Une chapelle : sa largeur et le segment de la longueur qu'elle couvre (un tronçon de la serre). */
@@ -68,15 +68,18 @@ function troncons(b: BatimentScene): readonly (readonly [number, number])[] {
 
 const SANS_DETAIL: DetailAbri = { arceaux: 0, chapelles: [], pieces: [], portes: 0, emprise: { largeur: 0, profondeur: 0 } };
 
-export function detailAbri(b: BatimentScene): DetailAbri {
+/** `ouvertes` (T122c) : on est dans la serre ou devant : les battants sont rabattus à l'intérieur, le passage est libre. */
+export function detailAbri(b: BatimentScene, ouvertes = false): DetailAbri {
   if (b.forme === 'volume') return SANS_DETAIL;
   const largeurNef = b.largeur / b.nefs;
-  const bornes = troncons(b);
   const chapelles: Chapelle[] = [];
   const pieces: PieceDetail[] = [];
-  for (const [z0, z1] of bornes) {
-    for (let j = 0; j < b.nefs; j += 1) {
-      const x = -b.largeur / 2 + (j + 0.5) * largeurNef;
+  const pans = pansDe(b);
+  // T127 : le toit d'une grille détaillée passe d'un tenant au-dessus de l'allée ; une grille simple garde ses longerons par tronçon.
+  const bornes = b.pans ? [null] : troncons(b);
+  for (const borne of bornes) {
+    for (const { x, z: zPan, profondeur } of pans) {
+      const [z0, z1] = borne ?? [zPan - profondeur / 2, zPan + profondeur / 2];
       chapelles.push({ x, largeur: largeurNef, z0, z1 });
       const longueur = Math.max(0.1, z1 - z0 - 0.1);
       const z = (z0 + z1) / 2;
@@ -91,9 +94,9 @@ export function detailAbri(b: BatimentScene): DetailAbri {
   const hauteurPorte = Math.min(HAUTEUR_PORTE_MAX_M, b.hauteur * 0.8);
   let portes = 0;
   for (const sens of [-1, 1]) {
-    for (let j = 0; j < b.nefs; j += 1) {
-      const x = -b.largeur / 2 + (j + 0.5) * largeurNef;
-      pieces.push({ sorte: 'porte', x, y: hauteurPorte / 2, z: sens * (b.profondeur / 2 - EPAISSEUR_PORTE_M / 2), ex: largeurPorte, ey: hauteurPorte, ez: EPAISSEUR_PORTE_M, teinte: TEINTE_PORTE });
+    for (const p of pans) {
+      const [ex, ez] = ouvertes ? [EPAISSEUR_PORTE_M, largeurPorte] : [largeurPorte, EPAISSEUR_PORTE_M];
+      pieces.push({ sorte: 'porte', x: p.x - (largeurPorte - ex) / 2, y: hauteurPorte / 2, z: p.z + (sens * (p.profondeur - ez)) / 2, ex, ey: hauteurPorte, ez, teinte: TEINTE_PORTE });
       portes += 1;
     }
   }
@@ -105,16 +108,26 @@ export function detailAbri(b: BatimentScene): DetailAbri {
 }
 
 /** Les pièces de détail de toutes les serres, en repère de scène, prêtes pour le maillage de structure (boîtes unités). */
-export function piecesDetail(serres: readonly BatimentScene[]): PieceStructure[] {
+export function piecesDetail(serres: readonly BatimentScene[], ouverte: string | null = null): PieceStructure[] {
   const resultat: PieceStructure[] = [];
   for (const b of serres) {
     const cos = Math.cos(b.angle);
     const sin = Math.sin(b.angle);
-    for (const p of detailAbri(b).pieces) {
+    for (const p of detailAbri(b, b.id === ouverte).pieces) {
       resultat.push({ x: b.x + p.x * cos + p.z * sin, y: p.y, z: b.z - p.x * sin + p.z * cos, angle: b.angle, ex: p.ex, ey: p.ey, ez: p.ez, teinte: p.teinte });
     }
   }
   return resultat;
+}
+
+/** T122c : la serre où se tient la caméra (au ras du sol), ou qu'elle approche à moins de `abordsM` ; `null` vue d'en haut. */
+export function serreAutour(serres: readonly BatimentScene[], p: { readonly x: number; readonly y: number; readonly z: number }, abordsM: number): string | null {
+  const b = serres.find((s) => {
+    const [dx, dz, cos, sin] = [p.x - s.x, p.z - s.z, Math.cos(s.angle), Math.sin(s.angle)];
+    // T127 : les vraies parties d'une serre en L ; le coin manquant est dehors.
+    return p.y < s.hauteur && pansDe(s).some((q) => Math.abs(dx * cos - dz * sin - q.x) <= q.largeur / 2 + abordsM && Math.abs(dx * sin + dz * cos - q.z) <= q.profondeur / 2 + abordsM);
+  });
+  return b?.id ?? null;
 }
 
 /** Distance (m) sous laquelle la bâche commence à s'éclaircir, et au-delà de laquelle elle garde son opacité pleine. */

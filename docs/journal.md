@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-23 (soir) — La ferme ressemble à la vraie (T127, T133, T122c, T132, T134, T135)
+
+- **Fait** : une grande serre est un seul bâtiment, allées dedans (T127) ; la route communale et les chemins ne se ressemblent plus et chacun roule au bon endroit (T133) ; marcher dans les allées (T122c). `main` était rouge depuis T122a : déroulé, vol de caméra et ouverture de la 3D remis au large de leurs bornes (T132, T134, T135). En production, par l'atelier : les deux grandes serres regroupées, la route et les chemins retracés d'après la vue aérienne ; 237 planches à moins de 1 mm de leur place.
+- **Décidé** : budget du morceau 3D 225 → 227 Kio (T127). Avant toute capture montrée à Théophane, la 3D se regarde avec sa vraie ferme, sur la machine de travail seulement. Une zone qui a un historique d'état d'abri devient celle de la serre regroupée (à porter dans l'appli : T131).
+- **Bloquant** : aucun. Erreurs du jour : T122a fusionné sans regarder la CI de `main` ensuite ; une répétition d'écriture sans le journal de la ferme (23 refus, archivés) ; deux mails d'échec de Vercel, causés par les branches de sortie de l'atelier (corrigé).
+
 ## 2026-12-23 — La 3D devient l'outil de travail (T119, T120, T122a, T122b, T126, T126b)
 
 - **Fait** : planter depuis la 3D (T119) ; aller en avril et voir ce qui est à prévoir, grammes et mottes compris (T120) ; vraies silhouettes de cultures (T122a) ; lumière et toucher précis (T122b) ; vol de caméra et déroulé plus rapides (T126, T126b). Les planches se dessinaient plusieurs fois l'une sur l'autre (deux clés React identiques) : corrigé, 15 dessins au lieu de 17 en démo.

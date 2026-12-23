@@ -10,7 +10,7 @@
 import type { Degres, PointLocal, TypeAbri, TypeBatiment } from '../domaine/entites.ts';
 import { ARBRE_HAUTEUR_MAX_M, ARBRE_HAUTEUR_MIN_M, ARBRE_RAYON_MAX_M, ARBRE_RAYON_MIN_M, GENRES_SURFACE, SORTES_ARBRE, type GenreSurface, type SorteArbre } from './arbres.ts';
 import { dimensionsGrille, GRILLE_SERRE } from './cases.ts';
-import { nomComparable } from './chemins.ts';
+import { CHEMIN_POINTS_MAX, CHEMIN_POINTS_MIN, NATURES_CHEMIN, natureDeChemin, nomComparable, PLAFOND_LARGEUR_CHEMIN_M, validerChemin, type NatureChemin } from './chemins.ts';
 import { repereZone, versRepereZone, type RepereZone } from './repere.ts';
 import { CONTOUR_SOMMETS_MAX, CONTOUR_SOMMETS_MIN, PLAFONDS_BATIMENT, tropLoin, TYPES_BATIMENT, validerContour } from './validation.ts';
 
@@ -20,6 +20,8 @@ export const TAILLE_MAX_PLAN_OCTETS = 1_048_576;
 export const ECRITURES_MAX_PLAN = 500;
 /** T111 : arbres et surfaces (bassins, cours) au plus par fichier, comptés à part des ECRITURES_MAX_PLAN. */
 export const ELEMENTS_DECOR_MAX_PLAN = 1_000;
+/** T133 : chemins au plus par fichier, comptés à part des autres. */
+export const CHEMINS_MAX_PLAN = 200;
 /** Longueur maximale d'un texte du plan (nom, ref, code), en caractères. */
 export const NOM_PLAN_MAX = 80;
 
@@ -116,6 +118,15 @@ export interface PlanSurface {
   readonly contour: readonly (readonly [number, number])[];
 }
 
+/** T133 : une route, un chemin ou un passage du plan (ligne ouverte). */
+export interface PlanChemin {
+  readonly nom: string | null;
+  readonly nature: NatureChemin;
+  readonly largeurM: number;
+  /** Points [x, y], repère du fichier. */
+  readonly points: readonly (readonly [number, number])[];
+}
+
 export interface PlanPrepare {
   readonly nom: string;
   readonly batiments: readonly PlanBatiment[];
@@ -126,6 +137,8 @@ export interface PlanPrepare {
   /** T111 : absents quand le fichier n'a pas la clé (un ancien fichier se lit à l'identique). */
   readonly arbres?: readonly PlanArbre[];
   readonly surfaces?: readonly PlanSurface[];
+  /** T133 : absents quand le fichier n'a pas la clé. */
+  readonly chemins?: readonly PlanChemin[];
 }
 
 /** T99 : un point nommé du plan (repère du fichier : y vers le sud). */
@@ -259,12 +272,12 @@ function lireGrille(l: Lecteur, v: unknown, chemin: string): GrillePlan | null |
   return { nb_chapelles: nbChapelles, nb_troncons: nbTroncons, largeur_allee_m: allee };
 }
 
-function lireContour(l: Lecteur, v: unknown, chemin: string): [number, number][] | null {
+function lireContour(l: Lecteur, v: unknown, chemin: string, min = CONTOUR_SOMMETS_MIN, max = CONTOUR_SOMMETS_MAX): [number, number][] | null {
   if (v === undefined) return l.erreur(chemin, 'champ manquant');
   if (!Array.isArray(v)) return l.erreur(chemin, 'une liste de points [x, y] est attendue');
   const brut = v as readonly unknown[];
-  if (brut.length < CONTOUR_SOMMETS_MIN) return l.erreur(chemin, `${String(brut.length)} point${brut.length > 1 ? 's' : ''}, il en faut ${String(CONTOUR_SOMMETS_MIN)} au moins`);
-  if (brut.length > CONTOUR_SOMMETS_MAX) return l.erreur(chemin, `${String(brut.length)} points, ${String(CONTOUR_SOMMETS_MAX)} au plus`);
+  if (brut.length < min) return l.erreur(chemin, `${String(brut.length)} point${brut.length > 1 ? 's' : ''}, il en faut ${String(min)} au moins`);
+  if (brut.length > max) return l.erreur(chemin, `${String(brut.length)} points, ${String(max)} au plus`);
   const points: [number, number][] = [];
   for (const [i, p] of brut.entries()) {
     const ici = `${chemin}[${String(i)}]`;
@@ -403,6 +416,20 @@ function lireSurface(l: Lecteur, v: unknown, chemin: string): PlanSurface | null
   const nom = l.texte(v, 'nom', c);
   const contour = lireContour(l, champ(v, 'contour'), `${c}contour`);
   return genre === null || nom === null || contour === null ? null : { genre, nom, contour };
+}
+
+/** T133 : nom facultatif, nature facultative (absente ou nulle : un chemin), largeur et points aux bornes de `validerChemin`. */
+function lireChemin(l: Lecteur, v: unknown, chemin: string): PlanChemin | null {
+  if (!estObjet(v)) return l.erreur(chemin, 'un objet est attendu');
+  const c = `${chemin}.`;
+  const nomBrut = champ(v, 'nom') ?? null;
+  const nom = nomBrut === null ? null : l.texte(v, 'nom', c);
+  const nature = natureDeChemin(champ(v, 'nature')) ?? l.erreur(`${c}nature`, `valeur inconnue (${NATURES_CHEMIN.join(', ')})`);
+  const largeurM = l.nombre(v, 'largeurM', c, { min: 0.001, max: PLAFOND_LARGEUR_CHEMIN_M }, ' m');
+  const points = lireContour(l, champ(v, 'points'), `${c}points`, CHEMIN_POINTS_MIN, CHEMIN_POINTS_MAX);
+  if ((nomBrut !== null && nom === null) || nature === null || largeurM === null || points === null) return null;
+  const r = validerChemin({ points: points.map(([x, y]) => ({ x, y })), largeur_m: largeurM });
+  return r.ok ? { nom, nature, largeurM, points } : l.erreur(`${c}points`, r.erreur.message);
 }
 
 /** T111 : deux surfaces de même genre et de même nom : au réimport, on ne saurait plus laquelle est laquelle. */
@@ -577,6 +604,10 @@ function lireSansGarde(texte: string): ResultatLecturePlan {
   if (decor > ELEMENTS_DECOR_MAX_PLAN) {
     return { ok: false, erreurs: [`plan : ${enMilliers(decor)} arbres, bassins et cours, ${enMilliers(ELEMENTS_DECOR_MAX_PLAN)} au plus par import : coupez le plan en deux fichiers`] };
   }
+  const nChemins = longueur('chemins');
+  if (nChemins > CHEMINS_MAX_PLAN) {
+    return { ok: false, erreurs: [`plan : ${enMilliers(nChemins)} chemins, ${String(CHEMINS_MAX_PLAN)} au plus par import : coupez le plan en deux fichiers`] };
+  }
   const l = new Lecteur();
   const format = champ(brut, 'format');
   if (format !== FORMAT) l.erreur('format', format === undefined ? `champ manquant (« ${FORMAT} » attendu)` : `« ${FORMAT} » attendu`);
@@ -586,8 +617,8 @@ function lireSansGarde(texte: string): ResultatLecturePlan {
   const listes = { batiments: l.liste(brut, 'batiments'), zones: l.liste(brut, 'zones'), planches: l.liste(brut, 'planches') };
   // Clés facultatives : absentes (ou null), elles ne sont pas dans le plan lu.
   const facultative = (cle: string): readonly unknown[] | null => ((champ(brut, cle) ?? null) === null ? null : l.liste(brut, cle));
-  const [listeArbres, listeSurfaces] = [facultative('arbres'), facultative('surfaces')];
-  if (total + decor === 0 && listes.batiments !== null && listes.zones !== null && listes.planches !== null) l.erreur('plan', 'vide : aucun bâtiment, aucune zone, aucune planche');
+  const [listeArbres, listeSurfaces, listeChemins] = [facultative('arbres'), facultative('surfaces'), facultative('chemins')];
+  if (total + decor + nChemins === 0 && listes.batiments !== null && listes.zones !== null && listes.planches !== null) l.erreur('plan', 'vide : aucun bâtiment, aucune zone, aucune planche');
   // Chaque élément est lu, même si un autre est fautif : toutes les erreurs en une fois.
   const lus = <T>(liste: readonly unknown[] | null, cle: string, lire: (l: Lecteur, v: unknown, chemin: string) => T | null): (T | null)[] =>
     (liste ?? []).map((v, i) => lire(l, v, `${cle}[${String(i)}]`));
@@ -598,6 +629,7 @@ function lireSansGarde(texte: string): ResultatLecturePlan {
   const arbres = lus(listeArbres, 'arbres', lireArbre);
   const surfaces = lus(listeSurfaces, 'surfaces', lireSurface);
   verifierSurfaces(l, surfaces);
+  const chemins = lus(listeChemins, 'chemins', lireChemin);
   const reperes = lireReperes(l, champ(brut, 'reperes'));
   if (l.total > 0 || nom === null) return { ok: false, erreurs: l.total > 0 ? plafonner(l.erreurs, l.total) : ['nom : illisible'] };
   const complets = <T>(liste: readonly (T | null)[]): T[] => liste.filter((e): e is T => e !== null);
@@ -611,6 +643,7 @@ function lireSansGarde(texte: string): ResultatLecturePlan {
       ...(reperes === null ? {} : { reperes }),
       ...(listeArbres === null ? {} : { arbres: complets(arbres) }),
       ...(listeSurfaces === null ? {} : { surfaces: complets(surfaces) }),
+      ...(listeChemins === null ? {} : { chemins: sansDoubles(complets(chemins)) }),
     },
   };
 }
@@ -694,7 +727,7 @@ function demiEtendues(longueurM: number, largeurM: number, orientationDeg: numbe
 
 /**
  * Centre du rectangle englobant le plan (repère du fichier) : bâtiments et planches tournés de leur cap, contours des zones et des
- * surfaces, pieds des arbres.
+ * surfaces, pieds des arbres, points des chemins.
  */
 export function centreDuPlan(plan: PlanPrepare): PointLocal {
   let [xMin, xMax, yMin, yMax] = [Infinity, -Infinity, Infinity, -Infinity];
@@ -710,6 +743,7 @@ export function centreDuPlan(plan: PlanPrepare): PointLocal {
   }
   for (const z of [...plan.zones, ...(plan.surfaces ?? [])]) for (const [x, y] of z.contour) etendre(x, y);
   for (const a of plan.arbres ?? []) etendre(a.x, a.y);
+  for (const c of plan.chemins ?? []) for (const [x, y] of c.points) etendre(x, y);
   return xMin > xMax ? { x: 0, y: 0 } : { x: (xMin + xMax) / 2, y: (yMin + yMax) / 2 };
 }
 
@@ -733,13 +767,16 @@ export interface PlanPose {
   /** T111 : absents quand le plan n'en a pas la clé. */
   readonly arbres?: readonly { readonly centre: PointLocal }[];
   readonly surfaces?: readonly { readonly contour: readonly PointLocal[] }[];
+  /** T133 */
+  readonly chemins?: readonly { readonly points: readonly PointLocal[] }[];
 }
 
-/** T111 : les arbres et les surfaces du plan, posés par `point` (repère du fichier vers celui de la ferme). */
-function poserDecor(plan: PlanPrepare, point: (x: number, y: number) => PointLocal): Pick<PlanPose, 'arbres' | 'surfaces'> {
+/** T111 : les arbres et les surfaces du plan (T133 : et ses chemins), posés par `point` (repère du fichier vers celui de la ferme). */
+function poserDecor(plan: PlanPrepare, point: (x: number, y: number) => PointLocal): Pick<PlanPose, 'arbres' | 'surfaces' | 'chemins'> {
   return {
     ...(plan.arbres === undefined ? {} : { arbres: plan.arbres.map((a) => ({ centre: point(a.x, a.y) })) }),
     ...(plan.surfaces === undefined ? {} : { surfaces: plan.surfaces.map((s) => ({ contour: s.contour.map(([x, y]) => point(x, y)) })) }),
+    ...(plan.chemins === undefined ? {} : { chemins: plan.chemins.map((c) => ({ points: c.points.map(([x, y]) => point(x, y)) })) }),
   };
 }
 
@@ -911,6 +948,42 @@ export function decorDejaPresent(
   };
 }
 
+/** T133 : les mêmes points à moins de 50 cm près, dans un sens ou dans l'autre. */
+function memeTrace(a: readonly PointLocal[], b: readonly PointLocal[]): boolean {
+  const pres = (sens: readonly PointLocal[]): boolean =>
+    a.every((p, i) => {
+      const q = sens[i];
+      return q !== undefined && Math.hypot(p.x - q.x, p.y - q.y) < MEME_ARBRE_M;
+    });
+  return a.length === b.length && (pres(b) || pres([...b].reverse()));
+}
+const nomDeCle = (nom: string | null): string => nomDePlan(nom ?? '');
+
+/** T133 : un chemin donné deux fois dans le fichier (même nom, même tracé, fût-il en sens inverse) ne compte qu'une fois : le premier. */
+function sansDoubles(chemins: readonly PlanChemin[]): PlanChemin[] {
+  const points = (c: PlanChemin): PointLocal[] => c.points.map(([x, y]) => ({ x, y }));
+  return chemins.filter((c, i) => !chemins.slice(0, i).some((d) => nomDeCle(d.nom) === nomDeCle(c.nom) && memeTrace(points(d), points(c))));
+}
+
+/** T133 : ce que l'import sait des chemins de la ferme (lignes non supprimées de la ferme ouverte, repère de la ferme). */
+export interface CheminDeLaFerme {
+  readonly nom: string | null;
+  readonly points: readonly PointLocal[];
+}
+
+/**
+ * T133 : les indices (croissants) des chemins du plan déjà dans la ferme : même nom (`nomDePlan`, ou aucun nom des deux côtés) et mêmes
+ * points, dans un sens ou dans l'autre, à moins de 50 cm près. `echelle` : comme `decorDejaPresent` (un plan d'abord posé en deux points). Pur.
+ */
+export function cheminsDejaPresents(plan: PlanPrepare, pose: PlanPose, ferme: readonly CheminDeLaFerme[], echelle?: { readonly centre: PointLocal; readonly k: number }): readonly number[] {
+  const { centre: o, k } = echelle ?? { centre: { x: 0, y: 0 }, k: 1 };
+  return (plan.chemins ?? []).flatMap((c, i) => {
+    const points = pose.chemins?.[i]?.points ?? [];
+    const memes = (autres: readonly PointLocal[], f: number): boolean => memeTrace(points.map((p) => ({ x: o.x + (p.x - o.x) * f, y: o.y + (p.y - o.y) * f })), autres);
+    return ferme.some((f) => nomDeCle(f.nom) === nomDeCle(c.nom) && (memes(f.points, 1) || memes(f.points, k))) ? [i] : [];
+  });
+}
+
 /** Le bâtiment de calage : son indice dans le plan, et le centre et le cap de son homologue dans la ferme. */
 export interface CalageDuPlan {
   readonly batiment: number;
@@ -1044,6 +1117,7 @@ export function elementsTropLoin(pose: PlanPose, plan?: PlanPrepare): number {
   });
   for (const z of [...pose.zones, ...(pose.surfaces ?? [])]) if (z.contour.some(loin)) n++;
   for (const a of pose.arbres ?? []) if (loin(a.centre)) n++;
+  for (const c of pose.chemins ?? []) if (c.points.some(loin)) n++;
   return n;
 }
 

@@ -95,7 +95,8 @@ describe('T118 : chemins de la ferme de démo', () => {
     const c = genererCirculation({ ...s, chemins: (s.chemins ?? []).map((ch) => ({ ...ch, epaisseur: 0.02 })) }, 'demo');
     expect(c.route).toBeNull();
     expect(c.vehicules.length).toBeGreaterThanOrEqual(4);
-    for (const v of c.vehicules) expect(['chemin', 'magasin']).toContain(c.trajets.find((t) => t.id === v.trajet)?.sorte);
+    // T133 : les voitures de passage ont un trajet « route » (la vraie, ./route-demo.test.ts).
+    for (const v of c.vehicules) expect(['chemin', 'magasin', 'route']).toContain(c.trajets.find((t) => t.id === v.trajet)?.sorte);
     expect(c.vehicules.some((v) => v.versMagasin)).toBe(true);
   });
 });

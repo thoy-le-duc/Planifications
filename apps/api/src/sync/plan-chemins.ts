@@ -32,6 +32,7 @@
 import {
   identifiantNormalise,
   instantNormalise,
+  natureDeChemin,
   nomDeChemin,
   validerArbre,
   validerChemin,
@@ -77,6 +78,7 @@ export const PRECISION_TRACE_CONFONDU = 'deux étapes qui se suivent dans le che
 export const PRECISION_LARGEUR_CHEMIN = 'la largeur du chemin doit être un nombre de mètres plus grand que zéro';
 export const PRECISION_LARGEUR_CHEMIN_MAX = 'la largeur du chemin dépasse le maximum permis (20 m)';
 export const PRECISION_NOM_CHEMIN = 'le nom du chemin a de 1 à 80 caractères, ou pas de nom du tout';
+export const PRECISION_NATURE_CHEMIN = 'un chemin du plan est une route goudronnée, un chemin de la ferme ou un passage, rien d’autre';
 export const PRECISION_REPERE_NOM = 'un repère du plan a un nom, de 80 caractères au plus';
 export const PRECISION_REPERE_SORTE = 'la sorte d’un repère du plan est inconnue : point d’eau ou autre repère';
 export const PRECISION_REPERE_POSITION = 'la position du repère doit être un nombre de mètres';
@@ -122,7 +124,7 @@ export const PRECISION_REFERENCE_ILLISIBLE = 'un élément choisi est illisible'
 
 /** Colonnes écrites (sans cree_le ni modifie_le, remplies par le serveur). */
 const COLONNES: Readonly<Record<TablePlan, readonly string[]>> = {
-  chemin: ['id', 'ferme_id', 'nom', 'points', 'largeur_m', 'supprime_le'],
+  chemin: ['id', 'ferme_id', 'nom', 'points', 'largeur_m', 'nature', 'supprime_le'],
   point_plan: ['id', 'ferme_id', 'nom', 'sorte', 'x_m', 'y_m', 'supprime_le'],
   arbre: ['id', 'ferme_id', 'x_m', 'y_m', 'rayon_m', 'hauteur_m', 'sorte', 'groupe', 'supprime_le'],
   surface_plan: ['id', 'ferme_id', 'genre', 'nom', 'contour', 'supprime_le'],
@@ -228,13 +230,14 @@ function lire(table: TablePlan, l: Ligne, recues: ReadonlySet<string>, fermeId: 
     case 'chemin': {
       const nom = nomDeChemin(l.nom);
       if (nom === undefined) return refuse(PRECISION_NOM_CHEMIN, fermeId);
+      if (natureDeChemin(l.nature) === undefined) return refuse(PRECISION_NATURE_CHEMIN, fermeId, 'plan nature inconnue');
       const recu = recues.has('points');
       if (recu && typeof l.points === 'string' && l.points.length > POINTS_CARACTERES_MAX) return refuse(PRECISION_TRACE_TROP_LONG, fermeId, 'plan points trop long');
       const points = lirePoints(l.points, recu);
       if (points === undefined) return refuse(PRECISION_TRACE_ILLISIBLE, fermeId, 'plan points illisible');
       const r = validerChemin({ points, largeur_m: l.largeur_m });
       if (!r.ok) return refuse(precisionDuPlan(table, r.erreur), fermeId, detailDuPlan(r.erreur));
-      return { ok: true, ligne: { ...base, nom, points: r.valeur.points, largeur_m: r.valeur.largeur_m } };
+      return { ok: true, ligne: { ...base, nom, points: r.valeur.points, largeur_m: r.valeur.largeur_m, nature: l.nature ?? null } };
     }
     case 'point_plan': {
       const r = validerPointPlan(l);

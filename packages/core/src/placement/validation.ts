@@ -8,6 +8,7 @@
  * contours, n'en charge pas le code (budget de son morceau, scripts/placement.test.ts).
  */
 import type { PointLocal, TypeBatiment } from '../domaine/entites.ts';
+import type { GrilleDetail } from './grille-detail.ts';
 
 /** Distance maximale d'un point placé à l'origine du plan (ou au centre de sa zone). */
 export const DISTANCE_MAX_ORIGINE_M = 5_000;
@@ -81,6 +82,8 @@ export interface PlacementBatiment {
   readonly nb_chapelles: number | null;
   readonly nb_troncons: number | null;
   readonly largeur_allee_m: number | null;
+  /** T127 : la forme détaillée, normalisée ; absente pour une grille simple (la colonne est alors nulle). */
+  readonly grille_detail?: GrilleDetail;
 }
 export interface PlacementZone {
   readonly contour: readonly PointLocal[] | null;

@@ -40,6 +40,7 @@ export { validerPlacement } from './ligne.ts';
 export {
   CHEMIN_POINTS_MAX,
   CHEMIN_POINTS_MIN,
+  NATURES_CHEMIN,
   NOM_CHEMIN_MAX,
   NOM_OUTIL_MAX,
   NOM_PLACE_RANGEMENT_MAX,
@@ -48,6 +49,7 @@ export {
   SORTES_POINT_PLAN,
   libelleRangement,
   nomComparable,
+  natureDeChemin,
   nomDeChemin,
   trouverOutil,
   validerChemin,
@@ -55,6 +57,7 @@ export {
   validerPlaceRangement,
   validerPointPlan,
   type CheminValide,
+  type NatureChemin,
   type OutilValide,
   type PlaceRangementValide,
   type PointPlanValide,
@@ -89,19 +92,24 @@ export {
   type PlancheRangee,
 } from './parcelle.ts';
 // T86 : les sous-zones d'une serre en bandes, et le rangement de leurs planches.
-export { bandesDeSerre, comparerNoms, rangerDansBande, type BandeSerre, type RangementDeBande, type SousZoneDeSerre } from './bandes.ts';
+export { bandesDeSerre, rangerDansBande, rangerDansCase, type BandeSerre, type RangementDeBande, type SousZoneDeSerre } from './bandes.ts';
 // T88 : une serre découpée en cases (chapelles × tronçons, allées entre les tronçons).
 export {
   GRILLE_SERRE,
   aUneGrille,
   casesDeSerre,
+  comparerNoms,
   dimensionsGrille,
-  rangerDansCase,
+  reunirCases,
   type CaseSerre,
   type DimensionsGrille,
   type GrilleSerre,
   type ResultatCases,
 } from './cases.ts';
+// T127 : la forme réelle d'une grande serre (tronçons inégaux, cases absentes, allées intérieures) ; la règle « dans la serre ».
+export { lireGrilleDetail, type ExceptionDeCase, type GrilleDetail } from './grille-detail.ts';
+export { bandesContinues, contourDeSerre, dansLaSerre, empriseDeSerre, placeDansLaGrille, type BandeContinue, type EmpriseDeSerre, type PlaceDeZone } from './grille-emprise.ts';
+export { placeReduite } from './grille-regles.ts';
 // T89 : la fiche « Serre ou tunnel » (valeurs par défaut, résumé, type et noms des zones).
 export {
   DEFAUTS_SERRE,
@@ -131,6 +139,7 @@ export {
 } from './duplication.ts';
 // T95 : un plan préparé (fichier JSON) : lecture stricte, conflits de noms, limites de l'appli, pose.
 export {
+  CHEMINS_MAX_PLAN,
   ECRITURES_MAX_PLAN,
   ELEMENTS_DECOR_MAX_PLAN,
   NOM_PLAN_MAX,
@@ -139,6 +148,7 @@ export {
   ECHELLE_MIN,
   REPERES_DISTANCE_MIN_M,
   centreDuPlan,
+  cheminsDejaPresents,
   decorDejaPresent,
   ecartDeTailleCalage,
   echelleDuCalage,
@@ -156,7 +166,9 @@ export {
   zonesEnConflit,
   zonesSansContour,
   type CalageDuPlan,
+  type CheminDeLaFerme,
   type DecorDeLaFerme,
+  type PlanChemin,
   type PlanArbre,
   type PlanSurface,
   type ElementsDejaPresents,

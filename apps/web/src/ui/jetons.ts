@@ -372,6 +372,9 @@ export function couleur(cle: CleCouleur): string {
 export const COULEURS_IRRIGATION_3D = { aujourdhui: '#1F6FB2', hier: '#8EC0E8', ancienne: '#D9A441', jamais: '#9C9A92' } as const;
 export const COULEURS_REPERE_VANNE = { fond: '#1F6FB2', texte: '#FFFFFF', enCours: '#7FD4FF', texteEnCours: '#06293D', halo: '0 0 0 3px #7FD4FF8C, 0 0 14px 4px #7FD4FFB3' } as const;
 
+/** T133 : route (enrobé et son axe), chemin de la ferme et passage sur le plan, lisibles sur la photo comme sur le quadrillage ; les mêmes dans les deux thèmes. */
+export const COULEURS_CHEMIN = { route: '#4A4C4F', axe: '#F4F1E6', chemin: '#CDBF9F', piste: '#7D7A45' } as const;
+
 /**
  * Vue 3D (T58) : filtre « Serres » et repères des abris. Ouverte : orange vif, ce qui reste à
  * fermer le soir ; fermée : vert calme. Ouvrants relevés et porte ouverte dessinés en orange vif ;

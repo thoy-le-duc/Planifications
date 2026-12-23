@@ -55,6 +55,19 @@
   color: inherit;
 }
 
+.fiche-voir {
+  flex: 0 0 auto;
+  min-height: 44px;
+  margin: -4px 0 0 auto;
+  padding: 0 14px;
+  border: 2px solid var(--couleur-foret);
+  border-radius: var(--rayon-etiquette);
+  background: transparent;
+  color: var(--couleur-foret);
+  font: inherit;
+  font-weight: 700;
+}
+
 .fiche-corps {
   flex: 0 1 auto;
   min-height: 0;

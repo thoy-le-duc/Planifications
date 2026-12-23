@@ -10,8 +10,10 @@
  */
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { ChangementPlacement } from '@planif/sync';
-import { validerChemin } from '@planif/core/placement';
+import { validerChemin, type NatureChemin } from '@planif/core/placement';
 import type { Point } from './tuiles.ts';
+// Par le morceau de la zone, déjà chargé avec l'éditeur (comme ./import-plan.tsx).
+import { ChoixNature } from './zone-ecran.tsx';
 
 // Aucun import du morceau de l'éditeur (scripts/placement.test.ts) : ce module ne prend que des types.
 const arrondiM = (v: number): number => Math.round(v * 1000) / 1000;
@@ -24,6 +26,8 @@ export interface BrouillonChemin {
   readonly points: readonly Point[];
   readonly largeurM: number;
   readonly nom: string;
+  /** T133 : absente (tracés du calage et du décor) : « chemin ». */
+  readonly nature?: NatureChemin;
   /** Le tracé est terminé (2 points au moins) : le chemin est au brouillon. */
   readonly termine: boolean;
 }
@@ -53,7 +57,7 @@ export function changements(b: BrouillonChemin): ChangementPlacement[] {
   const v = verdict(b);
   if (!v.ok) return [];
   const nom = b.nom.trim();
-  return [{ sorte: 'chemin', id: b.id, valeurs: { nom: nom === '' ? null : nom, points: v.valeur.points.map((p) => ({ x: arrondiM(p.x), y: arrondiM(p.y) })), largeur_m: v.valeur.largeur_m } }];
+  return [{ sorte: 'chemin', id: b.id, valeurs: { nom: nom === '' ? null : nom, points: v.valeur.points.map((p) => ({ x: arrondiM(p.x), y: arrondiM(p.y) })), largeur_m: v.valeur.largeur_m, ...(b.nature === undefined ? {} : { nature: b.nature }) } }];
 }
 
 /** Ce qui empêche d'enregistrer, ou null. */
@@ -127,6 +131,12 @@ export function PanneauChemin({ b, surChange }: ProprietesPanneauChemin): ReactE
           {v.erreur.message}
         </p>
       )}
+      <ChoixNature
+        valeur={b.nature ?? 'chemin'}
+        surChange={(nature) => {
+          surChange({ ...b, nature });
+        }}
+      />
       <ChampLargeur
         valeur={b.largeurM}
         surChange={(largeurM) => {

@@ -115,7 +115,7 @@ test('T118 : de nuit (22 h), les éclairages sont allumés ; de jour (midi), ils
   await expect(page.getByTestId(TESTID_3D.vue)).toHaveAttribute(ATTRIBUTS_SOLEIL.nuit, 'oui');
   await expect(toile).toHaveAttribute('data-eclairages', 'allumes');
   expect(await nombre(page, 'data-fenetres'), 'fenêtres du magasin et du hangar').toBeGreaterThanOrEqual(4);
-  expect(await nombre(page, 'data-lampadaires'), 'lampadaires le long de la route').toBeGreaterThanOrEqual(4);
+  expect(await nombre(page, 'data-lampadaires'), 'lampadaires contre le magasin et le hangar (T133 : aucun au bord des chemins)').toBeGreaterThanOrEqual(4);
 
   // Les éclairages (lampadaires, fenêtres) font partie du décor : ils restent là calque « Circulation » décoché.
   await ouvrirAfficher(page);
@@ -124,4 +124,18 @@ test('T118 : de nuit (22 h), les éclairages sont allumés ; de jour (midi), ils
   await expect(toile).toHaveAttribute('data-vehicules', '0');
   await expect(toile).toHaveAttribute('data-eclairages', 'allumes');
   expect(await nombre(page, 'data-lampadaires')).toBeGreaterThanOrEqual(4);
+});
+
+test.describe('T133 : le morceau de la ferme animée n’arrive pas', () => {
+  // Sans service worker : la requête du morceau se refuse, comme sur un réseau qui coupe juste après la première image.
+  test.use({ serviceWorkers: 'block' });
+  test('les routes et les chemins s’affichent quand même, simplement, sans véhicule ni erreur', async ({ page }) => {
+    test.setTimeout(240_000);
+    await page.route(/\/ferme-animee-[^/]*\.js$/, (route) => route.abort());
+    await ouvrir3d(page);
+    const toile = page.getByTestId('toile-3d');
+    await expect(toile).toHaveAttribute('data-chemins-simples', '4', { timeout: DELAI_MS });
+    await expect(toile).not.toHaveAttribute('data-vehicules', /[1-9]/);
+    await expect(page.getByTestId(TESTID_3D.vue)).toHaveAttribute('data-etat', 'pret');
+  });
 });

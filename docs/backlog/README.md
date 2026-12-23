@@ -259,10 +259,10 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T119](T119-3d-toucher-planche.md) | 3D : toucher une planche, voir ce qui y pousse, planter ici | T117, T12, T05 | fait |
 | [T120](T120-3d-voyager-dans-le-temps.md) | 3D : aller en avril prochain, voir ce qui est à prévoir (semences, plants) | T119 | fait |
 | [T121](T121-3d-en-premier.md) | La 3D en premier : l'onglet Planches s'ouvre dessus, sans attendre | T119, T120 | à faire |
-| [T122](T122-3d-dans-la-ferme.md) | 3D : être dans la ferme, plus fluide et plus belle | T119 | à faire |
+| [T122](T122-3d-dans-la-ferme.md) | 3D : être dans la ferme, plus fluide et plus belle | T119 | fait |
 | [T122a](T122a-cultures-naturelles.md) | 3D : des cultures qui ressemblent à des cultures, de loin comme de près | T119 | fait |
 | [T122b](T122b-lumiere-iphone.md) | 3D : belle lumière, bel environnement, qualité juste sur iPhone 15 | T119 | fait |
-| [T122c](T122c-camera-allee.md) | 3D : descendre dans la ferme, à hauteur d'homme | T119, T122a, T122b | à faire |
+| [T122c](T122c-camera-allee.md) | 3D : descendre dans la ferme, à hauteur d'homme | T119, T122a, T122b | fait |
 | [T124](T124-salaries-lien.md) | Un salarié rejoint la ferme par un lien, mot de passe remis à zéro par le propriétaire — **critique** | T94 | fait |
 | [T123](T123-sauvegardes-nuit.md) | Sauvegarde chiffrée chaque nuit, hors de Neon, restauration vérifiée — **critique** | T44 | fait |
 | [T123b](T123b-sauvegardes-pertes-partielles.md) | Sauvegardes : repérer une perte partielle, guide plus sûr (suites de T123) — **critique** | T123 | fait |
@@ -272,6 +272,13 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T129](T129-semainier-rapide.md) | Les travaux de la semaine se calculent deux fois plus vite (`main` verte) | T22 | fait |
 | [T130](T130-belle-de-pres.md) | 3D : belle de près (tomates, arceaux, haies, engins, pelouse) | T122c | à faire |
 | [T131](T131-finitions-3d.md) | 3D : petites finitions d'usage | T120, T122c | à faire |
+| [T127](T127-serre-en-un-seul-batiment.md) | Une grande serre est un seul bâtiment : forme en L, allées intérieures — **critique** | T112b, T112c, T88 | fait |
+| [T128](T128-serres-verre-solaire.md) | 3D : des serres en verre et panneaux solaires, comme les vraies — **critique** | T122a, T122b, T127 | en cours |
+| [T133](T133-route-et-chemins.md) | La route communale et les chemins de la ferme, pas pareil ; chacun roule au bon endroit — **critique** | T127, T132 | fait |
+| [T132](T132-deroule-fluide.md) | Le déroulé de la saison reste fluide avec les vraies cultures (`main` verte) | T122a | fait |
+| [T134](T134-vol-marge.md) | Le vol de la caméra tient sa durée | T113, T126 | fait |
+| [T135](T135-ouverture-sans-accroc.md) | La 3D s'ouvre sans accroc : décor posé au calme, une pièce à la fois | T133 | fait |
+| [T136](T136-changer-qualite.md) | Changer de qualité en pleine 3D ne délave plus l'image | T122b | en cours |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
 **Ordre du 2026-12-22 (la 3D devient l'outil de travail)** : Théophane veut planifier dans la 3D plutôt que dans un tableau. T119, T122, T120, T121 dans cet ordre, l'un après l'autre (mêmes fichiers), et T123 (sauvegardes) en parallèle. Théophane a demandé de commencer le 22 décembre au soir, sans attendre la fin de la pause. Son téléphone est un iPhone 15 : la 3D y vise la qualité « Belle », puis la dictée (T107b, T105), dont le résultat se verra dans la 3D. T111b et tout nouveau décor passent après.

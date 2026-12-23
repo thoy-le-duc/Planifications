@@ -26,6 +26,7 @@ import type {
   TypeAncreSerie,
   GenreSurface,
   SorteArbre,
+  NatureChemin,
   SortePointPlan,
   TypeBatiment,
   TypeEvenement,
@@ -46,6 +47,8 @@ export const TYPES_ABRI = toutes<TypeAbri>()(['plein_champ', 'tunnel', 'serre', 
 export const TYPES_BATIMENT = toutes<TypeBatiment>()(['serre_tunnel', 'serre_chapelle', 'hangar', 'local', 'chambre_froide', 'magasin', 'autre']);
 /** T61 : sortes d'un point du plan. */
 export const SORTES_POINT_PLAN = toutes<SortePointPlan>()(['point_eau', 'repere']);
+/** T133 : natures d'un chemin (nulle : chemin). */
+export const NATURES_CHEMIN = toutes<NatureChemin>()(['route', 'chemin', 'piste']);
 /** T111 : sortes d'arbre et genres de surface du plan. */
 export const SORTES_ARBRE = toutes<SorteArbre>()(['feuillu', 'conifere', 'fruitier', 'noyer', 'arbuste']);
 export const GENRES_SURFACE = toutes<GenreSurface>()(['bassin', 'cour']);
