@@ -1,0 +1,62 @@
+/** T105 — client de POST /fermes/:id/dictee. Ne rejette jamais : une raison dit ce qui n'a pas marché. */
+import type { ActionProposee, DemandeDictee, RaisonEchecDictee, ResultatDictee } from '@planif/core/dictee';
+
+export interface ClientDictee {
+  readonly envoyer: (fermeId: string, demande: DemandeDictee) => Promise<ResultatDictee>;
+}
+
+export interface OptionsClientDictee {
+  readonly baseUrl: string;
+  readonly fetch: typeof fetch;
+  readonly jeton: () => Promise<string>;
+}
+
+/** Au-delà, la phrase est gardée comme sans réseau : le serveur, lui, répond en moins de 15 s. */
+const DELAI_MS = 25_000;
+
+const RAISONS: Readonly<Record<string, RaisonEchecDictee>> = {
+  assistant_non_configure: 'non_configure',
+  trop_de_demandes: 'trop_de_demandes',
+  assistant_indisponible: 'indisponible',
+  assistant_trop_lent: 'trop_lent',
+  reponse_illisible: 'illisible',
+  texte_trop_long: 'texte_trop_long',
+};
+
+const objet = (v: unknown): Readonly<Record<string, unknown>> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
+
+function estAction(v: unknown): v is ActionProposee {
+  const a = objet(v);
+  return typeof a.type === 'string' && typeof a.date === 'string' && typeof a.dit === 'object' && a.dit !== null && Array.isArray(a.emplacementIds) && Array.isArray(a.problemes);
+}
+
+export function creerClientDictee({ baseUrl, fetch: demander, jeton }: OptionsClientDictee): ClientDictee {
+  return {
+    async envoyer(fermeId, demande) {
+      let reponse: Response;
+      let corps: Readonly<Record<string, unknown>>;
+      try {
+        reponse = await demander(`${baseUrl}/fermes/${fermeId}/dictee`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${await jeton()}` },
+          body: JSON.stringify(demande),
+          signal: AbortSignal.timeout(DELAI_MS),
+        });
+      } catch {
+        return { ok: false, raison: 'hors_ligne' };
+      }
+      try {
+        corps = objet(await reponse.json());
+      } catch {
+        corps = {};
+      }
+      if (reponse.status === 200) {
+        const actions: unknown = corps.actions;
+        return Array.isArray(actions) && actions.every(estAction) ? { ok: true, actions } : { ok: false, raison: 'illisible' };
+      }
+      // Compte retiré de la ferme ; sinon un serveur d'avant la mise à jour, sans la route.
+      if (reponse.status === 404) return { ok: false, raison: corps.erreur === 'ferme_introuvable' ? 'sans_acces' : 'non_disponible' };
+      return { ok: false, raison: (typeof corps.erreur === 'string' ? RAISONS[corps.erreur] : undefined) ?? 'erreur' };
+    },
+  };
+}

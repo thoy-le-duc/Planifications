@@ -26,7 +26,7 @@ Sans `DATABASE_URL`, les tests d'intégration sont sautés en local (avec un ave
 | Fichier | Contenu |
 | --- | --- |
 | `src/schema.ts` | Les 21 tables du modèle v1, les 4 tables de comptes (T09) et `refus_synchro` (T10), clés étrangères, CHECK, index |
-| `src/securite.ts` | Schéma `securite` (T09b), données du serveur seul : `demande_ip`, `debit_synchro` (T38a). Hors du point d’entrée (`@planif/db/securite`), pour que `@planif/sync` n’en dérive rien |
+| `src/securite.ts` | Schéma `securite` (T09b), données du serveur seul : `demande_ip`, `debit_synchro` (T38a), `appel_assistant` (T105). Hors du point d’entrée (`@planif/db/securite`), pour que `@planif/sync` n’en dérive rien |
 | `src/interne.ts` | Schéma `interne` (T10h), état dérivé tenu par la base seule : `chaine_evenement` (une ligne par chaîne d'événements, la règle « en vigueur » déjà appliquée). Hors du point d’entrée, jamais publié |
 | `src/comptes.ts` | `fermesDeLUtilisateur`, `roleDansLaFerme`, `ROLES_MEMBRE`, `ETATS_MEMBRE` (T09) |
 | `src/valeurs.ts` | Valeurs des unions de T01, vérifiées à la compilation contre `@planif/core` |
@@ -68,6 +68,8 @@ Sans `DATABASE_URL`, les tests d'intégration sont sautés en local (avec un ave
 | `migrations/0050_*.sql` | Migration personnalisée (T107) : rôle `agent_lecture` du serveur MCP, connexion sans mot de passe tant que l'exploitant n'en pose pas un, `default_transaction_read_only = on`, `SELECT` seul sur `public` (droits par défaut pour les tables suivantes), retiré sur `code_connexion` et `jeton_renouvellement`. Création tolérante aux migrations simultanées de plusieurs bases. Aucune donnée touchée |
 | `migrations/0051_*.sql` | Migration personnalisée (T107, relecture) : fonctions d'objets binaires (`lo_create`, `lo_creat`, `lo_from_bytea`, `lo_put`, `lowrite`, `lo_import`) et `pg_logical_emit_message` (signatures lues dans `pg_proc`) retirées à PUBLIC, `pg_logical_emit_message` rendue aux rôles de réplication non superutilisateurs (PowerSync), avertissement avec l'erreur si un droit n'a pas pu être retiré ou rendu (Neon) ; `agent_lecture` : 3 connexions au plus, `statement_timeout` 10 s, `idle_in_transaction_session_timeout` 30 s, `idle_session_timeout` 10 min. Aucune donnée touchée |
 | `migrations/0054_*.sql` | Généré par drizzle-kit (T124) : `securite.lien_acces`, liens d'invitation et de remise à zéro (empreinte du jeton seule) |
+| `migrations/0055_*.sql` | Généré par drizzle-kit (T105) : table `securite.appel_assistant` (un appel au modèle de dictée : compte, instant, nombre de jetons ; jamais la phrase) et ses deux index. Additive ; retour en arrière : `DROP TABLE securite.appel_assistant`, seuls les compteurs partent |
+| `migrations/0056_*.sql` | Généré par drizzle-kit (T125) : `securite.ferme_createur`. Seule retouche : le créateur des fermes existantes, l'auteur de la plus ancienne adhésion de gérant |
 
 Ne jamais modifier une migration déjà fusionnée : on en ajoute une nouvelle.
 

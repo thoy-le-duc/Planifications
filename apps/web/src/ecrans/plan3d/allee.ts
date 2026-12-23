@@ -267,10 +267,14 @@ function pointLibre(monde: Monde, de: PointSol): PointSol | null {
   return null;
 }
 
-/** À côté de la planche, dans la bande libre qui la borde. */
-function posteDeCote(monde: Monde, lit: Rect, recul: number, cap: number): PointSol | null {
+/**
+ * À côté de la planche, dans la bande libre qui la borde. Une culture haute se regarde du bord opposé, le long du rang :
+ * de face et de si près, une grappe remplirait l'écran.
+ */
+function posteDeCote(monde: Monde, lit: Monde['planches'][number], recul: number, cap: number): Regard | null {
+  const haute = lit.haut > ENJAMBABLE_M;
   const abri = abriDe(monde, lit);
-  let meilleur: { readonly p: PointSol; readonly note: number } | null = null;
+  let meilleur: { readonly regard: Regard; readonly note: number } | null = null;
   for (const bout of [-1, 1]) {
     for (const cote of [-1, 1]) {
       let [debut, fin] = [-1, -1];
@@ -284,15 +288,16 @@ function posteDeCote(monde: Monde, lit: Rect, recul: number, cap: number): Point
         } else if (debut >= 0) break;
       }
       if (debut < 0 || debut > 0.6) continue;
-      const p = versScene(lit, bout * recul, cote * (lit.rz + Math.min(0.6, (debut + fin) / 2)));
+      const p = versScene(lit, bout * recul, cote * (lit.rz + Math.min(0.6, haute ? fin : (debut + fin) / 2)));
+      const regard = regardVers(monde, p, haute ? versScene(lit, -bout * recul, (cote * lit.rz) / 2) : lit);
       // Contre la bâche, les arceaux barreraient l'écran : la planche de rive se regarde depuis l'intérieur.
       const bord = monde.parois.some((o) => ecartA(o, p).d < CONTRE_PAROI_M);
       // Une vraie allée d'abord, dans le sens où l'on regardait déjà.
-      const note = Math.min(fin - debut, 0.6) + 2 * Math.cos(regardVers(monde, p, lit).cap - cap) - (bord ? 1 : 0);
-      if (meilleur === null || note > meilleur.note) meilleur = { p, note };
+      const note = Math.min(fin - debut, 0.6) + 2 * Math.cos(regard.cap - cap) - (bord ? 1 : 0);
+      if (meilleur === null || note > meilleur.note) meilleur = { regard, note };
     }
   }
-  return meilleur?.p ?? null;
+  return meilleur?.regard ?? null;
 }
 
 /** Planches collées : au bout de la planche, qui file devant soi. */
@@ -320,7 +325,7 @@ export function regardPlanche(monde: Monde, id: string, cap: number): Regard | n
   if (lit === undefined) return null;
   const recul = borne(lit.rx - 0.3, 0, RECUL_M);
   const cote = posteDeCote(monde, lit, recul, cap);
-  if (cote !== null) return regardVers(monde, cote, lit);
+  if (cote !== null) return cote;
   return posteAuBout(monde, lit, cap) ?? regardVers(monde, pointLibre(monde, lit) ?? posteFaute(monde, lit, recul), lit);
 }
 

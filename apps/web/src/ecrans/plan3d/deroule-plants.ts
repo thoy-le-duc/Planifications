@@ -48,7 +48,7 @@ function jourAbsolu(d: DateCalendaire): number {
 }
 
 /** Les dates prévues seules : les réelles sont effacées. */
-const prevuesSeules = (dates: DatesCroissance): DatesCroissance => ({
+export const prevuesSeules = (dates: DatesCroissance): DatesCroissance => ({
   miseEnPlace: { prevue: dates.miseEnPlace.prevue, reelle: null },
   debutRecolte: { prevue: dates.debutRecolte.prevue, reelle: null },
   finRecolte: { prevue: dates.finRecolte.prevue, reelle: null },

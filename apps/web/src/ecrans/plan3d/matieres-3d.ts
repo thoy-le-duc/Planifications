@@ -71,7 +71,7 @@ const sol = (fine: boolean): ReturnType<typeof matiereSol> => ({
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSol;').replace('#include <begin_vertex>', fine ? POSITION_MONDE : POSITION_SIMPLE);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSol;\nuniform sampler2D uGrain;').replace('#include <color_fragment>', fine ? GRAIN_FIN : GRAIN_SIMPLE);
   },
-  customProgramCacheKey: () => `sol-t122b-${String(fine)}`,
+  customProgramCacheKey: () => fine ? 'sol-fin' : 'sol',
 });
 const SOL_FIN = sol(true);
 const SOL_SIMPLE = sol(false);
@@ -99,4 +99,4 @@ export function matiereBache(shader: WebGLProgramParametersWithUniforms): void {
   shader.uniforms.uCiel = CIEL_REFLETE;
   shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uCiel;').replace('#include <opaque_fragment>', REFLET);
 }
-export const cleMatiereBache = (): string => 'bache-t122b';
+export const cleMatiereBache = (): string => 'bache';

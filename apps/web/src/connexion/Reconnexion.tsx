@@ -3,9 +3,10 @@
  * sans déconnexion. Rien n'est effacé ; la session neuve est rangée, puis la synchro repart et
  * envoie les saisies en attente. Styles : ./connexion.css (chargée au démarrage).
  */
-import { useRef, useState, type SyntheticEvent } from 'react';
-import { BoutonPrincipal, CARTE } from '../ui/elements.tsx';
+import { useEffect, useRef, useState, type CSSProperties, type SyntheticEvent } from 'react';
+import { BoutonPrincipal, BoutonSecondaire, CARTE } from '../ui/elements.tsx';
 import { creerClientConnexion, urlApi } from './client.ts';
+import { AUTRE_COMPTE, surveillerCompte } from './reponse.ts';
 import { enregistrerSession, stockageNavigateur, type SessionConnexion } from './session.ts';
 
 const client = creerClientConnexion({ baseUrl: urlApi(), fetch: (entree, init) => fetch(entree, init) });
@@ -24,11 +25,24 @@ export interface ProprietesReconnexion {
   readonly surReconnecte: (session: SessionConnexion) => void;
 }
 
+/** Demande partie d'une carte démontée avant la réponse (sous-écran ouvert, autre onglet) : à dire ensuite. */
+let interrompue: string | null = null;
+const INTERROMPUE = 'La reconnexion a été interrompue : retapez votre mot de passe.';
+
 export function Reconnexion({ session, surReconnecte }: ProprietesReconnexion) {
   const [motDePasse, setMotDePasse] = useState('');
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(() => (interrompue === session.utilisateurId ? INTERROMPUE : null));
   const [enCours, setEnCours] = useState(false);
   const envoi = useRef(false);
+  const monte = useRef(false);
+  useEffect(() => {
+    monte.current = true;
+    interrompue = null;
+    return () => {
+      monte.current = false;
+      if (envoi.current) interrompue = session.utilisateurId;
+    };
+  }, [session.utilisateurId]);
 
   async function reconnecter(e: SyntheticEvent): Promise<void> {
     e.preventDefault();
@@ -40,7 +54,10 @@ export function Reconnexion({ session, surReconnecte }: ProprietesReconnexion) {
     envoi.current = true;
     setEnCours(true);
     setMessage(null);
+    const peutRanger = surveillerCompte(stockageNavigateur());
     const r = await client.seConnecter(session.email, motDePasse);
+    // T124b : carte partie (déconnexion décidée, onglet changé) : une réponse tardive ne range rien.
+    if (!monte.current) return;
     envoi.current = false;
     setEnCours(false);
     if (!r.ok) {
@@ -50,6 +67,11 @@ export function Reconnexion({ session, surReconnecte }: ProprietesReconnexion) {
     // Jamais un autre compte ici : sa base et ses saisies ne sont pas celles de l'écran.
     if (r.session.utilisateurId !== session.utilisateurId) {
       setMessage(MESSAGES.erreur);
+      return;
+    }
+    // T124b : déconnecté, ou autre compte connecté depuis un autre onglet.
+    if (!peutRanger(r.session.utilisateurId)) {
+      setMessage(AUTRE_COMPTE);
       return;
     }
     enregistrerSession(stockageNavigateur(), r.session);
@@ -86,5 +108,71 @@ export function Reconnexion({ session, surReconnecte }: ProprietesReconnexion) {
         </BoutonPrincipal>
       </form>
     </section>
+  );
+}
+
+/** Au-dessus des sous-écrans de Ferme et de leurs feuilles de saisie (z-index 40 au plus). */
+const FLOTTANT: CSSProperties = {
+  position: 'fixed',
+  zIndex: 45,
+  left: 12,
+  right: 12,
+  bottom: 'calc(12px + env(safe-area-inset-bottom))',
+  maxWidth: 560,
+  minHeight: 56,
+  margin: '0 auto',
+  padding: '0 16px',
+  border: '2px solid var(--couleur-orange)',
+  borderRadius: 'var(--rayon-bouton)',
+  background: 'var(--couleur-surface)',
+  color: 'var(--couleur-encre)',
+  boxShadow: 'var(--ombre-carte)',
+  fontSize: 16,
+  fontWeight: 700,
+};
+const VOILE: CSSProperties = {
+  position: 'fixed',
+  zIndex: 46,
+  inset: 0,
+  overflowY: 'auto',
+  padding: 'max(18px, env(safe-area-inset-top)) 12px 18px',
+  background: 'color-mix(in srgb, var(--couleur-ombre) 60%, transparent)',
+};
+
+/** T124b : la même carte, par-dessus un sous-écran ouvert qui, lui, ne bouge pas. */
+export function ReconnexionFlottante(props: ProprietesReconnexion) {
+  const [ouverte, setOuverte] = useState(false);
+  const fermer = () => {
+    setOuverte(false);
+  };
+  if (!ouverte) {
+    return (
+      <button
+        type="button"
+        data-testid="reconnexion-flottante"
+        style={FLOTTANT}
+        onClick={() => {
+          setOuverte(true);
+        }}
+      >
+        Session expirée · Se reconnecter
+      </button>
+    );
+  }
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Se reconnecter"
+      style={VOILE}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') fermer();
+      }}
+    >
+      <div style={{ maxWidth: 560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <Reconnexion {...props} />
+        <BoutonSecondaire onClick={fermer}>Plus tard</BoutonSecondaire>
+      </div>
+    </div>
   );
 }

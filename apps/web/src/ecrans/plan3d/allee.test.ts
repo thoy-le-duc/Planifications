@@ -308,6 +308,14 @@ describe('T122c (relecture) : où l’on se pose, cas difficiles', () => {
     for (const v of planches) expect(dansBatiment(b, devant(monde, v.id, 0)), v.id).toBe(true);
   });
 
+  it('culture haute : au bord opposé du passe-pied, le regard file le long du rang (pas le nez dans une grappe)', () => {
+    const monde = m.mondeDe({ planches: [planche('tomates', 0, 0, { haut: 2, largeur: 0.8 }), planche('vide', 0, 1.1, { haut: 0.1, largeur: 0.8 })], batiments: [batiment({ x: 0, z: -4, largeur: 40, profondeur: 6, forme: 'volume' })] });
+    const r = devant(monde, 'tomates', Math.PI / 2);
+    expect(r.z, 'contre la planche voisine, sans marcher dessus').toBeGreaterThan(0.55);
+    expect(r.z).toBeLessThan(0.7);
+    expect(ecartCap(r.cap, Math.PI / 2), 'presque le long du rang').toBeLessThan(0.09);
+  });
+
   it('planche de rive : on la regarde depuis l’intérieur, même si le côté de la bâche est plus large', () => {
     const b = batiment({ largeur: 10 });
     const monde = m.mondeDe({ planches: [planche('rive', -3.3, 0, debout), planche('voisine', -2.2, 0, debout)], batiments: [b] });

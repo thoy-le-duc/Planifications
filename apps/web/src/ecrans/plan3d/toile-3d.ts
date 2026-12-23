@@ -31,13 +31,26 @@ export interface Toile3d {
   readonly cle: string;
   /** À appeler après chaque image : l'image figée d'avant la nouvelle toile s'en va. */
   readonly imageDessinee: (etat: RootState) => void;
+  /** Un doigt se pose sur la toile, ou s'en va. */
+  readonly noterDoigt: (pose: boolean) => void;
 }
 
 /** L'état commun à la toile et au rendu : ce que l'image suivante doit refaire. */
 const ombresARefaire = new WeakMap<object, number>();
 
 export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ: number, qualite: Qualite3d, surEchec: () => void): Toile3d {
-  const antialias = qualite.parametres.antialias;
+  const voulu = qualite.parametres.antialias;
+  const [antialias, setAntialias] = useState(voulu);
+  /** Un doigt touche la scène ; ce qui doit attendre qu'il se lève. */
+  const doigt = useRef<{ pose: boolean; suite: (() => void) | null }>({ pose: false, suite: null });
+  // Jamais de toile refaite sous un doigt : son tap serait perdu, ou viserait autre chose que ce qu'il montre.
+  useLayoutEffect(() => {
+    const refaire = (): void => {
+      setAntialias(voulu);
+    };
+    if (doigt.current.pose) doigt.current.suite = refaire;
+    else refaire();
+  }, [voulu]);
   const [generation, setGeneration] = useState(0);
   const racine = useRef<ReconcilerRoot<HTMLCanvasElement> | null>(null);
   const [configuree, setConfiguree] = useState(false);
@@ -140,7 +153,6 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
         copie.height = toile.height;
         copie.className = 'plan3d-toile';
         copie.dataset.testid = 'image-figee-3d';
-        copie.setAttribute('aria-hidden', 'true');
         d.gl.render(d.scene, d.camera);
         copie.getContext('2d')?.drawImage(toile, 0, 0);
         figee.current?.remove();
@@ -158,13 +170,20 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
     };
   }, [toileRef, champ, antialias, generation]);
 
+  const noterDoigt = useCallback((pose: boolean) => {
+    const { suite } = doigt.current;
+    // Après le tap lui-même, que la vue traite au même événement.
+    if (!pose && suite !== null) window.setTimeout(suite);
+    doigt.current = { pose, suite: null };
+  }, []);
+
   const imageDessinee = useCallback((etat: RootState) => {
     dernier.current = etat;
     figee.current?.remove();
     figee.current = null;
   }, []);
 
-  return { racine, configuree, cle: `${antialias ? 'lisse' : 'brute'}${String(generation)}`, imageDessinee };
+  return { racine, configuree, cle: `${antialias ? 'lisse' : 'brute'}${String(generation)}`, imageDessinee, noterDoigt };
 }
 
 /** Un nombre qui change dès qu'un objet qui porte ombre bouge, change de forme ou de nombre, ou que la lumière tourne. */
@@ -173,7 +192,7 @@ function signatureOmbres(etat: RootState): number {
   etat.scene.traverse((o) => {
     if (!o.castShadow) return;
     const m = o as Partial<InstancedMesh> & Partial<Mesh>;
-    s = (s * 31 + o.id + (m.geometry?.id ?? 0) * 7 + (m.instanceMatrix?.version ?? 0) * 13 + (m.count ?? 0) * 17 + o.position.x * 0.7 + o.position.y * 0.3 + o.position.z) % 1e9;
+    s = (s * 31 + o.id + (m.geometry?.id ?? 0) * 7 + (m.instanceMatrix?.version ?? 0) * 13 + (m.count ?? 0) * 17 + Number(o.userData.versionOmbre ?? 0) * 19 + o.position.x * 0.7 + o.position.y * 0.3 + o.position.z) % 1e9;
   });
   return s;
 }

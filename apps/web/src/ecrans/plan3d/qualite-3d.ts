@@ -81,14 +81,14 @@ export interface Memoire {
   setItem(cle: string, valeur: string): void;
 }
 
-function lire(m: Memoire | null, cle: string): string | null {
+export function lire(m: Memoire | null, cle: string): string | null {
   try {
     return m?.getItem(cle) ?? null;
   } catch {
     return null;
   }
 }
-function ecrire(m: Memoire | null, cle: string, valeur: string): void {
+export function ecrire(m: Memoire | null, cle: string, valeur: string): void {
   try {
     m?.setItem(cle, valeur);
   } catch {
@@ -111,9 +111,9 @@ export function ecrireQualiteAuto(m: Memoire | null, q: Qualite): void {
   ecrire(m, CLE_QUALITE_AUTO, q);
 }
 
-/** T122b : « échecs/réussites » : essais manqués en « Belle », et mesures réussies en « Champ » depuis le dernier. */
-const CLE_ESSAIS = 'planif.vue3d.qualite-essais';
-const ECHECS_MAX = 5;
+/** T122b : bonnes mesures en « Champ » qu'il manque encore avant de retenter « Belle » ; essais manqués en « Belle ». */
+export const CLE_RESTE = 'planif.vue3d.qualite-reste';
+export const CLE_ECHECS = 'planif.vue3d.qualite-echecs';
 
 /**
  * Ce que « Auto » fait à l'ouverture. Un appareil déclassé reste en « Champ » mais y est mesuré sans rien montrer (`discrete`) ; après
@@ -127,27 +127,11 @@ export interface DepartAuto {
 export function departAuto(m: Memoire | null): DepartAuto {
   const verdict = lireQualiteAuto(m);
   if (verdict !== 'champ') return { verdict, essai: false, discrete: false };
-  const [echecs, reussites] = lireEssais(m);
-  const essai = reussites >= echecs;
+  const essai = lire(m, CLE_RESTE) === '0';
   return { verdict: essai ? null : 'champ', essai, discrete: !essai };
-}
-function lireEssais(m: Memoire | null): readonly [number, number] {
-  const t = /^(\d)\/(\d+)$/.exec(lire(m, CLE_ESSAIS) ?? '');
-  return t === null ? [1, 0] : [Math.max(1, Number(t[1])), Number(t[2])];
-}
-/** Une mesure de plus : « Belle » efface tout ; un « Champ » compte un essai manqué. */
-export function noterVerdict(m: Memoire | null, q: Qualite): void {
-  const echecs = lireQualiteAuto(m) === 'champ' ? lireEssais(m)[0] + 1 : 1;
-  ecrire(m, CLE_ESSAIS, q === 'belle' ? '' : `${String(Math.min(ECHECS_MAX, echecs))}/0`);
-  ecrireQualiteAuto(m, q);
-}
-/** Une bonne mesure discrète en « Champ » rapproche du prochain essai. */
-export function noterReussite(m: Memoire | null): void {
-  const [e, r] = lireEssais(m);
-  ecrire(m, CLE_ESSAIS, `${String(e)}/${String(r + 1)}`);
 }
 /** « Auto » rechoisi : l'appareil repart de zéro. */
 export function oublierVerdict(m: Memoire | null): void {
-  ecrire(m, CLE_ESSAIS, '');
+  ecrire(m, CLE_ECHECS, '');
   ecrire(m, CLE_QUALITE_AUTO, '');
 }

@@ -102,7 +102,7 @@ decrireAvecBase('T124')('T124 : liens d’accès, compléments', { timeout: 60_0
    * Ordre des verrous : le compte d'abord. Une autre transaction tient le compte `tenu` ; `action`
    * doit attendre SANS tenir déjà d'adhésion, sinon deux demandes croisées s'interbloquent.
    */
-  async function attendSansTenirAdhesion(tenu: string, adhesionsDe: string, action: () => Promise<Response>): Promise<Response> {
+  async function attendSansTenirAdhesion(tenu: string, adhesionsDe: string, action: () => Promise<Response>, pendant?: () => Promise<void>): Promise<Response> {
     const [bloqueur, temoin] = [await base.pool.connect(), await base.pool.connect()];
     let reponse: Promise<Response> | null = null;
     try {
@@ -114,6 +114,7 @@ decrireAvecBase('T124')('T124 : liens d’accès, compléments', { timeout: 60_0
       for (let i = 0; i < 100 && !(await attend()); i++) await new Promise((fin) => setTimeout(fin, 50));
       expect(await attend(), 'la demande attend le compte').toBe(true);
       await expect(temoin.query(`SELECT 1 FROM membre WHERE utilisateur_id = $1 FOR UPDATE NOWAIT`, [adhesionsDe]), 'aucune adhésion tenue').resolves.toBeDefined();
+      await pendant?.();
     } finally {
       await bloqueur.query('ROLLBACK');
       bloqueur.release();
@@ -145,6 +146,44 @@ decrireAvecBase('T124')('T124 : liens d’accès, compléments', { timeout: 60_0
       poster('/liens/accepter', { jeton: lien.jeton, motDePasse: 'nouveau-mot-de-passe' }),
     );
     expect(res.status).toBe(200);
+  });
+
+  it('T124b : l’ancienne invitation prend les comptes avant l’adhésion', async () => {
+    const f = await fermeEtSalarie();
+    // Membre retiré puis réinvité : sa ligne d'adhésion est modifiée.
+    await base.pool.query(`UPDATE membre SET supprime_le = now() WHERE utilisateur_id = $1`, [f.salarie.utilisateurId]);
+    const email = await adresseDe(f.salarie.utilisateurId);
+    const res = await attendSansTenirAdhesion(f.gerant.utilisateurId, f.salarie.utilisateurId, () => poster(`/fermes/${f.fermeId}/membres`, { email }, f.gerant.jetonAcces));
+    expect(res.status).toBe(201);
+  });
+
+  // T125 : l'ordre unique est ferme, compte, adhésions (../verrous.ts) ; le verrou de la ferme peut donc être tenu ici.
+  it('T124b : un envoi de stock ou de parcellaire attend le compte sans tenir d’adhésion ni avoir rien écrit', async () => {
+    for (const table of ['article_stock', 'zone'] as const) {
+      const f = await fermeEtSalarie();
+      const [famille, espece] = [randomUUID(), randomUUID()];
+      await base.pool.query(`INSERT INTO famille (id, ferme_id, nom, delai_retour_minimal_ans, delai_retour_conseille_ans) VALUES ($1, $2, 'Astéracées', 2, 3)`, [famille, f.fermeId]);
+      await base.pool.query(`INSERT INTO espece (id, ferme_id, famille_id, nom, categorie, perenne, unite_recolte) VALUES ($1, $2, $3, 'Laitue', 'legume', false, 'piece')`, [espece, f.fermeId, famille]);
+      const donnees =
+        table === 'zone'
+          ? { ferme_id: f.fermeId, nom: 'Tunnel', zone_parente_id: null, type_abri: 'tunnel', surface_m2: 240 }
+          : { ferme_id: f.fermeId, espece_id: espece, variete_id: null, unite: 'piece', categorie: null };
+      /** Verrou d'écriture sur la table du lot : il n'existe qu'à partir de la première ligne écrite. */
+      const ecrit = async (): Promise<boolean> =>
+        (await base.pool.query(`SELECT 1 FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND relation = $1::regclass AND mode = 'RowExclusiveLock'`, [table])).rows.length > 0;
+      let dejaEcrit: boolean | null = null;
+      const ecritures = [{ op: 'PUT', table, id: randomUUID(), donnees }];
+      const res = await attendSansTenirAdhesion(
+        f.salarie.utilisateurId,
+        f.salarie.utilisateurId,
+        () => poster('/sync/upload', { ecritures }, f.salarie.jetonAcces),
+        async () => {
+          dejaEcrit = await ecrit();
+        },
+      );
+      expect(dejaEcrit, `${table} : aucune ligne écrite pendant l'attente du compte`).toBe(false);
+      expect(await res.json(), 'écriture acceptée').toEqual({ refus: [] });
+    }
   });
 
   it('sans relais d’e-mail, l’ancienne invitation ne s’accepte jamais par code : aucun code n’existe', async () => {

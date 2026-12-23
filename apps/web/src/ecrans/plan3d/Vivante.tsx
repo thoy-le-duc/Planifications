@@ -1,27 +1,29 @@
 /**
- * T103 — chauffage et voile des serres. T122c : dessiné avec la ferme animée (./ferme-animee.ts), à la demande, pour que le
- * morceau de la vue garde sa marge. La vue donne ce qu'il y a à dessiner et la boîte unité : importer ses modules à l'exécution
- * la couperait en deux morceaux.
+ * T103 — l'état saisi des serres (chauffage, voile), dessiné dans la scène fiber. Chargé avec la ferme animée (./ferme-animee.ts), après la
+ * première image : le morceau de la vue garde son poids (T122b). Les calculs sont dans ./vivante.ts.
  */
 import { useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { Color, Object3D, type BufferGeometry, type InstancedMesh } from 'three';
+import { BoxGeometry, Color, type InstancedMesh, Object3D } from 'three';
 import { COULEUR_LUEUR_CHAUFFAGE_3D } from '../../ui/jetons.ts';
-import type { LueurChauffage, VoileTire } from './vivante.ts';
+import type { BatimentScene } from './scene.ts';
+import { lueursChauffage, opaciteLueur, voilesTires } from './vivante.ts';
 
+const temporaire = new Object3D();
 /** Part de la largeur d'une serre que prend le voile : plus étroit que la bâche, car il est tiré sous l'arrondi. */
 const PART_VOILE = 0.75;
 const COULEUR_VOILE = 0xf4f1e6;
-const temporaire = new Object3D();
 
 /**
  * T103 : l'état saisi des serres se voit. Chauffage en marche : une lueur chaude sur toute la serre, franche la nuit, discrète le
  * jour ; voile tiré : une nappe claire sous la bâche. Les deux sont UN SEUL InstancedMesh (une couleur par instance), absent
  * (aucun appel de dessin) sans état saisi ; aucune animation : l'image ne change qu'avec l'état, l'heure ou la caméra.
  */
-export function LueursEtVoiles({ lueurs, voiles, nuit, opacite, boite }: { readonly lueurs: readonly LueurChauffage[]; readonly voiles: readonly VoileTire[]; readonly nuit: boolean; readonly opacite: number; readonly boite: () => BufferGeometry }) {
+export function Vivante({ serres, nuit }: { readonly serres: readonly BatimentScene[]; readonly nuit: boolean }) {
   const invalider = useThree((s) => s.invalidate);
-  const forme = useMemo(() => boite(), [boite]);
+  const lueurs = useMemo(() => lueursChauffage(serres), [serres]);
+  const voiles = useMemo(() => voilesTires(serres), [serres]);
+  const forme = useMemo(() => new BoxGeometry(), []);
   useEffect(() => () => {
     forme.dispose();
   }, [forme]);
@@ -55,7 +57,7 @@ export function LueursEtVoiles({ lueurs, voiles, nuit, opacite, boite }: { reado
   if (n === 0) return null;
   return (
     <instancedMesh key={`v${String(n)}`} ref={m} args={[forme, undefined, n]} frustumCulled={false}>
-      <meshBasicMaterial transparent opacity={opacite} depthWrite={false} />
+      <meshBasicMaterial transparent opacity={opaciteLueur(nuit)} depthWrite={false} />
     </instancedMesh>
   );
 }

@@ -28,7 +28,22 @@ test.use({
 });
 
 const toile = (page: Page) => page.getByTestId(TESTID_3D.toile);
-const pose = async (page: Page): Promise<Pose> => JSON.parse((await toile(page).getAttribute('data-camera')) ?? 'null') as Pose;
+/** La dernière image demandée est à l'écran (T122b, comme ./vue-3d-planche.e2e.ts) : la caméra lue ensuite est celle qu'on voit. */
+const imageAffichee = (page: Page): Promise<void> =>
+  page.evaluate(
+    () =>
+      new Promise<void>((fini) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            fini();
+          });
+        });
+      }),
+  );
+const pose = async (page: Page): Promise<Pose> => {
+  await imageAffichee(page);
+  return JSON.parse((await toile(page).getAttribute('data-camera')) ?? 'null') as Pose;
+};
 const ecart = (a: Pose, b: Pose): number => Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z);
 const immobile = async (page: Page): Promise<void> => {
   await expect(toile(page)).toHaveAttribute('data-vol', 'non', { timeout: DELAI_MS });
@@ -231,7 +246,7 @@ test('T122c : captures au sol', async ({ page }) => {
   test.skip(!CAPTURES, 'CAPTURES=1');
   test.setTimeout(400_000);
   await ouvrirLa3d(page, Number(process.env.SEMAINE ?? '50'));
-  for (const [code, nom] of (process.env.PLANCHES ?? 'PC-P03:allee-plein-champ,T2-P07:interieur-serre').split(',').map((s) => s.split(':') as [string, string])) {
+  for (const [code, nom] of (process.env.PLANCHES ?? 'PC-P03:allee-plein-champ,T2-P07:interieur-serre,S1-G01:fraises').split(',').map((s) => s.split(':') as [string, string])) {
     await descendre(page, code);
     await page.waitForTimeout(3000);
     await capture(page, nom);

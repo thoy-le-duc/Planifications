@@ -1,0 +1,478 @@
+/*
+ * Écran « Dicter » (T105) : une main, dehors, en plein soleil. Textes de 17 px au moins, cibles de 48 px
+ * au moins, l'action du moment en bas, sous le pouce. Couleurs : jetons seulement.
+ */
+.dicter {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-m);
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.dicter h2 {
+  margin: 0;
+  font-family: var(--police-titre);
+  font-weight: 800;
+  font-size: 22px;
+}
+
+.dicter p {
+  margin: 0;
+}
+
+.dicter-carte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-m);
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 18px;
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-surface);
+  box-shadow: var(--ombre-carte);
+  font-size: 17px;
+}
+
+.dicter-carte h2 {
+  margin: 0;
+  font-family: var(--police-titre);
+  font-weight: 800;
+  font-size: 24px;
+}
+
+.dicter-carte p {
+  margin: 0;
+}
+
+.dicter-exemple {
+  padding: 12px 14px;
+  border: 2px dashed var(--couleur-foret);
+  border-radius: var(--rayon-carte);
+  font-size: 16px;
+}
+
+/* ── La planche visée ─────────────────────────────────────────────────────────────────────── */
+
+.dicter-ici {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--espace-m);
+  padding: 4px 4px 4px 14px;
+  border-radius: var(--rayon-case);
+  background: var(--couleur-pousse);
+  color: var(--couleur-encre);
+  font-size: 18px;
+}
+
+.dicter-ici button,
+.dicter-lien {
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--couleur-encre);
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dicter-lien {
+  align-self: center;
+  color: var(--couleur-secondaire);
+}
+
+/* ── La phrase ────────────────────────────────────────────────────────────────────────────── */
+
+.dicter-phrase {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dicter-phrase label,
+.dicter-champ label {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.dicter-phrase textarea {
+  flex: 1 1 auto;
+  min-height: 132px;
+  max-height: 260px;
+  width: 100%;
+  resize: none;
+  padding: 14px 16px;
+  border: 2px solid var(--couleur-foret);
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-surface);
+  color: var(--couleur-encre);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1.35;
+}
+
+.dicter-phrase textarea::placeholder {
+  color: var(--couleur-tertiaire);
+}
+
+/* La phrase envoyée se fait petite : ce qui compte est dessous. */
+.dicter-phrase-dite {
+  flex: 0 0 auto;
+}
+
+.dicter-phrase-dite textarea {
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: 150px;
+  field-sizing: content;
+  border-color: var(--couleur-trait);
+  font-size: 17px;
+}
+
+.dicter-message {
+  padding: 12px 14px;
+  border-left: 8px solid var(--couleur-orange);
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-surface);
+  font-size: 17px;
+}
+
+/* Une autre phrase attend sur l'appareil. */
+.dicter-gardee {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-s);
+  padding: 12px 14px;
+  border-left: 8px solid var(--couleur-foret);
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-surface);
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.dicter-jour {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--couleur-texte-orange);
+}
+
+/* ── La proposition ───────────────────────────────────────────────────────────────────────── */
+
+.dicter-proposition,
+.dicter-proposition ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-m);
+}
+
+.dicter-proposition {
+  scroll-margin-top: 12px;
+}
+
+.dicter-proposition ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dicter-ligne {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px 6px;
+  border-left: 8px solid var(--couleur-foret);
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-surface);
+  box-shadow: var(--ombre-carte);
+  font-size: 18px;
+}
+
+.dicter-ligne-a-corriger {
+  border-left-color: var(--couleur-orange);
+}
+
+.dicter-geste {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--couleur-secondaire);
+}
+
+.dicter-titre {
+  font-family: var(--police-titre);
+  font-weight: 800;
+  font-size: 23px;
+  line-height: 1.15;
+}
+
+.dicter-quand {
+  font-weight: 700;
+  color: var(--couleur-foret);
+}
+
+.dicter-quand::first-letter {
+  text-transform: uppercase;
+}
+
+.dicter .dicter-probleme {
+  margin-top: 6px;
+  font-weight: 700;
+  color: var(--couleur-texte-orange);
+}
+
+.dicter-alerte,
+.dicter-info {
+  font-size: 16px;
+}
+
+.dicter-alerte {
+  font-weight: 700;
+  color: var(--couleur-texte-orange);
+}
+
+.dicter-info {
+  color: var(--couleur-secondaire);
+}
+
+.dicter-bouton-fin,
+.dicter-choix button {
+  min-height: 52px;
+  padding: 8px 14px;
+  border: 2px solid var(--couleur-foret);
+  border-radius: var(--rayon-case);
+  background: var(--couleur-surface);
+  color: var(--couleur-foret);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.dicter-choix button[aria-pressed='true'] {
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+}
+
+.dicter-choix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espace-s);
+}
+
+.dicter-choix:empty {
+  display: none;
+}
+
+.dicter-choix button {
+  flex: 1 1 auto;
+}
+
+.dicter-corrections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-m);
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--couleur-trait);
+}
+
+.dicter-champ {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dicter-champ select,
+.dicter-champ input {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 12px;
+  border: 2px solid var(--couleur-tertiaire);
+  border-radius: var(--rayon-case);
+  background: var(--couleur-surface);
+  color: var(--couleur-encre);
+  font: inherit;
+  font-size: 18px;
+}
+
+.dicter-quantite {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--espace-m);
+}
+
+.dicter-planches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: var(--espace-s);
+}
+
+.dicter-planches:empty {
+  display: none;
+}
+
+/* La case couvre toute l'étiquette : un gros bouton qui s'allume. */
+.dicter-planche {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  border: 2px solid var(--couleur-foret);
+  border-radius: var(--rayon-case);
+  color: var(--couleur-foret);
+  font-family: var(--police-code);
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.dicter-planche input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.dicter-planche:has(input:checked) {
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+}
+
+.dicter-planche:has(input:focus-visible) {
+  outline: 3px solid var(--couleur-foret);
+  outline-offset: 2px;
+}
+
+.dicter-ligne-actions {
+  display: flex;
+  justify-content: space-between;
+  margin: 2px -8px 0;
+}
+
+.dicter-ligne-actions button {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--couleur-foret);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.dicter-ligne-actions button + button {
+  color: var(--couleur-secondaire);
+}
+
+/* ── Après « Valider » ────────────────────────────────────────────────────────────────────── */
+
+.dicter-bandeau {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-m);
+  padding: 14px;
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+  font-size: 17px;
+}
+
+.dicter-bandeau button {
+  border-color: var(--couleur-sur-foret);
+}
+
+/* ── Sous le pouce ────────────────────────────────────────────────────────────────────────── */
+
+.dicter-bas {
+  position: sticky;
+  bottom: calc(66px + max(10px, env(safe-area-inset-bottom)));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-s);
+  margin: auto -14px calc(-1 * var(--espace-l));
+  padding: 10px 14px 4px;
+  background: var(--couleur-fond);
+}
+
+.dicter-reste {
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* « Valider » à droite, sous le pouce ; « Abandonner » à l'écart. */
+.dicter-valider {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-s);
+}
+
+.dicter-valider .dicter-lien {
+  flex: 0 0 auto;
+}
+
+.dicter-micro {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 148px;
+  height: 148px;
+  margin: 4px 0 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+  box-shadow: 0 0 0 10px color-mix(in srgb, var(--couleur-foret) 14%, transparent), 0 10px 24px color-mix(in srgb, var(--couleur-ombre) 26%, transparent);
+  font-family: var(--police-titre);
+  font-size: 21px;
+  font-weight: 800;
+}
+
+.dicter-micro-ecoute {
+  background: var(--couleur-orange);
+  color: var(--couleur-sur-orange);
+  animation: dicter-ecoute 1.4s ease-in-out infinite;
+}
+
+@keyframes dicter-ecoute {
+  50% {
+    box-shadow: 0 0 0 20px color-mix(in srgb, var(--couleur-orange) 22%, transparent), 0 10px 24px color-mix(in srgb, var(--couleur-ombre) 26%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dicter-micro-ecoute {
+    animation: none;
+  }
+}
+
+/* Paysage ou très petit écran : le micro ne mange pas la phrase. */
+@media (max-height: 560px) {
+  .dicter-bas {
+    position: static;
+  }
+
+  .dicter-micro {
+    flex-direction: row;
+    width: 100%;
+    height: 64px;
+    border-radius: var(--rayon-bouton);
+    box-shadow: none;
+  }
+}

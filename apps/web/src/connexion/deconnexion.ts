@@ -4,6 +4,7 @@
  * l'effacement de la base locale est injecté (src/donnees, chargé à la demande).
  */
 import { cleChoix, cleFermeCreee, cleFermeEnCours, cleMontree } from '../donnees/ferme-memorisee.ts';
+import { cleFermeEue } from '../donnees/ferme-eue.ts';
 import { cleRefusVus } from '../donnees/refus-vus.ts';
 import { cleInstantane } from '../ecrans/aujourdhui/cle-instantane.ts';
 import { cleInstantanePlan } from '../ecrans/plan/cle-instantane.ts';
@@ -150,22 +151,35 @@ async function revoquer(session: SessionConnexion, options: OptionsDeconnexion):
  * Rejette si la base locale n'a pas pu être effacée (la session l'est quand même).
  */
 export async function deconnecter(session: SessionConnexion, options: OptionsDeconnexion): Promise<void> {
+  // T124b : la session rangée fait foi (reconnexion dans un autre onglet) ; celle d'un autre compte
+  // n'est ni révoquée ni effacée.
+  const rangee = (): SessionConnexion | null => lireSession(options.stockage);
+  const aRevoquer = (): SessionConnexion => {
+    const r = rangee();
+    return r?.utilisateurId === session.utilisateurId ? r : session;
+  };
   try {
-    await revoquer(session, options);
+    const premiere = aRevoquer();
+    await revoquer(premiere, options);
+    // Reconnecté pendant la révocation : sa session neuve ne reste pas valable non plus.
+    const apparue = rangee();
+    if (apparue?.utilisateurId === session.utilisateurId && apparue.jetonRenouvellement !== premiere.jetonRenouvellement) await revoquer(apparue, options);
   } finally {
-    effacerSession(options.stockage);
+    const r = rangee();
+    if (r === null || r.utilisateurId === session.utilisateurId) effacerSession(options.stockage);
     // Téléphone partagé : les refus vus du compte (T10i), l'instantané de sa journée (T13d), celui
     // du début de son plan (T11g) et ses fermes retenues (choix T11, dernière montrée T13g ; T13l ;
     // créée et en cours d'envoi, T39 et T39b) ne restent pas, quoi qu'il arrive ensuite.
     // Celles d'un autre compte ne sont pas touchées.
     const id = session.utilisateurId;
     // T14b : modèles et imports récents (planif:import:*), de toutes les fermes du téléphone.
+    // T105 : accord et phrases dictées en attente (planif.dictee.*).
     const s = options.stockage as Partial<Storage>;
-    const cles = [cleRefusVus(id), cleInstantane(id), cleInstantanePlan(id), cleChoix(id), cleMontree(id), cleFermeCreee(id), cleFermeEnCours(id)];
+    const cles = [cleRefusVus(id), cleInstantane(id), cleInstantanePlan(id), cleChoix(id), cleMontree(id), cleFermeCreee(id), cleFermeEnCours(id), cleFermeEue(id)];
     try {
       for (let i = 0; i < (s.length ?? 0); i++) {
         const c = s.key?.(i);
-        if (c?.startsWith('planif:import:') === true) cles.push(c);
+        if (c != null && /^planif(:import:|\.dictee\.)/.test(c)) cles.push(c);
       }
     } catch {
       // Stockage illisible : rien à lister.

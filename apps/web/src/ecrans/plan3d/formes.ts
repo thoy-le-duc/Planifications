@@ -19,7 +19,7 @@ export function empreinteDe(s: SocleScene): readonly PointScene[] {
  * y = −epaisseur. Un seul appel de dessin quel que soit le nombre de zones. À dessiner des deux
  * côtés (l'orientation des triangles dépend du sens du contour).
  */
-export function geometrieSol(empreintes: readonly (readonly PointScene[])[], epaisseur: number, limites: readonly (readonly PointScene[])[] = []): BufferGeometry {
+export function geometrieSocles(empreintes: readonly (readonly PointScene[])[], epaisseur: number): BufferGeometry {
   const positions: number[] = [];
   const sommet = (x: number, y: number, z: number): void => {
     positions.push(x, y, z);
@@ -49,6 +49,15 @@ export function geometrieSol(empreintes: readonly (readonly PointScene[])[], epa
     }
   }
   const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Le même sol, avec les limites des bandes dessinées dessus : une couleur par sommet. */
+export function geometrieSol(empreintes: readonly (readonly PointScene[])[], epaisseur: number, limites: readonly (readonly PointScene[])[] = []): BufferGeometry {
+  const g = geometrieSocles(empreintes, epaisseur);
+  const positions = [...g.getAttribute('position').array];
   // T86 : les limites entre les bandes d'une serre, des rectangles plats juste au-dessus du sol, d'une autre couleur (par sommet).
   if (limites.length > 0) {
     const sol = new Color(COULEURS.secondaire);
