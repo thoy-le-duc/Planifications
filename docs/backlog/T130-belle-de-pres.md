@@ -13,6 +13,8 @@
 5. Vue de haut : pelouse moins vive et moins unie (herbe plus sèche, nuances, bords de chemin), selon la saison.
 6. Captures avant et après, au téléphone, aux mêmes endroits. Limites de temps par image inchangées. Un poids en plus se justifie dans la PR ; charger à part ce qui ne sert que de près.
 
+7. Relevés sur un essai avec la vraie ferme (23 décembre) : pas de lampadaires là où il n'y en a pas (route et chemins de campagne) ; un bassin sec est un creux de terre, sans eau (genre à prévoir) ; toitures selon le bâtiment (poulailler gris bleu, hangars à panneaux solaires, avec T128) ; plus de traits noirs au bord de la route.
+
 ## Périmètre
 
 `apps/web/src/ecrans/plan3d/` (géométries, matériaux, décor) et ses tests. Aucune donnée.
