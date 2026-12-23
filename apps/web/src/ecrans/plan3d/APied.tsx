@@ -74,7 +74,11 @@ export function useAPied(proprietes: ProprietesAPied): APied {
         const { monde: m } = recents.current;
         const { cap } = viseeDe(depart);
         const r = sorte === 'planche' ? regardPlanche(m, id, cap) : regardZone(m, id, cap);
-        if (r === null) return depart;
+        if (r === null) {
+          // Déjà au sol, on y reste : le même marcheur, sous un nouvel objet, dit à la vue que c'est bien nous qui la guidons.
+          if (marcheRef.current !== null) marcheRef.current = { ...marcheRef.current };
+          return depart;
+        }
         pose = true;
         regard.current = r;
         if (marcheRef.current === null) window.history.pushState({ planifAPied: true }, '');

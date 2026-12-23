@@ -278,6 +278,7 @@ test('T122c et T120 : au sol, ni la barre du mois ni « À prévoir » ne cachen
     await page.getByTestId('ouvrir-a-prevoir').click();
     await expect(page.getByTestId('a-prevoir-3d')).toBeVisible();
     await sansRecouvrement(page, reperes, `${taille}, « À prévoir »`);
+    if (width === 393) await capture(page, 'a-prevoir-au-sol');
     await page.getByTestId('fermer-a-prevoir').click();
     await page.getByTestId('deplier-3d').click();
     await sansRecouvrement(page, reperes, `${taille}, barre dépliée`);

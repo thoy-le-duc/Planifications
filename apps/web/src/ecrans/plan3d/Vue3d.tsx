@@ -950,15 +950,16 @@ function Camera({
       const direction = Math.hypot(dx, dz) > 1e-9 ? { x: dx, z: dz } : { x: Math.sin(o.azimut), z: Math.cos(o.azimut) };
       const cadre = toile.getBoundingClientRect();
       const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
+      const avant = marcheRef.current;
       const arrivee = glisse !== null ? glisse(depart) : boite === null ? (vueOuverture(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
       if (arrivee === null) return;
       let vol = demarrerVol(depart, arrivee, mouvementReduit());
       const trajet = marcheRef.current?.trajet(depart, arrivee, vol.dureeMs);
       if (trajet !== undefined) vol = { ...vol, dureeMs: trajet.dureeMs };
-      if (glisse === null && marcheRef.current !== null) {
-        const marcheur = marcheRef.current;
+      // Tout vol qui n'est pas du marcheur lui-même (une zone, la ferme, « À prévoir ») fait quitter le sol.
+      if (avant !== null && marcheRef.current === avant) {
         marcheRef.current = null;
-        marcheur.fin();
+        avant.fin();
       }
       enVol.current = { vol, trajet, debut: performance.now(), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id };
       suiviRef.current.vol = vol.dureeMs > 0;

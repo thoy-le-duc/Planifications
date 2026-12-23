@@ -45,7 +45,7 @@
 .plan3d-message-a-pied {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--barre-3d, 0px) + var(--espace-m));
+  top: calc(var(--espace-s) + 120px);
   z-index: 6;
   transform: translateX(-50%);
 }
@@ -76,5 +76,18 @@
   40%,
   65% {
     opacity: 1;
+  }
+}
+
+/* T120 : les mois, « À prévoir » et la fiche prennent le milieu de l'écran : l'aide leur laisse la place. */
+.plan3d:has(.temps-grille, .plan3d-aprevoir, .plan3d-fiche-planche) .plan3d-a-pied p {
+  display: none;
+}
+
+/* Écran étroit : « Remonter » est sur la deuxième ligne, la barre du mois et ses panneaux commencent dessous. */
+@media (max-width: 380px) {
+  .plan3d:has(.plan3d-a-pied) .plan3d-temps,
+  .plan3d:has(.plan3d-a-pied):has(.plan3d-fiche-planche, .plan3d-travaux)[data-replie='non'] .plan3d-temps {
+    padding-top: calc(var(--espace-s) + 112px);
   }
 }
