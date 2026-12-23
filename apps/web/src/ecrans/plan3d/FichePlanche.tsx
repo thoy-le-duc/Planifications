@@ -34,6 +34,8 @@ export interface ProprietesFichePlanche {
   readonly occupationId: string | null;
   readonly stade?: StadeAffiche | null | undefined;
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
+  /** T105 : « Dicter ici » : l'onglet Dicter, avec cette planche. */
+  readonly surDicter?: ((emplacementId: string) => void) | undefined;
   readonly surFermer: () => void;
   /** Ouverte au clavier depuis la liste : le focus vient dans la fiche. */
   readonly prendreFocus?: boolean;
@@ -87,7 +89,7 @@ async function lirePlace(porte: PorteDonnees, plan: Plan, plancheId: string): Pr
   };
 }
 
-export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surFermer, prendreFocus = false }: ProprietesFichePlanche) {
+export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surDicter, surFermer, prendreFocus = false }: ProprietesFichePlanche) {
   const contenu = contenuFiche(plan, plancheId, semaine, occupationId);
   // Les cultures à prévoir : toutes celles encore prévues sur la planche, une fois par série.
   const aPrevoir = new Map<string, string>();
@@ -222,24 +224,38 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
           );
         })}
       </div>
-      {surPlanter !== undefined && (actuelle === null || connue !== null) && (
-        <button
-          type="button"
-          data-testid="planter-ici"
-          data-secondaire={lundiLibre === undefined ? 'oui' : undefined}
-          className="fiche-planter"
-          onClick={() => {
-            surPlanter({
-              emplacementId: plancheId,
-              saisonId: plan.saison.id,
-              ...(lundiLibre === undefined ? {} : { semaine: semaineDe(lundiLibre) }),
-              ...(partielle === null ? {} : { quantite: partielle }),
-            });
-          }}
-        >
-          {plusTard ? `Planter ici dès S${semaineDe(lundiLibre).slice(6)}${lundiLibre.startsWith(annee) ? '' : ` ${lundiLibre.slice(0, 4)}`}` : 'Planter ici'}
-        </button>
-      )}
+      <div className="fiche-actions">
+        {surDicter !== undefined && (
+          <button
+            type="button"
+            data-testid="fiche-dicter"
+            className="fiche-dicter"
+            onClick={() => {
+              surDicter(plancheId);
+            }}
+          >
+            Dicter ici
+          </button>
+        )}
+        {surPlanter !== undefined && (actuelle === null || connue !== null) && (
+          <button
+            type="button"
+            data-testid="planter-ici"
+            data-secondaire={lundiLibre === undefined ? 'oui' : undefined}
+            className="fiche-planter"
+            onClick={() => {
+              surPlanter({
+                emplacementId: plancheId,
+                saisonId: plan.saison.id,
+                ...(lundiLibre === undefined ? {} : { semaine: semaineDe(lundiLibre) }),
+                ...(partielle === null ? {} : { quantite: partielle }),
+              });
+            }}
+          >
+            {plusTard ? `Planter ici dès S${semaineDe(lundiLibre).slice(6)}${lundiLibre.startsWith(annee) ? '' : ` ${lundiLibre.slice(0, 4)}`}` : 'Planter ici'}
+          </button>
+        )}
+      </div>
     </section>
   );
 }

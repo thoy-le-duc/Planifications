@@ -1,6 +1,6 @@
 /**
  * Atelier de la ferme, écriture (décision de Théophane, 2026-12-16 : « que tu puisses agir dedans »).
- * Écrit un plan (zones, bâtiments, planches) dans une ferme de production en passant par la même route que
+ * Écrit un plan (zones, bâtiments, planches, chemins, arbres, surfaces) dans une ferme de production en passant par la même route que
  * le téléphone (POST /sync/upload, toutes les règles du serveur), avec un jeton du gérant émis par une clé
  * jetable, propre à ce lancement. Le plan est chiffré (AES-256-GCM, clé = SHA-256 de l'identifiant de la
  * ferme visée, qui n'est jamais dans le dépôt) : il ne s'ouvre que pour cette ferme.
@@ -16,8 +16,8 @@ import { creerApp } from '../src/app.ts';
 import { emettreJetonAcces, genererCleSignature, type ExpediteurCourriel } from '../src/auth/index.ts';
 
 type Ligne = Record<string, unknown>;
-/** Tables écrites, dans l'ordre d'envoi : zones (parentes d'abord), bâtiments, planches, chemins. Chacune facultative. */
-const TABLES = [['zones', 'zone'], ['batiments', 'batiment'], ['emplacements', 'emplacement'], ['chemins', 'chemin']] as const;
+/** Tables écrites, dans l'ordre d'envoi : zones (parentes d'abord), bâtiments, planches, chemins, arbres, surfaces. Chacune facultative. */
+const TABLES = [['zones', 'zone'], ['batiments', 'batiment'], ['emplacements', 'emplacement'], ['chemins', 'chemin'], ['arbres', 'arbre'], ['surfaces', 'surface_plan']] as const;
 type Plan = Partial<Record<(typeof TABLES)[number][0], Ligne[]>>;
 
 const url = process.env.DATABASE_URL_PRODUCTION;

@@ -50,7 +50,7 @@ const GABARITS: Readonly<Record<Silhouette, Gabarit>> = {
   fraisier: { pasMin: 0.2, largeurMax: 0.42, hauteurMin: 0.08, profil: PROFIL.touffes, grain: 0.06, fruits: true, remonte: true, eclat: 0.22 },
   poireau: { pasMin: 0.1, largeurMax: 0.42, hauteurMin: 0.12, profil: PROFIL.touffes, grain: 0.045, aligne: true, dense: 0.72 },
   oignon: { pasMin: 0.1, largeurMax: 0.3, hauteurMin: 0.08, profil: PROFIL.touffes, grain: 0.035, dense: 0.7 },
-  asperge: { pasMin: 0.4, largeurMax: 1.0, hauteurMin: 0.2, profil: PROFIL.haie, grain: 0.06 },
+  asperge: { pasMin: 0.35, largeurMax: 1.1, hauteurMin: 0.2, profil: PROFIL.haie, grain: 0.045 },
   turion: { pasMin: 0.3, largeurMax: 0.3, hauteurMin: 0.2, profil: PROFIL.touffes, grain: 0.05 },
   pivoine: { pasMin: 0.6, largeurMax: 1.0, hauteurMin: 0.12, profil: PROFIL.touffes, grain: 0.09, fruits: true, eclat: 0.3 },
   kiwi: { pasMin: 3, largeurMax: 3.6, hauteurMin: 1.8, profil: PROFIL.plafond, grain: 0.22, fruits: true, eclat: 0.02, aligne: true },

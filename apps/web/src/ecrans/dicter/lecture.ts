@@ -1,0 +1,79 @@
+/** T105 — ce que l'écran « Dicter » lit de la base du téléphone pour vérifier une proposition : les lectures des écrans existants. */
+import type { Occupation } from '@planif/core';
+import { periodeOccupation } from '@planif/core';
+import type { PorteDonnees } from '@planif/sync';
+import { calculerJournee, lireJournee, type Culture, type TacheJour } from '../aujourdhui/calculs.ts';
+import { lireTraitements, type TraitementsDar } from '../aujourdhui/dar.ts';
+import { modeDe, objetJson, type Bibliotheque } from '../serie/calculs.ts';
+import { lireBibliotheque } from '../serie/donnees.ts';
+
+/** Une série du plan, avec ce qui en est déjà fait. */
+export interface SerieAuPlan {
+  readonly culture: Culture;
+  readonly mode: ReturnType<typeof modeDe>;
+  readonly prevuPepiniere: string | null;
+  readonly prevuMiseEnPlace: string | null;
+  /** Première date de chaque étape faite. */
+  readonly faits: ReadonlyMap<string, string>;
+}
+
+export interface CultureEnPlace {
+  readonly culture: Culture;
+  readonly du: string;
+  readonly au: string | null;
+}
+
+export interface DonneesDictee {
+  readonly bib: Bibliotheque;
+  readonly series: ReadonlyMap<string, SerieAuPlan>;
+  /** Séries et campagnes par emplacement. */
+  readonly enPlace: ReadonlyMap<string, readonly CultureEnPlace[]>;
+  /** Tâches de la semaine et en retard (semainier). */
+  readonly taches: readonly TacheJour[];
+  readonly traitements: TraitementsDar;
+}
+
+const texte = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+
+export async function lireDonnees(porte: PorteDonnees, fermeId: string, aujourdhui: string): Promise<DonneesDictee> {
+  const [bib, lignes, traitements] = await Promise.all([lireBibliotheque(porte, fermeId, aujourdhui), lireJournee(porte, fermeId, aujourdhui, new Date()), lireTraitements(porte, fermeId, aujourdhui)]);
+  const journee = calculerJournee(lignes, aujourdhui);
+
+  const faits = new Map<string, Map<string, string>>();
+  for (const r of lignes.realises) {
+    const [serie, etape, date] = [texte(r.serie_id), texte(r.etape), texte(r.date)];
+    if (serie === null || etape === null || date === null) continue;
+    const siens = faits.get(serie) ?? new Map<string, string>();
+    siens.set(etape, date);
+    faits.set(serie, siens);
+  }
+  const series = new Map<string, SerieAuPlan>();
+  for (const l of lignes.series) {
+    const id = texte(l.id);
+    const culture = id === null ? undefined : journee.cultures.get(id);
+    if (id === null || culture === undefined) continue;
+    series.set(id, {
+      culture,
+      mode: modeDe(objetJson(texte(l.parametres))),
+      prevuPepiniere: texte(l.prevu_semis_pepiniere),
+      prevuMiseEnPlace: texte(l.prevu_mise_en_place),
+      faits: faits.get(id) ?? new Map<string, string>(),
+    });
+  }
+  const campagnes = new Map(lignes.campagnes.map((c) => [texte(c.plantation_id), texte(c.id)]));
+  const cultureDe = ({ occupant }: Occupation): Culture | undefined => {
+    const id = occupant.sorte === 'serie' ? occupant.serieId : occupant.sorte === 'plantation' ? campagnes.get(occupant.plantationId) : null;
+    return id == null ? undefined : journee.cultures.get(id);
+  };
+  const enPlace = new Map<string, readonly CultureEnPlace[]>();
+  for (const [emplacementId, occupations] of bib.occupationsPar) {
+    enPlace.set(
+      emplacementId,
+      occupations.flatMap(({ occupation }) => {
+        const culture = cultureDe(occupation);
+        return culture === undefined ? [] : [{ culture, ...periodeOccupation(occupation) }];
+      }),
+    );
+  }
+  return { bib, series, enPlace, taches: journee.taches, traitements };
+}

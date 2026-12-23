@@ -22,6 +22,7 @@ import {
   type EtapeRealisee,
   type Id,
   type RemplacementEvenement,
+  type SourceSaisie,
   type TravailPrevu,
   type UniteRecolte,
 } from '@planif/core';
@@ -40,6 +41,8 @@ export interface ContexteEcriture {
   readonly fermeId: string;
   /** 'AAAA-MM-JJ'. */
   readonly aujourdhui: string;
+  /** D'où vient la saisie ; 'tap' par défaut, 'voix' pour une dictée validée (T105). */
+  readonly source?: SourceSaisie;
 }
 
 /** Une ligne refusée par les règles du serveur : jamais écrite. */
@@ -141,18 +144,38 @@ async function ecrireSaisie(
     throw e;
   }
 }
+
+/** Une saisie prête à écrire : ses ordres, et ce que la transaction doit vérifier. */
+export interface SaisiePreparee {
+  readonly id: Id<'Evenement'>;
+  readonly culture: SaisieEvenement['culture'];
+  /** Corrige ou annule une saisie. */
+  readonly remplace: boolean;
+  readonly ordres: readonly OrdreEcriture[];
+  readonly verification?: VerificationEcriture | undefined;
+}
+
+async function ecrirePreparee(ctx: ContexteEcriture, s: SaisiePreparee): Promise<Id<'Evenement'>> {
+  await ecrireSaisie(ctx, s.culture, s.remplace, s.ordres, s.verification);
+  return s.id;
+}
+
 const emplacementsDe = (culture: Culture) => culture.emplacements.map((e) => e.id);
 
 /**
  * « Fait » : le réalisé de l'étape, à la date du jour. T13h : rejet DejaFait, rien d'écrit, si un
  * réalisé de cette étape est déjà en vigueur pour la culture (vérifié dans la transaction).
  */
-export async function marquerFait(ctx: ContexteEcriture, culture: Culture, etape: EtapeRealisee): Promise<Id<'Evenement'>> {
+export function marquerFait(ctx: ContexteEcriture, culture: Culture, etape: EtapeRealisee): Promise<Id<'Evenement'>> {
+  return ecrirePreparee(ctx, preparerFait(ctx, culture, etape));
+}
+
+export function preparerFait(ctx: ContexteEcriture, culture: Culture, etape: EtapeRealisee): SaisiePreparee {
   const detail: DetailRealise = { etape, quantiteReelle: null };
   const e = evenement(ctx.porte, {
     type: 'realise',
     date: ctx.aujourdhui as DateCalendaire,
-    source: 'tap',
+    source: ctx.source ?? 'tap',
     culture: culturePour(culture),
     emplacementIds: emplacementsDe(culture),
     note: null,
@@ -161,8 +184,7 @@ export async function marquerFait(ctx: ContexteEcriture, culture: Culture, etape
     detail,
   });
   // Vérification « déjà fait » rendue par la porte (T13j), lue DANS la transaction d'écriture.
-  await ecrireSaisie(ctx, culturePour(culture), false, [e.ordre], e.verification);
-  return e.id;
+  return { id: e.id, culture: culturePour(culture), remplace: false, ordres: [e.ordre], verification: e.verification };
 }
 
 /**
@@ -193,16 +215,15 @@ export function detailDuTravail(travail: TravailPrevu, occurrenceVisee: DateCale
  * l'occurrence visée `datePrevue` (la date de la carte touchée, T22b). T13h : rejet DejaFait,
  * rien d'écrit, si une intervention de ce travail (libellé, catégorie) pour cette occurrence est déjà en vigueur.
  */
-export async function marquerTravailFait(
-  ctx: ContexteEcriture,
-  culture: Culture,
-  travail: TravailPrevu,
-  datePrevue: DateCalendaire,
-): Promise<Id<'Evenement'>> {
+export function marquerTravailFait(ctx: ContexteEcriture, culture: Culture, travail: TravailPrevu, datePrevue: DateCalendaire): Promise<Id<'Evenement'>> {
+  return ecrirePreparee(ctx, preparerTravailFait(ctx, culture, travail, datePrevue));
+}
+
+export function preparerTravailFait(ctx: ContexteEcriture, culture: Culture, travail: TravailPrevu, datePrevue: DateCalendaire): SaisiePreparee {
   const e = evenement(ctx.porte, {
     type: 'intervention',
     date: ctx.aujourdhui as DateCalendaire,
-    source: 'tap',
+    source: ctx.source ?? 'tap',
     culture: culturePour(culture),
     emplacementIds: emplacementsDe(culture),
     note: null,
@@ -211,8 +232,7 @@ export async function marquerTravailFait(
     detail: detailDuTravail(travail, datePrevue),
   });
   // Vérification « déjà fait » rendue par la porte (T13j) : libellé, catégorie, occurrence visée.
-  await ecrireSaisie(ctx, culturePour(culture), false, [e.ordre], e.verification);
-  return e.id;
+  return { id: e.id, culture: culturePour(culture), remplace: false, ordres: [e.ordre], verification: e.verification };
 }
 
 /**
@@ -220,11 +240,16 @@ export async function marquerTravailFait(
  * T52 : `note` garde l'avertissement d'une récolte confirmée sous délai avant récolte.
  */
 export async function noterRecolte(ctx: ContexteEcriture, culture: Culture, quantite: number, unite: UniteRecolte, note: string | null = null): Promise<Id<'Evenement'>> {
+  return ecrirePreparee(ctx, await preparerRecolte(ctx, culture, quantite, unite, note));
+}
+
+/** `crees` : articles déjà créés par le même lot (deux récoltes d'une même culture nouvelle en stock n'en font qu'un). */
+export async function preparerRecolte(ctx: ContexteEcriture, culture: Culture, quantite: number, unite: UniteRecolte, note: string | null, crees = new Map<string, string>()): Promise<SaisiePreparee> {
   const detail: DetailRecolte = { quantite, unite, categorie: null };
   const e = evenement(ctx.porte, {
     type: 'recolte',
     date: ctx.aujourdhui as DateCalendaire,
-    source: 'tap',
+    source: ctx.source ?? 'tap',
     culture: culturePour(culture),
     emplacementIds: emplacementsDe(culture),
     note,
@@ -232,9 +257,11 @@ export async function noterRecolte(ctx: ContexteEcriture, culture: Culture, quan
     remplaceEvenement: null,
     detail,
   });
-  const a = await article(ctx, culture, unite);
-  await ecrireSaisie(ctx, culturePour(culture), false, [...a.ordres, e.ordre, ordreMouvement(ctx, a.id, quantite, e.id)]);
-  return e.id;
+  const cle = JSON.stringify([culture.especeId, culture.varieteId, unite]);
+  const deja = crees.get(cle);
+  const a = deja === undefined ? await article(ctx, culture, unite) : { id: deja, ordres: [] };
+  crees.set(cle, a.id);
+  return { id: e.id, culture: culturePour(culture), remplace: false, ordres: [...a.ordres, e.ordre, ordreMouvement(ctx, a.id, quantite, e.id)] };
 }
 
 const SQL_ORIGINAL = 'SELECT emplacement_ids, note, photos, detail FROM evenement WHERE id = ?';
@@ -339,7 +366,7 @@ function encoreEnVigueur(ctx: ContexteEcriture, ev: EvenementLu): VerificationEc
  * La ligne `id` du journal lue comme l'écran la lit (`evenementLu` de ./calculs.ts) ; null si
  * absente ou écartée par l'écran (detail illisible, étape ou catégorie inconnue, libellé vide).
  */
-async function evenementDuJournal(ctx: ContexteEcriture, id: string): Promise<EvenementLu | null> {
+export async function evenementDuJournal(ctx: ContexteEcriture, id: string): Promise<EvenementLu | null> {
   const l = (
     await ctx.porte.lire<LigneJournal>(
       `SELECT id, type, date, horodatage, serie_id, campagne_id, remplace_sorte, remplace_evenement_id, ${COLONNES_DETAIL}
@@ -356,14 +383,17 @@ async function evenementDuJournal(ctx: ContexteEcriture, id: string): Promise<Ev
  * annulée (ici ou ailleurs) : SaisiePlusEnVigueur, rien d'écrit (vérifié aussi dans la transaction).
  */
 export async function annulerSaisie(ctx: ContexteEcriture, ev: EvenementLu): Promise<Id<'Evenement'>> {
+  return ecrirePreparee(ctx, await preparerAnnulation(ctx, ev));
+}
+
+export async function preparerAnnulation(ctx: ContexteEcriture, ev: EvenementLu): Promise<SaisiePreparee> {
   const tete = await enVigueurDeLaChaine((sql, p) => ctx.porte.lire(sql, p), ctx.fermeId, ev.id);
   const vise = tete === ev.id ? ev : tete === null ? null : await evenementDuJournal(ctx, tete);
   if (vise === null) throw new SaisiePlusEnVigueur('cette saisie n’est plus en vigueur sur ce téléphone');
   const saisie = await remplacement(ctx, vise, 'annulation', vise.date);
   const e = evenement(ctx.porte, saisie);
   const stock = await mouvementDuRemplacement(ctx, vise, 'annulation', e.id);
-  await ecrireSaisie(ctx, saisie.culture, true, [...stock.articles, e.ordre, ...stock.mouvements], encoreEnVigueur(ctx, vise));
-  return e.id;
+  return { id: e.id, culture: saisie.culture, remplace: true, ordres: [...stock.articles, e.ordre, ...stock.mouvements], verification: encoreEnVigueur(ctx, vise) };
 }
 
 /**

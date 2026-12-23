@@ -448,17 +448,19 @@ const CONSTRUCTEURS: Readonly<Record<Silhouette, (p: Plante, b: boolean) => void
   /** La fougère d'été : de fins rameaux en nuage léger sur des tiges hautes. */
   asperge: (p, b) => {
     const h = suite(71);
-    const tiges = b ? 5 : 3;
+    const tiges = b ? 7 : 4;
     for (let k = 0; k < tiges; k += 1) {
       const az = k * OR;
-      const l = 1 - 0.16 * h();
-      const haut: V3 = [Math.cos(az) * 0.3, l, Math.sin(az) * 0.3];
-      p.tige({ a: [Math.cos(az) * 0.05, 0, Math.sin(az) * 0.05], b: haut, r0: 0.014, r1: 0.004, n: b ? 3 : 2, t1: [1.1, 1.15, 0.8], seuil: 0.1 * k });
-      const n = b ? 14 : 7;
+      const l = 1 - 0.18 * h();
+      const pied = 0.06 + 0.05 * h();
+      const haut: V3 = [Math.cos(az) * 0.34, l, Math.sin(az) * 0.34];
+      p.tige({ a: [Math.cos(az) * pied, 0, Math.sin(az) * pied], b: haut, r0: 0.012, r1: 0.003, n: b ? 3 : 2, t0: [0.85, 0.95, 0.7], t1: [1.1, 1.15, 0.8], seuil: 0.07 * k });
+      // Le nuage : des rameaux fins, serrés, plus longs au milieu, qui se mêlent à ceux des pieds voisins.
+      const n = b ? 17 : 8;
       for (let i = 0; i < n; i += 1) {
-        const s = 0.25 + (0.72 * i) / n;
-        const o: V3 = [haut[0] * (0.25 + 0.75 * s), l * s, haut[2] * (0.25 + 0.75 * s)];
-        p.feuille({ az: i * OR + k, part: o, l: 0.46 * (1.12 - s), w: b ? 0.05 : 0.09, e0: 0.5, e1: -0.1, n: b ? 2 : 1, base: b ? 0.5 : 1, seuil: 0.1 * k, t0: [0.72, 0.85, 0.55], t1: [1.25, 1.2, 0.85] });
+        const s = 0.2 + (0.78 * i) / n;
+        const o: V3 = [haut[0] * (0.2 + 0.8 * s), l * s, haut[2] * (0.2 + 0.8 * s)];
+        p.feuille({ az: i * OR + k, part: o, l: 0.2 + 0.26 * Math.sin(Math.PI * Math.min(1, 1.15 - s)), w: b ? 0.04 : 0.1, e0: 0.7, e1: b ? 0.1 : 0.3, n: b ? 2 : 1, base: b ? 0.45 : 1, ventre: 0.4, seuil: 0.07 * k, t0: [0.66, 0.8, 0.55], t1: [1.25, 1.2, 0.95] });
       }
     }
   },
