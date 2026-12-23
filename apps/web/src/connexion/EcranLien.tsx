@@ -279,7 +279,7 @@ function Formulaire({ lien, jeton, appeler, surConnexion, avantEnvoi, surMort }:
       {actuel && (
         <p className="carte-connexion-aide">
           Vos autres téléphones devront se reconnecter ; leurs saisies sont gardées. Quelqu’un d’autre connaît ce mot de passe ? Avant de continuer,
-          choisissez-en un nouveau : demandez un lien au gérant de votre ferme actuelle.
+          choisissez-en un nouveau dans l’appli : onglet Ferme, « Changer mon mot de passe ».
         </p>
       )}
       {message !== null && (

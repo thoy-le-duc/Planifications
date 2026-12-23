@@ -59,6 +59,7 @@ const TEXTES: CSSProperties = { flexBasis: 170 };
 /** Sur iPhone, l'appli installée a son propre stockage : un lien s'ouvre dans Safari, pas chez elle. */
 const AVERTISSEMENT_IPHONE = 'Sur iPhone, le lien s’ouvre dans Safari : dans l’appli installée, il faudra se reconnecter (onglet Ferme), sans se déconnecter, pour garder les saisies pas encore envoyées.';
 
+const ACTIONS: CSSProperties = { flexBasis: '100%', display: 'flex', flexWrap: 'wrap', gap: 10 };
 const CONFIRMATION: CSSProperties = {
   flexBasis: '100%',
   display: 'flex',
@@ -284,12 +285,6 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
       {membres !== null && (
         <section className="parc-section" aria-label="Qui a accès">
           <h3>Qui a accès</h3>
-          {membres.some((m) => m.role === 'equipier' && !m.moi) && (
-            <p className="parc-aide">
-              <strong>Avant « Nouveau mot de passe »</strong> : si l’appli de cette personne s’ouvre encore, demandez-lui d’attendre « À jour » en haut de
-              l’écran. {AVERTISSEMENT_IPHONE}
-            </p>
-          )}
           <ul className="parc-liste">
             {membres.map((m) => (
               <li key={m.membreId} className="parc-ligne" style={{ flexWrap: 'wrap' }}>
@@ -301,7 +296,7 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
                     {m.moi ? ' · vous' : ''}
                   </span>
                 </span>
-                {m.role === 'equipier' && !m.moi && (
+                {m.role === 'equipier' && !m.moi && geste?.membre.membreId !== m.membreId && (
                   <button
                     type="button"
                     aria-label={`Nouveau mot de passe pour ${m.email}`}
@@ -312,12 +307,13 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
                     Nouveau mot de passe
                   </button>
                 )}
-                {modifiable(m) && (
-                  <span className="parc-actions" style={{ margin: 0 }}>
+                {modifiable(m) && geste?.membre.membreId !== m.membreId && (
+                  <span style={ACTIONS}>
                     <button
                       type="button"
                       aria-label={`Passer ${m.email} ${m.role === 'gerant' ? 'équipier' : 'gérant'}`}
                       className="parc-bouton-secondaire"
+                      style={{ flex: '1 1 auto' }}
                       disabled={occupe}
                       onClick={() => {
                         setErreur(null);
@@ -330,6 +326,7 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
                       type="button"
                       aria-label={`Retirer ${m.email}`}
                       className="parc-bouton-danger"
+                      style={{ flex: '1 1 auto' }}
                       disabled={occupe}
                       onClick={() => {
                         setErreur(null);
@@ -355,6 +352,12 @@ export function EcranAcces({ fermeId, appeler, origine, surFermer }: ProprietesE
               </li>
             ))}
           </ul>
+          {membres.some((m) => m.role === 'equipier' && !m.moi) && (
+            <p className="parc-aide">
+              <strong>Avant « Nouveau mot de passe »</strong> : si l’appli de cette personne s’ouvre encore, demandez-lui d’attendre « À jour » en haut de
+              l’écran. {AVERTISSEMENT_IPHONE}
+            </p>
+          )}
           <p className="parc-aide">
             Mot de passe oublié : « Nouveau mot de passe » crée un lien valable 24 h. Une fois utilisé, il déconnecte les autres téléphones du compte ; un
             téléphone déjà ouvert peut encore recevoir les données pendant 1 h au plus.
