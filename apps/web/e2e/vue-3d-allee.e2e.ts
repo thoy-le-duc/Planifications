@@ -242,6 +242,82 @@ test('T122c : un geste pendant la remontée ne fige pas la vue ; sous serre, un 
   await expect(page.getByTestId(A.fondu)).toHaveCount(0);
 });
 
+/** Rien de ce qui est affiché parmi `reperes` ne se recouvre, et tout tient dans l'écran. */
+async function sansRecouvrement(page: Page, reperes: readonly string[], cas: string): Promise<void> {
+  const boites: { readonly nom: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[] = [];
+  for (const nom of reperes) {
+    const e = page.locator(nom);
+    if ((await e.count()) === 0 || !(await e.first().isVisible())) continue;
+    const b = await e.first().boundingBox();
+    if (b !== null) boites.push({ nom, ...b });
+  }
+  const largeur = page.viewportSize()?.width ?? 0;
+  boites.forEach((a, i) => {
+    expect(a.x >= -0.5 && a.x + a.width <= largeur + 0.5, `${cas} : ${a.nom} dans l’écran`).toBe(true);
+    for (const b of boites.slice(i + 1)) {
+      const separes = a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5;
+      expect(separes, `${cas} : ${a.nom} et ${b.nom}`).toBe(true);
+    }
+  });
+}
+
+test('T122c et T120 : au sol, ni la barre du mois ni « À prévoir » ne cachent « Remonter » ou la fiche ; une culture à prévoir fait remonter, puis voler vers ses planches', async ({ page }) => {
+  test.setTimeout(300_000);
+  await ouvrirLa3d(page);
+  await expect(page.getByTestId('temps-3d')).toBeVisible({ timeout: DELAI_MS });
+  await descendre(page, 'PC-');
+  const reperes = [A.remonter, 'retour-2d', 'afficher-3d', 'semaine-precedente-3d', 'temps-3d', 'semaine-suivante-3d', 'ouvrir-a-prevoir', 'deplier-3d', 'barre-3d', F.fiche, 'a-prevoir-3d', A.aide].map((t) => `[data-testid="${t}"]`).concat('.temps-grille');
+  for (const [width, height] of [[320, 640], [393, 852]] as const) {
+    const taille = String(width);
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400);
+    await sansRecouvrement(page, reperes, `${taille}, au sol`);
+    await page.getByTestId('temps-3d').click();
+    await sansRecouvrement(page, reperes, `${taille}, les mois`);
+    await page.getByTestId('temps-3d').click();
+    await page.getByTestId('ouvrir-a-prevoir').click();
+    await expect(page.getByTestId('a-prevoir-3d')).toBeVisible();
+    await sansRecouvrement(page, reperes, `${taille}, « À prévoir »`);
+    await page.getByTestId('fermer-a-prevoir').click();
+    await page.getByTestId('deplier-3d').click();
+    await sansRecouvrement(page, reperes, `${taille}, barre dépliée`);
+    let ouverte = false;
+    for (let y = height * 0.35; y < height * 0.75 && !ouverte; y += 40) {
+      await page.touchscreen.tap(width * 0.4, y);
+      await page.waitForTimeout(300);
+      ouverte = (await page.getByTestId(F.fiche).count()) > 0;
+    }
+    expect(ouverte, 'fiche ouverte au sol').toBe(true);
+    await sansRecouvrement(page, reperes, `${taille}, barre dépliée et fiche`);
+    await page.getByTestId('replier-3d').click();
+    await sansRecouvrement(page, reperes, `${taille}, fiche`);
+    await page.getByTestId(F.fermer).click();
+  }
+  expect((await pose(page)).position.y, 'toujours au sol').toBeCloseTo(1.65, 2);
+
+  // Avril : des carottes à prévoir ; les toucher fait remonter, et la caméra se pose au-dessus de leurs planches.
+  await page.getByTestId('temps-3d').click();
+  await page.locator('[data-testid="mois-3d"][data-mois$="-04"]').last().click();
+  await expect(page.getByTestId('temps-3d')).toContainText('avril', { timeout: DELAI_MS });
+  await expect(toile(page), 'changer de mois ne fait pas remonter').toHaveAttribute('data-a-pied', 'oui');
+  await page.getByTestId('ouvrir-a-prevoir').click();
+  await page.getByTestId('a-prevoir-culture').filter({ hasText: 'Carotte' }).click({ timeout: DELAI_MS });
+  await expect(toile(page)).not.toHaveAttribute('data-a-pied', 'oui');
+  await expect(page.getByTestId(A.remonter)).toHaveCount(0);
+  await immobile(page);
+  const haut = await pose(page);
+  expect(haut.position.y).toBeGreaterThan(5);
+  // On est bien en haut : un doigt fait tourner autour de la planche, sans retomber au sol ; l'historique est rendu.
+  await page.mouse.move(200, 300);
+  await page.mouse.down();
+  await page.mouse.move(260, 300, { steps: 4 });
+  await page.mouse.up();
+  const tournee = await pose(page);
+  expect(tournee.position.y).toBeCloseTo(haut.position.y, 0);
+  expect(tournee).not.toEqual(haut);
+  await expect.poll(() => page.evaluate(() => JSON.stringify(window.history.state))).not.toContain('planifAPied');
+});
+
 test('T122c : captures au sol', async ({ page }) => {
   test.skip(!CAPTURES, 'CAPTURES=1');
   test.setTimeout(400_000);
