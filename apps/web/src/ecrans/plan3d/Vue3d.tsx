@@ -29,7 +29,7 @@ import { COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.t
 import { lueursChauffage, voilesTires } from './vivante.ts';
 import type { Circulation } from './circulation.ts';
 import type { Eclairages } from './eclairages.ts';
-import { boiteDe, cadrage, demarrerVol, empriseDe, poseAu, pointsDeFerme, porteeDe, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
+import { avanceAuDepart, boiteDe, cadrage, demarrerVol, empriseDe, poseAu, pointsDeFerme, porteeDe, volArrive, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
 import { vueOuverture } from './vue-ouverture.ts';
 import { imageANoter } from './balancement.ts';
 import { opaciteBache, piecesDetail, serreAutour } from './detail-abris.ts';
@@ -754,6 +754,8 @@ interface VolEnCours {
   readonly trajet: Trajet | undefined;
   readonly debut: number;
   readonly cible: string;
+  /** T134 : images déjà montrées. */
+  images: number;
 }
 
 /** T122b : un doigt (ou la souris) posé sur la toile, avec ce que la vue montrait à cet instant : c'est cela qu'un tap vise. */
@@ -918,6 +920,11 @@ function Camera({
       placer();
     };
 
+    // T134 : l'heure du dernier geste, où qu'il soit : le vol se compte à partir de lui.
+    let geste = -Infinity;
+    const noterGeste = (e: Event): void => {
+      geste = e.timeStamp;
+    };
     const aller: Pilote = (cible) => {
       if (cible === null) {
         placer();
@@ -949,7 +956,9 @@ function Camera({
         marcheRef.current = null;
         avant.fin();
       }
-      enVol.current = { vol, trajet, debut: performance.now(), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id };
+      // Le fondu, lui, garde l'heure de son voile (./a-pied.css) : la caméra change de place quand l'écran est couvert.
+      const maintenant = performance.now();
+      enVol.current = { vol, trajet, debut: maintenant - (trajet?.fondu === true ? 0 : avanceAuDepart(maintenant - geste)), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id, images: 0 };
       suiviRef.current.vol = vol.dureeMs > 0;
       if (glisse === null) suiviRef.current.vols += 1;
       toile.dataset.vols = String(suiviRef.current.vols);
@@ -965,10 +974,11 @@ function Camera({
     imageDuVol.current = () => {
       const v = enVol.current;
       if (v === null) return;
-      const ecoule = performance.now() - v.debut;
-      const pose = poseDuVol(v);
+      v.images += 1;
+      const arrive = volArrive(v.vol.dureeMs, performance.now() - v.debut, v.images);
+      const pose = arrive ? v.vol.arrivee : poseDuVol(v);
       appliquer(pose);
-      if (ecoule >= v.vol.dureeMs) {
+      if (arrive) {
         enVol.current = null;
         suiviRef.current.vol = false;
         suiviRef.current.volFinEnAttente = v.cible;
@@ -1110,6 +1120,8 @@ function Camera({
       e.preventDefault();
       placer();
     };
+    window.addEventListener('pointerup', noterGeste, true);
+    window.addEventListener('click', noterGeste, true);
     hote?.addEventListener('pointerdown', doigtPose, true);
     hote?.addEventListener('pointermove', doigtBouge, true);
     hote?.addEventListener('pointerup', doigtLeve, true);
@@ -1127,6 +1139,8 @@ function Camera({
       if (pointeur !== null) surGlisse(false);
       piloteRef.current = null;
       imageDuVol.current = null;
+      window.removeEventListener('pointerup', noterGeste, true);
+      window.removeEventListener('click', noterGeste, true);
       hote?.removeEventListener('pointerdown', doigtPose, true);
       hote?.removeEventListener('pointermove', doigtBouge, true);
       hote?.removeEventListener('pointerup', doigtLeve, true);
