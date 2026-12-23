@@ -622,7 +622,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
         // T28s (Q31) : le rôle est celui de chaque ferme visée, jamais celui d'une autre.
         const gerees = new Set<string>(adhesions.filter((a) => a.role === 'gerant' && fermes.has(a.fermeId)).map((a) => a.fermeId));
         const quittees = new Set<string>(adhesions.filter((a) => a.supprimeLe !== null).map((a) => a.fermeId));
-        anciens = await ecrituresDeFermesQuittees(tx, ecritures, quittees);
+        anciens = await ecrituresDeFermesQuittees(tx, ecritures, quittees, fermes);
         for (const [i, e] of ecritures.entries()) {
           courante = i;
           const refus = anciens.has(i) ? REFUS_ANCIEN_MEMBRE : await traiter(tx, e, utilisateurId, fermes, gerees, touchees, i, remplacements, finStructure);
@@ -661,25 +661,30 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
   }
 
   /**
-   * T125 : rangs des écritures qui visent une ferme que l'auteur a quittée, par la ligne existante
-   * (modification) ou par la ferme déclarée. Qui n'a jamais été membre n'apprend rien ici : seules
+   * T125 : rangs des écritures qui visent une ferme que l'auteur a quittée. Pour une modification, la
+   * ligne existante fait foi (une ligne d'une ferme active reste jugée comme telle, quoi que les
+   * données déclarent) ; sinon, la ferme déclarée. Qui n'a jamais été membre n'apprend rien ici : seules
    * les fermes quittées sont cherchées.
    */
-  async function ecrituresDeFermesQuittees(tx: TransactionDb, ecritures: readonly EcritureRecue[], quittees: ReadonlySet<string>): Promise<ReadonlySet<number>> {
+  async function ecrituresDeFermesQuittees(
+    tx: TransactionDb,
+    ecritures: readonly EcritureRecue[],
+    quittees: ReadonlySet<string>,
+    actives: ReadonlySet<string>,
+  ): Promise<ReadonlySet<number>> {
     const rangs = new Set<number>();
     if (quittees.size === 0) return rangs;
     for (const [i, e] of ecritures.entries()) {
       if (!TABLES_ECRITES.has(e.table)) continue;
-      const declaree = e.table === 'ferme' ? e.id.toLowerCase() : fermeDesDonnees(e);
-      if (declaree !== null && quittees.has(declaree)) {
-        rangs.add(i);
-        continue;
+      let visee = e.table === 'ferme' ? e.id.toLowerCase() : fermeDesDonnees(e);
+      if (e.op !== 'PUT' && e.table !== 'ferme' && estUuid(e.id)) {
+        const { rows } = await tx.execute<{ ferme_id: string }>(
+          sql`SELECT ferme_id::text AS ferme_id FROM ${sql.identifier(e.table)}
+              WHERE id = ${e.id.toLowerCase()}::uuid AND ferme_id = ANY(${sql.param([...quittees, ...actives])}::uuid[])`,
+        );
+        visee = rows[0]?.ferme_id ?? visee;
       }
-      if (e.op === 'PUT' || e.table === 'ferme' || !estUuid(e.id)) continue;
-      const { rows } = await tx.execute(
-        sql`SELECT 1 FROM ${sql.identifier(e.table)} WHERE id = ${e.id.toLowerCase()}::uuid AND ferme_id = ANY(${sql.param([...quittees])}::uuid[])`,
-      );
-      if (rows.length > 0) rangs.add(i);
+      if (visee !== null && quittees.has(visee)) rangs.add(i);
     }
     return rangs;
   }
