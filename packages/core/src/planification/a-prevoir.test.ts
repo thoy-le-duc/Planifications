@@ -76,7 +76,7 @@ describe('aPrevoir', () => {
     expect(janvier.operations.map((o) => [o.date, o.semaine])).toEqual([['2027-01-01', { annee: 2026, semaine: 53 }]]);
   });
 
-  it('plant maison : le semis en pépinière (graines, grammes) et la plantation (plants) sont deux lignes, jamais additionnées', () => {
+  it('plant maison : le semis en pépinière (graines, grammes) et la plantation (mottes, semées telle semaine) sont deux lignes, jamais additionnées', () => {
     const s = serie({
       especeId: 'tomate' as Id<'Espece'>,
       varieteId: null,
@@ -88,19 +88,33 @@ describe('aPrevoir', () => {
     });
     const r = aPrevoir([s], avril);
     // 1 000 cm ÷ 50 = 20 mottes en place, 22 avec la marge ; 22 graines × 3 mg = 66 mg → 1 dg.
-    expect(r.operations.map((o) => [o.sorte, o.graines, o.poidsDg, o.plants])).toEqual([
-      ['semis_pepiniere', 22, 1, undefined],
-      ['plantation', undefined, undefined, 22],
+    expect(r.operations.map((o) => [o.sorte, o.origine, o.graines, o.poidsDg, o.mottesAPlanter, o.plantsAAcheter])).toEqual([
+      ['semis_pepiniere', undefined, 22, 1, undefined, undefined],
+      ['plantation', 'maison', undefined, undefined, 22, undefined],
     ]);
-    expect(r.totaux).toEqual([{ especeId: 'tomate', varieteId: null, poidsDg: 1, graines: 22, plants: 22, series: 1, incompletes: 0 }]);
+    expect(r.operations[1]?.semisLe).toEqual({ annee: 2027, semaine: 13 });
+    expect(r.totaux).toEqual([{ especeId: 'tomate', varieteId: null, poidsDg: 1, graines: 22, mottesAPlanter: 22, semisMaison: [{ annee: 2027, semaine: 13 }], series: 1, incompletes: 0 }]);
   });
 
-  it('plants achetés : le total est ce qu’il faut commander', () => {
-    const r = aPrevoir(
-      [serie({ mode: 'plant_achete', itineraire: { mode: 'plant_achete', densite: { facon: 'ecartement', rangsParPlanche: 2, ecartementSurRangCm: 50 }, margeSecurite: 10 }, etendue: 1000 })],
-      avril,
-    );
-    expect(r.operations.map((o) => [o.sorte, o.plants])).toEqual([['plantation', 44]]);
+  const achete = () =>
+    serie({ mode: 'plant_achete', itineraire: { mode: 'plant_achete', densite: { facon: 'ecartement', rangsParPlanche: 2, ecartementSurRangCm: 50 }, margeSecurite: 10 }, etendue: 1000 });
+
+  it('plants achetés : le total est ce qu’il faut acheter', () => {
+    const r = aPrevoir([achete()], avril);
+    expect(r.operations.map((o) => [o.sorte, o.origine, o.plantsAAcheter])).toEqual([['plantation', 'achat', 44]]);
+  });
+
+  it('plants achetés et plants élevés sur place ne sont jamais additionnés', () => {
+    const maison = serie({ mode: 'plant_maison', itineraire: tomate, etendue: 1000, semisPepiniere: jour('2027-02-22'), miseEnPlace: jour('2027-04-19') });
+    const r = aPrevoir([achete(), maison], avril);
+    expect(r.totaux).toEqual([{ especeId: 'carotte', varieteId: 'nantaise', plantsAAcheter: 44, mottesAPlanter: 22, semisMaison: [{ annee: 2027, semaine: 8 }], series: 2, incompletes: 0 }]);
+    // Le semis de février ne se recompte pas en avril.
+    expect(r.operations.every((o) => o.graines === undefined && o.poidsDg === undefined)).toBe(true);
+  });
+
+  it('itinéraire illisible : ni acheté ni maison, et rien n’est inventé', () => {
+    const r = aPrevoir([serie({ mode: null, itineraire: null })], avril);
+    expect(r.operations.map((o) => [o.sorte, o.origine, o.manque])).toEqual([['plantation', null, 'quantite']]);
   });
 
   it('une série sans itinéraire ou sans longueur est listée à part, jamais comptée zéro', () => {
@@ -108,7 +122,7 @@ describe('aPrevoir', () => {
     expect(r.totaux).toEqual([{ especeId: 'carotte', varieteId: 'nantaise', poidsDg: 2, graines: 101, series: 1, incompletes: 2 }]);
     expect(r.incompletes.map((o) => o.manque)).toEqual(['quantite', 'quantite']);
     expect(r.operations.filter((o) => o.manque === null)).toHaveLength(1);
-    expect(r.incompletes.every((o) => o.graines === undefined && o.poidsDg === undefined && o.plants === undefined)).toBe(true);
+    expect(r.incompletes.every((o) => o.graines === undefined && o.poidsDg === undefined && o.plantsAAcheter === undefined)).toBe(true);
   });
 
   it('aucune série complète : le total ne donne aucun chiffre', () => {

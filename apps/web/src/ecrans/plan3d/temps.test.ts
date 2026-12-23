@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { SaisonPlan } from '../plan/calculs.ts';
-import { allerAuMois, bornesDuMois, indexDuLundi, libelleTemps, moisDeSemaine, moisDesSaisons, semaineVoisine } from './temps.ts';
+import { allerAuMois, bornesDuMois, indexDuLundi, libelleTemps, moisDeSemaine, moisDesSaisons, periodeDuMois, semaineVoisine } from './temps.ts';
 
 const saison = (nom: string): SaisonPlan => ({ id: `id-${nom}`, nom, debut: `${nom}-01-01`, fin: `${nom}-12-31` });
 const SAISONS = [saison('2027'), saison('2026')];
@@ -32,6 +32,34 @@ describe('libellé en mois', () => {
     expect(bornesDuMois('2027-04')).toEqual({ du: '2027-04-01', au: '2027-04-30' });
     expect(bornesDuMois('2028-02')).toEqual({ du: '2028-02-01', au: '2028-02-29' });
     expect(bornesDuMois('2026-12')).toEqual({ du: '2026-12-01', au: '2026-12-31' });
+  });
+});
+
+describe('une semaine appartient au mois de son jeudi, liste comprise', () => {
+  it('avril 2027 : du lundi 29 mars au dimanche 2 mai', () => {
+    expect(periodeDuMois('2027-04')).toEqual({ du: '2027-03-29', au: '2027-05-02' });
+  });
+
+  it('décembre 2026 : jusqu’au 3 janvier, fin de la semaine 53', () => {
+    expect(periodeDuMois('2026-12')).toEqual({ du: '2026-11-30', au: '2027-01-03' });
+    expect(periodeDuMois('2027-01')).toEqual({ du: '2027-01-04', au: '2027-01-31' });
+  });
+});
+
+describe('saisons non jointives (mars à octobre)', () => {
+  const ete = (nom: string): SaisonPlan => ({ id: `id-${nom}`, nom, debut: `${nom}-03-01`, fin: `${nom}-10-31` });
+  const ETES = [ete('2026'), ete('2027')];
+  const E2026 = lundis('2026-02-23', 36);
+  const E2027 = lundis('2027-03-01', 35);
+
+  it('la flèche va à la saison suivante, ou à la fin de la précédente', () => {
+    expect(semaineVoisine(ETES, 'id-2026', E2026, E2026.length - 1, 1)).toEqual({ sorte: 'semaine', saisonId: 'id-2027', lundi: '2027-03-01' });
+    expect(semaineVoisine(ETES, 'id-2027', E2027, 0, -1)).toEqual({ sorte: 'semaine', saisonId: 'id-2026', lundi: E2026.at(-1) });
+  });
+
+  it('après la dernière, l’année qui n’a pas encore de saison', () => {
+    expect(semaineVoisine(ETES, 'id-2027', E2027, E2027.length - 1, 1)).toEqual({ sorte: 'absente', annee: '2028' });
+    expect(semaineVoisine(ETES, 'id-2026', E2026, 0, -1)).toEqual({ sorte: 'absente', annee: '2025' });
   });
 });
 

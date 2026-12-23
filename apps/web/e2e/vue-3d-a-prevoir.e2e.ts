@@ -58,12 +58,17 @@ test('T120 : aller en avril, ouvrir « À prévoir », toucher les carottes, lir
   await page.getByTestId('mois-3d').and(page.locator(`[data-mois="${String(annee)}-04"]`)).click();
   await expect(temps(page)).toContainText(`avril ${String(annee)} · S`, { timeout: DELAI_MS });
   expect(await toile(page).getAttribute('data-camera'), 'la caméra ne bouge pas').toBe(camera);
+  // Un seul libellé de temps à l'écran, en bas : la ligne repliée ne redit pas la semaine.
+  await expect(page.getByTestId('deplier-3d')).toBeVisible();
+  expect((await page.locator('.plan3d-ligne-semaine').boundingBox())?.width ?? 0, 'libellé replié masqué').toBeLessThanOrEqual(1);
+  const [bas, scene] = [await temps(page).boundingBox(), await toile(page).boundingBox()];
+  expect((bas?.y ?? 0) - (scene?.y ?? 0), 'barre du mois en bas de la scène').toBeGreaterThan((scene?.height ?? 0) * 0.75);
 
   await page.getByTestId('ouvrir-a-prevoir').click();
   await expect(panneau(page)).toContainText(`avril ${String(annee)}`);
   const carottes = panneau(page).getByTestId('a-prevoir-culture').filter({ hasText: 'Carotte' });
   await expect(carottes).toContainText(/\d+,\d g/, { timeout: DELAI_MS });
-  await expect(panneau(page).getByTestId('a-prevoir-culture').filter({ hasText: 'Tomate' })).toContainText(/\d+ plants/);
+  await expect(panneau(page).getByTestId('a-prevoir-culture').filter({ hasText: 'Tomate' })).toContainText(/\d+ mottes à planter \(marge comprise\).*plants maison/);
   await expect(toile(page)).not.toHaveAttribute('data-planches-marquees', '0');
   for (const b of await panneau(page).getByRole('button').all()) expect((await b.boundingBox())?.height ?? 0, 'cible au doigt').toBeGreaterThanOrEqual(44);
   await capture(page, 'T120-a-prevoir');
@@ -72,6 +77,8 @@ test('T120 : aller en avril, ouvrir « À prévoir », toucher les carottes, lir
   await expect(toile(page)).not.toHaveAttribute('data-camera', camera ?? '', { timeout: DELAI_MS });
   await expect(toile(page)).toHaveAttribute('data-vol', 'non', { timeout: DELAI_MS });
   await expect(carottes).toHaveAttribute('aria-pressed', 'true');
+  // La culture choisie ressort seule : ses deux planches.
+  await expect(toile(page)).toHaveAttribute('data-planches-marquees', '2');
   await page.waitForTimeout(300);
   await capture(page, 'T120-carottes');
 
