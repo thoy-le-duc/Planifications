@@ -36,7 +36,7 @@ import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limi
 import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
 import type { Lumiere } from './lumiere.ts';
 import { BACHE, GRAVIER, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
-import { geometrieTerrain } from './terrain-3d.ts';
+import { geometrieTerrain, repeindrePlanches } from './terrain-3d.ts';
 import { useQualite3d } from './qualite-hook.ts';
 import type { ReglageQualite } from './qualite-3d.ts';
 import { piecesDeStructure, type PieceStructure } from './structure-serre.ts';
@@ -310,28 +310,33 @@ const EXPOSITION = 1.0;
  * Le terrain (T101) : une seule géométrie, posée une fois (un contour reste un contour, une serre son rectangle tourné) : la
  * prairie autour des zones, le sol de sable des zones, la terre sous chaque planche (sombre si elle est occupée cette semaine),
  * les limites entre les bandes d'une serre (T86), et en « Belle » l'occlusion douce au pied des bâtiments. Un seul appel de dessin.
- * La terre ne se recalcule que si une planche change d'état : pas à chaque semaine du déroulé.
+ * La terre d'une planche qui change d'état est repeinte seule : le terrain n'est pas recalculé pendant le déroulé.
  */
 function Sol({ scene, semaine, rayon, centre, occlusion, ombres }: { readonly scene: Scene; readonly semaine: Scene; readonly rayon: number; readonly centre: Point3; readonly occlusion: boolean; readonly ombres: boolean }) {
   const invalider = useThree((s) => s.invalidate);
   const occupees = new Set<string>();
   for (const v of semaine.volumes) if (v.occupationId !== null) occupees.add(v.id);
   const cle = scene.volumes.map((v) => (occupees.has(v.id) ? '1' : '0')).join('');
+  // T126b : le terrain ne dépend pas de la semaine (la terre est repeinte ci-dessous) : un seul calcul par plan.
   const geometrie = useMemo(
     () =>
       geometrieTerrain({
         empreintes: scene.socles.map(empreinteDe),
         epaisseur: EPAISSEUR_SOCLE,
         limites: limitesDeBandes(scene.bandes ?? []),
-        planches: scene.volumes.flatMap((v, i) => (v.placee ? [{ coins: coinsRectScene(v.x, v.z, v.longueur, v.largeur, v.angle), occupee: cle[i] === '1' }] : [])),
+        planches: scene.volumes.flatMap((v) => (v.placee ? [{ coins: coinsRectScene(v.x, v.z, v.longueur, v.largeur, v.angle), occupee: false }] : [])),
         batiments: scene.batiments.map((b) => ({ coins: coinsRectScene(b.x, b.z, b.largeur, b.profondeur, b.angle) })),
         occlusion,
         rayon,
         centre,
       }),
-    // `cle` porte l'occupation des planches : la terre se refait seulement quand l'une d'elles change d'état.
-    [scene.socles, scene.bandes, scene.volumes, scene.batiments, cle, occlusion, rayon, centre],
+    [scene.socles, scene.bandes, scene.volumes, scene.batiments, occlusion, rayon, centre],
   );
+  // `cle` porte l'occupation des planches : la terre de celles qui changent d'état est repeinte, avant l'image.
+  useLayoutEffect(() => {
+    repeindrePlanches(geometrie, scene.volumes.flatMap((v, i) => (v.placee ? [cle[i] === '1'] : [])));
+    invalider();
+  }, [geometrie, scene.volumes, cle, invalider]);
   useLayoutEffect(() => {
     invalider();
     return () => {
