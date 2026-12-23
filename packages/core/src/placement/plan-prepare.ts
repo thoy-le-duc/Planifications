@@ -649,7 +649,7 @@ function lireSansGarde(texte: string): ResultatLecturePlan {
       ...(reperes === null ? {} : { reperes }),
       ...(listeArbres === null ? {} : { arbres: complets(arbres) }),
       ...(listeSurfaces === null ? {} : { surfaces: complets(surfaces) }),
-      ...(listeChemins === null ? {} : { chemins: complets(chemins) }),
+      ...(listeChemins === null ? {} : { chemins: sansDoubles(complets(chemins)) }),
     },
   };
 }
@@ -954,6 +954,23 @@ export function decorDejaPresent(
   };
 }
 
+/** T133 : les mêmes points à moins de 50 cm près, dans un sens ou dans l'autre. */
+function memeTrace(a: readonly PointLocal[], b: readonly PointLocal[]): boolean {
+  const pres = (sens: readonly PointLocal[]): boolean =>
+    a.every((p, i) => {
+      const q = sens[i];
+      return q !== undefined && Math.hypot(p.x - q.x, p.y - q.y) < MEME_ARBRE_M;
+    });
+  return a.length === b.length && (pres(b) || pres([...b].reverse()));
+}
+const nomDeCle = (nom: string | null): string => nomDePlan(nom ?? '');
+
+/** T133 : un chemin donné deux fois dans le fichier (même nom, même tracé, fût-il en sens inverse) ne compte qu'une fois : le premier. */
+function sansDoubles(chemins: readonly PlanChemin[]): PlanChemin[] {
+  const points = (c: PlanChemin): PointLocal[] => c.points.map(([x, y]) => ({ x, y }));
+  return chemins.filter((c, i) => !chemins.slice(0, i).some((d) => nomDeCle(d.nom) === nomDeCle(c.nom) && memeTrace(points(d), points(c))));
+}
+
 /** T133 : ce que l'import sait des chemins de la ferme (lignes non supprimées de la ferme ouverte, repère de la ferme). */
 export interface CheminDeLaFerme {
   readonly nom: string | null;
@@ -962,20 +979,14 @@ export interface CheminDeLaFerme {
 
 /**
  * T133 : les indices (croissants) des chemins du plan déjà dans la ferme : même nom (`nomDePlan`, ou aucun nom des deux côtés) et mêmes
- * points, dans l'ordre, à moins de 50 cm près. `echelle` : comme `decorDejaPresent` (un plan d'abord posé en deux points). Pur.
+ * points, dans un sens ou dans l'autre, à moins de 50 cm près. `echelle` : comme `decorDejaPresent` (un plan d'abord posé en deux points). Pur.
  */
 export function cheminsDejaPresents(plan: PlanPrepare, pose: PlanPose, ferme: readonly CheminDeLaFerme[], echelle?: { readonly centre: PointLocal; readonly k: number }): readonly number[] {
-  const cle = (nom: string | null): string => nomDePlan(nom ?? '');
   const { centre: o, k } = echelle ?? { centre: { x: 0, y: 0 }, k: 1 };
   return (plan.chemins ?? []).flatMap((c, i) => {
     const points = pose.chemins?.[i]?.points ?? [];
-    const memes = (autres: readonly PointLocal[], f: number): boolean =>
-      autres.length === points.length &&
-      points.every((p, j) => {
-        const q = autres[j];
-        return q !== undefined && Math.hypot(o.x + (p.x - o.x) * f - q.x, o.y + (p.y - o.y) * f - q.y) < MEME_ARBRE_M;
-      });
-    return ferme.some((f) => cle(f.nom) === cle(c.nom) && (memes(f.points, 1) || memes(f.points, k))) ? [i] : [];
+    const memes = (autres: readonly PointLocal[], f: number): boolean => memeTrace(points.map((p) => ({ x: o.x + (p.x - o.x) * f, y: o.y + (p.y - o.y) * f })), autres);
+    return ferme.some((f) => nomDeCle(f.nom) === nomDeCle(c.nom) && (memes(f.points, 1) || memes(f.points, k))) ? [i] : [];
   });
 }
 

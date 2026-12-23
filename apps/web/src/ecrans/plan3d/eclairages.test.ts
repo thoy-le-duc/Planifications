@@ -2,10 +2,10 @@
  * Tests d'acceptation T118 (règle 4) : les éclairages de nuit. Pur : ni React ni three.
  *
  * Contrat (eclairages.ts) :
- *   `genererEclairages(entree, route?)` → { lampadaires: { x, z }[], fenetres: { x, y, z, angle, largeur, hauteur }[] }
+ *   `genererEclairages(entree)` → { lampadaires: { x, z }[], fenetres: { x, y, z, angle, largeur, hauteur }[] }
  *     entree : { socles, volumes, batiments, chemins? } (une `Scene` convient) ;
- *     route       : la route droite le long de la ferme (polyligne ouverte, T118 relecture), ou rien ;
- *     lampadaires : le long des chemins et de la route du bord, un tous les 25 à 40 m environ, posés au bord (jamais dans une emprise) ;
+ *     lampadaires : (T133, une ferme de campagne) contre un bâtiment seulement (magasin, hangar…), deux au plus chacun ; aucun le long
+ *                   d'une route ni d'un chemin, aucun dans une emprise ni sur une voie, aucun contre une serre ;
  *     fenetres    : sur les façades des bâtiments « volume » (magasin, hangar, local…), pas sur les serres ; `angle` = celui de la
  *                   façade (plan de la fenêtre), (x, z) au ras de la façade, `y` hauteur du centre.
  *   `eclairagesAllumes(lumiere)` : vrai de nuit, faux de jour (la lumière vient du soleil de T100 : heure réelle ou curseur).
@@ -61,39 +61,31 @@ describe('T118 : éclairages allumés de nuit, éteints de jour (selon l’heure
   });
 });
 
-describe('T118 : lampadaires le long des chemins', () => {
-  it('un tous les 25 à 40 m environ, au bord du chemin, hors de toute emprise', () => {
+describe('T133 : les lampadaires d’une ferme de campagne', () => {
+  it('contre un bâtiment seulement : deux au plus chacun, à moins de 1,5 m, hors de toute emprise et de tout chemin', () => {
     const { lampadaires } = genererEclairages(ENTREE);
-    // Le chemin fait 180 + 80 = 260 m : de 6 à 11 lampadaires.
-    expect(lampadaires.length).toBeGreaterThanOrEqual(6);
-    expect(lampadaires.length).toBeLessThanOrEqual(11);
+    const [hangar, magasin] = [el(ENTREE.batiments, 1), el(ENTREE.batiments, 2)];
+    for (const b of [hangar, magasin]) {
+      const n = lampadaires.filter((l) => dansRect(l, b.x, b.z, b.largeur, b.profondeur, b.angle, 1.5)).length;
+      expect(n, b.id).toBeGreaterThanOrEqual(1);
+      expect(n, b.id).toBeLessThanOrEqual(2);
+    }
     for (const l of lampadaires) {
-      const sur = Math.min(Math.abs(l.z + 60) + (l.x <= 90 ? 0 : 1e9), Math.abs(l.x - 90) + (l.z >= -60 ? 0 : 1e9));
-      expect(sur, `lampadaire (${String(l.x)}, ${String(l.z)}) au bord du chemin`).toBeLessThanOrEqual(3);
+      expect([hangar, magasin].some((b) => dansRect(l, b.x, b.z, b.largeur, b.profondeur, b.angle, 1.5)), `(${String(l.x)}, ${String(l.z)}) loin de tout bâtiment`).toBe(true);
       for (const b of ENTREE.batiments) expect(dansRect(l, b.x, b.z, b.largeur, b.profondeur, b.angle)).toBe(false);
     }
-    const d = lampadaires.slice(1).map((l, i) => Math.hypot(l.x - (lampadaires[i] as PointScene).x, l.z - (lampadaires[i] as PointScene).z));
-    for (const x of d) expect(x).toBeLessThanOrEqual(42);
   });
 
-  it('sans chemin ni route : aucun lampadaire', () => {
-    expect(genererEclairages({ ...ENTREE, chemins: [] }).lampadaires).toEqual([]);
+  it('sans bâtiment : aucun, même avec une route et des chemins ; sans chemin, ceux des bâtiments restent', () => {
+    expect(genererEclairages({ ...ENTREE, batiments: [] }).lampadaires).toEqual([]);
+    expect(genererEclairages({ ...ENTREE, chemins: [] }).lampadaires.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('la route (droite, ouverte) est éclairée aussi : un lampadaire tous les 25 à 40 m, à 2 à 6 m de son axe', () => {
-    const route: PointScene[] = [{ x: -120, z: 90 }, { x: 120, z: 90 }];
-    const { lampadaires } = genererEclairages({ ...ENTREE, chemins: [] }, route);
-    // 240 m de route : de 6 à 10 lampadaires, tous le long d'elle (pas de retour par la fermeture d'un anneau).
-    expect(lampadaires.length).toBeGreaterThanOrEqual(6);
-    expect(lampadaires.length).toBeLessThanOrEqual(10);
-    for (const l of lampadaires) {
-      expect(Math.abs(l.z - 90)).toBeGreaterThanOrEqual(2);
-      expect(Math.abs(l.z - 90)).toBeLessThanOrEqual(6);
-      expect(l.x).toBeGreaterThanOrEqual(-120);
-      expect(l.x).toBeLessThanOrEqual(120);
-    }
-    const xs = lampadaires.map((l) => l.x).sort((p, q) => p - q);
-    for (let i = 1; i < xs.length; i += 1) expect(el(xs, i) - el(xs, i - 1)).toBeLessThanOrEqual(42);
+  it('une façade bordée par un chemin : le mât passe de l’autre côté, jamais sur la voie', () => {
+    const hangar = bat('hangar', 'hangar', 0, 0, 20, 10);
+    const { lampadaires } = genererEclairages({ volumes: [], batiments: [hangar], chemins: [chemin('ras', [{ x: -30, z: 6.5 }, { x: 30, z: 6.5 }])] });
+    expect(lampadaires.length).toBeGreaterThanOrEqual(1);
+    for (const l of lampadaires) expect(Math.abs(l.z - 6.5)).toBeGreaterThan(1.5);
   });
 
   it('déterministe : même plan, mêmes éclairages', () => {

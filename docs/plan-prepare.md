@@ -104,7 +104,7 @@ Racine : `format` (toujours `"planifications/plan"`), `version` (toujours `1`), 
 
 `arbres` et `surfaces` sont deux listes facultatives (T111). Une surface n'est pas une zone de culture : elle n'a ni planche, ni série. Un fichier sans ces clés se lit comme avant.
 
-`chemins` est une liste facultative (T133), de 200 éléments au plus, comptée à part des 500 éléments. Pour que les véhicules de la 3D passent d'une ligne à l'autre, le bout d'un chemin tombe à moins de 3 m de l'axe de l'autre (ou touche son bord) : inutile de le faire coïncider au centimètre. Un chemin qui suit l'allée d'une serre se trace d'un bout à l'autre de cette allée.
+`chemins` est une liste facultative (T133), de 200 éléments au plus, comptée à part des 500 éléments. Pour que les véhicules de la 3D passent d'une ligne à l'autre, le bout d'un chemin tombe à moins de 3 m du bord de l'autre : inutile de le faire coïncider au centimètre. Un chemin qui suit l'allée d'une serre se trace d'un bout à l'autre de cette allée.
 
 Un texte (`nom`, `ref`, `code`, `groupe`) fait de 1 à 80 caractères, sans caractère de contrôle (ni retour à la ligne, ni tabulation) ni caractère invisible, de format ou de mise en page (catégories Unicode Cf, Zl et Zp : U+200B à U+200F, U+202A à U+202E, U+2066 à U+2069, U+FEFF, trait d'union conditionnel, U+2028, U+2029…). Les espaces insécables sont permises. Il est toujours affiché comme du texte, jamais interprété.
 
@@ -125,7 +125,7 @@ Un bâtiment ou une zone du plan qui porte le nom d'un bâtiment ou d'une zone d
 
 **Arbres et surfaces (T111).** Une surface de même genre et de même nom est déjà dans la ferme. Un arbre l'est aussi quand un arbre de même sorte se trouve à moins de 50 cm de la place où le plan le pose. Calé sur un bâtiment, le plan reconnaît aussi les arbres posés à l'échelle de ce bâtiment : si sa longueur et sa largeur ont le même rapport entre la ferme et le plan (de ×0,8 à ×1,25), c'est que le plan avait été posé en deux points, et l'appli cherche les arbres à cette échelle autour de lui. Cette échelle ne sert qu'à reconnaître : ce qui est créé garde les mesures du fichier. Réimporter le même plan, calé sur un bâtiment créé par le premier import et dont la taille n'a pas changé, ou posé de la même façon, ne crée donc aucun doublon, et un arbre retiré entre-temps est recréé. Posé ailleurs (autre orientation, autre centre), le plan recrée ses arbres.
 
-**Chemins (T133).** Un chemin de même nom (ou sans nom des deux côtés) et dont chaque point tombe à moins de 50 cm de ceux d'un chemin de la ferme est déjà là : il n'est ni recréé, ni modifié, même si sa nature ou sa largeur a changé depuis. Un tracé différent, ou un nom changé, crée un nouveau chemin.
+**Chemins (T133).** Un chemin de même nom (ou sans nom des deux côtés) et dont chaque point tombe à moins de 50 cm de ceux d'un chemin de la ferme, dans un sens ou dans l'autre, est déjà là : il n'est ni recréé, ni modifié, même si sa nature ou sa largeur a changé depuis. Un tracé différent, ou un nom changé, crée un nouveau chemin. Donné deux fois dans le même fichier, un chemin n'est créé qu'une fois : le premier.
 
 Un bâtiment dont la zone abritée est écartée, pour n'importe quelle raison (zone déjà dans la ferme, ou sous-zone d'une zone déjà dans la ferme), est écarté avec elle.
 

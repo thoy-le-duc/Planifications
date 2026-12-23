@@ -329,25 +329,7 @@ const dureeCycle = (t: Trajet, vitesse: number): number => (t.aller.longueur + (
 /** Deux voies si la ligne est assez large pour deux véhicules (une route l'est toujours), une seule (au milieu) sinon. */
 const voieDe = (l: LigneVoie): number => (l.nature === 'route' || l.largeur >= LARGEUR_DEUX_VOIES_M ? Math.min(VOIE_MAX_M, l.largeur / 4) : 0);
 
-interface Arete {
-  readonly a: number;
-  readonly b: number;
-  readonly voie: number;
-  readonly ligne: LigneVoie;
-}
-interface Lien {
-  readonly n: number;
-  readonly voie: number;
-  readonly l: number;
-}
-interface Reseau {
-  readonly noeuds: PointScene[];
-  readonly aretes: readonly Arete[];
-  /** Le réseau de chaque nœud, et ceux où au moins deux lignes se raccordent. */
-  readonly composante: (noeud: number) => number;
-  readonly raccordees: ReadonlySet<number>;
-}
-
+/** Un segment libre d'une ligne. */
 interface Seg {
   readonly a: PointScene;
   readonly b: PointScene;
@@ -356,8 +338,46 @@ interface Seg {
 }
 
 /**
+ * Les nœuds du réseau, en tableaux parallèles (un grand réseau en a des milliers, et le moteur tourne sur un téléphone) : la place de
+ * chacun, et l'abscisse (de 0 à 1) qu'il a sur un ou deux segments ; un nœud sur deux segments fait passer de l'un à l'autre.
+ */
+class Noeuds {
+  readonly x: number[] = [];
+  readonly z: number[] = [];
+  readonly seg1: number[] = [];
+  readonly t1: number[] = [];
+  readonly seg2: number[] = [];
+  readonly t2: number[] = [];
+  ajouter(x: number, z: number, seg1: number, t1: number, seg2 = -1, t2 = 0): number {
+    this.x.push(x);
+    this.z.push(z);
+    this.seg1.push(seg1);
+    this.t1.push(t1);
+    this.seg2.push(seg2);
+    return this.t2.push(t2) - 1;
+  }
+  point(n: number): PointScene {
+    return { x: el(this.x, n), z: el(this.z, n) };
+  }
+}
+
+interface Bout {
+  readonly n: number;
+  joint: boolean;
+}
+interface Reseau {
+  readonly segments: readonly Seg[];
+  readonly noeuds: Noeuds;
+  /** Les deux bouts d'un segment (leurs nœuds), et si quelque chose s'y raccorde. */
+  readonly bouts: readonly (readonly [Bout, Bout])[];
+  /** Le réseau de chaque segment, et ceux où au moins deux lignes se raccordent. */
+  readonly composante: (segment: number) => number;
+  readonly raccordees: ReadonlySet<number>;
+}
+
+/**
  * Les routes et les chemins en réseau : segments rognés aux emprises (marge d'un véhicule et de sa voie ; sans voie si elle ne tient
- * pas), bouts raccordés à moins de 3 m, coupés aux croisements et aux jonctions en T, nœuds fusionnés à 60 cm (grille de hachage).
+ * pas), bouts raccordés à moins de 3 m du bord d'une autre ligne, et un nœud à chaque croisement et à chaque jonction (à 60 cm près).
  */
 function reseauDe(lignes: readonly LigneVoie[], e: EntreeCirculation): Reseau {
   const parMarge = new Map<number, Rect[]>();
@@ -381,147 +401,201 @@ function reseauDe(lignes: readonly LigneVoie[], e: EntreeCirculation): Reseau {
       if (r !== null && r.d > 1e-3 && segmentLibre(p, r.q, obstacles(0))) segments.push({ a: p, b: r.q, voie: Math.min(voie, voieDe(r.ligne)), ligne });
     }
   }
-  const noeuds: PointScene[] = [];
-  const parent: number[] = [];
+  const noeuds = new Noeuds();
+  const parent = segments.map((_, i) => i);
   const racine = (i: number): number => {
     let r = i;
     while (el(parent, r) !== r) r = el(parent, r);
     parent[i] = r;
     return r;
   };
-  const grille = new Map<string, number[]>();
-  const cellule = (x: number): number => Math.floor(x / TOLERANCE_NOEUD_M);
-  const noeud = (p: PointScene): number => {
-    const cx = cellule(p.x);
-    const cz = cellule(p.z);
-    for (let i = cx - 1; i <= cx + 1; i += 1) {
-      for (let j = cz - 1; j <= cz + 1; j += 1) {
-        for (const k of grille.get(`${String(i)},${String(j)}`) ?? []) if (ecart(el(noeuds, k), p) <= TOLERANCE_NOEUD_M) return k;
-      }
+  const bouts = segments.map(({ a, b }, i): readonly [Bout, Bout] => [{ n: noeuds.ajouter(a.x, a.z, i, 0), joint: false }, { n: noeuds.ajouter(b.x, b.z, i, 1), joint: false }]);
+  /** Les bouts du segment `j` posés sur le segment `i` (jonction en T, ou bout à bout) s'y raccordent. */
+  const poserBouts = (i: number, j: number): void => {
+    const { a, b } = el(segments, i);
+    const { a: c, b: d } = el(segments, j);
+    const [rx, rz] = [b.x - a.x, b.z - a.z];
+    const l2 = rx * rx + rz * rz;
+    for (let k = 0; k < 2; k += 1) {
+      const p = k === 0 ? c : d;
+      const t = Math.min(1, Math.max(0, ((p.x - a.x) * rx + (p.z - a.z) * rz) / l2));
+      if (Math.hypot(p.x - a.x - rx * t, p.z - a.z - rz * t) > TOLERANCE_NOEUD_M) continue;
+      noeuds.ajouter(p.x, p.z, j, k, i, t);
+      (k === 0 ? el(bouts, j)[0] : el(bouts, j)[1]).joint = true;
+      parent[racine(i)] = racine(j);
     }
-    noeuds.push(p);
-    parent.push(noeuds.length - 1);
-    const cle = `${String(cx)},${String(cz)}`;
-    grille.set(cle, [...(grille.get(cle) ?? []), noeuds.length - 1]);
-    return noeuds.length - 1;
   };
-  const boites = segments.map(({ a, b }) => [Math.min(a.x, b.x) - TOLERANCE_NOEUD_M, Math.max(a.x, b.x) + TOLERANCE_NOEUD_M, Math.min(a.z, b.z) - TOLERANCE_NOEUD_M, Math.max(a.z, b.z) + TOLERANCE_NOEUD_M] as const);
-  const aretes: Arete[] = [];
-  segments.forEach(({ a, b, voie, ligne }, i) => {
-    const [x0, x1, z0, z1] = el(boites, i);
-    const l2 = ecart(a, b) ** 2;
-    const coupes = new Set<number>([0, 1]);
-    segments.forEach(({ a: c, b: d }, j) => {
-      const [u0, u1, w0, w1] = el(boites, j);
-      if (i === j || u1 < x0 || u0 > x1 || w1 < z0 || w0 > z1) return;
-      // Une extrémité de l'autre segment posée sur celui-ci (jonction en T).
-      for (const p of [c, d]) {
-        const t = ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / l2;
-        if (t > 0 && t < 1 && ecart(p, { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }) <= TOLERANCE_NOEUD_M) coupes.add(t);
-      }
-      // Croisement franc.
-      const [rx, rz, sx, sz] = [b.x - a.x, b.z - a.z, d.x - c.x, d.z - c.z];
-      const den = rx * sz - rz * sx;
-      if (Math.abs(den) < 1e-9) return;
-      const t = ((c.x - a.x) * sz - (c.z - a.z) * sx) / den;
-      const u = ((c.x - a.x) * rz - (c.z - a.z) * rx) / den;
-      if (t > 0 && t < 1 && u > 0 && u < 1) coupes.add(t);
-    });
-    const ns = [...coupes].sort((p, q) => p - q).map((t) => noeud({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }));
-    ns.slice(1).forEach((n, k) => {
-      const m = el(ns, k);
-      if (m === n) return;
-      aretes.push({ a: m, b: n, voie, ligne });
-      parent[racine(m)] = racine(n);
-    });
+  /** Deux segments qui se croisent franchement partagent un nœud. */
+  const croiser = (i: number, j: number): void => {
+    const { a, b } = el(segments, i);
+    const { a: c, b: d } = el(segments, j);
+    const [rx, rz, sx, sz] = [b.x - a.x, b.z - a.z, d.x - c.x, d.z - c.z];
+    const den = rx * sz - rz * sx;
+    if (Math.abs(den) < 1e-9) return;
+    const t = ((c.x - a.x) * sz - (c.z - a.z) * sx) / den;
+    const u = ((c.x - a.x) * rz - (c.z - a.z) * rx) / den;
+    if (t <= 0 || t >= 1 || u <= 0 || u >= 1) return;
+    noeuds.ajouter(a.x + rx * t, a.z + rz * t, i, t, j, u);
+    parent[racine(i)] = racine(j);
+  };
+  // Balayage d'ouest en est : un segment n'est comparé qu'à ceux dont la boîte touche la sienne.
+  const boites = segments
+    .map(({ a, b }, i) => ({ i, x0: Math.min(a.x, b.x) - TOLERANCE_NOEUD_M, x1: Math.max(a.x, b.x) + TOLERANCE_NOEUD_M, z0: Math.min(a.z, b.z) - TOLERANCE_NOEUD_M, z1: Math.max(a.z, b.z) + TOLERANCE_NOEUD_M }))
+    .sort((p, q) => p.x0 - q.x0);
+  boites.forEach((p, k) => {
+    for (let m = k + 1; m < boites.length; m += 1) {
+      const q = el(boites, m);
+      if (q.x0 > p.x1) break;
+      if (q.z0 > p.z1 || q.z1 < p.z0) continue;
+      poserBouts(p.i, q.i);
+      poserBouts(q.i, p.i);
+      croiser(p.i, q.i);
+    }
   });
   const lignesDuReseau = new Map<number, Set<string>>();
-  for (const r of aretes) lignesDuReseau.set(racine(r.a), (lignesDuReseau.get(racine(r.a)) ?? new Set()).add(r.ligne.id));
-  return { noeuds, aretes, composante: racine, raccordees: new Set([...lignesDuReseau].flatMap(([r, ids]) => (ids.size > 1 ? [r] : []))) };
+  segments.forEach(({ ligne }, i) => {
+    lignesDuReseau.set(racine(i), (lignesDuReseau.get(racine(i)) ?? new Set()).add(ligne.id));
+  });
+  return { segments, noeuds, bouts, composante: racine, raccordees: new Set([...lignesDuReseau].flatMap(([r, ids]) => (ids.size > 1 ? [r] : []))) };
 }
 
-/** Un arrêt sur le réseau : un point d'une arête. */
+/** Un arrêt sur le réseau : un point d'un segment. */
 interface Arret {
-  readonly arete: Arete;
+  readonly segment: number;
   readonly p: PointScene;
   readonly d: number;
 }
 
-/** Le réseau et ses arrêts en graphe : chaque arête est coupée à ses arrêts, chacun devient un nœud (rendu dans l'ordre reçu). */
-function grapheAvec(r: Reseau, arrets: readonly Arret[]): { readonly noeuds: readonly PointScene[]; readonly voisins: readonly Lien[][]; readonly numeros: readonly number[] } {
-  const noeuds = [...r.noeuds];
-  const voisins: Lien[][] = noeuds.map(() => []);
-  const relier = (a: number, b: number, voie: number): void => {
-    const l = ecart(el(noeuds, a), el(noeuds, b));
-    el(voisins, a).push({ n: b, voie, l });
-    el(voisins, b).push({ n: a, voie, l });
-  };
-  const parArete = new Map<Arete, number[]>();
-  const numeros = arrets.map((s) => {
-    noeuds.push(s.p);
-    voisins.push([]);
-    parArete.set(s.arete, [...(parArete.get(s.arete) ?? []), noeuds.length - 1]);
-    return noeuds.length - 1;
-  });
-  for (const arete of r.aretes) {
-    const depart = el(noeuds, arete.a);
-    const suite = [arete.a, ...(parArete.get(arete) ?? []).sort((i, j) => ecart(depart, el(noeuds, i)) - ecart(depart, el(noeuds, j))), arete.b];
-    suite.slice(1).forEach((n, i) => {
-      relier(el(suite, i), n, arete.voie);
-    });
-  }
-  return { noeuds, voisins, numeros };
+/** Le réseau prêt à parcourir : les nœuds de chaque segment, dans l'ordre, et le rang de chaque nœud sur le ou les siens. */
+interface Graphe {
+  readonly reseau: Reseau;
+  readonly chaines: readonly (readonly number[])[];
+  readonly rang1: Int32Array;
+  readonly rang2: Int32Array;
 }
-type Graphe = ReturnType<typeof grapheAvec>;
 
-/** Le plus court chemin (en mètres) d'un nœud à tous les autres : longueurs, et le nœud et la voie d'où l'on vient (Dijkstra sur un petit graphe). */
-function plusCourts(g: Graphe, depart: number): { readonly dist: readonly number[]; readonly itineraire: (arrivee: number) => Etape[] } {
-  const dist = g.noeuds.map(() => Infinity);
-  const depuis = new Map<number, Lien>();
-  const fait = new Set<number>();
-  dist[depart] = 0;
-  for (;;) {
-    let u = -1;
-    for (let i = 0; i < dist.length; i += 1) if (Number.isFinite(el(dist, i)) && !fait.has(i) && (u < 0 || el(dist, i) < el(dist, u))) u = i;
-    if (u < 0) break;
-    fait.add(u);
-    for (const v of el(g.voisins, u)) {
-      const d = el(dist, u) + v.l;
-      if (d < el(dist, v.n) - 1e-9) {
-        dist[v.n] = d;
-        depuis.set(v.n, { n: u, voie: v.voie, l: v.l });
-      }
-    }
+function grapheDe(reseau: Reseau): Graphe {
+  const { seg1, t1, seg2, t2 } = reseau.noeuds;
+  const chaines: number[][] = reseau.segments.map(() => []);
+  for (let n = 0; n < seg1.length; n += 1) {
+    el(chaines, el(seg1, n)).push(n);
+    if (el(seg2, n) >= 0) el(chaines, el(seg2, n)).push(n);
   }
-  return {
-    dist,
-    itineraire: (arrivee) => {
-      const etapes: Etape[] = [];
-      for (let n = arrivee; ; ) {
-        const d = depuis.get(n);
-        etapes.unshift({ p: el(g.noeuds, n), voie: d?.voie ?? 0 });
-        if (d === undefined) return etapes;
-        n = d.n;
-      }
-    },
+  const [rang1, rang2] = [new Int32Array(seg1.length), new Int32Array(seg1.length)];
+  chaines.forEach((chaine, i) => {
+    const t = (n: number): number => (seg1[n] === i ? (t1[n] ?? 0) : (t2[n] ?? 0));
+    chaine.sort((p, q) => t(p) - t(q));
+    for (let k = 0; k < chaine.length; k += 1) {
+      const n = el(chaine, k);
+      if (seg1[n] === i) rang1[n] = k;
+      else rang2[n] = k;
+    }
+  });
+  return { reseau, chaines, rang1, rang2 };
+}
+
+/** Un tas binaire : le plus petit poids d'abord. */
+class Tas {
+  private readonly noeuds: number[] = [];
+  private readonly poids: number[] = [];
+  ajouter(n: number, p: number): void {
+    let i = this.noeuds.length;
+    while (i > 0) {
+      const haut = (i - 1) >> 1;
+      if (el(this.poids, haut) <= p) break;
+      this.noeuds[i] = el(this.noeuds, haut);
+      this.poids[i] = el(this.poids, haut);
+      i = haut;
+    }
+    this.noeuds[i] = n;
+    this.poids[i] = p;
+  }
+  retirer(): number | undefined {
+    const premier = this.noeuds[0];
+    const n = this.noeuds.pop();
+    const p = this.poids.pop();
+    const taille = this.noeuds.length;
+    if (n === undefined || p === undefined || taille === 0) return premier;
+    let i = 0;
+    for (;;) {
+      let bas = 2 * i + 1;
+      if (bas >= taille) break;
+      if (bas + 1 < taille && el(this.poids, bas + 1) < el(this.poids, bas)) bas += 1;
+      if (el(this.poids, bas) >= p) break;
+      this.noeuds[i] = el(this.noeuds, bas);
+      this.poids[i] = el(this.poids, bas);
+      i = bas;
+    }
+    this.noeuds[i] = n;
+    this.poids[i] = p;
+    return premier;
+  }
+}
+
+/** Le plus court itinéraire (en mètres) d'un nœud à un autre, ou null (A* : la distance à vol d'oiseau guide la recherche). */
+function plusCourt(g: Graphe, depart: number, arrivee: number): Etape[] | null {
+  const { noeuds, segments } = g.reseau;
+  const { x, z } = noeuds;
+  const [bx, bz] = [el(x, arrivee), el(z, arrivee)];
+  const dist = new Float64Array(x.length).fill(Infinity);
+  const depuis = new Int32Array(x.length).fill(-1);
+  const voies = new Float64Array(x.length);
+  const fait = new Uint8Array(x.length);
+  const tas = new Tas();
+  dist[depart] = 0;
+  tas.ajouter(depart, 0);
+  /** Les voisins de `u` sur un segment : le nœud d'avant et celui d'après. */
+  const voir = (u: number, segment: number, rang: number): void => {
+    const chaine = el(g.chaines, segment);
+    for (let k = rang - 1; k <= rang + 1; k += 2) {
+      const n = chaine[k];
+      if (n === undefined || fait[n] === 1) continue;
+      const d = (dist[u] ?? 0) + Math.hypot(el(x, n) - el(x, u), el(z, n) - el(z, u));
+      if (d >= (dist[n] ?? 0) - 1e-9) continue;
+      dist[n] = d;
+      depuis[n] = u;
+      voies[n] = el(segments, segment).voie;
+      tas.ajouter(n, d + Math.hypot(el(x, n) - bx, el(z, n) - bz));
+    }
   };
+  for (let u = tas.retirer(); u !== undefined && u !== arrivee; u = tas.retirer()) {
+    if (fait[u] === 1) continue;
+    fait[u] = 1;
+    voir(u, el(noeuds.seg1, u), g.rang1[u] ?? 0);
+    if (el(noeuds.seg2, u) >= 0) voir(u, el(noeuds.seg2, u), g.rang2[u] ?? 0);
+  }
+  if (!Number.isFinite(dist[arrivee])) return null;
+  const suite: Etape[] = [];
+  for (let n = arrivee; n >= 0; n = depuis[n] ?? -1) suite.unshift({ p: noeuds.point(n), voie: voies[n] ?? 0 });
+  // Une jonction a parfois plusieurs nœuds, à quelques centimètres : un seul reste, sans quoi le virage n'aurait pas la place de s'arrondir.
+  const etapes: Etape[] = [];
+  suite.forEach((e, i) => {
+    const avant = etapes[etapes.length - 1];
+    if (avant === undefined || ecart(avant.p, e.p) > TOLERANCE_NOEUD_M) etapes.push(e);
+    else if (i === suite.length - 1 && etapes.length > 1) etapes[etapes.length - 1] = { p: e.p, voie: avant.voie };
+  });
+  return etapes.length < 2 ? null : etapes;
 }
 
 // ── Destinations ────────────────────────────────────────────────────────────────────────────
 
 type Batiment = EntreeCirculation['batiments'][number];
 
-/** Le point de l'arête le plus proche de `p`. */
-function surArete(r: Reseau, arete: Arete, p: PointScene): Arret {
-  const { d, q } = plusProche(p, [el(r.noeuds, arete.a), el(r.noeuds, arete.b)]);
-  return { arete, p: q, d };
+/** La boîte du segment passe-t-elle à moins de `d` de `p` ? (Rejet rapide.) */
+const pres = ({ a, b }: Seg, p: PointScene, d: number): boolean =>
+  Math.min(a.x, b.x) <= p.x + d && Math.max(a.x, b.x) >= p.x - d && Math.min(a.z, b.z) <= p.z + d && Math.max(a.z, b.z) >= p.z - d;
+
+/** Le point du segment le plus proche de `p`. */
+function surSegment({ a, b }: Seg, segment: number, p: PointScene): Arret {
+  const { d, q } = plusProche(p, [a, b]);
+  return { segment, p: q, d };
 }
 
 /**
  * Où un tracteur s'arrête pour ce bâtiment : sur un chemin, au plus près de sa façade (15 m au plus) ; dans une serre qu'un chemin
  * traverse, sous le toit, au plus près de son milieu.
  */
-function desserte(r: Reseau, b: Batiment, aretes: readonly Arete[]): Arret | null {
+function desserte(b: Batiment, segments: readonly Seg[], utiles: readonly number[]): Arret | null {
   let dedans: Arret | null = null;
   let dehors: Arret | null = null;
   const emprise = rect(b.x, b.z, b.largeur, b.profondeur, b.angle);
@@ -530,20 +604,25 @@ function desserte(r: Reseau, b: Batiment, aretes: readonly Arete[]): Arret | nul
     const dz = Math.abs((p.x - b.x) * emprise.s + (p.z - b.z) * emprise.c) - emprise.hz;
     return Math.hypot(Math.max(0, dx), Math.max(0, dz));
   };
-  for (const arete of aretes) {
-    const [a, c] = [el(r.noeuds, arete.a), el(r.noeuds, arete.b)];
-    const milieu = surArete(r, arete, b);
+  const portee = Math.hypot(emprise.hx, emprise.hz) + DESSERTE_M;
+  for (const segment of utiles) {
+    const seg = el(segments, segment);
+    if (!pres(seg, b, portee)) continue;
+    const milieu = surSegment(seg, segment, b);
     if (dans(milieu.p.x, milieu.p.z, emprise)) {
       if (dedans === null || milieu.d < dedans.d) dedans = milieu;
       continue;
     }
-    // Trop loin pour desservir ce bâtiment : inutile de chercher la place exacte.
-    if (milieu.d > Math.hypot(emprise.hx, emprise.hz) + DESSERTE_M) continue;
-    const n = Math.max(1, Math.ceil(ecart(a, c)));
-    for (let i = 0; i <= n; i += 1) {
-      const p = { x: a.x + ((c.x - a.x) * i) / n, z: a.z + ((c.z - a.z) * i) / n };
+    if (milieu.d > portee) continue;
+    // Tous les mètres, de part et d'autre du point le plus proche du centre.
+    const { a, b: c } = seg;
+    const l = ecart(a, c);
+    const s0 = ecart(a, milieu.p);
+    for (let s = Math.max(0, s0 - portee); ; s = Math.min(l, s + 1)) {
+      const p = { x: a.x + ((c.x - a.x) * s) / l, z: a.z + ((c.z - a.z) * s) / l };
       const d = aFacade(p);
-      if (d <= DESSERTE_M && (dehors === null || d < dehors.d - 1e-6)) dehors = { arete, p, d };
+      if (d <= DESSERTE_M && (dehors === null || d < dehors.d - 1e-6)) dehors = { segment, p, d };
+      if (s >= l || s > s0 + portee) break;
     }
   }
   return dedans ?? dehors;
@@ -560,11 +639,13 @@ function placesDuMagasin(m: Batiment): PointScene[] {
 }
 
 /** Où quitter le réseau pour le magasin, et la place où s'arrêter : le plus court accès qui ne traverse rien (25 m au plus). */
-function accesMagasin(r: Reseau, m: Batiment, aretes: readonly Arete[], obstacles: readonly Rect[]): (Arret & { readonly place: PointScene }) | null {
+function accesMagasin(m: Batiment, segments: readonly Seg[], utiles: readonly number[], obstacles: readonly Rect[]): (Arret & { readonly place: PointScene }) | null {
   let meilleur: (Arret & { readonly place: PointScene }) | null = null;
+  const portee = Math.hypot(m.largeur, m.profondeur) / 2 + ARRET_MAGASIN_M + ACCES_MAGASIN_M;
+  const autour = utiles.filter((i) => pres(el(segments, i), m, portee));
   for (const place of placesDuMagasin(m)) {
-    for (const arete of aretes) {
-      const k = surArete(r, arete, place);
+    for (const segment of autour) {
+      const k = surSegment(el(segments, segment), segment, place);
       if (k.d <= ACCES_MAGASIN_M && (meilleur === null || k.d < meilleur.d - 1e-6) && segmentLibre(k.p, place, obstacles)) meilleur = { ...k, place };
     }
   }
@@ -641,27 +722,24 @@ export function genererCirculation(entree: EntreeCirculation, graine: string): C
   const routes = routesDe(lignes);
 
   // Les destinations : les bâtiments desservis par un chemin raccordé, et l'accès au magasin depuis le réseau d'où viennent les voitures.
-  const utiles = reseau.aretes.filter((a) => reseau.raccordees.has(reseau.composante(a.a)));
-  const chemins = utiles.filter((a) => a.ligne.nature === 'chemin');
-  const dessertes = entree.batiments.flatMap((b) => desserte(reseau, b, chemins) ?? []).slice(0, DESTINATIONS_MAX);
-  // Les bouts d'où l'on vient : ceux de la route la plus longue qui mène quelque part ; sans route, les bouts des chemins.
-  const nombreAretes = new Map<number, number>();
-  for (const a of reseau.aretes) for (const n of [a.a, a.b]) nombreAretes.set(n, (nombreAretes.get(n) ?? 0) + 1);
-  const noeudEn = (p: PointScene): number => reseau.noeuds.findIndex((q) => ecart(p, q) <= TOLERANCE_NOEUD_M);
-  const entrees = routes.length > 0 ? routes.map((r) => [el(r.points, 0), el(r.points, r.points.length - 1)].map(noeudEn).filter((n) => n >= 0)) : [reseau.noeuds.flatMap((_, n) => (nombreAretes.get(n) === 1 ? [n] : []))];
+  const { segments, noeuds, composante } = reseau;
+  const tous = segments.map((_, i) => i);
+  const utiles = tous.filter((i) => reseau.raccordees.has(composante(i)));
+  const chemins = utiles.filter((i) => el(segments, i).ligne.nature === 'chemin');
+  const dessertes = entree.batiments.flatMap((b) => desserte(b, segments, chemins) ?? []).slice(0, DESTINATIONS_MAX);
+  // Les bouts d'où l'on vient : ceux de la route la plus longue qui mène quelque part ; sans route, les bouts libres des chemins.
+  const finales = tous.flatMap((i) => el(reseau.bouts, i).map((x) => ({ ...x, segment: i, p: noeuds.point(x.n) })));
+  const entrees = routes.length > 0 ? routes.map((r) => [el(r.points, 0), el(r.points, r.points.length - 1)].flatMap((p) => finales.find((x) => ecart(p, x.p) <= TOLERANCE_NOEUD_M) ?? [])) : [finales.filter((x) => !x.joint)];
   const magasin = entree.batiments.find((b) => b.type === 'magasin');
-  const depuisEntree = new Set(entrees.flat().map((n) => reseau.composante(n)));
-  const carrossables = (routes.length > 0 ? reseau.aretes : utiles).filter((a) => depuisEntree.has(reseau.composante(a.a)));
-  const acces = magasin === undefined ? null : accesMagasin(reseau, magasin, carrossables, obstacles);
-  const graphe = grapheAvec(reseau, acces === null ? dessertes : [...dessertes, acces]);
+  const depuisEntree = new Set(entrees.flat().map((x) => composante(x.segment)));
+  const carrossables = (routes.length > 0 ? tous : utiles).filter((i) => depuisEntree.has(composante(i)));
+  const acces = magasin === undefined ? null : accesMagasin(magasin, segments, carrossables, obstacles);
+  // Chaque arrêt devient un nœud de son segment.
+  const numeros = [...dessertes, ...(acces === null ? [] : [acces])].map(({ segment, p }) => noeuds.ajouter(p.x, p.z, segment, ecart(el(segments, segment).a, p) / ecart(el(segments, segment).a, el(segments, segment).b)));
+  const graphe = grapheDe(reseau);
 
   // Tracteurs : le plus court trajet entre deux destinations, tirées sans remise tant qu'il en reste.
-  const itineraires = dessertes.map((_, i) => plusCourts(graphe, el(graphe.numeros, i)));
-  const paires = dessertes.flatMap((_, i) => dessertes.slice(i + 1).flatMap((_d, k) => {
-    const j = i + 1 + k;
-    const d = el(el(itineraires, i).dist, el(graphe.numeros, j));
-    return Number.isFinite(d) && d >= TRAJET_MIN_M ? [[i, j] as const] : [];
-  }));
+  const paires = dessertes.flatMap((s, i) => dessertes.slice(i + 1).flatMap((t, k) => (composante(s.segment) === composante(t.segment) && ecart(s.p, t.p) >= TRAJET_MIN_M ? [[i, i + 1 + k] as const] : [])));
   let restantes = [...paires];
   const departTracteurs = hasard();
   for (let k = 0; k < nTracteurs && paires.length > 0; k += 1) {
@@ -671,7 +749,9 @@ export function genererCirculation(entree: EntreeCirculation, graine: string): C
     const id = `chemin-${paire.join('-')}`;
     let t = trajets.find((x) => x.id === id);
     if (t === undefined) {
-      t = allerRetour(id, 'chemin', el(itineraires, paire[0]).itineraire(el(graphe.numeros, paire[1])), obstacles, [5, 5]);
+      const itineraire = plusCourt(graphe, el(numeros, paire[0]), el(numeros, paire[1]));
+      if (itineraire === null) continue;
+      t = allerRetour(id, 'chemin', itineraire, obstacles, [5, 5]);
       trajets.push(t);
     }
     vehicules.push({ id: `tracteur-${String(k)}`, sorte: 'tracteur', trajet: id, vitesse: VITESSE_TRACTEUR, decalage: (departTracteurs + k / nTracteurs) * dureeCycle(t, VITESSE_TRACTEUR), versMagasin: false, teinte: teinte() });
@@ -679,13 +759,13 @@ export function genererCirculation(entree: EntreeCirculation, graine: string): C
 
   // Voitures du magasin : du bord de la ferme à la place devant la façade, et retour. Deux au plus, à un demi-tour de cycle l'une de l'autre.
   if (acces !== null) {
-    const { dist, itineraire } = plusCourts(graphe, el(graphe.numeros, dessertes.length));
-    const atteints = entrees.map((bouts) => bouts.filter((n) => Number.isFinite(el(dist, n)))).find((bouts) => bouts.length > 0) ?? [];
+    const ici = composante(acces.segment);
+    const atteints = entrees.map((bouts) => bouts.filter((x) => composante(x.segment) === ici)).find((bouts) => bouts.length > 0) ?? [];
     // Sans route, on vient du bout de chemin le plus éloigné ; par la route, d'un de ses deux bouts.
-    const depart = routes.length > 0 ? atteints[Math.floor(hasard() * atteints.length)] : [...atteints].sort((a, b) => el(dist, b) - el(dist, a))[0];
-    if (depart !== undefined) {
-      const versLeBord = itineraire(depart);
-      const etapes: Etape[] = versLeBord.map((x, i) => ({ p: x.p, voie: versLeBord[i + 1]?.voie ?? 0 })).reverse();
+    const loin = (x: { readonly p: PointScene }): number => ecart(x.p, acces.p);
+    const depart = routes.length > 0 ? atteints[Math.floor(hasard() * atteints.length)] : [...atteints].sort((p, q) => loin(q) - loin(p))[0];
+    const etapes = depart === undefined ? null : plusCourt(graphe, depart.n, el(numeros, dessertes.length));
+    if (etapes !== null) {
       const t = allerRetour('magasin', 'magasin', [...etapes, { p: acces.place, voie: 0 }], obstacles, [4, 8], true);
       trajets.push(t);
       const vitesse = VITESSE_VOITURE - 0.5;

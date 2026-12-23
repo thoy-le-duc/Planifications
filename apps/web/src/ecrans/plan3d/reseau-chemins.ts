@@ -44,29 +44,29 @@ export function lignesDe(chemins: readonly CheminScene[]): LigneVoie[] {
 
 /** Le point de la ligne le plus proche de `p`, et sa distance. */
 export function plusProche(p: PointScene, points: readonly PointScene[]): { readonly d: number; readonly q: PointScene } {
-  let meilleur = { d: Infinity, q: p };
+  let [d2, qx, qz] = [Infinity, p.x, p.z];
   for (let i = 0; i + 1 < points.length; i += 1) {
     const a = el(points, i);
     const b = el(points, i + 1);
     const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
     const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / l2));
-    const q = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
-    const d = ecart(p, q);
-    if (d < meilleur.d) meilleur = { d, q };
+    const x = a.x + (b.x - a.x) * t;
+    const z = a.z + (b.z - a.z) * t;
+    const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+    if (d < d2) [d2, qx, qz] = [d, x, z];
   }
-  return meilleur;
+  return { d: Math.sqrt(d2), q: { x: qx, z: qz } };
 }
 
-/** Un bout à moins de 3 m de l'axe d'une autre ligne la rejoint ; un bout qui touche le bord d'une ligne large (une route) aussi. */
+/** Un bout à moins de 3 m du bord d'une autre ligne la rejoint. */
 const RACCORD_M = 3;
-const TOUCHE_BORD_M = 0.5;
 
 /** Où le bout `p` se raccorde parmi `autres` : le point le plus proche sur leur axe, ou null. */
 export function raccord(p: PointScene, autres: readonly LigneVoie[]): { readonly d: number; readonly q: PointScene; readonly ligne: LigneVoie } | null {
   let meilleur: { d: number; q: PointScene; ligne: LigneVoie } | null = null;
   for (const ligne of autres) {
     const k = plusProche(p, ligne.points);
-    if (k.d < Math.max(RACCORD_M, ligne.largeur / 2 + TOUCHE_BORD_M) && (meilleur === null || k.d < meilleur.d)) meilleur = { ...k, ligne };
+    if (k.d < ligne.largeur / 2 + RACCORD_M && (meilleur === null || k.d < meilleur.d)) meilleur = { ...k, ligne };
   }
   return meilleur;
 }

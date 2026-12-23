@@ -36,7 +36,7 @@ import { opaciteBache, piecesDetail, serreAutour } from './detail-abris.ts';
 import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limitesDeBandes } from './formes.ts';
 import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
 import type { Lumiere } from './lumiere.ts';
-import { BACHE, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
+import { ASPHALTE, BACHE, GRAVIER, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
 import { geometrieTerrain, repeindrePlanches } from './terrain-3d.ts';
 import { useQualite3d } from './qualite-hook.ts';
 import { cleMatiereBache, fixerCielReflete, matiereBache, matiereSol } from './matieres-3d.ts';
@@ -381,9 +381,8 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres, familles }: { r
 export function appelsHorsPlants(scene: Scene, avecEtats = true, supplement = 0): number {
   const serres = scene.batiments.filter((b) => b.forme !== 'volume');
   const volumes = scene.batiments.length - serres.length;
-  // T133 : une couche par matière (./voirie.ts) : trois pour une route (enrobé, axe, bas-côtés), une pour un chemin, une pour un passage.
-  const natures = new Set((scene.chemins ?? []).flatMap((c) => (c.segments.length > 0 ? [c.nature ?? 'chemin'] : [])));
-  const chemins = natures.size + (natures.has('route') ? 2 : 0);
+  // T133 : toute la voirie, un InstancedMesh (./Voirie3d.tsx).
+  const chemins = scene.chemins?.some((c) => c.segments.length > 0) ? 1 : 0;
   // T58 : ouvrants relevés et portes ouvertes des serres, un InstancedMesh.
   const ouvrants = panneauxOuverts(serres).length > 0 ? 1 : 0;
   // T103 : lueur du chauffage et voile tiré, un seul InstancedMesh, seulement s'il y en a.
@@ -443,8 +442,12 @@ function panneauxOuverts(serres: readonly BatimentScene[]): PanneauOuvert[] {
   return panneaux;
 }
 
-/** T58 : les ouvrants et les portes ouverts des abris, en UN InstancedMesh (géométrie de la boîte unité des murs). */
-function Panneaux({ panneaux }: { readonly panneaux: readonly PanneauOuvert[] }) {
+/** T133 : sans le morceau de la ferme animée, les routes (gris) ou les chemins (gravier) en bandes simples ; un passage ne se dessine pas. */
+const bandesSimples = (scene: Scene, route: boolean): PanneauOuvert[] =>
+  (scene.chemins ?? []).flatMap((c) => (c.nature === 'piste' || (c.nature === 'route') !== route ? [] : c.segments.map((g) => ({ x: g.cx, y: route ? 0.04 : 0.02, z: g.cz, angle: g.angle, ex: c.largeur, ey: 0.05, ez: g.longueur + c.largeur }))));
+
+/** T58 : les ouvrants et les portes ouverts des abris (T133 : ou des bandes de chemin), en UN InstancedMesh (géométrie de la boîte unité des murs). */
+function Panneaux({ panneaux, couleur = COULEURS_SERRES_3D.ouverte }: { readonly panneaux: readonly PanneauOuvert[]; readonly couleur?: string | number }) {
   const invalider = useThree((s) => s.invalidate);
   const forme = useMemo(() => geometrieMurs(), []);
   useEffect(() => () => {
@@ -467,7 +470,7 @@ function Panneaux({ panneaux }: { readonly panneaux: readonly PanneauOuvert[] })
   if (panneaux.length === 0) return null;
   return (
     <instancedMesh key={panneaux.length} ref={m} args={[forme, undefined, panneaux.length]} frustumCulled={false}>
-      <meshLambertMaterial color={COULEURS_SERRES_3D.ouverte} />
+      <meshLambertMaterial color={couleur} />
     </instancedMesh>
   );
 }
@@ -1856,6 +1859,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // T118 : les véhicules et les éclairages de nuit (graine fixe par ferme : mêmes trajets à chaque ouverture).
   // Le morceau de la ferme animée se charge après la première image (le morceau de la vue garde son budget de poids).
   const [animee, setAnimee] = useState<FermeAnimee | null>(null);
+  const [sansAnimation, setSansAnimation] = useState(false);
+  const [routesSimples, cheminsSimples] = useMemo(() => [true, false].map((route) => (sansAnimation && geometrie !== null ? bandesSimples(geometrie, route) : [])) as [PanneauOuvert[], PanneauOuvert[]], [sansAnimation, geometrie]);
   useEffect(() => {
     if (!premiereImage) return undefined;
     let actif = true;
@@ -1864,7 +1869,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         if (actif) setAnimee(m);
       })
       .catch(() => {
-        /* Sans le morceau (hors ligne avant tout précache), la ferme reste sans véhicules ni éclairages de nuit : le décor attend. */
+        // Sans le morceau (hors ligne avant tout précache), ni véhicules, ni éclairages, ni décor : les routes et les chemins, eux, restent.
+        if (actif) setSansAnimation(true);
       });
     return () => {
       actif = false;
@@ -1920,6 +1926,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         {animee !== null && calques.arrosage && <animee.Vivante serres={(batimentsDessines ?? geometrie).batiments} nuit={lumiere.nuit} />}
         {animee !== null && <animee.Toiture3d batiments={(batimentsDessines ?? geometrie).batiments} couleurs={couleursSerres} plancheChoisie={surbrillance !== null || plancheActive !== null} belle={qualite.parametres.ombres} />}
+        <Panneaux panneaux={routesSimples} couleur={ASPHALTE} />
+        <Panneaux panneaux={cheminsSimples} couleur={GRAVIER} />
         {animee !== null && <animee.Voirie3d scene={geometrie} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Decor3d scene={geometrie} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
@@ -2005,7 +2013,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
               {zoneChoisie !== null && <p>Vue sur la zone {zoneChoisie}</p>}
             </div>
           )}
-          <canvas key={cleToile} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-vehicules={nbVehicules} data-vehicule="" data-animation="figee" data-eclairages={lumiere.nuit ? 'allumes' : 'eteints'} data-lampadaires={eclairages.lampadaires.length} data-fenetres={eclairages.fenetres.length} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
+          <canvas key={cleToile} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-chemins-simples={routesSimples.length + cheminsSimples.length} data-vehicules={nbVehicules} data-vehicule="" data-animation="figee" data-eclairages={lumiere.nuit ? 'allumes' : 'eteints'} data-lampadaires={eclairages.lampadaires.length} data-fenetres={eclairages.fenetres.length} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
           <CouchePastilles pastilles={pastillesAffichees} actif={plancheActive} couche={couchePastilles} />
           {calques.travaux && <Suspense><TravauxDifferes travaux={jour.travaux} actif={travailActif} surChoisir={choisirTravail} erreur={erreurTravaux} /></Suspense>}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && <Suspense><VannesDifferees porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheVannes} surEtat={surEtatVannes} jour={lundi} instant={soleil.instantMs} afficherVannes={calques.vannes} afficherDar={calques.travaux} afficherArrosage={calques.arrosage} emplacementFiltre={emplacements.vannes} /></Suspense>}

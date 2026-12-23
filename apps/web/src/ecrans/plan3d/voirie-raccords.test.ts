@@ -1,7 +1,7 @@
-/** T133 : ce qui se raccorde se voit raccordé, et aucun mât n'est planté sur une route. Ferme fictive, repère de la scène. */
+/** T133 : ce qui se raccorde se voit raccordé, et reste rapide sur un grand réseau. Ferme fictive, repère de la scène. */
 import { describe, expect, it } from 'vitest';
-import { genererEclairages } from './eclairages.ts';
-import { el, lignesDe, plusProche } from './reseau-chemins.ts';
+import { genererCirculation } from './circulation.ts';
+import { el, lignesDe } from './reseau-chemins.ts';
 import type { CheminScene, PointScene } from './scene.ts';
 import { couchesVoirie } from './voirie.ts';
 
@@ -22,16 +22,32 @@ describe('T133 : raccords', () => {
     const pts = [{ x: 0, z: 0 }, { x: 40, z: 0 }, { x: 40, z: -25 }, { x: 10, z: -30 }];
     for (const [i, p] of (lignesDe([chemin('l', 'chemin', 3, pts)])[0]?.points ?? []).entries()) expect(Math.hypot(p.x - el(pts, i).x, p.z - el(pts, i).z)).toBeLessThan(1e-9);
   });
-  it('un bout à 2 m de l’axe, ou au bord de la route, est prolongé jusqu’à l’axe ; à 12 m, non', () => {
-    expect(longueurGravier(2)).toBeCloseTo(60, 6);
-    expect(longueurGravier(3)).toBeCloseTo(60, 6);
-    expect(longueurGravier(12)).toBeCloseTo(48, 6);
+  it('les 3 m se comptent depuis le bord : arrêté à 2,5 m du bord d’une route de 6 m, le gravier va jusqu’à l’axe, sans trou ; à 3,5 m, non', () => {
+    for (const x0 of [2, 3, 5.5]) expect(longueurGravier(x0), String(x0)).toBeCloseTo(60, 6);
+    for (const x0 of [6.5, 12]) expect(longueurGravier(x0), String(x0)).toBeCloseTo(60 - x0, 6);
   });
-  it('aucun lampadaire sur une route ni sur un chemin, aucun le long d’un passage', () => {
-    const chemins = [ROUTE, chemin('a', 'chemin', 4, [{ x: 0, z: 4 }, { x: 60, z: 4 }]), chemin('b', 'chemin', 4, [{ x: 0, z: -19 }, { x: 60, z: -19 }])];
-    const { lampadaires } = genererEclairages({ volumes: [], batiments: [], chemins });
-    expect(lampadaires.length).toBeGreaterThan(4);
-    for (const l of lampadaires) for (const c of lignesDe(chemins)) expect(plusProche(l, c.points).d).toBeGreaterThan(c.largeur / 2);
-    expect(genererEclairages({ volumes: [], batiments: [], chemins: [chemin('p', 'piste', 3, [{ x: 0, z: 0 }, { x: 90, z: 0 }])] }).lampadaires).toEqual([]);
+  it('arrêté à 2,5 m du bord de la route : une voiture va au magasin et un tracteur roule', () => {
+    const bat = (id: string, type: 'magasin' | 'hangar', x: number, z: number) => ({ id, nom: id, type, x, z, largeur: 10, profondeur: 10, angle: 0 });
+    const c = genererCirculation({ socles: [], volumes: [], batiments: [bat('m', 'magasin', 60, 14), bat('h', 'hangar', 30, -12)], chemins: [ROUTE, chemin('a', 'chemin', 4, [{ x: 5.5, z: 0 }, { x: 70, z: 0 }])] }, 'g');
+    expect(c.vehicules.some((v) => v.versMagasin)).toBe(true);
+    expect(c.vehicules.some((v) => v.sorte === 'tracteur')).toBe(true);
+  });
+
+  it('200 chemins croisés (10 000 croisements), 12 bâtiments : moins de 50 ms, tracteurs compris', () => {
+    const chemins = Array.from({ length: 100 }, (_, i) => i * 10).flatMap((d, i) => [
+      chemin(`h${String(i)}`, 'chemin', 3, [{ x: -5, z: d }, { x: 995, z: d }]),
+      chemin(`v${String(i)}`, 'chemin', 3, [{ x: d, z: -5 }, { x: d, z: 995 }]),
+    ]);
+    const batiments = Array.from({ length: 12 }, (_, i) => ({ id: `b${String(i)}`, nom: `b${String(i)}`, type: i === 0 ? ('magasin' as const) : ('hangar' as const), x: 45 + (i % 4) * 300, z: 45 + Math.floor(i / 4) * 400, largeur: 4, profondeur: 4, angle: 0 }));
+    // Le meilleur de 25 : code chaud, et la machine de test peut être occupée ; le calcul, lui, ne change pas.
+    let meilleur = Infinity;
+    let vehicules = 0;
+    for (let k = 0; k < 25; k += 1) {
+      const t0 = performance.now();
+      vehicules = genererCirculation({ socles: [], volumes: [], batiments, chemins }, 'g').vehicules.length;
+      meilleur = Math.min(meilleur, performance.now() - t0);
+    }
+    expect(vehicules).toBeGreaterThanOrEqual(4);
+    expect(meilleur).toBeLessThan(50);
   });
 });

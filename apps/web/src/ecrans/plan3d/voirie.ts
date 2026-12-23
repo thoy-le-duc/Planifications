@@ -1,6 +1,6 @@
 /**
- * T133 — ce qui se voit des routes, des chemins et des passages, en boîtes plates rangées par matière (un InstancedMesh chacune,
- * ./Voirie3d.tsx) : route en enrobé avec son axe en pointillés et ses bas-côtés d'herbe, chemin en gravier clair, passage en deux traces de
+ * T133 — ce qui se voit des routes, des chemins et des passages, en boîtes plates rangées par matière, de la plus basse à la plus haute (dessinées
+ * ensemble par ./Voirie3d.tsx) : route en enrobé avec son axe en pointillés et ses bas-côtés d'herbe, chemin en gravier clair, passage en deux traces de
  * roues dans l'herbe. Chaque matière a sa hauteur : aux jonctions, la route passe par-dessus sans scintiller. Un bout raccordé
  * (./reseau-chemins.ts) se prolonge jusqu'à l'axe de l'autre. Pur : ni React ni three. Contrat : ./voirie-3d.test.ts.
  */
@@ -126,5 +126,5 @@ export function couchesVoirie(chemins: readonly CheminScene[]): CoucheVoirie[] {
       virages('gravier', points, l.largeur);
     }
   }
-  return [...boites].map(([matiere, b]) => ({ matiere, couleur: MATIERES[matiere].couleur, boites: b }));
+  return [...boites].sort(([a], [b]) => MATIERES[a].dessus - MATIERES[b].dessus).map(([matiere, b]) => ({ matiere, couleur: MATIERES[matiere].couleur, boites: b }));
 }
