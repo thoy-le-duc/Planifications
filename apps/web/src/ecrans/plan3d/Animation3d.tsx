@@ -113,6 +113,8 @@ export interface ProprietesAnimation3d {
   readonly nuit: boolean;
   /** La lecture de la saison tourne : les véhicules sont suspendus (aucune image d'animation en plus de celles du déroulé). */
   readonly suspendu: boolean;
+  /** La pièce est entièrement à l'écran (./FermeAnimee.tsx) : l'animation commence là, et se dit. */
+  readonly montree?: boolean;
 }
 
 /** Positions locales (latéral, longitudinal, hauteur) des quatre feux d'un modèle : phares puis feux arrière, calculées une fois. */
@@ -143,7 +145,7 @@ const HAUTEUR_VOIE_M = 0.09;
 /** Écart minimal (ms) entre deux écritures de la position témoin sur la toile (lue par les tests). */
 const ECART_TEMOIN_MS = 250;
 
-export function Animation3d({ circulation, circulationAffichee, eclairages, nuit, suspendu }: ProprietesAnimation3d): ReactElement | null {
+export function Animation3d({ circulation, circulationAffichee, eclairages, nuit, suspendu, montree = true }: ProprietesAnimation3d): ReactElement | null {
   const invalider = useThree((s) => s.invalidate);
   const toile = useThree((s) => s.gl.domElement);
   const vehicules = useMemo<readonly Vehicule[]>(() => (circulationAffichee ? circulation.vehicules : []), [circulation, circulationAffichee]);
@@ -179,10 +181,12 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
   const dernierGeste = useRef(0);
   const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
   const figee = useRef(true);
+  /** Les véhicules ont roulé au moins une fois. */
+  const aRoule = useRef(false);
   const dernierTemoin = useRef(-Infinity);
   const etat = useRef<EtatVehicule>({ x: 0, z: 0, cap: 0 });
   const temoin = useRef<EtatVehicule>({ x: 0, z: 0, cap: 0 });
-  const actif = vehicules.length > 0;
+  const actif = montree && vehicules.length > 0;
 
   /** Pose tout ce qui dépend de l'horloge : les véhicules, leurs feux et leurs halos. Aucune allocation, et seules les instances qui bougent sont renvoyées à la carte. */
   const poser = (t: number): void => {
@@ -355,7 +359,7 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
   // La lecture de la saison s'arrête : les véhicules repartent si le dernier geste est récent (une image les relance).
   useEffect(() => {
     if (!suspendu) invalider();
-  }, [suspendu, invalider]);
+  }, [suspendu, montree, invalider]);
 
   useFrame(() => {
     if (minuteur.current !== null) {
@@ -379,7 +383,9 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
       }
     }
     figee.current = !encore;
-    ecrireDonnee(toile, 'animation', encore ? 'active' : 'figee');
+    aRoule.current ||= encore;
+    // « figee » dit que plus rien ne bougera sans un geste : jamais avant la première course, encore à venir.
+    if (montree && (aRoule.current || !actif)) ecrireDonnee(toile, 'animation', encore ? 'active' : 'figee');
     if (!encore) return;
     // Prochaine image : environ 30 par seconde, jamais comptée pour la qualité (comme le balancement des plants).
     const suivante = (): void => {

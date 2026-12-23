@@ -23,7 +23,7 @@ const posees = new WeakSet<Scene>();
  * Une pièce : montée cachée, ses programmes préparés, puis montrée maillage par maillage, un par image et un temps libre entre deux.
  * `directe` : montrée tout de suite.
  */
-function Piece({ directe, auRepos, surPosee, children }: { readonly directe: boolean; readonly auRepos: AuRepos; readonly surPosee: () => void; readonly children: ReactNode }): ReactElement {
+function Piece({ directe, auRepos, surPosee, children }: { readonly directe: boolean; readonly auRepos: AuRepos; /** Vrai : montrée ; faux : retirée. */ readonly surPosee: (montree: boolean) => void; readonly children: ReactNode }): ReactElement {
   const lire = useThree((s) => s.get);
   const groupe = useRef<Group>(null);
   /** Un maillage vient d'être montré : la suite attend son image. */
@@ -41,7 +41,7 @@ function Piece({ directe, auRepos, surPosee, children }: { readonly directe: boo
       if (!actif) return;
       const m = caches.shift();
       if (m === undefined) {
-        surPosee();
+        surPosee(true);
         return;
       }
       m.visible = true;
@@ -73,7 +73,7 @@ function Piece({ directe, auRepos, surPosee, children }: { readonly directe: boo
       actif = false;
       renoncer();
       // Retirée en cours de pose (un calque décoché) : la suivante n'attend pas.
-      surPosee();
+      surPosee(false);
     };
     // Au montage seulement : `surPosee` et `auRepos` ne changent pas de sens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -158,16 +158,19 @@ export interface ProprietesFermeAnimee extends ProprietesAnimation3d {
   /** Les trajets et les éclairages sont prêts. */
   readonly prete: boolean;
   readonly auRepos: AuRepos;
+  /** Les véhicules et les éclairages sont à l'écran, ou n'y sont plus : la vue ne les annonce qu'alors. */
+  readonly surAnimation?: (montree: boolean) => void;
 }
 
-export function FermeAnimee({ scene, semaine = 0, abris, etats, belle, prete, auRepos: auxTempsLibres, ...animation }: ProprietesFermeAnimee): ReactElement {
+export function FermeAnimee({ scene, semaine = 0, abris, etats, belle, prete, auRepos: auxTempsLibres, surAnimation, ...animation }: ProprietesFermeAnimee): ReactElement {
   const auRepos = useTempsCalmes(auxTempsLibres, semaine, animation.suspendu);
   const [directe] = useState(() => posees.has(scene));
+  const [animationPosee, setAnimationPosee] = useState(directe);
   const pieces: readonly (ReactElement | null)[] = [
     (scene.chemins ?? []).length > 0 ? <Voirie3d key="voirie" scene={scene} belle={belle} /> : null,
     <Decor3d key="decor" scene={scene} belle={belle} />,
     etats ? <Vivante key="vivante" serres={abris.batiments} nuit={animation.nuit} /> : null,
-    prete ? <Animation3d key="animation" {...animation} /> : null,
+    prete ? <Animation3d key="animation" {...animation} montree={animationPosee} /> : null,
   ];
   /** Combien de places sont ouvertes, et si la dernière pièce montée est posée. */
   const [{ ouvertes, posee }, setAvancee] = useState({ ouvertes: directe ? pieces.length : 0, posee: true });
@@ -182,10 +185,19 @@ export function FermeAnimee({ scene, semaine = 0, abris, etats, belle, prete, au
   const surPosee = useCallback(() => {
     setAvancee((a) => ({ ...a, posee: true }));
   }, []);
+  const surAnimationPosee = useCallback((montree: boolean) => {
+    setAnimationPosee(montree);
+    surPosee();
+  }, [surPosee]);
+  const animationMontree = prete && animationPosee;
+  useLayoutEffect(() => {
+    surAnimation?.(animationMontree);
+    return () => surAnimation?.(false);
+  }, [animationMontree, surAnimation]);
   return (
     <>
       {pieces.slice(0, ouvertes).map((p) => p !== null && (
-        <Piece key={p.key} directe={directe} auRepos={auRepos} surPosee={surPosee}>
+        <Piece key={p.key} directe={directe} auRepos={auRepos} surPosee={p.key === 'animation' ? surAnimationPosee : surPosee}>
           {p}
         </Piece>
       ))}

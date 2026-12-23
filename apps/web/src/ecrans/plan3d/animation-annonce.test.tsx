@@ -84,8 +84,8 @@ async function monter(circulation: Circulation) {
 it('un geste retient la pièce : ni véhicule annoncé ni « figee » ; au calme elle arrive, roule 10 s, puis se fige', async () => {
   expect(ROULE.vehicules.length).toBeGreaterThan(0);
   const b = await monter(ROULE);
-  document.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, buttons: 1 }));
   await b.montrer();
+  document.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, buttons: 1 }));
   await b.passer(2000);
   expect(b.surAnimation).not.toHaveBeenCalledWith(true);
   expect(b.toile.dataset.animation).toBeUndefined();
@@ -106,7 +106,7 @@ it('un geste retient la pièce : ni véhicule annoncé ni « figee » ; au calme
 it('arrivée pendant la lecture de la saison : pas « figee » avant d’avoir roulé une première fois', async () => {
   const b = await monter(ROULE);
   await b.montrer(true);
-  await b.passer(15_000);
+  await b.passer(45_000); // Une étape toutes les 3 s au plus : la semaine ne change pas.
   expect(b.surAnimation).toHaveBeenLastCalledWith(true);
   expect(b.toile.dataset.animation).not.toBe('figee');
   await b.montrer(false);
