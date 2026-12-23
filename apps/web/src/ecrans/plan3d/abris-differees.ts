@@ -6,6 +6,7 @@
  */
 import type { ReactNode } from 'react';
 import type { ProprietesAbris3d } from './Abris3d.tsx';
+import type { ProprietesAPlacer } from './APlacer.tsx';
 import type { ProprietesChoixPlanche } from './ChoixPlanche.tsx';
 import type { ProprietesPanneauTravaux3d } from './PanneauTravaux.tsx';
 
@@ -13,6 +14,9 @@ export const chargerAbris3d = (): Promise<{ default: (p: ProprietesAbris3d) => R
 
 /** T119 : de même pour le choix d'une planche (fiche, besoins, saisie) : un seul relais, moins de texte dans le morceau 3D. */
 export const chargerChoixPlanche = (): Promise<{ default: (p: ProprietesChoixPlanche) => ReactNode }> => import('./ChoixPlanche.tsx').then((m) => ({ default: m.ChoixPlanche }));
+
+/** T122c : la liste « À placer » du tiroir, à la demande elle aussi (seulement quand il reste une zone à placer). */
+export const chargerAPlacer = (): Promise<{ default: (p: ProprietesAPlacer) => ReactNode }> => import('./APlacer.tsx').then((m) => ({ default: m.APlacer }));
 
 /** T119 : le panneau « Travaux du jour » (calque décoché à l'ouverture) sort aussi du morceau 3D, qui garde sa marge. */
 export const chargerTravaux3d = (): Promise<{ default: (p: ProprietesPanneauTravaux3d) => ReactNode }> => import('./PanneauTravaux.tsx').then((m) => ({ default: m.PanneauTravaux3d }));
