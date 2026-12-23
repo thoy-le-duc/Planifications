@@ -45,16 +45,27 @@ export function structureDetaillee(b: SerrePosee): StructureDetaillee | null {
     profondeur: mm(e.fin - e.debut),
   });
   const lignesPoteaux = Array.from({ length: nefs - 1 }, (_, i) => mm(-b.largeurM / 2 + (i + 1) * largeur));
+  const pans = emprise.bandes.map((p) => pan(p.chapelle, p.chapelle, p));
+  const [ouest, est] = [-b.largeurM / 2, b.largeurM / 2];
+  // Bords compris, au millimètre.
+  const tient = (p: PanDeSerre, x: number, z: number): boolean => Math.abs(x - p.x) <= p.largeur / 2 + 0.001 && Math.abs(z - p.z) <= p.profondeur / 2 + 0.001;
+  const memeEtendue = (p: PanDeSerre): boolean => pans.some((q) => q.nef === p.nef + 1 && q.z === p.z && q.profondeur === p.profondeur);
   return {
     nefs,
+    pans,
+    pieces: {
+      poteaux: [ouest, ...lignesPoteaux, est].flatMap((x) => rangeesPoteaux.filter((z) => pans.some((p) => tient(p, x, z))).map((z) => [x, z] as const)),
+      // Une gouttière à l'ouest de chaque pan, et à l'est si son voisin n'a pas déjà la même.
+      gouttieres: nefs === 1 ? [] : pans.flatMap((p) => (memeEtendue(p) ? [-1] : [-1, 1]).map((s) => [p.x + (s * p.largeur) / 2, p.z, p.profondeur] as const)),
+      sols: allees.flatMap((z, i) => pans.filter((p) => tient(p, p.x, z)).map((p) => [p.x, z, p.largeur, detail.allees_m[i] ?? 0] as const)),
+    },
     lignesPoteaux,
     rangeesPoteaux,
-    gouttieres: nefs === 1 ? [] : [-b.largeurM / 2, ...lignesPoteaux, b.largeurM / 2],
+    gouttieres: nefs === 1 ? [] : [ouest, ...lignesPoteaux, est],
     serreModule: nefs > 1,
     allees,
     largeurAllee: allee,
     largeursAllees: detail.allees_m,
-    pans: emprise.bandes.map((p) => pan(p.chapelle, p.chapelle, p)),
     parties: emprise.parties.map((p) => pan(p.chapelleDebut, p.chapelleFin, p)),
     contour: emprise.contour.map((p) => {
       const q = depuisRepereZone(b, p);

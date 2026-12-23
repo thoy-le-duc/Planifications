@@ -35,7 +35,7 @@ export function boitesDeScene(scene: Pick<Scene, 'socles' | 'batiments'>, epaiss
   return [
     ...scene.socles.flatMap((s) => {
       const serre = scene.batiments.find((b) => b.id === s.batimentId);
-      return (serre?.pans === undefined ? [s] : partiesDe(serre)).map((r) => ({ zoneId: s.id, ...boite(r, -epaisseurSocle, 0) }));
+      return (serre === undefined ? [s] : partiesDe(serre)).map((r) => ({ zoneId: s.id, ...boite(r, -epaisseurSocle, 0) }));
     }),
     ...scene.batiments.flatMap((b) => partiesDe(b).map((r) => ({ zoneId: b.zoneId !== null && zones.has(b.zoneId) ? b.zoneId : '', batimentId: b.id, ...boite(r, 0, b.hauteur) }))),
   ];

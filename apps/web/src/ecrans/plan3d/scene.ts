@@ -17,7 +17,7 @@ import { depuisRepereZone, repereZone, versRepereZone, type RepereZone } from '@
 import type { BatimentPlan, CheminPlan, CleFamille, LigneEmplacementPlan, LigneZonePlan, Plan, PointPlan, SemainePlan } from '../plan/calculs.ts';
 import { COULEUR_ESTOMPEE, COULEURS, FAMILLES } from '../../ui/jetons.ts';
 import { TERRE_VIDE, enTexte } from './palette-3d.ts';
-import { structureDeSerre, structureSansGrille as SANS_STRUCTURE, type PanDeSerre } from './structure-serre.ts';
+import { structureDeSerre, structureSansGrille as SANS_STRUCTURE, type PanDeSerre, type PiecesDetaillees } from './structure-serre.ts';
 import { bandesDesSerres, type BandeScene } from './bandes-scene.ts';
 
 export type { BandeScene };
@@ -102,6 +102,7 @@ export interface BatimentScene {
   readonly parties?: readonly PanDeSerre[];
   readonly largeursAllees?: readonly number[];
   readonly contour?: readonly PointScene[];
+  readonly pieces?: PiecesDetaillees;
   /** Opacité de la bâche (1 pour un volume). */
   readonly opacite: number;
   readonly couleur: string;

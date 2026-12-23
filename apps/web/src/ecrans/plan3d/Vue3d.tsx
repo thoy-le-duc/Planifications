@@ -543,8 +543,8 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const serres = useMemo(() => scene.batiments.filter((b) => b.forme !== 'volume'), [scene.batiments]);
   const ouvrants = useMemo(() => panneauxOuverts(serres), [serres]);
   const volumes = useMemo(() => scene.batiments.filter((b) => b.forme === 'volume'), [scene.batiments]);
-  const nefs = serres.reduce((n, b) => n + pansDe(b).length, 0);
-  const arceaux = serres.reduce((n, b) => n + pansDe(b).reduce((k, p) => k + arceauxDuPan(b, p).length, 0), 0);
+  const nefs = serres.flatMap(pansDe).length;
+  const arceaux = serres.flatMap((b) => pansDe(b).flatMap((p) => arceauxDuPan(b, p))).length;
   const formes = useMemo(() => ({ arceau: geometrieArceau(), bache: geometrieBacheFermee(), murs: geometrieMurs(), mursBatis: geometrieMursBatis(), toit: geometrieToitJeu() }), []);
   useEffect(
     () => () => {

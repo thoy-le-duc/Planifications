@@ -282,11 +282,7 @@ export function reunirCases(cases: readonly CaseSerre[]): CaseSerre | null {
   if (premiere === undefined || derniere === undefined || cases.length === 1) return premiere ?? null;
   const gauche = premiere.centre.x - premiere.largeurM / 2;
   const droite = derniere.centre.x + derniere.largeurM / 2;
-  const largeurM = mm(droite - gauche);
-  const x = mm((gauche + droite) / 2);
-  // Cases de même longueur (toutes, dans une grille simple) : celle de la première, sans arrondi de plus.
-  if (cases.every((c) => c.longueurM === premiere.longueurM && c.centre.y === premiere.centre.y)) return { ...premiere, centre: { x, y: premiere.centre.y }, largeurM };
   const bas = Math.max(...cases.map((c) => c.centre.y - c.longueurM / 2));
   const haut = Math.min(...cases.map((c) => c.centre.y + c.longueurM / 2));
-  return { ...premiere, centre: { x, y: mm((bas + haut) / 2) }, longueurM: mm(haut - bas), largeurM };
+  return { ...premiere, centre: { x: mm((gauche + droite) / 2), y: mm((bas + haut) / 2) }, longueurM: mm(haut - bas), largeurM: mm(droite - gauche) };
 }
