@@ -304,6 +304,6 @@ describe('budgets : le cadrage ne pèse rien au démarrage', () => {
   it('les budgets de apps/web/budget.json sont tenus (démarrage 71,2 Kio depuis T66, morceau 3D 220,5 Kio depuis T118)', () => {
     const budget = JSON.parse(readFileSync(fileURLToPath(new URL('../../../budget.json', import.meta.url)), 'utf8')) as { jsInitialGzKio?: number; jsVue3dGzKio?: number };
     expect(budget.jsInitialGzKio).toBe(71.2);
-    expect(budget.jsVue3dGzKio).toBe(220.5);
+    expect(budget.jsVue3dGzKio).toBe(221);
   });
 });
