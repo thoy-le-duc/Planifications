@@ -6,6 +6,7 @@
  */
 import { DIMENSIONS_VEHICULES, el, type EntreeCirculation, type EtatVehicule, type SorteVehicule } from './circulation.ts';
 import type { Lumiere } from './lumiere.ts';
+import { lignesDe, plusProche } from './reseau-chemins.ts';
 import type { PointScene } from './scene.ts';
 import { partiesDe } from './parties-serre.ts';
 
@@ -39,6 +40,8 @@ const ECART_LAMPADAIRES_M = 32;
 const ECART_MIN_M = 25;
 const DECALAGE_ROUTE_M = 5.9;
 const MARGE_BORD_CHEMIN_M = 0.7;
+/** Un mât laisse au moins cela (m) au bord de toute route, chemin ou passage. */
+const DEGAGEMENT_M = 0.5;
 const MAX_LAMPADAIRES = 120;
 const ECART_MINI_ENTRE_LAMPES_M = 8;
 
@@ -72,7 +75,9 @@ export function genererEclairages(entree: Entree, route?: readonly PointScene[] 
     ...entree.batiments.flatMap((b) => partiesDe(b)).map((b) => ({ cx: b.x, cz: b.z, ex: b.largeur, ez: b.profondeur, angle: b.angle })),
     ...entree.volumes.filter((v) => v.placee).map((v) => ({ cx: v.x, cz: v.z, ex: v.longueur, ez: v.largeur, angle: v.angle })),
   ];
-  const libre = (p: PointScene): boolean => !obstacles.some((r) => dansRect(p, r.cx, r.cz, r.ex, r.ez, r.angle));
+  // T133 : ni sur une route ni sur un chemin (un mât posé au bord de l'un pouvait tomber au milieu de l'autre, à une jonction).
+  const lignes = lignesDe(entree.chemins ?? []);
+  const libre = (p: PointScene): boolean => !obstacles.some((r) => dansRect(p, r.cx, r.cz, r.ex, r.ez, r.angle)) && !lignes.some((l) => plusProche(p, l.points).d < l.largeur / 2 + DEGAGEMENT_M);
   const lampadaires: Lampadaire[] = [];
   const poser = (p: PointScene, nx: number, nz: number, decalage: number): void => {
     if (lampadaires.length >= MAX_LAMPADAIRES) return;

@@ -142,7 +142,7 @@ Un nouvel ouvrier trouve son chemin et l'outil de sa consigne sans demander. Cin
 
 | Table | Colonnes | Rôle |
 | --- | --- | --- |
-| `chemin` | `nom` (facultatif, 1 à 80 caractères), `points` (jsonb `[{x, y}]` en mètres du repère de la ferme), `largeur_m` (> 0, 20 m au plus) | Chemin tracé point par point : une **ligne ouverte** (elle peut se croiser ou revenir sur elle-même). |
+| `chemin` | `nom` (facultatif, 1 à 80 caractères), `points` (jsonb `[{x, y}]` en mètres du repère de la ferme), `largeur_m` (> 0, 20 m au plus), `nature` (T133, facultative : `route`, `chemin` ou `piste` ; nulle : `chemin`) | Route, chemin de la ferme ou passage, tracé point par point : une **ligne ouverte** (elle peut se croiser ou revenir sur elle-même). |
 | `point_plan` | `nom` (1 à 80), `sorte` (`point_eau` ou `repere`), `x_m`, `y_m` | Point d'eau ou autre repère nommé (portail, abri). |
 | `lieu_rangement` | `batiment_id` **ou** `point_plan_id` (exactement un, même ferme) | Où se rangent les outils. Son nom est celui de son bâtiment ou de son point. Un seul lieu non supprimé par élément. Il ne change pas d'élément : on le retire et on en crée un autre. |
 | `place_rangement` | `lieu_rangement_id` (même ferme), `nom` (1 à 60) | Place nommée dans un lieu (« mur nord »), unique dans son lieu sans tenir compte de la casse ni des espaces autour. Elle ne change pas de lieu. |
