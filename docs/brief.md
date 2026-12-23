@@ -49,6 +49,10 @@ Gestion d'équipe et temps de travaux, livraisons et bons de livraison, paniers 
 
 Performance mesurée, export complet des données, prise en main en moins d'une heure, prix tenable pour une petite ferme, sauvegardes, journal des modifications consultable par l'utilisateur.
 
+### Plus tard : des robots dans la ferme
+
+Vision de Théophane (22 décembre 2026) : dans un an ou deux, des robots recevront leurs tâches depuis la 3D. Rien à construire maintenant. Ce que ça impose dès aujourd'hui : des positions réelles (au centimètre, orientation comprise) et des tâches précises (quelle planche, quoi, quand, combien).
+
 ## Stack technique et architecture
 
 TypeScript partout, en monorepo. Rust a été écarté volontairement : sa robustesse porte sur la mémoire, alors que nos risques sont dans la logique métier, et il ralentirait le développement.
