@@ -15,6 +15,14 @@ import { BufferGeometry, Float32BufferAttribute } from 'three';
 import type { DetailPlant } from './geometries-plants.ts';
 import type { Silhouette } from './silhouettes.ts';
 
+/** Un organe s'ouvre un peu avant son seuil, entier juste après ; à croissance nulle (repos), aucune feuille. Même règle dans le nuanceur. */
+export const OUVERTURE = [-0.14, 0.02] as const;
+export function ouverture(seuil: number, croissance: number): number {
+  if (croissance <= 0) return 0;
+  const t = Math.min(1, Math.max(0, (croissance - seuil - OUVERTURE[0]) / (OUVERTURE[1] - OUVERTURE[0])));
+  return t * t * (3 - 2 * t);
+}
+
 export const PARTIE = { feuille: 0, fruit: 1, bois: 2, fleur: 3 } as const;
 /** Triangles d'un plant, au plus. */
 export const TRIANGLES_SILHOUETTE_MAX: Readonly<Record<DetailPlant, number>> = { belle: 650, champ: 160 };
@@ -297,20 +305,19 @@ const CONSTRUCTEURS: Readonly<Record<Silhouette, (p: Plante, b: boolean) => void
   /** Un panache de feuilles très découpées, en fines plumes, et l'épaule orange de la racine qui sort de terre. */
   carotte: (p, b) => {
     const h = suite(23);
-    const n = b ? 9 : 6;
+    const n = b ? 13 : 7;
     for (let i = 0; i < n; i += 1) {
       const az = i * OR;
       const dehors = i / n;
-      const e0 = 1.45 - 0.55 * dehors;
-      const l = 1.0 - 0.18 * dehors - 0.12 * h();
+      const e0 = 1.5 - 0.5 * dehors;
+      const l = 1.02 - 0.2 * dehors - 0.12 * h();
       const seuil = i < 3 ? 0 : 0.5 * dehors;
-      const w = b ? 0.035 : 0.06;
-      p.feuille({ az, l, w, e0, e1: e0 - 0.95 - 0.5 * dehors, n: 3, ventre: 0.6, base: 0.3, seuil });
-      // Les plumes : de fines folioles, de plus en plus courtes vers la pointe.
-      const el = e0 - 0.35;
-      for (const [q, k] of b ? ([[0.45, 1], [0.62, 0.85], [0.78, 0.6]] as const) : ([[0.6, 1]] as const)) {
+      p.feuille({ az, l, w: b ? 0.014 : 0.03, e0, e1: e0 - 0.9 - 0.5 * dehors, n: b ? 3 : 2, ventre: 0.5, base: 0.6, seuil });
+      // Les plumes : de fines folioles légères, de plus en plus courtes vers la pointe.
+      const el = e0 - 0.3;
+      for (const [q, k] of b ? ([[0.38, 1], [0.52, 0.95], [0.66, 0.8], [0.8, 0.55]] as const) : ([[0.5, 1], [0.75, 0.7]] as const)) {
         const part: V3 = [Math.cos(az) * Math.cos(el) * l * q, Math.sin(el) * l * q, Math.sin(az) * Math.cos(el) * l * q];
-        for (const c of [-1, 1]) p.feuille({ az: az + c * 1.1, part, l: 0.26 * k, w: b ? 0.045 : 0.09, e0: 0.7, e1: -0.1, n: 1, base: 1, seuil, t0: [0.85, 0.92, 0.75], t1: [1.2, 1.15, 0.95] });
+        for (const c of [-1, 1]) p.feuille({ az: az + c * 1.15, part, l: 0.27 * k, w: b ? 0.022 : 0.05, e0: 0.75, e1: 0, n: 1, base: 1, seuil, t0: [0.9, 0.98, 0.78], t1: [1.28, 1.2, 0.95] });
       }
     }
     for (let i = 1; i < p.positions.length; i += 3) p.positions[i] = Math.min(1, p.positions[i] ?? 0);
@@ -322,10 +329,11 @@ const CONSTRUCTEURS: Readonly<Record<Silhouette, (p: Plante, b: boolean) => void
     const h = suite(31);
     const n = b ? 8 : 5;
     for (let i = 0; i < n; i += 1) {
-      const e0 = i < 2 ? 1.35 : 1.15 - 0.25 * h();
-      p.feuille({ ancre: [0, 0.08, 0], az: i * OR, l: 0.86 * (1 - 0.16 * h()), w: 0.13, e0, e1: e0 - 0.95, n: b ? 4 : 2, pli: 0.3, ventre: 0.68, base: 0.14, seuil: i < 2 ? 0 : (0.6 * i) / n, t0: [0.75, 0.8, 0.6], onde: b ? 0.1 : 0 });
+      // Des feuilles larges et basses, couchées vers l'extérieur : le collet rouge se voit au milieu.
+      const e0 = i < 2 ? 0.95 : 0.7 - 0.2 * h();
+      p.feuille({ ancre: [0, 0.12, 0], az: i * OR, l: 0.6 * (1 - 0.14 * h()), w: 0.15, e0, e1: e0 - 0.75, n: b ? 4 : 2, pli: 0.3, ventre: 0.72, base: 0.1, seuil: i < 2 ? 0 : (0.6 * i) / n, t0: [0.75, 0.8, 0.6], onde: b ? 0.1 : 0 });
     }
-    p.boule({ sorte: PARTIE.fruit, metres: true, centre: [0, 0.018, 0], r: [0.032, 0.03, 0.032], seg: b ? 8 : 5, bandes: b ? 4 : 2, pied: 0.9 });
+    p.boule({ sorte: PARTIE.fruit, metres: true, centre: [0, 0.026, 0], r: [0.036, 0.034, 0.036], seg: b ? 9 : 6, bandes: b ? 4 : 3, pied: 0.9 });
   },
 
   /** De grandes feuilles épaisses et bleutées, étalées, autour d'une pomme serrée qui se forme sur le tard. */
@@ -421,19 +429,20 @@ const CONSTRUCTEURS: Readonly<Record<Silhouette, (p: Plante, b: boolean) => void
   /** Quelques tubes dressés sur un bulbe doré posé sur la terre. */
   oignon: (p, b) => {
     const h = suite(67);
-    const n = b ? 8 : 5;
+    const n = b ? 7 : 4;
     for (let i = 0; i < n; i += 1) {
+      // Des tubes creux, gonflés à mi-hauteur, presque droits ; les plus vieux se cassent à la pointe.
       const az = i * OR;
-      const e = 1.45 - (0.5 * i) / n;
-      const l = 1 - 0.3 * h();
-      const m: V3 = [Math.cos(az) * Math.cos(e) * l * 0.55, 0.05 + Math.sin(e) * l * 0.55, Math.sin(az) * Math.cos(e) * l * 0.55];
-      const e2 = e - 0.35 * h();
-      const f: V3 = plus(m, [Math.cos(az) * Math.cos(e2) * l * 0.42, Math.sin(e2) * l * 0.42, Math.sin(az) * Math.cos(e2) * l * 0.42]);
+      const e = 1.5 - (0.22 * i) / n;
+      const l = 1 - 0.22 * h();
+      const m: V3 = [Math.cos(az) * Math.cos(e) * l * 0.6, 0.05 + Math.sin(e) * l * 0.6, Math.sin(az) * Math.cos(e) * l * 0.6];
+      const e2 = e - (i % 3 === 2 ? 0.7 : 0.12);
+      const f: V3 = plus(m, [Math.cos(az) * Math.cos(e2) * l * 0.36, Math.sin(e2) * l * 0.36, Math.sin(az) * Math.cos(e2) * l * 0.36]);
       const seuil = i < 3 ? 0 : (0.5 * i) / n;
-      p.tige({ a: [0, 0.05, 0], b: m, r0: 0.035, r1: 0.045, n: b ? 4 : 3, seuil, t0: [0.7, 0.82, 0.6], t1: [0.95, 1, 0.88] });
-      p.tige({ a: m, b: f, r0: 0.045, r1: 0, n: b ? 4 : 3, seuil, t0: [0.95, 1, 0.88], t1: [1.2, 1.12, 0.85] });
+      p.tige({ a: [0, 0.05, 0], b: m, r0: 0.04, r1: 0.06, n: b ? 5 : 3, seuil, t0: [0.72, 0.8, 0.66], t1: [0.95, 1, 1] });
+      p.tige({ a: m, b: f, r0: 0.06, r1: 0, n: b ? 5 : 3, seuil, t0: [0.95, 1, 1], t1: [1.15, 1.12, 0.95] });
     }
-    p.boule({ sorte: PARTIE.fruit, metres: true, centre: [0, 0.02, 0], r: [0.038, 0.034, 0.038], seg: b ? 8 : 5, bandes: b ? 4 : 2, pied: 0.85 });
+    p.boule({ sorte: PARTIE.fruit, metres: true, centre: [0, 0.022, 0], r: [0.042, 0.036, 0.042], seg: b ? 8 : 5, bandes: b ? 4 : 2, pied: 0.85 });
   },
 
   /** La fougère d'été : de fins rameaux en nuage léger sur des tiges hautes. */

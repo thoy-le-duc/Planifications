@@ -10,6 +10,7 @@ import { useBalancement } from './balancement-hook.ts';
 import type { DetailPlant } from './geometries-plants.ts';
 import { capacite, type BilanPlants, type RenduPlants } from './plants-rendu.ts';
 import type { PlantsPlanche } from './plants.ts';
+import type { PartPlanche } from './partages.ts';
 import { seRecolte } from './recolte.ts';
 import type { RenduCultures } from './rendu-cultures.ts';
 import type { Scene, SceneFiltree } from './scene.ts';
@@ -18,6 +19,7 @@ export function Cultures({
   scene,
   filtree,
   plants,
+  partages,
   cultures,
   rendu,
   surBilan,
@@ -29,6 +31,8 @@ export function Cultures({
   readonly filtree: SceneFiltree;
   /** Une entrée par volume de la scène, dans le même ordre. */
   readonly plants: readonly (PlantsPlanche | null)[];
+  /** Les planches qui portent plusieurs cultures, ou une seule sur une partie. */
+  readonly partages: ReadonlyMap<string, readonly PartPlanche[]>;
   readonly cultures: RenduCultures;
   /** Pour les balises seulement. */
   readonly rendu: RenduPlants;
@@ -53,9 +57,9 @@ export function Cultures({
 
   useLayoutEffect(() => {
     cultures.fixerQualite(qualite);
-    cultures.peupler(scene, filtree, plants);
+    cultures.peupler(scene, filtree, plants, partages);
     invalider();
-  }, [cultures, qualite, scene, filtree, plants, invalider]);
+  }, [cultures, qualite, scene, filtree, plants, partages, invalider]);
 
   useLayoutEffect(() => {
     const { x, y, z } = lireEtat().camera.position;

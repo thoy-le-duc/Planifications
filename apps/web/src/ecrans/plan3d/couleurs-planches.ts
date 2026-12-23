@@ -7,12 +7,13 @@
 import { TERRE_VIDE, enTexte } from './palette-3d.ts';
 
 /** Terre fraîchement travaillée sous une culture : assez claire pour rester chaude à l'ombre du feuillage. */
-export const TERRE_CULTIVEE = enTexte(0x7b5639);
+const TERRE_CULTIVEE = enTexte(0x7b5639);
 const TERRE_NUE = enTexte(TERRE_VIDE);
 /** Gouttière hors-sol : un substrat clair dans un bac blanc. */
-export const GOUTTIERE = enTexte(0xe6e4da);
+const GOUTTIERE = enTexte(0xe6e4da);
 
-export function couleurDePlanche(planche: { readonly couleur: string; readonly occupationId: string | null }, filtre: { readonly couleur: string; readonly estompe: boolean }, familles: boolean): string {
+export function couleurDePlanche(planche: { readonly couleur: string; readonly occupationId: string | null }, filtre: { readonly couleur: string; readonly estompe: boolean }, familles: boolean, horsSol = false): string {
   if (familles || filtre.estompe || filtre.couleur !== planche.couleur) return filtre.couleur;
+  if (horsSol) return GOUTTIERE;
   return planche.occupationId === null ? TERRE_NUE : TERRE_CULTIVEE;
 }

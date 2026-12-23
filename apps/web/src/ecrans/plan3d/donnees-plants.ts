@@ -27,6 +27,13 @@ interface Campagne {
   readonly fin: DateCalendaire | null;
 }
 
+/** T122a : place d'une occupation, en mètres sur une planche, en pains sur une gouttière ; position (m) depuis le début, si elle est saisie. */
+export interface PlaceLue {
+  readonly unite: 'longueur' | 'pains';
+  readonly quantite: number;
+  readonly positionM: number | null;
+}
+
 /** Une culture lue : de quoi fabriquer la `CultureDePlanche` de n'importe quelle semaine. */
 export interface CultureLue {
   readonly espece: string;
@@ -39,6 +46,8 @@ export interface CultureLue {
   readonly rangsParPlanche?: number;
   /** T122a : rangs de la densité, avec ou sans écart saisi : la planche au naturel montre le vrai nombre de rangs. */
   readonly rangsSemes?: number;
+  /** T122a : la part de l'emplacement que l'occupation prend ; absente : inconnue, donc toute la planche. */
+  readonly place?: PlaceLue;
   readonly annuelle: DatesCroissance | null;
   readonly perenne: { readonly datePlantation: DateCalendaire; readonly dateArrachage: DateCalendaire | null; readonly campagnes: ReadonlyMap<number, Campagne> } | null;
 }
@@ -48,6 +57,8 @@ export interface CulturesLues {
   readonly parOccupation: ReadonlyMap<string, CultureLue>;
   /** Emplacements hors-sol : dans une zone `hors_sol` (ou sous elle), ou gouttières. */
   readonly horsSol: ReadonlySet<string>;
+  /** T122a : pains de chaque gouttière. */
+  readonly pains?: ReadonlyMap<string, number>;
 }
 
 export interface LignesPlants {
@@ -98,6 +109,15 @@ function rangsSemesDe(densite: DensiteLue | null): Pick<CultureLue, 'rangsSemes'
   return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= RANGS_SEMES_MAX ? { rangsSemes: n } : {};
 }
 
+const nombreOuNul = (v: string | number | null | undefined): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+function placeDe(o: LigneLocale): Pick<CultureLue, 'place'> {
+  const positionM = nombreOuNul(o.position_m);
+  const metres = nombreOuNul(o.longueur_m);
+  if (metres !== null && metres > 0) return { place: { unite: 'longueur', quantite: metres, positionM } };
+  const pains = nombreOuNul(o.nombre_places);
+  return pains !== null && pains > 0 ? { place: { unite: 'pains', quantite: pains, positionM } } : {};
+}
+
 /** Les lignes lues → cultures par occupation et emplacements hors-sol. Pur. */
 export function construireCultures(lignes: LignesPlants): CulturesLues {
   const campagnes = new Map<string, Map<number, Campagne>>();
@@ -112,7 +132,7 @@ export function construireCultures(lignes: LignesPlants): CulturesLues {
   for (const o of lignes.occupations) {
     const nom = texteOuNul(o.e_nom);
     if (nom === null) continue;
-    const base = { espece: nom, profil: profilEffectif({ nom, profilCroissance: o.e_profil }) };
+    const base = { espece: nom, profil: profilEffectif({ nom, profilCroissance: o.e_profil }), ...placeDe(o) };
     const plantation = texteOuNul(o.plantation_id);
     if (plantation !== null) {
       const datePlantation = dateOuNulle(o.p_plantation);
@@ -151,7 +171,9 @@ export function construireCultures(lignes: LignesPlants): CulturesLues {
   };
   const horsSol = new Set<string>();
   for (const e of lignes.emplacements) if (e.sorte === 'gouttiere' || dansHorsSol(String(e.zone_id))) horsSol.add(String(e.id));
-  return { parOccupation, horsSol };
+  // Une gouttière se remplit par pains (T51), un par mètre quand le nombre n'est pas connu.
+  const pains = new Map(lignes.emplacements.flatMap((e) => (e.sorte === 'gouttiere' ? [[String(e.id), nombreOuNul(e.nombre_pains) ?? Math.max(1, Math.round(nombreOuNul(e.longueur_m) ?? 1))] as const] : [])));
+  return { parOccupation, horsSol, pains };
 }
 
 /**
@@ -187,7 +209,7 @@ export function cultureAu(c: CultureLue, jour: DateCalendaire): CultureDePlanche
 export async function lireCultures(porte: PorteDonnees, fermeId: string): Promise<CulturesLues> {
   const [occupations, campagnes, zones, emplacements] = await Promise.all([
     porte.lire<LigneLocale>(
-      `SELECT o.id, o.plantation_id, o.prevu_du, o.prevu_au, o.reel_du, o.reel_au,
+      `SELECT o.id, o.plantation_id, o.prevu_du, o.prevu_au, o.reel_du, o.reel_au, o.longueur_m, o.nombre_places, o.position_m,
          s.parametres AS s_parametres, s.prevu_mise_en_place AS s_mise_en_place, s.prevu_debut_recolte AS s_debut_recolte, s.prevu_fin_recolte AS s_fin_recolte,
          p.date_plantation AS p_plantation, p.date_arrachage AS p_arrachage, e.nom AS e_nom, e.profil_croissance AS e_profil
        FROM occupation o
@@ -199,7 +221,7 @@ export async function lireCultures(porte: PorteDonnees, fermeId: string): Promis
     ),
     porte.lire<LigneLocale>('SELECT plantation_id, annee, debut_recolte_prevu, fin_recolte_prevue FROM campagne WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, zone_parente_id, type_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
-    porte.lire<LigneLocale>('SELECT id, zone_id, sorte FROM emplacement WHERE ferme_id = ?', [fermeId]),
+    porte.lire<LigneLocale>('SELECT id, zone_id, sorte, longueur_m, nombre_pains FROM emplacement WHERE ferme_id = ?', [fermeId]),
   ]);
   return construireCultures({ occupations, campagnes, zones, emplacements });
 }

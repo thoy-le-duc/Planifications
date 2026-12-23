@@ -15,3 +15,4 @@ export { Plants } from './Plants.tsx';
 // T122a : les cultures au naturel (calque « Familles » décoché) : couvert de loin, vrais plants de près.
 export { Cultures } from './Cultures.tsx';
 export { RenduCultures } from './rendu-cultures.ts';
+export { partagesDeLaSemaine } from './partages.ts';

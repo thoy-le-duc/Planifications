@@ -148,8 +148,8 @@ function recolteVue(p: PlantsPlanche, g: Gabarit, croissance: number): Pick<Peup
   return { tailleFruit: 0, maturite: 0, floraison: croissance > 0.55 && g.remonte === true && p.jaunissement === 0 ? 0.8 : 0 };
 }
 
-/** Le peuplement d'une planche ; `teinte` : la couleur qu'un filtre lui donne, ou nulle ; `plafondM` : la bâche au-dessus d'elle (le dessin s'y arrête). Nul si rien n'est planté. */
-export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | null = null, plafondM = Infinity): Peuplement | null {
+/** Le peuplement d'une planche ; `teinte` : la couleur qu'un filtre lui donne, ou nulle ; `plafondM` : la bâche au-dessus d'elle (le dessin s'y arrête) ; `cle` : ce qui distingue son aspect, quand la planche porte plusieurs cultures. Nul si rien n'est planté. */
+export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | null = null, plafondM = Infinity, cle = p.id): Peuplement | null {
   const s = p.semis;
   if (s === undefined) return null;
   const allure = allureDe(s.espece, p.forme);
@@ -205,7 +205,7 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
     aligne: g.aligne === true,
     surelevationM: p.surelevationM,
     sousBacheM: plafondM,
-    graine: graineDe(p.id),
+    graine: graineDe(cle),
   };
 }
 
@@ -235,18 +235,20 @@ export function hauteurSousBache(v: VolumeScene, batiments: readonly BatimentSce
 /** Nombres par plant : (x, y, z, angle) (largeur, hauteur, organes, croissance) (feuille r v b, phase) (fruit r v b, taille) (maturité, floraison, voile, taille vue). */
 export const FLOTTANTS_PLANT = 20;
 
-/** Les plants du rang `r`, dans l'ordre de la planche. Ils gardent place et orientation d'une semaine à l'autre. */
-export function plantsDuRang(p: Peuplement, r: number): Float32Array {
+/**
+ * Les plants `k0` (compris) à `k1` (exclu) du rang `r`, écrits dans `f` à partir de `debut`. Ils gardent place et orientation d'une
+ * semaine à l'autre, et d'un extrait à l'autre.
+ */
+export function ecrirePlants(f: Float32Array, debut: number, p: Peuplement, r: number, k0: number, k1: number): void {
   const rang = p.rangs[r];
-  if (rang === undefined) return new Float32Array(0);
-  const f = new Float32Array(rang.nombre * FLOTTANTS_PLANT);
+  if (rang === undefined) return;
   const cos = Math.cos(p.angle);
   const sin = Math.sin(p.angle);
   const jeu = p.aligne ? 0.08 : Math.PI;
   const organes = 0.3 + 0.7 * p.croissance;
   // Un plant ne sort ni de sa planche ni de son rang : le désordre reste petit.
   const libre = Math.min(0.12 * p.pas, 0.04);
-  for (let k = 0; k < rang.nombre; k += 1) {
+  for (let k = k0; k < k1; k += 1) {
     const h1 = alea(p.graine, r, 4 * k);
     const h2 = alea(p.graine, r, 4 * k + 1);
     const h3 = alea(p.graine, r, 4 * k + 2);
@@ -278,54 +280,70 @@ export function plantsDuRang(p: Peuplement, r: number): Float32Array {
         p.voile,
         p.tailleVueM,
       ],
-      k * FLOTTANTS_PLANT,
+      debut + (k - k0) * FLOTTANTS_PLANT,
     );
   }
+}
+
+/** Tous les plants du rang `r`, dans l'ordre de la planche. */
+export function plantsDuRang(p: Peuplement, r: number): Float32Array {
+  const n = p.rangs[r]?.nombre ?? 0;
+  const f = new Float32Array(n * FLOTTANTS_PLANT);
+  ecrirePlants(f, 0, p, r, 0, n);
   return f;
 }
 
 /** Nombres par tronçon de couvert : (x, y, z, angle) (longueur, hauteur, largeur, pas) (feuille r v b, départ) (fruit r v b, éclat) (profil, couverture, grain, graine + largeur vue de loin / 10). */
 export const FLOTTANTS_TRONCON = 20;
 
+/**
+ * Un tronçon de couvert, de `u0` à `u1` (m, depuis le milieu de la planche), écrit dans `f` à partir de `debut`. `r` : le rang ; nul : toute
+ * la largeur de la planche d'une seule nappe, quand ses rangs sont trop serrés à l'écran pour se lire.
+ */
+export function ecrireTroncon(f: Float32Array, debut: number, p: Peuplement, r: number | null, u0: number, u1: number): void {
+  const rang = p.rangs[r ?? 0];
+  if (rang === undefined) return;
+  const cos = Math.cos(p.angle);
+  const sin = Math.sin(p.angle);
+  const dz = r === null ? 0 : rang.dz;
+  const dx = (u0 + u1) / 2;
+  const largeur = p.profil === PROFIL.plafond ? Math.max(p.largeurPlantM * 0.94, p.largeur) : p.largeurPlantM;
+  f.set(
+    [
+      p.x + dx * cos + dz * sin,
+      rang.y - 0.01,
+      p.z - dx * sin + dz * cos,
+      p.angle,
+      u1 - u0,
+      p.hauteurM,
+      r === null ? p.largeur : largeur,
+      p.pas,
+      p.feuille[0],
+      p.feuille[1],
+      p.feuille[2],
+      // Place du début du tronçon par rapport au premier plant : touffes du couvert et plants tombent au même endroit.
+      u0 - rang.debut,
+      p.fruit[0],
+      p.fruit[1],
+      p.fruit[2],
+      p.eclat * p.tailleFruit * (0.35 + 0.65 * p.maturite),
+      p.profil,
+      // Les rangs réunis : la nappe garde la part de terre que laissaient les rangs.
+      r === null ? p.couverture * Math.min(1, (p.largeurLoinM * p.rangs.length) / p.largeur) : p.couverture,
+      p.grain,
+      (p.graine % 997) + 13 * (r ?? 0) + Math.min(0.99, (r === null ? p.largeur : p.largeurLoinM) / 10),
+    ],
+    debut,
+  );
+}
+
 /** Le couvert de la planche vu de loin : chaque rang d'un bout à l'autre, en tronçons d'au plus `longueurMax` mètres. */
 export function tronconsDe(p: Peuplement, longueurMax: number): Float32Array {
   const n = Math.max(1, Math.ceil(p.longueur / longueurMax - 1e-6));
-  const l = p.longueur / n;
   const f = new Float32Array(p.rangs.length * n * FLOTTANTS_TRONCON);
-  const cos = Math.cos(p.angle);
-  const sin = Math.sin(p.angle);
-  const eclat = p.eclat * p.tailleFruit * (0.35 + 0.65 * p.maturite);
-  p.rangs.forEach((rang, r) => {
-    for (let k = 0; k < n; k += 1) {
-      const u0 = -p.longueur / 2 + k * l;
-      const dx = u0 + l / 2;
-      f.set(
-        [
-          p.x + dx * cos + rang.dz * sin,
-          rang.y - 0.01,
-          p.z - dx * sin + rang.dz * cos,
-          p.angle,
-          l,
-          p.hauteurM,
-          p.profil === PROFIL.plafond ? Math.max(p.largeurPlantM * 0.94, p.largeur) : p.largeurPlantM,
-          p.pas,
-          p.feuille[0],
-          p.feuille[1],
-          p.feuille[2],
-          // Place du début du tronçon par rapport au premier plant : touffes du couvert et plants tombent au même endroit.
-          u0 - rang.debut,
-          p.fruit[0],
-          p.fruit[1],
-          p.fruit[2],
-          eclat,
-          p.profil,
-          p.couverture,
-          p.grain,
-          (p.graine % 997) + 13 * r + Math.min(0.99, p.largeurLoinM / 10),
-        ],
-        (r * n + k) * FLOTTANTS_TRONCON,
-      );
-    }
+  const place = (k: number): number => -p.longueur / 2 + (k * p.longueur) / n;
+  p.rangs.forEach((_, r) => {
+    for (let k = 0; k < n; k += 1) ecrireTroncon(f, (r * n + k) * FLOTTANTS_TRONCON, p, r, place(k), place(k + 1));
   });
   return f;
 }
