@@ -449,3 +449,16 @@ export function poseAu(vol: Vol, ecouleMs: number): Pose {
   const p = t * t * (3 - 2 * t);
   return { position: entrePoints(vol.depart.position, vol.arrivee.position, p), cible: entrePoints(vol.depart.cible, vol.arrivee.cible, p) };
 }
+
+/**
+ * T134 : le temps déjà compté au départ d'un vol, `depuisGesteMs` après le dernier geste : le calcul de la vue d'arrivée ne rallonge
+ * pas le vol. 100 ms au plus (pas de saut au départ) ; un vieux geste n'a pas demandé ce vol.
+ */
+export function avanceAuDepart(depuisGesteMs: number): number {
+  return depuisGesteMs >= 0 && depuisGesteMs < 250 ? Math.min(depuisGesteMs, 100) : 0;
+}
+
+/** T134 : l'image en cours, la `images`-ième du vol, est la dernière si la suivante (à l'intervalle moyen ; la première tombe en moyenne une demi-image après le départ) viendrait trop tard. */
+export function volArrive(dureeMs: number, ecouleMs: number, images: number): boolean {
+  return ecouleMs + (images > 2 ? ecouleMs / (images - 0.5) : 0) >= dureeMs;
+}
