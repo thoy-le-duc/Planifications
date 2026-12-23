@@ -13,11 +13,11 @@
  *     est rangée dans cette zone (./disposition.ts). Une planche d'une sous-zone hors serre est lue dans
  *     le repère de la sous-zone si elle a un contour, sinon dans celui de la racine (comme l'éditeur).
  */
-import { depuisRepereZone, repereZone, versRepereZone, type RepereZone } from '@planif/core/placement';
+import { depuisRepereZone, repereZone, versRepereZone, type Couverture, type RepereZone } from '@planif/core/placement';
 import type { BatimentPlan, CheminPlan, CleFamille, LigneEmplacementPlan, LigneZonePlan, Plan, PointPlan, SemainePlan } from '../plan/calculs.ts';
 import { COULEUR_ESTOMPEE, COULEURS, FAMILLES } from '../../ui/jetons.ts';
 import { TERRE_VIDE, enTexte } from './palette-3d.ts';
-import { structureDeSerre, structureSansGrille as SANS_STRUCTURE, type PanDeSerre, type PiecesDetaillees } from './structure-serre.ts';
+import { estEnVerre, structureDeSerre, structureSansGrille as SANS_STRUCTURE, type PanDeSerre, type PiecesDetaillees } from './structure-serre.ts';
 import { bandesDesSerres, type BandeScene } from './bandes-scene.ts';
 import type { RectangleDeScene } from './parties-serre.ts';
 
@@ -107,6 +107,8 @@ export interface BatimentScene {
   /** Opacité de la bâche (1 pour un volume). */
   readonly opacite: number;
   readonly couleur: string;
+  /** T128 : absente, l'aspect d'avant ; `verre…` : ./toiture.ts. */
+  readonly couverture?: Couverture;
   /** T58 : ouvrants, porte, chauffage et voile d'un abri, posés par ./abris.ts ; absent : rien d'ouvert. */
   readonly ouvertures?: OuverturesBatiment;
 }
@@ -243,10 +245,11 @@ function versBatimentScene(b: BatimentPlan): BatimentScene {
     hauteur: b.hauteurM,
     angle: -b.orientationDeg * RAD,
     forme,
-    arceaux: forme === 'volume' ? [] : positionsArceaux(b.longueurM),
+    arceaux: forme === 'volume' || estEnVerre(b) ? [] : positionsArceaux(b.longueurM),
     ...structure,
     opacite: forme === 'volume' ? 1 : OPACITE_BACHE,
     couleur: COULEUR_BATIMENT[b.type],
+    ...(b.couverture && { couverture: b.couverture }),
   };
 }
 

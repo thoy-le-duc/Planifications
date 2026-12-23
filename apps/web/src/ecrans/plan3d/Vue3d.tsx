@@ -42,7 +42,7 @@ import { useQualite3d } from './qualite-hook.ts';
 import { cleMatiereBache, fixerCielReflete, matiereBache, matiereSol } from './matieres-3d.ts';
 import { RenduToile, useToile3d } from './toile-3d.ts';
 import type { ReglageQualite } from './qualite-3d.ts';
-import { pansDe, piecesDeStructure, type PanDeSerre, type PieceStructure } from './structure-serre.ts';
+import { estEnVerre, pansDe, piecesDeStructure, type PanDeSerre, type PieceStructure } from './structure-serre.ts';
 import { boite, boitesDeScene, boiteSousRayon, type BoiteZone } from './pointage.ts';
 import {
   appliquerFiltres,
@@ -389,7 +389,9 @@ export function appelsHorsPlants(scene: Scene, avecEtats = true, supplement = 0)
   // T103 : lueur du chauffage et voile tiré, un seul InstancedMesh, seulement s'il y en a.
   const vivante = avecEtats && lueursChauffage(serres).length + voilesTires(serres).length > 0 ? 1 : 0;
   // Les arceaux, les bâches, et (T108, T102) les poteaux, gouttières, faîtières, lisses et portes des serres : trois InstancedMesh.
-  const structure = serres.length > 0 ? 3 : 0;
+  // T128 : une serre en verre n'a ni arceaux ni bâche ; panneaux et soubassements d'une part, verre de l'autre : deux maillages de plus au plus.
+  const verres = serres.filter(estEnVerre).length;
+  const structure = (serres.length > 0 ? 1 : 0) + (serres.length > verres ? 2 : 0) + (verres > 0 ? 2 : scene.batiments.some((b) => b.couverture === 'solaire') ? 1 : 0);
   return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante + supplement;
 }
 
@@ -503,8 +505,10 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const serres = useMemo(() => scene.batiments.filter((b) => b.forme !== 'volume'), [scene.batiments]);
   const ouvrants = useMemo(() => panneauxOuverts(serres), [serres]);
   const volumes = useMemo(() => scene.batiments.filter((b) => b.forme === 'volume'), [scene.batiments]);
-  const nefs = serres.flatMap(pansDe).length;
-  const arceaux = serres.flatMap((b) => pansDe(b).flatMap((p) => arceauxDuPan(b, p))).length;
+  // T128 : les serres en verre ont leur toiture à part (./Toiture3d.tsx).
+  const bachees = useMemo(() => serres.filter((b) => !estEnVerre(b)), [serres]);
+  const nefs = bachees.flatMap(pansDe).length;
+  const arceaux = bachees.flatMap((b) => pansDe(b).flatMap((p) => arceauxDuPan(b, p))).length;
   const formes = useMemo(() => ({ arceau: geometrieArceau(ombres ? 20 : 8), bache: geometrieBacheFermee(ombres ? 24 : 10), murs: geometrieMurs(), mursBatis: geometrieMursBatis(), toit: geometrieToitJeu() }), [ombres]);
   useEffect(
     () => () => {
@@ -536,7 +540,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
     const couleur = new Color();
     let iArceau = 0;
     let iBache = 0;
-    for (const b of serres) {
+    for (const b of bachees) {
       const cos = Math.cos(b.angle);
       const sin = Math.sin(b.angle);
       const hauteurArc = 2 * b.hauteur;
@@ -561,7 +565,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       poser(mMurs.current, i, b.x, murs / 2, b.z, b.angle, b.largeur, murs, b.profondeur);
       mMurs.current?.setColorAt(i, couleur.set(couleurs?.get(b.id) ?? teinteMurs(b.type)));
       poser(mToits.current, i, b.x, murs, b.z, b.angle, b.largeur + 1.2, b.hauteur - murs, b.profondeur + 1);
-      mToits.current?.setColorAt(i, couleur.set(teinteToit(b.type)));
+      mToits.current?.setColorAt(i, couleur.set(teinteToit(b.type, b.couverture)));
     });
     for (const m of [mStructure.current, mArceaux.current, mBaches.current, mMurs.current, mToits.current]) {
       if (m === null) continue;
@@ -570,20 +574,20 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       m.computeBoundingSphere();
     }
     invalider();
-  }, [serres, volumes, structure, couleurs, formes, invalider]);
+  }, [bachees, volumes, structure, couleurs, formes, invalider]);
 
   useFrame(({ camera }) => {
     setOuverte(serreAutour(serres, camera.position, 5));
-    if (couleurs !== null || serres.length === 0) return;
+    if (couleurs !== null || bachees.length === 0) return;
     let distance = Infinity;
-    for (const b of serres) {
+    for (const b of bachees) {
       const horizontale = Math.max(0, Math.hypot(camera.position.x - b.x, camera.position.z - b.z) - Math.max(b.largeur, b.profondeur) / 2);
       distance = Math.min(distance, Math.hypot(horizontale, camera.position.y));
     }
     const m = matBache.current;
     if (m === null) return;
     // T122c : de l'intérieur, la bâche se voit : un voile laiteux à travers lequel on devine le ciel.
-    const dedans = serreAutour(serres, camera.position, 0) !== null;
+    const dedans = serreAutour(bachees, camera.position, 0) !== null;
     m.opacity = dedans ? 0.24 : opaciteBache(Math.max(opacite, OPACITE_BACHE_RENDUE), distance);
     if (dedans === (m.side === DoubleSide)) return;
     m.side = dedans ? DoubleSide : FrontSide;
@@ -1915,6 +1919,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Sol familles={familles} scene={geometrie} semaine={scene} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
         <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         {animee !== null && calques.arrosage && <animee.Vivante serres={(batimentsDessines ?? geometrie).batiments} nuit={lumiere.nuit} />}
+        {animee !== null && <animee.Toiture3d batiments={(batimentsDessines ?? geometrie).batiments} couleurs={couleursSerres} plancheChoisie={surbrillance !== null || plancheActive !== null} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Voirie3d scene={geometrie} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Decor3d scene={geometrie} belle={qualite.parametres.ombres} />}
         {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}

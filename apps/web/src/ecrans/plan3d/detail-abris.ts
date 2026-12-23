@@ -7,7 +7,7 @@
  */
 import { COULEUR_BOIS_3D } from '../../ui/jetons.ts';
 import { METAL_CLAIR } from './palette-3d.ts';
-import { pansDe, type PieceStructure } from './structure-serre.ts';
+import { estEnVerre, pansDe, type PieceStructure } from './structure-serre.ts';
 import type { BatimentScene } from './scene.ts';
 
 /** Une chapelle : sa largeur et le segment de la longueur qu'elle couvre (un tronçon de la serre). */
@@ -75,8 +75,9 @@ export function detailAbri(b: BatimentScene, ouvertes = false): DetailAbri {
   const chapelles: Chapelle[] = [];
   const pieces: PieceDetail[] = [];
   const pans = pansDe(b);
+  const verre = estEnVerre(b);
   // T127 : le toit d'une grille détaillée passe d'un tenant au-dessus de l'allée ; une grille simple garde ses longerons par tronçon.
-  const bornes = b.pans ? [null] : troncons(b);
+  const bornes = b.pans || verre ? [null] : troncons(b);
   for (const borne of bornes) {
     for (const { x, z: zPan, profondeur } of pans) {
       const [z0, z1] = borne ?? [zPan - profondeur / 2, zPan + profondeur / 2];
@@ -84,7 +85,8 @@ export function detailAbri(b: BatimentScene, ouvertes = false): DetailAbri {
       const longueur = Math.max(0.1, z1 - z0 - 0.1);
       const z = (z0 + z1) / 2;
       pieces.push({ sorte: 'faitiere', x, y: b.hauteur - SECTION_LONGERON_M / 2, z, ex: SECTION_LONGERON_M, ey: SECTION_LONGERON_M, ez: longueur, teinte: METAL_CLAIR });
-      for (const sens of [-1, 1]) {
+      // T128 : une serre en verre n'a pas de lisses.
+      for (const sens of verre ? [] : [-1, 1]) {
         pieces.push({ sorte: 'lisse', x: x + sens * (largeurNef / 2) * COS_LISSE, y: b.hauteur * COS_LISSE, z, ex: SECTION_LONGERON_M * 0.75, ey: SECTION_LONGERON_M * 0.75, ez: longueur, teinte: METAL_CLAIR });
       }
     }
@@ -96,7 +98,7 @@ export function detailAbri(b: BatimentScene, ouvertes = false): DetailAbri {
   for (const sens of [-1, 1]) {
     for (const p of pans) {
       const [ex, ez] = ouvertes ? [EPAISSEUR_PORTE_M, largeurPorte] : [largeurPorte, EPAISSEUR_PORTE_M];
-      pieces.push({ sorte: 'porte', x: p.x - (largeurPorte - ex) / 2, y: hauteurPorte / 2, z: p.z + (sens * (p.profondeur - ez)) / 2, ex, ey: hauteurPorte, ez, teinte: TEINTE_PORTE });
+      pieces.push({ sorte: 'porte', x: p.x - (largeurPorte - ex) / 2, y: hauteurPorte / 2, z: p.z + (sens * (p.profondeur - ez)) / 2, ex, ey: hauteurPorte, ez, teinte: verre ? METAL_CLAIR : TEINTE_PORTE });
       portes += 1;
     }
   }

@@ -81,8 +81,10 @@ const MURS: Readonly<Record<string, number>> = {
 };
 const MURS_AUTRE = 0xd6cdb8;
 export const teinteMurs = (type: string): number => MURS[type] ?? MURS_AUTRE;
+/** T128 : les toits choisis ; `solaire` : le bleu nuit des panneaux. */
+const TOITS: Readonly<Record<string, number>> = { tuile: 0xc06a4a, tole_rouge: 0xa83a40, tole_grise: 0x98a0a8, solaire: 0x474b60 };
 /** Toit d'un volume simple : de la terre cuite, plus profonde sur le magasin. */
-export const teinteToit = (type: string): number => (type === 'magasin' ? 0x9c3f2e : 0xb85c3f);
+export const teinteToit = (type: string, couverture?: string): number => TOITS[couverture ?? ''] ?? (type === 'magasin' ? 0x9c3f2e : 0xb85c3f);
 
 /** La bâche des serres : un blanc légèrement bleuté, laiteux ; les arceaux, un métal clair ; le soleil, un or léger. */
 export const BACHE = 0xe9f3ff;

@@ -7,5 +7,6 @@ export { Animation3d } from './Animation3d.tsx';
 export { appelsCirculation, cleCirculation, genererCirculation, type Circulation } from './circulation.ts';
 export { appelsDecor, Decor3d } from './Decor3d.tsx';
 export { appelsEclairages, genererEclairages, type Eclairages } from './eclairages.ts';
+export { Toiture3d } from './Toiture3d.tsx';
 export { Voirie3d } from './Voirie3d.tsx';
 export { Vivante } from './Vivante.tsx';
