@@ -89,22 +89,23 @@ async function cliquer(b: HTMLButtonElement | undefined): Promise<void> {
   await attendre();
 }
 const confirmation = (): HTMLElement | null => conteneur.querySelector('[data-testid="confirmation-acces"]');
-async function confirmer(): Promise<void> {
+/** Le bouton dit ce qu'il fait : « Retirer paul », « Quitter la ferme », « Passer gérant ». */
+async function confirmer(nom: string): Promise<void> {
   const c = confirmation();
   expect(c, 'confirmation affichée').not.toBeNull();
-  await cliquer(bouton('Confirmer', c ?? conteneur));
+  await cliquer(bouton(nom, c ?? conteneur));
 }
 const alerte = (): string => conteneur.querySelector('[role="alert"]')?.textContent ?? '';
 
 describe('T125 : retirer et changer un rôle', () => {
-  it('« Retirer » : rien avant « Confirmer » ; la confirmation dit ce qui reste dans « Équipe » ; puis DELETE', async () => {
+  it('« Retirer » : rien avant la confirmation ; la confirmation dit ce qui reste dans « Équipe » ; puis DELETE', async () => {
     const a = api(JE_SUIS_CREATEUR);
     await monter(a.appeler);
     await cliquer(bouton('Retirer paul@ferme.fr'));
     expect(a.ecrits).toEqual([]);
     expect(confirmation()?.textContent).toContain('paul@ferme.fr');
     expect(confirmation()?.textContent).toContain('Équipe');
-    await confirmer();
+    await confirmer('Retirer paul');
     expect(a.ecrits).toEqual([{ methode: 'DELETE', chemin: `/fermes/${FERME}/membres/m-paul`, corps: undefined }]);
     expect(fermetures).toBe(0);
   });
@@ -126,7 +127,7 @@ describe('T125 : retirer et changer un rôle', () => {
     await monter(a.appeler);
     await cliquer(bouton(nom));
     expect(a.ecrits).toEqual([]);
-    await confirmer();
+    await confirmer(role === 'gerant' ? 'Passer gérant' : 'Passer équipier');
     expect(a.ecrits).toEqual([{ methode: 'PATCH', chemin: `/fermes/${FERME}/membres/${id}`, corps: { role } }]);
   });
 
@@ -136,42 +137,42 @@ describe('T125 : retirer et changer un rôle', () => {
     expect(bouton('Retirer marie@ferme.fr')).toBeUndefined();
     expect(bouton('Passer marie@ferme.fr équipier')).toBeUndefined();
     expect(bouton('Retirer paul@ferme.fr')).toBeDefined();
-    expect(bouton('Retirer theo@ferme.fr')).toBeDefined();
+    expect(bouton('Quitter la ferme')).toBeDefined();
   });
 
   it('seul gérant : aucun bouton pour me retirer ou me rétrograder', async () => {
     await monter(api([membre(MOI, 'theo@ferme.fr', 'gerant', true, true), membre('m-paul', 'paul@ferme.fr', 'equipier')]).appeler);
     expect(bouton('Retirer paul@ferme.fr')).toBeDefined();
-    expect(bouton('Retirer theo@ferme.fr')).toBeUndefined();
+    expect(bouton('Quitter la ferme')).toBeUndefined();
     expect(bouton('Passer theo@ferme.fr équipier')).toBeUndefined();
   });
 
   it('me retirer : confirmation plus nette, puis l’écran se ferme', async () => {
     const a = api(MARIE_CREATRICE);
     await monter(a.appeler);
-    await cliquer(bouton('Retirer theo@ferme.fr'));
+    await cliquer(bouton('Quitter la ferme'));
     expect(confirmation()?.textContent).toContain('Vous perdrez');
-    await confirmer();
+    await confirmer('Quitter la ferme');
     expect(a.ecrits).toEqual([{ methode: 'DELETE', chemin: `/fermes/${FERME}/membres/${MOI}`, corps: undefined }]);
     expect(fermetures).toBe(1);
   });
 
-  it('créateur qui se retire : « Confirmer » attend le choix du nouveau créateur, transmis au serveur', async () => {
+  it('créateur qui se retire : « Quitter la ferme » attend le choix du nouveau créateur, transmis au serveur', async () => {
     const a = api(JE_SUIS_CREATEUR);
     await monter(a.appeler);
-    await cliquer(bouton('Retirer theo@ferme.fr'));
+    await cliquer(bouton('Quitter la ferme'));
     const c = confirmation();
     expect(c?.textContent).toContain('Nouveau créateur');
     const choix = c?.querySelector('select');
     expect([...(choix?.options ?? [])].map((o) => o.value).filter((v) => v !== '')).toEqual(['m-marie']);
-    expect(bouton('Confirmer', c ?? conteneur)?.disabled).toBe(true);
+    expect(bouton('Quitter la ferme', c ?? conteneur)?.disabled).toBe(true);
     act(() => {
       if (choix !== null && choix !== undefined) {
         choix.value = 'm-marie';
         choix.dispatchEvent(new Event('change', { bubbles: true }));
       }
     });
-    await confirmer();
+    await confirmer('Quitter la ferme');
     expect(a.ecrits).toEqual([{ methode: 'DELETE', chemin: `/fermes/${FERME}/membres/${MOI}?successeur=m-marie`, corps: undefined }]);
     expect(fermetures).toBe(1);
   });
@@ -182,7 +183,7 @@ describe('T125 : retirer et changer un rôle', () => {
   ])('refus %i %s : expliqué', async (statut, code, texte) => {
     await monter(api(JE_SUIS_CREATEUR, [statut, code]).appeler);
     await cliquer(bouton('Retirer paul@ferme.fr'));
-    await confirmer();
+    await confirmer('Retirer paul');
     expect(alerte()).toContain(texte);
   });
 
@@ -191,7 +192,14 @@ describe('T125 : retirer et changer un rôle', () => {
     await monter(a.appeler);
     a.couper();
     await cliquer(bouton('Retirer paul@ferme.fr'));
-    await confirmer();
+    await confirmer('Retirer paul');
     expect(alerte()).toContain('réseau');
+  });
+
+  it('« gérant » est décrit sans « comme vous » : un gérant ne retire pas le créateur', async () => {
+    await monter(api(JE_SUIS_CREATEUR).appeler);
+    await cliquer(bouton('Passer paul@ferme.fr gérant'));
+    expect(confirmation()?.textContent).toContain('sauf le créateur');
+    expect(conteneur.textContent).not.toContain('comme vous');
   });
 });

@@ -53,13 +53,13 @@ test.describe('T125 : changer le rôle puis retirer un salarié', () => {
       await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: DELAI });
       await page.getByRole('navigation').getByRole('button', { name: 'Ferme' }).click();
       await page.getByRole('button', { name: 'Accès à la ferme' }).click();
-      const confirmer = () => page.getByTestId('confirmation-acces').getByRole('button', { name: 'Confirmer' }).click();
+      const confirmer = (nom: string | RegExp) => page.getByTestId('confirmation-acces').getByRole('button', { name: nom }).click();
 
       await page.getByRole('button', { name: `Passer ${email} gérant` }).click();
-      await confirmer();
+      await confirmer('Passer gérant');
       await expect(lui.getByRole('button', { name: 'Accès à la ferme' })).toBeVisible({ timeout: DELAI });
       await page.getByRole('button', { name: `Passer ${email} équipier` }).click();
-      await confirmer();
+      await confirmer('Passer équipier');
       await expect(lui.getByRole('button', { name: 'Accès à la ferme' })).toHaveCount(0, { timeout: DELAI });
 
       await lui.getByRole('button', { name: 'Changer mon mot de passe' }).click();
@@ -72,11 +72,15 @@ test.describe('T125 : changer le rôle puis retirer un salarié', () => {
       await expect(lui.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: DELAI });
 
       await page.getByRole('button', { name: `Retirer ${email}` }).click();
-      await confirmer();
+      await confirmer(/^Retirer /);
       await expect(lui.getByText(/Vous n[’']avez plus accès à cette ferme/)).toBeVisible({ timeout: DELAI });
       await lui.reload();
       await expect(lui.getByText(/Vous n[’']avez plus accès à cette ferme/)).toBeVisible({ timeout: DELAI });
       await expect(lui.getByText('Ferme e2e T125')).toHaveCount(0);
+      // Rien de la ferme ne reste non plus à côté de la base (instantanés, imports, phrases dictées).
+      await expect
+        .poll(() => lui.evaluate((f) => Object.keys(localStorage).filter((c) => /^planif(\.aujourdhui\.|\.plan\.|\.demarrer\.|\.dictee\.attente|:import:)/.test(c) && `${c}${localStorage.getItem(c) ?? ''}`.includes(f)), fermeId), { timeout: DELAI })
+        .toEqual([]);
     } finally {
       await chez.close();
       await salarie.close();

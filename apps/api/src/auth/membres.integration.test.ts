@@ -316,6 +316,18 @@ decrireAvecBase('T125')('T125 : retirer un membre et changer son rôle', { timeo
       expect(await createurs(f, b)).toEqual([]);
       expect((await retirer(f, c, b.membreId)).status).toBe(204);
     });
+
+    it('créateur revenu simple équipier : ni protégé ni désigné ; redevenu gérant, il l’est de nouveau', async () => {
+      const f = await ferme();
+      const b = await membreDe(f, 'gerant');
+      await sql(`UPDATE membre SET role = 'equipier' WHERE id = $1`, [f.createur.membreId]);
+      expect(await createurs(f, b)).toEqual([]);
+      expect((await changer(f, b, f.createur.membreId, 'gerant')).status).toBe(200);
+      expect(await createurs(f, b)).toEqual([f.createur.membreId]);
+      expect(await erreur(await retirer(f, b, f.createur.membreId))).toEqual([403, 'createur_protege']);
+      await sql(`UPDATE membre SET role = 'equipier' WHERE id = $1`, [f.createur.membreId]);
+      expect((await retirer(f, b, f.createur.membreId)).status).toBe(204);
+    });
   });
 
   describe('règles 3 et 4 : l’accès cesse tout de suite, les sessions restent', () => {
