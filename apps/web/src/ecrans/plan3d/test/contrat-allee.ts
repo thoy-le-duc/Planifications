@@ -44,6 +44,8 @@ export interface BatimentMonde {
   readonly angle: number;
   readonly forme: 'tunnel' | 'chapelles' | 'volume';
   readonly nefs: number;
+  /** T127 : grille détaillée : les vraies parties de la serre (repère de la serre) ; absent : tout le rectangle. */
+  readonly pans?: readonly { readonly nef: number; readonly x: number; readonly z: number; readonly largeur: number; readonly profondeur: number }[];
 }
 
 export interface DonneesMonde {
