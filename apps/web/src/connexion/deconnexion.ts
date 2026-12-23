@@ -150,10 +150,22 @@ async function revoquer(session: SessionConnexion, options: OptionsDeconnexion):
  * Rejette si la base locale n'a pas pu être effacée (la session l'est quand même).
  */
 export async function deconnecter(session: SessionConnexion, options: OptionsDeconnexion): Promise<void> {
+  // T124b : la session rangée fait foi (reconnexion dans un autre onglet) ; celle d'un autre compte
+  // n'est ni révoquée ni effacée.
+  const rangee = (): SessionConnexion | null => lireSession(options.stockage);
+  const aRevoquer = (): SessionConnexion => {
+    const r = rangee();
+    return r?.utilisateurId === session.utilisateurId ? r : session;
+  };
   try {
-    await revoquer(session, options);
+    const premiere = aRevoquer();
+    await revoquer(premiere, options);
+    // Reconnecté pendant la révocation : sa session neuve ne reste pas valable non plus.
+    const apparue = rangee();
+    if (apparue?.utilisateurId === session.utilisateurId && apparue.jetonRenouvellement !== premiere.jetonRenouvellement) await revoquer(apparue, options);
   } finally {
-    effacerSession(options.stockage);
+    const r = rangee();
+    if (r === null || r.utilisateurId === session.utilisateurId) effacerSession(options.stockage);
     // Téléphone partagé : les refus vus du compte (T10i), l'instantané de sa journée (T13d), celui
     // du début de son plan (T11g) et ses fermes retenues (choix T11, dernière montrée T13g ; T13l ;
     // créée et en cours d'envoi, T39 et T39b) ne restent pas, quoi qu'il arrive ensuite.

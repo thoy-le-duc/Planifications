@@ -8,7 +8,7 @@
  */
 import type { Id } from '@planif/core';
 import { ferme, membre, roleDansLaFerme, utilisateur, type RoleMembre } from '@planif/db';
-import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { garde, type VariablesAuthentifiees } from './auth/garde.ts';
 import { estUuid } from './auth/jetons.ts';
@@ -170,6 +170,14 @@ export function routesFermes(ctx: Contexte): Hono<Env> {
     const gerantId = c.get('utilisateurId');
     const { fermeId } = droit;
     const resultat = await db.transaction(async (tx) => {
+      // T124b : les comptes d'abord, par id, comme /liens/accepter (auth/liens.ts) : sinon les deux
+      // s'interbloquent sur l'adhésion.
+      await tx
+        .select({ id: utilisateur.id })
+        .from(utilisateur)
+        .where(or(eq(utilisateur.id, gerantId), eq(utilisateur.email, email)))
+        .orderBy(asc(utilisateur.id))
+        .for('key share');
       // Limite par gérant, sérialisée : elle ne se contourne pas en parallèle.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`invitation:${gerantId}`}))`);
       const recentes = (

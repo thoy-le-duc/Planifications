@@ -4,6 +4,7 @@
  * (contrats : apps/api/src/auth/mot-de-passe.integration.test.ts, auth.integration.test.ts).
  * Ni jose ni PowerSync : poids de démarrage.
  */
+import { borner } from './reponse.ts';
 import { sessionValide, type SessionConnexion } from './session.ts';
 
 export type ResultatDemande = { ok: true } | { ok: false; raison: 'trop_tot' | 'email_invalide' | 'hors_ligne' | 'erreur' };
@@ -66,23 +67,21 @@ export function creerClientConnexion(options: OptionsClient): ClientConnexion {
   const envoyer = options.fetch;
 
   async function poster(chemin: string, corps: unknown): Promise<Reponse> {
-    let res: Response;
     try {
-      res = await envoyer(`${options.baseUrl}${chemin}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(corps),
+      return await borner(async (signal) => {
+        const res = await envoyer(`${options.baseUrl}${chemin}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(corps),
+          signal,
+        });
+        // Corps vide ou illisible : le statut suffit.
+        const json: unknown = await res.json().catch(() => null);
+        return { statut: res.status, corps: json, attenteS: lireAttente(res) };
       });
     } catch {
       return 'hors_ligne';
     }
-    let json: unknown = null;
-    try {
-      json = await res.json();
-    } catch {
-      // Corps vide ou illisible : le statut suffit.
-    }
-    return { statut: res.status, corps: json, attenteS: lireAttente(res) };
   }
 
   return {

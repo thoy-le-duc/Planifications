@@ -78,6 +78,7 @@ import {
   modification,
   OPERATIONS_SYNCHRO,
   refusSynchro,
+  utilisateur,
   type LigneEvenement,
   type OperationSynchro,
 } from '@planif/db';
@@ -569,6 +570,9 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
     const finStructure: FinDeLotStructure = { zones: new Map(), modules: new Map() };
     try {
       await db.transaction(async (tx) => {
+        // T124b : le compte d'abord, comme /liens/accepter (auth/liens.ts). Sinon, tenant déjà la ferme
+        // ou ses lignes, l'envoi attendrait le compte (auteur_id) tenu par une acceptation qui l'attend.
+        await tx.select({ id: utilisateur.id }).from(utilisateur).where(eq(utilisateur.id, utilisateurId)).for('key share');
         // Un seul verrou par ferme visée (relecture T10c, T10e), pris avant toute écriture, fermes
         // triées : deux lots qui touchent le stock ou les séries d'une même ferme passent l'un
         // après l'autre (le second voit les écritures du premier), sans interblocage. Seulement
