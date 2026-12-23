@@ -379,7 +379,7 @@ interface Reseau {
  * Les routes et les chemins en réseau : segments rognés aux emprises (marge d'un véhicule et de sa voie ; sans voie si elle ne tient
  * pas), bouts raccordés à moins de 3 m du bord d'une autre ligne, et un nœud à chaque croisement et à chaque jonction (à 60 cm près).
  */
-function reseauDe(lignes: readonly LigneVoie[], e: EntreeCirculation): Reseau {
+function* reseauDe(lignes: readonly LigneVoie[], e: EntreeCirculation): Generator<undefined, Reseau> {
   const parMarge = new Map<number, Rect[]>();
   const obstacles = (voie: number): Rect[] => {
     const connus = parMarge.get(voie) ?? emprises(e, MARGE_M + voie);
@@ -400,6 +400,7 @@ function reseauDe(lignes: readonly LigneVoie[], e: EntreeCirculation): Reseau {
       const r = raccord(p, autres);
       if (r !== null && r.d > 1e-3 && segmentLibre(p, r.q, obstacles(0))) segments.push({ a: p, b: r.q, voie: Math.min(voie, voieDe(r.ligne)), ligne });
     }
+    yield;
   }
   const noeuds = new Noeuds();
   const parent = segments.map((_, i) => i);
@@ -442,7 +443,8 @@ function reseauDe(lignes: readonly LigneVoie[], e: EntreeCirculation): Reseau {
   const boites = segments
     .map(({ a, b }, i) => ({ i, x0: Math.min(a.x, b.x) - TOLERANCE_NOEUD_M, x1: Math.max(a.x, b.x) + TOLERANCE_NOEUD_M, z0: Math.min(a.z, b.z) - TOLERANCE_NOEUD_M, z1: Math.max(a.z, b.z) + TOLERANCE_NOEUD_M }))
     .sort((p, q) => p.x0 - q.x0);
-  boites.forEach((p, k) => {
+  for (const [k, p] of boites.entries()) {
+    if (k % 64 === 63) yield;
     for (let m = k + 1; m < boites.length; m += 1) {
       const q = el(boites, m);
       if (q.x0 > p.x1) break;
@@ -451,7 +453,7 @@ function reseauDe(lignes: readonly LigneVoie[], e: EntreeCirculation): Reseau {
       poserBouts(q.i, p.i);
       croiser(p.i, q.i);
     }
-  });
+  }
   const lignesDuReseau = new Map<number, Set<string>>();
   segments.forEach(({ ligne }, i) => {
     lignesDuReseau.set(racine(i), (lignesDuReseau.get(racine(i)) ?? new Set()).add(ligne.id));
@@ -706,8 +708,11 @@ export function cleCirculation(e: EntreeCirculation, graine: string): string {
 
 const borne = (x: number, min: number, max: number): number => Math.min(max, Math.max(min, x));
 
-/** Les véhicules et leurs trajets pour une ferme : pur, déterministe selon la graine. */
-export function genererCirculation(entree: EntreeCirculation, graine: string): Circulation {
+/**
+ * Les véhicules et leurs trajets pour une ferme : pur, déterministe selon la graine. T135 : par étapes de quelques millisecondes au plus
+ * sur un téléphone, entre lesquelles l'appelant peut rendre la main (./preparation-ferme.ts).
+ */
+export function* etapesCirculation(entree: EntreeCirculation, graine: string): Generator<undefined, Circulation> {
   const trajets: Trajet[] = [];
   const vehicules: Vehicule[] = [];
   const lignes = lignesDe(entree.chemins ?? []).filter((l) => l.nature !== 'piste');
@@ -718,7 +723,7 @@ export function genererCirculation(entree: EntreeCirculation, graine: string): C
   const nTracteurs = borne(2 + Math.floor(surface / 15000), 2, 4);
   const nVoitures = borne(2 + Math.floor(surface / 10000), 2, 5);
   const obstacles = emprises(entree, MARGE_M);
-  const reseau = reseauDe(lignes, entree);
+  const reseau = yield* reseauDe(lignes, entree);
   const routes = routesDe(lignes);
 
   // Les destinations : les bâtiments desservis par un chemin raccordé, et l'accès au magasin depuis le réseau d'où viennent les voitures.
@@ -726,7 +731,12 @@ export function genererCirculation(entree: EntreeCirculation, graine: string): C
   const tous = segments.map((_, i) => i);
   const utiles = tous.filter((i) => reseau.raccordees.has(composante(i)));
   const chemins = utiles.filter((i) => el(segments, i).ligne.nature === 'chemin');
-  const dessertes = entree.batiments.flatMap((b) => desserte(b, segments, chemins) ?? []).slice(0, DESTINATIONS_MAX);
+  const dessertes: Arret[] = [];
+  for (const b of entree.batiments) {
+    const d = desserte(b, segments, chemins);
+    if (d !== null && dessertes.length < DESTINATIONS_MAX) dessertes.push(d);
+    yield;
+  }
   // Les bouts d'où l'on vient : ceux de la route la plus longue qui mène quelque part ; sans route, les bouts libres des chemins.
   const finales = tous.flatMap((i) => el(reseau.bouts, i).map((x) => ({ ...x, segment: i, p: noeuds.point(x.n) })));
   const entrees = routes.length > 0 ? routes.map((r) => [el(r.points, 0), el(r.points, r.points.length - 1)].flatMap((p) => finales.find((x) => ecart(p, x.p) <= TOLERANCE_NOEUD_M) ?? [])) : [finales.filter((x) => !x.joint)];
@@ -736,7 +746,9 @@ export function genererCirculation(entree: EntreeCirculation, graine: string): C
   const acces = magasin === undefined ? null : accesMagasin(magasin, segments, carrossables, obstacles);
   // Chaque arrêt devient un nœud de son segment.
   const numeros = [...dessertes, ...(acces === null ? [] : [acces])].map(({ segment, p }) => noeuds.ajouter(p.x, p.z, segment, ecart(el(segments, segment).a, p) / ecart(el(segments, segment).a, el(segments, segment).b)));
+  yield;
   const graphe = grapheDe(reseau);
+  yield;
 
   // Tracteurs : le plus court trajet entre deux destinations, tirées sans remise tant qu'il en reste.
   const paires = dessertes.flatMap((s, i) => dessertes.slice(i + 1).flatMap((t, k) => (composante(s.segment) === composante(t.segment) && ecart(s.p, t.p) >= TRAJET_MIN_M ? [[i, i + 1 + k] as const] : [])));
@@ -750,9 +762,11 @@ export function genererCirculation(entree: EntreeCirculation, graine: string): C
     let t = trajets.find((x) => x.id === id);
     if (t === undefined) {
       const itineraire = plusCourt(graphe, el(numeros, paire[0]), el(numeros, paire[1]));
+      yield;
       if (itineraire === null) continue;
       t = allerRetour(id, 'chemin', itineraire, obstacles, [5, 5]);
       trajets.push(t);
+      yield;
     }
     vehicules.push({ id: `tracteur-${String(k)}`, sorte: 'tracteur', trajet: id, vitesse: VITESSE_TRACTEUR, decalage: (departTracteurs + k / nTracteurs) * dureeCycle(t, VITESSE_TRACTEUR), versMagasin: false, teinte: teinte() });
   }
@@ -765,6 +779,7 @@ export function genererCirculation(entree: EntreeCirculation, graine: string): C
     const loin = (x: { readonly p: PointScene }): number => ecart(x.p, acces.p);
     const depart = routes.length > 0 ? atteints[Math.floor(hasard() * atteints.length)] : [...atteints].sort((p, q) => loin(q) - loin(p))[0];
     const etapes = depart === undefined ? null : plusCourt(graphe, depart.n, el(numeros, dessertes.length));
+    yield;
     if (etapes !== null) {
       const t = allerRetour('magasin', 'magasin', [...etapes, { p: acces.place, voie: 0 }], obstacles, [4, 8], true);
       trajets.push(t);
@@ -773,6 +788,7 @@ export function genererCirculation(entree: EntreeCirculation, graine: string): C
       const avance = hasard() * cycle;
       const n = nVoitures >= 4 ? 2 : 1;
       for (let k = 0; k < n; k += 1) vehicules.push({ id: `voiture-magasin-${String(k)}`, sorte: 'voiture', trajet: t.id, vitesse, decalage: avance + (k / n) * cycle, versMagasin: true, teinte: teinte() });
+      yield;
     }
   }
 
@@ -782,11 +798,12 @@ export function genererCirculation(entree: EntreeCirculation, graine: string): C
     const n = Math.max(2, nVoitures - vehicules.filter((v) => v.versMagasin).length);
     const voie = voieDe(route);
     const etapes = route.points.map((p) => ({ p, voie }));
-    [etapes, [...etapes].reverse()].forEach((sens, s) => {
+    for (const [s, sens] of [etapes, [...etapes].reverse()].entries()) {
+      yield;
       const points = tracer(sens, obstacles, false);
       const aller = aDroite(points);
       // Quelque chose empiète sur cette voie : personne n'y passe.
-      if (!aller.points.slice(1).every((b, i) => segmentLibre(el(aller.points, i), b, obstacles))) return;
+      if (!aller.points.slice(1).every((b, i) => segmentLibre(el(aller.points, i), b, obstacles))) continue;
       const t: Trajet = { id: `route-${String(s)}`, sorte: 'route', points, voie, aller, retour: null, pauses: [0, 0], depuisLeBord: true };
       trajets.push(t);
       const surCetteVoie = s === 0 ? Math.ceil(n / 2) : Math.floor(n / 2);
@@ -794,9 +811,18 @@ export function genererCirculation(entree: EntreeCirculation, graine: string): C
       for (let k = 0; k < surCetteVoie; k += 1) {
         vehicules.push({ id: `voiture-${String(s)}-${String(k)}`, sorte: 'voiture', trajet: t.id, vitesse: VITESSE_VOITURE, decalage: (avance + (k + 0.3 * hasard()) / surCetteVoie) * dureeCycle(t, VITESSE_VOITURE), versMagasin: false, teinte: teinte() });
       }
-    });
+    }
   }
   return { trajets, vehicules, route: null };
+}
+
+/** Comme `etapesCirculation`, d'un trait. */
+export function genererCirculation(entree: EntreeCirculation, graine: string): Circulation {
+  const travail = etapesCirculation(entree, graine);
+  for (;;) {
+    const pas = travail.next();
+    if (pas.done === true) return pas.value;
+  }
 }
 
 // ── État d'un véhicule ──────────────────────────────────────────────────────────────────────

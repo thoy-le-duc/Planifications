@@ -1,0 +1,128 @@
+/**
+ * T135 — la ferme animée se pose pièce par pièce (routes, décor, état des serres, puis véhicules et éclairages) : un seul nouveau
+ * maillage par image, et seulement quand la carte graphique a fini d'en compiler les programmes. Posées ensemble, leur première image retenait
+ * l'écran un quart de seconde sur un téléphone, plus que le calcul des trajets.
+ */
+import { extend, useFrame, useThree } from '@react-three/fiber';
+import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Group, Mesh, type Object3D } from 'three';
+import { Animation3d, type ProprietesAnimation3d } from './Animation3d.tsx';
+import { Decor3d } from './Decor3d.tsx';
+import type { AuRepos } from './preparation-ferme.ts';
+import type { Scene } from './scene.ts';
+import { Vivante } from './Vivante.tsx';
+import { Voirie3d } from './Voirie3d.tsx';
+
+extend({ Group });
+
+/** Les fermes déjà entièrement posées : une toile refaite (qualité, contexte perdu) les rend d'un coup, sans que les routes clignotent. */
+const posees = new WeakSet<Scene>();
+
+/**
+ * Une pièce : montée cachée, ses programmes préparés, puis montrée maillage par maillage, un par image et un temps libre entre deux.
+ * `directe` : montrée tout de suite.
+ */
+function Piece({ directe, auRepos, surPosee, children }: { readonly directe: boolean; readonly auRepos: AuRepos; readonly surPosee: () => void; readonly children: ReactNode }): ReactElement {
+  const lire = useThree((s) => s.get);
+  const groupe = useRef<Group>(null);
+  /** Un maillage vient d'être montré : la suite attend son image. */
+  const suite = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const g = groupe.current;
+    if (directe || g === null) return undefined;
+    let actif = true;
+    let renoncer = (): void => undefined;
+    const caches: Object3D[] = [];
+    g.traverse((o) => {
+      if (o instanceof Mesh) caches.push(o);
+    });
+    const montrer = (): void => {
+      if (!actif) return;
+      const m = caches.shift();
+      if (m === undefined) {
+        surPosee();
+        return;
+      }
+      m.visible = true;
+      // Lu par ./toile-3d.ts : les ombres sont à refaire.
+      m.userData.versionOmbre = 1;
+      suite.current = () => {
+        renoncer = auRepos(montrer);
+      };
+      lire().invalidate();
+    };
+    const preparer = (): void => {
+      const { gl, scene, camera } = lire();
+      const montrerTout = (): void => {
+        for (const m of caches) m.visible = false;
+        g.visible = true;
+        montrer();
+      };
+      gl.compileAsync(g, camera, scene).then(montrerTout, montrerTout);
+    };
+    renoncer = auRepos(preparer);
+    return () => {
+      actif = false;
+      renoncer();
+      // Retirée en cours de pose (un calque décoché) : la suivante n'attend pas.
+      surPosee();
+    };
+    // Au montage seulement : `surPosee` et `auRepos` ne changent pas de sens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Après le dessin (./toile-3d.ts, priorité 1).
+  useFrame(() => {
+    const apres = suite.current;
+    suite.current = null;
+    apres?.();
+  }, 2);
+  return (
+    <group ref={groupe} visible={directe}>
+      {children}
+    </group>
+  );
+}
+
+export interface ProprietesFermeAnimee extends ProprietesAnimation3d {
+  readonly scene: Scene;
+  /** Les bâtiments tels que dessinés (états saisis des serres). */
+  readonly abris: Pick<Scene, 'batiments'>;
+  /** Calque « Arrosage et chauffage ». */
+  readonly etats: boolean;
+  readonly belle: boolean;
+  /** Les trajets et les éclairages sont prêts. */
+  readonly prete: boolean;
+  readonly auRepos: AuRepos;
+}
+
+export function FermeAnimee({ scene, abris, etats, belle, prete, auRepos, ...animation }: ProprietesFermeAnimee): ReactElement {
+  const [directe] = useState(() => posees.has(scene));
+  const pieces: readonly (ReactElement | null)[] = [
+    <Voirie3d key="voirie" scene={scene} belle={belle} />,
+    <Decor3d key="decor" scene={scene} belle={belle} />,
+    etats ? <Vivante key="vivante" serres={abris.batiments} nuit={animation.nuit} /> : null,
+    prete ? <Animation3d key="animation" {...animation} /> : null,
+  ];
+  /** Combien de places sont ouvertes, et si la dernière pièce montée est posée. */
+  const [{ ouvertes, posee }, setAvancee] = useState({ ouvertes: directe ? pieces.length : 0, posee: true });
+  const suivante = pieces.findIndex((p, i) => i >= ouvertes && p !== null);
+  useEffect(() => {
+    if (posee && ouvertes === pieces.length) posees.add(scene);
+    if (!posee || suivante < 0) return undefined;
+    return auRepos(() => {
+      setAvancee({ ouvertes: suivante + 1, posee: false });
+    });
+  }, [posee, ouvertes, suivante, pieces.length, scene, auRepos]);
+  const surPosee = useCallback(() => {
+    setAvancee((a) => ({ ...a, posee: true }));
+  }, []);
+  return (
+    <>
+      {pieces.slice(0, ouvertes).map((p) => p !== null && (
+        <Piece key={p.key} directe={directe} auRepos={auRepos} surPosee={surPosee}>
+          {p}
+        </Piece>
+      ))}
+    </>
+  );
+}
