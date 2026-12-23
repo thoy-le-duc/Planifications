@@ -24,3 +24,9 @@ T119.
 - [ ] `meilleureVueDeFerme` lit chaque point au plus 4 fois par azimut essayé (projection faite une fois) : 17 azimuts, 68 lectures au plus, contre des centaines aujourd'hui.
 - [ ] Ferme d'exemple (480 points), écran 16:9 avec réserve 10 % en haut et 15 % en bas : position (102,936 ; 70,542 ; 65,852), cible (54,053 ; −5,339 ; 7,816), azimut 0,7 ; écran 9:16 sans réserve : position (159,872 ; 102,047 ; −42,188), cible (58,456 ; −7,725 ; −0,180).
 - [ ] La CI passe sur le fichier de la caméra ; `pnpm verif` passe.
+
+## T126b — le changement de semaine reste fluide
+
+`vue-3d-deroule.e2e.ts` (« image d'un changement de semaine, moyenne » 50 ms) a rougi `main` à 52,3 ms (run 51198623924). Une part du coût : à chaque semaine où une planche se vide ou s'occupe, tout le terrain (prairie, bords, limites) était recalculé. Seule la terre des planches change de couleur : `repeindrePlanches` la repeint, avec les mêmes couleurs qu'un terrain refait. La borne ne change pas.
+
+Périmètre : `terrain-3d.ts`, le composant `Sol` de `Vue3d.tsx`.
