@@ -125,6 +125,14 @@ decrireAvecBase('T154')('T154 : POST /sync/upload, suites', { timeout: 30_000 },
     expect(await envoyer(gerant, [patch(occ[0], { plantation_id: p.id, reel_au: null }), supprimer(p2)])).toEqual([]);
   });
 
+  it('une planche hier, le reste aujourd’hui, en un envoi ; puis l’annulation, dans l’ordre du téléphone', async () => {
+    const { p, occ } = await creer();
+    const [o1, o2, o3] = occ;
+    const { p2, lot } = separer(p, o1, '2026-12-01');
+    expect(await envoyer(equipier, [...lot, patch(o2, { reel_au: '2026-12-02' }), patch(o3, { reel_au: '2026-12-02' }), patch(p, { date_arrachage: '2026-12-02' })])).toEqual([]);
+    expect(await envoyer(equipier, [patch(p, { date_arrachage: null }), patch(o1, { plantation_id: p.id, reel_au: null }), patch(o2, { reel_au: null }), patch(o3, { reel_au: null }), supprimer(p2)])).toEqual([]);
+  });
+
   it('vider une plantation sur une copie puis la supprimer : refusé', async () => {
     const { p, occ } = await creer();
     const avant = await etat();

@@ -127,15 +127,19 @@ function modifier(table: Table, id: string, valeurs: Ligne, iso: string): OrdreE
 function changement(porte: PorteDonnees, creees: readonly Ligne[], retouches: readonly Retouche[], maintenant: () => Date): Changement {
   const iso = maintenant().toISOString();
   return {
-    // Le serveur lit dans l'ordre : une planche ne passe que sur une plantation déjà là.
-    ordres: [...creees.map((l) => inserer('plantation', { ...l, cree_le: iso, modifie_le: iso })), ...retouches.map((r) => modifier(r.table, r.id, r.apres, iso))],
+    // Le serveur lit dans l'ordre : une planche ne passe que d'une plantation encore en place vers sa copie,
+    // déjà là. La copie, les planches, puis l'origine ; à l'annulation, l'origine d'abord, la copie en dernier.
+    ordres: [
+      ...creees.map((l) => inserer('plantation', { ...l, cree_le: iso, modifie_le: iso })),
+      ...[...retouches.filter((r) => r.table === 'occupation'), ...retouches.filter((r) => r.table === 'plantation')].map((r) => modifier(r.table, r.id, r.apres, iso)),
+    ],
     retablir: async () => {
       for (const { table, id, apres } of [...creees.map((l) => ({ table: 'plantation' as const, id: String(l.id), apres: l })), ...retouches]) {
         const [l] = await porte.lire<LigneLocale>(`SELECT * FROM ${table} WHERE id = ? AND supprime_le IS NULL`, [id]);
         if (l === undefined || Object.entries(apres).some(([c, v]) => (l[c] ?? null) !== (v ?? null))) throw new PlantationChangee('changee');
       }
       const quand = maintenant().toISOString();
-      return [...retouches.map((r) => modifier(r.table, r.id, r.avant, quand)), ...creees.map((l) => marquer('plantation', String(l.id), quand, quand))];
+      return [...[...retouches.filter((r) => r.table === 'plantation'), ...retouches.filter((r) => r.table === 'occupation')].map((r) => modifier(r.table, r.id, r.avant, quand)), ...creees.map((l) => marquer('plantation', String(l.id), quand, quand))];
     },
   };
 }

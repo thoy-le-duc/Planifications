@@ -31,7 +31,11 @@ describe('T154 : écritures', () => {
       { plantationId: id, date: '2026-09-29', emplacementIds: [rang(0), rang(1)] },
       { plantationId: id, date: '2026-09-30', emplacementIds: [rang(2), rang(3)] },
     ]);
+    // L'ordre que le serveur accepte (arrachage-suites.integration.test.ts).
+    const tables = (o: typeof c.ordres) => o.map(({ sql }) => (sql.startsWith('INSERT') ? 'copie' : (/^UPDATE (\w+)/.exec(sql)?.[1] ?? '')));
+    expect(tables(c.ordres)).toEqual(['copie', 'occupation', 'occupation', 'occupation', 'occupation', 'plantation']);
     await b.porte.ecrireEnsemble(c.ordres);
+    expect(tables(await c.retablir())).toEqual(['plantation', 'occupation', 'occupation', 'occupation', 'occupation', 'plantation']);
     const p = plantations();
     expect(p.map((x) => [x.id === id, x.date_arrachage, x.nombre_plants]).sort()).toEqual([[false, '2026-09-29', null], [true, '2026-09-30', 300]]);
     expect(occupations().map((o) => [o.plantation_id === id, o.reel_au])).toEqual([[false, '2026-09-29'], [false, '2026-09-29'], [true, '2026-09-30'], [true, '2026-09-30']]);
