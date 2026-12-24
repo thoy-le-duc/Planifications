@@ -274,7 +274,7 @@ describe('T12 : autres entrées du plan de culture', () => {
   });
 
   // T142 (relecture) : titre juste, et « Supprimer » pour une erreur de saisie ; toujours pas de « Modifier ».
-  it('plantation pérenne : jamais « Modifier », seulement « Supprimer cette plantation »', async () => {
+  it('plantation pérenne : jamais « Modifier la série » ; « Corriger », « Arracher », « Supprimer cette plantation »', async () => {
     await rendre();
     await saison2027();
     const barre = conteneur.querySelector<HTMLElement>(`[data-testid="barre"][data-occupation="${OCCUPATION_FRAISE}"]`);
@@ -282,7 +282,7 @@ describe('T12 : autres entrées du plan de culture', () => {
     await toucher(barre);
     const detail = dialogueOuEchec('Détail de la plantation');
     expect(aBouton('Modifier la série', detail)).toBe(false);
-    expect(boutons(detail).map(nomAccessible)).toEqual(['Supprimer cette plantation', 'Fermer']);
+    expect(boutons(detail).map(nomAccessible)).toEqual(['Corriger', 'Arracher', 'Supprimer cette plantation', 'Fermer']);
   });
 });
 
