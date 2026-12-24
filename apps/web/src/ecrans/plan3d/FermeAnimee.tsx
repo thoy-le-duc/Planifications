@@ -165,18 +165,21 @@ export interface ProprietesFermeAnimee extends ProprietesAnimation3d {
   readonly plancheChoisie?: boolean;
   /** T128 : les toits en verre sont à l'écran, ou n'y sont plus : la vue retire ou remet la bâche. */
   readonly surToiture?: (montree: boolean) => void;
+  /** Les véhicules et les éclairages sont à l'écran, ou n'y sont plus : la vue ne les annonce qu'alors. */
+  readonly surAnimation?: (montree: boolean) => void;
 }
 
-export function FermeAnimee({ scene, semaine = 0, abris, etats, belle, prete, auRepos: auxTempsLibres, couleurs = null, plancheChoisie = false, surToiture, ...animation }: ProprietesFermeAnimee): ReactElement {
+export function FermeAnimee({ scene, semaine = 0, abris, etats, belle, prete, auRepos: auxTempsLibres, couleurs = null, plancheChoisie = false, surToiture, surAnimation, ...animation }: ProprietesFermeAnimee): ReactElement {
   const auRepos = useTempsCalmes(auxTempsLibres, semaine, animation.suspendu);
   const [directe] = useState(() => posees.has(scene));
   const [toiturePosee, setToiturePosee] = useState(directe);
+  const [animationPosee, setAnimationPosee] = useState(directe);
   const pieces: readonly (ReactElement | null)[] = [
     aUneToiture(abris.batiments) ? <Toiture3d key="toiture" batiments={abris.batiments} couleurs={couleurs} plancheChoisie={plancheChoisie} belle={belle} /> : null,
     (scene.chemins ?? []).length > 0 ? <Voirie3d key="voirie" scene={scene} belle={belle} /> : null,
     <Decor3d key="decor" scene={scene} belle={belle} />,
     etats ? <Vivante key="vivante" serres={abris.batiments} nuit={animation.nuit} /> : null,
-    prete ? <Animation3d key="animation" {...animation} /> : null,
+    prete ? <Animation3d key="animation" {...animation} montree={animationPosee} /> : null,
   ];
   /** Combien de places sont ouvertes, et si la dernière pièce montée est posée. */
   const [{ ouvertes, posee }, setAvancee] = useState({ ouvertes: directe ? pieces.length : 0, posee: true });
@@ -199,10 +202,19 @@ export function FermeAnimee({ scene, semaine = 0, abris, etats, belle, prete, au
     surToiture?.(toiturePosee);
     return () => surToiture?.(false);
   }, [toiturePosee, surToiture]);
+  const surAnimationPosee = useCallback((montree: boolean) => {
+    setAnimationPosee(montree);
+    surPosee();
+  }, [surPosee]);
+  const animationMontree = prete && animationPosee;
+  useLayoutEffect(() => {
+    surAnimation?.(animationMontree);
+    return () => surAnimation?.(false);
+  }, [animationMontree, surAnimation]);
   return (
     <>
       {pieces.slice(0, ouvertes).map((p) => p !== null && (
-        <Piece key={p.key} directe={directe} auRepos={auRepos} surPosee={p.key === 'toiture' ? surToiturePosee : surPosee}>
+        <Piece key={p.key} directe={directe} auRepos={auRepos} surPosee={p.key === 'toiture' ? surToiturePosee : p.key === 'animation' ? surAnimationPosee : surPosee}>
           {p}
         </Piece>
       ))}
