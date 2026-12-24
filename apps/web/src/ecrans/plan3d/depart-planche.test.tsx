@@ -8,7 +8,6 @@ import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
 import type { BufferGeometry } from 'three';
 import type { PorteDonnees } from '@planif/sync';
-import type { Plan } from '../plan/calculs.ts';
 import { ChoixPlanche, type ProprietesChoixPlanche } from './ChoixPlanche.tsx';
 import type { VolumeFiltre } from './scene.ts';
 
