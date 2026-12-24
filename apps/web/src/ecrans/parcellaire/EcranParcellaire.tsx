@@ -7,7 +7,6 @@
  * Règles : ./regles.ts ; écritures (une transaction par geste, annulable 10 s) : ./ecritures.ts.
  */
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
-import { prendreZoneDemandee } from '../demarrer/etapes.ts';
 import { painsParDefaut, type EquipementAbri } from '@planif/core';
 import { equipementsDeZone, EQUIPEMENTS_ABRI, validerEquipementsAbri } from '@planif/core/abris';
 import type { PorteDonnees } from '@planif/sync';
@@ -784,8 +783,7 @@ export function EcranParcellaire({ porte, fermeId, section, surFermer, surImport
   const [zones, setZones] = useState<ZoneLue[] | null>(null);
   const [serres, setSerres] = useState<readonly SerreLue[]>([]);
   const [planches, setPlanches] = useState<PlancheLue[] | null>(null);
-  // T146 : la zone demandée par la fiche d'une planche en 3D s'ouvre d'elle-même.
-  const [zoneOuverte, setZoneOuverte] = useState<string | null>(prendreZoneDemandee);
+  const [zoneOuverte, setZoneOuverte] = useState<string | null>(null);
   const [formulaire, setFormulaire] = useState<(Formulaire & { readonly numero: number }) | null>(null);
   const [bandeau, setBandeau] = useState<Bandeau | null>(null);
   const [echec, setEchec] = useState<{ readonly titre: string; readonly texte: string } | null>(null);

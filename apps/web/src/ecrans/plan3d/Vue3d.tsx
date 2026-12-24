@@ -136,8 +136,6 @@ export interface ProprietesVue3d {
   readonly surFermerRangement?: () => void;
   /** T119 : « Planter ici » depuis la fiche d'une planche. Absent (ouvrier, lecture seule) : pas de bouton. */
   readonly surPlanter?: ProprietesChoixPlanche['surPlanter'];
-  /** T146 : « Fraises hors-sol ? Le déclarer » (gérant). */
-  readonly surDeclarerHorsSol?: ProprietesChoixPlanche['surDeclarerHorsSol'];
   /** T120 : les saisons, pour passer de l'une à l'autre sans quitter la vue. Absent : pas de temps en mois. */
   readonly temps?: Pick<ProprietesTemps3d, 'saisons' | 'surVoirSaison' | 'surCreerSaison'> | undefined;
   /** T105 : « Dicter ici » depuis la fiche. */
@@ -1376,7 +1374,7 @@ const TravauxDifferes = parRelais<ProprietesPanneauTravaux3d>((m) => m.chargerTr
 // T120 : le temps en mois et « À prévoir ».
 const TempsDiffere = parRelais<ProprietesTemps3d>((m) => m.chargerTemps3d());
 
-export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter, surDeclarerHorsSol, surDicter, aMontrer, temps }: ProprietesVue3d) {
+export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter, surDicter, aMontrer, temps }: ProprietesVue3d) {
   // T28k (Q36) : le gérant place la ferme aussi au téléphone, à tout écran.
   const peutModifier = gerant && surModifierPlan !== undefined;
   const sansPlacement = useMemo(() => fermeSansPlacement(plan), [plan]);
@@ -2050,7 +2048,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           </Suspense>
           {porte !== undefined && filtree !== null && (
             <Suspense>
-              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} surPlanter={surPlanter} surDeclarerHorsSol={surDeclarerHorsSol} surDicter={surDicter} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
+              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} surPlanter={surPlanter} surDicter={surDicter} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
             </Suspense>
           )}
           {temps !== undefined && porte !== undefined && fermeId !== undefined && filtree !== null && premiereImage && (

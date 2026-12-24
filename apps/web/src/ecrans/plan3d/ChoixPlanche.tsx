@@ -41,7 +41,6 @@ export interface ProprietesChoixPlanche {
   readonly piloteRef: RefObject<PiloteVue | null>;
   readonly marcheRef: RefObject<Marcheur | null>;
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
-  readonly surDeclarerHorsSol?: ((zoneId: string) => void) | undefined;
   readonly surDicter?: ((emplacementId: string) => void) | undefined;
   /** T105 : planche choisie dès l'ouverture (« Voir dans la 3D » après une dictée). */
   readonly depart?: string | null | undefined;
@@ -72,7 +71,7 @@ function degagement(camera: Camera, point: Point3): { readonly x: number; readon
   return t > 0 ? { x: point.x - (camera.position.x + rayon.x * t), z: point.z - (camera.position.z + rayon.z * t) } : null;
 }
 
-export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cameraRef, toileRef, toucherRef, piloteRef, marcheRef, surPlanter, surDeclarerHorsSol, surDicter, depart = null, forme, surSurbrillance }: ProprietesChoixPlanche) {
+export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cameraRef, toileRef, toucherRef, piloteRef, marcheRef, surPlanter, surDicter, depart = null, forme, surSurbrillance }: ProprietesChoixPlanche) {
   const [choisie, setChoisie] = useState<string | null>(depart);
   const rang = choisie === null ? -1 : volumes.findIndex((v) => v.id === choisie);
   const volume = volumes[rang] ?? null;
@@ -211,7 +210,6 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
           occupationId={volume.occupationId}
           stade={plants?.[rang]}
           surPlanter={surPlanter}
-          surDeclarerHorsSol={surDeclarerHorsSol}
           surVoirDePres={() => {
             voirDePres('planche', volume.id);
           }}
