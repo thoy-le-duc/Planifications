@@ -9,8 +9,8 @@
  * Contrat : packages/core/src/dictee/test/contrat.ts.
  */
 import { analyserDate, type Id } from '@planif/core';
-import { TEXTE_DICTE_MAX, verifierProposition, type FermeDictee } from '@planif/core/dictee';
-import { especesSansDoublon, planchesSurLePlan, porteurDeZone } from '@planif/core/plantation';
+import { sansArrachage, TEXTE_DICTE_MAX, verifierProposition, type FermeDictee } from '@planif/core/dictee';
+import { especesEffacees, especesSansDoublon, planchesSurLePlan, porteurDeZone } from '@planif/core/plantation';
 import { batiment, emplacement, espece, itineraire, occupation, plantation, roleDansLaFerme, variete, zone } from '@planif/db';
 import { appelAssistant } from '@planif/db/securite';
 import { and, asc, eq, gt, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
@@ -27,6 +27,13 @@ const HEURE = 60 * 60_000;
 export const DICTEES_PAR_HEURE = 30;
 /** Le nombre de jetons par appel est gardé un peu plus d'un an, pour suivre le coût. */
 const GARDE_APPELS_MS = 400 * 24 * HEURE;
+const GESTES_MAX = 20;
+
+/** T154 : les gestes que le téléphone sait afficher ; null : mal formé. Un geste inconnu d'ici est ignoré. */
+function lireGestes(v: unknown): ReadonlySet<string> | null {
+  if (v === undefined) return new Set();
+  return Array.isArray(v) && v.length <= GESTES_MAX && v.every((g): g is string => typeof g === 'string') ? new Set(v) : null;
+}
 
 /** Ce que la dictée connaît de la ferme : lignes non supprimées, de cette ferme ou de la bibliothèque commune. */
 async function lireFerme(db: Contexte['db'], fermeId: Id<'Ferme'>, aujourdhui: string): Promise<FermeDictee> {
@@ -56,14 +63,18 @@ async function lireFerme(db: Contexte['db'], fermeId: Id<'Ferme'>, aujourdhui: s
     db.select({ id: variete.id, especeId: variete.especeId, nom: variete.nom }).from(variete).where(and(or(eq(variete.fermeId, fermeId), isNull(variete.fermeId)), isNull(variete.supprimeLe))).orderBy(sql`${variete.fermeId} IS NULL`, asc(variete.nom), asc(variete.id)),
     db.select({ especeId: itineraire.especeId, varieteId: itineraire.varieteId, rangs }).from(itineraire).where(and(or(eq(itineraire.fermeId, fermeId), isNull(itineraire.fermeId)), isNull(itineraire.supprimeLe))),
     db.select({ zoneId: batiment.zoneId, x: batiment.centreXM, y: batiment.centreYM, orientationDeg: batiment.orientationDeg }).from(batiment).where(and(eq(batiment.fermeId, fermeId), isNull(batiment.supprimeLe), isNotNull(batiment.zoneId))).orderBy(asc(batiment.nom), asc(batiment.id)),
-    // T142 : les planches d'une plantation en place, hors du « reste ».
+    // T142 : les planches d'une plantation en place, hors du « reste » ; T154 : ce qui y est en terre et peut s'arracher.
     db
-      .selectDistinct({ id: occupation.emplacementId })
+      .select({ id: occupation.emplacementId, especeId: plantation.especeId, varieteId: plantation.varieteId, enTerre: sql<boolean>`${occupation.reelAu} IS NULL AND ${plantation.dateArrachage} IS NULL AND ${plantation.datePlantation} <= ${aujourdhui}::date` })
       .from(occupation)
       .innerJoin(plantation, and(eq(plantation.id, occupation.plantationId), eq(plantation.fermeId, fermeId), isNull(plantation.supprimeLe)))
       .where(and(eq(occupation.fermeId, fermeId), isNull(occupation.supprimeLe), sql`(${occupation.reelAu} IS NULL OR ${occupation.reelAu} > ${aujourdhui}::date)`, sql`(${plantation.dateArrachage} IS NULL OR ${plantation.dateArrachage} > ${aujourdhui}::date)`)),
   ]);
   const occupees = new Set<string>(enPlace.map((o) => o.id));
+  const especesLues = especes.map((e) => ({ id: e.id, nom: e.nom, perenne: e.perenne, deLaFerme: e.fermeId !== null }));
+  // Plantées sous l'espèce de la bibliothèque que celle de la ferme remplace depuis : la même culture.
+  const effacees = especesEffacees(especesLues);
+  const enTerre = (id: string) => enPlace.filter((o) => o.enTerre && o.id === id);
   const batis = batiments.map((b) => ({ zoneId: b.zoneId, centre: { x: b.x, y: b.y }, orientationDeg: b.orientationDeg }));
   const surPlan = new Map(
     zones.flatMap((z) => {
@@ -73,8 +84,12 @@ async function lireFerme(db: Contexte['db'], fermeId: Id<'Ferme'>, aujourdhui: s
   );
   return {
     zones: zones.map(({ id, nom }) => ({ id, nom })),
-    emplacements: emplacements.map((e) => ({ id: e.id, zoneId: e.zoneId, code: e.code, rang: e.sorte === 'rang', surPlan: surPlan.get(e.id) ?? null, occupee: occupees.has(e.id) })),
-    especes: especesSansDoublon(especes.map((e) => ({ id: e.id, nom: e.nom, perenne: e.perenne, deLaFerme: e.fermeId !== null }))),
+    emplacements: emplacements.map((e) => ({
+      id: e.id, zoneId: e.zoneId, code: e.code, rang: e.sorte === 'rang', surPlan: surPlan.get(e.id) ?? null, occupee: occupees.has(e.id),
+      especesEnPlace: enTerre(e.id).flatMap((o) => effacees.get(o.especeId) ?? [o.especeId]),
+      varietesEnPlace: enTerre(e.id).flatMap((o) => o.varieteId ?? []),
+    })),
+    especes: especesSansDoublon(especesLues),
     varietes,
     itineraires: itineraires.map((i) => ({ especeId: i.especeId, varieteId: i.varieteId, rangsParPlanche: i.rangs === null ? null : Number(i.rangs) })),
   };
@@ -125,6 +140,8 @@ export function routesDictee(ctx: Contexte): Hono<{ Variables: VariablesAuthenti
     const texte = corps?.texte;
     const aujourdhui = corps?.aujourdhui;
     if (typeof texte !== 'string' || texte.trim() === '' || typeof aujourdhui !== 'string' || !analyserDate(aujourdhui).ok) return c.json({ erreur: 'requete_invalide' }, 400);
+    const gestes = lireGestes(corps?.gestes);
+    if (gestes === null) return c.json({ erreur: 'requete_invalide' }, 400);
     if (texte.length > TEXTE_DICTE_MAX) return c.json({ erreur: 'texte_trop_long' }, 400);
     if (ctx.assistant === undefined) return c.json({ erreur: 'assistant_non_configure' }, 503);
 
@@ -149,7 +166,7 @@ export function routesDictee(ctx: Contexte): Hono<{ Variables: VariablesAuthenti
       ctx.journal('[dictee] reponse_illisible (hors schéma)');
       return c.json({ erreur: 'reponse_illisible' }, 502);
     }
-    return c.json({ actions: proposition.actions });
+    return c.json({ actions: gestes.has('arracher') ? proposition.actions : sansArrachage(proposition.actions) });
   });
   return routes;
 }
