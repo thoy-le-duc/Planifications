@@ -243,7 +243,7 @@ const CONSTRUCTEURS: Readonly<Record<Silhouette, (p: Plante, b: boolean) => void
     for (let i = 0; i < n; i += 1) {
       const s = i / (n - 1);
       const az = i * OR;
-      const l = 0.52 * (1 - 0.4 * s) * (0.9 + 0.2 * h());
+      const l = (b ? 0.42 : 0.48) * (1 - 0.4 * s) * (0.9 + 0.2 * h());
       const o = { ancre: [0, 0.1 + 0.86 * s, 0] as V3, seuil: i < 3 ? 0 : 0.55 * s, metres: true };
       const e0 = 0.55 + 0.35 * s;
       if (b) {
@@ -251,7 +251,8 @@ const CONSTRUCTEURS: Readonly<Record<Silhouette, (p: Plante, b: boolean) => void
         p.feuille({ ...o, az, l, w: 0.007, e0, e1: -0.75, n: 1, base: 1 });
         for (const [q, cote] of [[0.45, -1], [0.45, 1], [0.76, -1], [0.76, 1], [1, 0]] as const) {
           const el = e0 + ((-0.75 - e0) * q) / 2;
-          const r = 0.085 * (1.05 - 0.3 * s) * (cote === 0 ? 1.1 : 1);
+          // Des folioles de 14 cm au plus : aucune ne traverse l'allée.
+          const r = 0.07 * (1.05 - 0.3 * s);
           const d = l * q * Math.cos(el);
           const lateral = cote * r * 0.6;
           const centre: V3 = [Math.cos(az) * d - Math.sin(az) * lateral, l * q * Math.sin(el), Math.sin(az) * d + Math.cos(az) * lateral];

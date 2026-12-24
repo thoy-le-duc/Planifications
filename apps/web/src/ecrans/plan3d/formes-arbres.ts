@@ -80,14 +80,14 @@ class Forme {
       const tour = bruit(i, graine + 5) * Math.PI * 2;
       const u = unite(...([0, 1, 2].map((k) => (u0[k] ?? 0) * Math.cos(tour) + (v0[k] ?? 0) * Math.sin(tour)) as [number, number, number]));
       const v = unite(d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]);
-      const loin = 0.9 + 0.16 * bruit(graine, i);
+      const loin = 0.9 + 0.08 * bruit(graine, i);
       const teint = 0.82 + 0.26 * d[1] + 0.32 * bruit(i, graine + 2);
       const point = (du: number, dv: number, haut: number): Sommet => {
         const p = [0, 1, 2].map((k) => (centre[k] ?? 0) + (d[k] ?? 0) * (rayons[k] ?? 0) * (loin + haut) + ((u[k] ?? 0) * du + (v[k] ?? 0) * dv) * Math.min(rayons[0], rayons[1] * 1.6)) as [number, number, number];
         const normale = unite(d[0] + (u[0] * du + v[0] * dv), d[1] + (u[1] * du + v[1] * dv) + 0.25, d[2] + (u[2] * du + v[2] * dv));
         return [p, normale, new Color(teinte).multiplyScalar(teint + haut)];
       };
-      this.lisse(point(-0.22, -0.13, 0), point(0.22, -0.13, 0), point(0, 0.24, 0.07));
+      this.lisse(point(-0.24, -0.14, 0), point(0.24, -0.14, 0), point(0, 0.22, 0.02));
     }
   }
 
@@ -144,6 +144,12 @@ class Forme {
     this.tour([[0, y - r * 0.5], [r, y], [0, y + r * 0.5]], 4, FRUIT, [x, z]);
   }
 
+  /** T130 : une haie pose sa masse au sol : rien ne flotte, rien ne s'enfonce. */
+  poserAuSol(): this {
+    for (let i = 1; i < this.positions.length; i += 3) this.positions[i] = Math.max(0, this.positions[i] ?? 0);
+    return this;
+  }
+
   /** Les arbres s'inscrivent dans leur gabarit : pied en y = 0, sommet en y = 1, rayon de 1 au plus. */
   auGabarit(): this {
     let [bas, haut, large] = [Infinity, -Infinity, 1];
@@ -179,7 +185,8 @@ const COURONNE: Readonly<Record<string, readonly Masse[]>> = {
   noyer: [[-0.3, 0.54, 0.05, 0.68, 0.24], [0.34, 0.62, -0.12, 0.62, 0.26], [0.02, 0.76, 0.2, 0.52, 0.2]],
   fruitier: [[0, 0.58, 0, 0.78, 0.3], [-0.22, 0.76, 0.16, 0.46, 0.2], [0.3, 0.52, -0.22, 0.46, 0.18]],
   // Un buisson de haie, jusqu'au sol.
-  arbuste: [[-0.2, 0.38, 0.06, 0.74, 0.4], [0.34, 0.52, -0.14, 0.58, 0.38], [0.02, 0.68, 0.22, 0.46, 0.28], [0.12, 0.26, -0.34, 0.5, 0.26]],
+  // T130 : basse et large, son centre près du sol : ce qui passe dessous est rabattu au sol (`poserAuSol`).
+  arbuste: [[-0.14, 0.32, 0.02, 0.84, 0.62], [0.44, 0.5, -0.08, 0.56, 0.42]],
 };
 
 function construire(sorte: string, legere: boolean): BufferGeometry {
@@ -205,6 +212,7 @@ function construire(sorte: string, legere: boolean): BufferGeometry {
     });
     if (sorte === 'fruitier' && !legere) for (let i = 0; i < 4; i += 1) f.fruit(Math.cos(i * 1.7 + 0.4) * 0.74, 0.48 + 0.1 * (i % 3), Math.sin(i * 1.7 + 0.4) * 0.74, 0.11);
   }
+  if (sorte === 'arbuste') f.poserAuSol();
   return f.auGabarit().geometrie();
 }
 
@@ -220,6 +228,8 @@ export function geometrieArbre(sorte: string, legere = false): BufferGeometry {
   }
   return g;
 }
+
+const LARGEUR_HAIE = 1.18;
 
 /**
  * Tous les arbres en une géométrie : chaque forme mise à sa taille, tournée et un peu teintée (tirage fixe : son rang de position).
@@ -239,13 +249,15 @@ export function fusionnerArbres(arbres: readonly ArbreScene[], legere: boolean):
     const angle = bruit(a.x, a.z) * Math.PI * 2;
     const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
     const teinte = 0.88 + 0.24 * bruit(a.z, a.x);
+    // T130 : les buissons d'une haie s'élargissent un peu pour se toucher : une masse continue et non des boules à la file.
+    const large = a.rayon * (a.sorte === 'arbuste' ? LARGEUR_HAIE : 1);
     for (let k = 0; k < p.count; k += 1, i += 1) {
       const [x, y, z] = [p.getX(k), p.getY(k), p.getZ(k)];
-      positions[i * 3] = a.x + (x * cos + z * sin) * a.rayon;
+      positions[i * 3] = a.x + (x * cos + z * sin) * large;
       positions[i * 3 + 1] = y * a.hauteur;
-      positions[i * 3 + 2] = a.z + (z * cos - x * sin) * a.rayon;
+      positions[i * 3 + 2] = a.z + (z * cos - x * sin) * large;
       // La normale suit l'inverse de l'échelle.
-      const [nx, ny, nz] = [m.getX(k) / a.rayon, m.getY(k) / a.hauteur, m.getZ(k) / a.rayon];
+      const [nx, ny, nz] = [m.getX(k) / large, m.getY(k) / a.hauteur, m.getZ(k) / large];
       const l = Math.hypot(nx, ny, nz) || 1;
       normales[i * 4] = ((nx * cos + nz * sin) / l) * 127;
       normales[i * 4 + 1] = (ny / l) * 127;
