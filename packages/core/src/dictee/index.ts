@@ -26,7 +26,7 @@ const parNumero = (a: Emplacement, b: Emplacement): number =>
   (numeroPlanche(a.code) ?? Infinity) - (numeroPlanche(b.code) ?? Infinity) || a.code.localeCompare(b.code, 'fr', { numeric: true }) || (a.id < b.id ? -1 : 1);
 
 /** Planches que « P3 », « 3 » ou « planche 3 » désignent parmi `parmi` : le code exact d'abord. */
-function planchesDites(dit: string, parmi: readonly Emplacement[]): readonly Emplacement[] {
+export function planchesDites(dit: string, parmi: readonly Emplacement[]): readonly Emplacement[] {
   const cle = motsDe(dit).join('');
   const exactes = parmi.filter((e) => motsDe(e.code).join('') === cle);
   if (exactes.length > 0) return exactes;
@@ -273,12 +273,12 @@ export function sansArrachage(actions: readonly ActionProposee[]): readonly Acti
 
 /** `brut` : le JSON du modèle, déjà analysé. Hors schéma : rejeté en entier. */
 export function verifierProposition(brut: unknown, ferme: FermeDictee, contexte: ContexteDictee): ResultatProposition {
-  const actions = lireReponse(brut);
-  if (actions === null) return { ok: false, erreur: 'hors_schema' };
+  const lue = lireReponse(brut);
+  if (lue === null) return { ok: false, erreur: 'hors_schema' };
   // Les rangs ne servent qu'aux pérennes (et à une espèce pas comprise, qui en est peut-être une) : pour le reste, les planches et les gouttières.
   const sansRangs = { ...ferme, emplacements: ferme.emplacements.filter((e) => e.rang !== true) };
   const ignorees = new Set<ActionProposee>();
-  const proposees = actions.map((a) => {
+  const proposees = lue.actions.map((a) => {
     const c = culture(a, ferme);
     if (a.type === 'arracher') {
       const { action, aRepartir } = verifierArrachage(a, c, ferme, contexte);
@@ -292,5 +292,5 @@ export function verifierProposition(brut: unknown, ferme: FermeDictee, contexte:
     if (!aRepartir) ignorees.add(action);
     return action;
   });
-  return { ok: true, actions: repartirActions(proposees, ferme, ignorees) };
+  return { ok: true, actions: repartirActions(proposees, ferme, ignorees), ...(lue.questions.length === 0 ? {} : { questions: lue.questions }), ...(lue.incompris ? { incompris: true } : {}) };
 }

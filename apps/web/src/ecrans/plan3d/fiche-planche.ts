@@ -2,6 +2,7 @@
  * T119 — ce que la fiche d'une planche dit à la semaine affichée, tiré du plan de la 2D (les barres,
  * déjà calculées) : aucun calcul agronomique. Pur. Contrat : ./test/contrat-planche.ts.
  */
+import { centimetresOfferts, centimetresPris, placeLibreEntiere } from '@planif/core/place-libre';
 import type { BarrePlan, Plan } from '../plan/calculs.ts';
 
 export interface CultureFiche {
@@ -77,14 +78,12 @@ export function premierCreneau(
 ): { readonly semaine: number; readonly libre: number } | null {
   const ligne = lignePlanche(plan, plancheId);
   if (ligne === null) return null;
+  // T143 : la règle du cœur, la même qu'à la voix ; en centièmes (de mètre ou de pain). Le plan ne lit pas les positions.
+  const offert = centimetresOfferts(capacite);
+  const troncons = ligne.barres.map((b) => ({ debut: b.debutJour, fin: b.finJour, quantite: centimetresPris(quantites.get(b.occupationId) ?? capacite), position: null }));
   for (let semaine = depuis; semaine < plan.semaines.length; semaine += 1) {
-    let pris = 0;
-    for (let jour = 7 * semaine; jour < 7 * semaine + 7; jour += 1) {
-      const ceJour = ligne.barres.reduce((t, b) => (b.debutJour <= jour && jour < b.finJour ? t + (quantites.get(b.occupationId) ?? capacite) : t), 0);
-      pris = Math.max(pris, ceJour);
-    }
-    const libre = Math.round((capacite - pris) * 100) / 100;
-    if (libre > 0) return { semaine, libre };
+    const { libre } = placeLibreEntiere(troncons, offert, 7 * semaine, 7 * semaine + 6);
+    if (libre > 0) return { semaine, libre: libre / 100 };
   }
   return null;
 }
