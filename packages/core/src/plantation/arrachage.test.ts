@@ -133,7 +133,7 @@ describe('T154 : arracher', () => {
     const famille = 'fam' as Id<'Famille'>;
     const alertes = (annee: number) =>
       alertesRotation(
-        { espece: { id: 'a' as Id<'Espece'>, familleId: famille, delaisRetour: undefined }, famille: { id: famille, delaiRetourMinimalAns: 4, delaiRetourConseilleAns: 6 } } as unknown as Parameters<typeof alertesRotation>[0],
+        { espece: { id: 'a' as Id<'Espece'>, familleId: famille, delaisRetour: null }, famille: { id: famille, delaiRetourMinimalAns: 4, delaiRetourConseilleAns: 6 } },
         planche(R1),
         annee,
         { occupations: [{ occupation: o, especeId: 'a' as Id<'Espece'>, familleId: famille }], assolements: [], saisons: [] },

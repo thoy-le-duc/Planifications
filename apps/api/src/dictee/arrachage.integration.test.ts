@@ -2,6 +2,10 @@
  * Tests d'acceptation T154 — la route de dictée pour « j'ai arraché les 7 rangs de gauche d'asperges » :
  * elle lit quelles cultures pérennes sont en place sur chaque rang, dans la ferme du jeton seulement, et
  * n'écrit rien. Faux DeepSeek local. Contrat : packages/core/src/dictee/arrachage.test.ts. DATABASE_URL.
+ *
+ * L'écran d'avant la mise à jour plante sur un type inconnu : le téléphone annonce donc ce qu'il sait
+ * afficher (`gestes: ['arracher']` dans le corps). Sans cela, jamais `arracher` : une ligne 'fait' sans
+ * culture ni planche, avec un problème déjà connu de l'ancien écran, qui ne se valide pas telle quelle.
  */
 import { randomUUID } from 'node:crypto';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -59,24 +63,76 @@ decrireAvecBase('T154')('T154 : dictée d’un arrachage', () => {
     await base.supprimer();
   });
 
-  it('les 7 de gauche parmi les rangs encore plantés : R3 à R9, rien d’écrit, rien de la voisine', async () => {
+  interface Recue {
+    readonly type: string;
+    readonly especeId: string | null;
+    readonly emplacementIds: readonly string[];
+    readonly date: string;
+    readonly quantite: number | null;
+    readonly problemes: readonly string[];
+    readonly plantation?: unknown;
+    readonly groupe?: unknown;
+  }
+  const plantations = async () => (await base.pool.query<{ p: unknown }>('SELECT jsonb_agg(to_jsonb(p) ORDER BY id) AS p FROM plantation p')).rows[0]?.p;
+
+  /** `gestes` absent : le corps d'un téléphone d'avant la mise à jour. */
+  async function dicter(gestes?: unknown): Promise<{ statut: number; brut: string; action: Recue | undefined }> {
     faux.repondre({ contenu: { actions: [{ type: 'arracher', espece: 'asperge', cote: 'gauche', nombre: 7, temps: 'passe' }] } });
     const app = creerApp({ db: drizzle(base.pool), cles, emetteur: EMETTEUR, audience: AUDIENCE, maintenant: () => MAINTENANT, journal: () => undefined, assistant: { cle: 'factice', urlBase: faux.url, delaiMs: 2000 } });
     const jeton = await emettreJetonAcces({ cles, emetteur: EMETTEUR, audience: AUDIENCE }, moi, MAINTENANT);
-    const plantations = async () => (await base.pool.query<{ p: unknown }>('SELECT jsonb_agg(to_jsonb(p) ORDER BY id) AS p FROM plantation p')).rows[0]?.p;
-    const avant = await plantations();
     const res = await app.request(`/fermes/${ferme}/dictee`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${jeton}` },
-      body: JSON.stringify({ texte: 'j’ai arraché les 7 rangs de gauche d’asperges', aujourdhui: '2026-12-24' }),
+      body: JSON.stringify({ texte: 'j’ai arraché les 7 rangs de gauche d’asperges', aujourdhui: '2026-12-24', ...(gestes === undefined ? {} : { gestes }) }),
     });
     const brut = await res.text();
-    expect(res.status, brut).toBe(200);
-    const [a] = (JSON.parse(brut) as { actions: { type: string; emplacementIds: string[]; date: string; problemes: string[] }[] }).actions;
+    return { statut: res.status, brut, action: (JSON.parse(brut) as { actions?: Recue[] }).actions?.[0] };
+  }
+
+  it('les 7 de gauche parmi les rangs encore plantés : R3 à R9, rien d’écrit, rien de la voisine', async () => {
+    const avant = await plantations();
+    const { statut, brut, action: a } = await dicter(['arracher']);
+    expect(statut, brut).toBe(200);
     expect([a?.type, a?.emplacementIds, a?.date, a?.problemes]).toEqual(['arracher', rangs.slice(2, 9), '2026-12-24', []]);
     for (const id of voisins) expect(brut).not.toContain(id);
     const consigne = (JSON.parse(faux.requetes[0]?.brut ?? '{}') as { messages: { content: string }[] }).messages[0]?.content ?? '';
     expect(consigne).toContain('"arracher"');
     expect(await plantations()).toEqual(avant);
+  });
+
+  it.each<[string, unknown]>([
+    ['un téléphone d’avant (champ absent)', undefined],
+    ['une liste vide', []],
+    ['une valeur inconnue seule', ['voler']],
+  ])('%s : jamais « arracher », une ligne que l’ancien écran affiche et ne peut pas valider', async (_nom, gestes) => {
+    const avant = await plantations();
+    const { statut, brut, action: a } = await dicter(gestes);
+    expect(statut, brut).toBe(200);
+    // Ni « planter », ni « semer », ni « recolter » : une correction à l'ancien écran n'écrirait rien de faux.
+    expect([a?.type, a?.especeId, a?.emplacementIds, a?.quantite, a?.plantation, a?.groupe]).toEqual(['fait', null, [], null, undefined, undefined]);
+    expect(a?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const connus = ['culture_manquante', 'emplacement_manquant', 'zone_manquante', 'planche_ambigue'];
+    expect(a?.problemes.length).toBeGreaterThan(0);
+    for (const probleme of a?.problemes ?? []) expect(connus).toContain(probleme);
+    expect(await plantations()).toEqual(avant);
+  });
+
+  it('une valeur inconnue à côté d’« arracher » est ignorée', async () => {
+    const { statut, brut, action } = await dicter(['voler', 'arracher']);
+    expect(statut, brut).toBe(200);
+    expect(action?.type).toBe('arracher');
+  });
+
+  it.each<[string, unknown]>([
+    ['un texte', 'arracher'],
+    ['un nombre', 1],
+    ['un objet', { arracher: true }],
+    ['autre chose que des textes', ['arracher', 1]],
+    ['une liste démesurée', Array.from({ length: 1000 }, () => 'arracher')],
+  ])('`gestes` mal formé (%s) : 400, sans appel au modèle', async (_nom, gestes) => {
+    const appels = faux.requetes.length;
+    const { statut, brut } = await dicter(gestes);
+    expect([statut, JSON.parse(brut)]).toEqual([400, { erreur: 'requete_invalide' }]);
+    expect(faux.requetes.length).toBe(appels);
   });
 });
