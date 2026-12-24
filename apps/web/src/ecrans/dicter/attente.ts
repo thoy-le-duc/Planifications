@@ -16,6 +16,8 @@ const CLE_ATTENTE = CLE_PHRASES_DICTEES;
 export interface Preuve {
   readonly table: 'serie' | 'evenement' | 'plantation';
   readonly id: string;
+  /** T154 : la plantation existait déjà ; c'est son arrachage qui prouve l'écriture. */
+  readonly arrachee?: true;
 }
 
 export interface PhraseGardee {
@@ -72,7 +74,7 @@ function phrase(v: unknown): PhraseGardee | null {
     jour: p.jour,
     ici: typeof ici.id === 'string' && typeof ici.nom === 'string' ? { id: ici.id, nom: ici.nom } : null,
     automatique: p.automatique === true,
-    ...(typeof preuve.id === 'string' && (preuve.table === 'serie' || preuve.table === 'evenement' || preuve.table === 'plantation') ? { preuve: { table: preuve.table, id: preuve.id } } : {}),
+    ...(typeof preuve.id === 'string' && (preuve.table === 'serie' || preuve.table === 'evenement' || preuve.table === 'plantation') ? { preuve: { table: preuve.table, id: preuve.id, ...(preuve.arrachee === true ? { arrachee: true } : {}) } } : {}),
   };
 }
 

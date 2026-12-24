@@ -30,7 +30,7 @@ export interface ProprietesEcranDicter {
   readonly porte: PorteDonnees;
   readonly fermeId: string;
   readonly utilisateurId: string;
-  readonly envoyer: (fermeId: string, demande: DemandeDictee) => Promise<ResultatDictee>;
+  readonly envoyer: (fermeId: string, demande: DemandeDictee, gestes: readonly string[]) => Promise<ResultatDictee>;
   readonly ici?: { readonly id: string; readonly nom: string } | null;
   /** 'AAAA-MM-JJ' ; défaut : jour du téléphone. */
   readonly aujourdhui?: () => string;
@@ -43,6 +43,8 @@ export interface ProprietesEcranDicter {
 }
 
 const DUREE_ANNULER_MS = 10_000;
+/** T154 : ce que cet écran sait afficher en plus ; annoncé à chaque envoi, une phrase gardée avant la mise à jour comprise. */
+const GESTES: readonly string[] = ['arracher'];
 const nouvelId = generateur(() => new Date());
 
 interface Fait {
@@ -158,7 +160,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     // Gardée jusqu'à « Valider » ou « Abandonner » : ni une coupure, ni un refus, ni l'appli fermée ne la perd.
     const gardee = garder({ ...p, automatique: true });
     try {
-      const r = await envoyer(fermeId, demandeDe(p));
+      const r = await envoyer(fermeId, demandeDe(p), GESTES);
       if (!r.ok) {
         const horsLigne = r.raison === 'hors_ligne';
         garder({ ...p, automatique: horsLigne });

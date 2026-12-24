@@ -57,6 +57,10 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
       return 'Deux planches sont bout à bout à la limite du compte : cochez les bonnes.';
     case 'groupes_chevauches':
       return 'La même planche est dite dans deux groupes : cochez les bonnes.';
+    case 'rien_a_arracher':
+      return `Rien${dit.espece === null ? ' de tel' : ` de « ${dit.espece} »`} en place à arracher là : choisissez la culture, puis cochez les planches. Une culture annuelle ne s’arrache pas ici.`;
+    case 'avant_plantation':
+      return 'Ce jour est avant la plantation : quand l’avez-vous arrachée ?';
     case 'emplacement_manquant':
       return 'Sur quelle planche ?';
     case 'quantite_manquante':
@@ -74,7 +78,7 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
     case 'fait_a_preciser':
       return 'C’est fait ?';
     case 'pas_encore_fait':
-      return 'Une récolte ou un travail se note une fois fait : retirez la ligne, et dictez-la ce jour-là.';
+      return 'Une récolte, un travail ou un arrachage se note une fois fait : retirez la ligne, et dictez-la ce jour-là.';
     case 'semis_a_preciser':
       return 'Semis en place ou en pépinière ?';
     case 'deja_dit':

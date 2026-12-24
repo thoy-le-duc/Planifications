@@ -2,7 +2,8 @@
 import type { ActionProposee, DemandeDictee, RaisonEchecDictee, ResultatDictee } from '@planif/core/dictee';
 
 export interface ClientDictee {
-  readonly envoyer: (fermeId: string, demande: DemandeDictee) => Promise<ResultatDictee>;
+  /** `gestes` (T154) : ce que l'écran sait afficher en plus des gestes de T105. */
+  readonly envoyer: (fermeId: string, demande: DemandeDictee, gestes?: readonly string[]) => Promise<ResultatDictee>;
 }
 
 export interface OptionsClientDictee {
@@ -32,14 +33,14 @@ function estAction(v: unknown): v is ActionProposee {
 
 export function creerClientDictee({ baseUrl, fetch: demander, jeton }: OptionsClientDictee): ClientDictee {
   return {
-    async envoyer(fermeId, demande) {
+    async envoyer(fermeId, demande, gestes = []) {
       let reponse: Response;
       let corps: Readonly<Record<string, unknown>>;
       try {
         reponse = await demander(`${baseUrl}/fermes/${fermeId}/dictee`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: `Bearer ${await jeton()}` },
-          body: JSON.stringify(demande),
+          body: JSON.stringify({ ...demande, ...(gestes.length === 0 ? {} : { gestes }) } satisfies DemandeDictee),
           signal: AbortSignal.timeout(DELAI_MS),
         });
       } catch {

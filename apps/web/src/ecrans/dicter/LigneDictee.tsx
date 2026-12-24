@@ -20,7 +20,7 @@ export interface ProprietesLigneDictee {
   readonly cotes?: { readonly droiteVers: 'nord' | 'sud' | null; readonly surInverser: () => void; readonly surDroiteVers: (v: 'nord' | 'sud') => void } | undefined;
 }
 
-const VERBES = { planter: 'Plantation', semer: 'Semis', recolter: 'Récolte', fait: 'Travail fait' } as const;
+const VERBES = { planter: 'Plantation', semer: 'Semis', recolter: 'Récolte', fait: 'Travail fait', arracher: 'Arrachage' } as const;
 const UNITES: readonly Choix[] = [
   { cle: 'kg', libelle: 'kg' },
   { cle: 'botte', libelle: 'bottes' },

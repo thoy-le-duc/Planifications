@@ -58,6 +58,7 @@ const STADES: Readonly<Record<string, string | undefined>> = {
 const quand = (date: string, annee: string): string => `${dateCourte(date)}${date.startsWith(annee) ? '' : ` ${date.slice(0, 4)}`} (S${semaineDe(date).slice(6)})`;
 /** T142 : saisie d'une culture pérenne, chargée à la demande. */
 const EcranPlantation = lazy(() => import('../plantation/index.ts'));
+const GererPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.GererPlantation })));
 
 /** Une occupation sans fin prévue porte une date lointaine : on ne l'écrit pas. */
 const finie = (au: string | null): au is string => au !== null && !au.startsWith('9999');
@@ -66,6 +67,7 @@ const finie = (au: string | null): au is string => au !== null && !au.startsWith
 function periode(c: CultureFiche, annee: string): string {
   // T142 : « plantée en 2019 » est déjà dit, sans jour ; jamais « depuis le 1er janvier ».
   if (c.plantee !== undefined && !c.plantee.includes('/')) return finie(c.au) ? `Arrachée le ${quand(c.au, annee)}` : '';
+  if (c.plantee !== undefined && finie(c.au)) return `En place depuis le ${quand(c.du, annee)}, arrachée le ${quand(c.au, annee)}`;
   const debut = c.etat === 'reel' ? `En place depuis le ${quand(c.du, annee)}` : `Prévue à partir du ${quand(c.du, annee)}`;
   return finie(c.au) ? `${debut}, jusqu’au ${quand(c.au, annee)}` : debut;
 }
@@ -138,6 +140,8 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
   }, [porte, plan, plancheId, occupee]);
   /** T142 : la ferme de la planche, le temps de saisir une culture pérenne. */
   const [perenneDans, setPerenneDans] = useState<string | null>(null);
+  /** T154 : la plantation à corriger ou à arracher. */
+  const [aGerer, setAGerer] = useState<{ readonly plantationId: string; readonly action: 'corriger' | 'arracher' } | null>(null);
   const fermer = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (prendreFocus) fermer.current?.focus();
@@ -145,6 +149,7 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
 
   if (contenu === null) return null;
   const { actuelle, suivante, aussi } = contenu;
+  const plantation = actuelle?.plantationId;
   const etat = stade == null || actuelle?.occupationId !== occupationId ? null : ((stade.recolte.apresCueillette === true ? 'Cueillies, ça rougit' : RECOLTES[stade.recolte.phase]) ?? STADES[stade.stade] ?? null);
   const lundi = plan.semaines[semaine]?.lundi;
   const annee = lundi?.slice(0, 4) ?? '';
@@ -219,6 +224,24 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
             )}
           </p>
         )}
+        {plantation !== undefined && (
+          <div className="fiche-actions fiche-plantation">
+            {(['corriger', 'arracher'] as const).map((action) =>
+              action === 'arracher' && (actuelle?.etat === 'prevu' || finie(actuelle?.au ?? null)) ? null : (
+                <button
+                  key={action}
+                  type="button"
+                  className="fiche-dicter"
+                  onClick={() => {
+                    setAGerer({ plantationId: plantation, action });
+                  }}
+                >
+                  {action === 'corriger' ? 'Corriger' : 'Arracher'}
+                </button>
+              ),
+            )}
+          </div>
+        )}
         {suivante !== null && (
           <p data-testid="fiche-suivante" className="fiche-suivante">
             Ensuite : <strong>{suivante.libelle}</strong> à partir du {quand(suivante.du, annee)}
@@ -287,6 +310,18 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
         </button>
       </div>
     </section>
+    {aGerer !== null && (
+      <Suspense fallback={null}>
+        <GererPlantation
+          porte={porte}
+          plantationId={aGerer.plantationId}
+          action={aGerer.action}
+          surFermer={() => {
+            setAGerer(null);
+          }}
+        />
+      </Suspense>
+    )}
     {perenneDans !== null && (
       <Suspense fallback={null}>
         <EcranPlantation

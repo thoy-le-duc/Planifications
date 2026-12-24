@@ -87,7 +87,7 @@ export interface BarrePlan {
   readonly serieId: string | null;
   readonly plantationId: string | null;
   readonly libelle: string;
-  /** T142 : « plantée en 2019 », « plantée le 15/03/2019 » ; absent : pas une plantation. */
+  /** T142 : « plantée en 2019 », « plantée le 15/03/2019 », « à planter le 15/03/2027 » (T154) ; absent : pas une plantation. */
   readonly plantee?: string;
   readonly famille: string | null;
   readonly cleFamille: CleFamille | null;
@@ -393,6 +393,8 @@ export function versOccupation(l: LigneLocale, emplacement: Emplacement, anneeSe
     prevuAu: texte(l.prevu_au) as DateCalendaire,
     reel: reelDu === null ? null : { du: reelDu as DateCalendaire, au: texteOuNul(l.reel_au) as DateCalendaire | null },
     ...(anneeSeule ? { anneeSeule: true } : {}),
+    // T154 : notée en terre ce jour-là, elle l'était au plus tard ce jour-là.
+    ...(anneeSeule && reelDu !== null && typeof l.cree_le === 'string' ? { saisieLe: l.cree_le.slice(0, 10) as DateCalendaire } : {}),
   };
 }
 
@@ -497,7 +499,7 @@ const COUVERTURE: Culture = { libelle: 'Couverture', famille: null, cleFamille: 
  * Calculés à la demande (barres de la saison, noms des conflits) et retenus par série ou
  * plantation : le plan en lit quelques centaines, pas les 3 000 occupations.
  */
-function cultures(donnees: DonneesPlan): (occupation: LigneLocale) => Culture {
+function cultures(donnees: DonneesPlan, aujourdhui: string): (occupation: LigneLocale) => Culture {
   const series = parId(donnees.serie);
   const plantations = parId(donnees.plantation);
   const especes = parId(donnees.espece);
@@ -514,7 +516,7 @@ function cultures(donnees: DonneesPlan): (occupation: LigneLocale) => Culture {
     const familleId = espece === undefined ? null : texteOuNul(espece.famille_id);
     const ligneFamille = familleId === null ? undefined : familles.get(familleId);
     const famille = ligneFamille === undefined ? null : texte(ligneFamille.nom);
-    return { libelle: variete === undefined ? nomEspece : `${nomEspece} ${texte(variete.nom)}`, famille, cleFamille: cleFamille(famille), ...(texteOuNul(occupant?.date_plantation) === null ? {} : { plantee: libellePlantee(texte(occupant?.date_plantation), texteOuNul(occupant?.precision_date)) }) };
+    return { libelle: variete === undefined ? nomEspece : `${nomEspece} ${texte(variete.nom)}`, famille, cleFamille: cleFamille(famille), ...(texteOuNul(occupant?.date_plantation) === null ? {} : { plantee: libellePlantee(texte(occupant?.date_plantation), texteOuNul(occupant?.precision_date), aujourdhui) }) };
   }
 
   function retenue(id: string, table: ReadonlyMap<string, LigneLocale>): Culture {
@@ -610,7 +612,7 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
     if (liste === undefined) occupationsPar.set(cle, [o]);
     else liste.push(o);
   }
-  const culture = cultures(donnees);
+  const culture = cultures(donnees, aujourdhui);
   const zones = parId(donnees.zone);
   const anneeSeule = new Set(donnees.plantation.filter((p) => p.precision_date === 'annee').map((p) => p.id));
 
@@ -655,7 +657,8 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
         ...(c.plantee === undefined ? {} : { plantee: c.plantee }),
         famille: c.famille,
         cleFamille: c.cleFamille,
-        etat: o.reel === null ? 'prevu' : 'reel',
+        // T154 : une plantation prévue est « plantée » une fois son jour venu, comme le dit son libellé.
+        etat: o.reel === null && !(o.occupant.sorte === 'plantation' && du <= aujourdhui) ? 'prevu' : 'reel',
         du,
         au,
         debutJour: borner(jourAbsolu(du) - jour0),
@@ -757,7 +760,7 @@ const COLONNES = {
     'id, ferme_id, zone_id, code, sorte, longueur_m, largeur_m, nombre_places, nombre_pains, actif_du, actif_au, supprime_le, placement_x_m, placement_y_m, orientation_deg',
   batiment: 'id, nom, type, longueur_m, largeur_m, hauteur_m, centre_x_m, centre_y_m, orientation_deg, zone_id, nb_chapelles, nb_troncons, largeur_allee_m, grille_detail, couverture, supprime_le',
   occupation:
-    'id, ferme_id, emplacement_id, serie_id, plantation_id, evenement_id, longueur_m, nombre_places, position_m, prevu_du, prevu_au, reel_du, reel_au, supprime_le',
+    'id, ferme_id, emplacement_id, serie_id, plantation_id, evenement_id, longueur_m, nombre_places, position_m, prevu_du, prevu_au, reel_du, reel_au, supprime_le, cree_le',
   occupant: 'id, espece_id, variete_id',
   reference: 'id, nom',
 } as const;

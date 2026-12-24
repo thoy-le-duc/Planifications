@@ -253,7 +253,7 @@ function Formulaire({ lu: { bib, plantables }, jour, depart, message, occupe, su
   const ids = choix?.ok === true ? (choix.groupes[0] ?? []) : [];
   const retenues = ids.flatMap((id) => siennes.find((p) => p.id === id) ?? []);
   const enCause = choix?.ok === false ? choix.planches.flatMap((id) => siennes.find((p) => p.id === id)?.code ?? []) : [];
-  const conflits = date === null ? [] : conflitsPlantation(retenues, date.datePlantation, date.precisionDate);
+  const conflits = date === null ? [] : conflitsPlantation(retenues, date.datePlantation, date.precisionDate, jour);
   const pasPlacees = nonPlacees(retenues);
 
   const espece = perennes.find((e) => e.id === especeId);
@@ -264,7 +264,7 @@ function Formulaire({ lu: { bib, plantables }, jour, depart, message, occupe, su
     espece === undefined
       ? 'Choisissez la culture.'
       : date === null
-        ? 'Donnez l’année de plantation (cette année ou avant).'
+        ? 'Donnez l’année de plantation (cette année ou avant), ou le jour exact s’il est à venir.'
         : zoneId === ''
           ? 'Choisissez la zone.'
           : retenues.length === 0
@@ -272,7 +272,7 @@ function Formulaire({ lu: { bib, plantables }, jour, depart, message, occupe, su
             : plantsLus
               ? null
               : 'Le nombre de plants est un nombre entier.';
-  const quoi = espece === undefined || date === null ? null : `${libelleCulture({ nomEspece: espece.nom, nomVariete: varietes.find((v) => v.id === varieteId)?.nom ?? null })}, ${libellePlantee(date.datePlantation, date.precisionDate)}`;
+  const quoi = espece === undefined || date === null ? null : `${libelleCulture({ nomEspece: espece.nom, nomVariete: varietes.find((v) => v.id === varieteId)?.nom ?? null })}, ${libellePlantee(date.datePlantation, date.precisionDate, jour)}`;
   const lieu = lieuPlantation(retenues);
 
   return (
@@ -328,7 +328,7 @@ function Formulaire({ lu: { bib, plantables }, jour, depart, message, occupe, su
           )}
         </section>
         <section className="serie-carte">
-          <ChampDate valeur={null} aujourdhui={jour} classe="plantation-champ" surDate={setDate} />
+          <ChampDate valeur={null} aujourdhui={jour} classe="plantation-champ" aVenir surDate={setDate} />
         </section>
         <section className="serie-carte">
           <label className="serie-etiquette" htmlFor={idZone}>

@@ -12,6 +12,11 @@
 4. Mêmes actions à la voix : « j'ai arraché les 7 rangs de gauche d'asperges ».
 5. Une plantation à venir (« je plante des asperges en mars ») se prévoit à l'écran.
 
+6. **Restes de la relecture de T142** :
+   - une année seule ne cache plus un vrai conflit dans l'année en cours : plantation « en 2026 » saisie en mars, série de juin à septembre 2026 → conflit (elle est en terre au plus tard le jour de sa saisie) ;
+   - dictée : un nombre sans côté, à côté de planches déjà nommées, est ignoré au lieu de bloquer la ligne ;
+   - le serveur refuse lui aussi de supprimer une plantation qui a une campagne.
+
 ## Critères d'acceptation
 
 - [ ] Tests rouges d'abord : arrachage partiel, place libre après, rotation qui suit, annulation, ancienne date gardée dans l'historique, autre ferme refusée.

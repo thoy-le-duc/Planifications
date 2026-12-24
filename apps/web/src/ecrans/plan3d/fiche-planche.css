@@ -165,6 +165,15 @@
   gap: var(--espace-s);
 }
 
+/* T154 : « Corriger », « Arracher » : ce qui touche la plantation montrée, sous son nom. */
+.fiche-plantation {
+  margin-bottom: var(--espace-s);
+}
+
+.fiche-plantation .fiche-dicter {
+  flex: 1 1 0;
+}
+
 .fiche-actions:empty {
   display: none;
 }

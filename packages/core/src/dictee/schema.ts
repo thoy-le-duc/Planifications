@@ -2,7 +2,7 @@
 import { ANNEE_PLANTATION_MAX, ANNEE_PLANTATION_MIN } from '../plantation/index.ts';
 import type { ActionModele, TypeAction, UniteDictee } from './types.ts';
 
-const TYPES: readonly TypeAction[] = ['planter', 'semer', 'recolter', 'fait'];
+const TYPES: readonly TypeAction[] = ['planter', 'semer', 'recolter', 'fait', 'arracher'];
 const UNITES: readonly UniteDictee[] = ['kg', 'botte', 'piece', 'barquette'];
 const ACTIONS_MAX = 20;
 const TEXTE_MAX = 80;
