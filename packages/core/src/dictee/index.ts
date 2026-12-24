@@ -5,13 +5,13 @@
  * Contrat : ./test/contrat.ts.
  */
 import { designes, motsDe } from './noms.ts';
-import { dateAvecAnnee, datePlantee, groupeDit, repartirActions } from './plantations.ts';
+import { dateAvecAnnee, datePlantee, groupeDit, nombreDiscordant, porte, repartirActions } from './plantations.ts';
 import { lireReponse } from './schema.ts';
 import type { ActionModele, ActionProposee, ContexteDictee, FermeDictee, ProblemeDictee, ResultatProposition } from './types.ts';
 
-export { designes, motsDe } from './noms.ts';
+export { cleNom, designes, motsDe } from './noms.ts';
 export { lundiApres } from './dates.ts';
-export { PROBLEMES_CHOIX, repartir, sorteGroupe, type SorteGroupe } from './plantations.ts';
+export { PROBLEMES_CHOIX, porte, repartir, sorteGroupe, type CultureArrachee, type SorteGroupe } from './plantations.ts';
 export * from './types.ts';
 
 type Emplacement = FermeDictee['emplacements'][number];
@@ -156,6 +156,7 @@ function verifierPlantation(a: ActionModele, c: Culture, ferme: FermeDictee, con
     temps: 'passe',
     semis: null,
     problemes,
+    ...nombreDiscordant(a, ids.length),
     ...(zoneId === null
       ? {}
       : {
@@ -197,9 +198,77 @@ function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, context
     temps: a.temps ?? null,
     semis: a.semis ?? null,
     problemes,
+    ...nombreDiscordant(a, new Set(l.emplacements.map((e) => e.id)).size),
     ...(groupe === null || groupe === 'incomplet' || zoneId === undefined || l.probleme !== null ? {} : { groupe: { zoneId, planches: groupe } }),
     ...(d.annee === null ? {} : { annee: d.annee }),
   };
+}
+
+/**
+ * T154 — arracher une plantation pérenne. « Les 7 de gauche » se compte parmi les planches qui portent la
+ * culture, dans la zone dite ou la seule qui en a ; sans précision, toutes. Les groupes se comptent ensuite,
+ * sur toute la phrase (`repartirActions`). Une plantation ne s'arrache que fait : une date à venir bloque.
+ */
+function verifierArrachage(a: ActionModele, c: Culture, ferme: FermeDictee, contexte: ContexteDictee): { readonly action: ActionProposee; readonly aRepartir: boolean } {
+  const nommees = (a.planches ?? []).some((p) => p.trim() !== '') || (a.rangs ?? []).length > 0;
+  const groupe = groupeDit(a);
+  const porteuses = ferme.emplacements.filter((e) => porte(e, c));
+  const zones = [...new Set(porteuses.map((e) => e.zoneId))];
+  const plancheIci = ferme.emplacements.find((e) => e.id === contexte.ici);
+  const ici = groupe !== null ? (plancheIci?.zoneId ?? contexte.ici) : contexte.ici;
+  // Une seule zone porte la culture : c'est elle ; plusieurs, et des planches sans code : la question est posée.
+  const lieuParDefaut = ici ?? (zones.length === 1 ? (zones[0] ?? null) : null);
+  const l =
+    dit(a.zone) === null && lieuParDefaut === null && (a.planches ?? []).length === 0
+      ? lieu(zones.length === 0 ? 'rien_a_arracher' : 'zone_manquante')
+      : lieuDit(groupe === null ? a : { ...a, planches: null, rangs: null }, c, ferme, lieuParDefaut, true);
+  const quantite = a.quantite ?? null;
+  const problemes: ProblemeDictee[] = [...c.problemes];
+  const trouvees = l.emplacements.filter((e) => porteuses.includes(e));
+  // Une seule planche (« Dicter ici ») ou des planches nommées : elles ; sinon un groupe, recompté si la culture change.
+  const liste = nommees || (groupe === null && dit(a.zone) === null && plancheIci !== undefined);
+  if (l.probleme !== null) problemes.push(l.probleme);
+  // « 200 plants » sans dire où : ce n'est pas toute la plantation.
+  else if (groupe === 'incomplet' || (groupe === null && !liste && quantite !== null)) problemes.push('planche_ambigue');
+  else if (trouvees.length === 0 || (liste && trouvees.length < l.emplacements.length)) problemes.push('rien_a_arracher');
+  const lieuSur = problemes.length === c.problemes.length;
+  const d = dateAvecAnnee(a, contexte.aujourdhui, true);
+  if (d.probleme !== null) problemes.push(d.probleme);
+  const zoneId = l.emplacements[0]?.zoneId;
+  const ids = liste ? [...new Set([...trouvees].sort(parNumero).map((e) => e.id))] : [];
+  const sansCulture = liste && l.probleme === null ? l.emplacements.filter((e) => !trouvees.includes(e)).map((e) => e.id) : [];
+  const action: ActionProposee = {
+    type: 'arracher',
+    dit: { espece: dit(a.espece), variete: dit(a.variete), zone: dit(a.zone), quand: dit(a.quand) },
+    especeId: c.especeId,
+    varieteId: c.varieteId,
+    emplacementIds: ids,
+    date: d.date,
+    ...(d.probleme === null ? {} : { datesPossibles: d.possibles }),
+    quantite,
+    unite: a.unite ?? null,
+    tache: null,
+    temps: a.temps ?? null,
+    semis: null,
+    problemes,
+    ...nombreDiscordant(a, new Set(l.emplacements.map((e) => e.id)).size),
+    ...(sansCulture.length === 0 ? {} : { planchesEnCause: sansCulture }),
+    ...(liste || groupe === 'incomplet' || zoneId === undefined || l.probleme !== null ? {} : { groupe: { zoneId, planches: groupe ?? { sorte: 'zone' } } }),
+    ...(d.annee === null ? {} : { annee: d.annee }),
+  };
+  return { action, aRepartir: lieuSur };
+}
+
+/**
+ * T154 : un téléphone d'avant plante sur le type 'arracher'. Il reçoit un travail « arrachage » sans culture ni
+ * planche, avec des problèmes qu'il connaît : la ligne se lit, et ne se valide pas telle quelle.
+ */
+export function sansArrachage(actions: readonly ActionProposee[]): readonly ActionProposee[] {
+  return actions.map((a) =>
+    a.type !== 'arracher'
+      ? a
+      : { type: 'fait', dit: a.dit, especeId: null, varieteId: null, emplacementIds: [], date: a.date, quantite: null, unite: null, tache: 'arrachage', temps: a.temps ?? null, semis: null, problemes: ['culture_manquante', 'emplacement_manquant'] },
+  );
 }
 
 /** `brut` : le JSON du modèle, déjà analysé. Hors schéma : rejeté en entier. */
@@ -211,6 +280,11 @@ export function verifierProposition(brut: unknown, ferme: FermeDictee, contexte:
   const ignorees = new Set<ActionProposee>();
   const proposees = actions.map((a) => {
     const c = culture(a, ferme);
+    if (a.type === 'arracher') {
+      const { action, aRepartir } = verifierArrachage(a, c, ferme, contexte);
+      if (!aRepartir) ignorees.add(action);
+      return action;
+    }
     if (a.type !== 'planter' || ferme.especes.find((e) => e.id === c.especeId)?.perenne !== true) {
       return verifierAction(a, c, a.type === 'planter' && c.especeId === null ? ferme : sansRangs, contexte);
     }

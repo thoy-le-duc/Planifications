@@ -7,6 +7,8 @@ import type { BarrePlan, Plan } from '../plan/calculs.ts';
 export interface CultureFiche {
   readonly occupationId: string;
   readonly serieId: string | null;
+  /** T154 : absent : pas une plantation. */
+  readonly plantationId?: string;
   readonly libelle: string;
   /** T142 : « plantée en 2019 » pour une culture pérenne. */
   readonly plantee?: string;
@@ -23,7 +25,7 @@ export interface ContenuFiche {
   readonly suivante: CultureFiche | null;
 }
 
-const culture = (b: BarrePlan): CultureFiche => ({ occupationId: b.occupationId, serieId: b.serieId, libelle: b.libelle, ...(b.plantee === undefined ? {} : { plantee: b.plantee }), du: b.du, au: b.au, etat: b.etat });
+const culture = (b: BarrePlan): CultureFiche => ({ occupationId: b.occupationId, serieId: b.serieId, ...(b.plantationId === null ? {} : { plantationId: b.plantationId }), libelle: b.libelle, ...(b.plantee === undefined ? {} : { plantee: b.plantee }), du: b.du, au: b.au, etat: b.etat });
 
 /** La barre qui couvre le plus de jours de la semaine qui commence au jour `debut`. */
 function principale(barres: readonly BarrePlan[], debut: number): BarrePlan | null {

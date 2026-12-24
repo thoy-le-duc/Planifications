@@ -2,8 +2,8 @@
  * T142 — ce qu'une plantation pérenne dit et écrit, pour l'écran de saisie comme pour la dictée : le lieu
  * en clair, ce qui prévient (planche déjà prise, planche pas placée) et la demande à enregistrer. Pur.
  */
-import { DATE_SANS_FIN, detecterConflits, type DateCalendaire, type Id, type Occupation } from '@planif/core';
-import type { DatePlantation, DemandePlantation, PlaceDePlantation, PrecisionDatePlantation } from '@planif/core/plantation';
+import { DATE_SANS_FIN, detecterConflits, periodeOccupation, type DateCalendaire, type Id, type Occupation } from '@planif/core';
+import { dateEnClair, type DatePlantation, type DemandePlantation, type PlaceDePlantation, type PrecisionDatePlantation } from '@planif/core/plantation';
 import { NOMS_CONFLITS } from '../plan/calculs.ts';
 import type { PlancheAPlanter } from './donnees.ts';
 
@@ -12,8 +12,11 @@ const uniques = <T>(l: readonly T[]): T[] => [...new Set(l)];
 /** Toute la planche : ses mètres, ou les pains de la gouttière. */
 const placeEntiere = (p: PlancheAPlanter): PlaceDePlantation => (p.sorte === 'gouttiere' ? { id: p.id, pains: p.nombrePains ?? 0 } : { id: p.id, longueurM: p.longueurM });
 
-/** Les conflits que ces planches auraient, une phrase chacun (moteur T03). Année seule : ceux qui existent quel que soit le jour. */
-export function conflitsPlantation(planches: readonly PlancheAPlanter[], date: string, precisionDate: PrecisionDatePlantation): string[] {
+/**
+ * Les conflits que ces planches auraient, une phrase chacun (moteur T03). Année seule : ceux qui existent quel
+ * que soit le jour, entre le 1er janvier et `aujourdhui` (T154 : elle est déjà en terre).
+ */
+export function conflitsPlantation(planches: readonly PlancheAPlanter[], date: string, precisionDate: PrecisionDatePlantation, aujourdhui: string): string[] {
   const phrases = new Map<string, string[]>();
   for (const p of planches) {
     const place = placeEntiere(p);
@@ -28,7 +31,7 @@ export function conflitsPlantation(planches: readonly PlancheAPlanter[], date: s
       prevuDu: date as DateCalendaire,
       prevuAu: DATE_SANS_FIN,
       reel: null,
-      ...(precisionDate === 'annee' ? { anneeSeule: true } : {}),
+      ...(precisionDate === 'annee' ? { anneeSeule: true, saisieLe: aujourdhui as DateCalendaire } : {}),
     };
     const libelles = new Map(p.occupations.map((o) => [o.occupation.id as string, o.libelle]));
     const trouves = detecterConflits(p.emplacement, [...p.occupations.map((o) => o.occupation), proposee]).filter((c) => c.occupations.includes(proposee.id));
@@ -40,13 +43,33 @@ export function conflitsPlantation(planches: readonly PlancheAPlanter[], date: s
   return [...phrases].map(([cle, codes]) => `Déjà occupé sur ${codes.join(', ')} : ${cle}.`);
 }
 
+/**
+ * T154 — ce qui a pris la place d'une plantation arrachée, une phrase par planche : « A-02 : Laitue, dès le
+ * 20/09/2026 ». `jusque` : le nouveau jour d'arrachage ; null : elle resterait en place.
+ */
+export function placeReprise(planches: readonly PlancheAPlanter[], plantationId: string, jusque: string | null): string[] {
+  return planches.flatMap((p) => {
+    const sienne = p.occupations.find(({ occupation: o }) => o.occupant.sorte === 'plantation' && o.occupant.plantationId === plantationId)?.occupation;
+    const depuis = sienne?.reel?.au ?? null;
+    if (sienne?.reel == null || depuis === null) return [];
+    const rouverte: Occupation = { ...sienne, reel: { du: sienne.reel.du, au: jusque as DateCalendaire | null } };
+    const autres = p.occupations.filter(({ occupation: o }) => {
+      const { au } = periodeOccupation(o);
+      return o.id !== sienne.id && (au === null || au > depuis);
+    });
+    const enCause = new Set(detecterConflits(p.emplacement, [...autres.map((o) => o.occupation), rouverte]).flatMap((c) => (c.occupations.includes(rouverte.id) ? c.occupations : [])));
+    const reprises = autres.filter((o) => enCause.has(o.occupation.id));
+    return reprises.length === 0 ? [] : [`${p.code} : ${reprises.map((o) => `${o.libelle}, dès le ${dateEnClair(periodeOccupation(o.occupation).du, 'jour')}`).join(' ; ')}`];
+  });
+}
+
 export const nonPlacees = (planches: readonly PlancheAPlanter[]): readonly string[] => planches.filter((p) => p.surPlan === null).map((p) => p.code);
 
 /** « Pas placées sur le plan : R3, R4. » */
 export const phraseNonPlacees = (codes: readonly string[]): string => `${codes.length > 1 ? 'Pas placées' : 'Pas placée'} sur le plan : ${codes.join(', ')}.`;
 
 /** « Asperges · rangs R1, R2 » : chaque planche retenue, en clair. */
-export function lieuPlantation(planches: readonly PlancheAPlanter[]): string {
+export function lieuPlantation(planches: readonly Pick<PlancheAPlanter, 'nomZone' | 'sorte' | 'code'>[]): string {
   return uniques(planches.map((p) => p.nomZone))
     .map((z) => {
       const siennes = planches.filter((p) => p.nomZone === z);

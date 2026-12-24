@@ -25,6 +25,9 @@ function formes(nom: string, sansArticle: boolean): readonly string[] {
   return [mots.join(' '), mots.map(singulier).join(' '), mots.map(singulier).join('')];
 }
 
+/** Deux noms de même clé sont la même culture : « asperge », « Asperges », « ASPERGE ». */
+export const cleNom = (nom: string): string => motsDe(nom).map(singulier).join('');
+
 /** Lignes désignées par `dit` : celles de la première forme qui en trouve. */
 export function designes<T extends { readonly nom: string }>(dit: string, lignes: readonly T[], sansArticle = false): readonly T[] {
   const voulues = formes(dit, sansArticle);
