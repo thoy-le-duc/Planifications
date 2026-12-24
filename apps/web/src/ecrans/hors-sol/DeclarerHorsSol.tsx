@@ -201,6 +201,12 @@ function Formulaire({ donnees, plancheId, jour, message, occupe, surFermer, surV
     else suite.delete(id);
     setCochees(suite);
   };
+  /** Toujours sous les yeux, à côté de « Déclarer » : l'aperçu détaillé peut être plus bas. */
+  const resume = (): string => {
+    const cultives = preparation.ok ? preparation.lignes.reduce((t, l) => t + (l.places ?? 0), 0) : 0;
+    const total = ids.reduce((t, id) => t + (choix.pains[id] ?? 0), 0);
+    return `${String(ids.length)} ${ids.length > 1 ? 'planches' : 'planche'} · ${String(total)} pains${cultives === 0 ? '' : ` · ${String(cultives)} cultivés${dePlus(cultives)}`}`;
+  };
   const dePlus = (n: number): string => (choix.plantsParPain === null ? '' : `, ${String(n * choix.plantsParPain)} plants`);
 
   return (
@@ -209,46 +215,25 @@ function Formulaire({ donnees, plancheId, jour, message, occupe, surFermer, surV
         <p className="serie-aide">Ces planches deviennent des gouttières. L’abri ne change pas, et les cultures terminées gardent leurs mètres.</p>
         <section className="serie-carte">
           <span className="serie-etiquette">Quelles planches · {zone}</span>
-          <ul className="hors-sol-planches">
+          <div className="hors-sol-planches">
             {planches.map((p) => {
               const { id, code } = p.emplacement;
-              const cochee = cochees.has(id);
               return (
-                <li key={id}>
-                  <label className="hors-sol-planche">
-                    <input
-                      type="checkbox"
-                      aria-label={code}
-                      checked={cochee}
-                      onChange={(e) => {
-                        cocher(id, e.target.checked);
-                      }}
-                    />
-                    <span>
-                      <strong>{code}</strong>
-                      {p.nomZone !== zone && ` · ${p.nomZone}`}
-                      {enDefaut.has(id) && <em>gouttière cultivée sans places</em>}
-                    </span>
-                  </label>
-                  {cochee && (
-                    <label className="hors-sol-pains">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        aria-label={`Pains de ${code}`}
-                        className="serie-champ"
-                        value={painsDe(id)}
-                        onChange={(e) => {
-                          setPains({ ...pains, [id]: e.target.value });
-                        }}
-                      />
-                      <span aria-hidden="true">pains</span>
-                    </label>
-                  )}
-                </li>
+                <label key={id} className={enDefaut.has(id) ? 'hors-sol-defaut' : undefined}>
+                  <input
+                    type="checkbox"
+                    aria-label={code}
+                    checked={cochees.has(id)}
+                    onChange={(e) => {
+                      cocher(id, e.target.checked);
+                    }}
+                  />
+                  <span>{code}</span>
+                </label>
               );
             })}
-          </ul>
+          </div>
+          {planches.some((p) => enDefaut.has(p.emplacement.id)) && <p className="serie-aide">En rouge : gouttière déjà cultivée sans places.</p>}
           {ids.length < planches.length && (
             <button
               type="button"
@@ -260,6 +245,27 @@ function Formulaire({ donnees, plancheId, jour, message, occupe, surFermer, surV
               Cocher toutes les planches
             </button>
           )}
+          {planches
+            .filter((p) => cochees.has(p.emplacement.id))
+            .map((p) => (
+              <label key={p.emplacement.id} className="hors-sol-pains">
+                <span>
+                  <strong>{p.emplacement.code}</strong>
+                  {p.nomZone !== zone && ` · ${p.nomZone}`}
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  aria-label={`Pains de ${p.emplacement.code}`}
+                  className="serie-champ"
+                  value={painsDe(p.emplacement.id)}
+                  onChange={(e) => {
+                    setPains({ ...pains, [p.emplacement.id]: e.target.value });
+                  }}
+                />
+                <span>pains</span>
+              </label>
+            ))}
           <p className="serie-aide">Proposé : 1 pain par mètre. Corrigez si besoin.</p>
         </section>
         {manquantes.map((b) => (
@@ -347,7 +353,7 @@ function Formulaire({ donnees, plancheId, jour, message, occupe, surFermer, surV
         )}
       </div>
       <footer className="serie-pied">
-        {manque !== null && <p className="serie-aide">{manque}</p>}
+        <p className="serie-aide">{manque ?? (manquantes.length > 0 ? `Il manque ${manquantes.map((b) => b.code).join(', ')}.` : resume())}</p>
         <div className="serie-actions">
           <button type="button" className="serie-bouton-secondaire" onClick={surFermer}>
             Fermer
