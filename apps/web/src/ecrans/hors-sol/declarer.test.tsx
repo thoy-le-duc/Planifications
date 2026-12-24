@@ -127,7 +127,10 @@ const ligne = (table: string, i: string): Ligne => lire(b, `SELECT * FROM ${tabl
 const sansHorodatage = (l: Ligne) => ({ ...l, modifie_le: null });
 const tout = () => ['emplacement', 'occupation', 'serie', 'plantation', 'zone'].map((t) => lire(b, `SELECT * FROM ${t} ORDER BY id`).map(sansHorodatage));
 const apercu = () => texte(document.querySelector('[data-testid="apercu-hors-sol"]'));
-const plants = async (serieId: string) => (await lireBesoinsSerie(b.porte, serieId))?.besoins.filter((x) => x.cle.startsWith('plants')).map((x) => x.valeur);
+const besoinDe = (cle: string) => async (serieId: string) => (await lireBesoinsSerie(b.porte, serieId))?.besoins.filter((x) => x.cle === cle).map((x) => x.valeur);
+const plants = besoinDe('plants');
+/** Plant acheté : le cœur (T05) rend aussi les plants à acheter, les mêmes sans marge de sécurité. */
+const plantsACommander = besoinDe('plantsACommander');
 
 async function declarer(f: HTMLElement): Promise<void> {
   await toucher(bouton(/^Déclarer/, f));
@@ -177,6 +180,8 @@ describe('T152 : la déclaration', () => {
     expect(ligne('zone', ID.zone)).toEqual(zone);
     expect(await plants(ID.s1)).toEqual([120]);
     expect(await plants(ID.s2)).toEqual([240]);
+    expect(await plantsACommander(ID.s1)).toEqual([120]);
+    expect(await plantsACommander(ID.s2)).toEqual([240]);
     expect(dialogue(/hors-sol/i)).toBeUndefined();
   });
 
@@ -185,6 +190,7 @@ describe('T152 : la déclaration', () => {
     await remplir(champ('Plants par pain', f), '8');
     await declarer(f);
     expect(await plants(ID.s1)).toEqual([80]);
+    expect(await plantsACommander(ID.s1)).toEqual([80]);
   });
 
   it('annulation complète : planches, occupations et séries comme avant', async () => {
