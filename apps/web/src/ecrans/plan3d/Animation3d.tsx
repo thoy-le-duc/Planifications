@@ -10,12 +10,13 @@
  */
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactElement } from 'react';
-import { BoxGeometry, CanvasTexture, Color, type InstancedMesh, Object3D, type WebGLProgramParametersWithUniforms } from 'three';
+import { Color, type InstancedMesh, Object3D, type WebGLProgramParametersWithUniforms } from 'three';
 import { animationEncore, PAS_ANIMATION_MS, tempsEcoule } from './animation.ts';
 import { imageDeBalancement, sonde } from './balancement.ts';
 import { etatVehiculeDans, type Circulation, type EtatVehicule, type SorteVehicule, type Vehicule } from './circulation.ts';
 import { HAUTEUR_LAMPADAIRE_M, feuxDuVehicule, type Eclairages } from './eclairages.ts';
-import { geometrieHalo, geometrieTracteur, geometrieVoiture, TEINTES_VEHICULES } from './formes-vehicules.ts';
+import { formesAnimation } from './formes-animation.ts';
+import { TEINTES_VEHICULES } from './formes-vehicules.ts';
 
 /** Couleurs des cubes émissifs : éteints le jour (gris, vitres sombres), allumés la nuit (au-dessus de 1 : le ton filmique les fait brûler). */
 const MAT: readonly [number, number, number] = [0.22, 0.24, 0.27];
@@ -57,31 +58,6 @@ function cubesFixes(e: Eclairages): Cube[] {
   for (const l of e.lampadaires) cubes.push({ x: l.x, y: h + 0.06, z: l.z, angle: 0, sx: 0.7, sy: 0.18, sz: 0.7, jour: TETE_JOUR, nuit: TETE_NUIT });
   for (const f of e.fenetres) cubes.push({ x: f.x, y: f.y, z: f.z, angle: f.angle, sx: f.largeur, sy: f.hauteur, sz: 0.08, jour: VITRE_JOUR, nuit: VITRE_NUIT });
   return cubes;
-}
-
-/** Texture du halo : un dégradé radial blanc → transparent, calculé pixel par pixel une fois (aucun fichier). */
-function textureHalo(): CanvasTexture {
-  const taille = 64;
-  const c = document.createElement('canvas');
-  c.width = taille;
-  c.height = taille;
-  const g = c.getContext('2d');
-  if (g !== null) {
-    const image = g.createImageData(taille, taille);
-    for (let j = 0; j < taille; j += 1) {
-      for (let i = 0; i < taille; i += 1) {
-        const d = Math.min(1, Math.hypot(i + 0.5 - taille / 2, j + 0.5 - taille / 2) / (taille / 2));
-        const alpha = (1 - d) ** 2.2;
-        const k = (j * taille + i) * 4;
-        image.data[k] = 255;
-        image.data[k + 1] = 255;
-        image.data[k + 2] = 255;
-        image.data[k + 3] = Math.round(255 * alpha);
-      }
-    }
-    g.putImageData(image, 0, 0);
-  }
-  return new CanvasTexture(c);
 }
 
 /** Le halo regarde toujours la caméra : le carré se pose en espace vue, à l'échelle de l'instance (aucun calcul par image côté processeur). */
@@ -152,8 +128,8 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
   const tracteurs = useMemo(() => vehicules.filter((v) => v.sorte === 'tracteur'), [vehicules]);
   const voitures = useMemo(() => vehicules.filter((v) => v.sorte === 'voiture'), [vehicules]);
   const fixes = useMemo(() => cubesFixes(eclairages), [eclairages]);
-  const formes = useMemo(() => ({ tracteur: geometrieTracteur(), voiture: geometrieVoiture(), cube: new BoxGeometry(1, 1, 1), halo: geometrieHalo() }), []);
-  const texture = useMemo(() => (typeof document === 'undefined' ? null : textureHalo()), []);
+  // Déjà fabriquées, une par temps libre, avant que la pièce s'ouvre (./formes-animation.ts).
+  const { formes, texture } = useMemo(() => formesAnimation(), []);
   useEffect(
     () => () => {
       for (const g of Object.values(formes)) g.dispose();

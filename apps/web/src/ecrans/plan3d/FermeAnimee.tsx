@@ -9,6 +9,7 @@ import { Group, Mesh, type Object3D } from 'three';
 import { Animation3d, type ProprietesAnimation3d } from './Animation3d.tsx';
 import { auCalme } from './calme.ts';
 import { Decor3d } from './Decor3d.tsx';
+import { formesPretes, preparerFormes } from './formes-animation.ts';
 import type { AuRepos } from './preparation-ferme.ts';
 import type { Scene } from './scene.ts';
 import { aUneToiture } from './toiture.ts';
@@ -97,7 +98,7 @@ function Piece({ directe, auRepos, surPosee, children }: { readonly directe: boo
  * Les temps libres où une pièce peut avancer : la vue tranquille (ni doigt, ni vol, ni caméra qui bouge, ./calme.ts) ; pendant la lecture
  * de la saison, une étape par semaine, juste après son image : la suivante a le temps de se dessiner.
  */
-function useTempsCalmes(auRepos: AuRepos, semaine: number, lecture: boolean): AuRepos {
+function useTempsCalmes(auRepos: AuRepos, semaine: number, lecture: boolean): { readonly pose: AuRepos; readonly calcul: AuRepos } {
   const toile = useThree((s) => s.gl.domElement);
   const vue = useRef({ derniere: -Infinity, pose: '', semaine, montree: semaine, lecture, creneau: false });
   const doigts = useRef<ReadonlySet<number>>(new Set());
@@ -131,21 +132,22 @@ function useTempsCalmes(auRepos: AuRepos, semaine: number, lecture: boolean): Au
     if (v.montree !== v.semaine) v.creneau = true;
     v.montree = v.semaine;
   }, 2);
-  return useCallback(
+  // `data-geste` : un glissé commencé avant l'arrivée de ce morceau.
+  const touchee = useCallback(() => doigts.current.size > 0 || toile.parentElement?.dataset.geste === 'oui' || toile.dataset.vol === 'oui', [toile]);
+  const pose = useCallback<AuRepos>(
     (travail) =>
       auCalme(
-        () => ({
-          // `data-geste` : un glissé commencé avant l'arrivée de ce morceau.
-          agitee: doigts.current.size > 0 || toile.parentElement?.dataset.geste === 'oui' || toile.dataset.vol === 'oui' || (vue.current.lecture && !vue.current.creneau),
-          derniere: vue.current.derniere,
-        }),
+        () => ({ agitee: touchee() || (vue.current.lecture && !vue.current.creneau), derniere: vue.current.derniere }),
         auRepos,
       )(() => {
         vue.current.creneau = false;
         travail();
       }),
-    [toile, auRepos],
+    [touchee, auRepos],
   );
+  // Un calcul sans rien à l'écran ne prend pas le tour d'une pièce pendant la lecture.
+  const calcul = useCallback<AuRepos>((travail) => auCalme(() => ({ agitee: touchee(), derniere: vue.current.derniere }), auRepos)(travail), [touchee, auRepos]);
+  return { pose, calcul };
 }
 
 export interface ProprietesFermeAnimee extends ProprietesAnimation3d {
@@ -170,16 +172,20 @@ export interface ProprietesFermeAnimee extends ProprietesAnimation3d {
 }
 
 export function FermeAnimee({ scene, semaine = 0, abris, etats, belle, prete, auRepos: auxTempsLibres, couleurs = null, plancheChoisie = false, surToiture, surAnimation, ...animation }: ProprietesFermeAnimee): ReactElement {
-  const auRepos = useTempsCalmes(auxTempsLibres, semaine, animation.suspendu);
+  const { pose: auRepos, calcul } = useTempsCalmes(auxTempsLibres, semaine, animation.suspendu);
   const [directe] = useState(() => posees.has(scene));
   const [toiturePosee, setToiturePosee] = useState(directe);
   const [animationPosee, setAnimationPosee] = useState(directe);
+  const [formees, setFormees] = useState(formesPretes);
+  useEffect(() => (formees || !prete ? undefined : preparerFormes(calcul, () => {
+    setFormees(true);
+  })), [formees, prete, calcul]);
   const pieces: readonly (ReactElement | null)[] = [
     aUneToiture(abris.batiments) ? <Toiture3d key="toiture" batiments={abris.batiments} couleurs={couleurs} plancheChoisie={plancheChoisie} belle={belle} /> : null,
     (scene.chemins ?? []).length > 0 ? <Voirie3d key="voirie" scene={scene} belle={belle} /> : null,
     <Decor3d key="decor" scene={scene} belle={belle} />,
     etats ? <Vivante key="vivante" serres={abris.batiments} nuit={animation.nuit} /> : null,
-    prete ? <Animation3d key="animation" {...animation} montree={animationPosee} /> : null,
+    prete && formees ? <Animation3d key="animation" {...animation} montree={animationPosee} /> : null,
   ];
   /** Combien de places sont ouvertes, et si la dernière pièce montée est posée. */
   const [{ ouvertes, posee }, setAvancee] = useState({ ouvertes: directe ? pieces.length : 0, posee: true });
