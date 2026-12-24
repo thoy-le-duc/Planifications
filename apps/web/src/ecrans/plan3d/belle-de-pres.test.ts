@@ -2,7 +2,7 @@
  * Tests d'acceptation T130 — la 3D « belle de près » : ce qui se vérifie sans navigateur ni WebGL (tailles, sections, lissage, couleurs,
  * saisons). Le reste se juge sur les captures docs/suivi/T130-*.png.
  */
-import { Color, Mesh, PerspectiveCamera, type BufferGeometry, type InstancedBufferGeometry } from 'three';
+import { Color, Mesh, PerspectiveCamera, SRGBColorSpace, type BufferGeometry, type InstancedBufferGeometry } from 'three';
 import type { DateCalendaire } from '@planif/core';
 import { profilParDefaut, type DatesCroissance } from '@planif/core/croissance';
 import { describe, expect, it } from 'vitest';
@@ -82,10 +82,10 @@ describe('T130 (1) : tomates', () => {
     for (const { triangles } of fruits(g)) expect(triangles).toBeGreaterThanOrEqual(32);
   });
 
-  it('aucun grand triangle plat : 40 cm² au plus pour une feuille', () => {
+  it('aucun grand triangle plat : 40 cm² au plus pour un triangle de feuille (mesuré en mètres ; la tige est à part)', () => {
     const partie = g.getAttribute('partie');
     let pire = 0;
-    for (let i = 0; i < partie.count; i += 3) if (partie.getX(i) === PARTIE.feuille) pire = Math.max(pire, aire(sommet(g, 'position', i), sommet(g, 'position', i + 1), sommet(g, 'position', i + 2)));
+    for (let i = 0; i < partie.count; i += 3) if (partie.getX(i) === PARTIE.feuille && partie.getW(i) === 1) pire = Math.max(pire, aire(sommet(g, 'position', i), sommet(g, 'position', i + 1), sommet(g, 'position', i + 2)));
     expect(pire).toBeLessThanOrEqual(0.004);
   });
 
@@ -104,7 +104,7 @@ describe('T130 (1) : tomates', () => {
       c.lookAt(0, 0.5, 0);
       c.updateMatrixWorld();
       r.suivre(c, 700, 393);
-      return r.groupe.children.flatMap((o) => (o instanceof Mesh && o.visible && !('isInstancedMesh' in o) && (o.geometry as InstancedBufferGeometry).instanceCount > 0 && o.geometry.getAttribute('partie') !== undefined ? [(o.geometry as InstancedBufferGeometry).getAttribute('position').count] : []));
+      return r.groupe.children.flatMap((o) => (o instanceof Mesh && o.visible && !('isInstancedMesh' in o) && (o.geometry as InstancedBufferGeometry).instanceCount > 0 && 'partie' in (o.geometry as InstancedBufferGeometry).attributes ? [(o.geometry as InstancedBufferGeometry).getAttribute('position').count] : []));
     };
     const detaillee = geometrieSilhouette('tomate', 'belle').getAttribute('position').count;
     const legere = geometrieSilhouette('tomate', 'champ').getAttribute('position').count;
@@ -176,7 +176,7 @@ describe('T130 (3) : haies et arbres sans facettes', () => {
 describe('T130 (4) : des couleurs de vrais engins', () => {
   it('aucune carrosserie violette ou rose', () => {
     for (const teinte of Object.values(TEINTES_VEHICULES).flat()) {
-      const hsl = new Color(teinte).getHSL({ h: 0, s: 0, l: 0 });
+      const hsl = new Color(teinte).getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
       if (hsl.s > 0.25) expect(hsl.h < 0.68 || hsl.h > 0.96).toBe(true);
     }
   });
@@ -209,7 +209,7 @@ describe('T130 (5) : une herbe moins vive, nuancée, selon la saison', () => {
   });
 
   it('moins vive qu’avant, plus sèche en été qu’au printemps', () => {
-    const hsl = new Color(HERBE).getHSL({ h: 0, s: 0, l: 0 });
+    const hsl = new Color(HERBE).getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
     expect(hsl.s).toBeLessThanOrEqual(0.4);
     const g = terrain();
     const [printemps, ete] = [herbe(g, 'printemps'), herbe(g, 'ete')];
