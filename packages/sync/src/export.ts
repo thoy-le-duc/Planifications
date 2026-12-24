@@ -149,7 +149,7 @@ interface LectureTable {
  */
 function lectureTable(table: string, colonnes: readonly string[], fermeId: string): LectureTable {
   // T142 : une occupation dit si seule l'année de sa plantation est connue.
-  const precision = table === 'occupation' ? ', (SELECT p.precision_date FROM "plantation" p WHERE p.id = "occupation".plantation_id) AS precision_date' : '';
+  const precision = table === 'occupation' ? ', (SELECT p.precision_date FROM plantation p WHERE p.id = "occupation".plantation_id) AS precision_date' : '';
   const select = `SELECT ${colonnes.map((c) => `"${c}"`).join(', ')}${precision} FROM "${table}"`;
   if (table === 'ferme') return { premiere: `${select} WHERE id = ?`, suivante: null, parametres: [fermeId] };
   const filtre =
