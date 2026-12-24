@@ -11,7 +11,7 @@ import { creerGenerateurId } from '../domaine/index.ts';
 import { annulerArrachage, arracherPlantation, corrigerDateArrachage, corrigerPlantation, memeOrigine, preparerPlantation } from './index.ts';
 
 const generateur = (instant: number) => {
-  const nouvel = creerGenerateurId({ horloge: () => instant, aleatoire: (n) => crypto.getRandomValues(new Uint8Array(n)) });
+  const nouvel = creerGenerateurId({ horloge: () => instant, aleatoire: (n) => Uint8Array.from({ length: n }, () => Math.floor(Math.random() * 256)) });
   return () => nouvel<'Plantation'>() as string;
 };
 const T = Date.parse('2026-03-01T08:00:00Z');

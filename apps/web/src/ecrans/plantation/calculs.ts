@@ -2,8 +2,8 @@
  * T142 — ce qu'une plantation pérenne dit et écrit, pour l'écran de saisie comme pour la dictée : le lieu
  * en clair, ce qui prévient (planche déjà prise, planche pas placée) et la demande à enregistrer. Pur.
  */
-import { DATE_SANS_FIN, detecterConflits, type DateCalendaire, type Id, type Occupation } from '@planif/core';
-import type { DatePlantation, DemandePlantation, PlaceDePlantation, PrecisionDatePlantation } from '@planif/core/plantation';
+import { DATE_SANS_FIN, detecterConflits, periodeOccupation, type DateCalendaire, type Id, type Occupation } from '@planif/core';
+import { dateEnClair, type DatePlantation, type DemandePlantation, type PlaceDePlantation, type PrecisionDatePlantation } from '@planif/core/plantation';
 import { NOMS_CONFLITS } from '../plan/calculs.ts';
 import type { PlancheAPlanter } from './donnees.ts';
 
@@ -41,6 +41,26 @@ export function conflitsPlantation(planches: readonly PlancheAPlanter[], date: s
   }
   // Vingt rangs déjà pris par la même culture : une phrase, pas vingt.
   return [...phrases].map(([cle, codes]) => `Déjà occupé sur ${codes.join(', ')} : ${cle}.`);
+}
+
+/**
+ * T154 — ce qui a pris la place d'une plantation arrachée, une phrase par planche : « A-02 : Laitue, dès le
+ * 20/09/2026 ». `jusque` : le nouveau jour d'arrachage ; null : elle resterait en place.
+ */
+export function placeReprise(planches: readonly PlancheAPlanter[], plantationId: string, jusque: string | null): string[] {
+  return planches.flatMap((p) => {
+    const sienne = p.occupations.find(({ occupation: o }) => o.occupant.sorte === 'plantation' && o.occupant.plantationId === plantationId)?.occupation;
+    const depuis = sienne?.reel?.au ?? null;
+    if (sienne?.reel == null || depuis === null) return [];
+    const rouverte: Occupation = { ...sienne, reel: { du: sienne.reel.du, au: jusque as DateCalendaire | null } };
+    const autres = p.occupations.filter(({ occupation: o }) => {
+      const { au } = periodeOccupation(o);
+      return o.id !== sienne.id && (au === null || au > depuis);
+    });
+    const enCause = new Set(detecterConflits(p.emplacement, [...autres.map((o) => o.occupation), rouverte]).flatMap((c) => (c.occupations.includes(rouverte.id) ? c.occupations : [])));
+    const reprises = autres.filter((o) => enCause.has(o.occupation.id));
+    return reprises.length === 0 ? [] : [`${p.code} : ${reprises.map((o) => `${o.libelle}, dès le ${dateEnClair(periodeOccupation(o.occupation).du, 'jour')}`).join(' ; ')}`];
+  });
 }
 
 export const nonPlacees = (planches: readonly PlancheAPlanter[]): readonly string[] => planches.filter((p) => p.surPlan === null).map((p) => p.code);

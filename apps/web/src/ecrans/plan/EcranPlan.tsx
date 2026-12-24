@@ -98,6 +98,7 @@ const FormulaireSerie = lazy(chargerFormulaire);
 const EcranPlantation = lazy(() => import('../plantation/index.ts'));
 const SupprimerPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.SupprimerPlantation })));
 const GererPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.GererPlantation })));
+type ActionPlantation = 'corriger' | 'arracher' | 'annuler-arrachage' | 'dater-arrachage';
 
 /** Appui long sur une case vide (T12) : durée, et déplacement toléré du doigt. */
 const DELAI_APPUI_LONG_MS = 500;
@@ -370,8 +371,8 @@ interface ProprietesDetailSerie {
   readonly surFermer: () => void;
   /** T11g/T11h : null tant que l'instantané est affiché : pas de « Modifier ». */
   readonly surModifier: ((serieId: string) => void) | null;
-  /** T154 : « Corriger » ou « Arracher » une plantation ; null en lecture seule. */
-  readonly surGerer: ((barre: BarrePlan, action: 'corriger' | 'arracher') => void) | null;
+  /** T154 : corriger ou arracher une plantation, défaire ou redater son arrachage ; null en lecture seule. */
+  readonly surGerer: ((barre: BarrePlan, action: ActionPlantation) => void) | null;
   /** T142 : confirmer « Supprimer cette plantation » ; null en lecture seule. */
   readonly confirmerSuppression: ((barre: BarrePlan, surGarder: () => void) => ReactNode) | null;
 }
@@ -414,6 +415,27 @@ function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, confirmer
                 Arracher
               </button>
             )}
+          </div>
+        )}
+        {surGerer !== null && barre.au !== null && (
+          <div className="plan-gerer">
+            {(
+              [
+                ['annuler-arrachage', 'Annuler l’arrachage'],
+                ['dater-arrachage', 'Corriger la date d’arrachage'],
+              ] as const
+            ).map(([action, libelle]) => (
+              <button
+                key={action}
+                type="button"
+                className="plan-modifier"
+                onClick={() => {
+                  surGerer(barre, action);
+                }}
+              >
+                {libelle}
+              </button>
+            ))}
           </div>
         )}
         <button
@@ -708,7 +730,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   // T49 : « Planifier une première série » depuis Aujourd'hui : le formulaire s'ouvre à l'arrivée.
   const [formulaire, setFormulaire] = useState<DepartSerie | null>(() => (serieAuDepart && porte !== null ? { sorte: 'creation' } : null));
   const [plantation, setPlantation] = useState(false);
-  const [aGerer, setAGerer] = useState<{ readonly plantationId: string; readonly action: 'corriger' | 'arracher' } | null>(null);
+  const [aGerer, setAGerer] = useState<{ readonly plantationId: string; readonly action: ActionPlantation } | null>(null);
   const [annulable, setAnnulable] = useState<(SaisieSerieAnnulable & { readonly titre?: string; readonly numero: number }) | null>(null);
   const numeroAnnulable = useRef(0);
   /** Annulation par le bandeau refusée : ce qui n'a pas pu être défait (message affiché). */
@@ -1203,7 +1225,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     const barre = ligne?.barres.find((x) => x.occupationId === detail.barre.occupationId);
     return ligne === undefined || barre === undefined ? detail : { ligne, barre };
   }, [detail, plan]);
-  const gerer = (barre: BarrePlan, action: 'corriger' | 'arracher'): void => {
+  const gerer = (barre: BarrePlan, action: ActionPlantation): void => {
     if (barre.plantationId !== null) setAGerer({ plantationId: barre.plantationId, action });
   };
   /** T142 : la confirmation nomme les planches (chargée à la demande) ; null en lecture seule. */

@@ -459,6 +459,18 @@ async function aUneCampagne(tx: TransactionDb, plantationId: string, fermeId: st
   return r.rows.length > 0;
 }
 
+/** T154 : une campagne d'une année avant celle de `date`, ou une récolte en vigueur avant `date` ? */
+async function dejaCultivee(tx: TransactionDb, plantationId: string, fermeId: string, date: string): Promise<boolean> {
+  const r = await tx.execute(
+    sql`SELECT 1 FROM campagne c
+        WHERE c.plantation_id = ${plantationId}::uuid AND c.ferme_id = ${fermeId}::uuid AND c.supprime_le IS NULL
+          AND (c.annee < ${Number(date.slice(0, 4))} OR EXISTS (
+            SELECT 1 FROM evenements_en_vigueur v WHERE v.campagne_id = c.id AND v.ferme_id = c.ferme_id AND v.type = 'recolte' AND v.date < ${date}::date))
+        LIMIT 1`,
+  );
+  return r.rows.length > 0;
+}
+
 /**
  * T154 — une occupation ne passe d'une plantation à une autre que pour séparer les planches arrachées (en
  * terre → copie arrachée), ou pour annuler cette séparation (copie arrachée → en terre). Les deux sont de la
@@ -534,6 +546,11 @@ async function modifier(
   // T154 : une plantation qui a une campagne n'est pas une erreur de saisie ; elle s'arrache.
   if (e.table === 'plantation' && avant.supprime_le === null && valeur.supprimeLe !== null && (await aUneCampagne(tx, valeur.id, fermeId))) {
     return invalide('cette plantation a une campagne de récolte : elle s’arrache, elle ne se supprime pas', fermeId);
+  }
+
+  // T154 : on n'a pas planté après une campagne ou une récolte déjà notée.
+  if (e.table === 'plantation' && ligne.date_plantation !== avant.date_plantation && (await dejaCultivee(tx, valeur.id, fermeId, String(ligne.date_plantation)))) {
+    return invalide('cette date de plantation vient après une campagne ou une récolte déjà notée', fermeId);
   }
 
   if ((await identique(tx, e.table, ligne, valeur.id)) === true) return null;
