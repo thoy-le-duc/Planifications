@@ -33,3 +33,38 @@ test('T111 : arbres, bassin et cour visibles dans la 3D de la démo, sans régre
   await page.mouse.up();
   verifierGardeFous('démo 3D avec arbres, au téléphone', await arreterImages(page), BORNES_DEMO, 10);
 });
+
+/**
+ * T137 — les images chères : à la première image qui se sert d'un programme graphique, three relit par défaut ses journaux de compilation
+ * (`checkShaderErrors`). Chaque relecture attend la carte graphique au milieu de l'image (mesuré : 10 à 75 ms), et défait la préparation
+ * sans blocage de T135. En ligne, rien ne les lit : aucune relecture, de l'ouverture à la dernière pièce posée.
+ */
+test('T137 : aucune image n’attend les journaux de compilation des programmes graphiques', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __relectures: number; __programmes: number };
+    w.__relectures = 0;
+    w.__programmes = 0;
+    const proto = WebGL2RenderingContext.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
+    for (const nom of ['getProgramInfoLog', 'getShaderInfoLog', 'linkProgram']) {
+      const original = proto[nom];
+      if (original === undefined) continue;
+      proto[nom] = function (this: unknown, ...args: unknown[]): unknown {
+        if (nom === 'linkProgram') w.__programmes += 1;
+        else w.__relectures += 1;
+        return original.apply(this, args);
+      };
+    }
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: DELAI_MS });
+  await page.getByRole('navigation', { name: 'Navigation principale' }).locator('button').filter({ hasText: 'Planches' }).click();
+  await expect(page.getByTestId('barre').first()).toBeVisible({ timeout: DELAI_MS });
+  await page.getByTestId(TESTID_3D.bouton).click();
+  await expect(page.getByTestId('toile-3d')).toHaveAttribute('data-animation', /active|figee/, { timeout: DELAI_MS });
+  const releve = await page.evaluate(() => {
+    const w = window as unknown as { __relectures: number; __programmes: number };
+    return { programmes: w.__programmes, relectures: w.__relectures };
+  });
+  expect(releve.programmes, 'des programmes ont bien été compilés').toBeGreaterThan(0);
+  expect(releve.relectures, 'journaux de compilation relus').toBe(0);
+});
