@@ -169,7 +169,11 @@ export function routesDictee(ctx: Contexte): Hono<{ Variables: VariablesAuthenti
       ctx.journal('[dictee] reponse_illisible (hors schéma)');
       return c.json({ erreur: 'reponse_illisible' }, 502);
     }
-    return c.json({ actions: gestes.has('arracher') ? proposition.actions : sansArrachage(proposition.actions) });
+    const actions = gestes.has('arracher') ? proposition.actions : sansArrachage(proposition.actions);
+    // T143 : l'outil et ses mots seulement, le téléphone calcule la réponse. Un téléphone d'avant n'en reçoit rien.
+    if (!gestes.has('questions')) return c.json({ actions });
+    const { questions, incompris } = proposition;
+    return c.json({ actions, ...(questions === undefined ? {} : { questions }), ...(incompris === undefined ? {} : { incompris }) });
   });
   return routes;
 }
