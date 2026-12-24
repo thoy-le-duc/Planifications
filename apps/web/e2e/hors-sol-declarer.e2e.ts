@@ -86,13 +86,13 @@ test('T152 : du bouton jusqu’aux fraises en hauteur dans la 3D, puis annuler (
   await expect(declaration.getByLabel(`Pains de ${planche.code}`)).not.toHaveValue('', { timeout: DELAI_MS });
   await expect(declaration.getByLabel('Plants par pain')).toHaveValue('12');
   await expect(page.getByTestId('apercu-hors-sol')).toContainText('pains');
+  await page.getByTestId('apercu-hors-sol').scrollIntoViewIfNeeded();
   await capture(page, 'T152-apercu');
   await declaration.getByRole('button', { name: /^Déclarer/ }).tap();
 
   await expect(declaration).toHaveCount(0, { timeout: DELAI_MS });
   await expect.poll(async () => (await horsSol(page)).includes(planche.id), { timeout: DELAI_MS }).toBe(true);
   await expect(page.getByTestId(F.culture)).toContainText('Fraise');
-  await capture(page, 'T152-en-hauteur');
 
   await page.getByTestId('saisie-annulable').getByRole('button', { name: 'Annuler' }).tap();
   await expect.poll(async () => (await horsSol(page)).includes(planche.id), { timeout: DELAI_MS }).toBe(false);
