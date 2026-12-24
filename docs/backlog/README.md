@@ -273,7 +273,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T130](T130-belle-de-pres.md) | 3D : belle de près (tomates, arceaux, haies, engins, pelouse) | T122c | à faire |
 | [T131](T131-finitions-3d.md) | 3D : petites finitions d'usage | T120, T122c | à faire |
 | [T127](T127-serre-en-un-seul-batiment.md) | Une grande serre est un seul bâtiment : forme en L, allées intérieures — **critique** | T112b, T112c, T88 | fait |
-| [T128](T128-serres-verre-solaire.md) | 3D : des serres en verre et panneaux solaires, comme les vraies — **critique** | T122a, T122b, T127 | en cours |
+| [T128](T128-serres-verre-solaire.md) | 3D : des serres en verre et panneaux solaires, comme les vraies — **critique** | T122a, T122b, T127 | fait |
 | [T133](T133-route-et-chemins.md) | La route communale et les chemins de la ferme, pas pareil ; chacun roule au bon endroit — **critique** | T127, T132 | fait |
 | [T132](T132-deroule-fluide.md) | Le déroulé de la saison reste fluide avec les vraies cultures (`main` verte) | T122a | fait |
 | [T134](T134-vol-marge.md) | Le vol de la caméra tient sa durée | T113, T126 | fait |

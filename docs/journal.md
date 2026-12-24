@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-24 (nuit) — Serres en verre, 3D sans accroc (T128, T135, T136)
+
+- **Fait** : toits en verre et panneaux solaires, tôle et tuile selon le bâtiment (T128) ; la 3D pose son décor au calme, une pièce à la fois (T135) ; changer de qualité ne délave plus l'image (T136). En production, par l'atelier : les 18 couvertures de la ferme, relevées sur les photos.
+- **Décidé** : une annonce (`data-vehicules`, `data-animation`) ne se fait qu'une fois la pièce à l'écran. T135 a rougi `main` deux heures parce que ses e2e de démo n'échouaient pas à chaque fois.
+- **Bloquant** : fluidité et couleurs jamais vues sur un vrai iPhone 15. Suite proposée : T130 (belle de près), T131, T137, puis T121 (la 3D en premier).
+
 ## 2026-12-23 (soir) — La ferme ressemble à la vraie (T127, T133, T122c, T132, T134, T135)
 
 - **Fait** : une grande serre est un seul bâtiment, allées dedans (T127) ; la route communale et les chemins ne se ressemblent plus et chacun roule au bon endroit (T133) ; marcher dans les allées (T122c). `main` était rouge depuis T122a : déroulé, vol de caméra et ouverture de la 3D remis au large de leurs bornes (T132, T134, T135). En production, par l'atelier : les deux grandes serres regroupées, la route et les chemins retracés d'après la vue aérienne ; 237 planches à moins de 1 mm de leur place.
