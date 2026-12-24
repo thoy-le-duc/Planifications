@@ -4,7 +4,8 @@ import type { ProblemeDate, TempsDicte } from './dates.ts';
 
 export type { TempsDicte };
 
-export type TypeAction = 'planter' | 'semer' | 'recolter' | 'fait';
+/** 'arracher' (T154) : une plantation pérenne ; un téléphone d'avant ne sait pas l'afficher (`DemandeDictee.gestes`). */
+export type TypeAction = 'planter' | 'semer' | 'recolter' | 'fait' | 'arracher';
 export type SemisDicte = 'place' | 'pepiniere';
 export type UniteDictee = 'kg' | 'botte' | 'piece' | 'barquette';
 
@@ -51,6 +52,8 @@ export type ProblemeDictee =
   | 'trop_peu_de_planches'
   | 'cote_ambigu'
   | 'groupes_chevauches'
+  /** T154 : aucune plantation de cette culture n'est en place là. */
+  | 'rien_a_arracher'
   | ProblemeDate;
 
 /** T142 : ce qui fait d'une action une plantation pérenne ; ses planches se recomptent à l'écran depuis `groupe`. */
@@ -97,6 +100,8 @@ export interface ActionProposee {
   readonly annee?: number;
   /** T142 : les planches que nomme un problème de choix (« pas placées sur le plan »). */
   readonly planchesEnCause?: readonly string[];
+  /** T154 : un nombre dit à côté de planches nommées, quand il ne va pas avec elles (« les 3 rangs, 1 et 2 »). Elles font foi, l'écran le dit. */
+  readonly nombreDit?: number;
 }
 
 export interface EmplacementDictee {
@@ -109,6 +114,9 @@ export interface EmplacementDictee {
   readonly surPlan?: SurPlan | null;
   /** T142 : une plantation y est en place. */
   readonly occupee?: boolean;
+  /** T154 : espèces et variétés des plantations en terre et pas arrachées. */
+  readonly especesEnPlace?: readonly string[];
+  readonly varietesEnPlace?: readonly string[];
 }
 
 /** `especes` et `varietes` : celles de la ferme avant celles de la bibliothèque commune (homonymes). */
@@ -134,6 +142,8 @@ export interface DemandeDictee {
   readonly texte: string;
   readonly aujourdhui: string;
   readonly ici?: string;
+  /** T154 : les gestes que ce téléphone sait afficher en plus de ceux de T105. Absent : la version d'avant. */
+  readonly gestes?: readonly string[];
 }
 
 export type RaisonEchecDictee =

@@ -6,7 +6,7 @@ import type { DateCalendaire } from '../dates/index.ts';
 import { choisirPlanches, datePlantationDe, type DatePlantation, type ErreurChoix, type GroupePlanches } from '../plantation/index.ts';
 import { dateDictee, nombre, type DateDictee } from './dates.ts';
 import { motsDe } from './noms.ts';
-import type { ActionModele, ActionProposee, FermeDictee, ProblemeDictee, TypeAction } from './types.ts';
+import type { ActionModele, ActionProposee, EmplacementDictee, FermeDictee, ProblemeDictee, TypeAction } from './types.ts';
 
 /** L'année seule dite dans `quand` : « en 2019 », « l'année dernière », « il y a cinq ans » ; sinon null. */
 function anneeDite(quand: string, aujourdhui: string): number | null {
@@ -83,20 +83,42 @@ export function groupeDit(a: ActionModele): GroupePlanches | 'incomplet' | null 
   const liste = (a.planches?.length ?? 0) > 0 || (a.rangs?.length ?? 0) > 0;
   const cote = a.cote ?? null;
   // « 12 kg » rendu deux fois : c'est la quantité, pas un nombre de planches.
-  const n = cote === null && a.nombre != null && a.nombre === a.quantite ? null : (a.nombre ?? null);
+  const n = cote === null && a.type !== 'arracher' && a.nombre != null && a.nombre === a.quantite ? null : (a.nombre ?? null);
   if (a.reste === true) return liste || cote !== null ? 'incomplet' : { sorte: 'reste' };
-  if (cote === null && n === null) return null;
+  // T154 : « les 2 rangs, 3 et 4 » : les planches nommées font foi (`nombreDiscordant` sinon).
+  if (cote === null && (n === null || liste)) return null;
   // « 13 rangs » sans côté, « à droite » sans nombre : on ne devine pas l'autre moitié.
   return cote === null || n === null || liste ? 'incomplet' : { sorte: 'cote', cote, nombre: n };
 }
 
+/** Le nombre dit ne va pas avec les planches nommées : à rendre, pour que l'écran le dise. */
+export function nombreDiscordant(a: ActionModele, planches: number): { readonly nombreDit?: number } {
+  const nommees = (a.planches?.length ?? 0) > 0 || (a.rangs?.length ?? 0) > 0;
+  const n = a.nombre ?? null;
+  return !nommees || n === null || n === planches || n === (a.quantite ?? null) || groupeDit(a) !== null ? {} : { nombreDit: n };
+}
+
+/** T154 : cette planche porte-t-elle, en terre, la culture dite ? Espèce pas comprise : n'importe quelle plantation. */
+export function porte(e: Pick<EmplacementDictee, 'especesEnPlace' | 'varietesEnPlace'>, c: CultureArrachee): boolean {
+  const especes = e.especesEnPlace ?? [];
+  if (c.especeId === null ? especes.length === 0 : !especes.includes(c.especeId)) return false;
+  return c.varieteId === null || e.varietesEnPlace === undefined || e.varietesEnPlace.includes(c.varieteId);
+}
+
+export interface CultureArrachee {
+  readonly especeId: string | null;
+  readonly varieteId: string | null;
+}
+
 /**
  * Ce que le groupe désigne : la place d'une pérenne (rangs compris ; une espèce pas encore comprise en est
- * peut-être une), celle d'une série, ou des planches où un geste est fait.
+ * peut-être une), celle d'une série, ou des planches où un geste est fait. 'arracher' (T154) : compté parmi
+ * les seules planches qui portent la culture.
  */
-export type SorteGroupe = 'perenne' | 'planter' | 'autre';
+export type SorteGroupe = 'perenne' | 'planter' | 'autre' | 'arracher';
 
 export function sorteGroupe(type: TypeAction, especeId: string | null, perenne: boolean): SorteGroupe {
+  if (type === 'arracher') return 'arracher';
   if (type === 'planter') return perenne || especeId === null ? 'perenne' : 'planter';
   return type === 'semer' ? 'planter' : 'autre';
 }
@@ -105,6 +127,8 @@ interface ARepartir {
   readonly zoneId: string;
   readonly groupe: GroupePlanches;
   readonly sorte: SorteGroupe;
+  /** Sorte 'arracher' : la culture à arracher. */
+  readonly arrachee?: CultureArrachee;
 }
 interface Repartie {
   readonly emplacementIds: readonly string[];
@@ -136,11 +160,32 @@ export function repartir(
     const ici = groupes.flatMap((g, i) => (g.zoneId === zoneId ? [{ i, ...g }] : []));
     // Une série ne se met pas sur un rang : là où il y en a, « les 3 à droite » se compte de deux façons.
     const rangs = siens.some((e) => e.rang === true);
+    let incertaine = options.incertaines?.has(zoneId) === true;
+    // T154 : les arrachages d'abord, culture par culture, parmi les planches qui la portent.
+    const arrachages = ici.filter((g) => g.sorte === 'arracher');
+    const cleArrachage = (g: ARepartir): string => `${g.arrachee?.especeId ?? ''}:${g.arrachee?.varieteId ?? ''}`;
+    for (const cle of new Set(arrachages.map(cleArrachage))) {
+      const memes = arrachages.filter((g) => cleArrachage(g) === cle);
+      const culture = memes[0]?.arrachee ?? { especeId: null, varieteId: null };
+      const porteuses = siens.filter((e) => porte(e, culture)).map((e) => e.id);
+      if (porteuses.length === 0) {
+        for (const g of memes) resultat[g.i] = bloquee('rien_a_arracher');
+        continue;
+      }
+      const r = choisirPlanches(planches.filter((p) => porteuses.includes(p.id)), memes.map((g) => g.groupe), { occupees: [...citees], ...(vers === undefined ? {} : { droiteVers: vers }) });
+      memes.forEach((g, k) => {
+        if (!r.ok) resultat[g.i] = bloquee(PROBLEMES_CHOIX[r.erreur], r.planches);
+        else if (incertaine && g.groupe.sorte === 'reste') resultat[g.i] = bloquee('planche_inconnue');
+        else resultat[g.i] = { emplacementIds: r.groupes[k] ?? [], probleme: null, enCause: [] };
+      });
+      if (r.ok) for (const id of r.groupes.flat()) citees.add(id);
+      else incertaine = true;
+    }
     const comptables = ici.filter((g) => {
+      if (g.sorte === 'arracher') return false;
       if (rangs && g.sorte !== 'perenne') resultat[g.i] = bloquee('planche_ambigue');
       return !(rangs && g.sorte !== 'perenne');
     });
-    let incertaine = options.incertaines?.has(zoneId) === true;
     const estReste = (g: ARepartir): boolean => g.groupe.sorte === 'reste';
 
     for (const g of comptables.filter((x) => x.sorte === 'autre' && !estReste(x))) {
@@ -183,9 +228,11 @@ export function repartirActions(actions: readonly ActionProposee[], ferme: Ferme
   const perennes = new Set(ferme.especes.filter((e) => e.perenne === true).map((e) => e.id));
   const groupes = actions.flatMap((a) => {
     const g = a.plantation === undefined ? a.groupe : { zoneId: a.plantation.zoneId, planches: a.plantation.groupe };
-    return g === undefined || ignorees.has(a) ? [] : [{ a, zoneId: g.zoneId, groupe: g.planches, sorte: sorteGroupe(a.type, a.especeId, a.especeId !== null && perennes.has(a.especeId)) }];
+    return g === undefined || ignorees.has(a) ? [] : [{ a, zoneId: g.zoneId, groupe: g.planches, sorte: sorteGroupe(a.type, a.especeId, a.especeId !== null && perennes.has(a.especeId)), arrachee: { especeId: a.especeId, varieteId: a.varieteId } }];
   });
-  const incertaines = new Set([...ignorees].flatMap((a) => (a.plantation === undefined ? [] : [a.plantation.zoneId])));
+  const incertaines = new Set(
+    [...ignorees].flatMap((a) => a.plantation?.zoneId ?? a.groupe?.zoneId ?? ferme.emplacements.find((e) => a.emplacementIds.includes(e.id))?.zoneId ?? []),
+  );
   const citees = actions.filter((a) => a.plantation === undefined && a.groupe === undefined).flatMap((a) => a.emplacementIds);
   const parties = repartir(groupes, ferme.emplacements, { citees, incertaines });
   return actions.map((a) => {
