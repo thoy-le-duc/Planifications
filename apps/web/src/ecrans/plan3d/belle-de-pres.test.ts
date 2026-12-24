@@ -13,7 +13,7 @@ import { geometrieArceau, rayonArceau } from './formes.ts';
 import { geometrieSilhouette, PARTIE } from './geometries-silhouettes.ts';
 import { HERBE, SABLE } from './palette-3d.ts';
 import { plantsDePlanche } from './plants.ts';
-import { RenduCultures } from './rendu-cultures.ts';
+import { ENVELOPPE_PLANTS, RenduCultures } from './rendu-cultures.ts';
 import { appliquerFiltres, FILTRES_TOUT, type CheminScene, type Scene, type VolumeScene } from './scene.ts';
 import { piecesDeStructure } from './structure-serre.ts';
 import { geometrieTerrain, repeindreHerbe, saisonDe, type Saison } from './terrain-3d.ts';
@@ -245,5 +245,28 @@ describe('T130 (7) : relevés de la vraie ferme', () => {
 
   it('route et chemins de campagne, sans bâtiment : aucun lampadaire', () => {
     expect(genererEclairages({ volumes: [], batiments: [], chemins: [droit('route', 6), droit('chemin', 4)] }).lampadaires).toEqual([]);
+  });
+});
+
+describe('T130 (relecture) : « Champ » à pied ne paie le détail que s’il y en a', () => {
+  it('sans plant à moins de 3,5 m, toute l’enveloppe reste aux plants légers', () => {
+    const d = (s: string): DateCalendaire => s as DateCalendaire;
+    const dates: DatesCroissance = { miseEnPlace: { prevue: d('2027-05-01'), reelle: null }, debutRecolte: { prevue: d('2027-07-01'), reelle: null }, finRecolte: { prevue: d('2027-09-15'), reelle: null }, arrachage: { prevue: d('2027-10-15'), reelle: null } };
+    const volumes: VolumeScene[] = Array.from({ length: 40 }, (_, i) => ({ id: `p${String(i)}`, code: '', zoneId: 'z', x: 1.6 * i, z: 0, longueur: 50, largeur: 1, hauteur: 0.3, angle: Math.PI / 2, placee: true, couleur: '#2E7D32', cleFamille: null, culture: 'x', occupationId: `o${String(i)}` }));
+    const plants = volumes.map((v) => plantsDePlanche({ volume: v, culture: { espece: 'Tomate', profil: profilParDefaut('Tomate').profil, croissance: { sorte: 'annuelle', dates }, ecartementM: 0.3 }, jour: d('2027-08-02'), horsSol: false }));
+    const scene: Scene = { semaine: 0, libelleSemaine: 'S01', socles: [], volumes, batiments: [] };
+    const r = new RenduCultures();
+    r.fixerQualite('champ');
+    r.peupler(scene, appliquerFiltres(scene, FILTRES_TOUT), plants);
+    const c = new PerspectiveCamera(60, 393 / 700, 0.1, 500);
+    c.position.set(-6, 1.65, 0);
+    c.lookAt(20, 1, 0);
+    c.updateMatrixWorld();
+    r.suivre(c, 700, 393);
+    const lots = r.groupe.children.flatMap((o) => (o instanceof Mesh && o.visible && !('isInstancedMesh' in o) && 'partie' in (o.geometry as InstancedBufferGeometry).attributes ? [o.geometry as InstancedBufferGeometry] : []));
+    const triangles = lots.reduce((n, g) => n + (g.getAttribute('position').count / 3) * g.instanceCount, 0);
+    expect(triangles).toBeGreaterThan(0.7 * ENVELOPPE_PLANTS.champ.etroit);
+    expect(triangles).toBeLessThanOrEqual(ENVELOPPE_PLANTS.champ.etroit);
+    r.liberer();
   });
 });
