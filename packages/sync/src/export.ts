@@ -148,7 +148,9 @@ interface LectureTable {
  * ce qui est pire au champ. C'était déjà vrai avec les lectures parallèles d'avant T16b.
  */
 function lectureTable(table: string, colonnes: readonly string[], fermeId: string): LectureTable {
-  const select = `SELECT ${colonnes.map((c) => `"${c}"`).join(', ')} FROM "${table}"`;
+  // T142 : une occupation dit si seule l'année de sa plantation est connue.
+  const precision = table === 'occupation' ? ', (SELECT p.precision_date FROM "plantation" p WHERE p.id = "occupation".plantation_id) AS precision_date' : '';
+  const select = `SELECT ${colonnes.map((c) => `"${c}"`).join(', ')}${precision} FROM "${table}"`;
   if (table === 'ferme') return { premiere: `${select} WHERE id = ?`, suivante: null, parametres: [fermeId] };
   const filtre =
     table === 'utilisateur'

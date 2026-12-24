@@ -98,7 +98,7 @@ const COLONNES_SERIE = new Set([
 ]);
 
 /** Colonnes d'une ligne `occupation` reçue ; horodatages tolérés (remplis par le serveur). */
-const COLONNES_OCCUPATION = new Set([
+export const COLONNES_OCCUPATION: ReadonlySet<string> = new Set([
   'id',
   'ferme_id',
   'emplacement_id',
@@ -138,7 +138,7 @@ interface RegleTaille {
 }
 
 /** Nombre (pas un texte), fini, > 0, entier si demandé, ≤ plafond. */
-function taille(v: unknown, champ: string, r: RegleTaille): Lu<number> {
+export function taille(v: unknown, champ: string, r: RegleTaille): Lu<number> {
   if (typeof v !== 'number' || !Number.isFinite(v)) return echec(erreur('champ_invalide', champ, `${r.libelle} : nombre attendu`));
   if (r.entier && !Number.isInteger(v)) return echec(erreur('champ_invalide', champ, `${r.libelle} : nombre entier attendu`));
   if (v <= 0) return echec(erreur('champ_invalide', champ, `${r.libelle} : nombre positif attendu`));
@@ -313,23 +313,8 @@ export interface OptionsOccupation {
   readonly datesDeLaSerie?: boolean;
 }
 
-function lireOccupation(l: Objet, serie: Serie, options: OptionsOccupation): Lu<Occupation> {
-  const inconnue = colonnesConnues(l, COLONNES_OCCUPATION);
-  if (inconnue !== null) return echec(inconnue);
-  const identifiant = id(l.id, 'id', "identifiant de l'occupation");
-  if (!identifiant.ok) return identifiant;
-  const ferme = id(l.ferme_id, 'ferme_id', 'ferme');
-  if (!ferme.ok) return ferme;
-  const emplacement = id(l.emplacement_id, 'emplacement_id', 'emplacement');
-  if (!emplacement.ok) return emplacement;
-  const serieId = id(l.serie_id, 'serie_id', 'série');
-  if (!serieId.ok) return serieId;
-  // Une occupation de série : les plantations pérennes et les couvertures viendront avec leur ticket.
-  if (!absent(l.plantation_id)) return echec(erreur('incoherent', 'plantation_id', 'une occupation de série ne désigne pas de plantation'));
-  if (!absent(l.evenement_id)) return echec(erreur('incoherent', 'evenement_id', 'une occupation de série ne désigne pas de couverture'));
-  if (serieId.valeur !== serie.id) return echec(erreur('incoherent', 'serie_id', "pas la série de l'occupation"));
-  if (ferme.valeur !== serie.fermeId) return echec(erreur('incoherent', 'ferme_id', "l'occupation n'est pas de la ferme de sa série"));
-
+/** Place d'une occupation (mètres ou places) et sa position sur la planche. */
+export function placeOccupee(l: Objet): Lu<{ readonly place: PlaceOccupee; readonly positionM: number | null }> {
   const unite = uneDesDeux(l, 'longueur_m', 'nombre_places', "place de l'occupation");
   if (!unite.ok) return unite;
   let place: PlaceOccupee;
@@ -349,6 +334,28 @@ function lireOccupation(l: Objet, serie: Serie, options: OptionsOccupation): Lu<
   if (typeof position === 'number' && position > PLAFONDS_SERIE.longueurM) {
     return echec(erreur('plafond_depasse', 'position_m', `position au-delà du plafond (${String(PLAFONDS_SERIE.longueurM)} au plus)`));
   }
+  return lu({ place, positionM: typeof position === 'number' ? position : null });
+}
+
+function lireOccupation(l: Objet, serie: Serie, options: OptionsOccupation): Lu<Occupation> {
+  const inconnue = colonnesConnues(l, COLONNES_OCCUPATION);
+  if (inconnue !== null) return echec(inconnue);
+  const identifiant = id(l.id, 'id', "identifiant de l'occupation");
+  if (!identifiant.ok) return identifiant;
+  const ferme = id(l.ferme_id, 'ferme_id', 'ferme');
+  if (!ferme.ok) return ferme;
+  const emplacement = id(l.emplacement_id, 'emplacement_id', 'emplacement');
+  if (!emplacement.ok) return emplacement;
+  const serieId = id(l.serie_id, 'serie_id', 'série');
+  if (!serieId.ok) return serieId;
+  // Une occupation de série : les plantations pérennes et les couvertures viendront avec leur ticket.
+  if (!absent(l.plantation_id)) return echec(erreur('incoherent', 'plantation_id', 'une occupation de série ne désigne pas de plantation'));
+  if (!absent(l.evenement_id)) return echec(erreur('incoherent', 'evenement_id', 'une occupation de série ne désigne pas de couverture'));
+  if (serieId.valeur !== serie.id) return echec(erreur('incoherent', 'serie_id', "pas la série de l'occupation"));
+  if (ferme.valeur !== serie.fermeId) return echec(erreur('incoherent', 'ferme_id', "l'occupation n'est pas de la ferme de sa série"));
+
+  const place = placeOccupee(l);
+  if (!place.ok) return place;
 
   const prevuDu = date(l.prevu_du, 'prevu_du', 'début prévu');
   if (!prevuDu.ok) return prevuDu;
@@ -379,8 +386,7 @@ function lireOccupation(l: Objet, serie: Serie, options: OptionsOccupation): Lu<
     supprimeLe: suppression.valeur,
     emplacementId: emplacement.valeur as Id<'Emplacement'>,
     occupant: { sorte: 'serie', serieId: serie.id },
-    place,
-    positionM: typeof position === 'number' ? position : null,
+    ...place.valeur,
     prevuDu: prevuDu.valeur,
     prevuAu: prevuAu.valeur,
     reel: reelDu.valeur === null ? null : { du: reelDu.valeur, au: reelAu.valeur },

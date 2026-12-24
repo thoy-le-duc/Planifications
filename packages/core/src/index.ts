@@ -6,6 +6,8 @@ export * from './domaine/index.ts';
 export * from './saisies/index.ts';
 export * from './saisies/stock.ts';
 export * from './saisies/serie.ts';
+// Plantations pérennes (T142).
+export { validerOccupationDePlantation, validerPlantation } from './saisies/plantation.ts';
 export * from './saisies/contenants.ts';
 export * from './saisies/itineraire.ts';
 // Traitements phyto (T52) : délai avant récolte, dose maximale, produits de la ferme, registre.

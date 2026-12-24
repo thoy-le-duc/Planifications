@@ -33,7 +33,7 @@ const PETITS_MOTS = new Set(['le', 'la', 'l', 'du', 'de', 'des', 'en', 'ce', 'ce
 /** Un moment du jour : aujourd'hui, ou le jour nommé avec lui (« demain matin »). */
 const MOMENT = / ?(matin|midi|soir|apres midi)$/;
 const NOMBRES: Readonly<Record<string, number>> = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, quinze: 15, vingt: 20 };
-const nombre = (mot: string | undefined): number | null => (mot === undefined ? null : (NOMBRES[mot] ?? (/^\d{1,3}$/.test(mot) ? Number(mot) : null)));
+export const nombre = (mot: string | undefined): number | null => (mot === undefined ? null : (NOMBRES[mot] ?? (/^\d{1,3}$/.test(mot) ? Number(mot) : null)));
 /** « 8 jours » et « 15 jours » se disent pour une et deux semaines. */
 const enJours = (n: number, unite: string): number => (unite.startsWith('semaine') ? 7 * n : n === 8 ? 7 : n === 15 ? 14 : n);
 

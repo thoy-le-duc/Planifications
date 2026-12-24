@@ -46,6 +46,8 @@ interface Segment {
   readonly quantite: number;
   /** Début du tronçon en centimètres, `null` sans position. */
   readonly positionCm: number | null;
+  /** T142 : une plantation peut être plus ancienne que la saisie de sa planche dans l'appli. */
+  readonly plantation: boolean;
 }
 
 /** Conflit en cours de construction, en entiers. */
@@ -88,6 +90,7 @@ function versSegment(occupation: Occupation, rang: number): Segment {
     fin: periode.au === null ? JOUR_SANS_FIN : jourAbsolu(periode.au),
     quantite: quantite(occupation.place),
     positionCm: occupation.positionM === null ? null : centimetres(occupation.positionM),
+    plantation: occupation.occupant.sorte === 'plantation',
   };
 }
 
@@ -234,7 +237,8 @@ function conflitsDepassement(segments: readonly Segment[], capaciteMax: number):
 
 /**
  * Parties d'occupation hors de [actifDu, actifAu[ : un conflit par côté qui déborde. Emplacement
- * en suppression douce : inactif partout, un conflit par occupation sur toute sa période.
+ * en suppression douce : inactif partout, un conflit par occupation sur toute sa période. T142 : une
+ * plantation encore en place le jour où sa planche entre dans l'appli l'a précédée, ce n'est pas un conflit.
  */
 function conflitsInactifs(emplacement: Emplacement, segments: readonly Segment[]): ConflitBrut[] {
   if (emplacement.supprimeLe !== null) {
@@ -244,7 +248,7 @@ function conflitsInactifs(emplacement: Emplacement, segments: readonly Segment[]
   const actifAu = emplacement.actifAu === null ? null : jourAbsolu(emplacement.actifAu);
   const bruts: ConflitBrut[] = [];
   for (const s of segments) {
-    if (s.debut < actifDu) {
+    if (s.debut < actifDu && !(s.plantation && s.fin > actifDu)) {
       bruts.push(brut('emplacement_inactif', s.debut, Math.min(s.fin, actifDu), [s]));
     }
     if (actifAu !== null && s.fin > actifAu) {
