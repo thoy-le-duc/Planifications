@@ -270,7 +270,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T125](T125-retirer-membre.md) | Retirer un membre, changer son rôle, changer son mot de passe — **critique** | T124 | fait |
 | [T126](T126-vol-camera-stable.md) | « Vue d'ensemble » part tout de suite (main verte) | T113 | fait |
 | [T129](T129-semainier-rapide.md) | Les travaux de la semaine se calculent deux fois plus vite (`main` verte) | T22 | fait |
-| [T130](T130-belle-de-pres.md) | 3D : belle de près (tomates, arceaux, haies, engins, pelouse) | T122c | à faire |
+| [T130](T130-belle-de-pres.md) | 3D : belle de près (tomates, arceaux, haies, engins, pelouse) | T122c | fait |
 | [T131](T131-finitions-3d.md) | 3D : petites finitions d'usage | T120, T122c | à faire |
 | [T127](T127-serre-en-un-seul-batiment.md) | Une grande serre est un seul bâtiment : forme en L, allées intérieures — **critique** | T112b, T112c, T88 | fait |
 | [T128](T128-serres-verre-solaire.md) | 3D : des serres en verre et panneaux solaires, comme les vraies — **critique** | T122a, T122b, T127 | fait |
@@ -279,7 +279,9 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T134](T134-vol-marge.md) | Le vol de la caméra tient sa durée | T113, T126 | fait |
 | [T135](T135-ouverture-sans-accroc.md) | La 3D s'ouvre sans accroc : décor posé au calme, une pièce à la fois | T133 | fait |
 | [T136](T136-changer-qualite.md) | Changer de qualité en pleine 3D ne délave plus l'image | T122b | fait |
-| [T137](T137-image-dessinee-deux-fois.md) | 3D : une image dessinée deux fois, rarement (rouge isolé en CI) | T135, T136 | à faire |
+| [T137](T137-image-dessinee-deux-fois.md) | 3D : images trop chères, image dessinée deux fois, rarement (1re partie fusionnée, PR #359) | T135, T136 | à faire (suite) |
+| [T138](T138-bassin-sec.md) | 3D et plan : un bassin sec est un creux de terre (suite de T130) — **critique** | T111, T130 | à faire |
+| [T139](T139-import-tache-longue.md) | Import d'une ferme complète sans à-coup (rouge isolé en CI) | rien | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
 **Ordre du 2026-12-22 (la 3D devient l'outil de travail)** : Théophane veut planifier dans la 3D plutôt que dans un tableau. T119, T122, T120, T121 dans cet ordre, l'un après l'autre (mêmes fichiers), et T123 (sauvegardes) en parallèle. Théophane a demandé de commencer le 22 décembre au soir, sans attendre la fin de la pause. Son téléphone est un iPhone 15 : la 3D y vise la qualité « Belle », puis la dictée (T107b, T105), dont le résultat se verra dans la 3D. T111b et tout nouveau décor passent après.
