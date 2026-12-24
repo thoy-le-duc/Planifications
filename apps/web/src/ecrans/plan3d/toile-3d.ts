@@ -121,6 +121,9 @@ export function useToile3d(toileRef: RefObject<HTMLCanvasElement | null>, champ:
           gl.toneMappingExposure = EXPOSITION;
           // Les ombres ne se recalculent que si quelque chose qui en porte a changé (./RenduToile) : elles ne tremblent pas, et ne coûtent rien.
           gl.shadowMap.autoUpdate = false;
+          // T137 : three relit sinon les journaux de compilation à la première image de chaque programme, et cette image attend la carte
+          // graphique (10 à 75 ms), malgré la préparation de T135. En développement seulement, où quelqu'un les lit.
+          gl.debug = { ...gl.debug, checkShaderErrors: import.meta.env.DEV };
         },
         gl: { antialias, alpha: true, powerPreference: 'high-performance' },
         camera: { fov: champ },
