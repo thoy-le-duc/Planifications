@@ -39,7 +39,7 @@ export function SupprimerPlantation({ porte, fermeId, plantationId, nom, aujourd
       .then(
         (l) => {
           if (!actif) return;
-          if (l === null) setMessage('Cette plantation a une campagne de récolte : elle ne se supprime pas, ses récoltes seraient perdues.');
+          if (l === null) setMessage('Cette plantation a une campagne de récolte : elle ne se supprime pas, ses récoltes seraient perdues. Si les plants ont été arrachés, touchez « Arracher ».');
           else setLieu(l);
         },
         (erreur: unknown) => {
@@ -79,6 +79,9 @@ export function SupprimerPlantation({ porte, fermeId, plantationId, nom, aujourd
       )}
       {lieu !== null && (
         <div role="group" aria-label="Confirmer la suppression" data-testid="confirmer-suppression" className="plan-suppression">
+          <p>
+            Pour une erreur de saisie seulement : elle disparaît, passé compris. Si les plants ont été arrachés, gardez-la et touchez « Arracher ».
+          </p>
           <p>
             Supprimer <strong>{nom}</strong> ? {lieu === '' ? 'Elle n’a plus de planche en service.' : `Ces planches seront libérées : ${lieu}.`}
           </p>

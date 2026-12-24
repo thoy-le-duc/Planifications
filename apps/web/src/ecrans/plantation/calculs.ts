@@ -12,8 +12,11 @@ const uniques = <T>(l: readonly T[]): T[] => [...new Set(l)];
 /** Toute la planche : ses mètres, ou les pains de la gouttière. */
 const placeEntiere = (p: PlancheAPlanter): PlaceDePlantation => (p.sorte === 'gouttiere' ? { id: p.id, pains: p.nombrePains ?? 0 } : { id: p.id, longueurM: p.longueurM });
 
-/** Les conflits que ces planches auraient, une phrase chacun (moteur T03). Année seule : ceux qui existent quel que soit le jour. */
-export function conflitsPlantation(planches: readonly PlancheAPlanter[], date: string, precisionDate: PrecisionDatePlantation): string[] {
+/**
+ * Les conflits que ces planches auraient, une phrase chacun (moteur T03). Année seule : ceux qui existent quel
+ * que soit le jour, entre le 1er janvier et `aujourdhui` (T154 : elle est déjà en terre).
+ */
+export function conflitsPlantation(planches: readonly PlancheAPlanter[], date: string, precisionDate: PrecisionDatePlantation, aujourdhui: string): string[] {
   const phrases = new Map<string, string[]>();
   for (const p of planches) {
     const place = placeEntiere(p);
@@ -28,7 +31,7 @@ export function conflitsPlantation(planches: readonly PlancheAPlanter[], date: s
       prevuDu: date as DateCalendaire,
       prevuAu: DATE_SANS_FIN,
       reel: null,
-      ...(precisionDate === 'annee' ? { anneeSeule: true } : {}),
+      ...(precisionDate === 'annee' ? { anneeSeule: true, saisieLe: aujourdhui as DateCalendaire } : {}),
     };
     const libelles = new Map(p.occupations.map((o) => [o.occupation.id as string, o.libelle]));
     const trouves = detecterConflits(p.emplacement, [...p.occupations.map((o) => o.occupation), proposee]).filter((c) => c.occupations.includes(proposee.id));
@@ -46,7 +49,7 @@ export const nonPlacees = (planches: readonly PlancheAPlanter[]): readonly strin
 export const phraseNonPlacees = (codes: readonly string[]): string => `${codes.length > 1 ? 'Pas placées' : 'Pas placée'} sur le plan : ${codes.join(', ')}.`;
 
 /** « Asperges · rangs R1, R2 » : chaque planche retenue, en clair. */
-export function lieuPlantation(planches: readonly PlancheAPlanter[]): string {
+export function lieuPlantation(planches: readonly Pick<PlancheAPlanter, 'nomZone' | 'sorte' | 'code'>[]): string {
   return uniques(planches.map((p) => p.nomZone))
     .map((z) => {
       const siennes = planches.filter((p) => p.nomZone === z);

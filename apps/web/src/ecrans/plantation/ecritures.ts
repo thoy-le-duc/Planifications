@@ -1,10 +1,10 @@
 /**
- * T142 — les ordres d'une plantation, pour l'écran de saisie comme pour « Valider » de la dictée : les
+ * T142 — les ordres d'une plantation (T154 : les corriger, les arracher), pour l'écran de saisie comme pour « Valider » de la dictée : les
  * lignes de `preparerPlantation`, vérifiées par les règles que le serveur rejoue. Une plantation, une
  * transaction. Annuler : suppression douce, jamais de DELETE.
  */
 import { validerOccupationDePlantation, validerPlantation } from '@planif/core';
-import { preparerPlantation } from '@planif/core/plantation';
+import { arracherPlantation, corrigerPlantation, preparerPlantation, type CorrectionPlantation, type ErreurArrachage } from '@planif/core/plantation';
 import type { OrdreEcriture, PorteDonnees } from '@planif/sync';
 import { generateur } from '../serie/ecritures.ts';
 import type { PlantationAEcrire } from './calculs.ts';
@@ -20,9 +20,13 @@ function inserer(table: 'plantation' | 'occupation', l: Readonly<Record<string, 
 }
 
 const horloge = (): Date => new Date();
+const deux = (n: number): string => String(n).padStart(2, '0');
+/** Le jour du téléphone (heure locale). */
+const jourDe = (d: Date): string => `${String(d.getFullYear())}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
 
 export function ordresPlantation(fermeId: string, p: PlantationAEcrire, maintenant: () => Date = horloge): { readonly id: string; readonly ordres: readonly OrdreEcriture[] } {
-  const { plantation, occupations } = preparerPlantation({ ...p, fermeId }, generateur(maintenant));
+  // T154 : un jour encore à venir est prévu, pas fait.
+  const { plantation, occupations } = preparerPlantation({ ...p, fermeId, aVenir: p.datePlantation > jourDe(maintenant()) }, generateur(maintenant));
   const lue = validerPlantation(plantation);
   if (!lue.ok) throw new PlantationRefusee(lue.erreur.message);
   for (const o of occupations) {
@@ -55,4 +59,146 @@ export async function preparerSuppression(
     ordres: lignes.map((l) => marquer(l.table, l.id, iso, iso)),
     retablir: () => lignes.map((l) => marquer(l.table, l.id, null, maintenant().toISOString())),
   };
+}
+
+// ── Corriger, arracher (T154) ────────────────────────────────────────────────────────────────
+
+type LigneLocale = Readonly<Record<string, Valeur>>;
+type Ligne = Readonly<Record<string, Valeur>>;
+
+/** Ce qui est demandé ne correspond plus à la base (synchro, autre écran), ou n'a jamais été possible. Rien n'est écrit. */
+export class PlantationChangee extends Error {
+  readonly raison: ErreurArrachage | 'apres_arrachage' | 'introuvable' | 'changee';
+  constructor(raison: PlantationChangee['raison']) {
+    super(`plantation : ${raison}`);
+    this.raison = raison;
+  }
+}
+
+/** Une écriture, et de quoi la défaire en entier. */
+export interface Changement {
+  readonly ordres: readonly OrdreEcriture[];
+  /** Relit d'abord : si une ligne a changé depuis, rien n'est défait (`PlantationChangee`). */
+  readonly retablir: () => Promise<readonly OrdreEcriture[]>;
+}
+
+interface Etat {
+  readonly plantation: LigneLocale;
+  readonly occupations: readonly LigneLocale[];
+}
+
+async function lireEtat(porte: PorteDonnees, id: string): Promise<Etat> {
+  const [plantation] = await porte.lire<LigneLocale>('SELECT * FROM plantation WHERE id = ? AND supprime_le IS NULL', [id]);
+  if (plantation === undefined) throw new PlantationChangee('introuvable');
+  return { plantation, occupations: await porte.lire<LigneLocale>('SELECT * FROM occupation WHERE plantation_id = ? AND supprime_le IS NULL ORDER BY id', [id]) };
+}
+
+/** Une ligne n'entre dans la file que si le serveur l'accepte. */
+function verifier({ plantation, occupations }: Etat): void {
+  const p = validerPlantation(plantation);
+  if (!p.ok) throw new PlantationRefusee(p.erreur.message);
+  for (const o of occupations) {
+    const r = validerOccupationDePlantation(o, p.valeur);
+    if (!r.ok) throw new PlantationRefusee(r.erreur.message);
+  }
+}
+
+/** Les colonnes changées d'une ligne, avant et après. */
+interface Retouche {
+  readonly table: Table;
+  readonly id: string;
+  readonly avant: Ligne;
+  readonly apres: Ligne;
+}
+
+function retouche(table: Table, l: LigneLocale, voulu: Ligne): Retouche[] {
+  const colonnes = Object.keys(voulu).filter((c) => (l[c] ?? null) !== (voulu[c] ?? null));
+  if (colonnes.length === 0) return [];
+  const garder = (x: Ligne): Ligne => Object.fromEntries(colonnes.map((c) => [c, x[c] ?? null]));
+  return [{ table, id: String(l.id), avant: garder(l), apres: garder(voulu) }];
+}
+
+function modifier(table: Table, id: string, valeurs: Ligne, iso: string): OrdreEcriture {
+  const colonnes = [...Object.keys(valeurs), 'modifie_le'];
+  return { sql: `UPDATE ${table} SET ${colonnes.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, parametres: [...Object.values(valeurs), iso, id] };
+}
+
+/** `creees` : les plantations ajoutées (supprimées doucement à l'annulation). */
+function changement(porte: PorteDonnees, creees: readonly Ligne[], retouches: readonly Retouche[], maintenant: () => Date): Changement {
+  const iso = maintenant().toISOString();
+  return {
+    // Le serveur lit dans l'ordre : une planche ne passe que sur une plantation déjà là.
+    ordres: [...creees.map((l) => inserer('plantation', { ...l, cree_le: iso, modifie_le: iso })), ...retouches.map((r) => modifier(r.table, r.id, r.apres, iso))],
+    retablir: async () => {
+      for (const { table, id, apres } of [...creees.map((l) => ({ table: 'plantation' as const, id: String(l.id), apres: l })), ...retouches]) {
+        const [l] = await porte.lire<LigneLocale>(`SELECT * FROM ${table} WHERE id = ? AND supprime_le IS NULL`, [id]);
+        if (l === undefined || Object.entries(apres).some(([c, v]) => (l[c] ?? null) !== (v ?? null))) throw new PlantationChangee('changee');
+      }
+      const quand = maintenant().toISOString();
+      return [...retouches.map((r) => modifier(r.table, r.id, r.avant, quand)), ...creees.map((l) => marquer('plantation', String(l.id), quand, quand))];
+    },
+  };
+}
+
+export interface DemandeArrachage {
+  readonly plantationId: string;
+  readonly date: string;
+  /** Les planches nommées à l'écran : celles-là, ni plus ni moins. */
+  readonly emplacementIds: readonly string[];
+}
+
+/**
+ * Les arrachages d'une validation, dans l'ordre : le second d'une même plantation (« les 7 de gauche hier, le
+ * reste aujourd'hui ») part de ce que le premier laisse. Rend aussi une plantation arrachée, preuve de l'écriture.
+ */
+export async function preparerArrachages(porte: PorteDonnees, demandes: readonly DemandeArrachage[], maintenant: () => Date = horloge): Promise<Changement & { readonly arracheeId: string | null }> {
+  const nouvelId = generateur(maintenant);
+  const lus = new Map<string, Etat>();
+  const etats = new Map<string, Etat>();
+  const creees: Ligne[] = [];
+  let arracheeId: string | null = null;
+  for (const { plantationId, date, emplacementIds } of demandes) {
+    const etat = etats.get(plantationId) ?? (await lireEtat(porte, plantationId));
+    if (!lus.has(plantationId)) lus.set(plantationId, etat);
+    const r = arracherPlantation({ ...etat, date, emplacementIds }, nouvelId);
+    if (!r.ok) throw new PlantationChangee(r.erreur);
+    const plantation = r.nouvelle === null ? { ...etat.plantation, date_arrachage: r.arrachee.date_arrachage } : etat.plantation;
+    const occupations = etat.occupations.map((o): LigneLocale => ({ ...o, ...r.occupations.find((x) => x.id === o.id) }));
+    const restees = occupations.filter((o) => o.plantation_id === plantationId);
+    const parties = occupations.filter((o) => o.plantation_id !== plantationId);
+    verifier({ plantation, occupations: restees });
+    if (r.nouvelle !== null) {
+      verifier({ plantation: r.nouvelle, occupations: parties });
+      creees.push(r.nouvelle);
+      etats.set(r.arrachee.id, { plantation: r.nouvelle, occupations: parties });
+    }
+    etats.set(plantationId, { plantation, occupations: restees });
+    arracheeId ??= r.arrachee.id;
+  }
+  const apres = [...etats.values()].flatMap((e) => e.occupations);
+  const retouches = [...lus].flatMap(([id, lu]) => [
+    ...retouche('plantation', lu.plantation, { date_arrachage: etats.get(id)?.plantation.date_arrachage ?? null }),
+    ...lu.occupations.flatMap((o) => {
+      const v = apres.find((x) => x.id === o.id);
+      return v === undefined ? [] : retouche('occupation', o, { plantation_id: v.plantation_id ?? null, reel_du: v.reel_du ?? null, reel_au: v.reel_au ?? null });
+    }),
+  ]);
+  return { ...changement(porte, creees, retouches, maintenant), arracheeId };
+}
+
+/** Corriger la date, la variété, le nombre de plants : la plantation et toutes ses planches, ensemble. */
+export async function preparerCorrection(porte: PorteDonnees, plantationId: string, correction: CorrectionPlantation, aujourdhui: string, maintenant: () => Date = horloge): Promise<Changement> {
+  const etat = await lireEtat(porte, plantationId);
+  const r = corrigerPlantation(etat, correction, aujourdhui);
+  if (!r.ok) throw new PlantationChangee(r.erreur);
+  const occupations = etat.occupations.map((o) => {
+    const v = r.occupations.find((x) => x.id === o.id);
+    return v === undefined ? o : { ...o, prevu_du: v.prevu_du, reel_du: v.reel_du };
+  });
+  verifier({ plantation: { ...etat.plantation, ...r.plantation }, occupations });
+  const retouches = [
+    ...retouche('plantation', etat.plantation, r.plantation),
+    ...etat.occupations.flatMap((o, i) => retouche('occupation', o, { prevu_du: occupations[i]?.prevu_du ?? null, reel_du: occupations[i]?.reel_du ?? null })),
+  ];
+  return changement(porte, [], retouches, maintenant);
 }

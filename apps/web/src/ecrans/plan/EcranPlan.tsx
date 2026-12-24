@@ -97,6 +97,7 @@ const FormulaireSerie = lazy(chargerFormulaire);
 /** T142 : saisie d'une culture pérenne, chargée à la demande. */
 const EcranPlantation = lazy(() => import('../plantation/index.ts'));
 const SupprimerPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.SupprimerPlantation })));
+const GererPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.GererPlantation })));
 
 /** Appui long sur une case vide (T12) : durée, et déplacement toléré du doigt. */
 const DELAI_APPUI_LONG_MS = 500;
@@ -369,15 +370,17 @@ interface ProprietesDetailSerie {
   readonly surFermer: () => void;
   /** T11g/T11h : null tant que l'instantané est affiché : pas de « Modifier ». */
   readonly surModifier: ((serieId: string) => void) | null;
+  /** T154 : « Corriger » ou « Arracher » une plantation ; null en lecture seule. */
+  readonly surGerer: ((barre: BarrePlan, action: 'corriger' | 'arracher') => void) | null;
   /** T142 : confirmer « Supprimer cette plantation » ; null en lecture seule. */
   readonly confirmerSuppression: ((barre: BarrePlan, surGarder: () => void) => ReactNode) | null;
 }
 
 /**
  * Détail d'une barre. Une série se modifie (T12, « Modifier la série ») ; une plantation (T142 : saisie
- * par « Culture pérenne ») se supprime seulement ; une couverture reste en lecture seule.
+ * par « Culture pérenne ») se corrige, s'arrache (T154) ou se supprime ; une couverture reste en lecture seule.
  */
-function DetailSerie({ ligne, barre, surFermer, surModifier, confirmerSuppression }: ProprietesDetailSerie) {
+function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, confirmerSuppression }: ProprietesDetailSerie) {
   const conflits = ligne.conflits.filter((c) => c.occupations.includes(barre.occupationId));
   const nature = barre.serieId !== null ? 'Série' : barre.plantationId !== null ? 'Plantation' : 'Couverture';
   const serieId = barre.serieId;
@@ -388,15 +391,41 @@ function DetailSerie({ ligne, barre, surFermer, surModifier, confirmerSuppressio
         setASupprimer(false);
       })
     ) : (
-      <button
-        type="button"
-        className="plan-modifier"
-        onClick={() => {
-          setASupprimer(true);
-        }}
-      >
-        Supprimer cette plantation
-      </button>
+      <>
+        {surGerer !== null && (
+          <div className="plan-gerer">
+            <button
+              type="button"
+              className="plan-modifier"
+              onClick={() => {
+                surGerer(barre, 'corriger');
+              }}
+            >
+              Corriger
+            </button>
+            {barre.etat === 'reel' && barre.au === null && (
+              <button
+                type="button"
+                className="plan-modifier"
+                onClick={() => {
+                  surGerer(barre, 'arracher');
+                }}
+              >
+                Arracher
+              </button>
+            )}
+          </div>
+        )}
+        <button
+          type="button"
+          className="plan-modifier"
+          onClick={() => {
+            setASupprimer(true);
+          }}
+        >
+          Supprimer cette plantation
+        </button>
+      </>
     );
   const actions =
     serieId === null || surModifier === null ? suppression : (
@@ -679,6 +708,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   // T49 : « Planifier une première série » depuis Aujourd'hui : le formulaire s'ouvre à l'arrivée.
   const [formulaire, setFormulaire] = useState<DepartSerie | null>(() => (serieAuDepart && porte !== null ? { sorte: 'creation' } : null));
   const [plantation, setPlantation] = useState(false);
+  const [aGerer, setAGerer] = useState<{ readonly plantationId: string; readonly action: 'corriger' | 'arracher' } | null>(null);
   const [annulable, setAnnulable] = useState<(SaisieSerieAnnulable & { readonly titre?: string; readonly numero: number }) | null>(null);
   const numeroAnnulable = useRef(0);
   /** Annulation par le bandeau refusée : ce qui n'a pas pu être défait (message affiché). */
@@ -1031,7 +1061,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     numeroAnnulable.current++;
     setAnnulable({ texte: saisie.texte, annuler: () => saisie.annuler(), numero: numeroAnnulable.current });
   }, []);
-  const annuler = useCallback((a: SaisieSerieAnnulable & { readonly numero: number }) => {
+  const annuler = useCallback((a: SaisieSerieAnnulable & { readonly titre?: string; readonly numero: number }) => {
     setAnnulable((x) => (x?.numero === a.numero ? null : x));
     setEchecAnnulation(null);
     a.annuler().then(
@@ -1040,7 +1070,11 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       },
       (erreur: unknown) => {
         console.error('Annulation impossible', erreur);
-        setEchecAnnulation({ titre: 'Annulation impossible', texte: `${a.texte} reste enregistrée telle quelle. Réessaie depuis l’historique de la série.` });
+        setEchecAnnulation({
+          titre: 'Annulation impossible',
+          // Avec un titre à elle : une plantation, sans historique à l'écran.
+          texte: a.titre === undefined ? `${a.texte} reste enregistrée telle quelle. Réessaie depuis l’historique de la série.` : `${a.texte} : rien n’a été défait, la plantation a pu changer depuis. Touchez-la dans Planches pour la corriger.`,
+        });
       },
     );
   }, []);
@@ -1162,6 +1196,9 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     setTouchee({ zoneId: zone.id, haut: el.scrollTop });
   }, [zonesPlan]);
 
+  const gerer = (barre: BarrePlan, action: 'corriger' | 'arracher'): void => {
+    if (barre.plantationId !== null) setAGerer({ plantationId: barre.plantationId, action });
+  };
   /** T142 : la confirmation nomme les planches (chargée à la demande) ; null en lecture seule. */
   const confirmerSuppression =
     porte === null || lectureSeule
@@ -1359,11 +1396,30 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
         </div>
       )}
       {!en3d && alerte !== null && <CarteAlerte alerte={alerte} aujourdhui={jour} surOuvrir={surAlerte} />}
-      {detail?.sorte === 'serie' && <DetailSerie ligne={detail.ligne} barre={detail.barre} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} confirmerSuppression={confirmerSuppression} />}
+      {detail?.sorte === 'serie' && <DetailSerie ligne={detail.ligne} barre={detail.barre} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} surGerer={lectureSeule ? null : gerer} confirmerSuppression={confirmerSuppression} />}
       {detail?.sorte === 'conflits' && <DetailConflits ligne={detail.ligne} surFermer={fermerDetail} />}
       {formulaire !== null && porte !== null && (
         <Suspense fallback={null}>
           <FormulaireSerie porte={porte} fermeId={fermeId} depart={formulaire} aujourdhui={() => jour} surFermer={fermerFormulaire} surEnregistree={surEnregistree} />
+        </Suspense>
+      )}
+      {aGerer !== null && porte !== null && (
+        <Suspense fallback={null}>
+          <GererPlantation
+            porte={porte}
+            plantationId={aGerer.plantationId}
+            action={aGerer.action}
+            aujourdhui={jour}
+            surFermer={() => {
+              setAGerer(null);
+            }}
+            surFait={(f) => {
+              setAGerer(null);
+              fermerDetail();
+              numeroAnnulable.current++;
+              setAnnulable({ ...f, numero: numeroAnnulable.current });
+            }}
+          />
         </Suspense>
       )}
       {plantation && porte !== null && (

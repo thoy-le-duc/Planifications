@@ -6,16 +6,18 @@ export interface ProprietesChampDate {
   readonly valeur: { readonly datePlantation: string; readonly precisionDate: string } | null;
   readonly aujourdhui: string;
   readonly classe: string;
+  /** T154 : un jour exact à venir convient (une année seule, non). */
+  readonly aVenir?: boolean;
   /** Null : pas (encore) une date possible. */
   readonly surDate: (d: DatePlantation | null) => void;
 }
 
-export function ChampDate({ valeur, aujourdhui, classe, surDate }: ProprietesChampDate) {
+export function ChampDate({ valeur, aujourdhui, classe, aVenir = false, surDate }: ProprietesChampDate) {
   const [annee, setAnnee] = useState(valeur?.precisionDate === 'annee' ? valeur.datePlantation.slice(0, 4) : '');
   const [jour, setJour] = useState(valeur?.precisionDate === 'jour' ? valeur.datePlantation : '');
   const [idAnnee, idJour] = [useId(), useId()];
   const rendre = (d: DatePlantation | null): void => {
-    surDate(d === null || d.datePlantation > aujourdhui ? null : d);
+    surDate(d === null || (d.datePlantation > aujourdhui && !(aVenir && d.precisionDate === 'jour')) ? null : d);
   };
   return (
     <>
@@ -41,7 +43,7 @@ export function ChampDate({ valeur, aujourdhui, classe, surDate }: ProprietesCha
         <input
           id={idJour}
           type="date"
-          max={aujourdhui}
+          max={aVenir ? undefined : aujourdhui}
           value={jour}
           onChange={(e) => {
             setJour(e.target.value);

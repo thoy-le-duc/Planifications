@@ -94,3 +94,11 @@
   margin: 0;
   font-weight: 700;
 }
+
+/* T154 : corriger, arracher ; le formulaire remplit la feuille, son corps défile seul. */
+.plantation-formulaire {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
