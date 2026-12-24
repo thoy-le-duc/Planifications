@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-24 (après-midi et soir) — Asperges et fraises (T142, T146), demande de Théophane
+
+- **Fait** : plantations pérennes à l'écran et à la voix, « les 13 rangs à droite en 2019, le reste en 2022 » (T142, en production, migrations 0060 et 0061) ; fraises hors-sol dessinées en hauteur, et le rouge qui disparaît après une récolte notée (T146). Tickets T142 à T155 écrits d'après sa demande : voix, remplir les planches, suggestions, bâtiments, équipe dans la 3D, objectifs de production (T151, le but final).
+- **Décidé** : la voix et MCP partageront une seule boîte à outils (T143). Position de l'équipe : accord de Théophane, en direct pendant le travail, sans trajet gardé (T150). Heirloom : on s'inspire du parcours, on ne copie ni code, ni textes, ni base ; il fait la visite lui-même. « On a du crédit » (24 décembre) : la jauge ne freine pas cette semaine. Rien de ce qui est dit à la voix ne disparaît sans être signalé.
+- **Bloquant** : ne pas passer à la main une planche cultivée en gouttière avant T152. La vraie phrase n'a pas encore été essayée avec le vrai DeepSeek. Attendu de Théophane : photos des hangars et séchoirs, station Nero (Q68), longueur d'un pain et plants par pain, jours avant que les fraises rougissent (4 par défaut).
+
 ## 2026-12-24 (matin) — la 3D belle de près, des tests rouges au hasard corrigés (T123c, T130, T137, T140)
 
 - **Fait** : `main` était rouge la nuit parce qu'un test de sauvegarde échouait à 1 h 37 (l'heure « 0137 » prise pour un nombre de lignes) : corrigé (T123c). De près, tomates rondes, feuilles découpées, arceaux fins, haies continues, herbe qui suit la saison (T130). La 3D n'attend plus la carte graphique à la première image, et fabrique ses véhicules un par un, au calme (T137, T130). Trois autres tests pouvaient rougir au hasard d'un identifiant tiré au sort (« 4821 ») : corrigés (T140). Catalogue e-phy du 23 décembre en ligne.
