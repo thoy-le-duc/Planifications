@@ -273,12 +273,13 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T130](T130-belle-de-pres.md) | 3D : belle de près (tomates, arceaux, haies, engins, pelouse) | T122c | à faire |
 | [T131](T131-finitions-3d.md) | 3D : petites finitions d'usage | T120, T122c | à faire |
 | [T127](T127-serre-en-un-seul-batiment.md) | Une grande serre est un seul bâtiment : forme en L, allées intérieures — **critique** | T112b, T112c, T88 | fait |
-| [T128](T128-serres-verre-solaire.md) | 3D : des serres en verre et panneaux solaires, comme les vraies — **critique** | T122a, T122b, T127 | en cours |
+| [T128](T128-serres-verre-solaire.md) | 3D : des serres en verre et panneaux solaires, comme les vraies — **critique** | T122a, T122b, T127 | fait |
 | [T133](T133-route-et-chemins.md) | La route communale et les chemins de la ferme, pas pareil ; chacun roule au bon endroit — **critique** | T127, T132 | fait |
 | [T132](T132-deroule-fluide.md) | Le déroulé de la saison reste fluide avec les vraies cultures (`main` verte) | T122a | fait |
 | [T134](T134-vol-marge.md) | Le vol de la caméra tient sa durée | T113, T126 | fait |
 | [T135](T135-ouverture-sans-accroc.md) | La 3D s'ouvre sans accroc : décor posé au calme, une pièce à la fois | T133 | fait |
-| [T136](T136-changer-qualite.md) | Changer de qualité en pleine 3D ne délave plus l'image | T122b | en cours |
+| [T136](T136-changer-qualite.md) | Changer de qualité en pleine 3D ne délave plus l'image | T122b | fait |
+| [T137](T137-image-dessinee-deux-fois.md) | 3D : une image dessinée deux fois, rarement (rouge isolé en CI) | T135, T136 | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
 **Ordre du 2026-12-22 (la 3D devient l'outil de travail)** : Théophane veut planifier dans la 3D plutôt que dans un tableau. T119, T122, T120, T121 dans cet ordre, l'un après l'autre (mêmes fichiers), et T123 (sauvegardes) en parallèle. Théophane a demandé de commencer le 22 décembre au soir, sans attendre la fin de la pause. Son téléphone est un iPhone 15 : la 3D y vise la qualité « Belle », puis la dictée (T107b, T105), dont le résultat se verra dans la 3D. T111b et tout nouveau décor passent après.
