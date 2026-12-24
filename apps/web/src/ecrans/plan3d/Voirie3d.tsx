@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { BoxGeometry, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Object3D } from 'three';
 import { matiereSol } from './matieres-3d.ts';
 import type { Scene } from './scene.ts';
-import { couchesVoirie, type CoucheVoirie } from './voirie.ts';
+import { bordsDeChemin, couchesVoirie, type CoucheVoirie } from './voirie.ts';
 
 /** Les boîtes en une géométrie, de la couche la plus basse à la plus haute : à profondeur égale (vu de très loin), la dernière l'emporte. */
 export function geometrieVoirie(couches: readonly CoucheVoirie[]): BufferGeometry {
@@ -26,7 +26,8 @@ export function geometrieVoirie(couches: readonly CoucheVoirie[]): BufferGeometr
       pose.updateMatrix();
       const f = boite.clone().applyMatrix4(pose.matrix);
       positions.push(...f.getAttribute('position').array);
-      normales.push(...f.getAttribute('normal').array);
+      // T130 : les tranches sont éclairées comme le dessus : à l'ombre, elles faisaient un trait noir au bord de la route.
+      for (let i = f.getAttribute('position').count; i > 0; i -= 1) normales.push(0, 1, 0);
       for (let i = f.getAttribute('position').count; i > 0; i -= 1) couleurs.push(couleur.r, couleur.g, couleur.b);
     }
   }
@@ -40,7 +41,7 @@ export function geometrieVoirie(couches: readonly CoucheVoirie[]): BufferGeometr
 export function Voirie3d({ scene: { chemins }, belle }: { readonly scene: Pick<Scene, 'chemins'>; /** Qualité « Belle » : les ombres se posent au sol. */ readonly belle: boolean }) {
   const invalider = useThree((s) => s.invalidate);
   const couches = useMemo(() => couchesVoirie(chemins ?? []), [chemins]);
-  const geometrie = useMemo(() => geometrieVoirie(couches), [couches]);
+  const geometrie = useMemo(() => geometrieVoirie([...bordsDeChemin(couches), ...couches]), [couches]);
   useLayoutEffect(() => {
     invalider();
   }, [geometrie, invalider]);

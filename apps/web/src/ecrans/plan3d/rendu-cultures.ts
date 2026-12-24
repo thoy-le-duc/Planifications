@@ -59,6 +59,13 @@ const PLANT_LISIBLE_PX = { large: 2.4, etroit: 3 } as const;
 const PORTEE_MAX_M = 250;
 /** En « Belle », le détail complet jusqu'à cette part de la portée ; au-delà, la silhouette allégée. */
 const PART_FINE = 0.42;
+/**
+ * T130 : à pied (œil sous cette hauteur, m), « Champ » aussi donne leur détail aux plants les plus proches (fruits ronds, feuilles
+ * découpées) : jusqu'à `PRES_M` au plus, pour `PART_PRES` de son enveloppe ; la portée des plants légers se calcule sur le reste.
+ */
+const A_PIED_M = 2.5;
+const PRES_M = 3.5;
+const PART_PRES = 0.35;
 /** Les plants se rechoisissent quand la caméra a bougé de cette part de sa distance au sol (m au moins) ou tourné de cet angle. */
 const PAS_CAMERA = 0.03;
 const PAS_CAMERA_MIN_M = 0.4;
@@ -320,6 +327,8 @@ export class RenduCultures {
   private readonly coutsParPlanche = new Map<Peuplement, Cout>();
   private lisibleDesCouts = 0;
   private detail: DetailPlant = 'champ';
+  private avecPres = false;
+  private presM = 0;
   private bilan: BilanCultures = VIDE;
   private readonly choix = { x: Infinity, y: 0, z: 0, dx: 0, dy: 0, dz: 0, h: 0 };
   /** Le point de vue pour lequel la portée a été calculée : point regardé, distance, hauteur (sinus), et la portée. */
@@ -530,6 +539,33 @@ export class RenduCultures {
     return c;
   }
 
+  /** Jusqu'où les plants ont leur détail, pour une portée `rayon` ; 0 : nulle part. */
+  private rayonFin(rayon: number): number {
+    return this.detail === 'belle' ? rayon * PART_FINE : Math.min(rayon, this.presM);
+  }
+
+  /** T130 : triangles que le détail ajoute aux plants légers, jusqu'à `rayon`. */
+  private surplusDePres(vus: readonly RangVu[], rayon: number): number {
+    return vus.reduce((n, v) => {
+      const rang = v.p.rangs[v.r];
+      if (rang === undefined) return n;
+      const [k0, k1] = RenduCultures.plantsA(v, rang, v.p.pas, rayon);
+      return n + (k1 - k0) * (mesureSilhouette(v.p.silhouette, 'belle').triangles - this.cout(v.p).leger);
+    }, 0);
+  }
+
+  /** T130 : « Champ » à pied : le plus grand rayon (`max` au plus) dont le détail tient dans `reserve` triangles. */
+  private rayonDePres(vus: readonly RangVu[], max: number, reserve: number): number {
+    if (this.surplusDePres(vus, max) <= reserve) return max;
+    let [bas, haut] = [0, max];
+    for (let i = 0; i < 9; i += 1) {
+      const m = (bas + haut) / 2;
+      if (this.surplusDePres(vus, m) > reserve) haut = m;
+      else bas = m;
+    }
+    return bas;
+  }
+
   /** Bornes (k0, k1 exclu) des plants du rang jusqu'à `rayon`. */
   private static plantsA(v: Coupe, rang: RangNaturel, pas: number, rayon: number): readonly [number, number] {
     const b = dansLaSphere(v, rayon);
@@ -591,7 +627,7 @@ export class RenduCultures {
         for (const { coupe, cout, densite } of vus) {
           const rayon = Math.min(portee, cout.lisible);
           const tous = prise(coupe, rayon);
-          if (tous > 0) n += densite * (tous * cout.leger + (cout.fin === cout.leger ? 0 : prise(coupe, rayon * PART_FINE) * (cout.fin - cout.leger)));
+          if (tous > 0) n += densite * (tous * cout.leger + (cout.fin === cout.leger ? 0 : prise(coupe, this.rayonFin(rayon)) * (cout.fin - cout.leger)));
           if (n > enveloppe) return true;
         }
         return false;
@@ -619,12 +655,12 @@ export class RenduCultures {
     if (c.h === hauteurPx && Math.hypot(ox - c.x, oy - c.y, oz - c.z) < seuil && dx * c.dx + dy * c.dy + dz * c.dz > COS_ROTATION) return this.bilan;
     if (c.h !== hauteurPx) this.vue.x = Infinity;
     Object.assign(c, { x: ox, y: oy, z: oz, dx, dy, dz, h: hauteurPx });
+    this.presM = 0;
     const ecran = largeurPx < LARGEUR_ECRAN_ETROIT_PX ? 'etroit' : 'large';
+    const aPied = this.detail === 'champ' && oy < A_PIED_M;
     // Un mètre vu à la distance d fait `pixels / d` pixels.
     const pixels = (camera.projectionMatrix.elements[5] * hauteurPx) / 2;
     this.uniformes.uLisible.value = pixels / PLANT_LISIBLE_PX[ecran];
-    const enveloppe = ENVELOPPE_PLANTS[this.detail][ecran];
-    let portee = this.porteePour(camera, JEU_ENVELOPPE * enveloppe);
     const oeil = this.uniformes.uOeil.value.set(ox, oy, oz);
     this.champ.setFromProjectionMatrix(this.matrice.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
 
@@ -647,6 +683,16 @@ export class RenduCultures {
         if (v !== null) rangs.push({ ...v, p, r });
       });
     }
+    // T130 : la part du détail de près n'est retirée à la portée que pour ce qu'il coûte vraiment ; rien de proche, rien de retiré.
+    const reserve = aPied ? PART_PRES * ENVELOPPE_PLANTS.champ[ecran] : 0;
+    const pres = aPied ? this.rayonDePres(rangs, PRES_M, reserve) : 0;
+    const detail = pres > 0 ? this.surplusDePres(rangs, pres) : 0;
+    if (detail > 0 !== this.avecPres) {
+      this.avecPres = detail > 0;
+      this.vue.x = Infinity;
+    }
+    const enveloppe = ENVELOPPE_PLANTS[this.detail][ecran] - detail;
+    let portee = this.porteePour(camera, JEU_ENVELOPPE * enveloppe);
     // Petite ferme vue d'ensemble : tout est à peu près à la même distance, et la portée commune à tous les caps ne prendrait aucun
     // plant. Ce cap-ci en montre alors ce que l'enveloppe permet.
     if (this.peuplements.length <= PETITE_FERME && this.prixDes(rangs, portee) === 0) {
@@ -668,6 +714,7 @@ export class RenduCultures {
     // Vue de très haut, un cap entre deux caps vérifiés peut prendre beaucoup plus : l'enveloppe tient quand même.
     while (portee > 1 && this.prixDes(rangs, portee) > plafond) portee *= 0.94;
     this.uniformes.uPortee.value = portee;
+    this.presM = Math.min(pres, portee);
     this.planter(rangs, portee);
     this.couvrir(rangs, nappes, portee);
     this.dresser(oeil, pixels);
@@ -691,7 +738,7 @@ export class RenduCultures {
       const { fin, leger, lisible } = this.cout(v.p);
       const rayon = Math.min(portee, lisible);
       const [k0, k1] = RenduCultures.plantsA(v, rang, v.p.pas, rayon);
-      const [f0, f1] = RenduCultures.plantsA(v, rang, v.p.pas, rayon * PART_FINE);
+      const [f0, f1] = RenduCultures.plantsA(v, rang, v.p.pas, this.rayonFin(rayon));
       n += (k1 - k0) * leger + (f1 - f0) * (fin - leger);
     }
     return n;
@@ -720,7 +767,7 @@ export class RenduCultures {
       if (rang === undefined) continue;
       const rayon = Math.min(portee, this.cout(v.p).lisible);
       const [k0, k1] = RenduCultures.plantsA(v, rang, v.p.pas, rayon);
-      const [f0, f1] = this.detail === 'belle' ? RenduCultures.plantsA(v, rang, v.p.pas, rayon * PART_FINE) : [0, 0];
+      const [f0, f1] = RenduCultures.plantsA(v, rang, v.p.pas, this.rayonFin(rayon));
       if (f1 > f0) {
         prendre(v, k0, f0, 'champ');
         prendre(v, f0, f1, 'belle');

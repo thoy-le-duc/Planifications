@@ -4,7 +4,7 @@
  * roues dans l'herbe. Chaque matière a sa hauteur : aux jonctions, la route passe par-dessus sans scintiller. Un bout raccordé
  * (./reseau-chemins.ts) se prolonge jusqu'à l'axe de l'autre. Pur : ni React ni three. Contrat : ./voirie-3d.test.ts.
  */
-import { ASPHALTE, BAS_COTE, GRAVIER, MARQUAGE_ROUTE, TRACE_ROUES } from './palette-3d.ts';
+import { ASPHALTE, BAS_COTE, BORD_CHEMIN, GRAVIER, MARQUAGE_ROUTE, TRACE_ROUES } from './palette-3d.ts';
 import { ecart, el, lignesDe, raccord, type LigneVoie } from './reseau-chemins.ts';
 import type { CheminScene, PointScene } from './scene.ts';
 
@@ -127,4 +127,15 @@ export function couchesVoirie(chemins: readonly CheminScene[]): CoucheVoirie[] {
     }
   }
   return [...boites].sort(([a], [b]) => MATIERES[a].dessus - MATIERES[b].dessus).map(([matiere, b]) => ({ matiere, couleur: MATIERES[matiere].couleur, boites: b }));
+}
+
+/** T130 : la terre et l'herbe rase de part et d'autre d'un chemin : sous le gravier, qu'elles débordent de `BORD_CHEMIN_M`. */
+const BORD_CHEMIN_M = 0.6;
+export function bordsDeChemin(couches: readonly CoucheVoirie[]): CoucheVoirie[] {
+  return couches.flatMap((c) => {
+    if (c.matiere !== 'gravier') return [];
+    const dessus = 0.03;
+    const ey = dessus + ENFONCE_M;
+    return [{ matiere: 'bas_cote', couleur: BORD_CHEMIN, boites: c.boites.map((b) => ({ ...b, y: dessus - ey / 2, ey, ex: b.ex + 2 * BORD_CHEMIN_M })) }];
+  });
 }

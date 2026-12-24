@@ -11,18 +11,30 @@
 import type { Lumiere } from './lumiere.ts';
 
 /** Herbe près de la ferme, et herbe lointaine (plus froide, plus sombre) : la prairie passe de l'une à l'autre. */
-export const HERBE = 0x7fbf5e;
-export const HERBE_LOIN = 0x77b36c;
+export const HERBE = 0x8ba367;
+export const HERBE_LOIN = 0x859d6d;
 /** Les trois verts de la prairie : herbe au soleil, herbe moyenne (HERBE), herbe d'ombre profonde. */
-export const HERBE_CLAIRE = 0x9fce66;
-export const HERBE_PROFONDE = 0x5ea552;
+export const HERBE_CLAIRE = 0xa6b577;
+export const HERBE_PROFONDE = 0x6f8a50;
+/**
+ * T130 : la prairie selon la saison (printemps : les constantes ci-dessus) : ombre, moyen, soleil, et les places sèches. Le vert reste au
+ * moins égal au rouge : c'est à cela que le nuanceur du sol reconnaît l'herbe (./matieres-3d.ts).
+ */
+export const HERBES_SAISON = {
+  printemps: { profonde: HERBE_PROFONDE, moyenne: HERBE, claire: HERBE_CLAIRE, seche: 0xaeac7a },
+  ete: { profonde: 0x7f8f50, moyenne: 0x9aa462, claire: 0xb0b474, seche: 0xb6b07c },
+  automne: { profonde: 0x70824a, moyenne: 0x8f9a5e, claire: 0xa6aa70, seche: 0xaca470 },
+  hiver: { profonde: 0x687a56, moyenne: 0x7f8e68, claire: 0x949f7a, seche: 0x9e9c78 },
+} as const;
+/** T130 : bords de chemin, terre et herbe rase. */
+export const BORD_CHEMIN = 0xaaa076;
 /** Sol des zones et allées : sable chaud ; gravier clair des chemins et des limites de bandes. */
 export const SABLE = 0xe8d9ae;
 export const GRAVIER = 0xf1e7cc;
 /** T133 : la route en enrobé gris et ses traits d'axe blancs, l'herbe rase de ses bas-côtés, les traces de roues d'un passage. */
 export const ASPHALTE = 0x5c5f64;
 export const MARQUAGE_ROUTE = 0xf7f4e6;
-export const BAS_COTE = 0x93b765;
+export const BAS_COTE = 0x929f68;
 export const TRACE_ROUES = 0xa08a5c;
 /** Terre travaillée : claire sous une planche vide, sombre sous une planche occupée ; flancs des zones. */
 export const TERRE_VIDE = 0x8a6544;
@@ -31,7 +43,7 @@ export const TERRE_FLANC = 0x5e432e;
 /** Bord terreux, doux, des zones qui affleurent à l'herbe. */
 export const BORD_TERRE = 0x8e6b43;
 /** T111 : les couronnes par sorte (claires au soleil), le bois des troncs, l'eau d'un bassin et sa berge, le sol d'une cour. */
-export const COURONNES: Readonly<Record<string, number>> = { feuillu: 0x57b544, conifere: 0x2f8a5b, fruitier: 0x8ccb3f, noyer: 0x3f9440, arbuste: 0x74b84a };
+export const COURONNES: Readonly<Record<string, number>> = { feuillu: 0x5d8c40, conifere: 0x39684a, fruitier: 0x7c9c46, noyer: 0x55793a, arbuste: 0x698c48 };
 export const TRONC = 0x8a5f3c;
 export const FRUIT = 0xf2603c;
 export const EAU = 0x3fb4dc;

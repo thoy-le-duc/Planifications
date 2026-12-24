@@ -43,22 +43,33 @@ const FINE = `
   vec3 gFin = texture2D( uGrain, p / 5.5 ).rgb - 0.5;
   float brins = texture2D( uGrain, p.yx / 1.9 ).r - 0.5;
   float herbe = gFin.r * 0.5 + brins * 0.45 + ( texture2D( uGrain, vSol.yx / 23.0 ).r - 0.5 ) * 0.42 + ( texture2D( uGrain, vSol.xy / 97.0 ).b - 0.5 ) * 0.35;
-  float terre = gFin.g * 0.36;`;
+  float terre = gFin.g * 0.36;
+  float sec = smoothstep( 0.06, 0.26, texture2D( uGrain, p / 31.0 ).b - 0.5 );`;
+/** T130 : l'herbe se reconnaît à un vert au moins égal au rouge et au-dessus du bleu (le sable et le gravier tirent vers le rouge). */
+const estHerbe = (c: string): string => `smoothstep( 0.93, 1.0, ${c}.g / max( ${c}.r, 0.001 ) ) * smoothstep( 0.02, 0.1, ${c}.g - ${c}.b )`;
+/** T130 : des places d'herbe sèche, plus jaunes. */
+const SECHE = 'vec3( 1.11, 1.02, 0.88 )';
 /** Jamais de couleur négative : la conversion vers l'écran est une puissance. */
 const GRAIN_FIN = `
 #include <color_fragment>
 {${FINE}
-  float vert = smoothstep( 0.02, 0.16, diffuseColor.g - max( diffuseColor.r, diffuseColor.b ) );
+  float vert = ${estHerbe('diffuseColor')};
   diffuseColor.rgb *= 1.0 + mix( terre, herbe, vert );
+  diffuseColor.rgb *= mix( vec3( 1.0 ), ${SECHE}, vert * sec );
   diffuseColor.rgb = max( vec3( 0.0 ), diffuseColor.rgb + vert * herbe * vec3( 0.075, 0.03, -0.02 ) );
 }`;
 /** « Champ » : la place dans la texture et la force du grain se calculent par sommet ; il reste une lecture par pixel. */
-const GRAIN_SIMPLE = '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 + ( texture2D( uGrain, vSol.xy ).r - 0.5 ) * vSol.z;';
+const GRAIN_SIMPLE = `#include <color_fragment>
+{
+  vec3 g = texture2D( uGrain, vSol.xy ).rgb - 0.5;
+  diffuseColor.rgb *= 1.0 + g.r * vSol.z;
+  diffuseColor.rgb *= mix( vec3( 1.0 ), ${SECHE}, clamp( ( vSol.z - 0.3 ) / 0.45, 0.0, 1.0 ) * smoothstep( 0.08, 0.3, g.b ) );
+}`;
 const POSITION_SIMPLE = `${POSITION_MONDE}
 vSol.xy = mat2( 0.073, 0.054, -0.054, 0.073 ) * vSol.xy;
 vSol.z = 0.3;
 #ifdef USE_COLOR
-vSol.z += 0.45 * smoothstep( 0.02, 0.16, vColor.g - max( vColor.r, vColor.b ) );
+vSol.z += 0.45 * ${estHerbe('vColor')};
 #endif`;
 
 /** Le sol : à poser sur un matériau à couleurs (`onBeforeCompile`) ; `fine` : la version de « Belle ». */

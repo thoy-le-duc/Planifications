@@ -9,7 +9,7 @@
  * Pur (three seulement pour la géométrie) : se teste sous Node.
  */
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three';
-import { BORD_TERRE, GRAVIER, HERBE, HERBE_CLAIRE, HERBE_LOIN, HERBE_PROFONDE, SABLE, TERRE_FLANC, TERRE_OCCUPEE, TERRE_VIDE } from './palette-3d.ts';
+import { BORD_TERRE, GRAVIER, HERBE_LOIN, HERBES_SAISON, SABLE, TERRE_FLANC, TERRE_OCCUPEE, TERRE_VIDE } from './palette-3d.ts';
 import { geometrieSocles } from './formes.ts';
 import type { PointScene } from './scene.ts';
 
@@ -70,21 +70,37 @@ function bruitLisse(x: number, z: number): number {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-const VERT_CLAIR = new Color(HERBE_CLAIRE);
-const VERT = new Color(HERBE);
-const VERT_PROFOND = new Color(HERBE_PROFONDE);
+export type Saison = keyof typeof HERBES_SAISON;
+/** La saison d'une semaine, d'après son lundi (« AAAA-MM-JJ ») ; sans date : le printemps. */
+export function saisonDe(lundi: string | undefined): Saison {
+  const mois = Number(lundi?.slice(5, 7) ?? '4');
+  if (mois === 12 || mois <= 2) return 'hiver';
+  return mois <= 5 ? 'printemps' : mois <= 8 ? 'ete' : 'automne';
+}
+
 const VERT_LOIN = new Color(HERBE_LOIN);
 
+/** Un sommet d'herbe et ce qui fixe sa couleur, quelle que soit la saison. */
+interface Herbe {
+  readonly x: number;
+  readonly z: number;
+  readonly echelle: number;
+  readonly distance: number;
+}
+
 /**
- * L'herbe en un point : trois verts (soleil, moyen, ombre profonde) répartis par deux bruits de tailles différentes, des grandes
- * plaques de la prairie aux petites taches ; au loin, un vert plus froid.
+ * L'herbe en un point : trois verts (ombre, moyen, soleil) répartis par deux bruits de tailles différentes, des grandes
+ * plaques de la prairie aux petites taches ; par endroits, de l'herbe sèche ; au loin, un vert plus froid.
  */
-export function herbeA(x: number, z: number, echelle: number, distance: number): Color {
+export function herbeA(x: number, z: number, echelle: number, distance: number, saison: Saison = 'printemps'): Color {
+  const tons = HERBES_SAISON[saison];
   const grand = bruitLisse(x / (echelle * 0.9), z / (echelle * 0.9));
   const petit = bruitLisse(x / (echelle * 0.3) + 17, z / (echelle * 0.3) - 9);
-  const t = Math.min(1, Math.max(0, (grand * 0.55 + petit * 0.45 - 0.5) * 1.9 + 0.5));
-  const c = t < 0.5 ? VERT_PROFOND.clone().lerp(VERT, t * 2) : VERT.clone().lerp(VERT_CLAIR, (t - 0.5) * 2);
-  return c.lerp(VERT_LOIN, Math.min(1, distance * 0.5));
+  const t = Math.min(1, Math.max(0, (grand * 0.55 + petit * 0.45 - 0.5) * 2.2 + 0.5));
+  const c = new Color(t < 0.5 ? tons.profonde : tons.moyenne).lerp(new Color(t < 0.5 ? tons.moyenne : tons.claire), t < 0.5 ? t * 2 : (t - 0.5) * 2);
+  const sec = bruitLisse(x / (echelle * 0.22) - 31, z / (echelle * 0.22) + 5);
+  c.lerp(new Color(tons.seche), Math.min(1, Math.max(0, (sec - 0.55) * 3)));
+  return c.lerp(VERT_LOIN, Math.min(1, distance * (saison === 'printemps' ? 0.5 : 0.2)));
 }
 
 /** Le tour `e` écarté de `m` vers l'extérieur. */
@@ -133,6 +149,15 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
     for (let k = 0; k < 3; k += 1) pose(flancs ? flanc : sable);
   }
 
+  /** T130 : les sommets d'herbe, à repeindre quand la saison change. */
+  const herbes: (Herbe & { readonly i: number })[] = [];
+  const lieux = new Map<Color, Herbe>();
+  const herbe = (x: number, z: number, distance: number): Color => {
+    const echelle = Math.max(1, p.rayon) * 0.6;
+    const c = herbeA(x, z, echelle, distance);
+    lieux.set(c, { x, z, echelle, distance });
+    return c;
+  };
   /** Un triangle posé à plat, face vers le haut. */
   const triangle = (a: PointScene, b: PointScene, c: PointScene, y: number, ca: Color, cb: Color, cc: Color): void => {
     const croix = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
@@ -140,7 +165,10 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
     const cols = croix > 0 ? [ca, cc, cb] : [ca, cb, cc];
     sens.forEach((s, k) => {
       positions.push(s.x, y, s.z);
-      pose(cols[k] ?? ca);
+      const c = cols[k] ?? ca;
+      const lieu = lieux.get(c);
+      if (lieu !== undefined) herbes.push({ ...lieu, i: couleurs.length / 3 });
+      pose(c);
     });
   };
   const quad = (q: readonly PointScene[], y: number, c: Color): void => {
@@ -157,7 +185,7 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
     const a = ((s % SECTEURS) / SECTEURS) * Math.PI * 2;
     const x = p.centre.x + Math.cos(a) * r;
     const z = p.centre.z + Math.sin(a) * r;
-    return { p: { x, z }, c: herbeA(x, z, rayonFerme * 0.6, (ANNEAUX_RAYONS[k] ?? ETENDUE_PRAIRIE) / ETENDUE_PRAIRIE) };
+    return { p: { x, z }, c: herbe(x, z, (ANNEAUX_RAYONS[k] ?? ETENDUE_PRAIRIE) / ETENDUE_PRAIRIE) };
   };
   for (let k = 0; k < ANNEAUX_RAYONS.length - 1; k += 1) {
     for (let s = 0; s < SECTEURS; s += 1) {
@@ -182,8 +210,8 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
       const a2 = dehors[i];
       const b2 = dehors[j];
       if (a === undefined || b === undefined || a2 === undefined || b2 === undefined) continue;
-      const ha = herbeA(a2.x, a2.z, rayonFerme * 0.6, 0);
-      const hb = herbeA(b2.x, b2.z, rayonFerme * 0.6, 0);
+      const ha = herbe(a2.x, a2.z, 0);
+      const hb = herbe(b2.x, b2.z, 0);
       triangle(a, b, b2, Y_BORD, bord, bord, hb);
       triangle(a, b2, a2, Y_BORD, bord, hb, ha);
     }
@@ -221,6 +249,7 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
   g.setAttribute('position', new Float32BufferAttribute(positions, 3));
   g.setAttribute('color', new Float32BufferAttribute(couleurs, 3));
   g.computeVertexNormals();
+  g.userData.herbes = { sommets: herbes, saison: 'printemps' } satisfies Herbes;
   g.userData.terres = { debut: debutPlanches, occupees: p.planches.map((x) => x.occupee) } satisfies Terres;
   return g;
 }
@@ -251,4 +280,22 @@ export function repeindrePlanches(terrain: BufferGeometry, occupees: readonly bo
     change = true;
   }
   if (change) couleurs.needsUpdate = true;
+}
+
+interface Herbes {
+  readonly sommets: readonly (Herbe & { readonly i: number })[];
+  saison: Saison;
+}
+
+/** T130 : la saison change : seule l'herbe change de couleur, le terrain n'est pas refait. Rien n'est renvoyé si la saison est la même. */
+export function repeindreHerbe(terrain: BufferGeometry, saison: Saison): void {
+  const h = terrain.userData.herbes as Herbes;
+  if (h.saison === saison) return;
+  h.saison = saison;
+  const couleurs = terrain.getAttribute('color');
+  for (const s of h.sommets) {
+    const c = herbeA(s.x, s.z, s.echelle, s.distance, saison);
+    couleurs.setXYZ(s.i, c.r, c.g, c.b);
+  }
+  couleurs.needsUpdate = true;
 }
