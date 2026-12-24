@@ -8,6 +8,7 @@
 import type { DateCalendaire } from '@planif/core';
 import { campagneEnCours, profilEffectif, type DatesCroissance, type EntreePerenne, type ProfilCroissance } from '@planif/core/croissance';
 import type { PorteDonnees } from '@planif/sync';
+import { enVigueur } from '../aujourdhui/calculs.ts';
 import type { LigneLocale } from '../plan/calculs.ts';
 import type { CultureDePlanche } from './plants.ts';
 
@@ -25,6 +26,8 @@ const RANGS_SEMES_MAX = 24;
 interface Campagne {
   readonly debut: DateCalendaire | null;
   readonly fin: DateCalendaire | null;
+  /** T146 : dates des récoltes saisies, triées. */
+  readonly cueillettes?: readonly DateCalendaire[];
 }
 
 /** T122a : place d'une occupation, en mètres sur une planche, en pains sur une gouttière ; position (m) depuis le début, si elle est saisie. */
@@ -48,6 +51,8 @@ export interface CultureLue {
   readonly rangsSemes?: number;
   /** T122a : la part de l'emplacement que l'occupation prend ; absente : inconnue, donc toute la planche. */
   readonly place?: PlaceLue;
+  /** T146 : dates des récoltes saisies d'une série, triées (celles d'une pérenne sont dans sa campagne). */
+  readonly cueillettes?: readonly DateCalendaire[];
   readonly annuelle: DatesCroissance | null;
   readonly perenne: { readonly datePlantation: DateCalendaire; readonly dateArrachage: DateCalendaire | null; readonly campagnes: ReadonlyMap<number, Campagne> } | null;
 }
@@ -55,9 +60,11 @@ export interface CultureLue {
 export interface CulturesLues {
   /** Par occupation. */
   readonly parOccupation: ReadonlyMap<string, CultureLue>;
-  /** Emplacements hors-sol : dans une zone `hors_sol` (ou sous elle), ou gouttières. */
+  /** Emplacements hors-sol : dans une zone `hors_sol` (ou sous elle), gouttières, ou (T146) porteurs de pains. */
   readonly horsSol: ReadonlySet<string>;
-  /** T122a : pains de chaque gouttière. */
+  /** T146 : le jour de la lecture, pour les fruits de la semaine en cours. */
+  readonly aujourdhui?: DateCalendaire;
+  /** T122a : pains de chaque gouttière (T146 : et de chaque planche à pains). */
   readonly pains?: ReadonlyMap<string, number>;
 }
 
@@ -66,6 +73,8 @@ export interface LignesPlants {
   readonly campagnes: readonly LigneLocale[];
   readonly zones: readonly LigneLocale[];
   readonly emplacements: readonly LigneLocale[];
+  /** T146 : les saisies de récolte, toutes (le tri des corrections et annulations se fait ici). */
+  readonly recoltes?: readonly LigneLocale[];
 }
 
 const texteOuNul = (v: string | number | null | undefined): string | null => (v === null || v === undefined || v === '' ? null : String(v));
@@ -118,6 +127,36 @@ function placeDe(o: LigneLocale): Pick<CultureLue, 'place'> {
   return pains !== null && pains > 0 ? { place: { unite: 'pains', quantite: pains, positionM } } : {};
 }
 
+interface Cueillette {
+  readonly date: DateCalendaire;
+  /** Emplacements saisis ; vide : toute la culture. */
+  readonly emplacements: string;
+}
+
+/** Les récoltes en vigueur (ni annulées ni remplacées), par série et par campagne, triées par date. */
+function cueillettesPar(recoltes: readonly LigneLocale[]): ReadonlyMap<string, readonly Cueillette[]> {
+  const lues = recoltes.map((r) => {
+    const sorte: 'correction' | 'annulation' | null = r.remplace_sorte === 'correction' || r.remplace_sorte === 'annulation' ? r.remplace_sorte : null;
+    return { id: String(r.id), horodatage: String(r.horodatage), remplaceSorte: sorte, remplaceEvenementId: texteOuNul(r.remplace_evenement_id), ligne: r };
+  });
+  const par = new Map<string, Cueillette[]>();
+  for (const { ligne } of enVigueur(lues)) {
+    const cle = texteOuNul(ligne.serie_id) ?? texteOuNul(ligne.campagne_id);
+    const date = dateOuNulle(ligne.date);
+    if (cle === null || date === null) continue;
+    const liste = par.get(cle) ?? [];
+    liste.push({ date, emplacements: texteOuNul(ligne.emplacement_ids) ?? '[]' });
+    par.set(cle, liste);
+  }
+  for (const liste of par.values()) liste.sort((a, b) => (a.date < b.date ? -1 : 1));
+  return par;
+}
+
+/** Les dates qui concernent cet emplacement : une récolte sans emplacement vaut pour toute la culture. */
+function datesSur(liste: readonly Cueillette[] | undefined, emplacement: string | null): readonly DateCalendaire[] {
+  return (liste ?? []).flatMap((c) => (emplacement === null || c.emplacements === '[]' || c.emplacements.includes(`"${emplacement}"`) ? [c.date] : []));
+}
+
 /** Les lignes lues → cultures par occupation et emplacements hors-sol. Pur. */
 export function construireCultures(lignes: LignesPlants): CulturesLues {
   const campagnes = new Map<string, Map<number, Campagne>>();
@@ -128,18 +167,31 @@ export function construireCultures(lignes: LignesPlants): CulturesLues {
     parAnnee.set(Number(c.annee), { debut: dateOuNulle(c.debut_recolte_prevu), fin: dateOuNulle(c.fin_recolte_prevue) });
     campagnes.set(plantation, parAnnee);
   }
+  const cueillies = cueillettesPar(lignes.recoltes ?? []);
+  // Les identifiants des campagnes, pour y rattacher les récoltes.
+  const idsDeCampagne = new Map(lignes.campagnes.map((c) => [`${String(c.plantation_id)} ${String(c.annee)}`, texteOuNul(c.id)] as const));
   const parOccupation = new Map<string, CultureLue>();
   for (const o of lignes.occupations) {
     const nom = texteOuNul(o.e_nom);
     if (nom === null) continue;
     const base = { espece: nom, profil: profilEffectif({ nom, profilCroissance: o.e_profil }), ...placeDe(o) };
     const plantation = texteOuNul(o.plantation_id);
+    const emplacement = texteOuNul(o.emplacement_id);
     if (plantation !== null) {
       const datePlantation = dateOuNulle(o.p_plantation);
       if (datePlantation === null) continue;
-      parOccupation.set(String(o.id), { ...base, ecartementM: ECARTEMENT_PAR_DEFAUT_M, annuelle: null, perenne: { datePlantation, dateArrachage: dateOuNulle(o.p_arrachage), campagnes: campagnes.get(plantation) ?? new Map<number, Campagne>() } });
+      const siennes = new Map(
+        [...(campagnes.get(plantation) ?? new Map<number, Campagne>())].map(([annee, c]): [number, Campagne] => {
+          const id = idsDeCampagne.get(`${plantation} ${String(annee)}`) ?? null;
+          const dates = id === null ? [] : datesSur(cueillies.get(id), emplacement);
+          return [annee, dates.length === 0 ? c : { ...c, cueillettes: dates }];
+        }),
+      );
+      parOccupation.set(String(o.id), { ...base, ecartementM: ECARTEMENT_PAR_DEFAUT_M, annuelle: null, perenne: { datePlantation, dateArrachage: dateOuNulle(o.p_arrachage), campagnes: siennes } });
       continue;
     }
+    const serie = texteOuNul(o.serie_id);
+    const dates = serie === null ? [] : datesSur(cueillies.get(serie), emplacement);
     const densite = densiteDe(o.s_parametres);
     parOccupation.set(String(o.id), {
       ...base,
@@ -147,6 +199,7 @@ export function construireCultures(lignes: LignesPlants): CulturesLues {
       ...(densite?.disposition === 'quinconce' ? { disposition: 'quinconce' as const } : {}),
       ...rangsDe(densite),
       ...rangsSemesDe(densite),
+      ...(dates.length === 0 ? {} : { cueillettes: dates }),
       annuelle: {
         miseEnPlace: { prevue: dateOuNulle(o.s_mise_en_place) ?? dateOuNulle(o.prevu_du), reelle: dateOuNulle(o.reel_du) },
         debutRecolte: { prevue: dateOuNulle(o.s_debut_recolte), reelle: null },
@@ -170,9 +223,10 @@ export function construireCultures(lignes: LignesPlants): CulturesLues {
     return false;
   };
   const horsSol = new Set<string>();
-  for (const e of lignes.emplacements) if (e.sorte === 'gouttiere' || dansHorsSol(String(e.zone_id))) horsSol.add(String(e.id));
+  const aDesPains = (e: LigneLocale): boolean => (nombreOuNul(e.nombre_pains) ?? 0) > 0;
+  for (const e of lignes.emplacements) if (e.sorte === 'gouttiere' || aDesPains(e) || dansHorsSol(String(e.zone_id))) horsSol.add(String(e.id));
   // Une gouttière se remplit par pains (T51), un par mètre quand le nombre n'est pas connu.
-  const pains = new Map(lignes.emplacements.flatMap((e) => (e.sorte === 'gouttiere' ? [[String(e.id), nombreOuNul(e.nombre_pains) ?? Math.max(1, Math.round(nombreOuNul(e.longueur_m) ?? 1))] as const] : [])));
+  const pains = new Map(lignes.emplacements.flatMap((e) => (e.sorte === 'gouttiere' || aDesPains(e) ? [[String(e.id), nombreOuNul(e.nombre_pains) ?? Math.max(1, Math.round(nombreOuNul(e.longueur_m) ?? 1))] as const] : [])));
   return { parOccupation, horsSol, pains };
 }
 
@@ -188,28 +242,62 @@ function campagneAu(campagnes: ReadonlyMap<number, Campagne>, jour: DateCalendai
   return enCours.find((c) => c.debutRecolte !== null && c.debutRecolte <= jour) ?? enCours[0] ?? liste.find((c) => c.annee === annee) ?? { annee, debutRecolte: null, finRecolte: null };
 }
 
+/**
+ * T146 : la date réelle (première récolte saisie) remplace la date prévue du début de récolte ; une fin
+ * prévue avant elle ne dit plus rien. Sans saisie : les dates telles quelles.
+ */
+function debutCueilli<T extends { readonly fin: DateCalendaire | null }>(c: T, premiere: DateCalendaire): T {
+  return c.fin !== null && c.fin <= premiere ? { ...c, fin: null } : c;
+}
+
 /** La culture de la semaine dont le lundi est `jour`. Une pérenne sans campagne en cours suit son cycle annuel. */
 export function cultureAu(c: CultureLue, jour: DateCalendaire): CultureDePlanche {
   if (c.perenne === null) {
     // L'espèce, le profil, l'écartement et les rangs (T46) passent tels quels.
-    return { ...c, disposition: c.disposition ?? 'alignee', croissance: { sorte: 'annuelle', dates: c.annuelle ?? { miseEnPlace: { prevue: null, reelle: null }, debutRecolte: { prevue: null, reelle: null }, finRecolte: { prevue: null, reelle: null }, arrachage: { prevue: null, reelle: null } } } };
+    let dates = c.annuelle ?? { miseEnPlace: { prevue: null, reelle: null }, debutRecolte: { prevue: null, reelle: null }, finRecolte: { prevue: null, reelle: null }, arrachage: { prevue: null, reelle: null } };
+    const premiere = c.cueillettes?.[0];
+    if (premiere !== undefined) {
+      const fin = debutCueilli({ fin: dates.finRecolte.prevue }, premiere).fin;
+      dates = { ...dates, debutRecolte: { ...dates.debutRecolte, reelle: premiere }, finRecolte: { ...dates.finRecolte, prevue: fin } };
+    }
+    return { ...c, disposition: c.disposition ?? 'alignee', croissance: { sorte: 'annuelle', dates } };
   }
+  const campagnes = new Map(
+    [...c.perenne.campagnes].map(([annee, x]): [number, Campagne] => {
+      const premiere = x.cueillettes?.[0];
+      return [annee, premiere === undefined ? x : { ...debutCueilli(x, premiere), debut: premiere }];
+    }),
+  );
+  const campagne = campagneAu(campagnes, jour);
+  const cueillettes = campagne === null ? undefined : campagnes.get(campagne.annee)?.cueillettes;
   return {
     espece: c.espece,
     profil: c.profil,
     ecartementM: c.ecartementM,
+    ...(cueillettes === undefined ? {} : { cueillettes }),
     croissance: {
       sorte: 'perenne',
-      entree: { plantation: { datePlantation: c.perenne.datePlantation, dateArrachage: c.perenne.dateArrachage }, campagne: campagneAu(c.perenne.campagnes, jour) },
+      entree: { plantation: { datePlantation: c.perenne.datePlantation, dateArrachage: c.perenne.dateArrachage }, campagne },
     },
   };
 }
 
-/** Lit les lignes de la ferme par la porte (4 requêtes, colonnes utiles seulement, zones supprimées exclues (T11f)) et construit les cultures. */
-export async function lireCultures(porte: PorteDonnees, fermeId: string): Promise<CulturesLues> {
-  const [occupations, campagnes, zones, emplacements] = await Promise.all([
+/** La culture sans ses récoltes saisies (« Prévu seul »). */
+export function sansCueillettes(c: CultureLue): CultureLue {
+  const reste: { -readonly [K in keyof CultureLue]: CultureLue[K] } = { ...c };
+  delete reste.cueillettes;
+  if (reste.perenne === null) return reste;
+  const campagnes = new Map([...reste.perenne.campagnes].map(([annee, x]): [number, Campagne] => [annee, { debut: x.debut, fin: x.fin }]));
+  return { ...reste, perenne: { ...reste.perenne, campagnes } };
+}
+
+const SQL_RECOLTES = "SELECT id, serie_id, campagne_id, date, horodatage, remplace_sorte, remplace_evenement_id, emplacement_ids FROM evenement WHERE ferme_id = ? AND type = 'recolte' ORDER BY id";
+
+/** Lit les lignes de la ferme par la porte (5 requêtes, colonnes utiles seulement, zones supprimées exclues (T11f)) et construit les cultures. */
+async function lireLignes(porte: PorteDonnees, fermeId: string): Promise<LignesPlants> {
+  const [occupations, campagnes, zones, emplacements, recoltes] = await Promise.all([
     porte.lire<LigneLocale>(
-      `SELECT o.id, o.plantation_id, o.prevu_du, o.prevu_au, o.reel_du, o.reel_au, o.longueur_m, o.nombre_places, o.position_m,
+      `SELECT o.id, o.plantation_id, o.serie_id, o.emplacement_id, o.prevu_du, o.prevu_au, o.reel_du, o.reel_au, o.longueur_m, o.nombre_places, o.position_m,
          s.parametres AS s_parametres, s.prevu_mise_en_place AS s_mise_en_place, s.prevu_debut_recolte AS s_debut_recolte, s.prevu_fin_recolte AS s_fin_recolte,
          p.date_plantation AS p_plantation, p.date_arrachage AS p_arrachage, e.nom AS e_nom, e.profil_croissance AS e_profil
        FROM occupation o
@@ -219,9 +307,40 @@ export async function lireCultures(porte: PorteDonnees, fermeId: string): Promis
        WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND (o.serie_id IS NOT NULL OR o.plantation_id IS NOT NULL)`,
       [fermeId],
     ),
-    porte.lire<LigneLocale>('SELECT plantation_id, annee, debut_recolte_prevu, fin_recolte_prevue FROM campagne WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
+    porte.lire<LigneLocale>('SELECT id, plantation_id, annee, debut_recolte_prevu, fin_recolte_prevue FROM campagne WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, zone_parente_id, type_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, zone_id, sorte, longueur_m, nombre_pains FROM emplacement WHERE ferme_id = ?', [fermeId]),
+    porte.lire<LigneLocale>(SQL_RECOLTES, [fermeId]),
   ]);
-  return construireCultures({ occupations, campagnes, zones, emplacements });
+  return { occupations, campagnes, zones, emplacements, recoltes };
+}
+
+/** Le jour du téléphone, 'AAAA-MM-JJ'. */
+function jourCourant(): DateCalendaire {
+  const d = new Date();
+  return `${String(d.getFullYear())}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` as DateCalendaire;
+}
+
+export async function lireCultures(porte: PorteDonnees, fermeId: string): Promise<CulturesLues> {
+  return { ...construireCultures(await lireLignes(porte, fermeId)), aujourdhui: jourCourant() };
+}
+
+/**
+ * T146 : les cultures, relues quand une récolte est saisie, corrigée ou annulée pendant que la vue est
+ * ouverte (le reste vient avec le plan). `surCultures` les reçoit à la lecture, puis à chaque
+ * changement des récoltes. Rend l'arrêt.
+ */
+export async function suivreCultures(porte: PorteDonnees, fermeId: string, surCultures: (c: CulturesLues) => void): Promise<() => void> {
+  const lignes = await lireLignes(porte, fermeId);
+  const emettre = (recoltes: readonly LigneLocale[]): void => {
+    surCultures({ ...construireCultures({ ...lignes, recoltes }), aujourdhui: jourCourant() });
+  };
+  let vues = JSON.stringify(lignes.recoltes);
+  emettre(lignes.recoltes ?? []);
+  return porte.surveiller<LigneLocale>({ sql: SQL_RECOLTES, parametres: [fermeId], tables: ['evenement'] }, (recoltes) => {
+    const signature = JSON.stringify(recoltes);
+    if (signature === vues) return;
+    vues = signature;
+    emettre(recoltes);
+  });
 }

@@ -15,6 +15,8 @@ export interface EtatRecolte {
   readonly phase: PhaseRecolte;
   /** De 0 à 1 : croît linéairement pendant la formation des fruits, vaut 1 ensuite, 0 sans récolte. */
   readonly maturite: number;
+  /** T146 : fruits mûrs cueillis, ceux qui restent rougissent (./cueillette.ts). */
+  readonly apresCueillette?: true;
 }
 
 /** Les quatre phases, dans l'ordre. */

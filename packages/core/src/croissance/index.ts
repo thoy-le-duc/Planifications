@@ -48,5 +48,6 @@ export {
   surelevationHorsSolM,
 } from './defauts.ts';
 export { croissanceA, croissancePerenneA, FRACTION_FIN_LEVEE, FRACTION_HAUTEUR_FIN_BAISSEE, JOURS_REPLI_SANS_FIN } from './calcul.ts';
+export { jourDeCueillette, JOURS_POUR_ROUGIR, recolteCueillie } from './cueillette.ts';
 export type { EtatRecolte, PhaseRecolte } from './recolte.ts';
 export { campagneEnCours, JOURS_FIN_RECOLTE, JOURS_FORMATION_FRUITS, jaunissementA, jaunissementPerenneA, PHASES_RECOLTE, recolteA, recoltePerenneA } from './recolte.ts';

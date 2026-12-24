@@ -63,6 +63,21 @@ export function demander(c: CibleDemarrage): void {
   demande = { cible: c, le: Date.now() };
 }
 
+let zoneDemandee: string | null = null;
+
+/** T146 : ouvrir la liste des zones, et la fiche de celle-ci. */
+export function demanderZone(zoneId: string): void {
+  demander('zones');
+  zoneDemandee = zoneId;
+}
+
+/** La zone à ouvrir, prise une fois. */
+export function prendreZoneDemandee(): string | null {
+  const z = zoneDemandee;
+  zoneDemandee = null;
+  return z;
+}
+
 /** La demande en attente (encore valable), sans la prendre. */
 export function demandeEnAttente(): CibleDemarrage | null {
   if (demande !== null && Date.now() - demande.le > DUREE_DEMANDE_MS) demande = null;

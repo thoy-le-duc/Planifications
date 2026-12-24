@@ -16,6 +16,7 @@ import {
   jaunissementA,
   jaunissementPerenneA,
   recolteA,
+  recolteCueillie,
   recoltePerenneA,
   surelevationHorsSolM,
   type DatesCroissance,
@@ -140,6 +141,8 @@ export interface CultureDePlanche {
   readonly rangsParPlanche?: number;
   /** T122a : rangs de la densité, écart saisi ou non ; lus par le peuplement au naturel seulement. */
   readonly rangsSemes?: number;
+  /** T146 : dates des récoltes saisies de cette culture. */
+  readonly cueillettes?: readonly DateCalendaire[];
 }
 
 export interface EntreePlants {
@@ -149,6 +152,8 @@ export interface EntreePlants {
   readonly jour: DateCalendaire;
   /** La planche est dans une zone `hors_sol` ou sur une gouttière. */
   readonly horsSol: boolean;
+  /** T146 : le jour du téléphone ; absent, une semaine se voit à son dimanche quand elle porte des récoltes. */
+  readonly aujourdhui?: DateCalendaire | undefined;
 }
 
 export interface PlantsPlanche {
@@ -220,10 +225,13 @@ function etatDuJour(culture: CultureDePlanche, jour: DateCalendaire): EtatCroiss
 const FORMES_A_FRUITS: ReadonlySet<FormePlant> = new Set<FormePlant>(['erige-tuteure', 'rampant', 'buisson', 'arbre-ou-liane']);
 const dessineDesFruits = (cle: CleFruit, forme: FormePlant): boolean => cle !== 'generique' || FORMES_A_FRUITS.has(forme);
 
-function recolteDuJour(culture: CultureDePlanche, jour: DateCalendaire): { readonly recolte: EtatRecolte; readonly jaunissement: number } {
-  return culture.croissance.sorte === 'annuelle'
-    ? { recolte: recolteA(culture.croissance.dates, jour), jaunissement: jaunissementA(culture.croissance.dates, jour) }
-    : { recolte: recoltePerenneA(culture.croissance.entree, jour), jaunissement: jaunissementPerenneA(culture.croissance.entree, jour) };
+function recolteDuJour(culture: CultureDePlanche, jour: DateCalendaire, aujourdhui: DateCalendaire | undefined): { readonly recolte: EtatRecolte; readonly jaunissement: number } {
+  const c = culture.croissance;
+  const etatAu = (j: DateCalendaire): EtatRecolte => (c.sorte === 'annuelle' ? recolteA(c.dates, j) : recoltePerenneA(c.entree, j));
+  return {
+    recolte: recolteCueillie(etatAu, culture.cueillettes ?? [], jour, aujourdhui, cleDeFruit(culture.espece) === 'fraise'),
+    jaunissement: c.sorte === 'annuelle' ? jaunissementA(c.dates, jour) : jaunissementPerenneA(c.entree, jour),
+  };
 }
 
 /** Point de scène à `dx` le long du rang et `dz` en travers, depuis le centre de la planche. */
@@ -246,7 +254,7 @@ function positionsDe(v: VolumePlant, dzs: readonly number[], parRang: number, qu
 
 /** Les plants d'une planche pour ce jour, ou nul quand rien ne se dessine. */
 export function plantsDePlanche(entree: EntreePlants): PlantsPlanche | null {
-  const { volume, culture, jour, horsSol } = entree;
+  const { volume, culture, jour, horsSol, aujourdhui } = entree;
   if (culture === null) return null;
   const etat = etatDuJour(culture, jour);
   if (etat.stade === 'aucun') return null;
@@ -273,7 +281,7 @@ export function plantsDePlanche(entree: EntreePlants): PlantsPlanche | null {
   const rangsSemes = e > 0 || nSemes < 1 ? dzs : Array.from({ length: nSemes }, (_, r) => ((r + 0.5) / nSemes - 0.5) * volume.largeur);
   const positions = positionsDe(volume, dzs, parRang, quinconce);
   const surelevationM = surelevationHorsSolM(culture.espece, horsSol);
-  const { recolte, jaunissement } = recolteDuJour(culture, jour);
+  const { recolte, jaunissement } = recolteDuJour(culture, jour, aujourdhui);
   const typeFruit = typeDeFruit(culture.espece);
   const enFormation = recolte.phase === 'fruits-en-formation';
   const cleFruit = cleDeFruit(culture.espece);

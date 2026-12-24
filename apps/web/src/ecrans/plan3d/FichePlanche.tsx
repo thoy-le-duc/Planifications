@@ -23,7 +23,10 @@ export interface DemandePlantation {
 /** Ce que la scène sait déjà de la culture dessinée (moteur de croissance) : son stade et sa récolte. */
 export interface StadeAffiche {
   readonly stade: string;
-  readonly recolte: { readonly phase: string };
+  readonly recolte: { readonly phase: string; readonly apresCueillette?: true };
+  /** T146 : pour proposer de déclarer des fraises hors-sol. */
+  readonly cleFruit?: string;
+  readonly surelevationM?: number;
 }
 
 export interface ProprietesFichePlanche {
@@ -34,6 +37,8 @@ export interface ProprietesFichePlanche {
   readonly occupationId: string | null;
   readonly stade?: StadeAffiche | null | undefined;
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
+  /** T146 : ouvrir la fiche de la zone, pour la déclarer hors-sol (gérant). */
+  readonly surDeclarerHorsSol?: ((zoneId: string) => void) | undefined;
   /** T105 : « Dicter ici » : l'onglet Dicter, avec cette planche. */
   readonly surDicter?: ((emplacementId: string) => void) | undefined;
   readonly surFermer: () => void;
@@ -91,7 +96,7 @@ async function lirePlace(porte: PorteDonnees, plan: Plan, plancheId: string): Pr
   };
 }
 
-export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surDicter, surFermer, surVoirDePres, prendreFocus = false }: ProprietesFichePlanche) {
+export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surDeclarerHorsSol, surDicter, surFermer, surVoirDePres, prendreFocus = false }: ProprietesFichePlanche) {
   const contenu = contenuFiche(plan, plancheId, semaine, occupationId);
   // Les cultures à prévoir : toutes celles encore prévues sur la planche, une fois par série.
   const aPrevoir = new Map<string, string>();
@@ -137,7 +142,11 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
 
   if (contenu === null) return null;
   const { actuelle, suivante, aussi } = contenu;
-  const etat = stade == null || actuelle?.occupationId !== occupationId ? null : (RECOLTES[stade.recolte.phase] ?? STADES[stade.stade] ?? null);
+  // T146 : des fraises dessinées au sol, faute de pains, de gouttière ou de zone hors-sol.
+  const auSol = stade?.cleFruit === 'fraise' && stade.surelevationM === 0;
+  const ligne = plan.lignes.find((l) => l.sorte === 'emplacement' && l.id === plancheId);
+  const zoneDeLaPlanche = ligne?.sorte === 'emplacement' ? (ligne.chapelleId ?? ligne.zoneId) : null;
+  const etat = stade == null || actuelle?.occupationId !== occupationId ? null : ((stade.recolte.apresCueillette === true ? 'Cueillies, ça rougit' : RECOLTES[stade.recolte.phase]) ?? STADES[stade.stade] ?? null);
   const lundi = plan.semaines[semaine]?.lundi;
   const annee = lundi?.slice(0, 4) ?? '';
   const finDeSemaine = plan.semaines[semaine + 1]?.lundi ?? '9999';
@@ -198,6 +207,18 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
               </span>
             )}
           </p>
+        )}
+        {auSol && surDeclarerHorsSol !== undefined && zoneDeLaPlanche !== null && (
+          <button
+            type="button"
+            data-testid="declarer-hors-sol"
+            className="fiche-hors-sol"
+            onClick={() => {
+              surDeclarerHorsSol(zoneDeLaPlanche);
+            }}
+          >
+            Fraises hors-sol ? Le déclarer
+          </button>
         )}
         {suivante !== null && (
           <p data-testid="fiche-suivante" className="fiche-suivante">

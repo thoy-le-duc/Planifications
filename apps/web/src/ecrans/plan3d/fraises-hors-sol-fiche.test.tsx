@@ -8,7 +8,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { chargerPlan, chargerSaisons, type Plan } from '../plan/calculs.ts';
 import { creerBanc, texte, type Banc } from '../serie/test/outils.ts';
-import { EMPLACEMENT, FERME, SAISON } from '../serie/test/ferme-serie.ts';
+import { EMPLACEMENT, FERME, OCCUPATION_LAITUE, SAISON } from '../serie/test/ferme-serie.ts';
 import { FichePlanche, type StadeAffiche } from './FichePlanche.tsx';
 
 let b: Banc;
@@ -58,5 +58,13 @@ describe('T146 : la fiche propose de déclarer le hors-sol', () => {
     expect(await rendre(fraise(0), undefined)).toBeNull();
     expect(await rendre(fraise(1), () => undefined)).toBeNull();
     expect(await rendre({ ...fraise(0), cleFruit: 'tomate' }, () => undefined)).toBeNull();
+  });
+
+  it('juste après une cueillette, la fiche le dit', async () => {
+    await act(async () => {
+      racine.render(createElement(FichePlanche, { porte: b.porte, plan, plancheId: EMPLACEMENT.t2p02, semaine: 14, occupationId: OCCUPATION_LAITUE, stade: { stade: 'pleine_production', recolte: { phase: 'fruits-en-formation', apresCueillette: true } }, surFermer: () => undefined }));
+      await Promise.resolve();
+    });
+    expect(texte(conteneur.querySelector<HTMLElement>('[data-testid="fiche-culture"]'))).toContain('Cueillies');
   });
 });
