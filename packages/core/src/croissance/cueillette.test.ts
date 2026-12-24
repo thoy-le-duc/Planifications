@@ -4,7 +4,7 @@
  * jours. Fraisier : début de récolte le 1er juin, fin le 31 juillet 2027.
  */
 import { describe, expect, it } from 'vitest';
-import { jourDeCueillette, JOURS_POUR_ROUGIR, recolteCueillie } from './cueillette.ts';
+import { bornesCueillies, jourDeCueillette, JOURS_POUR_ROUGIR, recolteCueillie } from './cueillette.ts';
 import { recolteA, type EtatRecolte } from './recolte.ts';
 import type { DateCalendaire } from '../dates/index.ts';
 
@@ -66,5 +66,31 @@ describe('T146 : avant et après une cueillette', () => {
   it('une culture qui ne rougit pas (autre que la fraise) garde sa phase ; une récolte finie reste finie', () => {
     expect(vu(['2027-06-10'], '2027-06-10', '2027-06-07', false)).toEqual({ phase: 'a-recolter', maturite: 1 });
     expect(vu(['2027-06-10'], '2027-09-02', '2027-08-30')).toEqual({ phase: 'aucune', maturite: 0 });
+  });
+});
+
+describe('T146 (relecture) : les récoltes réelles bornent la période prévue, sans excès', () => {
+  const bornes = (debut: string | null, fin: string | null, cueillettes: string[]) => bornesCueillies(debut === null ? null : d(debut), fin === null ? null : d(fin), cueillettes.map(d));
+
+  it('sans récolte : les dates prévues', () => {
+    expect(bornes('2027-06-01', '2027-07-31', [])).toEqual({ debut: '2027-06-01', fin: '2027-07-31' });
+  });
+
+  it('une première récolte en avance avance le début, de 28 jours au plus', () => {
+    expect(bornes('2027-06-01', '2027-07-31', ['2027-05-20']).debut).toBe('2027-05-20');
+    expect(bornes('2027-06-01', '2027-07-31', ['2027-01-15']).debut).toBe('2027-05-04');
+  });
+
+  it('une première récolte tardive (ou saisie tard) ne recule jamais le début', () => {
+    expect(bornes('2027-06-01', '2027-07-31', ['2027-06-21']).debut).toBe('2027-06-01');
+  });
+
+  it('sans début prévu : la première récolte', () => {
+    expect(bornes(null, null, ['2027-06-09', '2027-06-03'])).toEqual({ debut: '2027-06-03', fin: null });
+  });
+
+  it('récoltée après la fin prévue : rouges jusqu’au dernier jour récolté plus les jours de rougissement, pas au-delà', () => {
+    expect(bornes('2027-06-01', '2027-07-31', ['2027-06-10', '2027-08-10']).fin).toBe('2027-08-15');
+    expect(bornes('2027-06-01', '2027-07-31', ['2027-07-30']).fin).toBe('2027-07-31');
   });
 });
