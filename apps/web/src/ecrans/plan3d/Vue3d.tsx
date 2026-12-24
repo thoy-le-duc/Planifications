@@ -1460,10 +1460,11 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     if (porte === undefined || fermeId === undefined) return undefined;
     let actif = true;
     let arreter = (): void => undefined;
+    const depuis = (plan.semaines[0]?.lundi ?? '') as DateCalendaire | '';
     chargerCouchePlants()
       .then(async (m) => {
-        // T146 : relues quand une récolte est saisie.
-        const fin = await m.suivreCultures(porte, fermeId, (cultures) => {
+        // T146 : relues quand une récolte est saisie ; les récoltes d'avant la période affichée ne comptent pas.
+        const fin = await m.suivreCultures(porte, fermeId, depuis, (cultures) => {
           if (!actif) return;
           // Le rendu des plants est créé une fois par ouverture, gardé quand le plan est relu.
           setCoucheEnEchec(null);

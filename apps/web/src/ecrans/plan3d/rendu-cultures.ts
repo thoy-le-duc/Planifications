@@ -537,7 +537,7 @@ export class RenduCultures {
       const f = filtree.volumes[i];
       if (hauteur === undefined || f === undefined) return [];
       const couleur = f.estompe || f.couleur !== v.couleur ? f.couleur : null;
-      const cle = `${v.id} ${String(hauteur)} ${String(couleur)} ${v.x.toFixed(2)},${v.z.toFixed(2)},${v.longueur.toFixed(2)},${v.angle.toFixed(3)}`;
+      const cle = `${v.id} ${String(hauteur)} ${String(couleur)} ${v.x.toFixed(2)},${v.z.toFixed(2)},${v.longueur.toFixed(2)},${v.largeur.toFixed(2)},${v.angle.toFixed(3)}`;
       return [avant.get(cle) ?? { cle, x: v.x, z: v.z, longueur: v.longueur, barres: barresDuSupport(v, hauteur, couleur), loin: barresDuSupport(v, hauteur, couleur, true) }];
     });
     const change = suivants.length !== this.supports.length || suivants.some((s, i) => s !== this.supports[i]);

@@ -4,10 +4,33 @@
  * jours. Pur, en jours entiers, dates AAAA-MM-JJ ; sans saisie, l'état calculé est rendu tel quel.
  */
 import { ajouterJours, ecartEnJours, type DateCalendaire } from '../dates/index.ts';
-import type { EtatRecolte } from './recolte.ts';
+import { JOURS_FORMATION_FRUITS, type EtatRecolte } from './recolte.ts';
 
 /** Jours, après une cueillette, pour que des fruits soient de nouveau mûrs (durée prudente, fraise). */
 export const JOURS_POUR_ROUGIR = 4;
+
+/**
+ * La période de récolte (début, fin) d'après les dates prévues et les récoltes saisies. La première
+ * récolte avance le début, de JOURS_FORMATION_FRUITS au plus, et ne le recule jamais (une saisie
+ * commencée tard ne réécrit pas les semaines passées). Récoltée après la fin prévue : rouge jusqu'au
+ * dernier jour récolté plus les jours de rougissement, puis la fin normale (la fin est exclue).
+ */
+export function bornesCueillies(
+  debutPrevu: DateCalendaire | null,
+  finPrevue: DateCalendaire | null,
+  cueillettes: readonly DateCalendaire[],
+): { readonly debut: DateCalendaire | null; readonly fin: DateCalendaire | null } {
+  const triees = [...cueillettes].sort();
+  const premiere = triees[0];
+  const derniere = triees[triees.length - 1];
+  if (premiere === undefined || derniere === undefined) return { debut: debutPrevu, fin: finPrevue };
+  const auPlusTot = debutPrevu === null ? premiere : ajouterJours(debutPrevu, -JOURS_FORMATION_FRUITS);
+  const avancee = premiere > auPlusTot ? premiere : auPlusTot;
+  return {
+    debut: debutPrevu === null || avancee < debutPrevu ? avancee : debutPrevu,
+    fin: finPrevue !== null && derniere >= finPrevue ? ajouterJours(derniere, JOURS_POUR_ROUGIR + 1) : finPrevue,
+  };
+}
 
 /** Le jour auquel on regarde les fruits de la semaine du lundi `lundi` : aujourd'hui dans la semaine en cours, sinon son dimanche. */
 export function jourDeCueillette(lundi: DateCalendaire, aujourdhui?: DateCalendaire): DateCalendaire {

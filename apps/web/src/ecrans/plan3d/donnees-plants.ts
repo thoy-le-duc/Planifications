@@ -6,7 +6,7 @@
  * l'écran Planches ni le démarrage n'en portent le coût. Aucune écriture, aucun champ nouveau.
  */
 import type { DateCalendaire } from '@planif/core';
-import { campagneEnCours, profilEffectif, type DatesCroissance, type EntreePerenne, type ProfilCroissance } from '@planif/core/croissance';
+import { bornesCueillies, campagneEnCours, profilEffectif, type DatesCroissance, type EntreePerenne, type ProfilCroissance } from '@planif/core/croissance';
 import type { PorteDonnees } from '@planif/sync';
 import { enVigueur } from '../aujourdhui/calculs.ts';
 import type { LigneLocale } from '../plan/calculs.ts';
@@ -242,30 +242,21 @@ function campagneAu(campagnes: ReadonlyMap<number, Campagne>, jour: DateCalendai
   return enCours.find((c) => c.debutRecolte !== null && c.debutRecolte <= jour) ?? enCours[0] ?? liste.find((c) => c.annee === annee) ?? { annee, debutRecolte: null, finRecolte: null };
 }
 
-/**
- * T146 : la date réelle (première récolte saisie) remplace la date prévue du début de récolte ; une fin
- * prévue avant elle ne dit plus rien. Sans saisie : les dates telles quelles.
- */
-function debutCueilli<T extends { readonly fin: DateCalendaire | null }>(c: T, premiere: DateCalendaire): T {
-  return c.fin !== null && c.fin <= premiere ? { ...c, fin: null } : c;
-}
-
 /** La culture de la semaine dont le lundi est `jour`. Une pérenne sans campagne en cours suit son cycle annuel. */
 export function cultureAu(c: CultureLue, jour: DateCalendaire): CultureDePlanche {
   if (c.perenne === null) {
     // L'espèce, le profil, l'écartement et les rangs (T46) passent tels quels.
     let dates = c.annuelle ?? { miseEnPlace: { prevue: null, reelle: null }, debutRecolte: { prevue: null, reelle: null }, finRecolte: { prevue: null, reelle: null }, arrachage: { prevue: null, reelle: null } };
-    const premiere = c.cueillettes?.[0];
-    if (premiere !== undefined) {
-      const fin = debutCueilli({ fin: dates.finRecolte.prevue }, premiere).fin;
-      dates = { ...dates, debutRecolte: { ...dates.debutRecolte, reelle: premiere }, finRecolte: { ...dates.finRecolte, prevue: fin } };
+    if (c.cueillettes !== undefined) {
+      // T146 : les récoltes saisies bornent la période (cœur).
+      const { debut, fin } = bornesCueillies(dates.debutRecolte.prevue, dates.finRecolte.prevue, c.cueillettes);
+      dates = { ...dates, debutRecolte: { ...dates.debutRecolte, reelle: debut === dates.debutRecolte.prevue ? null : debut }, finRecolte: { ...dates.finRecolte, prevue: fin } };
     }
     return { ...c, disposition: c.disposition ?? 'alignee', croissance: { sorte: 'annuelle', dates } };
   }
   const campagnes = new Map(
     [...c.perenne.campagnes].map(([annee, x]): [number, Campagne] => {
-      const premiere = x.cueillettes?.[0];
-      return [annee, premiere === undefined ? x : { ...debutCueilli(x, premiere), debut: premiere }];
+      return [annee, x.cueillettes === undefined ? x : { ...x, ...bornesCueillies(x.debut, x.fin, x.cueillettes) }];
     }),
   );
   const campagne = campagneAu(campagnes, jour);
@@ -291,11 +282,12 @@ export function sansCueillettes(c: CultureLue): CultureLue {
   return { ...reste, perenne: { ...reste.perenne, campagnes } };
 }
 
-const SQL_RECOLTES = "SELECT id, serie_id, campagne_id, date, horodatage, remplace_sorte, remplace_evenement_id, emplacement_ids FROM evenement WHERE ferme_id = ? AND type = 'recolte' ORDER BY id";
+/** Les récoltes de la période affichée, et toutes les corrections et annulations (elles visent parfois plus ancien). */
+const SQL_RECOLTES = "SELECT id, serie_id, campagne_id, date, horodatage, remplace_sorte, remplace_evenement_id, emplacement_ids FROM evenement WHERE ferme_id = ? AND type = 'recolte' AND (date >= ? OR remplace_sorte IS NOT NULL) ORDER BY id";
 
 /** Lit les lignes de la ferme par la porte (5 requêtes, colonnes utiles seulement, zones supprimées exclues (T11f)) et construit les cultures. */
 async function lireLignes(porte: PorteDonnees, fermeId: string): Promise<LignesPlants> {
-  const [occupations, campagnes, zones, emplacements, recoltes] = await Promise.all([
+  const [occupations, campagnes, zones, emplacements] = await Promise.all([
     porte.lire<LigneLocale>(
       `SELECT o.id, o.plantation_id, o.serie_id, o.emplacement_id, o.prevu_du, o.prevu_au, o.reel_du, o.reel_au, o.longueur_m, o.nombre_places, o.position_m,
          s.parametres AS s_parametres, s.prevu_mise_en_place AS s_mise_en_place, s.prevu_debut_recolte AS s_debut_recolte, s.prevu_fin_recolte AS s_fin_recolte,
@@ -310,9 +302,8 @@ async function lireLignes(porte: PorteDonnees, fermeId: string): Promise<LignesP
     porte.lire<LigneLocale>('SELECT id, plantation_id, annee, debut_recolte_prevu, fin_recolte_prevue FROM campagne WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, zone_parente_id, type_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, zone_id, sorte, longueur_m, nombre_pains FROM emplacement WHERE ferme_id = ?', [fermeId]),
-    porte.lire<LigneLocale>(SQL_RECOLTES, [fermeId]),
   ]);
-  return { occupations, campagnes, zones, emplacements, recoltes };
+  return { occupations, campagnes, zones, emplacements };
 }
 
 /** Le jour du téléphone, 'AAAA-MM-JJ'. */
@@ -321,26 +312,24 @@ function jourCourant(): DateCalendaire {
   return `${String(d.getFullYear())}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` as DateCalendaire;
 }
 
-export async function lireCultures(porte: PorteDonnees, fermeId: string): Promise<CulturesLues> {
-  return { ...construireCultures(await lireLignes(porte, fermeId)), aujourdhui: jourCourant() };
+/** Une lecture seule des cultures, avec les récoltes saisies depuis `depuis` ('' : toutes). */
+export async function lireCultures(porte: PorteDonnees, fermeId: string, depuis = ''): Promise<CulturesLues> {
+  const [lignes, recoltes] = await Promise.all([lireLignes(porte, fermeId), porte.lire<LigneLocale>(SQL_RECOLTES, [fermeId, depuis])]);
+  return { ...construireCultures({ ...lignes, recoltes }), aujourdhui: jourCourant() };
 }
 
 /**
  * T146 : les cultures, relues quand une récolte est saisie, corrigée ou annulée pendant que la vue est
- * ouverte (le reste vient avec le plan). `surCultures` les reçoit à la lecture, puis à chaque
- * changement des récoltes. Rend l'arrêt.
+ * ouverte (le reste vient avec le plan). Les récoltes ne sont lues qu'une fois à l'ouverture, par la
+ * surveillance elle-même. `depuis` : le premier jour affichable. Rend l'arrêt.
  */
-export async function suivreCultures(porte: PorteDonnees, fermeId: string, surCultures: (c: CulturesLues) => void): Promise<() => void> {
+export async function suivreCultures(porte: PorteDonnees, fermeId: string, depuis: DateCalendaire | '', surCultures: (c: CulturesLues) => void): Promise<() => void> {
   const lignes = await lireLignes(porte, fermeId);
-  const emettre = (recoltes: readonly LigneLocale[]): void => {
-    surCultures({ ...construireCultures({ ...lignes, recoltes }), aujourdhui: jourCourant() });
-  };
-  let vues = JSON.stringify(lignes.recoltes);
-  emettre(lignes.recoltes ?? []);
-  return porte.surveiller<LigneLocale>({ sql: SQL_RECOLTES, parametres: [fermeId], tables: ['evenement'] }, (recoltes) => {
+  let vues: string | null = null;
+  return porte.surveiller<LigneLocale>({ sql: SQL_RECOLTES, parametres: [fermeId, depuis], tables: ['evenement'] }, (recoltes) => {
     const signature = JSON.stringify(recoltes);
     if (signature === vues) return;
     vues = signature;
-    emettre(recoltes);
+    surCultures({ ...construireCultures({ ...lignes, recoltes }), aujourdhui: jourCourant() });
   });
 }
