@@ -152,7 +152,7 @@ class Plante {
   }
 
   /** Une feuille ronde et lobée (concombre, courgette, kiwi, fraisier) : un éventail de `n` lobes autour de sa nervure, un peu en coupe. */
-  palme(o: Organe & { readonly centre: V3; readonly az: number; readonly r: number; readonly pente: number; readonly n: number; readonly creux?: number; readonly t0?: V3; readonly t1?: V3 }): this {
+  palme(o: Organe & { readonly centre: V3; readonly az: number; readonly r: number; readonly pente: number; readonly n: number; readonly creux?: number; readonly etroit?: number; readonly t0?: V3; readonly t1?: V3 }): this {
     const u: V3 = [Math.cos(o.az) * Math.cos(o.pente), Math.sin(o.pente), Math.sin(o.az) * Math.cos(o.pente)];
     const v: V3 = [-Math.sin(o.az), 0, Math.cos(o.az)];
     const haut0 = unite(croix(v, u));
@@ -161,7 +161,7 @@ class Plante {
     const bord = (i: number): readonly [V3, V3, V3] => {
       const a = Math.PI * (-0.86 + (1.72 * i) / o.n);
       const r = o.r * (i % 2 === 0 ? 1 : 1 - (o.creux ?? 0.22)) * (0.82 + 0.18 * Math.cos(a));
-      const p = plus(plus(plus(o.centre, u, r * Math.cos(a)), v, r * Math.sin(a)), haut, o.r * (i % 2 === 0 ? -0.12 : 0.1));
+      const p = plus(plus(plus(o.centre, u, r * Math.cos(a)), v, r * Math.sin(a) * (o.etroit ?? 1)), haut, o.r * (i % 2 === 0 ? -0.12 : 0.1));
       return [p, plus(plus(nc, u, 0.35 * Math.cos(a)), v, 0.35 * Math.sin(a)), o.t1 ?? CLAIR];
     };
     const c: readonly [V3, V3, V3] = [o.centre, nc, o.t0 ?? [0.82, 0.88, 0.74]];
@@ -234,22 +234,36 @@ const BOIS: V3 = [0.32, 0.2, 0.11];
 
 /** `b` : vrai en « Belle » ; sinon la même plante avec moins de feuilles et de facettes. */
 const CONSTRUCTEURS: Readonly<Record<Silhouette, (p: Plante, b: boolean) => void>> = {
-  /** Palissée sur sa ficelle : de longues feuilles découpées qui retombent, des grappes de fruits, les plus basses mûres d'abord. */
+  /** Palissée sur sa ficelle : des feuilles composées de folioles dentées, des grappes de fruits de 7 cm, les plus basses mûres d'abord. */
   tomate: (p, b) => {
     const h = suite(11);
     p.tige({ sorte: PARTIE.bois, a: [0, 0, 0], b: [0, 1.04, 0], r0: 0.012, r1: 0.012, t0: FICELLE });
     p.tige({ a: [0, 0, 0], b: [0, 0.97, 0], r0: 0.035, r1: 0.016, t0: [0.62, 0.78, 0.5], t1: [0.95, 1, 0.7] });
-    const n = b ? 15 : 9;
+    const n = b ? 9 : 8;
     for (let i = 0; i < n; i += 1) {
       const s = i / (n - 1);
       const az = i * OR;
       const l = 0.52 * (1 - 0.4 * s) * (0.9 + 0.2 * h());
       const o = { ancre: [0, 0.1 + 0.86 * s, 0] as V3, seuil: i < 3 ? 0 : 0.55 * s, metres: true };
       const e0 = 0.55 + 0.35 * s;
-      // La feuille composée : son axe large et retombant, et deux paires de folioles de chaque côté.
-      p.feuille({ ...o, az, l, w: 0.12, e0, e1: -0.75, n: 2, ventre: 0.72, base: 0.1 });
-      for (const [q, k] of b ? ([[0.38, 0.75], [0.62, 0.62]] as const) : ([[0.45, 0.9]] as const)) {
-        for (const c of [-1, 1]) p.feuille({ ...o, part: [Math.cos(az) * l * q * 0.9, l * q * 0.32, Math.sin(az) * l * q * 0.9], az: az + c * 1.05, l: 0.29 * k * (1.15 - 0.3 * s), w: 0.085 * k, e0: 0.25, e1: -0.7, n: b ? 2 : 1, ventre: 0.4, base: b ? 0.35 : 1 });
+      if (b) {
+        // T130 : la feuille composée, un pétiole fin et cinq folioles découpées (14 à 20 cm) : aucun grand aplat au premier plan.
+        p.feuille({ ...o, az, l, w: 0.007, e0, e1: -0.75, n: 1, base: 1 });
+        for (const [q, cote] of [[0.45, -1], [0.45, 1], [0.76, -1], [0.76, 1], [1, 0]] as const) {
+          const el = e0 + ((-0.75 - e0) * q) / 2;
+          const r = 0.085 * (1.05 - 0.3 * s) * (cote === 0 ? 1.1 : 1);
+          const d = l * q * Math.cos(el);
+          const lateral = cote * r * 0.6;
+          const centre: V3 = [Math.cos(az) * d - Math.sin(az) * lateral, l * q * Math.sin(el), Math.sin(az) * d + Math.cos(az) * lateral];
+          p.palme({ ...o, centre, az: az + cote * 0.9, r, pente: -0.35 - 0.35 * h(), n: 5, creux: 0.16, etroit: 0.66, t0: [0.62, 0.68, 0.56], t1: [1.02 + 0.14 * h(), 1.08, 0.9] });
+        }
+      } else {
+        // De loin : le pétiole et deux folioles plus larges, sans grand aplat non plus.
+        p.feuille({ ...o, az, l, w: 0.007, e0, e1: -0.75, n: 1, base: 1 });
+        for (const c of [-1, 1]) {
+          const d = l * 0.7 * Math.cos(e0 * 0.4);
+          p.palme({ ...o, centre: [Math.cos(az) * d - Math.sin(az) * c * 0.07, l * 0.7 * Math.sin(e0 * 0.4), Math.sin(az) * d + Math.cos(az) * c * 0.07], az: az + c * 0.9, r: 0.13 * (1.1 - 0.3 * s), pente: -0.6, n: 4, creux: 0.16, etroit: 0.6, t0: [0.62, 0.68, 0.56], t1: [1.08, 1.08, 0.9] });
+        }
       }
     }
     const grappes = b ? 4 : 3;
@@ -257,11 +271,12 @@ const CONSTRUCTEURS: Readonly<Record<Silhouette, (p: Plante, b: boolean) => void
       const y = 0.16 + (0.6 * g) / (grappes - 1);
       const az = g * OR + 0.9;
       const o = { ancre: [Math.cos(az) * 0.08, y, Math.sin(az) * 0.08] as V3, metres: true, retard: g / grappes, seuil: 0.2 };
-      for (let k = 0; k < (b ? 4 : 2); k += 1) {
-        const c: V3 = [Math.cos(az) * (0.13 + 0.035 * (k % 2)) - Math.sin(az) * 0.06 * ((k % 3) - 1), -0.075 * k, Math.sin(az) * (0.13 + 0.035 * (k % 2)) + Math.cos(az) * 0.06 * ((k % 3) - 1)];
-        p.boule({ ...o, sorte: PARTIE.fruit, centre: c, r: [0.05, 0.044, 0.05], seg: b ? 6 : 4, bandes: b ? 3 : 2 });
+      for (let k = 0; k < (b ? (g === 0 ? 3 : 2) : 2); k += 1) {
+        const c: V3 = [Math.cos(az) * (0.12 + 0.035 * (k % 2)) - Math.sin(az) * 0.055 * (k - 1), -0.058 * k, Math.sin(az) * (0.12 + 0.035 * (k % 2)) + Math.cos(az) * 0.055 * (k - 1)];
+        // T130 : 7 cm (6 à 8 avec la taille tirée pour le plant), ronds de près.
+        p.boule({ ...o, sorte: PARTIE.fruit, centre: c, r: [b ? 0.036 : 0.035, 0.035, b ? 0.036 : 0.035], seg: b ? 7 : 5, bandes: b ? 4 : 2 });
       }
-      p.palme({ ...o, sorte: PARTIE.fleur, ancre: [Math.cos(az) * 0.1, Math.min(0.97, y + 0.2), Math.sin(az) * 0.1], centre: [Math.cos(az) * 0.12, 0, Math.sin(az) * 0.12], az, r: 0.03, pente: 0.2, n: b ? 5 : 2, t0: [0.95, 0.6, 0.05], t1: JAUNE_FLEUR });
+      p.palme({ ...o, sorte: PARTIE.fleur, ancre: [Math.cos(az) * 0.1, Math.min(0.97, y + 0.2), Math.sin(az) * 0.1], centre: [Math.cos(az) * 0.12, 0, Math.sin(az) * 0.12], az, r: 0.024, pente: 0.2, n: b ? 3 : 2, t0: [0.95, 0.6, 0.05], t1: JAUNE_FLEUR });
     }
   },
 
