@@ -621,3 +621,11 @@ Réponse (2026-12-21) : « magasin plus tard, tu mettras des aléatoires pour le
 ### Q67 — Tes arbres, bassins et cours : le fichier de plan (posée le 2026-12-22)
 
 L'appli sait maintenant importer les arbres, les bassins et les cours (T111). Le relevé de ta ferme (171 arbres, 3 bassins, 3 cours) a été fait dans une autre conversation : la boucle n'a pas ce fichier. Peux-tu demander là-bas un fichier au format de `docs/plan-prepare.md`, avec les clés `arbres` et `surfaces`, puis l'importer (« Ajouter → Importer un plan ») ? Garde les bâtiments dans le fichier : l'import s'en sert pour se caler, sans rien recréer.
+
+### Q68 — Hangars, station Nero, position de l'équipe (posée le 2026-12-24)
+
+1. **Hangars et séchoirs (T147)** : la photo où ils sont encadrés n'est pas arrivée. Peux-tu la renvoyer, en disant lequel est lequel, la hauteur, et les côtés ouverts ? Elle ne sera pas mise dans le dépôt, qui est public.
+2. **Nero (T106)** : c'est la station qui pilote l'irrigation. Sa marque et son modèle, ou le lien vers la documentation de son API ? Reste vrai par défaut : la station ou ton application envoie, Planifications ne pilote aucune vanne. Ni clé ni mot de passe ici.
+3. **Position de l'équipe (T150)** : d'accord pour un point en direct pendant le travail seulement, que le salarié peut couper, sans trajet gardé, et après les avoir informés ? Une appli web ne connaît la position que lorsqu'elle est ouverte.
+
+**Réponse au point 3 (2026-12-24)** : oui ; l'équipe, c'est aussi Théophane, son frère et son père, et chacun le saura en utilisant l'application. Points 1 et 2 ouverts (il cherche la photo).
