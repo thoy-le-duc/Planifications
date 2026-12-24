@@ -1,14 +1,12 @@
 /**
- * T154 (relecture critique) — défaire ou dater autrement un arrachage bien après coup, retrouver l'autre partie
- * d'une plantation séparée, et ne jamais planter après une campagne ou une récolte. Pur.
- *   memeOrigine(a, b) : deux parties d'une même saisie, encore identiques (espèce, variété, date, précision). Leurs
- *     occupations gardent l'identifiant reçu avec la plantation d'origine (UUID v7, horodaté) : c'est le lien.
- *   annulerArrachage(partie, origineId | null) ; corrigerDateArrachage(partie, date).
- *   corrigerPlantation({ …, campagnes?, recoltes? }) : 'apres_campagne' (annee), 'apres_recolte' (le).
+ * T154 (relecture critique) — défaire ou dater autrement un arrachage bien après coup, et ne jamais planter après
+ * une campagne ou une récolte. Pur. annulerArrachage(partie) la rouvre telle quelle, à part : deux plantations ne se
+ * réunissent jamais par déduction (contre-relecture : des plants seraient perdus). corrigerDateArrachage(partie, date).
+ * corrigerPlantation({ …, campagnes?, recoltes? }) : 'apres_campagne' (annee), 'apres_recolte' (le).
  */
 import { describe, expect, it } from 'vitest';
 import { creerGenerateurId } from '../domaine/index.ts';
-import { annulerArrachage, arracherPlantation, corrigerDateArrachage, corrigerPlantation, memeOrigine, preparerPlantation } from './index.ts';
+import { annulerArrachage, arracherPlantation, corrigerDateArrachage, corrigerPlantation, preparerPlantation } from './index.ts';
 
 const generateur = (instant: number) => {
   const nouvel = creerGenerateurId({ horloge: () => instant, aleatoire: (n) => Uint8Array.from({ length: n }, () => Math.floor(Math.random() * 256)) });
@@ -26,28 +24,12 @@ function separer(p: ReturnType<typeof planter>, instant = T + 86_400_000) {
   return { origine: { plantation: p.plantation, occupations: occ.slice(1) }, arrachee: { plantation: r.nouvelle as L, occupations: occ.slice(0, 1) } };
 }
 
-describe('T154 : l’autre partie d’une plantation', () => {
-  it('retrouvée après la séparation, dans les deux sens ; plus si l’une est corrigée', () => {
-    const { origine, arrachee } = separer(planter(T));
-    expect([memeOrigine(arrachee, origine), memeOrigine(origine, arrachee)]).toEqual([true, true]);
-    expect(memeOrigine(arrachee, { ...origine, plantation: { ...origine.plantation, date_plantation: '2020-01-01' } })).toBe(false);
-    expect(memeOrigine(arrachee, { ...origine, plantation: { ...origine.plantation, supprime_le: 'x' } })).toBe(false);
-  });
-  it('une autre plantation identique, saisie un autre jour, ou de l’autre ferme : jamais prise pour elle', () => {
-    const { arrachee } = separer(planter(T));
-    expect(memeOrigine(arrachee, planter(T + 3_600_000))).toBe(false);
-    const { origine } = separer(planter(T));
-    expect(memeOrigine(arrachee, { ...origine, plantation: { ...origine.plantation, ferme_id: 'autre' } })).toBe(false);
-  });
-});
-
 describe('T154 : défaire ou redater un arrachage', () => {
-  it('réunie à l’origine, ou rouverte seule', () => {
+  it('rouverte telle quelle, à part', () => {
     const { origine, arrachee } = separer(planter(T));
     const id = arrachee.occupations[0]?.id;
-    expect(annulerArrachage(arrachee, String(origine.plantation.id))).toEqual({ ok: true, occupations: [{ id, plantation_id: origine.plantation.id, reel_au: null }] });
-    expect(annulerArrachage(arrachee, null)).toEqual({ ok: true, occupations: [{ id, plantation_id: arrachee.plantation.id, reel_au: null }] });
-    expect(annulerArrachage(origine, null)).toEqual({ ok: false, erreur: 'pas_arrachee' });
+    expect(annulerArrachage(arrachee)).toEqual({ ok: true, occupations: [{ id, reel_au: null }] });
+    expect(annulerArrachage(origine)).toEqual({ ok: false, erreur: 'pas_arrachee' });
   });
   it('autre date : la plantation et ses planches ; avant la plantation, impossible ou pas arrachée : refusé', () => {
     const { origine, arrachee } = separer(planter(T));

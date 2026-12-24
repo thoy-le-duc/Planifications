@@ -4,8 +4,9 @@
  *   « Annuler l’arrachage » → [data-testid="annuler-arrachage"] : [data-testid="planches-rouvertes"], bouton
  *     « Oui, annuler l’arrachage » ; place reprise depuis : [data-testid="place-reprise"], bouton bloqué ;
  *   « Corriger la date d’arrachage » → [data-testid="corriger-arrachage"] : « Date d’arrachage », « Enregistrer la date ».
- * « Corriger » une plantation dont une partie est arrachée → [data-testid="autre-partie"] : « Corriger aussi
- * l’autre partie » ou « Seulement celle-ci », à choisir dès que la date ou la variété change. Une transaction.
+ * « Annuler l’arrachage » rouvre toujours la partie arrachée à part, avec ses attributs : rien n'est réuni.
+ * « Corriger » la date ou la variété → [data-testid="plantations-semblables"] : celles de même espèce, variété et
+ * année dans la même zone, à cocher pour les corriger aussi, rien de coché d'avance. Une transaction.
  */
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -64,6 +65,7 @@ async function ouvrir(i: number, action: string, formulaire: string): Promise<HT
 }
 const plantations = () => b.base.lireDirect<Ligne>('SELECT * FROM plantation WHERE espece_id = ? AND supprime_le IS NULL ORDER BY date_arrachage', [A.asperge]);
 const occupations = () => b.base.lireDirect<Ligne>('SELECT o.* FROM occupation o JOIN plantation p ON p.id = o.plantation_id WHERE p.espece_id = ? AND o.supprime_le IS NULL ORDER BY o.emplacement_id', [A.asperge]);
+const semblable = () => zone('plantations-semblables')?.querySelector<HTMLElement>('input[type="checkbox"]') ?? conteneur;
 async function reprendre(emplacement: string): Promise<void> {
   await b.base.writeTransaction(async (tx) => {
     const [serie] = await tx.getAll<{ id: string }>('SELECT id FROM serie WHERE ferme_id = ? LIMIT 1', [FERME]);
@@ -72,19 +74,19 @@ async function reprendre(emplacement: string): Promise<void> {
 }
 
 describe('T154 : annuler un arrachage bien après', () => {
-  it('une partie : les planches sont nommées, elle rejoint l’origine ; « Annuler » la sépare de nouveau', async () => {
+  it('une partie : les planches sont nommées, elle rouvre à part ; « Annuler » l’arrache de nouveau', async () => {
     await arracher([0, 1]);
     const f = await ouvrir(0, 'Annuler l’arrachage', 'annuler-arrachage');
     const dit = texte(zone('planches-rouvertes'));
     expect(['A-01', 'A-02', 'A-03'].map((c) => dit.includes(c))).toEqual([true, true, false]);
     expect(b.transactions()).toBe(0);
     await toucher(bouton('Oui, annuler l’arrachage', f));
-    await attendre(() => plantations().length === 1, 'réunie');
+    await attendre(() => plantations().every((p) => p.date_arrachage === null), 'rouverte');
     expect(b.transactions()).toBe(1);
-    expect(plantations()[0]).toMatchObject({ id, date_arrachage: null, nombre_plants: 300 });
-    expect(occupations().map((o) => [o.plantation_id, o.reel_au])).toEqual(Array(3).fill([id, null]));
+    expect(plantations().map((p) => [p.id === id, p.nombre_plants]).sort()).toEqual([[false, null], [true, 300]]);
+    expect(occupations().map((o) => [o.plantation_id === id, o.reel_au])).toEqual([[false, null], [false, null], [true, null]]);
     await toucher(bouton('Annuler', conteneur));
-    await attendre(() => plantations().length === 2, 'séparée de nouveau');
+    await attendre(() => plantations().some((p) => p.date_arrachage === ARRACHAGE), 'arrachée de nouveau');
     expect(occupations().map((o) => o.reel_au)).toEqual([ARRACHAGE, ARRACHAGE, null]);
     verifierOrdres(b);
   });
@@ -96,11 +98,11 @@ describe('T154 : annuler un arrachage bien après', () => {
     expect(occupations().map((o) => o.reel_au)).toEqual([null, null, null]);
   });
 
-  it('l’origine a changé depuis : la partie arrachée rouvre seule, et l’écran le dit', async () => {
+  it('l’origine a changé depuis : la partie arrachée rouvre telle qu’elle était, et l’écran le dit', async () => {
     await arracher([0]);
     await b.porte.ecrireEnsemble((await preparerCorrection(b.porte, id, { datePlantation: '2020-01-01', precisionDate: 'annee' }, JOUR)).ordres);
     const f = await ouvrir(0, 'Annuler l’arrachage', 'annuler-arrachage');
-    expect(texte(f)).toMatch(/à part/);
+    expect(texte(f)).toMatch(/de nouveau en place/);
     await toucher(bouton('Oui, annuler l’arrachage', f));
     await attendre(() => plantations().every((p) => p.date_arrachage === null), 'rouverte');
     expect(plantations().map((p) => p.date_plantation).sort()).toEqual(['2019-01-01', '2020-01-01']);
@@ -175,13 +177,12 @@ describe('T154 : corriger la date d’arrachage', () => {
 });
 
 describe('T154 : corriger une plantation séparée', () => {
-  it('l’autre partie est dite ; « Corriger aussi l’autre partie » : même lot, et « Annuler » rend les deux', async () => {
+  it('la partie arrachée est montrée ; cochée : même lot, et « Annuler » rend les deux', async () => {
     await arracher([0]);
     const f = await ouvrir(1, 'Corriger', 'corriger-plantation');
-    expect(texte(zone('autre-partie'))).toContain('A-01');
     await remplir(champ('Année de plantation', f), '2020');
-    expect(desactive(bouton('Enregistrer la correction', f))).toBe(true);
-    await toucher(bouton('Corriger aussi l’autre partie', f));
+    expect(texte(zone('plantations-semblables'))).toMatch(/A-01.*arrachée le 10\/09\/2026/i);
+    await toucher(semblable());
     await toucher(bouton('Enregistrer la correction', f));
     await attendre(() => plantations().every((p) => p.date_plantation === '2020-01-01'), 'corrigées');
     expect(b.transactions()).toBe(1);
@@ -192,13 +193,13 @@ describe('T154 : corriger une plantation séparée', () => {
     await attendre(() => plantations().every((p) => p.date_plantation === '2019-01-01'), 'annulées');
   });
 
-  it('« Seulement celle-ci » : l’autre ne bouge pas ; une date après son arrachage bloque les deux', async () => {
+  it('pas cochée : l’autre ne bouge pas ; cochée, une date après son arrachage bloque les deux', async () => {
     await arracher([0]);
     const f = await ouvrir(1, 'Corriger', 'corriger-plantation');
     await remplir(champ('Ou le jour exact, si vous le savez', f), '2026-09-20');
-    await toucher(bouton('Corriger aussi l’autre partie', f));
+    await toucher(semblable());
     expect(desactive(bouton('Enregistrer la correction', f))).toBe(true);
-    await toucher(bouton('Seulement celle-ci', f));
+    await toucher(semblable());
     await toucher(bouton('Enregistrer la correction', f));
     await attendre(() => plantations().some((p) => p.date_plantation === '2026-09-20'), 'corrigée');
     expect(plantations().map((p) => p.date_plantation).sort()).toEqual(['2019-01-01', '2026-09-20']);

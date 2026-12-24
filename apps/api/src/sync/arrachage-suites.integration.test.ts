@@ -133,15 +133,13 @@ decrireAvecBase('T154')('T154 : POST /sync/upload, suites', { timeout: 30_000 },
     expect(await envoyer(equipier, [patch(p, { date_arrachage: null }), patch(o1, { plantation_id: p.id, reel_au: null }), patch(o2, { reel_au: null }), patch(o3, { reel_au: null }), supprimer(p2)])).toEqual([]);
   });
 
-  it('annuler l’arrachage bien après, puis le refaire, dans l’ordre du téléphone ; redater', async () => {
+  it('redater un arrachage, le rouvrir à part bien après, puis l’arracher de nouveau, dans l’ordre du téléphone', async () => {
     const { p, occ } = await creer();
     const { p2, lot } = separer(p, occ[0]);
     expect(await envoyer(equipier, lot)).toEqual([]);
     expect(await envoyer(equipier, [patch(occ[0], { reel_au: '2026-12-05' }), patch(p2, { date_arrachage: '2026-12-05' })])).toEqual([]);
-    expect(await envoyer(equipier, [patch(occ[0], { plantation_id: p.id, reel_au: null }), supprimer(p2)])).toEqual([]);
-    expect(await envoyer(equipier, [patch(p2, { supprime_le: null }), patch(occ[0], { plantation_id: p2.id, reel_au: '2026-12-05' })])).toEqual([]);
-    // Rouverte seule.
     expect(await envoyer(equipier, [patch(occ[0], { reel_au: null }), patch(p2, { date_arrachage: null })])).toEqual([]);
+    expect(await envoyer(equipier, [patch(p2, { date_arrachage: '2026-12-05' }), patch(occ[0], { reel_au: '2026-12-05' })])).toEqual([]);
   });
 
   it('une date de plantation après une campagne existante : refusée en bloc ; la même année passe', async () => {
