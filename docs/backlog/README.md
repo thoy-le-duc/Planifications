@@ -280,7 +280,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T135](T135-ouverture-sans-accroc.md) | La 3D s'ouvre sans accroc : décor posé au calme, une pièce à la fois | T133 | fait |
 | [T136](T136-changer-qualite.md) | Changer de qualité en pleine 3D ne délave plus l'image | T122b | fait |
 | [T137](T137-image-dessinee-deux-fois.md) | 3D : images trop chères, image dessinée deux fois, rarement (1re partie fusionnée, PR #359) | T135, T136 | à faire (suite) |
-| [T142](T142-plantations-perennes.md) | Plantations pérennes à l'écran et à la voix (« les 13 rangs à droite en X, le reste en Y ») — **critique** | T105, T119 | à faire |
+| [T142](T142-plantations-perennes.md) | Plantations pérennes à l'écran et à la voix (« les 13 rangs à droite en X, le reste en Y ») — **critique** | T105, T119 | fait |
 | [T146](T146-fraises-hors-sol-vivantes.md) | Fraises : hors-sol visible, stades, la récolte se voit | T130 | à faire |
 | [T154](T154-corriger-arracher-perenne.md) | Pérennes : corriger l'année, arracher tout ou partie — **critique** | T142 | à faire |
 | [T152](T152-planche-en-gouttiere.md) | Déclarer des fraises hors-sol sans rien perdre (planche → gouttière) — **critique** | T146 | à faire |
