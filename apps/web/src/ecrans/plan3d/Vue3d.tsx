@@ -32,11 +32,11 @@ import { avanceAuDepart, boiteDe, cadrage, demarrerVol, empriseDe, poseAu, point
 import { vueOuverture } from './vue-ouverture.ts';
 import { imageANoter } from './balancement.ts';
 import { opaciteBache, piecesDetail, serreAutour } from './detail-abris.ts';
-import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limitesDeBandes } from './formes.ts';
+import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limitesDeBandes, rayonArceau } from './formes.ts';
 import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
 import type { Lumiere } from './lumiere.ts';
 import { ASPHALTE, BACHE, GRAVIER, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
-import { geometrieTerrain, repeindrePlanches } from './terrain-3d.ts';
+import { geometrieTerrain, repeindreHerbe, repeindrePlanches, saisonDe } from './terrain-3d.ts';
 import { useQualite3d } from './qualite-hook.ts';
 import { cleMatiereBache, fixerCielReflete, matiereBache, matiereSol } from './matieres-3d.ts';
 import { RenduToile, useToile3d } from './toile-3d.ts';
@@ -335,7 +335,7 @@ const temporaire = new Object3D();
  * les limites entre les bandes d'une serre (T86), et en « Belle » l'occlusion douce au pied des bâtiments. Un seul appel de dessin.
  * La terre d'une planche qui change d'état est repeinte seule : le terrain n'est pas recalculé pendant le déroulé.
  */
-function Sol({ scene, semaine, rayon, centre, occlusion, ombres, familles }: { readonly familles: boolean; readonly scene: Scene; readonly semaine: Scene; readonly rayon: number; readonly centre: Point3; readonly occlusion: boolean; readonly ombres: boolean }) {
+function Sol({ scene, semaine, lundi, rayon, centre, occlusion, ombres, familles }: { readonly familles: boolean; readonly scene: Scene; readonly semaine: Scene; readonly lundi: string | undefined; readonly rayon: number; readonly centre: Point3; readonly occlusion: boolean; readonly ombres: boolean }) {
   const invalider = useThree((s) => s.invalidate);
   const occupees = new Set<string>();
   // T122a : au naturel, pas de liseré sombre autour d'une planche cultivée : le vert suffit à la dire occupée.
@@ -361,6 +361,12 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres, familles }: { r
     repeindrePlanches(geometrie, scene.volumes.flatMap((v, i) => (v.placee ? [cle[i] === '1'] : [])));
     invalider();
   }, [geometrie, scene.volumes, cle, invalider]);
+  // T130 : l'herbe suit la saison ; rien n'est repeint tant qu'elle ne change pas.
+  const saison = saisonDe(lundi);
+  useLayoutEffect(() => {
+    repeindreHerbe(geometrie, saison);
+    invalider();
+  }, [geometrie, saison, invalider]);
   useLayoutEffect(() => {
     invalider();
     return () => {
@@ -507,7 +513,8 @@ function Batiments({ scene, toiture, couleurs = null, ombres = false }: { readon
   const bachees = useMemo(() => serres.filter((b) => !estEnVerre(b)), [serres]);
   const nefs = bachees.flatMap(pansDe).length;
   const arceaux = bachees.flatMap((b) => pansDe(b).flatMap((p) => arceauxDuPan(b, p))).length;
-  const formes = useMemo(() => ({ arceau: geometrieArceau(ombres ? 20 : 8), bache: geometrieBacheFermee(ombres ? 24 : 10), murs: geometrieMurs(), mursBatis: geometrieMursBatis(), toit: geometrieToitJeu() }), [ombres]);
+  const rayonTube = rayonArceau(bachees.flatMap((b) => pansDe(b).map((p) => p.largeur)));
+  const formes = useMemo(() => ({ arceau: geometrieArceau(ombres ? 20 : 8, rayonTube), bache: geometrieBacheFermee(ombres ? 24 : 10), murs: geometrieMurs(), mursBatis: geometrieMursBatis(), toit: geometrieToitJeu() }), [ombres, rayonTube]);
   useEffect(
     () => () => {
       for (const g of Object.values(formes)) g.dispose();
@@ -521,7 +528,7 @@ function Batiments({ scene, toiture, couleurs = null, ombres = false }: { readon
   const mStructure = useRef<InstancedMesh>(null);
   // T122c : à pied, les portes de la serre où l'on est (ou que l'on approche) sont ouvertes.
   const [ouverte, setOuverte] = useState<string | null>(null);
-  const structure = useMemo(() => [...piecesDeStructure(serres), ...piecesDetail(serres, ouverte)], [serres, ouverte]);
+  const structure = useMemo(() => [...piecesDeStructure(serres, ouverte), ...piecesDetail(serres, ouverte)], [serres, ouverte]);
   // T102 : la bâche s'éclaircit quand la caméra approche (sauf sous le filtre « Serres », qui a besoin d'une teinte lisible).
   const matBache = useRef<(MeshStandardMaterial & MeshLambertMaterial) | null>(null);
   const mToits = useRef<InstancedMesh>(null);
@@ -1925,7 +1932,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     flushSync(() => r.render(
       <GardeErreur surErreur={surErreur}>
         <Lumieres lumiere={lumiere} rayon={portee} centre={centre} ombres={qualite.parametres.ombres} definition={qualite.parametres.definitionOmbres} />
-        <Sol familles={familles} scene={geometrie} semaine={scene} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
+        <Sol familles={familles} scene={geometrie} semaine={scene} lundi={lundi} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
         <Batiments scene={batimentsDessines ?? geometrie} toiture={toiture} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
         <Panneaux panneaux={routesSimples} couleur={ASPHALTE} />
         <Panneaux panneaux={cheminsSimples} couleur={GRAVIER} />
