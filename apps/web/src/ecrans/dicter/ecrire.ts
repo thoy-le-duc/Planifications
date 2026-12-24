@@ -1,6 +1,6 @@
 /**
  * T105 — « Valider » : toutes les écritures d'une dictée en UNE transaction, préparées par les chemins
- * existants (série de T12, plantation pérenne de T142, « Fait » et récolte de T13), source 'voix'. Tout ou rien ; « Annuler » de même.
+ * existants (série de T12, plantation pérenne de T142, arrachage de T154, « Fait » et récolte de T13), source 'voix'. Tout ou rien ; « Annuler » de même.
  */
 import type { OrdreEcriture, PorteDonnees, VerificationEcriture } from '@planif/sync';
 import {
@@ -15,7 +15,7 @@ import {
 } from '../aujourdhui/ecritures.ts';
 import type { Culture } from '../aujourdhui/calculs.ts';
 import { ordresSuppression, preparerCreation } from '../serie/ecritures.ts';
-import { ordresPlantation, ordresSuppressionPlantation } from '../plantation/ecritures.ts';
+import { ordresPlantation, ordresSuppressionPlantation, preparerArrachages, type Changement, type DemandeArrachage } from '../plantation/ecritures.ts';
 import type { Ecriture } from './analyse.ts';
 import type { Preuve } from './attente.ts';
 
@@ -31,6 +31,7 @@ export class EcritureIncertaine extends Error {}
 class Lot {
   readonly series: string[] = [];
   readonly plantations: string[] = [];
+  arrachage: (Changement & { readonly arracheeId: string | null }) | null = null;
   readonly saisies: { readonly id: string; readonly ctx: ContexteEcriture }[] = [];
   private readonly ordres: OrdreEcriture[] = [];
   private readonly verifications: VerificationEcriture[] = [];
@@ -51,9 +52,9 @@ class Lot {
 }
 
 /** Le lot est-il dans la base ? Une transaction : une seule de ses lignes suffit à le dire. Base muette : EcritureIncertaine. */
-export async function estEcrit(porte: PorteDonnees, { table, id }: Preuve): Promise<boolean> {
+export async function estEcrit(porte: PorteDonnees, { table, id, arrachee }: Preuve): Promise<boolean> {
   try {
-    return (await porte.lire(`SELECT id FROM ${table} WHERE id = ?`, [id])).length > 0;
+    return (await porte.lire(`SELECT id FROM ${table} WHERE id = ?${arrachee === true ? ' AND date_arrachage IS NOT NULL' : ''}`, [id])).length > 0;
   } catch (cause) {
     throw new EcritureIncertaine('écriture incertaine', { cause });
   }
@@ -63,6 +64,7 @@ async function preparer(porte: PorteDonnees, fermeId: string, lignes: readonly E
   const lot = new Lot();
   const series = { porte, fermeId, maintenant: () => new Date() };
   const articles = new Map<string, string>();
+  const arrachages: DemandeArrachage[] = [];
   for (const { date, ecritures } of lignes) {
     const ctx: ContexteEcriture = { porte, fermeId, aujourdhui: date, source: 'voix' };
     for (const e of ecritures) {
@@ -81,6 +83,9 @@ async function preparer(porte: PorteDonnees, fermeId: string, lignes: readonly E
           lot.ajouterOrdres(ordres);
           break;
         }
+        case 'arrachage':
+          arrachages.push(...e.arrachages);
+          break;
         case 'fait':
           lot.ajouterSaisie(ctx, preparerFait(ctx, e.culture, e.etape));
           break;
@@ -95,6 +100,11 @@ async function preparer(porte: PorteDonnees, fermeId: string, lignes: readonly E
         }
       }
     }
+  }
+  // Ensemble : deux lignes peuvent arracher deux parties de la même plantation.
+  if (arrachages.length > 0) {
+    lot.arrachage = await preparerArrachages(porte, arrachages);
+    lot.ajouterOrdres(lot.arrachage.ordres);
   }
   return lot;
 }
@@ -113,6 +123,7 @@ async function defaire(porte: PorteDonnees, fermeId: string, fait: Lot): Promise
   }
   for (const id of fait.series) lot.ajouterOrdres(await ordresSuppression({ porte, fermeId, maintenant: () => new Date() }, id));
   for (const id of fait.plantations) lot.ajouterOrdres(await ordresSuppressionPlantation(porte, id));
+  if (fait.arrachage !== null) lot.ajouterOrdres(await fait.arrachage.retablir());
   await lot.ecrire(porte);
 }
 
@@ -123,8 +134,12 @@ async function defaire(porte: PorteDonnees, fermeId: string, fait: Lot): Promise
  */
 export async function ecrireDictee(porte: PorteDonnees, fermeId: string, lignes: readonly EcrituresLigne[], avant: (preuve: Preuve) => void): Promise<() => Promise<void>> {
   const lot = await preparer(porte, fermeId, lignes);
-  const preuve: Preuve =
-    lot.series[0] !== undefined ? { table: 'serie', id: lot.series[0] } : lot.plantations[0] !== undefined ? { table: 'plantation', id: lot.plantations[0] } : { table: 'evenement', id: lot.saisies[0]?.id ?? '' };
+  const preuve = ((): Preuve => {
+    if (lot.series[0] !== undefined) return { table: 'serie', id: lot.series[0] };
+    if (lot.plantations[0] !== undefined) return { table: 'plantation', id: lot.plantations[0] };
+    if (lot.saisies[0] === undefined && lot.arrachage?.arracheeId != null) return { table: 'plantation', id: lot.arrachage.arracheeId, arrachee: true };
+    return { table: 'evenement', id: lot.saisies[0]?.id ?? '' };
+  })();
   avant(preuve);
   try {
     await lot.ecrire(porte);
