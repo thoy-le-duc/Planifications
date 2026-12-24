@@ -14,7 +14,7 @@ const CLE_ATTENTE = CLE_PHRASES_DICTEES;
 
 /** Première ligne écrite pour une phrase : présente dans la base, la phrase est déjà notée. */
 export interface Preuve {
-  readonly table: 'serie' | 'evenement';
+  readonly table: 'serie' | 'evenement' | 'plantation';
   readonly id: string;
 }
 
@@ -72,7 +72,7 @@ function phrase(v: unknown): PhraseGardee | null {
     jour: p.jour,
     ici: typeof ici.id === 'string' && typeof ici.nom === 'string' ? { id: ici.id, nom: ici.nom } : null,
     automatique: p.automatique === true,
-    ...(typeof preuve.id === 'string' && (preuve.table === 'serie' || preuve.table === 'evenement') ? { preuve: { table: preuve.table, id: preuve.id } } : {}),
+    ...(typeof preuve.id === 'string' && (preuve.table === 'serie' || preuve.table === 'evenement' || preuve.table === 'plantation') ? { preuve: { table: preuve.table, id: preuve.id } } : {}),
   };
 }
 
@@ -106,10 +106,10 @@ function ranger(s: StockageDictee, utilisateurId: string, fermeId: string, liste
   }
 }
 
-/** Garde la phrase (à sa place si elle y est déjà) ; vrai si c'est fait. */
+/** Garde la phrase (à sa place si elle y est déjà) ; vrai si elle se relit (un stockage peut perdre l'écriture sans rien dire). */
 export function garderPhrase(s: StockageDictee, utilisateurId: string, fermeId: string, p: PhraseGardee): boolean {
   const liste = phrasesGardees(s, utilisateurId, fermeId);
-  return ranger(s, utilisateurId, fermeId, liste.some((x) => x.id === p.id) ? liste.map((x) => (x.id === p.id ? { ...x, ...p } : x)) : [...liste, p]);
+  return ranger(s, utilisateurId, fermeId, liste.some((x) => x.id === p.id) ? liste.map((x) => (x.id === p.id ? { ...x, ...p } : x)) : [...liste, p]) && phrasesGardees(s, utilisateurId, fermeId).some((x) => x.id === p.id);
 }
 
 export function oublierPhrase(s: StockageDictee, utilisateurId: string, fermeId: string, id: string): void {

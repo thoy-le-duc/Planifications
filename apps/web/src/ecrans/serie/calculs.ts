@@ -41,6 +41,8 @@ export interface EspeceLue {
   readonly nom: string;
   readonly familleId: string;
   readonly delais: DelaisRetour | null;
+  /** T142 : se plante pour des années. */
+  readonly perenne?: boolean;
 }
 
 export interface VarieteLue {
@@ -69,7 +71,7 @@ export interface ItineraireLu {
   readonly parametresTexte: string;
 }
 
-/** Planche ou gouttière (T51) qu'une série peut occuper. */
+/** Planche ou gouttière (T51) qu'une série peut occuper, ou rang (T142) d'une plantation pérenne. */
 export interface PlancheLue {
   readonly id: string;
   readonly code: string;
@@ -105,6 +107,8 @@ export interface Bibliotheque {
   readonly itineraires: readonly ItineraireLu[];
   /** Toutes les planches et gouttières de la ferme (non supprimées), triées par code. */
   readonly planches: readonly PlancheLue[];
+  /** T142 : les rangs, triés par code ; seules les plantations pérennes s'y mettent. */
+  readonly rangs?: readonly PlancheLue[];
   readonly zones: ReadonlyMap<string, string>;
   readonly saisons: readonly SaisonLue[];
   /** Occupations non supprimées, par emplacement. */

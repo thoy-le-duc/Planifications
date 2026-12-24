@@ -3,7 +3,8 @@ import { useId, useState, type ReactNode } from 'react';
 import type { UniteRecolte } from '@planif/core';
 import { designes } from '@planif/core/dictee';
 import { comparerNoms, libelleDate } from '../serie/calculs.ts';
-import { jourDeSemaine, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
+import { ChampDate } from '../plantation/ChampDate.tsx';
+import { estPlantation, jourDeSemaine, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { texteProbleme } from './textes.ts';
 
@@ -14,6 +15,8 @@ export interface ProprietesLigneDictee {
   readonly aujourdhui: string;
   readonly surChange: (l: Partial<Ligne>) => void;
   readonly surRetirer: () => void;
+  /** T142 : première plantation de sa zone comptée « à droite » ou « à gauche » : ce qui se règle pour toute la zone. */
+  readonly cotes?: { readonly droiteVers: 'nord' | 'sud' | null; readonly surInverser: () => void; readonly surDroiteVers: (v: 'nord' | 'sud') => void } | undefined;
 }
 
 const VERBES = { planter: 'Plantation', semer: 'Semis', recolter: 'Récolte', fait: 'Travail fait' } as const;
@@ -51,8 +54,9 @@ function Liste({ nom, valeur, choix, surChoix }: { readonly nom: string; readonl
 
 /** La zone, puis une case par planche. */
 function Planches({ ligne, donnees, surChange }: Pick<ProprietesLigneDictee, 'ligne' | 'donnees' | 'surChange'>) {
-  const { bib } = donnees;
-  const proposees = bib.planches.filter((p) => p.proposee);
+  // T142 : une plantation pérenne va aussi sur des rangs.
+  const toutes = estPlantation(donnees, ligne) ? donnees.plantables.planches : donnees.bib.planches;
+  const proposees = toutes.filter((p) => p.proposee);
   const zones = [...new Map(proposees.map((p) => [p.zoneId, { id: p.zoneId, nom: p.nomZone }])).values()].sort((a, b) => comparerNoms(a.nom, b.nom));
   const [choisie, setChoisie] = useState<string | null>(null);
   const dite = ligne.action.dit.zone === null ? [] : designes(ligne.action.dit.zone, zones, true);
@@ -83,7 +87,7 @@ function Planches({ ligne, donnees, surChange }: Pick<ProprietesLigneDictee, 'li
                   if (e.target.checked) coches.add(p.id);
                   else coches.delete(p.id);
                   // Dans l'ordre des planches ; une planche absente de ce téléphone part avec la correction.
-                  surChange({ ...lieu, emplacementIds: bib.planches.filter((x) => coches.has(x.id)).map((x) => x.id) });
+                  surChange({ ...lieu, emplacementIds: toutes.filter((x) => coches.has(x.id)).map((x) => x.id) });
                 }}
               />
               <span>{p.code}</span>
@@ -163,7 +167,7 @@ function Dates({ ligne, surChange, surSaisie, max }: Pick<ProprietesLigneDictee,
   );
 }
 
-export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, surRetirer }: ProprietesLigneDictee) {
+export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, surRetirer, cotes }: ProprietesLigneDictee) {
   const { bib } = donnees;
   const { type, dit } = ligne.action;
   const [ouverte, setOuverte] = useState(false);
@@ -176,6 +180,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
   const [saisie, setSaisie] = useState(ligne.quantite === null ? '' : String(ligne.quantite).replace('.', ','));
   const idQuantite = useId();
   const a = (p: ReadonlySet<string>): boolean => analyse.problemes.some((x) => p.has(x));
+  const plantation = estPlantation(donnees, ligne);
   const enPlace = type === 'planter' || type === 'semer';
   const varietes = bib.varietes.filter((v) => v.especeId === ligne.especeId).sort((x, y) => comparerNoms(x.nom, y.nom));
   const sans = (...p: readonly string[]) => ligne.aCorriger.filter((x) => !p.includes(x));
@@ -183,7 +188,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
 
   const corrections: ReactNode[] = [];
   const pose = (...p: readonly string[]): boolean => p.some((x) => analyse.problemes.some((y) => y === x));
-  if (ouverte || pose('fait_a_preciser', 'pas_encore_fait')) {
+  if (!plantation && (ouverte || pose('fait_a_preciser', 'pas_encore_fait'))) {
     corrections.push(
       <Question
         key="fait"
@@ -310,7 +315,8 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
       </div>,
     );
   }
-  if (ouverte || entamees.has('lieu') || a(PROBLEMES_LIEU)) {
+  // Rangs est-ouest : deux boutons répondent, la liste des planches reste sous « Corriger ».
+  if (ouverte || entamees.has('lieu') || (a(PROBLEMES_LIEU) && !pose('rangs_est_ouest'))) {
     corrections.push(
       <Planches
         key="planches"
@@ -323,7 +329,40 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
       />,
     );
   }
-  if (ouverte || entamees.has('jour') || a(PROBLEMES_DATE)) {
+  if (plantation && (ouverte || entamees.has('jour') || a(PROBLEMES_DATE))) {
+    const surDate = (date: string, precisionDate: 'annee' | 'jour'): void => {
+      surChange({ date, precisionDate, aCorriger: ligne.aCorriger.filter((p) => !PROBLEMES_DATE.has(p)) });
+    };
+    corrections.push(
+      <div key="dates" className="dicter-choix">
+        {(ligne.action.datesPossibles ?? [])
+          .filter((d) => d <= aujourdhui)
+          .map((d) => (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={d === ligne.date && !a(PROBLEMES_DATE)}
+              onClick={() => {
+                surDate(d, 'jour');
+              }}
+            >
+              {jourDeSemaine(d)}/{d.slice(0, 4)}
+            </button>
+          ))}
+      </div>,
+      <ChampDate
+        key="plantee"
+        classe="dicter-champ"
+        aujourdhui={aujourdhui}
+        valeur={a(PROBLEMES_DATE) ? null : { datePlantation: ligne.date, precisionDate: ligne.precisionDate }}
+        surDate={(d) => {
+          entamer('jour');
+          if (d !== null) surDate(d.datePlantation, d.precisionDate);
+          else surChange({ aCorriger: [...ligne.aCorriger.filter((p) => !PROBLEMES_DATE.has(p)), 'date_incomprise'] });
+        }}
+      />,
+    );
+  } else if (ouverte || entamees.has('jour') || a(PROBLEMES_DATE)) {
     corrections.push(
       <Dates
         key="dates"
@@ -340,7 +379,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
   const bloquee = analyse.problemes.length > 0;
   const enAlerte = bloquee || analyse.alertes.includes('conflit') || analyse.alertes.includes('rotation');
   return (
-    <li data-testid="ligne-dictee" data-cle={ligne.cle} data-type={type} data-problemes={analyse.problemes.join(' ')} data-alertes={analyse.alertes.join(' ')} className={enAlerte ? 'dicter-ligne dicter-ligne-a-corriger' : 'dicter-ligne'}>
+    <li data-testid="ligne-dictee" data-cle={ligne.cle} data-type={type} data-plantation={analyse.plantation ?? undefined} data-problemes={analyse.problemes.join(' ')} data-alertes={analyse.alertes.join(' ')} className={enAlerte ? 'dicter-ligne dicter-ligne-a-corriger' : 'dicter-ligne'}>
       <span className="dicter-geste">{VERBES[type]}</span>
       <strong className="dicter-titre">{analyse.titre}</strong>
       <span className="dicter-lieu">{analyse.lieu}</span>
@@ -355,6 +394,23 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
           {m}
         </p>
       ))}
+      {cotes !== undefined && (analyse.problemes.includes('rangs_est_ouest') || cotes.droiteVers !== null) && (
+        <Question
+          choix={[
+            { cle: 'nord', libelle: 'Droite = nord' },
+            { cle: 'sud', libelle: 'Droite = sud' },
+          ]}
+          actif={cotes.droiteVers}
+          surChoix={(v) => {
+            cotes.surDroiteVers(v === 'nord' ? 'nord' : 'sud');
+          }}
+        />
+      )}
+      {cotes !== undefined && !analyse.problemes.includes('rangs_est_ouest') && (
+        <button type="button" className="dicter-bouton-fin" onClick={cotes.surInverser}>
+          Inverser droite et gauche
+        </button>
+      )}
       {analyse.semaineLibre !== null && (
         <button
           type="button"

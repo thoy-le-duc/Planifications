@@ -47,6 +47,16 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
       return 'Ce nom désigne plusieurs planches : choisissez la zone et la planche.';
     case 'rangs_sans_planche':
       return 'Cette culture a plusieurs rangs par planche : « rang » ne dit pas quelle planche. Cochez-la.';
+    case 'rangs_est_ouest':
+      return 'Ces rangs courent d’est en ouest : la droite, c’est quel côté du plan ?';
+    case 'planches_non_placees':
+      return 'Impossible de compter à droite ou à gauche : une planche n’est pas placée sur le plan. Cochez les planches, ou placez-la d’abord.';
+    case 'trop_peu_de_planches':
+      return 'La zone a moins de planches que le nombre dit : cochez les bonnes.';
+    case 'cote_ambigu':
+      return 'Deux planches sont bout à bout à la limite du compte : cochez les bonnes.';
+    case 'groupes_chevauches':
+      return 'La même planche est dite dans deux groupes : cochez les bonnes.';
     case 'emplacement_manquant':
       return 'Sur quelle planche ?';
     case 'quantite_manquante':
