@@ -114,6 +114,31 @@ interface TableRepartie {
   readonly bibliotheque: readonly LigneLocale[];
 }
 
+/** Colonnes rangées au 1er janvier quand seule l'année de la plantation est connue (T142). */
+const DATES_DE_PLANTATION: Readonly<Record<string, readonly string[]>> = { plantation: ['date_plantation'], occupation: ['prevu_du', 'reel_du'] };
+
+/**
+ * T142 : une année seule sort « 2019 », jamais un 1er janvier. Une ligne `occupation` porte alors la
+ * précision de sa plantation (`precision_date`, lue avec elle ; pas une colonne de l'export).
+ */
+function sansFausseDate(nom: string, l: LigneLocale): LigneLocale {
+  const colonnes = l.precision_date === 'annee' ? DATES_DE_PLANTATION[nom] : undefined;
+  if (colonnes === undefined) return l;
+  const r: Record<string, ValeurLocale> = { ...l };
+  for (const c of colonnes) {
+    const v = r[c];
+    if (typeof v === 'string') r[c] = v.slice(0, 4);
+  }
+  return r;
+}
+
+/** Les occupations avec la précision de leur plantation, quand tout est déjà en mémoire. */
+function avecPrecision(tables: EntreeExport['tables']): EntreeExport['tables'] {
+  const annees = new Set((tables.plantation ?? []).filter((p) => p.precision_date === 'annee').map((p) => p.id));
+  if (annees.size === 0) return tables;
+  return { ...tables, occupation: (tables.occupation ?? []).map((o) => (typeof o.plantation_id === 'string' && annees.has(o.plantation_id) ? { ...o, precision_date: 'annee' } : o)) };
+}
+
 /** Lignes parcourues entre deux points où l'appelant peut rendre la main. */
 const PAQUET_LIGNES = 1024;
 
@@ -133,7 +158,7 @@ function* repartir(nom: string, d: DescriptionTable, lignes: readonly LigneLocal
       if (l.id === fermeId) ferme.push(l);
     } else if (nom === 'utilisateur') {
       if (membres.has(l.id)) ferme.push(l);
-    } else if (l.ferme_id === fermeId) ferme.push(l);
+    } else if (l.ferme_id === fermeId) ferme.push(sansFausseDate(nom, l));
     else if (d.bibliotheque && l.ferme_id === null) bibliotheque.push(l);
   }
   return { nom, d, ferme, bibliotheque };
@@ -387,7 +412,8 @@ function lisezmoi(nomFerme: string, genereLe: string): string {
 }
 
 /** Filtre l'entrée et prévoit les fichiers de l'archive, dans l'ordre : rien n'est encore écrit. */
-function* planifier(entree: EntreeExport): Generator<void, Plan, undefined> {
+function* planifier(brute: EntreeExport): Generator<void, Plan, undefined> {
+  const entree = { ...brute, tables: avecPrecision(brute.tables) };
   const { fermeId, genereLe } = entree;
   const membres = new Set<unknown>();
   for (const m of entree.tables.membre ?? []) if (m.ferme_id === fermeId) membres.add(m.utilisateur_id);

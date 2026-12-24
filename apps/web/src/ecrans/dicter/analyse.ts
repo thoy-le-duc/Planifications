@@ -6,8 +6,9 @@
  * Rien n'est noté « fait » sans certitude : il faut que la phrase le dise (temps passé) ou que
  * l'utilisateur réponde « C'est fait ». À venir : la série entre au plan, c'est tout.
  */
-import { ecartEnJours, type DateCalendaire, type EtapeRealisee, type UniteRecolte } from '@planif/core';
-import { designes, lundiApres, motsDe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
+import { debutCertain, ecartEnJours, periodeOccupation, type DateCalendaire, type EtapeRealisee, type UniteRecolte } from '@planif/core';
+import { designes, lundiApres, motsDe, repartir, sorteGroupe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
+import { dateEnClair, libellePlantee, type GroupePlanches, type PrecisionDatePlantation } from '@planif/core/plantation';
 import { capitale, ETAPES_FAITES, nomCulture, quantiteAvecUnite, type Culture, type TacheJour } from '../aujourdhui/calculs.ts';
 import { alerteRecolte } from '../aujourdhui/dar.ts';
 import {
@@ -25,6 +26,7 @@ import {
   type ItineraireLu,
   type PlancheLue,
 } from '../serie/calculs.ts';
+import { conflitsPlantation, lieuPlantation, nonPlacees, phraseNonPlacees, plantationAEcrire, type PlantationAEcrire } from '../plantation/calculs.ts';
 import type { SerieAEcrire } from '../serie/ecritures.ts';
 import type { DonneesDictee, SerieAuPlan } from './lecture.ts';
 
@@ -54,6 +56,14 @@ export interface Ligne {
   readonly semis: ModeSemis | null;
   /** Une série sans variété est prévue là, la phrase en donne une : noter celle-là (vrai) ou en créer une autre. */
   readonly seriePrevue: boolean | null;
+  /** T142 : précision de `date` pour une plantation pérenne (année seule ou jour). */
+  readonly precisionDate: PrecisionDatePlantation;
+  /** T142 : le groupe de planches demandé, dans sa zone ; null : `emplacementIds` tels quels. */
+  readonly groupe: { readonly zoneId: string; readonly planches: GroupePlanches } | null;
+  /** T142 : planches que nomme un problème de choix. */
+  readonly planchesEnCause: readonly string[];
+  /** T142 : l'année dite sans jour. Une pérenne s'en contente ; pour le reste, le jour est demandé. */
+  readonly anneeDite: number | null;
 }
 
 export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
@@ -65,17 +75,88 @@ export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
   date: action.date,
   quantite: action.quantite,
   unite: action.unite,
-  aCorriger: action.problemes,
+  // Culture pas comprise : elle d'abord. Le jour ne sera demandé que si ce n'est pas une pérenne (`daterSelonCulture`).
+  aCorriger: action.type === 'planter' && action.especeId === null && action.annee !== undefined ? action.problemes.filter((p) => p !== 'date_incomprise') : action.problemes,
   cible: null,
   itineraireId: null,
   recolteAcceptee: false,
   reponse: null,
   semis: action.semis == null ? null : action.semis === 'place' ? 'semis_direct' : 'plant_maison',
   seriePrevue: null,
+  precisionDate: action.plantation?.precisionDate ?? 'jour',
+  groupe: action.plantation === undefined ? (action.groupe ?? null) : { zoneId: action.plantation.zoneId, planches: action.plantation.groupe },
+  planchesEnCause: action.planchesEnCause ?? [],
+  anneeDite: action.plantation?.precisionDate === 'annee' ? Number(action.plantation.datePlantation.slice(0, 4)) : (action.annee ?? null),
 });
+
+/** T142 : une espèce pérenne plantée est une plantation, pas une série. */
+export const estPlantation = ({ bib }: DonneesDictee, l: Ligne): boolean => l.action.type === 'planter' && bib.especes.some((e) => e.id === l.especeId && e.perenne === true);
+
+/** Culture pas comprise : une pérenne, peut-être ; ses planches sont cherchées aussi parmi les rangs. */
+const peutEtrePerenne = (d: DonneesDictee, l: Ligne): boolean => estPlantation(d, l) || (l.action.type === 'planter' && l.especeId === null);
+
+/** Où une ligne peut se faire : planches et gouttières, et les rangs pour une pérenne. */
+export const planchesPossibles = (d: DonneesDictee, l: Ligne): readonly PlancheLue[] => (peutEtrePerenne(d, l) ? d.plantables.planches : d.bib.planches).filter((p) => p.proposee);
+
+/** Réponses à la question des rangs est-ouest, par zone. */
+export type DroiteVers = ReadonlyMap<string, 'nord' | 'sud'>;
+
+/**
+ * T142 — les planches de chaque ligne recomptées depuis leurs groupes : culture choisie, après « Inverser », la
+ * réponse à la question est-ouest ou des planches cochées, « le reste » suit. Même calcul que le serveur.
+ */
+export function recompter(d: DonneesDictee, lignes: readonly Ligne[], droiteVers: DroiteVers): readonly Ligne[] {
+  const avecGroupe = lignes.flatMap((l) => (l.groupe === null ? [] : [{ l, zoneId: l.groupe.zoneId, groupe: l.groupe.planches, sorte: sorteGroupe(l.action.type, l.especeId, estPlantation(d, l)) }]));
+  const vides = avecGroupe.filter(({ groupe: g }) => g.sorte === 'liste' && g.ids.length === 0);
+  const comptes = avecGroupe.filter((x) => !vides.includes(x));
+  const citees = lignes.filter((l) => !avecGroupe.some((x) => x.l === l)).flatMap((l) => l.emplacementIds);
+  const parties = repartir(comptes, d.plantables.planches, { citees, incertaines: new Set(vides.map((x) => x.zoneId)), droiteVers });
+  return lignes.map((l) => {
+    const partie = parties[comptes.findIndex((x) => x.l === l)];
+    if (partie === undefined) return l;
+    const autres = l.aCorriger.filter((p) => !PROBLEMES_LIEU.has(p));
+    return { ...l, emplacementIds: partie.emplacementIds, aCorriger: partie.probleme === null ? autres : [...autres, partie.probleme], planchesEnCause: partie.enCause };
+  });
+}
+
+/** Droite devient gauche, et inversement, dans cette zone. */
+export function inverserCotes(d: DonneesDictee, lignes: readonly Ligne[], zoneId: string, droiteVers: DroiteVers): readonly Ligne[] {
+  const inverses = lignes.map((l): Ligne => {
+    const g = l.groupe?.planches;
+    return l.groupe?.zoneId !== zoneId || g?.sorte !== 'cote' ? l : { ...l, groupe: { zoneId, planches: { ...g, cote: g.cote === 'droite' ? 'gauche' : 'droite' } } };
+  });
+  return recompter(d, inverses, droiteVers);
+}
+
+/** L'année dite suit la culture : une pérenne s'en contente, une série ou une récolte demande le jour. */
+function daterSelonCulture(d: DonneesDictee, l: Ligne): Ligne {
+  if (l.anneeDite === null) return l;
+  const autres = l.aCorriger.filter((p) => !PROBLEMES_DATE.has(p));
+  if (estPlantation(d, l)) return { ...l, date: `${String(l.anneeDite)}-01-01`, precisionDate: 'annee', aCorriger: autres };
+  return { ...l, precisionDate: 'jour', aCorriger: [...autres, 'date_incomprise'] };
+}
+
+/**
+ * Une ligne corrigée. Planches cochées à la main : la plantation devient une liste ; culture changée : le
+ * groupe et l'année dits se relisent pour elle. « Le reste » de la zone suit.
+ */
+export function cocher(d: DonneesDictee, lignes: readonly Ligne[], cle: number, change: Partial<Ligne>, droiteVers: DroiteVers): readonly Ligne[] {
+  const changees = lignes.map((l): Ligne => {
+    if (l.cle !== cle) return l;
+    // Un jour choisi remplace l'année dite.
+    const suite: Ligne = { ...l, ...change, ...(change.date === undefined ? {} : { precisionDate: change.precisionDate ?? 'jour', anneeDite: change.precisionDate === 'annee' ? Number(change.date.slice(0, 4)) : null }) };
+    if (change.especeId !== undefined) return daterSelonCulture(d, suite);
+    if (change.emplacementIds === undefined) return suite;
+    if (!peutEtrePerenne(d, suite)) return { ...suite, planchesEnCause: [], groupe: null };
+    const zoneId = d.plantables.planches.find((p) => p.id === suite.emplacementIds[0])?.zoneId;
+    return { ...suite, planchesEnCause: [], groupe: zoneId === undefined ? null : { zoneId, planches: { sorte: 'liste', ids: suite.emplacementIds } } };
+  });
+  return change.emplacementIds === undefined && change.especeId === undefined ? changees : recompter(d, changees, droiteVers);
+}
 
 export type Ecriture =
   | { readonly sorte: 'serie'; readonly serie: Omit<SerieAEcrire, 'rotationAcceptee'>; readonly rotation: { readonly famille: string; readonly delaiAns: number } | null; readonly culture: Omit<Culture, 'cible' | 'cibleId'>; readonly etape: EtapeRealisee | null }
+  | { readonly sorte: 'plantation'; readonly plantation: PlantationAEcrire }
   | { readonly sorte: 'fait'; readonly culture: Culture; readonly etape: EtapeRealisee }
   | { readonly sorte: 'recolte'; readonly culture: Culture; readonly quantite: number; readonly unite: UniteRecolte; readonly note: string | null }
   | { readonly sorte: 'travail'; readonly tache: TacheJour };
@@ -90,6 +171,8 @@ export interface Analyse {
   /** « planté le 22/12 », « à semer le 12/04 (S15) », « désherbage fait le 22/12 ». */
   readonly quand: string;
   readonly lieu: string;
+  /** T142 : « 2019 » ou 'AAAA-MM-JJ' pour une plantation pérenne ; null sinon. */
+  readonly plantation: string | null;
   readonly problemes: readonly ProblemeLigne[];
   readonly alertes: readonly Alerte[];
   /** Ce que les alertes disent, une phrase chacune. */
@@ -151,6 +234,7 @@ const LIEUX_SEMIS: Readonly<Record<ModeSemis, string>> = { semis_direct: ' en pl
 export const lieuCourt = ({ bib }: DonneesDictee, l: Ligne): string => bib.planches.filter((p) => l.emplacementIds.includes(p.id)).map((p) => p.code).join(', ');
 
 function quandEnClair(l: Ligne, aujourdhui: string, etat: Etat, semis: ModeSemis | true | null): string {
+  if (l.anneeDite !== null) return `en ${String(l.anneeDite)}`;
   const jour = l.date === aujourdhui ? `aujourd’hui, ${jourDeSemaine(l.date)}` : `le ${jourDeSemaine(l.date)}`;
   const annee = l.date.slice(0, 4) === aujourdhui.slice(0, 4) ? '' : `/${l.date.slice(0, 4)}`;
   const futur = l.date > aujourdhui;
@@ -175,6 +259,9 @@ export interface ContexteAnalyse {
   readonly d: DonneesDictee;
   readonly aujourdhui: string;
 }
+
+/** Après toute date : une plantation pérenne ne libère pas sa planche. */
+const SANS_FIN = '9999-12-31';
 
 /** Ce qu'une ligne précédente de la même proposition occupera déjà. */
 interface Reservation {
@@ -328,8 +415,10 @@ function mettreEnPlace({ d }: ContexteAnalyse, l: Ligne, planches: readonly Plan
       }),
     );
     if (redite !== undefined) messages.push(`${redite} est déjà prise par une autre ligne de cette dictée.`);
+    // T142 : une pérenne en place ne libère pas la planche ; inutile de chercher.
+    const jamaisLibre = reste.some((p) => (bib.occupationsPar.get(p.id) ?? []).some(({ occupation }) => occupation.occupant.sorte === 'plantation' && periodeOccupation(occupation).au === null && periodeOccupation(occupation).du <= l.date));
     // Les mêmes règles, semaine après semaine, tant qu'une saison de la ferme existe (deux ans au plus).
-    for (let n = 1; n <= 104 && semaineLibre === null; n++) {
+    for (let n = 1; !jamaisLibre && n <= 104 && semaineLibre === null; n++) {
       const lundi = lundiApres(l.date as DateCalendaire, n);
       const c = calculAu(lundi);
       if (c.saisonId === null) break;
@@ -452,9 +541,58 @@ function travailFait({ d }: ContexteAnalyse, l: Ligne, planches: readonly Planch
 type Partielle = (ctx: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[], reservees: readonly Reservation[], etat: Etat) => Partie;
 const PARTIES: Readonly<Record<ActionProposee['type'], Partielle>> = { planter: mettreEnPlace, semer: mettreEnPlace, recolter, fait: travailFait };
 
+// ── Plantation pérenne (T142) ────────────────────────────────────────────────────────────────
+
+/** Le jour où la place est prise à coup sûr (année seule : le dernier). */
+const auPlusTard = (l: Ligne): string => debutCertain({ prevuDu: l.date as DateCalendaire, prevuAu: SANS_FIN as DateCalendaire, reel: null, ...(l.precisionDate === 'annee' ? { anneeSeule: true } : {}) });
+
+/** Les planches que le problème de choix met en cause, nommées. */
+function planchesNommees(d: DonneesDictee, l: Ligne): readonly string[] {
+  const codes = l.planchesEnCause.flatMap((id) => d.plantables.planches.find((p) => p.id === id)?.code ?? []);
+  if (codes.length === 0) return [];
+  if (l.aCorriger.includes('planches_non_placees')) return [phraseNonPlacees(codes)];
+  return l.aCorriger.includes('cote_ambigu') || l.aCorriger.includes('groupes_chevauches') ? [`En cause : ${codes.join(', ')}.`] : [];
+}
+
+function analyserPlantation({ d, aujourdhui }: ContexteAnalyse, l: Ligne, reservees: readonly Reservation[]): Analyse {
+  const planches = l.emplacementIds.flatMap((id) => d.plantables.planches.find((p) => p.id === id) ?? []);
+  const problemes: ProblemeLigne[] = [...l.aCorriger];
+  if (planches.length < l.emplacementIds.length) problemes.push('planche_inconnue');
+  else if (planches.length === 0 && !problemes.some((p) => PROBLEMES_LIEU.has(p))) problemes.push('emplacement_manquant');
+  if (l.varieteId !== null && !d.bib.varietes.some((v) => v.id === l.varieteId && v.especeId === l.especeId)) problemes.push('variete_inconnue');
+  const sansDate = problemes.some((p) => PROBLEMES_DATE.has(p));
+  if (!sansDate && l.date > aujourdhui) problemes.push('date_future');
+  const conflits = sansDate ? [] : conflitsPlantation(planches, l.date, l.precisionDate);
+  const debut = auPlusTard(l);
+  const prises = planches.filter((p) => reservees.some((r) => r.emplacementId === p.id && debut < r.au)).map((p) => p.code);
+  if (prises.length > 0) conflits.push(`${prises.join(', ')} : déjà pris par une autre ligne de cette dictée.`);
+  const messages = [...conflits, ...planchesNommees(d, l)];
+  const pasPlacees = nonPlacees(planches);
+  if (pasPlacees.length > 0) messages.push(phraseNonPlacees(pasPlacees));
+  const culture = choixCulture(d, l);
+  const restants = uniques(problemes);
+  return {
+    titre: culture === null ? 'Culture à choisir' : libelleCulture(culture),
+    quand: sansDate ? 'date à préciser' : libellePlantee(l.date, l.precisionDate),
+    lieu: planches.length === 0 ? (l.action.dit.zone ?? 'Planche à choisir') : lieuPlantation(planches),
+    plantation: l.precisionDate === 'annee' ? dateEnClair(l.date, l.precisionDate) : l.date,
+    problemes: restants,
+    alertes: conflits.length > 0 ? ['conflit'] : [],
+    messages,
+    semaineLibre: null,
+    itineraires: [],
+    itineraireId: null,
+    modesSemis: [],
+    cibles: [],
+    ecritures: restants.length > 0 || culture === null ? [] : [{ sorte: 'plantation', plantation: plantationAEcrire(culture, { datePlantation: l.date, precisionDate: l.precisionDate }, planches, null) }],
+  };
+}
+
 function analyser(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Reservation[]): Analyse {
+  if (estPlantation(ctx.d, l)) return analyserPlantation(ctx, l, reservees);
   const { bib } = ctx.d;
-  const planches = l.emplacementIds.flatMap((id) => bib.planches.find((p) => p.id === id && p.proposee) ?? []);
+  const possibles = planchesPossibles(ctx.d, l);
+  const planches = l.emplacementIds.flatMap((id) => possibles.find((p) => p.id === id) ?? []);
   const problemes: ProblemeLigne[] = [...l.aCorriger];
   if (planches.length < l.emplacementIds.length) problemes.push('planche_inconnue');
   else if (planches.length === 0 && !problemes.some((p) => PROBLEMES_LIEU.has(p))) problemes.push('emplacement_manquant');
@@ -479,9 +617,10 @@ function analyser(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Reservatio
     titre: partie.titre ?? (culture === null ? (l.action.dit.variete ?? l.action.dit.espece ?? 'Culture à choisir') : libelleCulture(culture)),
     quand: quandEnClair(l, ctx.aujourdhui, etat, partie.semis ?? null),
     lieu: planches.length === 0 ? (l.action.dit.zone ?? 'Planche à choisir') : lieuEnClair(planches),
+    plantation: null,
     problemes: restants,
     alertes: uniques(partie.alertes ?? []),
-    messages: uniques(partie.messages ?? []),
+    messages: uniques([...(partie.messages ?? []), ...planchesNommees(ctx.d, l)]),
     semaineLibre: partie.semaineLibre ?? null,
     itineraires: partie.itineraires ?? [],
     itineraireId: partie.itineraireId ?? null,
@@ -491,7 +630,8 @@ function analyser(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Reservatio
   };
 }
 
-export const PROBLEMES_LIEU: ReadonlySet<ProblemeLigne> = new Set<ProblemeLigne>(['zone_inconnue', 'zone_manquante', 'planche_inconnue', 'planche_ambigue', 'rangs_sans_planche', 'emplacement_manquant']);
+/** Les choix de T142 en sont : cocher les planches y répond. */
+export const PROBLEMES_LIEU: ReadonlySet<ProblemeLigne> = new Set<ProblemeLigne>(['rangs_est_ouest', 'planches_non_placees', 'trop_peu_de_planches', 'cote_ambigu', 'groupes_chevauches', 'zone_inconnue', 'zone_manquante', 'planche_inconnue', 'planche_ambigue', 'rangs_sans_planche', 'emplacement_manquant']);
 export const PROBLEMES_CULTURE: ReadonlySet<ProblemeLigne> = new Set<ProblemeLigne>(['espece_inconnue', 'culture_manquante']);
 export const PROBLEMES_DATE: ReadonlySet<ProblemeLigne> = new Set<ProblemeLigne>(['date_ambigue', 'date_passee', 'date_future', 'date_incomprise', 'date_discordante']);
 
@@ -515,6 +655,7 @@ export function analyserTout(ctx: ContexteAnalyse, lignes: readonly Ligne[]): re
     if (premiere !== undefined) return { ...a, problemes: ['deja_dit'], messages: [`Déjà dit à la ligne ${String(premiere)} : retirez l’une des deux.`], ecritures: [] };
     for (const f of faits) dits.set(f, i + 1);
     for (const e of a.ecritures) {
+      if (e.sorte === 'plantation') reservees.push(...e.plantation.emplacements.map((p) => ({ emplacementId: p.id, du: auPlusTard(l), au: SANS_FIN })));
       if (e.sorte === 'serie') reservees.push(...e.serie.emplacements.map((p) => ({ emplacementId: p.id, du: e.serie.dates.miseEnPlace, au: e.serie.dates.finRecolte })));
     }
     return a;

@@ -1,4 +1,5 @@
 /** T105 — lecture STRICTE de la réponse du modèle : une seule clé ou valeur hors schéma, et tout est rejeté. */
+import { ANNEE_PLANTATION_MAX, ANNEE_PLANTATION_MIN } from '../plantation/index.ts';
 import type { ActionModele, TypeAction, UniteDictee } from './types.ts';
 
 const TYPES: readonly TypeAction[] = ['planter', 'semer', 'recolter', 'fait'];
@@ -24,6 +25,11 @@ const VALIDES: Readonly<Record<Exclude<keyof ActionModele, 'type'>, (v: unknown)
   temps: (v) => v === 'passe' || v === 'futur',
   semis: (v) => v === 'place' || v === 'pepiniere',
   quantite: (v) => typeof v === 'number' && Number.isFinite(v) && v > 0,
+  // T142 : une plantation pérenne, « les 13 rangs à droite en 2019, le reste en 2022 ».
+  annee: (v) => Number.isInteger(v) && (v as number) >= ANNEE_PLANTATION_MIN && (v as number) <= ANNEE_PLANTATION_MAX,
+  cote: (v) => v === 'droite' || v === 'gauche',
+  nombre: (v) => Number.isSafeInteger(v) && (v as number) >= 1,
+  reste: (v) => typeof v === 'boolean',
   unite: (v) => UNITES.some((u) => u === v),
 };
 

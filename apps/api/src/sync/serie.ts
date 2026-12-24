@@ -1,6 +1,6 @@
 /**
- * Séries et occupations écrites par le téléphone (T10e, écran de T12). Contrat : en-tête de
- * serie.integration.test.ts.
+ * Séries, plantations pérennes (T142) et occupations écrites par le téléphone (T10e, écran de T12).
+ * Contrats : en-têtes de serie.integration.test.ts et plantation.integration.test.ts.
  *
  * Les règles d'une ligne sont celles du cœur (`validerSerie`, `validerOccupation`, @planif/core),
  * rejouées sur la ligne COMPLÈTE (pour un PATCH : ligne existante + colonnes reçues) ; les dates
@@ -20,7 +20,18 @@
  * (`jsonb_populate_record`) : les types sont ceux de Postgres, et la comparaison d'un renvoi se
  * fait en SQL, colonne par colonne (jsonb, numeric, timestamptz comparés par valeur).
  */
-import { validerOccupation, validerSerie, verifierDensiteSurEmplacement, type Id, type Occupation, type Serie, type SorteEmplacement } from '@planif/core';
+import {
+  validerOccupation,
+  validerOccupationDePlantation,
+  validerPlantation,
+  validerSerie,
+  verifierDensiteSurEmplacement,
+  type Id,
+  type Occupation,
+  type Plantation,
+  type Serie,
+  type SorteEmplacement,
+} from '@planif/core';
 import { modification, SORTES_EMPLACEMENT } from '@planif/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { estUuid } from '../auth/jetons.ts';
@@ -38,10 +49,10 @@ import type { Refus } from './motifs.ts';
 import { visibleParLaFerme, type TransactionDb } from './references.ts';
 import { TABLES_STRUCTURE } from './structure-lignes.ts';
 
-/** Tables de la planification ouvertes au téléphone (T10e). */
-export const TABLES_SERIE = new Set(['serie', 'occupation']);
+/** Tables de la planification ouvertes au téléphone (T10e ; T142 : les plantations pérennes). */
+export const TABLES_SERIE = new Set(['serie', 'plantation', 'occupation']);
 
-type TableSerie = 'serie' | 'occupation';
+type TableSerie = 'serie' | 'plantation' | 'occupation';
 
 /** Colonnes écrites (sans cree_le ni modifie_le, remplies par le serveur). */
 const COLONNES: Readonly<Record<TableSerie, readonly string[]>> = {
@@ -65,6 +76,7 @@ const COLONNES: Readonly<Record<TableSerie, readonly string[]>> = {
     'rotation_acceptee',
     'supprime_le',
   ],
+  plantation: ['id', 'ferme_id', 'espece_id', 'variete_id', 'date_plantation', 'precision_date', 'nombre_plants', 'date_arrachage', 'supprime_le'],
   occupation: [
     'id',
     'ferme_id',
@@ -83,9 +95,9 @@ const COLONNES: Readonly<Record<TableSerie, readonly string[]>> = {
   ],
 };
 
-const NOM_ENTITE: Readonly<Record<TableSerie, 'Serie' | 'Occupation'>> = { serie: 'Serie', occupation: 'Occupation' };
+const NOM_ENTITE: Readonly<Record<TableSerie, 'Serie' | 'Plantation' | 'Occupation'>> = { serie: 'Serie', plantation: 'Plantation', occupation: 'Occupation' };
 
-/** Écriture reçue sur `serie` ou `occupation` : id de l'écriture PowerSync et colonnes (sans confiance). */
+/** Écriture reçue sur `serie`, `plantation` ou `occupation` : id de l'écriture PowerSync et colonnes (sans confiance). */
 export interface EcritureSerieRecue {
   readonly op: 'PUT' | 'PATCH';
   readonly table: TableSerie;
@@ -94,16 +106,23 @@ export interface EcritureSerieRecue {
 }
 
 /**
- * Séries touchées par le lot, pour la vérification de fin de lot : série → index de la dernière
- * écriture qui l'a touchée (celle qui porte le refus).
+ * Séries et plantations (T142) touchées par le lot, pour la vérification de fin de lot : identifiant →
+ * index de la dernière écriture qui l'a touchée (celle qui porte le refus).
  */
-export type SeriesTouchees = Map<string, number>;
+export interface SeriesTouchees {
+  readonly series: Map<string, number>;
+  readonly plantations: Map<string, number>;
+  /** T142 : plantations dont une occupation est supprimée par le lot : elles doivent l'être aussi. */
+  readonly planchesRetirees: Map<string, number>;
+}
+export const aucuneTouchee = (): SeriesTouchees => ({ series: new Map(), plantations: new Map(), planchesRetirees: new Map() });
 
 type Ligne = Readonly<Record<string, unknown>>;
 
 const invalide = (precision: string, fermeId: string | null): Refus => ({ motif: 'ecriture_invalide', precision, fermeId });
 /** Série enregistrée que le cœur ne relit pas (ne devrait pas arriver) : le détail va au journal. */
 const PRECISION_SERIE_ILLISIBLE = 'la série enregistrée est illisible';
+const PRECISION_PLANTATION_ILLISIBLE = 'la plantation enregistrée est illisible';
 
 /** Statuts d'une série qui retient sa place et sa culture (T10s : structure.ts en tient compte pour une suppression). */
 const STATUTS_ACTIFS: ReadonlySet<string> = new Set(['prevue', 'en_cours']);
@@ -145,6 +164,21 @@ function ligneSerie(s: Serie): Ligne {
   };
 }
 
+/** Ligne `plantation` aux colonnes de Postgres, depuis la plantation validée par le cœur. */
+function lignePlantation(p: Plantation): Ligne {
+  return {
+    id: p.id,
+    ferme_id: p.fermeId,
+    espece_id: p.especeId,
+    variete_id: p.varieteId,
+    date_plantation: p.datePlantation,
+    precision_date: p.precisionDate ?? 'jour',
+    nombre_plants: p.nombrePlants,
+    date_arrachage: p.dateArrachage,
+    supprime_le: iso(p.supprimeLe),
+  };
+}
+
 /** Ligne `occupation` aux colonnes de Postgres, depuis l'occupation validée par le cœur. */
 function ligneOccupation(o: Occupation): Ligne {
   return {
@@ -152,7 +186,7 @@ function ligneOccupation(o: Occupation): Ligne {
     ferme_id: o.fermeId,
     emplacement_id: o.emplacementId,
     serie_id: o.occupant.sorte === 'serie' ? o.occupant.serieId : null,
-    plantation_id: null,
+    plantation_id: o.occupant.sorte === 'plantation' ? o.occupant.plantationId : null,
     evenement_id: null,
     longueur_m: o.place.unite === 'longueur' ? o.place.longueurM : null,
     nombre_places: o.place.unite === 'places' ? o.place.nombrePlaces : null,
@@ -164,6 +198,9 @@ function ligneOccupation(o: Occupation): Ligne {
     supprime_le: iso(o.supprimeLe),
   };
 }
+
+/** Colonnes qu'un PATCH ne change pas sur l'occupation d'une plantation (T142). */
+const PLACE_FIGEE = ['emplacement_id', 'longueur_m', 'nombre_places', 'position_m'];
 
 /** `jsonb_populate_record` de `ligne` sur le type ligne de `table`, sous l'alias r. */
 function enregistrement(table: TableSerie, ligne: Ligne): SQL {
@@ -217,6 +254,19 @@ interface Changements {
   readonly rotation: boolean;
 }
 
+/** Espèce et variété de la ferme ou de la bibliothèque, non supprimées, la variété de cette espèce. */
+async function verifierCulture(tx: TransactionDb, x: Serie | Plantation, quoi: 'série' | 'plantation'): Promise<Refus | null> {
+  const f = x.fermeId;
+  const espece = await reference(tx, 'espece', x.especeId, f, true);
+  if (espece === undefined) return invalide('espèce introuvable', f);
+  if (espece.supprimee) return invalide('espèce supprimée', f);
+  if (x.varieteId === null) return null;
+  const variete = await reference(tx, 'variete', x.varieteId, f, true, sql`, espece_id::text AS espece_id`);
+  if (variete === undefined) return invalide('variété introuvable', f);
+  if (variete.supprimee) return invalide('variété supprimée', f);
+  return variete.espece_id === x.especeId ? null : invalide(`variété d'une autre espèce que celle de la ${quoi}`, f);
+}
+
 /**
  * Références d'une série : saison de la ferme ; espèce, variété et itinéraire de la ferme ou de
  * la bibliothèque, non supprimés, la variété et l'itinéraire de l'espèce de la série (décision 5
@@ -230,15 +280,8 @@ async function verifierReferencesSerie(tx: TransactionDb, s: Serie, c: Changemen
     if (saison.supprimee) return invalide('saison supprimée', f);
   }
   if (c.culture) {
-    const espece = await reference(tx, 'espece', s.especeId, f, true);
-    if (espece === undefined) return invalide('espèce introuvable', f);
-    if (espece.supprimee) return invalide('espèce supprimée', f);
-    if (s.varieteId !== null) {
-      const variete = await reference(tx, 'variete', s.varieteId, f, true, sql`, espece_id::text AS espece_id`);
-      if (variete === undefined) return invalide('variété introuvable', f);
-      if (variete.supprimee) return invalide('variété supprimée', f);
-      if (variete.espece_id !== s.especeId) return invalide("variété d'une autre espèce que celle de la série", f);
-    }
+    const refus = await verifierCulture(tx, s, 'série');
+    if (refus !== null) return refus;
     const itineraire = await reference(tx, 'itineraire', s.itineraireId, f, true, sql`, espece_id::text AS espece_id`);
     if (itineraire === undefined) return invalide('itinéraire introuvable', f);
     if (itineraire.supprimee && c.itineraire) return invalide('itinéraire supprimé', f);
@@ -266,8 +309,22 @@ async function serieDeLaFerme(tx: TransactionDb, serieId: string, fermeId: strin
   return { serie: lecture.valeur };
 }
 
-/** Ligne validée par le cœur (colonnes de Postgres) et la série qu'elle touche ; ou le refus. */
-type Validee = { readonly ligne: Ligne; readonly valeur: Serie | Occupation; readonly serieId: string } | { readonly refus: Refus };
+/** T142 : plantation `plantationId` de la ferme, comme `serieDeLaFerme`. */
+async function plantationDeLaFerme(tx: TransactionDb, plantationId: string, fermeId: string): Promise<{ readonly plantation: Plantation } | { readonly refus: Refus }> {
+  const r = await tx.execute<{ l: Ligne }>(
+    sql`SELECT to_jsonb(p) AS l FROM plantation p WHERE p.id = ${plantationId}::uuid AND p.ferme_id = ${fermeId}::uuid FOR SHARE`,
+  );
+  const ligne = r.rows[0]?.l;
+  if (ligne === undefined) return { refus: invalide('plantation introuvable', fermeId) };
+  const lecture = validerPlantation(ligne);
+  if (!lecture.ok) return { refus: { ...invalide(PRECISION_PLANTATION_ILLISIBLE, fermeId), detail: detailDuCoeur(lecture.erreur) } };
+  return { plantation: lecture.valeur };
+}
+
+/** Ligne validée par le cœur (colonnes de Postgres) et la série ou la plantation qu'elle touche ; ou le refus. */
+type Validee =
+  | { readonly ligne: Ligne; readonly valeur: Serie | Plantation | Occupation; readonly touchee: { readonly sorte: 'series' | 'plantations'; readonly id: string } }
+  | { readonly refus: Refus };
 
 /**
  * Règles du cœur sur la ligne complète. Une occupation est validée avec sa série telle qu'elle est
@@ -278,7 +335,20 @@ async function valider(tx: TransactionDb, table: TableSerie, entree: Ligne, ferm
   if (table === 'serie') {
     const lecture = validerSerie(entree);
     if (!lecture.ok) return { refus: refusDuCoeur(lecture.erreur, fermeId) };
-    return { ligne: ligneSerie(lecture.valeur), valeur: lecture.valeur, serieId: lecture.valeur.id };
+    return { ligne: ligneSerie(lecture.valeur), valeur: lecture.valeur, touchee: { sorte: 'series', id: lecture.valeur.id } };
+  }
+  if (table === 'plantation') {
+    const lecture = validerPlantation(entree);
+    if (!lecture.ok) return { refus: refusDuCoeur(lecture.erreur, fermeId) };
+    return { ligne: lignePlantation(lecture.valeur), valeur: lecture.valeur, touchee: { sorte: 'plantations', id: lecture.valeur.id } };
+  }
+  if (entree.plantation_id != null && entree.serie_id == null) {
+    if (!estUuid(entree.plantation_id)) return { refus: invalide('plantation illisible', fermeId) };
+    const p = await plantationDeLaFerme(tx, entree.plantation_id.toLowerCase(), fermeId);
+    if ('refus' in p) return p;
+    const lecture = validerOccupationDePlantation(entree, p.plantation, { datesDeLaPlantation: false });
+    if (!lecture.ok) return { refus: refusDuCoeur(lecture.erreur, fermeId) };
+    return { ligne: ligneOccupation(lecture.valeur), valeur: lecture.valeur, touchee: { sorte: 'plantations', id: p.plantation.id } };
   }
   const serieId = entree.serie_id;
   if (!estUuid(serieId)) return { refus: invalide('série manquante ou illisible', fermeId) };
@@ -286,7 +356,7 @@ async function valider(tx: TransactionDb, table: TableSerie, entree: Ligne, ferm
   if ('refus' in serie) return serie;
   const lecture = validerOccupation(entree, serie.serie, { datesDeLaSerie: false });
   if (!lecture.ok) return { refus: refusDuCoeur(lecture.erreur, fermeId) };
-  return { ligne: ligneOccupation(lecture.valeur), valeur: lecture.valeur, serieId: serie.serie.id };
+  return { ligne: ligneOccupation(lecture.valeur), valeur: lecture.valeur, touchee: { sorte: 'series', id: serie.serie.id } };
 }
 
 /** Ligne d'historique de `ligneId` (après écriture) ; `avant` : texte JSON de la ligne d'avant. */
@@ -333,7 +403,7 @@ async function creer(
   const fermeId = fermeDonnee;
   const validee = await valider(tx, e.table, { ...e.donnees, id: e.id }, fermeId);
   if ('refus' in validee) return validee.refus;
-  const { ligne, valeur, serieId } = validee;
+  const { ligne, valeur, touchee } = validee;
   // Décision 6 du chef : une ligne se crée active.
   if (valeur.supprimeLe !== null) return invalide(PRECISION_CREEE_SUPPRIMEE, fermeId);
 
@@ -345,6 +415,9 @@ async function creer(
 
   if (e.table === 'serie') {
     const refus = await verifierReferencesSerie(tx, valeur as Serie, { saison: true, culture: true, itineraire: true, rotation: true });
+    if (refus !== null) return refus;
+  } else if (e.table === 'plantation') {
+    const refus = await verifierCulture(tx, valeur as Plantation, 'plantation');
     if (refus !== null) return refus;
   } else {
     const refus = await verifierEmplacement(tx, valeur as Occupation);
@@ -366,7 +439,7 @@ async function creer(
     return (await identique(tx, e.table, ligne, valeur.id)) === true ? null : invalide(PRECISION_EXISTE_DEJA, fermeId);
   }
   await historiser(tx, ctx, e.table, valeur.id, fermeId, auteurId, maintenant, 'creation', null);
-  touchees.set(serieId, index);
+  touchees[touchee.sorte].set(touchee.id, index);
   return null;
 }
 
@@ -403,10 +476,19 @@ async function modifier(
   if (existante === undefined) return invalide(PRECISION_INTROUVABLE, null);
   const avant = existante.l;
   const fermeId = String(avant.ferme_id);
-  // Relecture de sécurité (décision 1) : seule une occupation de série se modifie depuis le
-  // téléphone, quoi que contienne le PATCH (une plantation ou une couverture ne devient pas une série).
-  if (e.table === 'occupation' && (avant.serie_id == null || avant.plantation_id != null || avant.evenement_id != null)) {
-    return invalide("cette occupation n'est pas celle d'une série : elle ne se modifie pas depuis le téléphone", fermeId);
+  // Relecture de sécurité (décision 1) : une couverture ne se modifie pas depuis le téléphone, quoi que
+  // contienne le PATCH ; et (T142) une occupation ne passe jamais d'une plantation à autre chose, ni l'inverse.
+  if (e.table === 'occupation') {
+    if (avant.evenement_id != null || (avant.serie_id == null) === (avant.plantation_id == null)) {
+      return invalide("cette occupation n'est pas celle d'une série : elle ne se modifie pas depuis le téléphone", fermeId);
+    }
+    const voulue = e.donnees.plantation_id;
+    if (voulue !== undefined && (typeof voulue === 'string' ? voulue.toLowerCase() : voulue) !== avant.plantation_id) {
+      return invalide('une occupation ne change pas de plantation', fermeId);
+    }
+    // T142 : seulement ce que l'appli écrit, l'arrachage, l'annulation et le rétablissement. La planche et sa longueur ne bougent plus.
+    const figee = avant.plantation_id == null ? undefined : PLACE_FIGEE.find((c) => e.donnees[c] !== undefined && (e.donnees[c] ?? null) !== (avant[c] ?? null));
+    if (figee !== undefined) return invalide('la place d’une plantation ne change pas : elle s’arrache, ou s’annule', fermeId);
   }
 
   const fermeDemandee = e.donnees.ferme_id;
@@ -417,7 +499,7 @@ async function modifier(
 
   const validee = await valider(tx, e.table, { ...avant, ...e.donnees, id: avant.id }, fermeId);
   if ('refus' in validee) return validee.refus;
-  const { ligne, valeur, serieId } = validee;
+  const { ligne, valeur, touchee } = validee;
 
   if ((await identique(tx, e.table, ligne, valeur.id)) === true) return null;
 
@@ -437,6 +519,9 @@ async function modifier(
       rotation: change('rotation_acceptee'),
     });
     if (refus !== null) return refus;
+  } else if (e.table === 'plantation') {
+    const refus = change('espece_id') || change('variete_id') ? await verifierCulture(tx, valeur as Plantation, 'plantation') : null;
+    if (refus !== null) return refus;
   } else if (change('emplacement_id')) {
     const refus = await verifierEmplacement(tx, valeur as Occupation);
     if (refus !== null) return refus;
@@ -452,9 +537,10 @@ async function modifier(
   );
   const suppression = avant.supprime_le === null && valeur.supprimeLe !== null;
   await historiser(tx, ctx, e.table, valeur.id, fermeId, auteurId, maintenant, suppression ? 'suppression' : 'modification', existante.texte);
-  touchees.set(serieId, index);
+  touchees[touchee.sorte].set(touchee.id, index);
+  if (suppression && e.table === 'occupation' && touchee.sorte === 'plantations') touchees.planchesRetirees.set(touchee.id, index);
   // Une occupation déplacée vers une autre série laisse l'ancienne à revérifier aussi.
-  if (e.table === 'occupation' && typeof avant.serie_id === 'string') touchees.set(avant.serie_id, index);
+  if (e.table === 'occupation' && typeof avant.serie_id === 'string') touchees.series.set(avant.serie_id, index);
   return null;
 }
 
@@ -494,7 +580,7 @@ export async function fermesDesLignesVisees(
   // T23 : les itinéraires et les types d'intervention se modifient aussi, sous le même verrou ;
   // T10s : le parcellaire et le catalogue de la ferme de même.
   // T52 : les produits phyto de la ferme de même ; T54 : les produits fertilisants.
-  for (const table of ['serie', 'occupation', 'itineraire', 'type_intervention', 'produit_phyto', 'produit_fertilisant', 'recette_fertirrigation', ...TABLES_STRUCTURE]) {
+  for (const table of ['serie', 'plantation', 'occupation', 'itineraire', 'type_intervention', 'produit_phyto', 'produit_fertilisant', 'recette_fertirrigation', ...TABLES_STRUCTURE]) {
     const ids = [...new Set(ecritures.filter((e) => e.table === table && e.op === 'PATCH' && estUuid(e.id)).map((e) => e.id.toLowerCase()))];
     if (ids.length === 0) continue;
     const r = await tx.execute<{ ferme_id: string }>(
@@ -538,7 +624,7 @@ export async function verifierFinDeLot(
   touchees: SeriesTouchees,
   fermes: ReadonlySet<string>,
 ): Promise<{ readonly index: number; readonly refus: Refus } | null> {
-  for (const [serieId, index] of [...touchees.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [serieId, index] of [...touchees.series.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const r = await tx.execute<{ l: Ligne }>(
       sql`SELECT to_jsonb(s) AS l FROM serie s WHERE s.id = ${serieId}::uuid AND s.ferme_id = ANY(${sql.param([...fermes])}::uuid[])`,
     );
@@ -577,6 +663,45 @@ export async function verifierFinDeLot(
       if (!lecture.ok) {
         const refus = { ...invalide("l'occupation d'un emplacement ne suit plus les dates de sa série", fermeId), detail: detailDuCoeur(lecture.erreur) };
         return { index, refus };
+      }
+    }
+  }
+  return verifierPlantationsFinDeLot(tx, touchees, fermes);
+}
+
+/**
+ * T142 — de même pour chaque plantation touchée : ses occupations actives commencent avec elle, sont
+ * sur des emplacements actifs tant qu'elle est en place, finissent avec son arrachage ; supprimée,
+ * elle n'en a plus.
+ */
+async function verifierPlantationsFinDeLot(tx: TransactionDb, touchees: SeriesTouchees, fermes: ReadonlySet<string>): Promise<{ readonly index: number; readonly refus: Refus } | null> {
+  for (const [plantationId, index] of [...touchees.plantations.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const r = await tx.execute<{ l: Ligne }>(
+      sql`SELECT to_jsonb(p) AS l FROM plantation p WHERE p.id = ${plantationId}::uuid AND p.ferme_id = ANY(${sql.param([...fermes])}::uuid[])`,
+    );
+    const ligne = r.rows[0]?.l;
+    if (ligne === undefined) return { index, refus: invalide('plantation introuvable', null) };
+    const fermeId = String(ligne.ferme_id);
+    const plantation = validerPlantation(ligne);
+    if (!plantation.ok) return { index, refus: { ...invalide(PRECISION_PLANTATION_ILLISIBLE, fermeId), detail: detailDuCoeur(plantation.erreur) } };
+    const occupations = await tx.execute<{ l: Ligne; inactif: boolean }>(
+      sql`SELECT to_jsonb(o) AS l, (e.id IS NULL OR e.supprime_le IS NOT NULL) AS inactif FROM occupation o
+          LEFT JOIN emplacement e ON e.id = o.emplacement_id AND e.ferme_id = o.ferme_id
+          WHERE o.plantation_id = ${plantationId}::uuid AND o.ferme_id = ${fermeId}::uuid AND o.supprime_le IS NULL ORDER BY o.id`,
+    );
+    if (occupations.rows.length > 0 && plantation.valeur.supprimeLe !== null) {
+      return { index, refus: invalide('la plantation est supprimée mais occupe encore un emplacement', fermeId) };
+    }
+    const retiree = touchees.planchesRetirees.get(plantationId);
+    if (retiree !== undefined && plantation.valeur.supprimeLe === null) {
+      return { index: retiree, refus: invalide('une planche ne se retire pas d’une plantation : elle s’arrache, ou la plantation s’annule en entier', fermeId) };
+    }
+    if (occupations.rows.length === 0 && plantation.valeur.supprimeLe === null) return { index, refus: invalide('la plantation n’a aucune planche', fermeId) };
+    for (const o of occupations.rows) {
+      if (o.inactif && plantation.valeur.dateArrachage === null) return { index, refus: invalide('la plantation occupe un emplacement supprimé', fermeId) };
+      const lecture = validerOccupationDePlantation(o.l, plantation.valeur);
+      if (!lecture.ok) {
+        return { index, refus: { ...invalide("l'occupation d'un emplacement ne suit plus les dates de sa plantation", fermeId), detail: detailDuCoeur(lecture.erreur) } };
       }
     }
   }

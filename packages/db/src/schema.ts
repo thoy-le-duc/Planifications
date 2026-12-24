@@ -25,6 +25,7 @@ import type {
   EquipementAbri,
   PointLocal,
   PositionGeographique,
+  PrecisionDatePlantation,
   ProfilCroissance,
   Quantite,
   UniteRecolte,
@@ -852,12 +853,17 @@ export const plantation = pgTable(
       .references(() => espece.id),
     varieteId: idDe<'Variete'>('variete_id').references(() => variete.id),
     datePlantation: jour('date_plantation').notNull(),
-    nombrePlants: integer('nombre_plants').notNull(),
+    /** T142 : 'annee' = seule l'année est connue ; `date_plantation` y est rangée au 1er janvier, jamais montré comme une vraie date. */
+    precisionDate: text('precision_date').$type<PrecisionDatePlantation>().notNull().default('jour'),
+    /** Null : non dit (T142). */
+    nombrePlants: integer('nombre_plants'),
     dateArrachage: jour('date_arrachage'),
     ...horodatages(),
   },
   (t) => [
     verif('plantation', 'nombre_plants_positif', sql`${t.nombrePlants} > 0`),
+    verif('plantation', 'precision_connue', sql`${t.precisionDate} IN ('jour', 'annee')`),
+    verif('plantation', 'annee_au_premier_janvier', sql`${t.precisionDate} <> 'annee' OR (EXTRACT(MONTH FROM ${t.datePlantation}) = 1 AND EXTRACT(DAY FROM ${t.datePlantation}) = 1)`),
     verif(
       'plantation',
       'arrachage_apres_plantation',

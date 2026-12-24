@@ -10,9 +10,10 @@
  */
 import { analyserDate, type Id } from '@planif/core';
 import { TEXTE_DICTE_MAX, verifierProposition, type FermeDictee } from '@planif/core/dictee';
-import { emplacement, espece, itineraire, roleDansLaFerme, variete, zone } from '@planif/db';
+import { especesSansDoublon, planchesSurLePlan, porteurDeZone } from '@planif/core/plantation';
+import { batiment, emplacement, espece, itineraire, occupation, plantation, roleDansLaFerme, variete, zone } from '@planif/db';
 import { appelAssistant } from '@planif/db/securite';
-import { and, asc, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { garde, type VariablesAuthentifiees } from '../auth/garde.ts';
 import { estUuid } from '../auth/jetons.ts';
@@ -30,28 +31,50 @@ const GARDE_APPELS_MS = 400 * 24 * HEURE;
 /** Ce que la dictée connaît de la ferme : lignes non supprimées, de cette ferme ou de la bibliothèque commune. */
 async function lireFerme(db: Contexte['db'], fermeId: Id<'Ferme'>, aujourdhui: string): Promise<FermeDictee> {
   const rangs = sql<string | null>`${itineraire.parametres} #>> '{densite,rangsParPlanche}'`;
-  const [zones, emplacements, especes, varietes, itineraires] = await Promise.all([
-    db.select({ id: zone.id, nom: zone.nom }).from(zone).where(and(eq(zone.fermeId, fermeId), isNull(zone.supprimeLe))).orderBy(asc(zone.nom), asc(zone.id)),
+  const [zones, emplacements, especes, varietes, itineraires, batiments, enPlace] = await Promise.all([
+    db.select({ id: zone.id, nom: zone.nom, zoneParenteId: zone.zoneParenteId, contour: zone.contour }).from(zone).where(and(eq(zone.fermeId, fermeId), isNull(zone.supprimeLe))).orderBy(asc(zone.nom), asc(zone.id)),
     db
-      .select({ id: emplacement.id, zoneId: emplacement.zoneId, code: emplacement.code })
+      .select({
+        id: emplacement.id,
+        zoneId: emplacement.zoneId,
+        code: emplacement.code,
+        sorte: emplacement.sorte,
+        placementXM: emplacement.placementXM,
+        placementYM: emplacement.placementYM,
+        orientationDeg: emplacement.orientationDeg,
+      })
       .from(emplacement)
       .where(
         and(
           eq(emplacement.fermeId, fermeId),
           isNull(emplacement.supprimeLe),
-          ne(emplacement.sorte, 'rang'),
           sql`(${emplacement.actifAu} IS NULL OR ${emplacement.actifAu} > ${aujourdhui}::date)`,
         ),
       )
       .orderBy(asc(emplacement.code), asc(emplacement.id)),
-    db.select({ id: espece.id, nom: espece.nom }).from(espece).where(and(or(eq(espece.fermeId, fermeId), isNull(espece.fermeId)), isNull(espece.supprimeLe))).orderBy(sql`${espece.fermeId} IS NULL`, asc(espece.nom), asc(espece.id)),
+    db.select({ id: espece.id, nom: espece.nom, perenne: espece.perenne, fermeId: espece.fermeId }).from(espece).where(and(or(eq(espece.fermeId, fermeId), isNull(espece.fermeId)), isNull(espece.supprimeLe))).orderBy(sql`${espece.fermeId} IS NULL`, asc(espece.nom), asc(espece.id)),
     db.select({ id: variete.id, especeId: variete.especeId, nom: variete.nom }).from(variete).where(and(or(eq(variete.fermeId, fermeId), isNull(variete.fermeId)), isNull(variete.supprimeLe))).orderBy(sql`${variete.fermeId} IS NULL`, asc(variete.nom), asc(variete.id)),
     db.select({ especeId: itineraire.especeId, varieteId: itineraire.varieteId, rangs }).from(itineraire).where(and(or(eq(itineraire.fermeId, fermeId), isNull(itineraire.fermeId)), isNull(itineraire.supprimeLe))),
+    db.select({ zoneId: batiment.zoneId, x: batiment.centreXM, y: batiment.centreYM, orientationDeg: batiment.orientationDeg }).from(batiment).where(and(eq(batiment.fermeId, fermeId), isNull(batiment.supprimeLe), isNotNull(batiment.zoneId))).orderBy(asc(batiment.nom), asc(batiment.id)),
+    // T142 : les planches d'une plantation en place, hors du « reste ».
+    db
+      .selectDistinct({ id: occupation.emplacementId })
+      .from(occupation)
+      .innerJoin(plantation, and(eq(plantation.id, occupation.plantationId), eq(plantation.fermeId, fermeId), isNull(plantation.supprimeLe)))
+      .where(and(eq(occupation.fermeId, fermeId), isNull(occupation.supprimeLe), sql`(${occupation.reelAu} IS NULL OR ${occupation.reelAu} > ${aujourdhui}::date)`, sql`(${plantation.dateArrachage} IS NULL OR ${plantation.dateArrachage} > ${aujourdhui}::date)`)),
   ]);
+  const occupees = new Set<string>(enPlace.map((o) => o.id));
+  const batis = batiments.map((b) => ({ zoneId: b.zoneId, centre: { x: b.x, y: b.y }, orientationDeg: b.orientationDeg }));
+  const surPlan = new Map(
+    zones.flatMap((z) => {
+      const porteur = porteurDeZone(z.id, zones, batis);
+      return planchesSurLePlan(porteur.zone, porteur.batiment, emplacements.filter((e) => e.zoneId === z.id)).map((p) => [p.id, p.surPlan] as const);
+    }),
+  );
   return {
-    zones,
-    emplacements,
-    especes,
+    zones: zones.map(({ id, nom }) => ({ id, nom })),
+    emplacements: emplacements.map((e) => ({ id: e.id, zoneId: e.zoneId, code: e.code, rang: e.sorte === 'rang', surPlan: surPlan.get(e.id) ?? null, occupee: occupees.has(e.id) })),
+    especes: especesSansDoublon(especes.map((e) => ({ id: e.id, nom: e.nom, perenne: e.perenne, deLaFerme: e.fermeId !== null }))),
     varietes,
     itineraires: itineraires.map((i) => ({ especeId: i.especeId, varieteId: i.varieteId, rangsParPlanche: i.rangs === null ? null : Number(i.rangs) })),
   };

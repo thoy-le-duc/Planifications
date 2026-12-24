@@ -13,6 +13,7 @@
     "./abris": "./src/abris/index.ts",
     "./soleil": "./src/soleil/index.ts",
     "./dictee": "./src/dictee/index.ts",
+    "./plantation": "./src/plantation/index.ts",
     "./identifiants": "./src/domaine/identifiants.ts",
     "./ephy": "./src/phyto/ephy.ts"
   },

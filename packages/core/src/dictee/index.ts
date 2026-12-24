@@ -4,14 +4,14 @@
  * manque ou se lit de deux façons est signalé (`problemes`), l'écran le fait corriger. Pur.
  * Contrat : ./test/contrat.ts.
  */
-import type { DateCalendaire } from '../dates/index.ts';
-import { dateDictee } from './dates.ts';
 import { designes, motsDe } from './noms.ts';
+import { dateAvecAnnee, datePlantee, groupeDit, repartirActions } from './plantations.ts';
 import { lireReponse } from './schema.ts';
 import type { ActionModele, ActionProposee, ContexteDictee, FermeDictee, ProblemeDictee, ResultatProposition } from './types.ts';
 
 export { designes, motsDe } from './noms.ts';
 export { lundiApres } from './dates.ts';
+export { PROBLEMES_CHOIX, repartir, sorteGroupe, type SorteGroupe } from './plantations.ts';
 export * from './types.ts';
 
 type Emplacement = FermeDictee['emplacements'][number];
@@ -91,7 +91,7 @@ interface Lieu {
 
 const lieu = (probleme: ProblemeDictee | null, emplacements: readonly Emplacement[] = []): Lieu => ({ emplacements, probleme });
 
-function lieuDit(a: ActionModele, c: Culture, ferme: FermeDictee, ici: string | null): Lieu {
+function lieuDit(a: ActionModele, c: Culture, ferme: FermeDictee, ici: string | null, perenne = false): Lieu {
   const nomZone = dit(a.zone);
   const planches = (a.planches ?? []).filter((p) => p.trim() !== '');
   const rangs = a.rangs ?? [];
@@ -117,7 +117,8 @@ function lieuDit(a: ActionModele, c: Culture, ferme: FermeDictee, ici: string | 
     return lieu(trouvees.some((t) => t.length === 0) ? 'planche_inconnue' : null, trouvees.flat());
   }
   if (rangs.length > 0) {
-    if (!unRangParPlanche(c, ferme)) return lieu('rangs_sans_planche');
+    // T142 : une pérenne s'étend par rangs entiers, « rang 3 » est toujours l'emplacement 3.
+    if (!perenne && !unRangParPlanche(c, ferme)) return lieu('rangs_sans_planche');
     if (zoneId === null) return lieu('zone_manquante');
     const trouvees = rangs.map((r) => deLaZone.filter((e) => numeroPlanche(e.code) === r));
     if (trouvees.some((t) => t.length > 1)) return lieu('planche_ambigue');
@@ -126,16 +127,60 @@ function lieuDit(a: ActionModele, c: Culture, ferme: FermeDictee, ici: string | 
   return deLaZone.length === 0 ? lieu('emplacement_manquant') : lieu(null, deLaZone);
 }
 
-function verifierAction(a: ActionModele, ferme: FermeDictee, contexte: ContexteDictee): ActionProposee {
-  const c = culture(a, ferme);
-  const l = lieuDit(a, c, ferme, contexte.ici);
-  const d = dateDictee(
-    { quand: dit(a.quand), decalageJours: a.decalageJours ?? null, temps: a.temps ?? null, dejaFait: a.type === 'recolter' || a.type === 'fait' },
-    contexte.aujourdhui as DateCalendaire,
-  );
+/** T142 — une espèce pérenne plantée. Ses planches se choisissent ensuite, avec celles de toute la phrase (`repartirActions`). */
+function verifierPlantation(a: ActionModele, c: Culture, ferme: FermeDictee, contexte: ContexteDictee): { readonly action: ActionProposee; readonly aRepartir: boolean } {
+  const groupe = groupeDit(a);
+  // Le lieu seul quand le groupe dit déjà lesquelles : « Dicter ici » ne réduit pas « le reste » à une planche.
+  const ici = groupe === null ? contexte.ici : (ferme.emplacements.find((e) => e.id === contexte.ici)?.zoneId ?? contexte.ici);
+  const l = lieuDit({ ...a, ...(groupe === null ? {} : { planches: null, rangs: null }) }, c, ferme, ici, true);
+  const d = datePlantee(a, contexte.aujourdhui);
+  const zoneId = l.emplacements[0]?.zoneId ?? null;
+  const enTout = zoneId === null ? 0 : ferme.emplacements.filter((e) => e.zoneId === zoneId).length;
+  const ids = [...new Set([...l.emplacements].sort(parNumero).map((e) => e.id))];
+  const problemes: ProblemeDictee[] = [...c.problemes];
+  if (l.probleme !== null) problemes.push(l.probleme);
+  else if (groupe === 'incomplet' || new Set(l.emplacements.map((e) => e.zoneId)).size > 1) problemes.push('planche_ambigue');
+  const lieuSur = problemes.length === c.problemes.length;
+  if (d.probleme !== null) problemes.push(d.probleme);
+  const action: ActionProposee = {
+    type: a.type,
+    dit: { espece: dit(a.espece), variete: dit(a.variete), zone: dit(a.zone), quand: dit(a.quand) },
+    especeId: c.especeId,
+    varieteId: c.varieteId,
+    emplacementIds: lieuSur || groupe === null ? ids : [],
+    date: d.datePlantation,
+    ...(d.probleme === null ? {} : { datesPossibles: d.possibles }),
+    quantite: null,
+    unite: null,
+    tache: null,
+    temps: 'passe',
+    semis: null,
+    problemes,
+    ...(zoneId === null
+      ? {}
+      : {
+          plantation: {
+            precisionDate: d.precisionDate,
+            datePlantation: d.datePlantation,
+            zoneId,
+            groupe: groupe !== null && groupe !== 'incomplet' ? groupe : groupe === null && ids.length === enTout && (a.rangs ?? []).length + (a.planches ?? []).length === 0 ? { sorte: 'zone' } : { sorte: 'liste', ids },
+          },
+        }),
+  };
+  return { action, aRepartir: lieuSur };
+}
+
+function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, contexte: ContexteDictee): ActionProposee {
+  // T142 : « les 3 à droite », « le reste » : la zone d'abord ; les planches se comptent sur toute la phrase (`repartirActions`).
+  const groupe = groupeDit(a);
+  const ici = groupe === null ? contexte.ici : (ferme.emplacements.find((e) => e.id === contexte.ici)?.zoneId ?? contexte.ici);
+  const l = lieuDit(groupe === null ? a : { ...a, planches: null, rangs: null }, c, ferme, ici);
+  const zoneId = l.emplacements[0]?.zoneId;
+  const d = dateAvecAnnee(a, contexte.aujourdhui, a.type === 'recolter' || a.type === 'fait');
   const quantite = a.quantite ?? null;
   const problemes: ProblemeDictee[] = [...c.problemes];
   if (l.probleme !== null) problemes.push(l.probleme);
+  else if (groupe === 'incomplet') problemes.push('planche_ambigue');
   if (a.type === 'recolter' && quantite === null) problemes.push('quantite_manquante');
   if (d.probleme !== null) problemes.push(d.probleme);
   return {
@@ -143,7 +188,7 @@ function verifierAction(a: ActionModele, ferme: FermeDictee, contexte: ContexteD
     dit: { espece: dit(a.espece), variete: dit(a.variete), zone: dit(a.zone), quand: dit(a.quand) },
     especeId: c.especeId,
     varieteId: c.varieteId,
-    emplacementIds: [...new Set([...l.emplacements].sort(parNumero).map((e) => e.id))],
+    emplacementIds: groupe !== null ? [] : [...new Set([...l.emplacements].sort(parNumero).map((e) => e.id))],
     date: d.date,
     ...(d.probleme === null ? {} : { datesPossibles: d.possibles }),
     quantite,
@@ -152,6 +197,8 @@ function verifierAction(a: ActionModele, ferme: FermeDictee, contexte: ContexteD
     temps: a.temps ?? null,
     semis: a.semis ?? null,
     problemes,
+    ...(groupe === null || groupe === 'incomplet' || zoneId === undefined || l.probleme !== null ? {} : { groupe: { zoneId, planches: groupe } }),
+    ...(d.annee === null ? {} : { annee: d.annee }),
   };
 }
 
@@ -159,5 +206,17 @@ function verifierAction(a: ActionModele, ferme: FermeDictee, contexte: ContexteD
 export function verifierProposition(brut: unknown, ferme: FermeDictee, contexte: ContexteDictee): ResultatProposition {
   const actions = lireReponse(brut);
   if (actions === null) return { ok: false, erreur: 'hors_schema' };
-  return { ok: true, actions: actions.map((a) => verifierAction(a, ferme, contexte)) };
+  // Les rangs ne servent qu'aux pérennes (et à une espèce pas comprise, qui en est peut-être une) : pour le reste, les planches et les gouttières.
+  const sansRangs = { ...ferme, emplacements: ferme.emplacements.filter((e) => e.rang !== true) };
+  const ignorees = new Set<ActionProposee>();
+  const proposees = actions.map((a) => {
+    const c = culture(a, ferme);
+    if (a.type !== 'planter' || ferme.especes.find((e) => e.id === c.especeId)?.perenne !== true) {
+      return verifierAction(a, c, a.type === 'planter' && c.especeId === null ? ferme : sansRangs, contexte);
+    }
+    const { action, aRepartir } = verifierPlantation(a, c, ferme, contexte);
+    if (!aRepartir) ignorees.add(action);
+    return action;
+  });
+  return { ok: true, actions: repartirActions(proposees, ferme, ignorees) };
 }

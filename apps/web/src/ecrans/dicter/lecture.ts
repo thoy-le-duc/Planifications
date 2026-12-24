@@ -4,6 +4,7 @@ import { periodeOccupation } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
 import { calculerJournee, lireJournee, type Culture, type TacheJour } from '../aujourdhui/calculs.ts';
 import { lireTraitements, type TraitementsDar } from '../aujourdhui/dar.ts';
+import { lirePlantables, type DonneesPlantation } from '../plantation/donnees.ts';
 import { modeDe, objetJson, type Bibliotheque } from '../serie/calculs.ts';
 import { lireBibliotheque } from '../serie/donnees.ts';
 
@@ -25,6 +26,8 @@ export interface CultureEnPlace {
 
 export interface DonneesDictee {
   readonly bib: Bibliotheque;
+  /** T142 : où peut être une plantation pérenne (rangs compris). */
+  readonly plantables: DonneesPlantation;
   readonly series: ReadonlyMap<string, SerieAuPlan>;
   /** Séries et campagnes par emplacement. */
   readonly enPlace: ReadonlyMap<string, readonly CultureEnPlace[]>;
@@ -37,6 +40,7 @@ const texte = (v: unknown): string | null => (typeof v === 'string' && v !== '' 
 
 export async function lireDonnees(porte: PorteDonnees, fermeId: string, aujourdhui: string): Promise<DonneesDictee> {
   const [bib, lignes, traitements] = await Promise.all([lireBibliotheque(porte, fermeId, aujourdhui), lireJournee(porte, fermeId, aujourdhui, new Date()), lireTraitements(porte, fermeId, aujourdhui)]);
+  const plantables = await lirePlantables(porte, fermeId, aujourdhui, bib);
   const journee = calculerJournee(lignes, aujourdhui);
 
   const faits = new Map<string, Map<string, string>>();
@@ -75,5 +79,5 @@ export async function lireDonnees(porte: PorteDonnees, fermeId: string, aujourdh
       }),
     );
   }
-  return { bib, series, enPlace, taches: journee.taches, traitements };
+  return { bib, plantables, series, enPlace, taches: journee.taches, traitements };
 }

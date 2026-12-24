@@ -1,0 +1,69 @@
+/**
+ * T142 — ce qu'une plantation pérenne dit et écrit, pour l'écran de saisie comme pour la dictée : le lieu
+ * en clair, ce qui prévient (planche déjà prise, planche pas placée) et la demande à enregistrer. Pur.
+ */
+import { DATE_SANS_FIN, detecterConflits, type DateCalendaire, type Id, type Occupation } from '@planif/core';
+import type { DatePlantation, DemandePlantation, PlaceDePlantation, PrecisionDatePlantation } from '@planif/core/plantation';
+import { NOMS_CONFLITS } from '../plan/calculs.ts';
+import type { PlancheAPlanter } from './donnees.ts';
+
+const uniques = <T>(l: readonly T[]): T[] => [...new Set(l)];
+
+/** Toute la planche : ses mètres, ou les pains de la gouttière. */
+const placeEntiere = (p: PlancheAPlanter): PlaceDePlantation => (p.sorte === 'gouttiere' ? { id: p.id, pains: p.nombrePains ?? 0 } : { id: p.id, longueurM: p.longueurM });
+
+/** Les conflits que ces planches auraient, une phrase chacun (moteur T03). Année seule : ceux qui existent quel que soit le jour. */
+export function conflitsPlantation(planches: readonly PlancheAPlanter[], date: string, precisionDate: PrecisionDatePlantation): string[] {
+  const phrases = new Map<string, string[]>();
+  for (const p of planches) {
+    const place = placeEntiere(p);
+    const proposee: Occupation = {
+      id: `proposee-${p.id}` as Id<'Occupation'>,
+      fermeId: p.emplacement.fermeId,
+      supprimeLe: null,
+      emplacementId: p.emplacement.id,
+      occupant: { sorte: 'plantation', plantationId: 'proposee' as Id<'Plantation'> },
+      place: 'pains' in place ? { unite: 'places', nombrePlaces: place.pains } : { unite: 'longueur', longueurM: place.longueurM },
+      positionM: null,
+      prevuDu: date as DateCalendaire,
+      prevuAu: DATE_SANS_FIN,
+      reel: null,
+      ...(precisionDate === 'annee' ? { anneeSeule: true } : {}),
+    };
+    const libelles = new Map(p.occupations.map((o) => [o.occupation.id as string, o.libelle]));
+    const trouves = detecterConflits(p.emplacement, [...p.occupations.map((o) => o.occupation), proposee]).filter((c) => c.occupations.includes(proposee.id));
+    const cultures = uniques(trouves.flatMap((c) => c.occupations.flatMap((id) => libelles.get(id) ?? [])));
+    const cle = cultures.length > 0 ? cultures.join(', ') : trouves[0] === undefined ? null : NOMS_CONFLITS[trouves[0].sorte];
+    if (cle !== null) phrases.set(cle, [...(phrases.get(cle) ?? []), p.code]);
+  }
+  // Vingt rangs déjà pris par la même culture : une phrase, pas vingt.
+  return [...phrases].map(([cle, codes]) => `Déjà occupé sur ${codes.join(', ')} : ${cle}.`);
+}
+
+export const nonPlacees = (planches: readonly PlancheAPlanter[]): readonly string[] => planches.filter((p) => p.surPlan === null).map((p) => p.code);
+
+/** « Pas placées sur le plan : R3, R4. » */
+export const phraseNonPlacees = (codes: readonly string[]): string => `${codes.length > 1 ? 'Pas placées' : 'Pas placée'} sur le plan : ${codes.join(', ')}.`;
+
+/** « Asperges · rangs R1, R2 » : chaque planche retenue, en clair. */
+export function lieuPlantation(planches: readonly PlancheAPlanter[]): string {
+  return uniques(planches.map((p) => p.nomZone))
+    .map((z) => {
+      const siennes = planches.filter((p) => p.nomZone === z);
+      const mot = siennes.every((p) => p.sorte === 'rang') ? 'rang' : siennes.every((p) => p.sorte === 'gouttiere') ? 'gouttière' : 'planche';
+      return `${z} · ${mot}${siennes.length > 1 ? 's' : ''} ${siennes.map((p) => p.code).join(', ')}`;
+    })
+    .join(' + ');
+}
+
+export type PlantationAEcrire = Omit<DemandePlantation, 'fermeId'>;
+
+export function plantationAEcrire(
+  culture: { readonly especeId: string; readonly varieteId: string | null },
+  date: { readonly datePlantation: string; readonly precisionDate: PrecisionDatePlantation },
+  planches: readonly PlancheAPlanter[],
+  nombrePlants: number | null,
+): PlantationAEcrire {
+  const { datePlantation, precisionDate } = date as DatePlantation;
+  return { ...culture, datePlantation, precisionDate, nombrePlants, emplacements: planches.map(placeEntiere) };
+}

@@ -11,7 +11,7 @@ import type { PorteDonnees } from '@planif/sync';
 import { BoutonPrincipal } from '../../ui/elements.tsx';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
 import { generateur } from '../serie/ecritures.ts';
-import { analyserTout, jourDeSemaine, lieuCourt, ligneDe, type Analyse, type Ligne } from './analyse.ts';
+import { analyserTout, cocher, inverserCotes, jourDeSemaine, lieuCourt, ligneDe, recompter, type Analyse, type DroiteVers, type Ligne } from './analyse.ts';
 import { accordDonne, chacunSonTour, demandeDe, donnerAccord, garderPhrase, oublierPhrase, phrasesGardees, retirerAccord, type PhraseGardee, type StockageDictee } from './attente.ts';
 import { ecrireDictee, EcritureIncertaine, estEcrit } from './ecrire.ts';
 import { lireDonnees, type DonneesDictee } from './lecture.ts';
@@ -59,13 +59,17 @@ interface Proposition {
   readonly lignes: readonly Ligne[];
   /** Jour de la proposition : l'appli a pu rester ouverte depuis hier. */
   readonly jour: string;
+  /** T142 : zones aux rangs est-ouest dont la droite est dite. */
+  readonly droiteVers: DroiteVers;
 }
 
-/** Première planche écrite, et son jour. */
-function aVoir(lignes: readonly Ligne[], analyses: readonly Analyse[]): PlancheAVoir | null {
+const SANS_REPONSE: DroiteVers = new Map();
+
+/** Première planche écrite, et son jour (une plantation d'il y a dix ans se regarde aujourd'hui). */
+function aVoir(lignes: readonly Ligne[], analyses: readonly Analyse[], jour: string): PlancheAVoir | null {
   const i = analyses.findIndex((a) => a.ecritures.length > 0);
   const emplacementId = lignes[i]?.emplacementIds[0];
-  return emplacementId === undefined ? null : { emplacementId, date: lignes[i]?.date ?? '' };
+  return emplacementId === undefined ? null : { emplacementId, date: analyses[i]?.plantation == null ? (lignes[i]?.date ?? '') : jour };
 }
 
 function Micro() {
@@ -170,7 +174,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       if (!monte.current) return;
       garder({ ...p, automatique: false });
       if (donnees === null) setMessage(RIEN_COMPRIS);
-      else setProposition({ phrase: p, gardee, donnees, jour, lignes: r.actions.map((a) => ligneDe(a, ++derniereCle.current)) });
+      else setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: r.actions.map((a) => ligneDe(a, ++derniereCle.current)) });
     } catch (erreur) {
       console.error('Dictée : proposition illisible sur ce téléphone', erreur);
       garder({ ...p, automatique: false });
@@ -262,7 +266,25 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   const nbEcritures = analyses.reduce((n, a) => n + a.ecritures.length, 0);
 
   function changer(cle: number, change: Partial<Ligne>): void {
-    setProposition((p) => (p === null ? null : { ...p, lignes: p.lignes.map((l) => (l.cle === cle ? { ...l, ...change } : l)) }));
+    setProposition((p) => (p === null ? null : { ...p, lignes: cocher(p.donnees, p.lignes, cle, change, p.droiteVers) }));
+  }
+  /** T142 : la première ligne de chaque zone comptée « à droite » ou « à gauche » porte les réglages de la zone. */
+  function cotesDe(l: Ligne) {
+    const zoneId = l.groupe?.planches.sorte === 'cote' ? l.groupe.zoneId : null;
+    if (proposition === null || zoneId === null || lignes.find((x) => x.groupe?.zoneId === zoneId && x.groupe.planches.sorte === 'cote') !== l) return undefined;
+    return {
+      droiteVers: proposition.droiteVers.get(zoneId) ?? null,
+      surInverser: () => {
+        setProposition((p) => (p === null ? null : { ...p, lignes: inverserCotes(p.donnees, p.lignes, zoneId, p.droiteVers) }));
+      },
+      surDroiteVers: (v: 'nord' | 'sud') => {
+        setProposition((p) => {
+          if (p === null) return null;
+          const droiteVers = new Map(p.droiteVers).set(zoneId, v);
+          return { ...p, droiteVers, lignes: recompter(p.donnees, p.lignes, droiteVers) };
+        });
+      },
+    };
   }
   function retirer(cle: number): void {
     if (lignes.length === 1) abandonner();
@@ -293,7 +315,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     }
   }
 
-  async function noter({ phrase: p, gardee, lignes: aNoter, donnees: lues, jour }: Proposition): Promise<void> {
+  async function noter({ phrase: p, gardee, lignes: aNoter, donnees: lues, jour, droiteVers }: Proposition): Promise<void> {
     if (gardee) {
       const rangee = phrasesGardees(stockage, utilisateurId, fermeId).find((x) => x.id === p.id);
       if (rangee === undefined || (rangee.preuve !== undefined && (await estEcrit(porte, rangee.preuve)))) {
@@ -307,7 +329,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     // Le plan a pu changer depuis la proposition (synchro, autre onglet) : on n'écrit que ce qui a été lu à l'écran.
     const donnees = await lireDonnees(porte, fermeId, jour);
     if (JSON.stringify(analyserTout({ d: donnees, aujourdhui: jour }, aNoter)) !== JSON.stringify(analyserTout({ d: lues, aujourdhui: jour }, aNoter))) {
-      setProposition({ phrase: p, gardee, lignes: aNoter, jour, donnees });
+      setProposition({ phrase: p, gardee, lignes: aNoter, jour, donnees, droiteVers });
       setMessage('Le plan vient de changer : relisez les lignes, puis validez.');
       return;
     }
@@ -321,7 +343,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     );
     oublier(p);
     const ecrites = analyses.filter((x) => x.ecritures.length > 0);
-    setFait({ texte: ecrites.map((x) => `${x.titre}, ${x.quand}`).join(' · '), voir: aVoir(aNoter, analyses), defaire });
+    setFait({ texte: ecrites.map((x) => `${x.titre}, ${x.quand}`).join(' · '), voir: aVoir(aNoter, analyses, jour), defaire });
     setProposition(null);
     viderChamp();
   }
@@ -503,6 +525,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
                   surRetirer={() => {
                     retirer(l.cle);
                   }}
+                  cotes={cotesDe(l)}
                 />
               );
             })}

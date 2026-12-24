@@ -80,9 +80,11 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
   const [origine, setOrigine] = useState<HTMLElement | null>(null);
   const depuisListe = useRef(depart !== null);
   // T105 : « Voir dans la 3D » : la caméra vient sur la planche, comme depuis la liste.
+  // T142 : la 3D peut s'ouvrir sur le début du plan ; la caméra attend que la planche y soit (jamais, si elle n'est pas placée).
+  const departEnScene = depart !== null && volumes.some((v) => v.id === depart);
   useEffect(() => {
-    if (depart !== null) piloteRef.current?.({ sorte: 'planche', id: depart });
-  }, [depart, piloteRef]);
+    if (departEnScene) piloteRef.current?.({ sorte: 'planche', id: depart });
+  }, [depart, departEnScene, piloteRef]);
   useFicheUnique('planche', volume !== null, () => {
     setChoisie(null);
   });

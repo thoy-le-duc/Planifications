@@ -5,12 +5,13 @@
  * par le serveur).
  */
 import type { DateCalendaire, Emplacement, HierarchieParcellaire, Id, Instant, OccupationHistorique, TypeAbri } from '@planif/core';
+import { especesSansDoublon } from '@planif/core/plantation';
 import type { PorteDonnees } from '@planif/sync';
 import { cleHorodatageSql } from '@planif/sync/fait-unique';
 import { instantHorodatage } from '@planif/sync/horodatage';
 import type { EtatSerie } from '../../donnees/etat-serie.ts';
 import { versEmplacement, versOccupation } from '../plan/calculs.ts';
-import { comparerNoms, libelleCulture, versAssolement, type Bibliotheque, type EspeceLue, type FamilleLue, type OccupationLue, type PlancheLue, type VarieteLue } from './calculs.ts';
+import { comparerNoms, libelleCulture, versAssolement, type Bibliotheque, type FamilleLue, type OccupationLue, type PlancheLue, type VarieteLue } from './calculs.ts';
 
 export type LigneLocale = Readonly<Record<string, string | number | null>>;
 
@@ -22,13 +23,13 @@ const nombreOuNul = (v: unknown): number | null => (typeof v === 'number' && Num
 const SQL = {
   famille: 'SELECT id, nom, delai_retour_minimal_ans, delai_retour_conseille_ans FROM famille WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL',
   espece:
-    'SELECT id, nom, famille_id, delai_retour_minimal_ans, delai_retour_conseille_ans FROM espece WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL',
+    'SELECT id, ferme_id, nom, famille_id, perenne, delai_retour_minimal_ans, delai_retour_conseille_ans FROM espece WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL',
   variete: 'SELECT id, espece_id, nom, poids_mille_graines_g, taux_germination FROM variete WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL',
   itineraire: 'SELECT id, espece_id, variete_id, nom, parametres FROM itineraire WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL',
   zone: 'SELECT id, nom, zone_parente_id, type_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL',
   emplacement: 'SELECT * FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL',
   saison: 'SELECT id, debut, fin FROM saison WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY debut, id',
-  occupation: `SELECT o.*, COALESCE(s.espece_id, p.espece_id) AS espece_id_occupant, COALESCE(s.variete_id, p.variete_id) AS variete_id_occupant
+  occupation: `SELECT o.*, COALESCE(s.espece_id, p.espece_id) AS espece_id_occupant, COALESCE(s.variete_id, p.variete_id) AS variete_id_occupant, p.precision_date
     FROM occupation o
     LEFT JOIN serie s ON s.id = o.serie_id
     LEFT JOIN plantation p ON p.id = o.plantation_id
@@ -82,7 +83,7 @@ function typeAbri(v: unknown): { readonly typeAbri?: TypeAbri } {
 }
 
 /** Planche ou gouttière (T51) proposée : active aujourd'hui ou plus tard (le formulaire choisit la sorte selon l'itinéraire). */
-const proposee = (l: LigneLocale, aujourdhui: string): boolean => (l.sorte === 'planche' || l.sorte === 'gouttiere') && (l.actif_au === null || texte(l.actif_au) > aujourdhui);
+const proposee = (l: LigneLocale, aujourdhui: string): boolean => (l.sorte === 'planche' || l.sorte === 'gouttiere' || l.sorte === 'rang') && (l.actif_au === null || texte(l.actif_au) > aujourdhui);
 
 /** Toute la bibliothèque du formulaire, lue en une fois (requêtes en parallèle). */
 export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, aujourdhui: string): Promise<Bibliotheque> {
@@ -104,7 +105,7 @@ export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, auj
     const d = delais(f);
     parFamille.set(texte(f.id), { id: texte(f.id), nom: texte(f.nom), minimalAns: d?.minimalAns ?? 0, conseilleAns: d?.conseilleAns ?? 0 });
   }
-  const especesLues: EspeceLue[] = especes.map((e) => ({ id: texte(e.id), nom: texte(e.nom), familleId: texte(e.famille_id), delais: delais(e) }));
+  const especesLues = especes.map((e) => ({ id: texte(e.id), nom: texte(e.nom), familleId: texte(e.famille_id), delais: delais(e), perenne: e.perenne === 1, deLaFerme: e.ferme_id !== null }));
   const especesParId = new Map(especesLues.map((e) => [e.id, e]));
   const varietesLues = varietes.filter((v) => especesParId.has(texte(v.espece_id))).map(versVariete);
   const varietesParId = new Map(varietesLues.map((v) => [v.id, v]));
@@ -112,12 +113,12 @@ export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, auj
 
   const parEmplacement = new Map<string, Emplacement>();
   const planches: PlancheLue[] = [];
+  const rangs: PlancheLue[] = [];
   for (const l of emplacements) {
     const e = versEmplacement(l);
     parEmplacement.set(e.id, e);
-    // T51 : planches et gouttières (une gouttière se remplit par pains) ; pas les rangs.
-    if (e.sorte === 'rang') continue;
-    planches.push({
+    // T51 : planches et gouttières (une gouttière se remplit par pains) ; les rangs à part (T142).
+    (e.sorte === 'rang' ? rangs : planches).push({
       id: e.id,
       code: e.code,
       sorte: e.sorte,
@@ -129,14 +130,14 @@ export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, auj
       emplacement: e,
     });
   }
-  planches.sort((a, b) => comparerNoms(a.code, b.code) || (a.id < b.id ? -1 : 1));
+  for (const l of [planches, rangs]) l.sort((a, b) => comparerNoms(a.code, b.code) || (a.id < b.id ? -1 : 1));
 
   const occupationsPar = new Map<string, OccupationLue[]>();
   const historique: OccupationHistorique[] = [];
   for (const l of occupations) {
     const emplacement = parEmplacement.get(texte(l.emplacement_id));
     if (emplacement === undefined) continue;
-    const occupation = versOccupation(l, emplacement);
+    const occupation = versOccupation(l, emplacement, l.precision_date === 'annee');
     const especeId = texteOuNul(l.espece_id_occupant);
     const espece = especeId === null ? undefined : especesParId.get(especeId);
     const varieteId = texteOuNul(l.variete_id_occupant);
@@ -161,13 +162,15 @@ export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, auj
   const saisonsLues = saisons.map((s) => ({ id: texte(s.id), debut: texte(s.debut), fin: texte(s.fin) }));
 
   return {
-    especes: especesLues,
+    // T142 : « Asperges » de la ferme passe devant « asperge » de la bibliothèque : une seule à l'écran.
+    especes: especesSansDoublon(especesLues),
     varietes: varietesLues,
     familles: parFamille,
     itineraires: itineraires
       .filter((i) => especesParId.has(texte(i.espece_id)))
       .map((i) => ({ id: texte(i.id), especeId: texte(i.espece_id), varieteId: texteOuNul(i.variete_id), nom: texte(i.nom), parametresTexte: texte(i.parametres) })),
     planches,
+    rangs,
     zones: nomsZones,
     saisons: saisonsLues,
     occupationsPar,
