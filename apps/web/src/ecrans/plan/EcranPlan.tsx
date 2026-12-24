@@ -94,6 +94,8 @@ const DELAI_INSTANTANE_MS = 300;
  */
 const chargerFormulaire = () => import('../serie/index.ts');
 const FormulaireSerie = lazy(chargerFormulaire);
+/** T142 : saisie d'une culture pérenne, chargée à la demande. */
+const EcranPlantation = lazy(() => import('../plantation/index.ts'));
 
 /** Appui long sur une case vide (T12) : durée, et déplacement toléré du doigt. */
 const DELAI_APPUI_LONG_MS = 500;
@@ -369,8 +371,8 @@ interface ProprietesDetailSerie {
 }
 
 /**
- * Détail d'une barre. Une série se modifie (T12, « Modifier la série ») ; une plantation ou une
- * couverture reste en lecture seule (le serveur refuse de les modifier depuis le téléphone).
+ * Détail d'une barre. Une série se modifie (T12, « Modifier la série ») ; une plantation (T142 : saisie
+ * par « Culture pérenne ») ou une couverture reste en lecture seule.
  */
 function DetailSerie({ ligne, barre, surFermer, surModifier }: ProprietesDetailSerie) {
   const conflits = ligne.conflits.filter((c) => c.occupations.includes(barre.occupationId));
@@ -397,10 +399,17 @@ function DetailSerie({ ligne, barre, surFermer, surModifier }: ProprietesDetailS
         <dt>{nature}</dt>
         <dd>{barre.famille ?? 'Famille non renseignée'}</dd>
         <dt>{barre.etat === 'reel' ? 'En place' : 'Prévu'}</dt>
-        <dd>
-          du {dateLisible(barre.du)}
-          {barre.au === null ? ', sans fin' : ` au ${dateLisible(barre.au)}`}
-        </dd>
+        {barre.plantee === undefined ? (
+          <dd>
+            du {dateLisible(barre.du)}
+            {barre.au === null ? ', sans fin' : ` au ${dateLisible(barre.au)}`}
+          </dd>
+        ) : (
+          <dd>
+            {barre.plantee}
+            {barre.au !== null && `, arrachée le ${dateLisible(barre.au)}`}
+          </dd>
+        )}
       </dl>
       {conflits.length > 0 && (
         <ul className="plan-detail-conflits">
@@ -646,6 +655,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   }, [surInstantane]);
   // T49 : « Planifier une première série » depuis Aujourd'hui : le formulaire s'ouvre à l'arrivée.
   const [formulaire, setFormulaire] = useState<DepartSerie | null>(() => (serieAuDepart && porte !== null ? { sorte: 'creation' } : null));
+  const [plantation, setPlantation] = useState(false);
   const [annulable, setAnnulable] = useState<(SaisieSerieAnnulable & { readonly numero: number }) | null>(null);
   const numeroAnnulable = useRef(0);
   /** Annulation par le bandeau refusée : ce qui n'a pas pu être défait (message affiché). */
@@ -1280,13 +1290,40 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           )}
         </div>
       </div>
-      {!en3d && <Legende />}
+      {!en3d && (
+        <div className="plan-bas">
+          <Legende />
+          {/* T142 : hors de la barre d'outils, qui tient sur une ligne au téléphone (T50). */}
+          <button
+            type="button"
+            className="plan-perenne"
+            disabled={lectureSeule}
+            onClick={() => {
+              setPlantation(true);
+            }}
+          >
+            Culture pérenne
+          </button>
+        </div>
+      )}
       {!en3d && alerte !== null && <CarteAlerte alerte={alerte} aujourdhui={jour} surOuvrir={surAlerte} />}
       {detail?.sorte === 'serie' && <DetailSerie ligne={detail.ligne} barre={detail.barre} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} />}
       {detail?.sorte === 'conflits' && <DetailConflits ligne={detail.ligne} surFermer={fermerDetail} />}
       {formulaire !== null && porte !== null && (
         <Suspense fallback={null}>
           <FormulaireSerie porte={porte} fermeId={fermeId} depart={formulaire} aujourdhui={() => jour} surFermer={fermerFormulaire} surEnregistree={surEnregistree} />
+        </Suspense>
+      )}
+      {plantation && porte !== null && (
+        <Suspense fallback={null}>
+          <EcranPlantation
+            porte={porte}
+            fermeId={fermeId}
+            aujourdhui={() => jour}
+            surFermer={() => {
+              setPlantation(false);
+            }}
+          />
         </Suspense>
       )}
       {annulable !== null && (

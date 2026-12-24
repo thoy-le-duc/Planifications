@@ -111,11 +111,12 @@ function semaine(x: unknown): SemainePlan | null {
 
 function barre(x: unknown): BarrePlan | null {
   if (!estObjet(x)) return null;
-  const { occupationId, serieId, plantationId, libelle, famille, cleFamille, etat, du, au, debutJour, finJour, enConflit } = x;
+  const { occupationId, serieId, plantationId, libelle, plantee, famille, cleFamille, etat, du, au, debutJour, finJour, enConflit } = x;
   if (!estId(occupationId) || !estIdOuNul(serieId) || !estIdOuNul(plantationId) || !estTexte(libelle) || !estTexteOuNul(famille)) return null;
   if (!(cleFamille === null || estCleFamille(cleFamille)) || (etat !== 'reel' && etat !== 'prevu')) return null;
+  if (!(plantee === undefined || estTexte(plantee))) return null;
   if (!estDate(du) || !(au === null || estDate(au)) || !estEntier(debutJour) || !estEntier(finJour) || !estBooleen(enConflit)) return null;
-  return { occupationId, serieId, plantationId, libelle, famille, cleFamille, etat, du, au, debutJour, finJour, enConflit };
+  return { occupationId, serieId, plantationId, libelle, ...(plantee === undefined ? {} : { plantee }), famille, cleFamille, etat, du, au, debutJour, finJour, enConflit };
 }
 
 function conflit(x: unknown): ConflitPlan | null {

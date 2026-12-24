@@ -4,6 +4,7 @@ import type { UniteRecolte } from '@planif/core';
 import { designes } from '@planif/core/dictee';
 import { comparerNoms, libelleDate } from '../serie/calculs.ts';
 import { ChampDate } from '../plantation/ChampDate.tsx';
+import { Codes } from '../plantation/Codes.tsx';
 import { estPlantation, jourDeSemaine, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { texteProbleme } from './textes.ts';
@@ -382,7 +383,9 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
     <li data-testid="ligne-dictee" data-cle={ligne.cle} data-type={type} data-plantation={analyse.plantation ?? undefined} data-problemes={analyse.problemes.join(' ')} data-alertes={analyse.alertes.join(' ')} className={enAlerte ? 'dicter-ligne dicter-ligne-a-corriger' : 'dicter-ligne'}>
       <span className="dicter-geste">{VERBES[type]}</span>
       <strong className="dicter-titre">{analyse.titre}</strong>
-      <span className="dicter-lieu">{analyse.lieu}</span>
+      <span className="dicter-lieu">
+        <Codes texte={analyse.lieu} />
+      </span>
       <span className="dicter-quand">{analyse.quand}</span>
       {analyse.problemes.map((p) => (
         <p key={p} className="dicter-probleme">

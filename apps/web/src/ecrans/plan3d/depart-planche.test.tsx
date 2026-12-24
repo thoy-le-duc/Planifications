@@ -17,7 +17,7 @@ it('planche pas encore dans la scène : aucun vol ; dès qu’elle y est : un se
   const vols: unknown[] = [];
   const commun: Omit<ProprietesChoixPlanche, 'volumes'> = {
     porte: { lire: () => Promise.resolve([]) } as unknown as PorteDonnees,
-    plan: { saison: { id: 's', nom: '2027', debut: '2027-01-01', fin: '2027-12-31' }, semaines: [], semaineCourante: null, lignes: [] } as Plan,
+    plan: { saison: { id: 's', nom: '2027', debut: '2027-01-01', fin: '2027-12-31' }, semaines: [], semaineCourante: null, lignes: [] },
     semaine: 0,
     plants: null,
     decor: { batiments: [], arbres: [] },
