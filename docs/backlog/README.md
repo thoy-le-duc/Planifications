@@ -280,6 +280,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T135](T135-ouverture-sans-accroc.md) | La 3D s'ouvre sans accroc : décor posé au calme, une pièce à la fois | T133 | fait |
 | [T136](T136-changer-qualite.md) | Changer de qualité en pleine 3D ne délave plus l'image | T122b | fait |
 | [T137](T137-image-dessinee-deux-fois.md) | 3D : images trop chères, image dessinée deux fois, rarement (1re partie fusionnée, PR #359) | T135, T136 | à faire (suite) |
+| [T141](T141-changement-semaine.md) | 3D : changer de semaine sans à-coup, même au changement de saison (rouge isolé en CI) | T130, T137 | à faire |
 | [T138](T138-bassin-sec.md) | 3D et plan : un bassin sec est un creux de terre (suite de T130) — **critique** | T111, T130 | à faire |
 | [T139](T139-import-tache-longue.md) | Import d'une ferme complète sans à-coup (rouge isolé en CI) | rien | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |

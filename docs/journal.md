@@ -2,11 +2,11 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
-## 2026-12-24 (matin) — `main` réparé, la 3D belle de près (T123c, T130, T137)
+## 2026-12-24 (matin) — la 3D belle de près, des tests rouges au hasard corrigés (T123c, T130, T137, T140)
 
-- **Fait** : `main` était rouge la nuit parce qu'un test de sauvegarde échouait à 1 h 37 (l'heure « 0137 » prise pour un nombre de lignes) : corrigé (T123c). De près, tomates rondes, feuilles découpées, arceaux fins, haies continues, herbe qui suit la saison (T130). La 3D n'attend plus la carte graphique à la première image, et fabrique ses véhicules un par un, au calme (T137, T130). Catalogue e-phy du 23 décembre en ligne.
-- **Décidé** : une CI rouge sur une mesure de temps se corrige dans l'appli, sans la relancer jusqu'au vert. T137 reste ouvert : le double rendu n'est pas reproduit et la borne n'est pas tenue processeur ralenti ×4. Nouveaux tickets : T138 (bassin sec, demande une donnée), T139 (import, une tâche trop longue parfois). L'agent `lecteur-ci` n'a plus ses outils GitHub dans ces sessions : les annotations des jobs, courtes, l'ont remplacé.
-- **Bloquant** : rien pour la boucle. La 3D n'a toujours pas été vue sur un vrai iPhone 15. Jauge d'utilisation à demander à Théophane : 17 tickets environ depuis mercredi 10 h. Suite proposée : T131, T139, puis T121.
+- **Fait** : `main` était rouge la nuit parce qu'un test de sauvegarde échouait à 1 h 37 (l'heure « 0137 » prise pour un nombre de lignes) : corrigé (T123c). De près, tomates rondes, feuilles découpées, arceaux fins, haies continues, herbe qui suit la saison (T130). La 3D n'attend plus la carte graphique à la première image, et fabrique ses véhicules un par un, au calme (T137, T130). Trois autres tests pouvaient rougir au hasard d'un identifiant tiré au sort (« 4821 ») : corrigés (T140). Catalogue e-phy du 23 décembre en ligne.
+- **Décidé** : une CI rouge sur une mesure de temps se corrige dans l'appli, sans la relancer jusqu'au vert. T137 reste ouvert : le double rendu n'est pas reproduit et la borne n'est pas tenue processeur ralenti ×4. Nouveaux tickets : T138 (bassin sec, demande une donnée), T139 (import, une tâche trop longue parfois), T141 (changer de semaine sans à-coup : T130 coûte plus cher aux changements de saison). L'agent `lecteur-ci` n'a plus ses outils GitHub dans ces sessions : les annotations des jobs, courtes, l'ont remplacé.
+- **Bloquant** : `main` a encore rougi après T137 sur un changement de semaine (157 ms pour 150), cause non établie (T141). La 3D n'a toujours pas été vue sur un vrai iPhone 15. Jauge d'utilisation à demander à Théophane : 17 tickets environ depuis mercredi 10 h. Suite proposée : T141, T139 (`main` fiable), T131, puis T121.
 
 ## 2026-12-24 (nuit) — Serres en verre, 3D sans accroc (T128, T135, T136)
 
