@@ -7,7 +7,7 @@
  * l'utilisateur réponde « C'est fait ». À venir : la série entre au plan, c'est tout.
  */
 import { debutCertain, ecartEnJours, periodeOccupation, type DateCalendaire, type EtapeRealisee, type UniteRecolte } from '@planif/core';
-import { designes, lundiApres, motsDe, porte, repartir, sorteGroupe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
+import { cleNom, designes, lundiApres, motsDe, porte, repartir, sorteGroupe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
 import { dateEnClair, libellePlantee, type GroupePlanches, type PrecisionDatePlantation } from '@planif/core/plantation';
 import { capitale, ETAPES_FAITES, nomCulture, quantiteAvecUnite, type Culture, type TacheJour } from '../aujourdhui/calculs.ts';
 import { alerteRecolte } from '../aujourdhui/dar.ts';
@@ -298,6 +298,9 @@ function choixCulture({ bib }: DonneesDictee, l: Ligne): ChoixCulture | null {
   return { especeId: e.id, varieteId: v?.id ?? null, nomEspece: e.nom, nomVariete: v?.nom ?? null };
 }
 
+/** T154 : la même espèce, ou une autre du même nom (ferme et bibliothèque) : le serveur n'en retient qu'une. */
+const memeEspece = (c: Culture, especeId: string, nom: string): boolean => c.especeId === especeId || (nom !== '' && cleNom(c.espece) === cleNom(nom));
+
 // ── Planter, semer ───────────────────────────────────────────────────────────────────────────
 
 /** Itinéraires de la culture qui conviennent au geste : semer n'accepte pas un plant acheté ; planter préfère un plant. */
@@ -325,7 +328,7 @@ function mettreEnPlace({ d }: ContexteAnalyse, l: Ligne, planches: readonly Plan
   const auPlan = [...d.series.values()].flatMap((s) => {
     const c = s.culture;
     const etape = etapeDe(l.action.type, s.mode);
-    if (etape === null || c.especeId !== culture.especeId || (culture.varieteId !== null && c.varieteId !== null && c.varieteId !== culture.varieteId)) return [];
+    if (etape === null || !memeEspece(c, culture.especeId, culture.nomEspece) || (culture.varieteId !== null && c.varieteId !== null && c.varieteId !== culture.varieteId)) return [];
     // Prévue sans variété, dictée avec : proposée, sauf refus.
     const sansVariete = culture.varieteId !== null && c.varieteId === null;
     if ((sansVariete && l.seriePrevue === false) || (semer && l.semis !== null && s.mode !== l.semis)) return [];
@@ -470,14 +473,14 @@ function mettreEnPlace({ d }: ContexteAnalyse, l: Ligne, planches: readonly Plan
 
 // ── Récolter ─────────────────────────────────────────────────────────────────────────────────
 
-const convient = (c: Culture, l: Ligne): boolean => (l.especeId === null || c.especeId === l.especeId) && (l.varieteId === null || c.varieteId === null || c.varieteId === l.varieteId);
+const convient = (d: DonneesDictee, c: Culture, l: Ligne): boolean => (l.especeId === null || memeEspece(c, l.especeId, d.bib.especes.find((e) => e.id === l.especeId)?.nom ?? '')) && (l.varieteId === null || c.varieteId === null || c.varieteId === l.varieteId);
 
 function recolter({ d }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
   if (planches.length === 0) return { problemes: [], ecritures: [] };
   // Sur chaque planche, la dernière culture mise en place avant la récolte.
   const trouvees = new Map<string, Culture>();
   for (const p of planches) {
-    const possibles = (d.enPlace.get(p.id) ?? []).filter((c) => convient(c.culture, l) && c.du <= l.date && (c.au === null || ecart(c.au, l.date) <= APRES_FIN_MAX));
+    const possibles = (d.enPlace.get(p.id) ?? []).filter((c) => convient(d, c.culture, l) && c.du <= l.date && (c.au === null || ecart(c.au, l.date) <= APRES_FIN_MAX));
     const [derniere] = possibles.sort((a, b) => (a.du < b.du ? 1 : -1));
     if (derniere !== undefined) trouvees.set(derniere.culture.cibleId, derniere.culture);
   }
@@ -511,7 +514,7 @@ const libelleTache = (t: TacheJour): string => (t.tache.etape === 'travail' ? t.
 
 function travailFait({ d }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
   const dites = new Set(planches.map((p) => p.id));
-  const ici = d.taches.filter((t) => t.tache.etape !== 'debut_recolte' && convient(t.culture, l) && t.culture.emplacements.some((e) => dites.has(e.id)));
+  const ici = d.taches.filter((t) => t.tache.etape !== 'debut_recolte' && convient(d, t.culture, l) && t.culture.emplacements.some((e) => dites.has(e.id)));
   // Une tâche par culture et par travail : la dernière occurrence due (elle solde les précédentes), sinon la prochaine.
   const parTravail = new Map<string, TacheJour>();
   for (const t of ici) {

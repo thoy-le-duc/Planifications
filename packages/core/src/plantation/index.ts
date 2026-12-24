@@ -5,7 +5,7 @@
  * Contrat : ./plantation.test.ts.
  */
 import { analyserDate, type DateCalendaire } from '../dates/index.ts';
-import { designes } from '../dictee/noms.ts';
+import { cleNom, designes } from '../dictee/noms.ts';
 import type { PointLocal, PrecisionDatePlantation } from '../domaine/index.ts';
 import { DATE_SANS_FIN } from '../planification/occupations.ts';
 import { depuisRepereZone, repereZone } from '../placement/repere.ts';
@@ -489,21 +489,26 @@ export interface EspecePerennable {
  * Les annuelles ne changent pas : leurs homonymes de la bibliothèque portent des itinéraires.
  */
 export function especesSansDoublon<T extends EspecePerennable>(especes: readonly T[]): readonly T[] {
-  const effacees = especesEffacees(especes);
-  const perennes = new Set([...effacees.values()].flat());
-  return especes.filter((e) => !effacees.has(e.id)).map((e) => (perennes.has(e.id) && !e.perenne ? { ...e, perenne: true } : e));
+  const deLaFerme = especes.filter((e) => e.deLaFerme);
+  const effacees = new Set<T>();
+  const perennes = new Set<T>();
+  for (const e of especes) {
+    if (e.deLaFerme || !e.perenne) continue;
+    const siennes = designes(e.nom, deLaFerme);
+    if (siennes.length > 0) effacees.add(e);
+    for (const s of siennes) perennes.add(s);
+  }
+  return especes.filter((e) => !effacees.has(e)).map((e) => (perennes.has(e) && !e.perenne ? { ...e, perenne: true } : e));
 }
 
 /**
- * T154 : les espèces de la bibliothèque qui s'effacent, et celles de la ferme qui les remplacent. Des asperges
- * plantées avant que la ferme n'ait sa propre « Asperge » restent des asperges au moment de les arracher.
+ * T154 : toutes les espèces du même nom que celle-ci, elle comprise, de la ferme ou de la bibliothèque. Laquelle est
+ * retenue pour un nom dicté dépend de l'ordre de la liste : une plantation compte donc sous chacune. Une espèce
+ * absente de la liste ne vaut que pour elle-même.
  */
-export function especesEffacees(especes: readonly EspecePerennable[]): ReadonlyMap<string, readonly string[]> {
-  const deLaFerme = especes.filter((e) => e.deLaFerme);
-  return new Map(
-    especes.flatMap((e) => {
-      const siennes = e.deLaFerme || !e.perenne ? [] : designes(e.nom, deLaFerme);
-      return siennes.length === 0 ? [] : [[e.id, siennes.map((s) => s.id)] as const];
-    }),
-  );
+export function especesHomonymes(especes: readonly { readonly id: string; readonly nom: string }[]): (id: string) => readonly string[] {
+  const parNom = new Map<string, string[]>();
+  for (const e of especes) parNom.set(cleNom(e.nom), [...(parNom.get(cleNom(e.nom)) ?? []), e.id]);
+  const noms = new Map(especes.map((e) => [e.id, cleNom(e.nom)]));
+  return (id) => parNom.get(noms.get(id) ?? '') ?? [id];
 }

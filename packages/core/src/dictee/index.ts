@@ -9,7 +9,7 @@ import { dateAvecAnnee, datePlantee, groupeDit, nombreDiscordant, porte, reparti
 import { lireReponse } from './schema.ts';
 import type { ActionModele, ActionProposee, ContexteDictee, FermeDictee, ProblemeDictee, ResultatProposition } from './types.ts';
 
-export { designes, motsDe } from './noms.ts';
+export { cleNom, designes, motsDe } from './noms.ts';
 export { lundiApres } from './dates.ts';
 export { PROBLEMES_CHOIX, porte, repartir, sorteGroupe, type CultureArrachee, type SorteGroupe } from './plantations.ts';
 export * from './types.ts';

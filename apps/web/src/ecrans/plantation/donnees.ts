@@ -4,7 +4,7 @@
  * le serveur (@planif/core/plantation).
  */
 import { periodeOccupation } from '@planif/core';
-import { especesEffacees, planchesSurLePlan, porteurDeZone, type SurPlan } from '@planif/core/plantation';
+import { especesHomonymes, planchesSurLePlan, porteurDeZone, type SurPlan } from '@planif/core/plantation';
 import type { PorteDonnees } from '@planif/sync';
 import type { Bibliotheque, OccupationLue, PlancheLue } from '../serie/calculs.ts';
 
@@ -22,7 +22,7 @@ export interface PlancheAPlanter extends PlancheLue {
 
 export interface PlantationEnTerre {
   readonly plantationId: string;
-  /** Celle de la ferme quand elle remplace celle de la bibliothèque : une même culture. */
+  /** Son espèce et toutes celles du même nom : une même culture. */
   readonly especeIds: readonly string[];
   readonly varieteId: string | null;
   readonly datePlantation: string;
@@ -59,15 +59,15 @@ export async function lirePlantables(porte: PorteDonnees, fermeId: string, aujou
     porte.lire<LigneLocale>('SELECT id, zone_parente_id, contour FROM zone WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT zone_id, centre_x_m, centre_y_m, orientation_deg FROM batiment WHERE ferme_id = ? AND zone_id IS NOT NULL AND supprime_le IS NULL ORDER BY nom, id', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, espece_id, variete_id, date_plantation, precision_date, nombre_plants FROM plantation WHERE ferme_id = ? AND supprime_le IS NULL AND date_arrachage IS NULL AND date_plantation <= ?', [fermeId, aujourdhui]),
-    porte.lire<LigneLocale>('SELECT id, ferme_id, nom, perenne FROM espece WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL', [fermeId]),
+    porte.lire<LigneLocale>('SELECT id, nom FROM espece WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL', [fermeId]),
   ]);
-  const effacees = especesEffacees(especes.map((e) => ({ id: String(e.id), nom: String(e.nom), perenne: e.perenne === 1, deLaFerme: e.ferme_id !== null })));
+  const homonymes = especesHomonymes(especes.map((e) => ({ id: String(e.id), nom: String(e.nom) })));
   const parId = new Map(
     plantations.map((p): readonly [string, PlantationEnTerre] => [
       String(p.id),
       {
         plantationId: String(p.id),
-        especeIds: effacees.get(String(p.espece_id)) ?? [String(p.espece_id)],
+        especeIds: homonymes(String(p.espece_id)),
         varieteId: texteOuNul(p.variete_id),
         datePlantation: String(p.date_plantation),
         precisionDate: texteOuNul(p.precision_date),

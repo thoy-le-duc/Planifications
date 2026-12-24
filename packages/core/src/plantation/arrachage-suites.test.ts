@@ -1,6 +1,6 @@
 /** T154 — arracher et corriger : ce que les tests d'acceptation ne disent pas. */
 import { describe, expect, it } from 'vitest';
-import { arracherPlantation, corrigerPlantation, especesEffacees } from './index.ts';
+import { arracherPlantation, corrigerPlantation, especesHomonymes } from './index.ts';
 
 const p = { id: 'p', ferme_id: 'f', espece_id: 'e', variete_id: null, date_plantation: '2019-01-01', precision_date: 'annee', nombre_plants: 300, date_arrachage: null, supprime_le: null };
 const o = (n: number, d: object = {}) => ({ id: `o${String(n)}`, emplacement_id: `r${String(n)}`, plantation_id: 'p', prevu_du: '2019-01-01', reel_du: '2019-01-01', reel_au: null, supprime_le: null, ...d });
@@ -26,7 +26,12 @@ describe('T154 : arracher et corriger, suites', () => {
     expect(reels([o(1, { reel_du: null })], { nombrePlants: 5 })).toEqual([null]);
     expect(reels([o(1, { reel_au: '2022-06-01' })], { datePlantation: '2023-01-01', precisionDate: 'annee' })).toBe('apres_arrachage');
   });
-  it('l’asperge de la bibliothèque, remplacée par celle de la ferme', () => {
-    expect([...especesEffacees([{ id: 'bib', nom: 'asperge', perenne: true, deLaFerme: false }, { id: 'nous', nom: 'Asperges', perenne: false, deLaFerme: true }])]).toEqual([['bib', ['nous']]]);
+  it('même nom, de la ferme ou de la bibliothèque, dans un ordre ou l’autre : la même culture', () => {
+    const especes = [{ id: 'bib', nom: 'asperge' }, { id: 'nous', nom: 'Asperges' }, { id: 'k', nom: 'Kiwi' }];
+    for (const l of [especes, [...especes].reverse()]) {
+      const homonymes = especesHomonymes(l);
+      for (const x of ['bib', 'nous']) expect([...homonymes(x)].sort()).toEqual(['bib', 'nous']);
+      expect([homonymes('k'), homonymes('inconnue')]).toEqual([['k'], ['inconnue']]);
+    }
   });
 });

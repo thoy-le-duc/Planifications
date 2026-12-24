@@ -10,7 +10,7 @@
  */
 import { analyserDate, type Id } from '@planif/core';
 import { sansArrachage, TEXTE_DICTE_MAX, verifierProposition, type FermeDictee } from '@planif/core/dictee';
-import { especesEffacees, especesSansDoublon, planchesSurLePlan, porteurDeZone } from '@planif/core/plantation';
+import { especesHomonymes, especesSansDoublon, planchesSurLePlan, porteurDeZone } from '@planif/core/plantation';
 import { batiment, emplacement, espece, itineraire, occupation, plantation, roleDansLaFerme, variete, zone } from '@planif/db';
 import { appelAssistant } from '@planif/db/securite';
 import { and, asc, eq, gt, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
@@ -35,7 +35,10 @@ function lireGestes(v: unknown): ReadonlySet<string> | null {
   return Array.isArray(v) && v.length <= GESTES_MAX && v.every((g): g is string => typeof g === 'string') ? new Set(v) : null;
 }
 
-/** Ce que la dictée connaît de la ferme : lignes non supprimées, de cette ferme ou de la bibliothèque commune. */
+/**
+ * Ce que la dictée connaît de la ferme : lignes non supprimées, de cette ferme ou de la bibliothèque commune. Entre
+ * homonymes, la première compte : rangées octet par octet (COLLATE "C"), pareil sur toutes les bases.
+ */
 async function lireFerme(db: Contexte['db'], fermeId: Id<'Ferme'>, aujourdhui: string): Promise<FermeDictee> {
   const rangs = sql<string | null>`${itineraire.parametres} #>> '{densite,rangsParPlanche}'`;
   const [zones, emplacements, especes, varietes, itineraires, batiments, enPlace] = await Promise.all([
@@ -59,8 +62,8 @@ async function lireFerme(db: Contexte['db'], fermeId: Id<'Ferme'>, aujourdhui: s
         ),
       )
       .orderBy(asc(emplacement.code), asc(emplacement.id)),
-    db.select({ id: espece.id, nom: espece.nom, perenne: espece.perenne, fermeId: espece.fermeId }).from(espece).where(and(or(eq(espece.fermeId, fermeId), isNull(espece.fermeId)), isNull(espece.supprimeLe))).orderBy(sql`${espece.fermeId} IS NULL`, asc(espece.nom), asc(espece.id)),
-    db.select({ id: variete.id, especeId: variete.especeId, nom: variete.nom }).from(variete).where(and(or(eq(variete.fermeId, fermeId), isNull(variete.fermeId)), isNull(variete.supprimeLe))).orderBy(sql`${variete.fermeId} IS NULL`, asc(variete.nom), asc(variete.id)),
+    db.select({ id: espece.id, nom: espece.nom, perenne: espece.perenne, fermeId: espece.fermeId }).from(espece).where(and(or(eq(espece.fermeId, fermeId), isNull(espece.fermeId)), isNull(espece.supprimeLe))).orderBy(sql`${espece.fermeId} IS NULL`, sql`${espece.nom} COLLATE "C"`, asc(espece.id)),
+    db.select({ id: variete.id, especeId: variete.especeId, nom: variete.nom }).from(variete).where(and(or(eq(variete.fermeId, fermeId), isNull(variete.fermeId)), isNull(variete.supprimeLe))).orderBy(sql`${variete.fermeId} IS NULL`, sql`${variete.nom} COLLATE "C"`, asc(variete.id)),
     db.select({ especeId: itineraire.especeId, varieteId: itineraire.varieteId, rangs }).from(itineraire).where(and(or(eq(itineraire.fermeId, fermeId), isNull(itineraire.fermeId)), isNull(itineraire.supprimeLe))),
     db.select({ zoneId: batiment.zoneId, x: batiment.centreXM, y: batiment.centreYM, orientationDeg: batiment.orientationDeg }).from(batiment).where(and(eq(batiment.fermeId, fermeId), isNull(batiment.supprimeLe), isNotNull(batiment.zoneId))).orderBy(asc(batiment.nom), asc(batiment.id)),
     // T142 : les planches d'une plantation en place, hors du « reste » ; T154 : ce qui y est en terre et peut s'arracher.
@@ -72,8 +75,8 @@ async function lireFerme(db: Contexte['db'], fermeId: Id<'Ferme'>, aujourdhui: s
   ]);
   const occupees = new Set<string>(enPlace.map((o) => o.id));
   const especesLues = especes.map((e) => ({ id: e.id, nom: e.nom, perenne: e.perenne, deLaFerme: e.fermeId !== null }));
-  // Plantées sous l'espèce de la bibliothèque que celle de la ferme remplace depuis : la même culture.
-  const effacees = especesEffacees(especesLues);
+  // Plantées sous une autre espèce du même nom que celle que la phrase désignera : la même culture.
+  const homonymes = especesHomonymes(especesLues);
   const enTerre = (id: string) => enPlace.filter((o) => o.enTerre && o.id === id);
   const batis = batiments.map((b) => ({ zoneId: b.zoneId, centre: { x: b.x, y: b.y }, orientationDeg: b.orientationDeg }));
   const surPlan = new Map(
@@ -86,7 +89,7 @@ async function lireFerme(db: Contexte['db'], fermeId: Id<'Ferme'>, aujourdhui: s
     zones: zones.map(({ id, nom }) => ({ id, nom })),
     emplacements: emplacements.map((e) => ({
       id: e.id, zoneId: e.zoneId, code: e.code, rang: e.sorte === 'rang', surPlan: surPlan.get(e.id) ?? null, occupee: occupees.has(e.id),
-      especesEnPlace: enTerre(e.id).flatMap((o) => effacees.get(o.especeId) ?? [o.especeId]),
+      especesEnPlace: enTerre(e.id).flatMap((o) => homonymes(o.especeId)),
       varietesEnPlace: enTerre(e.id).flatMap((o) => o.varieteId ?? []),
     })),
     especes: especesSansDoublon(especesLues),
