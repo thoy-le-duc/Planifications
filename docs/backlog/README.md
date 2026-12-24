@@ -285,7 +285,8 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T154](T154-corriger-arracher-perenne.md) | Pérennes : corriger l'année, arracher tout ou partie — **critique** | T142 | à faire |
 | [T152](T152-planche-en-gouttiere.md) | Déclarer des fraises hors-sol sans rien perdre (planche → gouttière) — **critique** | T146 | à faire |
 | [T155](T155-perennes-cas-rares.md) | Pérennes : cas rares après un arrachage — **critique** | T154 | à faire |
-| [T143](T143-boite-a-outils-voix.md) | Une seule boîte à outils pour la voix et MCP : questions, traitements, irrigation… — **critique** | T105, T142 | à faire |
+| [T143](T143-demander-a-la-voix.md) | Demander à la voix (« combien de mètres libres en E1 ? »), boîte à outils commune à MCP — **critique** | T105, T142, T154 | à faire |
+| [T143b](T143b-saisir-a-la-voix.md) | Tout saisir à la voix : traitement, irrigation, engrais, serre — **critique** | T143 | à faire |
 | [T144](T144-remplir-les-planches.md) | « J'ai 300 plants » : remplir un groupe de planches, voir ce qui reste — **critique** | T142 | à faire |
 | [T145](T145-suggerer-pour-le-reste.md) | « Il reste 25 m » : que mettre dedans ? | T144 | à faire |
 | [T147](T147-hangars-sechoirs.md) | Hangars et séchoirs qui ressemblent aux vrais — **critique** | T128 | à préciser (photos, Q68) |
@@ -299,7 +300,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T139](T139-import-tache-longue.md) | Import d'une ferme complète sans à-coup (rouge isolé en CI) | rien | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
-**Ordre du 2026-12-24 (demande de Théophane)** : la voix d'abord, puis le remplissage des planches, les fraises, les bâtiments, les salariés dans la 3D, l'irrigation. Donc **T142 et T146 en parallèle** (fichiers disjoints), T154, T152, T143, T144, T145, T147 dès les photos reçues, T131 puis T148, T149, T150, T106. **But final** : T151, partir des objectifs de production ; T144 et T145 en sont les fondations. T141 et T139 (vitesse) passent dès qu'une place est libre à côté d'un ticket sans fichier commun. T121 ensuite.
+**Ordre du 2026-12-24 (demande de Théophane)** : la voix d'abord, puis le remplissage des planches, les fraises, les bâtiments, les salariés dans la 3D, l'irrigation. Donc **T142 et T146 en parallèle** (fichiers disjoints), T154, T152, T143 (avec T153 en parallèle), T143b, T144, T145, T147 dès les photos reçues, T131 puis T148, T149, T150, T106. **But final** : T151, partir des objectifs de production ; T144 et T145 en sont les fondations. T141 et T139 (vitesse) passent dès qu'une place est libre à côté d'un ticket sans fichier commun. T121 ensuite.
 
 **Ordre du 2026-12-22 (la 3D devient l'outil de travail)** : Théophane veut planifier dans la 3D plutôt que dans un tableau. T119, T122, T120, T121 dans cet ordre, l'un après l'autre (mêmes fichiers), et T123 (sauvegardes) en parallèle. Théophane a demandé de commencer le 22 décembre au soir, sans attendre la fin de la pause. Son téléphone est un iPhone 15 : la 3D y vise la qualité « Belle », puis la dictée (T107b, T105), dont le résultat se verra dans la 3D. T111b et tout nouveau décor passent après.
 
