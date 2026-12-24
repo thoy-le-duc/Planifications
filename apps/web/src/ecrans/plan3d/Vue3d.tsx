@@ -1506,7 +1506,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // effet de bord sur l'avance (un second appel, en StrictMode, rend le même tableau sans recalcul).
   const plants = useMemo<readonly (PlantsPlanche | null)[] | null>(() => (entree === null || couche === null ? null : couche.avance.plantsPour(entree)), [entree, couche]);
   const partages = useMemo(() => (entree === null || couche === null || familles ? null : couche.partages(entree)), [entree, couche, familles]);
-  const supports = useMemo(() => (scene === null || couche === null || plants === null ? null : couche.supports(scene, plants, couche.cultures.horsSol)), [scene, couche, plants]);
+  const supports = useMemo(() => (scene === null || couche === null || plants === null ? null : couche.supports(scene, plants, couche.cultures.horsSol, couche.cultures.pains)), [scene, couche, plants]);
   // T59 : pendant la lecture, la semaine suivante se calcule quand le navigateur est au repos, pas au changement de semaine.
   useEffect(() => {
     if (!enLecture || couche === null || occupations === null || geometrie === null) return undefined;

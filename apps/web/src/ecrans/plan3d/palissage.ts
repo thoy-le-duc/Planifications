@@ -74,8 +74,9 @@ const PIEDS_MAX = 12;
 /**
  * T146 — le support d'une planche hors-sol, à la hauteur de travail `hauteurM` : des sacs distincts sur
  * deux rangées de pieds, et leur ombre au sol. `couleur` : celle d'un filtre, qui l'emporte sur tout.
+ * `loin` : un seul long sac et l'ombre (deux barres), pour les supports qui ne sont pas devant la caméra.
  */
-export function barresDuSupport(v: { readonly x: number; readonly z: number; readonly longueur: number; readonly largeur: number; readonly angle: number }, hauteurM: number, couleur: string | null = null): readonly Barres[] {
+export function barresDuSupport(v: { readonly x: number; readonly z: number; readonly longueur: number; readonly largeur: number; readonly angle: number }, hauteurM: number, couleur: string | null = null, loin = false): readonly Barres[] {
   const parEpaisseur = new Map<number, Barre[]>();
   const cos = Math.cos(v.angle);
   const sin = Math.sin(v.angle);
@@ -85,10 +86,10 @@ export function barresDuSupport(v: { readonly x: number; readonly z: number; rea
     liste.push({ x: v.x + dx * cos + dz * sin, y, z: v.z - dx * sin + dz * cos, long, couche, couleur: couleur ?? teinte, ...(section === undefined ? {} : { section }) });
   };
   const travers = Math.min(0.75, v.largeur * 0.9);
-  const n = Math.min(SACS_MAX, Math.max(1, Math.floor(v.longueur / PAS_SAC_M)));
+  const n = loin ? 1 : Math.min(SACS_MAX, Math.max(1, Math.floor(v.longueur / PAS_SAC_M)));
   const pas = v.longueur / n;
   for (let k = 0; k < n; k += 1) poser(travers, -v.longueur / 2 + k * pas + JOUR_ENTRE_SACS_M / 2, 0, hauteurM + 0.02, pas - JOUR_ENTRE_SACS_M, true, SAC, [0.15, travers]);
-  const pieds = Math.min(PIEDS_MAX, Math.max(2, Math.round(v.longueur / 2.5) + 1));
+  const pieds = loin ? 0 : Math.min(PIEDS_MAX, Math.max(2, Math.round(v.longueur / 2.5) + 1));
   for (const cote of [-0.5, 0.5]) {
     for (let k = 0; k < pieds; k += 1) poser(0.07, (k / (pieds - 1) - 0.5) * (v.longueur - 0.2), cote * travers * 0.8, 0, hauteurM - 0.06, false, METAL);
   }

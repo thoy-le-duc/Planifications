@@ -50,6 +50,11 @@ describe('T146 règle 1 : le hors-sol reconnu aux pains, quel que soit l’abri'
     expect(supports.get('g')).toBeGreaterThan(0.5);
   });
 
+  it('vide, un support seulement sur des pains ou une gouttière, pas sur une planche nue d’une zone hors-sol', () => {
+    const scene = { volumes: [{ ...volume, id: 'e1' }, { ...volume, id: 'e2' }] } as unknown as Scene;
+    expect([...supportsDe(scene, [null, null], new Set(['e1', 'e2']), new Map([['e1', 30]])).keys()]).toEqual(['e1']);
+  });
+
   it('une culture restée au sol sur un emplacement hors-sol : pas de support sous elle', () => {
     const p = vus([], '2027-06-07', '2027-06-07', 'Tomate');
     const scene = { volumes: [{ ...volume, occupationId: 'o1' }] } as unknown as Scene;

@@ -111,14 +111,15 @@ export function plantsDeLaSemaine(e: EntreePlantsSemaine): readonly (PlantsPlanc
 
 /**
  * T146 — les planches hors-sol qui montrent leur support (sacs sur pieds), et sa hauteur : une
- * gouttière ou des pains vides, ou portant une culture qui y est surélevée (la fraise). Une culture
- * restée au sol n'en a pas. `plants` : ceux de la semaine, dans l'ordre des volumes.
+ * planche hors-sol dont la culture est surélevée (la fraise), ou vide parmi `aVide` (gouttières et
+ * planches à pains : une planche nue d'une zone hors-sol n'en a pas). Une culture restée au sol n'en a
+ * pas. `plants` : ceux de la semaine, dans l'ordre des volumes.
  */
-export function supportsDe(scene: Scene, plants: readonly (PlantsPlanche | null)[], horsSol: ReadonlySet<string>): ReadonlyMap<string, number> {
+export function supportsDe(scene: Scene, plants: readonly (PlantsPlanche | null)[], horsSol: ReadonlySet<string>, aVide: { has(id: string): boolean } = horsSol): ReadonlyMap<string, number> {
   const hauteur = surelevationHorsSolM('Fraisier', true);
   return new Map(scene.volumes.flatMap((v, i): [string, number][] => {
     const p = plants[i] ?? null;
-    return horsSol.has(v.id) && (p === null || p.surelevationM > 0) ? [[v.id, p?.surelevationM ?? hauteur]] : [];
+    return horsSol.has(v.id) && (p === null ? aVide.has(v.id) : p.surelevationM > 0) ? [[v.id, p?.surelevationM ?? hauteur]] : [];
   }));
 }
 

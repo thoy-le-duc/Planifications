@@ -43,6 +43,9 @@ export const ENVELOPPE_PLANTS: Readonly<Record<DetailPlant, { readonly large: nu
   belle: { large: 110_000, etroit: 80_000 },
   champ: { large: 22_000, etroit: 14_000 },
 };
+/** T146 : sacs et pieds un à un pour les supports les plus proches seulement. */
+const SUPPORTS_DETAILLES = 4;
+const PORTEE_DETAIL_SUPPORT_M = 150;
 /** Mailles d'un tronçon du couvert, le long et en travers. */
 const MAILLES: Readonly<Record<DetailPlant, readonly [number, number]>> = { belle: [4, 5], champ: [3, 4] };
 /**
@@ -186,6 +189,8 @@ interface Palissage {
 
 /** T146 : le support d'une planche hors-sol, gardé tant que sa clé ne change pas. */
 interface Support extends Palissage {
+  /** Le même, réduit à deux barres. */
+  readonly loin: readonly Barres[];
   readonly x: number;
   readonly z: number;
   readonly longueur: number;
@@ -533,7 +538,7 @@ export class RenduCultures {
       if (hauteur === undefined || f === undefined) return [];
       const couleur = f.estompe || f.couleur !== v.couleur ? f.couleur : null;
       const cle = `${v.id} ${String(hauteur)} ${String(couleur)} ${v.x.toFixed(2)},${v.z.toFixed(2)},${v.longueur.toFixed(2)},${v.angle.toFixed(3)}`;
-      return [avant.get(cle) ?? { cle, x: v.x, z: v.z, longueur: v.longueur, barres: barresDuSupport(v, hauteur, couleur) }];
+      return [avant.get(cle) ?? { cle, x: v.x, z: v.z, longueur: v.longueur, barres: barresDuSupport(v, hauteur, couleur), loin: barresDuSupport(v, hauteur, couleur, true) }];
     });
     const change = suivants.length !== this.supports.length || suivants.some((s, i) => s !== this.supports[i]);
     this.supports = suivants;
@@ -861,8 +866,11 @@ export class RenduCultures {
       const distance = Math.hypot(x - oeil.x, oeil.y, z - oeil.z) - longueur / 2;
       return barres.filter((b) => (b.epaisseur * pixels) / Math.max(1, distance) >= BARREAU_LISIBLE_PX);
     };
+    const eloignement = (s: Support): number => Math.hypot(s.x - oeil.x, oeil.y, s.z - oeil.z) - s.longueur / 2;
+    const detailles = new Set(this.supports.filter((s) => eloignement(s) < PORTEE_DETAIL_SUPPORT_M).sort((a, b) => eloignement(a) - eloignement(b)).slice(0, SUPPORTS_DETAILLES));
     const visibles = [
-      ...this.supports.flatMap((s) => lisibles(s.x, s.z, s.longueur, s.barres)),
+      // Dans l'ordre de la ferme, pas de la distance : tourner ne recopie rien.
+      ...this.supports.flatMap((s) => lisibles(s.x, s.z, s.longueur, detailles.has(s) ? s.barres : s.loin)),
       ...this.peuplements.flatMap((p) => {
         const palissage = this.palissages.get(`${p.id}/${String(p.graine)}`);
         return palissage === undefined ? [] : lisibles(p.x, p.z, p.longueur, palissage.barres);
