@@ -245,8 +245,12 @@ export function dateEnClair(datePlantation: string, precisionDate: string | null
   return precisionDate === 'annee' ? annee : `${jour}/${mois}/${annee}`;
 }
 
-/** « plantée en 2019 », « plantée le 15/03/2019 ». Précision absente (ligne d'avant T142) : le jour. */
-export const libellePlantee = (datePlantation: string, precisionDate: string | null): string => `plantée ${precisionDate === 'annee' ? 'en' : 'le'} ${dateEnClair(datePlantation, precisionDate)}`;
+/**
+ * « plantée en 2019 », « plantée le 15/03/2019 ». Précision absente (ligne d'avant T142) : le jour.
+ * `aujourdhui` donné et date encore à venir (T154) : « à planter le 15/03/2027 ».
+ */
+export const libellePlantee = (datePlantation: string, precisionDate: string | null, aujourdhui?: string): string =>
+  `${aujourdhui !== undefined && datePlantation > aujourdhui ? 'à planter' : 'plantée'} ${precisionDate === 'annee' ? 'en' : 'le'} ${dateEnClair(datePlantation, precisionDate)}`;
 
 // ── Les lignes écrites ───────────────────────────────────────────────────────────────────────
 
@@ -260,6 +264,8 @@ export interface DemandePlantation extends DatePlantation {
   /** Null : non dit. */
   readonly nombrePlants: number | null;
   readonly emplacements: readonly PlaceDePlantation[];
+  /** T154 : prévue, pas encore en terre : pas de début réel. */
+  readonly aVenir?: boolean;
 }
 
 type Ligne = Readonly<Record<string, string | number | null>>;
@@ -291,10 +297,138 @@ export function preparerPlantation(d: Omit<DemandePlantation, 'datePlantation'> 
       position_m: null,
       prevu_du: d.datePlantation,
       prevu_au: DATE_SANS_FIN,
-      reel_du: d.datePlantation,
+      reel_du: d.aVenir === true ? null : d.datePlantation,
       reel_au: null,
       supprime_le: null,
     })),
+  };
+}
+
+// ── Arracher, corriger (T154) ────────────────────────────────────────────────────────────────
+
+/** Lignes `plantation` et `occupation` telles que la base les rend (colonnes en plus ignorées). */
+type LigneLue = Readonly<Record<string, unknown>>;
+
+interface PlantationLue {
+  readonly plantation: LigneLue;
+  /** Toutes les occupations de la plantation. */
+  readonly occupations: readonly LigneLue[];
+}
+
+const texteDe = (v: unknown): string => (typeof v === 'string' ? v : '');
+const texteOuNul = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+const nombreOuNul = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+const active = (o: LigneLue): boolean => texteOuNul(o.supprime_le) === null;
+
+export type ErreurArrachage = 'date_invalide' | 'avant_plantation' | 'aucune_planche' | 'planche_inconnue';
+
+export interface OccupationArrachee {
+  readonly id: string;
+  readonly plantation_id: string;
+  readonly reel_du: string;
+  readonly reel_au: string;
+}
+
+export type ResultatArrachage =
+  | {
+      readonly ok: true;
+      /** La copie qui porte les planches arrachées ; null : toute la plantation l'est, elle garde sa ligne. */
+      readonly nouvelle: Ligne | null;
+      readonly arrachee: { readonly id: string; readonly date_arrachage: string };
+      readonly occupations: readonly OccupationArrachee[];
+    }
+  | { readonly ok: false; readonly erreur: ErreurArrachage };
+
+/**
+ * Arracher à une date, toute la plantation (`emplacementIds` absent) ou une partie. Une partie : l'origine
+ * garde son identifiant, ses campagnes et ses planches restantes ; les occupations arrachées passent, sans
+ * changer d'identifiant, sur une copie. Rien n'est effacé.
+ *
+ * Le nombre de plants valait pour l'ensemble et ne se partage pas sans deviner : il reste sur l'origine, la
+ * copie n'en a pas (il ne se compte pas deux fois) ; à l'appelant de le dire.
+ */
+export function arracherPlantation(d: PlantationLue & { readonly date: string; readonly emplacementIds?: readonly string[] }, nouvelId: () => string): ResultatArrachage {
+  const { plantation: p, date } = d;
+  if (!analyserDate(date).ok) return { ok: false, erreur: 'date_invalide' };
+  const datePlantation = texteDe(p.date_plantation);
+  if (date < datePlantation) return { ok: false, erreur: 'avant_plantation' };
+  const siennes = d.occupations.filter(active);
+  const enPlace = texteOuNul(p.date_arrachage) === null ? siennes.filter((o) => texteOuNul(o.reel_au) === null) : [];
+  const citees = new Set(d.emplacementIds ?? enPlace.map((o) => texteDe(o.emplacement_id)));
+  if (citees.size === 0) return { ok: false, erreur: 'aucune_planche' };
+  const arrachees = enPlace.filter((o) => citees.has(texteDe(o.emplacement_id)));
+  if (new Set(arrachees.map((o) => o.emplacement_id)).size < citees.size) return { ok: false, erreur: 'planche_inconnue' };
+
+  const entiere = arrachees.length === enPlace.length;
+  const id = entiere ? texteDe(p.id) : nouvelId();
+  // Des planches déjà arrachées plus tard une à une : la plantation finit avec la dernière.
+  const fin = entiere ? siennes.reduce((m, o) => (texteDe(o.reel_au) > m ? texteDe(o.reel_au) : m), date) : date;
+  return {
+    ok: true,
+    nouvelle: entiere
+      ? null
+      : {
+          id,
+          ferme_id: texteDe(p.ferme_id),
+          espece_id: texteDe(p.espece_id),
+          variete_id: texteOuNul(p.variete_id),
+          date_plantation: datePlantation,
+          precision_date: texteOuNul(p.precision_date) ?? 'jour',
+          nombre_plants: null,
+          date_arrachage: date,
+          supprime_le: null,
+        },
+    arrachee: { id, date_arrachage: fin },
+    // Prévue et jamais notée plantée : ce qui s'arrache avait été planté, à sa date.
+    occupations: arrachees.map((o) => ({ id: texteDe(o.id), plantation_id: id, reel_du: texteOuNul(o.reel_du) ?? datePlantation, reel_au: date })),
+  };
+}
+
+export interface CorrectionPlantation {
+  readonly datePlantation?: string;
+  readonly precisionDate?: PrecisionDatePlantation;
+  /** Null : sans préciser. */
+  readonly varieteId?: string | null;
+  /** Null : non dit. */
+  readonly nombrePlants?: number | null;
+}
+
+export type ResultatCorrection =
+  | {
+      readonly ok: true;
+      readonly plantation: { readonly date_plantation: string; readonly precision_date: string; readonly variete_id: string | null; readonly nombre_plants: number | null };
+      readonly occupations: readonly { readonly id: string; readonly prevu_du: string; readonly reel_du: string | null }[];
+    }
+  | { readonly ok: false; readonly erreur: 'date_invalide' | 'apres_arrachage' };
+
+/**
+ * Corriger la date, la variété ou le nombre de plants ; un champ absent ne change pas. Les occupations suivent
+ * la date. `aujourdhui` donné : une date corrigée encore à venir n'a pas de début réel, une date passée en a un ;
+ * sinon le début réel suit seulement s'il existait.
+ */
+export function corrigerPlantation({ plantation: p, occupations }: PlantationLue, c: CorrectionPlantation, aujourdhui?: string): ResultatCorrection {
+  const avant = texteDe(p.date_plantation);
+  const date = c.datePlantation ?? avant;
+  const precision = c.precisionDate ?? texteOuNul(p.precision_date) ?? 'jour';
+  if (!analyserDate(date).ok || (precision === 'annee' && !date.endsWith('-01-01'))) return { ok: false, erreur: 'date_invalide' };
+  const siennes = occupations.filter(active);
+  const fins = [texteOuNul(p.date_arrachage), ...siennes.map((o) => texteOuNul(o.reel_au))].filter((f) => f !== null);
+  if (fins.some((f) => f < date)) return { ok: false, erreur: 'apres_arrachage' };
+  const change = date !== avant || precision !== (texteOuNul(p.precision_date) ?? 'jour');
+  const reel = (o: LigneLue): string | null => {
+    const du = texteOuNul(o.reel_du);
+    if (aujourdhui !== undefined && change) return date > aujourdhui ? null : date;
+    return du === null ? null : date;
+  };
+  return {
+    ok: true,
+    plantation: {
+      date_plantation: date,
+      precision_date: precision,
+      variete_id: c.varieteId === undefined ? texteOuNul(p.variete_id) : c.varieteId,
+      nombre_plants: c.nombrePlants === undefined ? nombreOuNul(p.nombre_plants) : c.nombrePlants,
+    },
+    occupations: siennes.map((o) => ({ id: texteDe(o.id), prevu_du: date, reel_du: reel(o) })),
   };
 }
 
@@ -314,14 +448,21 @@ export interface EspecePerennable {
  * Les annuelles ne changent pas : leurs homonymes de la bibliothèque portent des itinéraires.
  */
 export function especesSansDoublon<T extends EspecePerennable>(especes: readonly T[]): readonly T[] {
+  const effacees = especesEffacees(especes);
+  const perennes = new Set([...effacees.values()].flat());
+  return especes.filter((e) => !effacees.has(e.id)).map((e) => (perennes.has(e.id) && !e.perenne ? { ...e, perenne: true } : e));
+}
+
+/**
+ * T154 : les espèces de la bibliothèque qui s'effacent, et celles de la ferme qui les remplacent. Des asperges
+ * plantées avant que la ferme n'ait sa propre « Asperge » restent des asperges au moment de les arracher.
+ */
+export function especesEffacees(especes: readonly EspecePerennable[]): ReadonlyMap<string, readonly string[]> {
   const deLaFerme = especes.filter((e) => e.deLaFerme);
-  const effacees = new Set<T>();
-  const perennes = new Set<T>();
-  for (const e of especes) {
-    if (e.deLaFerme || !e.perenne) continue;
-    const siennes = designes(e.nom, deLaFerme);
-    if (siennes.length > 0) effacees.add(e);
-    for (const s of siennes) perennes.add(s);
-  }
-  return especes.filter((e) => !effacees.has(e)).map((e) => (perennes.has(e) && !e.perenne ? { ...e, perenne: true } : e));
+  return new Map(
+    especes.flatMap((e) => {
+      const siennes = e.deLaFerme || !e.perenne ? [] : designes(e.nom, deLaFerme);
+      return siennes.length === 0 ? [] : [[e.id, siennes.map((s) => s.id)] as const];
+    }),
+  );
 }

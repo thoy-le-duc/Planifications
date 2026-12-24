@@ -526,6 +526,8 @@ export interface Occupation extends LigneDeFerme<'Occupation'> {
   readonly reel: IntervalleDates | null;
   /** T142 : plantation dont l'année seule est connue ; elle a pu commencer jusqu'au 31 décembre. */
   readonly anneeSeule?: true;
+  /** T154 : jour où l'occupation a été saisie ; déjà en terre ce jour-là, elle a commencé au plus tard alors. */
+  readonly saisieLe?: DateCalendaire;
 }
 
 /** Où l'assolement s'applique : une zone (y compris une chapelle) ou un emplacement. */

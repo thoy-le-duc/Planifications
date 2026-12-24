@@ -150,13 +150,16 @@ export function occupationDeCouverture(
 }
 
 /**
- * T142 : premier jour où la place est prise à coup sûr. Année seule : le 31 décembre (ou l'arrachage, s'il
- * vient avant) ; un conflit n'est annoncé que s'il existe quel que soit le jour de la plantation.
+ * T142 : premier jour où la place est prise à coup sûr. Année seule : le 31 décembre, ou le jour de la saisie
+ * dans la même année (T154 : elle était alors en terre), ou l'arrachage s'il vient avant ; un conflit n'est
+ * annoncé que s'il existe quel que soit le jour de la plantation.
  */
-export function debutCertain(occupation: Pick<Occupation, 'prevuDu' | 'prevuAu' | 'reel' | 'anneeSeule'>): DateCalendaire {
+export function debutCertain(occupation: Pick<Occupation, 'prevuDu' | 'prevuAu' | 'reel' | 'anneeSeule' | 'saisieLe'>): DateCalendaire {
   const { du, au } = periodeOccupation(occupation);
   if (occupation.anneeSeule !== true) return du;
-  const dernier = `${du.slice(0, 4)}-12-31` as DateCalendaire;
+  const fin = `${du.slice(0, 4)}-12-31` as DateCalendaire;
+  const { saisieLe } = occupation;
+  const dernier = saisieLe !== undefined && saisieLe >= du && saisieLe < fin ? saisieLe : fin;
   return au !== null && au < dernier ? au : dernier;
 }
 
