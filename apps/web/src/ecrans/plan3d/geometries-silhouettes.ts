@@ -424,9 +424,9 @@ const CONSTRUCTEURS: Readonly<Record<Silhouette, (p: Plante, b: boolean) => void
     const f = b ? 7 : 4;
     for (let i = 0; i < f; i += 1) {
       const az = (TAU * i) / f + 0.3 * h();
-      const o = { ancre: [Math.cos(az) * 0.46, 0.3, Math.sin(az) * 0.46] as V3, metres: true, seuil: 0.2 };
-      p.boule({ ...o, sorte: PARTIE.fruit, centre: [0, -0.03 - 0.03 * (i % 2), 0], r: [0.024, 0.031, 0.024], seg: b ? 6 : 4, bandes: b ? 4 : 2, retard: (i % 3) / 3, pied: 0.95 });
-      if (i % 2 === 0) p.palme({ ancre: [Math.cos(az + 0.5) * 0.3, 0.92, Math.sin(az + 0.5) * 0.3], metres: true, seuil: 0.2, sorte: PARTIE.fleur, centre: [0, 0.015, 0], az, r: 0.024, pente: 0.2, n: b ? 6 : 3, t0: [0.95, 0.7, 0.1], t1: BLANC });
+      const o = { ancre: [Math.cos(az) * 0.52, 0.34, Math.sin(az) * 0.52] as V3, metres: true, seuil: 0.2 };
+      p.boule({ ...o, sorte: PARTIE.fruit, centre: [0, -0.04 - 0.04 * (i % 2), 0], r: [0.046, 0.06, 0.046], seg: b ? 6 : 4, bandes: b ? 4 : 2, retard: (i % 3) / 3, pied: 0.95 });
+      if (i % 2 === 0) p.palme({ ancre: [Math.cos(az + 0.5) * 0.44, 0.96, Math.sin(az + 0.5) * 0.44], metres: true, seuil: 0.2, sorte: PARTIE.fleur, centre: [0, 0.025, 0], az, r: 0.068, pente: 0.2, n: b ? 6 : 3, t0: [0.95, 0.7, 0.1], t1: BLANC });
     }
   },
 

@@ -39,6 +39,8 @@ export interface ProprietesGererPlantation {
 }
 
 const DELAI_ANNULER_MS = 10_000;
+/** Planches renommées à côté de « Valider » : la liste entière peut être plus bas que l'écran. */
+const RAPPEL_MAX = 8;
 type LigneLocale = Readonly<Record<string, string | number | null>>;
 
 interface PlancheDePlantation {
@@ -258,10 +260,10 @@ function Alerte({ texte: t }: { readonly texte: string | null }) {
   );
 }
 
-function Pied({ manque, occupe, bouton, surFermer, surValider }: { readonly manque: string | null; readonly occupe: boolean; readonly bouton: string; readonly surFermer: () => void; readonly surValider: () => void }) {
+function Pied({ manque, rappel, occupe, bouton, surFermer, surValider }: { readonly manque: string | null; readonly rappel?: string; readonly occupe: boolean; readonly bouton: string; readonly surFermer: () => void; readonly surValider: () => void }) {
   return (
     <footer className="serie-pied">
-      {manque !== null && <p className="serie-aide">{manque}</p>}
+      {(manque ?? rappel) !== undefined && <p className="serie-aide">{manque ?? rappel}</p>}
       <div className="serie-actions">
         <button type="button" className="serie-bouton-secondaire" onClick={surFermer}>
           Fermer
@@ -482,6 +484,7 @@ function Arracher({ lu, jour, occupe, alerte, surFermer, surValider }: Propriete
         manque={manque}
         occupe={occupe}
         bouton="Valider l’arrachage"
+        rappel={`${String(choisies.length)} sur ${String(enPlace.length)}${choisies.length > RAPPEL_MAX ? ', nommées plus haut' : ` : ${choisies.map((x) => x.code).join(', ')}`}`}
         surFermer={surFermer}
         surValider={() => {
           surValider(`${lu.espece}, le ${dateEnClair(date, 'jour')} · ${lieu}`, date, choisies.map((x) => x.id));

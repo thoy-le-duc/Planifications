@@ -5,7 +5,7 @@
  * ne change donc pas de place quand sa voisine est arrachée. Pur : ni React, ni three, ni horloge.
  */
 import type { DateCalendaire } from '@planif/core';
-import { cultureAu, type CultureLue, type CulturesLues } from './donnees-plants.ts';
+import { cultureAu, sansCueillettes, type CultureLue, type CulturesLues } from './donnees-plants.ts';
 import { concordent, prevuesSeules, type EntreePlantsSemaine, type ModeDates } from './deroule-plants.ts';
 import { plantsDePlanche, type PlantsPlanche } from './plants.ts';
 import type { VolumeScene } from './scene.ts';
@@ -44,7 +44,7 @@ function sejoursDe(ids: readonly string[], cultures: CulturesLues, v: VolumeScen
   const sejours = ids.flatMap((id): Sejour[] => {
     const lue = cultures.parOccupation.get(id);
     if (lue === undefined) return [];
-    const culture = mode === 'prevu' && lue.annuelle !== null ? { ...lue, annuelle: prevuesSeules(lue.annuelle) } : lue;
+    const culture = mode !== 'prevu' ? lue : sansCueillettes(lue.annuelle === null ? lue : { ...lue, annuelle: prevuesSeules(lue.annuelle) });
     const a = culture.annuelle;
     const du = a === null ? culture.perenne?.datePlantation : (a.miseEnPlace.reelle ?? a.miseEnPlace.prevue);
     if (du === undefined || du === null) return [];
@@ -80,7 +80,7 @@ function sejoursMemorises(v: VolumeScene, ids: readonly string[], cultures: Cult
 }
 
 function plantsDe(s: Sejour, v: VolumeScene, jour: DateCalendaire, cultures: CulturesLues): PlantsPlanche | null {
-  return plantsDePlanche({ volume: v, culture: cultureAu(s.culture, jour), jour, horsSol: cultures.horsSol.has(v.id) });
+  return plantsDePlanche({ volume: v, culture: cultureAu(s.culture, jour), jour, horsSol: cultures.horsSol.has(v.id), aujourdhui: cultures.aujourdhui });
 }
 
 type Partages = ReadonlyMap<string, readonly PartPlanche[]>;

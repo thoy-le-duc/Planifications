@@ -13,10 +13,10 @@
  * suivante part de sa mise en place (jeunes plants).
  */
 import type { DateCalendaire } from '@planif/core';
-import type { DatesCroissance } from '@planif/core/croissance';
+import { surelevationHorsSolM, type DatesCroissance } from '@planif/core/croissance';
 import type { BarrePlan, Plan } from '../plan/calculs.ts';
 import { FAMILLES } from '../../ui/jetons.ts';
-import { cultureAu, type CultureLue, type CulturesLues } from './donnees-plants.ts';
+import { cultureAu, sansCueillettes, type CultureLue, type CulturesLues } from './donnees-plants.ts';
 import { plantsDePlanche, type PlantsPlanche } from './plants.ts';
 import { COULEUR_NEUTRE, type Scene, type VolumeScene } from './scene.ts';
 
@@ -104,9 +104,23 @@ export function plantsDeLaSemaine(e: EntreePlantsSemaine): readonly (PlantsPlanc
     const id = occupationSelonMode(v, occupations.get(v.id) ?? [], cultures, lundi, mode);
     const lue = id === null ? undefined : cultures.parOccupation.get(id);
     if (lue === undefined) return null;
-    const c = mode === 'prevu' && lue.annuelle !== null ? { ...lue, annuelle: prevuesSeules(lue.annuelle) } : lue;
-    return plantsDePlanche({ volume: v, culture: cultureAu(c, jour), jour, horsSol: cultures.horsSol.has(v.id) });
+    const c = mode !== 'prevu' ? lue : sansCueillettes(lue.annuelle === null ? lue : { ...lue, annuelle: prevuesSeules(lue.annuelle) });
+    return plantsDePlanche({ volume: v, culture: cultureAu(c, jour), jour, horsSol: cultures.horsSol.has(v.id), aujourdhui: cultures.aujourdhui });
   });
+}
+
+/**
+ * T146 — les planches hors-sol qui montrent leur support (sacs sur pieds), et sa hauteur : une
+ * planche hors-sol dont la culture est surélevée (la fraise), ou vide parmi `aVide` (gouttières et
+ * planches à pains : une planche nue d'une zone hors-sol n'en a pas). Une culture restée au sol n'en a
+ * pas. `plants` : ceux de la semaine, dans l'ordre des volumes.
+ */
+export function supportsDe(scene: Scene, plants: readonly (PlantsPlanche | null)[], horsSol: ReadonlySet<string>, aVide: { has(id: string): boolean } = horsSol): ReadonlyMap<string, number> {
+  const hauteur = surelevationHorsSolM('Fraisier', true);
+  return new Map(scene.volumes.flatMap((v, i): [string, number][] => {
+    const p = plants[i] ?? null;
+    return horsSol.has(v.id) && (p === null ? aVide.has(v.id) : p.surelevationM > 0) ? [[v.id, p?.surelevationM ?? hauteur]] : [];
+  }));
 }
 
 /** Les barres de chaque planche du plan, par occupation, calculées une fois par plan. */

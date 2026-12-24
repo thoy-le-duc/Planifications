@@ -68,7 +68,7 @@ import {
 import { fermeSansPlacement } from './invitation.ts';
 // T71 : la couche des plants (lecture, calcul, rendu) se charge à la demande (./couche-plants.ts) ; ici, ses types seulement.
 import type { CulturesLues } from './donnees-plants.ts';
-import type { AvancePlants, ModeDates, occupationsParPlanche, sceneSelonMode } from './deroule-plants.ts';
+import type { AvancePlants, ModeDates, occupationsParPlanche, sceneSelonMode, supportsDe } from './deroule-plants.ts';
 import { QUARTS_PAR_JOUR, horizonEcran, libelleHeure } from './soleil-3d.ts';
 import { useSoleil } from './soleil-hook.ts';
 import { MARQUE_LECTURE, piloterLecture, VITESSE_DEROULE_PAR_DEFAUT, VITESSES_DEROULE, type HorlogeDeroule, type PiloteDeroule, type VitesseDeroule } from './deroule.ts';
@@ -657,6 +657,7 @@ function Volumes({
   filtres,
   filtree,
   plants,
+  supports,
   rendu,
   surGeometrie,
   surCouleurs,
@@ -674,6 +675,8 @@ function Volumes({
   readonly filtree: SceneFiltree;
   /** T32b : les plants de chaque volume (même ordre), ou nul tant qu'ils ne sont pas lus. */
   readonly plants: readonly (PlantsPlanche | null)[] | null;
+  /** T146 : les planches hors-sol qui montrent leur support, et sa hauteur. */
+  readonly supports: ReadonlyMap<string, number> | null;
   /** T71 : nul tant que la couche des plants n'est pas chargée (il n'y a alors pas de plants). */
   readonly rendu: RenduPlants | null;
   readonly surGeometrie: () => void;
@@ -695,19 +698,21 @@ function Volumes({
     scene.volumes.forEach((v, i) => {
       const p = plants?.[i] ?? null;
       const base = hauteurRendue(v);
-      const butte = familles ? null : butteNaturelle(base, p?.surelevationM ?? 0);
+      const support = supports?.get(v.id) ?? 0;
+      const butte = familles ? null : butteNaturelle(base, support);
       const masse = p !== null && rendu !== null && !rendu.enDetail(i);
       const h = butte?.h ?? (masse ? hauteurDeMasse(base, p) : hauteurDalle(base, p));
       const y0 = butte?.y0 ?? (!masse && p !== null ? p.surelevationM : 0);
       temporaire.position.set(v.x, y0 + h / 2, v.z);
       temporaire.rotation.set(0, v.angle, 0);
-      temporaire.scale.set(v.longueur, h, v.largeur);
+      // T146 : hors-sol, un rail étroit sous les sacs, pas une dalle.
+      temporaire.scale.set(v.longueur, h, !familles && support > 0 ? v.largeur * 0.4 : v.largeur);
       temporaire.updateMatrix();
       m.setMatrixAt(i, temporaire.matrix);
     });
     // Ni coupe par le champ, ni lancer de rayon sur ce maillage : sa sphère ne sert pas.
     m.instanceMatrix.needsUpdate = true;
-  }, [scene, plants, rendu, familles]);
+  }, [scene, plants, supports, rendu, familles]);
   useLayoutEffect(() => {
     rendu?.lierDalles(poserDalles);
     poserDalles();
@@ -728,14 +733,14 @@ function Volumes({
     let estompes = 0;
     filtree.volumes.forEach((v, i) => {
       if (v.estompe) estompes += 1;
-      m.setColorAt(i, couleur.set(couleurDePlanche(scene.volumes[i] ?? v, v, familles, (plants?.[i]?.surelevationM ?? 0) > 0)));
+      m.setColorAt(i, couleur.set(couleurDePlanche(scene.volumes[i] ?? v, v, familles, supports?.has(v.id) === true)));
     });
     if (m.instanceColor !== null) m.instanceColor.needsUpdate = true;
     const avant = precedent.current;
     precedent.current = { scene, filtres };
     surCouleurs({ semaine: scene.semaine, semaineChangee: avant?.scene !== scene, filtresChanges: avant?.filtres !== filtres, estompes });
     invalider();
-  }, [scene, filtres, filtree, plants, familles, surCouleurs, invalider]);
+  }, [scene, filtres, filtree, plants, supports, familles, surCouleurs, invalider]);
   return (
     <instancedMesh ref={maillage} args={[planche, undefined, scene.volumes.length]} frustumCulled={false} castShadow={ombres} receiveShadow={ombres}>
       {familles || terre === null ? <meshLambertMaterial /> : <primitive object={terre} attach="material" />}
@@ -1191,6 +1196,8 @@ interface CouchePlants {
   /** T122a : les cultures au naturel. */
   readonly Cultures: typeof Cultures;
   readonly partages: typeof partagesDeLaSemaine;
+  /** T146 : les supports des planches hors-sol. */
+  readonly supports: typeof supportsDe;
   readonly naturel: RenduCultures;
   readonly cultures: CulturesLues;
 }
@@ -1452,13 +1459,19 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   useEffect(() => {
     if (porte === undefined || fermeId === undefined) return undefined;
     let actif = true;
+    let arreter = (): void => undefined;
+    const depuis = (plan.semaines[0]?.lundi ?? '') as DateCalendaire | '';
     chargerCouchePlants()
       .then(async (m) => {
-        const cultures = await m.lireCultures(porte, fermeId);
-        if (!actif) return;
-        // Le rendu des plants est créé une fois par ouverture, gardé quand le plan est relu.
-        setCoucheEnEchec(null);
-        setCouche((avant) => ({ sceneSelonMode: m.sceneSelonMode, occupationsParPlanche: m.occupationsParPlanche, avance: avant?.avance ?? new m.AvancePlants(), Plants: m.Plants, rendu: avant?.rendu ?? new m.RenduPlants(), Cultures: m.Cultures, partages: m.partagesDeLaSemaine, naturel: avant?.naturel ?? new m.RenduCultures(), cultures }));
+        // T146 : relues quand une récolte est saisie ; les récoltes d'avant la période affichée ne comptent pas.
+        const fin = await m.suivreCultures(porte, fermeId, depuis, (cultures) => {
+          if (!actif) return;
+          // Le rendu des plants est créé une fois par ouverture, gardé quand le plan est relu.
+          setCoucheEnEchec(null);
+          setCouche((avant) => ({ sceneSelonMode: m.sceneSelonMode, occupationsParPlanche: m.occupationsParPlanche, avance: avant?.avance ?? new m.AvancePlants(), Plants: m.Plants, rendu: avant?.rendu ?? new m.RenduPlants(), Cultures: m.Cultures, partages: m.partagesDeLaSemaine, supports: m.supportsDe, naturel: avant?.naturel ?? new m.RenduCultures(), cultures }));
+        });
+        if (actif) arreter = fin;
+        else fin();
       })
       .catch((erreur: unknown) => {
         console.error('Plants 3D : lecture impossible', erreur);
@@ -1466,6 +1479,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       });
     return () => {
       actif = false;
+      arreter();
     };
   }, [porte, fermeId, plan]);
   const lundi = plan.semaines[semaineBornee]?.lundi;
@@ -1491,6 +1505,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // effet de bord sur l'avance (un second appel, en StrictMode, rend le même tableau sans recalcul).
   const plants = useMemo<readonly (PlantsPlanche | null)[] | null>(() => (entree === null || couche === null ? null : couche.avance.plantsPour(entree)), [entree, couche]);
   const partages = useMemo(() => (entree === null || couche === null || familles ? null : couche.partages(entree)), [entree, couche, familles]);
+  const supports = useMemo(() => (scene === null || couche === null || plants === null ? null : couche.supports(scene, plants, couche.cultures.horsSol, couche.cultures.pains)), [scene, couche, plants]);
   // T59 : pendant la lecture, la semaine suivante se calcule quand le navigateur est au repos, pas au changement de semaine.
   useEffect(() => {
     if (!enLecture || couche === null || occupations === null || geometrie === null) return undefined;
@@ -1937,8 +1952,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         <Panneaux panneaux={routesSimples} couleur={ASPHALTE} />
         <Panneaux panneaux={cheminsSimples} couleur={GRAVIER} />
         {animee !== null && <animee.FermeAnimee scene={geometrie} semaine={semaineBornee} abris={batimentsDessines ?? geometrie} etats={calques.arrosage} belle={qualite.parametres.ombres} couleurs={couleursSerres} plancheChoisie={surbrillance !== null || plancheActive !== null} surToiture={setToiture} surAnimation={setAnimationMontree} prete={fermePrete !== ''} auRepos={auRepos} circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
-        <Volumes key={`planches-${String(nbVolumes)}`} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} familles={familles} terre={couche?.naturel.terres[qualite.qualite] ?? null} />
-        {plants !== null && couche !== null && partages !== null && <couche.Cultures key={`cultures-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} partages={partages} cultures={couche.naturel} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} plancheActive={plancheActive} qualite={qualite.qualite} />}
+        <Volumes key={`planches-${String(nbVolumes)}`} scene={scene} filtres={filtres} filtree={filtree} plants={plants} supports={supports} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} familles={familles} terre={couche?.naturel.terres[qualite.qualite] ?? null} />
+        {plants !== null && supports !== null && couche !== null && partages !== null && <couche.Cultures key={`cultures-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} partages={partages} supports={supports} cultures={couche.naturel} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} plancheActive={plancheActive} qualite={qualite.qualite} />}
         {plants !== null && couche !== null && familles && <couche.Plants key={`plants-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
         <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} marcheRef={marcheur} orbiteRef={orbite} surGlisse={surGlisse} />
         {marquage}
