@@ -191,13 +191,13 @@ function construire(sorte: string, legere: boolean): BufferGeometry {
   if (sorte === 'conifere') {
     tronc(0.13, 0.22);
     const etages = legere ? ([[0.14, 1, 0.68], [0.46, 0.72, 1]] as const) : ([[0.14, 1, 0.55], [0.38, 0.78, 0.8], [0.62, 0.52, 1]] as const);
-    for (const [y0, r, y1] of etages) f.etage(y0, r, y1, legere ? 7 : 8, vert);
+    for (const [y0, r, y1] of etages) f.etage(y0, r, y1, legere ? 6 : 8, vert);
   } else {
     if (sorte !== 'arbuste') tronc(0.12, 0.45);
     const masses = COURONNE[sorte] ?? COURONNE.feuillu ?? [];
     const gardees = masses.slice(0, legere ? 1 : sorte === 'fruitier' ? 1 : 2);
     // 120 triangles au plus par arbre : ce que les fruits et le tronc prennent, les feuilles ne l'ont pas.
-    const parMasse = legere ? 30 : sorte === 'fruitier' ? 56 : 35;
+    const parMasse = legere ? 20 : sorte === 'fruitier' ? 56 : 35;
     gardees.forEach(([x, y, z, l, h], i) => {
       const [large, haut] = gardees.length === 1 ? [Math.min(0.9, l * 1.2), h * 1.2] : [l, h];
       f.coeur([x, y, z], [large, haut, large], vert, i + 1);
