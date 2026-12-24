@@ -1,6 +1,6 @@
 # T153 — Une CI qui ne rougit que pour de vraies raisons
 
-**Constat (24 décembre).** En une journée, la CI a rougi sur une dizaine de mesures de temps différentes. Preuve que la machine y est pour beaucoup : la PR #364, **sans une ligne de code**, a rougi sur `plan.e2e.ts:356` (une réouverture à 491 ms pour 450). Chaque rouge coûte 20 minutes et masque les vrais.
+**Constat (24 décembre).** En une journée, la CI a rougi sur une dizaine de mesures de temps différentes. Preuve que la machine y est pour beaucoup : la PR #364, **sans une ligne de code**, a rougi sur `plan.e2e.ts:356` (une réouverture à 491 ms pour 450). Même chose le soir : `main` 6de7a45b a rougi sur un saut de caméra (`vue-3d-camera.e2e.ts:589`, 110 ms pour 100), alors que le même code venait de passer au vert sur la branche. Chaque rouge coûte 20 minutes et masque les vrais.
 
 **Dépend de** : rien. Normal, mais touche l'arbitre : accord de Théophane avant toute borne changée.
 
