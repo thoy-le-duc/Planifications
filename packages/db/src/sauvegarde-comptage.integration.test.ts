@@ -152,7 +152,12 @@ describe.skipIf(URL_BASE === '')('T123b : comptage gardé avec la copie', () => 
     expect(resultat.code).not.toBe(0);
     expect(resultat.sortie).toMatch(/serie : -100 %/);
     expect(resultat.sortie).toMatch(/perte de données/);
-    expect(resultat.sortie).not.toContain('137');
+    // Le nom de la copie (horodaté) et sa taille changent à chaque lancement et peuvent contenir « 137 »
+    // (planif-…T013715Z) : retirés avant de chercher le nombre de lignes dans tout le reste.
+    const sansHeureNiTaille = resultat.sortie
+      .replace(/planif-\d{8}T\d{6}Z\.dump\.age/g, 'COPIE')
+      .replace(/\d+ octets chiffrés/g, 'TAILLE');
+    expect(sansHeureNiTaille).not.toContain('137');
     expect(effaces()).toEqual([]);
     expect([...faux.objets.keys()].filter((n) => n.endsWith('.age'))).toHaveLength(AGES.length + 1);
   }, 60_000);
