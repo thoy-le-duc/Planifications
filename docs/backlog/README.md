@@ -291,6 +291,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T149](T149-commence-fini.md) | « Je commence », « J'ai fini » : le temps par travail — **critique** | T148 | à faire |
 | [T150](T150-ou-est-l-equipe.md) | Où est l'équipe, sur la 3D — **critique** | T149 | à faire |
 | [T151](T151-objectifs-de-production.md) | « Je veux produire ça » : l'appli propose le plan de culture — **critique** | T142, T144, T145 | à faire (à découper) |
+| [T153](T153-ci-sans-hasard.md) | Une CI qui ne rougit que pour de vraies raisons (documentation seule, témoin de machine) | rien | à faire |
 | [T141](T141-changement-semaine.md) | 3D : changer de semaine sans à-coup, même au changement de saison (rouge isolé en CI) | T130, T137 | à faire |
 | [T138](T138-bassin-sec.md) | 3D et plan : un bassin sec est un creux de terre (suite de T130) — **critique** | T111, T130 | à faire |
 | [T139](T139-import-tache-longue.md) | Import d'une ferme complète sans à-coup (rouge isolé en CI) | rien | à faire |
