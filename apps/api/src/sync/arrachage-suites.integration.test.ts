@@ -133,6 +133,27 @@ decrireAvecBase('T154')('T154 : POST /sync/upload, suites', { timeout: 30_000 },
     expect(await envoyer(equipier, [patch(p, { date_arrachage: null }), patch(o1, { plantation_id: p.id, reel_au: null }), patch(o2, { reel_au: null }), patch(o3, { reel_au: null }), supprimer(p2)])).toEqual([]);
   });
 
+  it('annuler l’arrachage bien après, puis le refaire, dans l’ordre du téléphone ; redater', async () => {
+    const { p, occ } = await creer();
+    const { p2, lot } = separer(p, occ[0]);
+    expect(await envoyer(equipier, lot)).toEqual([]);
+    expect(await envoyer(equipier, [patch(occ[0], { reel_au: '2026-12-05' }), patch(p2, { date_arrachage: '2026-12-05' })])).toEqual([]);
+    expect(await envoyer(equipier, [patch(occ[0], { plantation_id: p.id, reel_au: null }), supprimer(p2)])).toEqual([]);
+    expect(await envoyer(equipier, [patch(p2, { supprime_le: null }), patch(occ[0], { plantation_id: p2.id, reel_au: '2026-12-05' })])).toEqual([]);
+    // Rouverte seule.
+    expect(await envoyer(equipier, [patch(occ[0], { reel_au: null }), patch(p2, { date_arrachage: null })])).toEqual([]);
+  });
+
+  it('une date de plantation après une campagne existante : refusée en bloc ; la même année passe', async () => {
+    const { p, occ } = await creer();
+    await q(`INSERT INTO campagne (id, ferme_id, plantation_id, annee) VALUES ($1, $2, $3, 2022)`, [randomUUID(), ferme, p.id]);
+    const avant = await etat();
+    const redater = (date: string) => [patch(p, { date_plantation: date }), ...occ.map((o) => patch(o, { prevu_du: date, reel_du: date }))];
+    expect((await envoyer(gerant, redater('2023-01-01'))).map((x) => x.motif)).toContain('ecriture_invalide');
+    expect(await etat()).toBe(avant);
+    expect(await envoyer(gerant, redater('2022-01-01'))).toEqual([]);
+  });
+
   it('vider une plantation sur une copie puis la supprimer : refusé', async () => {
     const { p, occ } = await creer();
     const avant = await etat();
