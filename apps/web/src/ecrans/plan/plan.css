@@ -430,6 +430,22 @@
   font-size: 15px;
 }
 
+/* T142 : confirmer la suppression d'une plantation, planches nommées. */
+.plan-suppression {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-s);
+}
+
+.plan-suppression p {
+  margin: 0;
+}
+
+.plan-detail .plan-supprimer {
+  border-color: var(--couleur-conflit);
+  color: var(--couleur-conflit);
+}
+
 /* Très petit téléphone : la barre d'outils a de la place à côté de la 3D, la légende n'en a pas. */
 .plan-perenne-etroit {
   display: none;

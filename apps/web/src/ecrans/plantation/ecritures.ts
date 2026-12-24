@@ -34,12 +34,25 @@ export function ordresPlantation(fermeId: string, p: PlantationAEcrire, maintena
   return { id: lue.valeur.id, ordres: [inserer('plantation', horodatee(plantation)), ...occupations.map((o) => inserer('occupation', horodatee(o)))] };
 }
 
+type Table = 'plantation' | 'occupation';
+const marquer = (table: Table, id: string, supprimeLe: string | null, iso: string): OrdreEcriture => ({ sql: `UPDATE ${table} SET supprime_le = ?, modifie_le = ? WHERE id = ?`, parametres: [supprimeLe, iso, id] });
+
 /** Annuler : la plantation et ses occupations encore actives, supprimées doucement. */
 export async function ordresSuppressionPlantation(porte: PorteDonnees, id: string, maintenant: () => Date = horloge): Promise<readonly OrdreEcriture[]> {
+  return (await preparerSuppression(porte, id, maintenant)).ordres;
+}
+
+/** La suppression, et de quoi rétablir exactement les lignes qu'elle a supprimées. */
+export async function preparerSuppression(
+  porte: PorteDonnees,
+  id: string,
+  maintenant: () => Date = horloge,
+): Promise<{ readonly ordres: readonly OrdreEcriture[]; readonly retablir: () => readonly OrdreEcriture[] }> {
   const iso = maintenant().toISOString();
-  const actives = async (table: 'plantation' | 'occupation', colonne: 'id' | 'plantation_id') =>
-    (await porte.lire<{ readonly id: string }>(`SELECT id FROM ${table} WHERE ${colonne} = ? AND supprime_le IS NULL`, [id])).map(
-      (l): OrdreEcriture => ({ sql: `UPDATE ${table} SET supprime_le = ?, modifie_le = ? WHERE id = ?`, parametres: [iso, iso, l.id] }),
-    );
-  return [...(await actives('plantation', 'id')), ...(await actives('occupation', 'plantation_id'))];
+  const actives = async (table: Table, colonne: 'id' | 'plantation_id') => (await porte.lire<{ readonly id: string }>(`SELECT id FROM ${table} WHERE ${colonne} = ? AND supprime_le IS NULL`, [id])).map((l) => ({ table, id: l.id }));
+  const lignes = [...(await actives('plantation', 'id')), ...(await actives('occupation', 'plantation_id'))];
+  return {
+    ordres: lignes.map((l) => marquer(l.table, l.id, iso, iso)),
+    retablir: () => lignes.map((l) => marquer(l.table, l.id, null, maintenant().toISOString())),
+  };
 }

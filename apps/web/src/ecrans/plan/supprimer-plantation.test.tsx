@@ -89,7 +89,7 @@ describe('T142 : supprimer une plantation saisie par erreur', () => {
       await tx.execute('INSERT INTO campagne (id, ferme_id, plantation_id, annee, cree_le, modifie_le) VALUES (?, ?, ?, 2026, ?, ?)', ['0192f0c1-0142-7000-8000-0000000000fd', FERME, id, CREE_LE, CREE_LE]);
     });
     await toucher(bouton('Supprimer cette plantation', await ouvrirDetail()));
-    await attendre(() => /campagne/.test(texte(conteneur.querySelector('[role="dialog"]'))), 'refus dit');
+    await attendre(() => texte(conteneur.querySelector('[role="dialog"]')).includes('campagne'), 'refus dit');
     expect(conteneur.querySelector('[data-testid="confirmer-suppression"]')).toBeNull();
     expect(b.transactions()).toBe(0);
   });

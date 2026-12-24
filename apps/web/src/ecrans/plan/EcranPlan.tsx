@@ -96,6 +96,7 @@ const chargerFormulaire = () => import('../serie/index.ts');
 const FormulaireSerie = lazy(chargerFormulaire);
 /** T142 : saisie d'une culture pérenne, chargée à la demande. */
 const EcranPlantation = lazy(() => import('../plantation/index.ts'));
+const SupprimerPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.SupprimerPlantation })));
 
 /** Appui long sur une case vide (T12) : durée, et déplacement toléré du doigt. */
 const DELAI_APPUI_LONG_MS = 500;
@@ -368,18 +369,37 @@ interface ProprietesDetailSerie {
   readonly surFermer: () => void;
   /** T11g/T11h : null tant que l'instantané est affiché : pas de « Modifier ». */
   readonly surModifier: ((serieId: string) => void) | null;
+  /** T142 : confirmer « Supprimer cette plantation » ; null en lecture seule. */
+  readonly confirmerSuppression: ((barre: BarrePlan, surGarder: () => void) => ReactNode) | null;
 }
 
 /**
  * Détail d'une barre. Une série se modifie (T12, « Modifier la série ») ; une plantation (T142 : saisie
- * par « Culture pérenne ») ou une couverture reste en lecture seule.
+ * par « Culture pérenne ») se supprime seulement ; une couverture reste en lecture seule.
  */
-function DetailSerie({ ligne, barre, surFermer, surModifier }: ProprietesDetailSerie) {
+function DetailSerie({ ligne, barre, surFermer, surModifier, confirmerSuppression }: ProprietesDetailSerie) {
   const conflits = ligne.conflits.filter((c) => c.occupations.includes(barre.occupationId));
   const nature = barre.serieId !== null ? 'Série' : barre.plantationId !== null ? 'Plantation' : 'Couverture';
   const serieId = barre.serieId;
+  const [aSupprimer, setASupprimer] = useState(false);
+  const suppression =
+    barre.plantationId === null || confirmerSuppression === null ? undefined : aSupprimer ? (
+      confirmerSuppression(barre, () => {
+        setASupprimer(false);
+      })
+    ) : (
+      <button
+        type="button"
+        className="plan-modifier"
+        onClick={() => {
+          setASupprimer(true);
+        }}
+      >
+        Supprimer cette plantation
+      </button>
+    );
   const actions =
-    serieId === null || surModifier === null ? undefined : (
+    serieId === null || surModifier === null ? suppression : (
       <button
         type="button"
         className="plan-modifier"
@@ -391,7 +411,7 @@ function DetailSerie({ ligne, barre, surFermer, surModifier }: ProprietesDetailS
       </button>
     );
   return (
-    <Feuille titre="Détail de la série" surFermer={surFermer} actions={actions}>
+    <Feuille titre={barre.plantationId === null ? 'Détail de la série' : 'Détail de la plantation'} surFermer={surFermer} actions={actions}>
       <p className="plan-detail-culture">{barre.libelle}</p>
       <dl>
         <dt>Emplacement</dt>
@@ -421,6 +441,9 @@ function DetailSerie({ ligne, barre, surFermer, surModifier }: ProprietesDetailS
     </Feuille>
   );
 }
+
+/** « Asperge, plantée en 2019 ». */
+const nomPlantation = (b: BarrePlan): string => (b.plantee === undefined ? b.libelle : `${b.libelle}, ${b.plantee}`);
 
 /** Tous les conflits d'une planche, noms longs (cultures en cause), dans l'ordre de T03. */
 function DetailConflits({ ligne, surFermer }: { readonly ligne: LigneEmplacementPlan; readonly surFermer: () => void }) {
@@ -656,7 +679,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   // T49 : « Planifier une première série » depuis Aujourd'hui : le formulaire s'ouvre à l'arrivée.
   const [formulaire, setFormulaire] = useState<DepartSerie | null>(() => (serieAuDepart && porte !== null ? { sorte: 'creation' } : null));
   const [plantation, setPlantation] = useState(false);
-  const [annulable, setAnnulable] = useState<(SaisieSerieAnnulable & { readonly numero: number }) | null>(null);
+  const [annulable, setAnnulable] = useState<(SaisieSerieAnnulable & { readonly titre?: string; readonly numero: number }) | null>(null);
   const numeroAnnulable = useRef(0);
   /** Annulation par le bandeau refusée : ce qui n'a pas pu être défait (message affiché). */
   const [echecAnnulation, setEchecAnnulation] = useState<{ readonly titre: string; readonly texte: string } | null>(null);
@@ -1139,6 +1162,29 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     setTouchee({ zoneId: zone.id, haut: el.scrollTop });
   }, [zonesPlan]);
 
+  /** T142 : la confirmation nomme les planches (chargée à la demande) ; null en lecture seule. */
+  const confirmerSuppression =
+    porte === null || lectureSeule
+      ? null
+      : (barre: BarrePlan, surGarder: () => void) =>
+          barre.plantationId !== null && (
+            <Suspense fallback={null}>
+              <SupprimerPlantation
+                porte={porte}
+                fermeId={fermeId}
+                plantationId={barre.plantationId}
+                nom={nomPlantation(barre)}
+                aujourdhui={jour}
+                surGarder={surGarder}
+                surSupprimee={(defaire) => {
+                  fermerDetail();
+                  numeroAnnulable.current++;
+                  setAnnulable({ titre: 'Plantation supprimée', texte: nomPlantation(barre), annuler: defaire, numero: numeroAnnulable.current });
+                }}
+              />
+            </Suspense>
+          );
+
   if (echec) {
     return (
       <p role="alert" className="attente">
@@ -1313,7 +1359,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
         </div>
       )}
       {!en3d && alerte !== null && <CarteAlerte alerte={alerte} aujourdhui={jour} surOuvrir={surAlerte} />}
-      {detail?.sorte === 'serie' && <DetailSerie ligne={detail.ligne} barre={detail.barre} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} />}
+      {detail?.sorte === 'serie' && <DetailSerie ligne={detail.ligne} barre={detail.barre} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} confirmerSuppression={confirmerSuppression} />}
       {detail?.sorte === 'conflits' && <DetailConflits ligne={detail.ligne} surFermer={fermerDetail} />}
       {formulaire !== null && porte !== null && (
         <Suspense fallback={null}>
@@ -1335,7 +1381,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       {annulable !== null && (
         <div key={annulable.numero} data-testid="saisie-annulable" data-saisie-en-cours="oui" role="status" className="plan-bandeau">
           <span className="plan-bandeau-texte">
-            <strong>Série enregistrée</strong>
+            <strong>{annulable.titre ?? 'Série enregistrée'}</strong>
             <span>{annulable.texte}</span>
           </span>
           <button
