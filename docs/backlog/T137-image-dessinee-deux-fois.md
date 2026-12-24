@@ -10,3 +10,9 @@
 2. Jamais deux rendus complets dans la même image, sauf le passage voulu de l'ancienne toile à la nouvelle, alors écrit et borné.
 3. Bornes et tests existants inchangés.
 4. `vue-3d-arbres` : trouver ce que font les images chères (profil), le corriger dans l'appli, et tenir la borne de 8 ms à 20 passages de suite, CPU ralenti, avec la marge mesurée écrite dans la PR. Sans relever la borne ni relancer la CI jusqu'au vert.
+
+## Fait le 24 décembre (PR #359), et ce qui reste
+
+- **Fait** : la relecture des journaux de compilation, qui faisait attendre la carte graphique à la première image de chaque programme, est coupée en ligne. 20 passages sur 20 sous la borne sans ralentissement (1,9 à 3,3 ms).
+- **Reste, critères 1 et 2** : le double rendu n'a pas été reproduit en 40 passages (21 appels au plus).
+- **Reste, critère 4** : processeur ralenti ×4, le 95e centile est à 9,9 ms de médiane (18,6 au pire) pour 8. Pistes : `getUniforms`, qui attend aussi la carte à la première image, à faire au calme ; `data-arbres` annoncé alors que le décor est encore caché.
