@@ -324,12 +324,26 @@ export async function lireCultures(porte: PorteDonnees, fermeId: string, depuis 
  * surveillance elle-même. `depuis` : le premier jour affichable. Rend l'arrêt.
  */
 export async function suivreCultures(porte: PorteDonnees, fermeId: string, depuis: DateCalendaire | '', surCultures: (c: CulturesLues) => void): Promise<() => void> {
-  const lignes = await lireLignes(porte, fermeId);
+  let lignes: LignesPlants | null = null;
+  let recoltes: readonly LigneLocale[] | null = null;
+  const emettre = (): void => {
+    if (lignes !== null && recoltes !== null) surCultures({ ...construireCultures({ ...lignes, recoltes }), aujourdhui: jourCourant() });
+  };
   let vues: string | null = null;
-  return porte.surveiller<LigneLocale>({ sql: SQL_RECOLTES, parametres: [fermeId, depuis], tables: ['evenement'] }, (recoltes) => {
-    const signature = JSON.stringify(recoltes);
+  // En même temps que le reste, pas après : sur la grande ferme, l'ouverture attendait 2 s de plus.
+  const arreter = porte.surveiller<LigneLocale>({ sql: SQL_RECOLTES, parametres: [fermeId, depuis], tables: ['evenement'] }, (lues) => {
+    const signature = JSON.stringify(lues);
     if (signature === vues) return;
     vues = signature;
-    surCultures({ ...construireCultures({ ...lignes, recoltes }), aujourdhui: jourCourant() });
+    recoltes = lues;
+    emettre();
   });
+  try {
+    lignes = await lireLignes(porte, fermeId);
+  } catch (erreur) {
+    arreter();
+    throw erreur;
+  }
+  emettre();
+  return arreter;
 }
