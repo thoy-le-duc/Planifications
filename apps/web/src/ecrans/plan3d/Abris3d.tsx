@@ -18,7 +18,7 @@ import type { PorteDonnees } from '@planif/sync';
 import { BoutonEquipement, jourDuTelephone, StatutEtat, useAbris, useChangerEtat } from '../aujourdhui/serres-commun.tsx';
 import { COULEURS_SERRES_3D } from '../../ui/jetons.ts';
 import { colorerSerres, etatsBatiments, poserOuvertures, type EtatBatiment } from './abris.ts';
-import { useFicheUnique } from './fiche-unique.ts';
+import { useFicheUnique, voirZoneDePres } from './fiche-unique.ts';
 import type { BatimentScene, Scene, SceneFiltree } from './scene.ts';
 import '../aujourdhui/serres.css';
 import './abris3d.css';
@@ -209,6 +209,17 @@ export function Abris3d({ porte, fermeId, batiments, couche, surEtat, afficherNo
               <BoutonEquipement key={equipement} zone={zoneChoisie} equipement={equipement} etat={etat} occupe={occupe} surTap={(z, eq, et) => void changer(z, eq, et)} />
             ))}
           </div>
+          <button
+            type="button"
+            data-testid="voir-de-pres"
+            className="plan3d-bouton"
+            onClick={() => {
+              setChoisi(null);
+              voirZoneDePres(zoneChoisie.id);
+            }}
+          >
+            Voir de près
+          </button>
           <button
             type="button"
             className="plan3d-bouton"

@@ -74,6 +74,9 @@ export const estTableStructure = (table: string): table is TableEcrite => TABLES
  */
 export const CONTOUR_CARACTERES_MAX = 16_384;
 
+/** T127 : longueur au plus du détail reçu d'une grille (assez pour toutes les cases d'une serre à 50 tronçons de 10 chapelles). */
+const GRILLE_CARACTERES_MAX = 65_536;
+
 /** T58 : longueur au plus de la liste d'équipements reçue (les cinq noms tiennent en 80 caractères). */
 const EQUIPEMENTS_CARACTERES_MAX = 400;
 
@@ -139,6 +142,10 @@ export const COLONNES_STRUCTURE: Readonly<Record<TableEcrite, readonly string[]>
     'nb_chapelles',
     'nb_troncons',
     'largeur_allee_m',
+    // T127 : texte JSON ; un téléphone d'avant ne l'envoie pas, la valeur en base est gardée.
+    'grille_detail',
+    // T128 : pas envoyée par un téléphone d'avant, la valeur en base est alors gardée.
+    'couverture',
     'supprime_le',
   ],
   // T57 : l'adresse Modbus (phase 3) n'est pas écrite par le téléphone.
@@ -356,7 +363,23 @@ function lecteurs(l: Ligne) {
     return r.ok ? r.valeur : arreter('champ_invalide', c, r.message);
   }
 
-  return { id, texte, choix, positif, entier, booleen, date, instant, identifiants, contour, profilCroissance, equipementsAbri };
+  /**
+   * T127 : forme détaillée d'une serre, texte JSON (PowerSync ; la ligne existante d'une modification y est remise par structure.ts) de
+   * GRILLE_CARACTERES_MAX caractères au plus, mesuré avant de le lire. La règle est celle du cœur (validerPlacement).
+   */
+  function grilleDetail(c: string): unknown {
+    const v = brut(c);
+    if (absent(v)) return null;
+    if (typeof v !== 'string') return arreter('champ_invalide', c, `${c} : texte attendu`);
+    if (v.length > GRILLE_CARACTERES_MAX) return arreter('trop_volumineux', c, `${c} trop volumineux`);
+    try {
+      return JSON.parse(v) as unknown;
+    } catch {
+      return arreter('json_illisible', c, `${c} illisible`);
+    }
+  }
+
+  return { id, texte, choix, positif, entier, booleen, date, instant, identifiants, contour, profilCroissance, equipementsAbri, grilleDetail };
 }
 
 type Lecteurs = ReturnType<typeof lecteurs>;
@@ -480,7 +503,11 @@ const LIRE: Readonly<Record<TableEcrite, (lire: Lecteurs, id: string, entree: Li
   batiment: (lire, _id, entree) => ({
     nom: lire.texte('nom', true),
     type: lire.choix('type', TYPES_BATIMENT),
-    ...placement(validerPlacement({ table: 'batiment', ligne: entree })),
+    // T127 : le détail de la grille, lu du texte reçu puis validé avec les trois nombres ; nul pour une grille simple.
+    grille_detail: null,
+    // T128 : vérifiée avec le type par le cœur, qui l'omet quand elle est nulle.
+    couverture: null,
+    ...placement(validerPlacement({ table: 'batiment', ligne: { ...entree, grille_detail: lire.grilleDetail('grille_detail') } })),
     zone_id: lire.id('zone_id', false),
   }),
   // T57 : une vanne (règles du cœur : numéro, nom, débit, position).

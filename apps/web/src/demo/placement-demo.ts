@@ -52,15 +52,18 @@ interface DescriptionBatiment {
   readonly cap: number;
   /** Nom de la zone abritée (une zone de la démo), ou nul. */
   readonly zone: string | null;
+  readonly chapelles?: number;
+  /** T128 : la couverture ; absente : l'aspect d'avant. */
+  readonly couverture?: 'verre_solaire' | 'solaire';
 }
 
 const BATIMENTS: readonly DescriptionBatiment[] = [
-  { id: 0xb1, nom: 'Serre à chapelles', type: 'serre_chapelle', longueurM: 36, largeurM: 16, hauteurM: 4.5, u: -17, v: 0, cap: CAP, zone: 'Serre M1' },
+  { id: 0xb1, nom: 'Serre à chapelles', type: 'serre_chapelle', longueurM: 36, largeurM: 16, hauteurM: 4.5, u: -17, v: 0, cap: CAP, zone: 'Serre M1', chapelles: 3, couverture: 'verre_solaire' },
   { id: 0xb2, nom: 'Tunnel 1', type: 'serre_tunnel', longueurM: 32, largeurM: 9.2, hauteurM: 3.5, u: 0, v: 0, cap: CAP, zone: 'Tunnel 1' },
   { id: 0xb3, nom: 'Tunnel 2', type: 'serre_tunnel', longueurM: 32, largeurM: 6.4, hauteurM: 3.2, u: 14, v: -2, cap: CAP, zone: 'Tunnel 2' },
   { id: 0xb4, nom: 'Serre des fraises', type: 'serre_tunnel', longueurM: 34, largeurM: 4.5, hauteurM: 3, u: 24, v: 0, cap: CAP, zone: 'Serre fraises' },
   { id: 0xb5, nom: 'Magasin', type: 'magasin', longueurM: 16, largeurM: 8, hauteurM: 4.2, u: -6, v: -36, cap: CAP_PERPENDICULAIRE, zone: null },
-  { id: 0xb6, nom: 'Hangar à matériel', type: 'hangar', longueurM: 20, largeurM: 9, hauteurM: 5.5, u: 18, v: -38, cap: CAP_PERPENDICULAIRE, zone: null },
+  { id: 0xb6, nom: 'Hangar à matériel', type: 'hangar', longueurM: 20, largeurM: 9, hauteurM: 5.5, u: 18, v: -38, cap: CAP_PERPENDICULAIRE, zone: null, couverture: 'solaire' },
 ];
 
 /** Planches des zones abritées : position (x', y') dans le repère de la serre, cap relatif 0 (le long de la serre). */
@@ -89,12 +92,12 @@ const CHAMP = { zone: 'Plein champ', u: 0, v: 52, forme: [[-13, -18], [13, -18],
  * serres (entre elles et le magasin), un accès au magasin et un au hangar, une piste à l'est qui remonte vers le champ. Aucun ne traverse
  * un bâtiment ni une planche ; les accès finissent à la façade (la circulation décorative les rogne à la marge d'un véhicule).
  */
-const CHEMINS: readonly { readonly id: number; readonly nom: string; readonly largeurM: number; readonly points: readonly (readonly [number, number])[] }[] = [
-  { id: 0xc1, nom: 'Route', largeurM: 6, points: [[-50, -70], [-50, 85]] },
+const CHEMINS: readonly { readonly id: number; readonly nom: string; readonly largeurM: number; readonly nature?: 'route' | 'piste'; readonly points: readonly (readonly [number, number])[] }[] = [
+  { id: 0xc1, nom: 'Route', nature: 'route', largeurM: 6, points: [[-50, -70], [-50, 85]] },
   { id: 0xc2, nom: 'Allée des serres', largeurM: 4, points: [[-50, -25], [36, -25]] },
   { id: 0xc3, nom: 'Accès au magasin', largeurM: 3, points: [[-6, -25], [-6, -32]] },
   { id: 0xc4, nom: 'Accès au hangar', largeurM: 3, points: [[18, -25], [18, -33.5]] },
-  { id: 0xc5, nom: 'Piste est', largeurM: 3, points: [[36, -25], [36, 30], [18, 30]] },
+  { id: 0xc5, nom: 'Piste est', nature: 'piste', largeurM: 3, points: [[36, -25], [36, 30], [18, 30]] },
 ];
 
 /**
@@ -156,6 +159,8 @@ export function placerLaDemo(tables: Tables): Map<string, Ligne[]> {
       centre_y_m: centre.y,
       orientation_deg: b.cap,
       zone_id: zoneId,
+      nb_chapelles: b.chapelles ?? null,
+      couverture: b.couverture ?? null,
       cree_le: horodatage,
       modifie_le: horodatage,
       supprime_le: null,
@@ -208,6 +213,7 @@ export function placerLaDemo(tables: Tables): Map<string, Ligne[]> {
       nom: c.nom,
       points: JSON.stringify(c.points.map(([u, v]) => dansLaFerme(u, v))),
       largeur_m: c.largeurM,
+      nature: c.nature ?? null,
       cree_le: horodatage,
       modifie_le: horodatage,
       supprime_le: null,

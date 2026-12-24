@@ -6,7 +6,7 @@
  * Pur (three seulement pour la géométrie) : se teste sous Node.
  */
 import { BufferGeometry, Float32BufferAttribute } from 'three';
-import { DIMENSIONS_VEHICULES, ECHELLE_VEHICULES } from './circulation.ts';
+import { DIMENSIONS_VEHICULES, type SorteVehicule } from './circulation.ts';
 
 type V3 = readonly [number, number, number];
 type RVB = readonly [number, number, number];
@@ -67,16 +67,16 @@ class Constructeur {
   }
 }
 
-/** Un modèle à son échelle réelle, puis agrandi (lisible de loin). */
-function agrandi(g: BufferGeometry): BufferGeometry {
-  g.scale(ECHELLE_VEHICULES, ECHELLE_VEHICULES, ECHELLE_VEHICULES);
-  return g;
-}
+/** Carrosseries de vrais engins : verts, rouge, bleu, orange pour les tracteurs ; blanc, gris, rouge, bleu, noir pour les voitures. */
+export const TEINTES_VEHICULES: Readonly<Record<SorteVehicule, readonly number[]>> = {
+  tracteur: [0x3f8f3f, 0xc8322b, 0x2f6db5, 0x6f9a2e, 0xd9702a],
+  voiture: [0xf2f3f1, 0x9aa1a6, 0xb5312c, 0x34597f, 0x3b3f44, 0xd5cfc0],
+};
 
 /** Le tracteur : capot court devant, cabine vitrée à toit plat, grandes roues arrière, petites roues avant (194 triangles). */
 export function geometrieTracteur(): BufferGeometry {
   const c = new Constructeur();
-  const h = DIMENSIONS_VEHICULES.tracteur.longueur / ECHELLE_VEHICULES / 2;
+  const h = DIMENSIONS_VEHICULES.tracteur.longueur / 2;
   // Châssis, capot et échappement (carrosserie et métal), cabine vitrée sous un toit blanc.
   c.bloc(0, h * 0.42, 0.55, 1.35, 1.15, h * 1.15, CARROSSERIE);
   c.bloc(-0.35, h * 0.62, 1.35, 2.0, 0.12, 0.12, METAL);
@@ -88,15 +88,15 @@ export function geometrieTracteur(): BufferGeometry {
     c.roue(sx * 0.92, 0.78, -0.8, 0.78, 0.46, PNEU, FLANC, 10);
     c.roue(sx * 0.7, 0.42, h * 0.78, 0.42, 0.28, PNEU, FLANC, 8);
   }
-  return agrandi(c.geometrie());
+  return c.geometrie();
 }
 
 /** La voiture : caisse basse, habitacle vitré au toit blanc, quatre roues (178 triangles). */
 export function geometrieVoiture(): BufferGeometry {
   const c = new Constructeur();
   const d = DIMENSIONS_VEHICULES.voiture;
-  const l = d.longueur / ECHELLE_VEHICULES;
-  const w = d.largeur / ECHELLE_VEHICULES;
+  const l = d.longueur;
+  const w = d.largeur;
   const h = l / 2;
   c.bloc(0, 0, 0.3, 0.95, w, l, CARROSSERIE);
   // Habitacle : vitres, pare-brise et lunette inclinés ; toit blanc par-dessus.
@@ -106,7 +106,7 @@ export function geometrieVoiture(): BufferGeometry {
   c.bloc(0, h - 0.04, 0.3, 0.55, w + 0.04, 0.12, SOMBRE);
   c.bloc(0, -h + 0.04, 0.3, 0.55, w + 0.04, 0.12, SOMBRE);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) c.roue(sx * (w / 2 - 0.1), 0.36, sz * h * 0.62, 0.36, 0.26, PNEU, FLANC, 8);
-  return agrandi(c.geometrie());
+  return c.geometrie();
 }
 
 /** Un carré unité dans le plan xy, face +z, avec ses coordonnées de texture : le halo (le matériau le tourne vers la caméra). */

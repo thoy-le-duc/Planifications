@@ -1,0 +1,2 @@
+ALTER TABLE "chemin" ADD COLUMN "nature" text;--> statement-breakpoint
+ALTER TABLE "chemin" ADD CONSTRAINT "chemin_nature" CHECK ("chemin"."nature" IS NULL OR "chemin"."nature" IN ('route', 'chemin', 'piste'));

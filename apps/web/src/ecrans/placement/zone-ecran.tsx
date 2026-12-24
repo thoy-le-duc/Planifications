@@ -19,7 +19,7 @@ import type * as ModuleRetrait from './retrait.tsx';
 import type * as ModulePose from './decor-pose.tsx';
 import type * as ModuleRegrouper from './regrouper-module.tsx';
 import { TYPES_BATIMENT, versRepereZone, type PorteeRetrait, type RepereZone } from '@planif/core/placement';
-import { bandesDeLaZone, decouperSerres, type InfoBande, type RangementBandes, rangerDansBandes } from './bandes-serre.ts';
+import { bandesDeLaZone, dansLeBatiment, decouperSerres, type InfoBande, type RangementBandes, rangerDansBandes } from './bandes-serre.ts';
 import type { Decor } from './decor.tsx';
 import type { MouvementBloc } from './bloc.ts';
 import type { ProprietesChamp, ProprietesModale } from './composants.tsx';
@@ -45,6 +45,8 @@ export {
   decorAffiche,
   decorNouveau,
   deplacerArbre,
+  ChoixNature,
+  estArbre,
   estSurface,
   lireDecor,
   PanneauDecor,
@@ -64,9 +66,9 @@ export { Dupliquer } from './dupliquer-bouton.tsx';
 export { preparerParcelle } from './parcelle-planches.ts';
 export { bandesDesSerres, changementsDesBandes, type InfoBande, type RangementBandes } from './bandes-serre.ts';
 // T89 : ce que la fiche « Serre ou tunnel » (./serre-fiche.tsx, à la demande) calcule, pris ici pour rester dans ce morceau.
-export { bandesDeLaZone, decouperSerres, rangerDansBandes } from './bandes-serre.ts';
+export { bandesDeLaZone, decoupeDeSerre, decouperSerres, rangerDansBandes } from './bandes-serre.ts';
 // T90 : ce que la duplication (./duplication.tsx, à la demande) calcule.
-export { COPIES_MAX, COPIES_PAR_DEFAUT, comparerNoms, ECART_PAR_DEFAUT_M, erreurDuplication, largeurDuContour, nomsDesCopies, positionsDesCopies, repereZone } from '@planif/core/placement';
+export { COPIES_MAX, COPIES_PAR_DEFAUT, comparerNoms, ECART_PAR_DEFAUT_M, erreurDuplication, largeurDuContour, lireGrilleDetail, nomsDesCopies, positionsDesCopies, repereZone } from '@planif/core/placement';
 export { DEFAUTS_SERRE, defautsSerre, erreurFicheSerre, nombrePlanchesParDefaut, nomsDesZones, rangerDansBande, resumeSerre, typeDeSerre } from '@planif/core/placement';
 
 /** Message d'une zone abritée (T28d) et d'un formulaire de bâtiment incomplet : ici plutôt que dans l'éditeur, qui n'en a pas l'usage (budget.json). */
@@ -100,11 +102,14 @@ export const requeteEmplacementsEnService = (fermeId: string): RequeteSurveillee
 interface ElementDuPlan {
   readonly id: string;
   readonly rect: RectanglePlace;
+  /** T127 : le bâtiment dessiné, dont la forme peut être découpée. */
+  readonly batiment?: Batiment;
 }
 
 /** L'élément du plan sous ce point (repère de la ferme) : vanne (marqueur de `rayonVanneM`), puis bâtiment, puis planche, puis arbre (T111). */
 export function elementSous(p: Point, elements: { readonly vannes: readonly ElementDuPlan[]; readonly batiments: readonly ElementDuPlan[]; readonly planches: readonly ElementDuPlan[] }, rayonVanneM: number, decor: readonly Decor[] = []): string | undefined {
   const dedans = (o: ElementDuPlan): boolean => {
+    if (o.batiment !== undefined) return dansLeBatiment(o.batiment, p);
     const r = o.rect;
     const t = (r.orientationDeg * Math.PI) / 180;
     const dx = p.x - r.centre.x;

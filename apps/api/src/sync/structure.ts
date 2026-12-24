@@ -68,6 +68,7 @@
  * qu'on vérifie qu'il est libre (séries et occupations s'écrivent sous le même verrou).
  */
 import { validerPlacement, validerProfilCroissance, type Id } from '@planif/core';
+import { lireGrilleDetail, placeDansLaGrille, placeReduite, type GrilleSerre } from '@planif/core/placement';
 import { modification } from '@planif/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { estUuid } from '../auth/jetons.ts';
@@ -91,6 +92,9 @@ import {
   precisionChevauchement,
   precisionFilleHorsChapelles,
   precisionFilleHorsTroncons,
+  precisionChapellesAbsentes,
+  precisionFilleCaseAbsente,
+  precisionFilleReduite,
   precisionFillesSansSerre,
   precisionTronconHorsSerre,
   refusDuCoeur,
@@ -150,7 +154,7 @@ function refusDeLigne(v: Extract<ResultatStructure, { ok: false }>, fermeId: str
 }
 
 /** Colonnes jsonb écrites par le téléphone en texte JSON : la valeur existante y est remise sous cette forme. */
-const COLONNES_TEXTE_JSON: ReadonlySet<string> = new Set(['contour', 'profil_croissance', 'equipements_abri']);
+const COLONNES_TEXTE_JSON: ReadonlySet<string> = new Set(['contour', 'profil_croissance', 'equipements_abri', 'grille_detail']);
 
 /** Deux valeurs de placement (nombres, contours) égales, quelle que soit leur provenance (reçue, ou to_jsonb de Postgres). */
 /** T112b : place d'une zone dans la serre de sa parente (serre-module). */
@@ -430,6 +434,40 @@ async function verifierZoneAbritee(tx: TransactionDb, zoneId: string, batimentId
   return autre ? invalide(PRECISION_ZONE_DEJA_ABRITEE, fermeId) : null;
 }
 
+/** T127 : les colonnes de la grille d'un bâtiment `b`, et la serre que le cœur en lit (cases absentes ou raccourcies). */
+const COLONNES_GRILLE = sql`b.longueur_m::float8 AS longueur_m, b.largeur_m::float8 AS largeur_m, b.nb_chapelles, b.nb_troncons, b.largeur_allee_m::float8 AS largeur_allee_m, b.grille_detail`;
+type LigneGrille = Record<'longueur_m' | 'largeur_m' | 'nb_chapelles' | 'nb_troncons' | 'largeur_allee_m', number | null> & { readonly grille_detail: unknown };
+function serreDe(l: Ligne | LigneGrille): GrilleSerre {
+  const nombre = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+  return {
+    longueurM: nombre(l.longueur_m) ?? 0,
+    largeurM: nombre(l.largeur_m) ?? 0,
+    nbChapelles: nombre(l.nb_chapelles),
+    nbTroncons: nombre(l.nb_troncons),
+    largeurAlleeM: nombre(l.largeur_allee_m),
+    grilleDetail: lireGrilleDetail(l.grille_detail),
+  };
+}
+/** T127 : ces chapelles manquent-elles à la serre, sur ce tronçon ? (Une grille simple les a toutes.) */
+const chapellesAbsentes = (serre: GrilleSerre, debut: number | null, fin: number | null, troncon: number | null): boolean =>
+  serre.grilleDetail !== null && debut !== null && fin !== null && placeDansLaGrille(serre, debut, fin, troncon ?? 1) === null;
+
+/**
+ * T127 : une serre dont le détail de la grille change ne raccourcit pas une case où une zone de la ferme est posée. Vu à l'écriture : la
+ * zone se replace d'abord (comme la porte du téléphone, exigerPlacesGardees). null si tout va bien.
+ */
+async function verifierPlacesGardees(tx: TransactionDb, avant: Ligne, l: Ligne, fermeId: string): Promise<Refus | null> {
+  if (avant.supprime_le != null || typeof l.zone_id !== 'string' || avant.zone_id !== l.zone_id) return null;
+  const r = await tx.execute<{ nom: string; chapelle_debut: number; chapelle_fin: number; troncon: number | null }>(
+    sql`SELECT z.nom, z.chapelle_debut, z.chapelle_fin, z.troncon FROM zone z
+        WHERE z.zone_parente_id = ${l.zone_id}::uuid AND z.ferme_id = ${fermeId}::uuid AND z.supprime_le IS NULL
+          AND z.chapelle_debut IS NOT NULL AND z.chapelle_fin IS NOT NULL ORDER BY z.chapelle_debut, z.nom`,
+  );
+  const [serreAvant, serreApres] = [serreDe(avant), serreDe(l)];
+  const f = r.rows.find((z) => placeReduite(serreAvant, serreApres, z.chapelle_debut, z.chapelle_fin, z.troncon ?? 1));
+  return f === undefined ? null : invalide(precisionFilleReduite(f.nom, f.chapelle_debut, f.chapelle_fin, f.troncon ?? 1), fermeId);
+}
+
 /**
  * T112b : chapelles et tronçon d'une zone (déjà de bonne forme, structure-lignes.ts) dans la grille du bâtiment non supprimé, de la
  * ferme, qui abrite sa zone parente : fin ≤ nb_chapelles, tronçon ≤ nb_troncons (1 si nul). Sans parente, ou parente sans serre à
@@ -442,15 +480,16 @@ async function verifierPlaceDansLaSerre(tx: TransactionDb, l: Ligne, parente: st
   const troncon = nombre(l.troncon);
   if (debut === null && fin === null && troncon === null) return null;
   if (parente === null) return invalide(PRECISION_CHAPELLES_SANS_PARENTE, fermeId);
-  const r = await tx.execute<{ nb_chapelles: number | null; nb_troncons: number | null }>(
-    sql`SELECT b.nb_chapelles, b.nb_troncons FROM batiment b
+  const r = await tx.execute<LigneGrille>(
+    sql`SELECT ${COLONNES_GRILLE} FROM batiment b
         WHERE b.zone_id = ${parente}::uuid AND b.ferme_id = ${fermeId}::uuid AND b.supprime_le IS NULL FOR SHARE`,
   );
   const serre = r.rows[0];
   if (serre?.nb_chapelles == null) return invalide(PRECISION_PARENTE_SANS_GRILLE, fermeId);
   if (debut !== null && fin !== null && fin > serre.nb_chapelles) return invalide(precisionChapellesHorsSerre(debut, fin, serre.nb_chapelles), fermeId);
   const troncons = serre.nb_troncons ?? 1;
-  return troncon !== null && troncon > troncons ? invalide(precisionTronconHorsSerre(troncon, troncons), fermeId) : null;
+  if (troncon !== null && troncon > troncons) return invalide(precisionTronconHorsSerre(troncon, troncons), fermeId);
+  return chapellesAbsentes(serreDe(serre), debut, fin, troncon) ? invalide(precisionChapellesAbsentes(Number(debut), Number(fin), troncon ?? 1), fermeId) : null;
 }
 
 /** T112c : lignes notées par le lot pour sa fin (id de zone → index de sa dernière écriture et ferme). */
@@ -488,7 +527,7 @@ function modulesTouches(table: TableEcrite, l: Ligne, avant: Ligne | null): stri
   const zoneDe = (x: Ligne | null): string | null => (x !== null && x.supprime_le == null && typeof x.zone_id === 'string' ? x.zone_id : null);
   const ancienne = zoneDe(avant);
   const nouvelle = zoneDe(l);
-  const grilleChange = ancienne !== nouvelle || !memeValeur(l.nb_chapelles, avant?.nb_chapelles) || !memeValeur(l.nb_troncons, avant?.nb_troncons);
+  const grilleChange = ancienne !== nouvelle || !memeValeur(l.nb_chapelles, avant?.nb_chapelles) || !memeValeur(l.nb_troncons, avant?.nb_troncons) || !memeValeur(l.grille_detail, avant?.grille_detail);
   return [...(ancienne !== null && ancienne !== nouvelle ? [ancienne] : []), ...(nouvelle !== null && grilleChange ? [nouvelle] : [])];
 }
 
@@ -512,8 +551,8 @@ function nomsDeZones(noms: readonly string[]): string {
  * tronçon (téléphone d'avant la mise à jour) ne retient rien. null si tout va bien.
  */
 async function verifierFillesDansLaGrille(tx: TransactionDb, zoneId: string, fermeId: string): Promise<Refus | null> {
-  const b = await tx.execute<{ nb_chapelles: number | null; nb_troncons: number | null }>(
-    sql`SELECT b.nb_chapelles, b.nb_troncons FROM batiment b WHERE b.zone_id = ${zoneId}::uuid AND b.ferme_id = ${fermeId}::uuid AND b.supprime_le IS NULL`,
+  const b = await tx.execute<LigneGrille>(
+    sql`SELECT ${COLONNES_GRILLE} FROM batiment b WHERE b.zone_id = ${zoneId}::uuid AND b.ferme_id = ${fermeId}::uuid AND b.supprime_le IS NULL`,
   );
   const serre = b.rows[0];
   const r = await tx.execute<{ nom: string; chapelle_debut: number | null; chapelle_fin: number | null; troncon: number | null }>(
@@ -530,6 +569,9 @@ async function verifierFillesDansLaGrille(tx: TransactionDb, zoneId: string, fer
       return invalide(precisionFilleHorsChapelles(f.nom, f.chapelle_debut, f.chapelle_fin, serre.nb_chapelles), fermeId);
     }
     if ((f.troncon ?? 1) > troncons) return invalide(precisionFilleHorsTroncons(f.nom, f.troncon ?? 1, troncons), fermeId);
+    if (chapellesAbsentes(serreDe(serre), f.chapelle_debut, f.chapelle_fin, f.troncon)) {
+      return invalide(precisionFilleCaseAbsente(f.nom, Number(f.chapelle_debut), Number(f.chapelle_fin), f.troncon ?? 1), fermeId);
+    }
   }
   return null;
 }
@@ -713,6 +755,7 @@ async function verifierEnBase(tx: TransactionDb, table: TableEcrite, l: Ligne, a
     case 'batiment': {
       const zone = valeur('zone_id');
       if (zone !== null && l.supprime_le === null && change('zone_id')) refus = await verifierZoneAbritee(tx, zone, String(l.id), f);
+      if (refus === null && avant !== null && l.supprime_le === null && differe('grille_detail')) refus = await verifierPlacesGardees(tx, avant, l, f);
       break;
     }
     case 'emplacement': {

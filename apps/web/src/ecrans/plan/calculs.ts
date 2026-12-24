@@ -24,8 +24,11 @@ import {
   type SorteConflit,
   type TypeBatiment,
 } from '@planif/core';
+import { lireCouverture, lireGrilleDetail, type Couverture, type GrilleDetail } from '@planif/core/placement';
 import type { PorteDonnees } from '@planif/sync';
 import type { CleFamille } from '../../ui/jetons.ts';
+import type { StructureDetaillee } from '../plan3d/structure-serre.ts';
+import { structureDetaillee } from './structure-detaillee.ts';
 
 // ── Types (contrat : ./test/contrat.ts) ──────────────────────────────────────────────────────
 
@@ -147,6 +150,12 @@ export interface BatimentPlan {
   readonly nbChapelles?: number;
   readonly nbTroncons?: number;
   readonly largeurAlleeM?: number;
+  /** T127 : la forme détaillée d'une grande serre (tronçons inégaux, chapelles absentes) ; absente : grille simple. */
+  readonly grilleDetail?: GrilleDetail;
+  /** T128 : la couverture ; absente : l'aspect d'avant. */
+  readonly couverture?: Couverture;
+  /** Ce que la vue 3D en dessine, calculé ici (./structure-detaillee.ts). */
+  readonly structure?: StructureDetaillee;
 }
 
 export interface LigneEmplacementPlan {
@@ -209,6 +218,8 @@ export interface CheminPlan {
   readonly nom: string | null;
   readonly points: readonly PointPlan[];
   readonly largeurM: number;
+  /** T133 : absente : un chemin de la ferme. */
+  readonly nature?: 'route' | 'piste';
 }
 
 export interface OptionsPlan {
@@ -303,7 +314,8 @@ const TYPES_BATIMENT_PLAN: ReadonlySet<string> = new Set<TypeBatiment>(['serre_t
 
 function versBatiment(l: LigneLocale): BatimentPlan {
   const type = texte(l.type);
-  return {
+  const detail = lireGrilleDetail(l.grille_detail);
+  let batiment: BatimentPlan = {
     id: texte(l.id),
     nom: texte(l.nom),
     type: TYPES_BATIMENT_PLAN.has(type) ? (type as TypeBatiment) : 'autre',
@@ -317,7 +329,12 @@ function versBatiment(l: LigneLocale): BatimentPlan {
     ...(typeof l.nb_chapelles === 'number' ? { nbChapelles: l.nb_chapelles } : {}),
     ...(typeof l.nb_troncons === 'number' ? { nbTroncons: l.nb_troncons } : {}),
     ...(typeof l.largeur_allee_m === 'number' ? { largeurAlleeM: l.largeur_allee_m } : {}),
+    ...(detail === null ? {} : { grilleDetail: detail }),
   };
+  const couverture = lireCouverture(batiment.type, l.couverture);
+  if (couverture !== null) batiment = { ...batiment, couverture };
+  const structure = batiment.type === 'serre_chapelle' ? structureDetaillee(batiment) : null;
+  return structure === null ? batiment : { ...batiment, structure };
 }
 
 /** Ligne `emplacement` locale → Emplacement de T01 (partagé avec le formulaire d'une série, T12). */
@@ -677,7 +694,7 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
   const chemins = (donnees.chemin ?? []).flatMap((c): CheminPlan[] => {
     const points = c.supprime_le == null ? lireContour(c.points, 2) : null;
     const largeurM = c.largeur_m;
-    return points === null || typeof largeurM !== 'number' ? [] : [{ id: texte(c.id), nom: texteOuNul(c.nom), points, largeurM }];
+    return points === null || typeof largeurM !== 'number' ? [] : [{ id: texte(c.id), nom: texteOuNul(c.nom), points, largeurM, ...(c.nature === 'route' || c.nature === 'piste' ? { nature: c.nature } : {}) }];
   });
   chemins.sort((a, b) => (a.nom === null) !== (b.nom === null) ? (a.nom === null ? 1 : -1) : comparerTexte(a.nom ?? '', a.id, b.nom ?? '', b.id));
   // T111 : le décor, recopié de même.
@@ -731,7 +748,7 @@ const COLONNES = {
   zone: 'id, nom, zone_parente_id, contour, chapelle_debut, chapelle_fin, troncon, supprime_le',
   emplacement:
     'id, ferme_id, zone_id, code, sorte, longueur_m, largeur_m, nombre_places, nombre_pains, actif_du, actif_au, supprime_le, placement_x_m, placement_y_m, orientation_deg',
-  batiment: 'id, nom, type, longueur_m, largeur_m, hauteur_m, centre_x_m, centre_y_m, orientation_deg, zone_id, nb_chapelles, nb_troncons, largeur_allee_m, supprime_le',
+  batiment: 'id, nom, type, longueur_m, largeur_m, hauteur_m, centre_x_m, centre_y_m, orientation_deg, zone_id, nb_chapelles, nb_troncons, largeur_allee_m, grille_detail, couverture, supprime_le',
   occupation:
     'id, ferme_id, emplacement_id, serie_id, plantation_id, evenement_id, longueur_m, nombre_places, position_m, prevu_du, prevu_au, reel_du, reel_au, supprime_le',
   occupant: 'id, espece_id, variete_id',
@@ -784,7 +801,7 @@ async function lireStructure(porte: PorteDonnees, fermeId: string): Promise<Stru
     porte.lire<LigneLocale>(`SELECT ${COLONNES.reference} FROM variete WHERE ferme_id = ? OR ferme_id IS NULL`, [fermeId]),
     porte.lire<LigneLocale>(`SELECT ${COLONNES.reference} FROM famille WHERE ferme_id = ? OR ferme_id IS NULL`, [fermeId]),
     porte.lire<LigneLocale>(`SELECT ${COLONNES.batiment} FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL`, [fermeId]),
-    porte.lire<LigneLocale>('SELECT id, nom, points, largeur_m, supprime_le FROM chemin WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
+    porte.lire<LigneLocale>('SELECT id, nom, points, largeur_m, nature, supprime_le FROM chemin WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, x_m, y_m, rayon_m, hauteur_m, sorte FROM arbre WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, genre, contour FROM surface_plan WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
   ]);

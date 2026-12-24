@@ -19,9 +19,11 @@ export const HERBE_PROFONDE = 0x5ea552;
 /** Sol des zones et allées : sable chaud ; gravier clair des chemins et des limites de bandes. */
 export const SABLE = 0xe8d9ae;
 export const GRAVIER = 0xf1e7cc;
-/** T118 : la route du bord, en asphalte bleuté, et ses tirets centraux. */
-export const ASPHALTE = 0x4d535c;
-export const MARQUAGE_ROUTE = 0xf6efc8;
+/** T133 : la route en enrobé gris et ses traits d'axe blancs, l'herbe rase de ses bas-côtés, les traces de roues d'un passage. */
+export const ASPHALTE = 0x5c5f64;
+export const MARQUAGE_ROUTE = 0xf7f4e6;
+export const BAS_COTE = 0x93b765;
+export const TRACE_ROUES = 0xa08a5c;
 /** Terre travaillée : claire sous une planche vide, sombre sous une planche occupée ; flancs des zones. */
 export const TERRE_VIDE = 0x8a6544;
 export const TERRE_OCCUPEE = 0x4a3424;
@@ -79,8 +81,10 @@ const MURS: Readonly<Record<string, number>> = {
 };
 const MURS_AUTRE = 0xd6cdb8;
 export const teinteMurs = (type: string): number => MURS[type] ?? MURS_AUTRE;
+/** T128 : les toits choisis ; `solaire` : le bleu nuit des panneaux. */
+const TOITS: Readonly<Record<string, number>> = { tuile: 0xc06a4a, tole_rouge: 0xa83a40, tole_grise: 0x98a0a8, solaire: 0x474b60 };
 /** Toit d'un volume simple : de la terre cuite, plus profonde sur le magasin. */
-export const teinteToit = (type: string): number => (type === 'magasin' ? 0x9c3f2e : 0xb85c3f);
+export const teinteToit = (type: string, couverture?: string): number => TOITS[couverture ?? ''] ?? (type === 'magasin' ? 0x9c3f2e : 0xb85c3f);
 
 /** La bâche des serres : un blanc légèrement bleuté, laiteux ; les arceaux, un métal clair ; le soleil, un or léger. */
 export const BACHE = 0xe9f3ff;

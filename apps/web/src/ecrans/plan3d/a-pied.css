@@ -1,0 +1,93 @@
+/* T122c : à hauteur d'homme, « Remonter » en haut au milieu, au-dessus de tout ; l'aide s'efface au premier geste. */
+.plan3d-a-pied {
+  position: absolute;
+  top: var(--espace-s);
+  left: 0;
+  right: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--espace-s);
+  pointer-events: none;
+}
+
+.plan3d-a-pied button {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 0 16px 0 12px;
+  border: 0;
+  border-radius: var(--rayon-bouton);
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+  box-shadow: var(--ombre-carte);
+  font-family: var(--police-titre);
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.plan3d-a-pied p,
+.plan3d-message-a-pied {
+  max-width: 260px;
+  margin: 0;
+  padding: var(--espace-s) var(--espace-m);
+  border-radius: var(--rayon-carte);
+  background: color-mix(in srgb, var(--couleur-surface) 88%, transparent);
+  color: var(--couleur-encre);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.plan3d-message-a-pied {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--espace-s) + 120px);
+  z-index: 6;
+  transform: translateX(-50%);
+}
+
+/* Écran étroit : « Plan » et « Afficher » prennent toute la première ligne. */
+@media (max-width: 380px) {
+  .plan3d-a-pied {
+    top: calc(var(--espace-s) + 56px);
+  }
+}
+
+/* À travers la bâche d'une serre : l'écran se couvre, la caméra change de place, il se découvre (FONDU_MS, ./APied.tsx). */
+.plan3d-fondu {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: var(--couleur-fond);
+  pointer-events: none;
+  animation: plan3d-fondu 300ms linear both;
+}
+
+@keyframes plan3d-fondu {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  40%,
+  65% {
+    opacity: 1;
+  }
+}
+
+/* T120 : les mois, « À prévoir » et la fiche prennent le milieu de l'écran : l'aide leur laisse la place. */
+.plan3d:has(.temps-grille, .plan3d-aprevoir, .plan3d-fiche-planche) .plan3d-a-pied p {
+  display: none;
+}
+
+/* Écran étroit : « Remonter » est sur la deuxième ligne, la barre du mois et ses panneaux commencent dessous. */
+@media (max-width: 380px) {
+  .plan3d:has(.plan3d-a-pied) .plan3d-temps,
+  .plan3d:has(.plan3d-a-pied):has(.plan3d-fiche-planche, .plan3d-travaux)[data-replie='non'] .plan3d-temps {
+    padding-top: calc(var(--espace-s) + 112px);
+  }
+}

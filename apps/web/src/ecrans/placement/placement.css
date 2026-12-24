@@ -761,12 +761,40 @@
   background: var(--couleur-surface);
 }
 
-/* T61 : chemin posé, une bande de sa largeur au sol (repère de la ferme). */
+/* T61, T133 : route, chemin et passage posés, une bande de leur largeur au sol (repère de la ferme). Lisibles sans légende, sur la photo
+   comme sur le quadrillage : l'enrobé gris foncé et son axe clair, le gravier clair, le trait fin vert-brun. Couleurs : COULEURS_CHEMIN des jetons (./decor.tsx). */
 .pl-chemin {
   fill: none;
-  stroke: color-mix(in srgb, var(--couleur-orange) 70%, transparent);
-  stroke-linecap: round;
+  stroke-linecap: butt;
   stroke-linejoin: round;
+  pointer-events: stroke;
+  touch-action: none;
+  cursor: pointer;
+  outline: none;
+}
+
+.pl-chemin-route {
+  stroke: var(--chemin-route);
+}
+
+.pl-chemin-chemin {
+  stroke: var(--chemin-chemin);
+}
+
+.pl-chemin-piste {
+  stroke: var(--chemin-piste);
+}
+
+.pl-chemin-axe {
+  fill: none;
+  stroke: var(--chemin-axe);
+  stroke-width: 1.5;
+  stroke-dasharray: 9 7;
+}
+
+.pl-chemin-choisi,
+.pl-chemin:focus-visible {
+  filter: drop-shadow(0 0 2px var(--couleur-orange)) drop-shadow(0 0 2px var(--couleur-orange));
 }
 
 /* T85 : l'intérieur d'une zone choisie se glisse (le bloc suit), sa poignée la tourne. */
@@ -891,7 +919,8 @@ label.pl-champ > span {
 }
 
 .pl-decor-inerte,
-.pl-decor-inerte .pl-surface {
+.pl-decor-inerte .pl-surface,
+.pl-decor-inerte .pl-chemin {
   pointer-events: none;
 }
 

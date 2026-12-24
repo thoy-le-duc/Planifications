@@ -400,6 +400,27 @@
       "when": 1798015493332,
       "tag": "0056_ferme_createur",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798019232786,
+      "tag": "0057_grille_detail",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798035077823,
+      "tag": "0058_chemin_nature",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798045465657,
+      "tag": "0059_batiment_couverture",
+      "breakpoints": true
     }
   ]
 }

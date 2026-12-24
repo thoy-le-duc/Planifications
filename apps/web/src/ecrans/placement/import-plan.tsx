@@ -20,6 +20,7 @@ import {
   TAILLE_MAX_PLAN_OCTETS,
   ARBRES_MAX_PAR_FERME,
   centreDuPlan,
+  cheminsDejaPresents,
   decorDejaPresent,
   depuisRepereZone,
   ecartDeTailleCalage,
@@ -38,6 +39,7 @@ import {
   validerContour,
   versRepereZone,
   zonesSansContour,
+  type CheminDeLaFerme,
   type DecorDeLaFerme,
   type ElementsDejaPresents,
   type FermeDeLImport,
@@ -48,7 +50,7 @@ import {
   type RepereZone,
 } from '@planif/core/placement';
 // Par le morceau de la zone, déjà chargé avec l'éditeur : pas de morceau partagé de plus à citer (comme ./duplication.tsx).
-import { ajouterCreation, decouperSerres, estSurface, type Decor } from './zone-ecran.tsx';
+import { ajouterCreation, decouperSerres, estArbre, estSurface, type Decor } from './zone-ecran.tsx';
 import type { CreationSerre, GrilleCreee, PlancheCreee } from './creation-serre.ts';
 import type { Batiment, Planche, Zone } from './donnees.ts';
 import type { Point } from './tuiles.ts';
@@ -77,7 +79,7 @@ const estSerre = (t: string): boolean => t === 'serre_tunnel' || t === 'serre_ch
  * a un dans l'appli. C'est le lot que `avecCreation` donnera à `porte.placer` (réserve 1 du testeur : les contours comptent).
  */
 export function ecrituresDuPlan(plan: PlanPrepare): number {
-  return plan.zones.length + plan.planches.length + plan.batiments.length + (plan.zones.length - zonesSansContour(plan).size) + (plan.arbres?.length ?? 0) + (plan.surfaces?.length ?? 0);
+  return plan.zones.length + plan.planches.length + plan.batiments.length + (plan.zones.length - zonesSansContour(plan).size) + (plan.arbres?.length ?? 0) + (plan.surfaces?.length ?? 0) + (plan.chemins?.length ?? 0);
 }
 
 export interface ResultatImport {
@@ -171,6 +173,7 @@ export function preparerImport(plan: PlanPrepare, posee: PlanPose, nouvelId: () 
       largeurM: b.largeurM,
       hauteurM: b.hauteurM,
       zoneId: idDe(b.zone),
+      couverture: b.couverture ?? null,
       nouveau: true,
       ligne: { ...grille },
     };
@@ -273,6 +276,10 @@ export function preparerImport(plan: PlanPrepare, posee: PlanPose, nouvelId: () 
       const p = posee.surfaces?.[i];
       return p === undefined ? [] : [{ id: nouvelId(), genre: s.genre, nom: s.nom.trim(), contour: p.contour.map(auMm) }];
     }),
+    ...(plan.chemins ?? []).flatMap((c, i): Decor[] => {
+      const p = posee.chemins?.[i];
+      return p === undefined ? [] : [{ id: nouvelId(), nom: c.nom?.trim() ?? null, nature: c.nature, largeurM: c.largeurM, points: p.points.map(auMm) }];
+    }),
   ];
 
   return { decor, creation: { grilles, zones, surfaces, planches: creees, reprises: [] }, batiments, planches, contours, premier: batiments[0]?.id ?? null, hors };
@@ -280,9 +287,14 @@ export function preparerImport(plan: PlanPrepare, posee: PlanPose, nouvelId: () 
 
 // ── T96 : ce qui sera créé ───────────────────────────────────────────────────────────────────────
 
-/** T111 : les arbres et les surfaces du plan qui ne seront pas créés (indices). */
-type DecorExclu = ReturnType<typeof decorDejaPresent>;
+/** T111 : les arbres et les surfaces (T133 : les chemins) du plan qui ne seront pas créés (indices). */
+type DecorExclu = ReturnType<typeof decorDejaPresent> & { readonly chemins?: readonly number[] };
 const DECOR_GARDE: DecorExclu = { arbres: [], surfaces: [] };
+/** Tout le décor du plan déjà dans la ferme, chemins compris. */
+const decorExcluDe = (plan: PlanPrepare, pose: PlanPose, decor: readonly Decor[], echelle?: Parameters<typeof decorDejaPresent>[3]): DecorExclu => ({
+  ...decorDejaPresent(plan, pose, decorDeLaFerme(decor), echelle),
+  chemins: cheminsDejaPresents(plan, pose, decor.filter((d): d is Decor & CheminDeLaFerme => 'points' in d), echelle),
+});
 
 /**
  * Le plan et sa pose sans ce qui est déjà dans la ferme (`exclus` d'`elementsDejaPresents`) : le plan se pose en entier (le calage et le
@@ -291,7 +303,7 @@ const DECOR_GARDE: DecorExclu = { arbres: [], surfaces: [] };
  */
 export function ceQuiSeraCree(plan: PlanPrepare, pose: PlanPose, exclus: ElementsDejaPresents['exclus'], decor: DecorExclu = DECOR_GARDE): { readonly plan: PlanPrepare; readonly pose: PlanPose } {
   const [b, z, p] = [new Set(exclus.batiments), new Set(exclus.zones), new Set(exclus.planches)];
-  const [a, s] = [new Set(decor.arbres), new Set(decor.surfaces)];
+  const [a, s, c] = [new Set(decor.arbres), new Set(decor.surfaces), new Set(decor.chemins)];
   const zonesEcartees = new Set(plan.zones.filter((_x, i) => z.has(i)).map((x) => x.ref));
   const garde = <T,>(liste: readonly T[], ecartes: ReadonlySet<number>): T[] => liste.filter((_x, i) => !ecartes.has(i));
   return {
@@ -302,6 +314,7 @@ export function ceQuiSeraCree(plan: PlanPrepare, pose: PlanPose, exclus: Element
       planches: garde(plan.planches, p),
       ...(plan.arbres === undefined ? {} : { arbres: garde(plan.arbres, a) }),
       ...(plan.surfaces === undefined ? {} : { surfaces: garde(plan.surfaces, s) }),
+      ...(plan.chemins === undefined ? {} : { chemins: garde(plan.chemins, c) }),
     },
     pose: {
       batiments: garde(pose.batiments, b),
@@ -309,6 +322,7 @@ export function ceQuiSeraCree(plan: PlanPrepare, pose: PlanPose, exclus: Element
       planches: garde(pose.planches, p),
       ...(pose.arbres === undefined ? {} : { arbres: garde(pose.arbres, a) }),
       ...(pose.surfaces === undefined ? {} : { surfaces: garde(pose.surfaces, s) }),
+      ...(pose.chemins === undefined ? {} : { chemins: garde(pose.chemins, c) }),
     },
   };
 }
@@ -328,6 +342,7 @@ const STYLE_ZONE = { fill: 'color-mix(in srgb, var(--couleur-pousse) 30%, transp
 const STYLE_BATIMENT = { fill: 'color-mix(in srgb, var(--couleur-surface) 60%, transparent)', stroke: 'var(--couleur-encre)' } as const;
 const STYLE_ARBRE = { fill: 'color-mix(in srgb, var(--couleur-foret) 55%, transparent)', stroke: 'none' } as const;
 const STYLE_SURFACE = { fill: 'color-mix(in srgb, var(--couleur-encre) 12%, transparent)', stroke: 'var(--couleur-encre)' } as const;
+const STYLE_CHEMIN = { fill: 'none', stroke: 'var(--couleur-secondaire)', strokeLinejoin: 'round' } as const;
 const STYLE_PLANCHE = { fill: 'var(--couleur-orange)', stroke: 'none' } as const;
 
 /**
@@ -350,6 +365,7 @@ function Dessin({ plan, exclus, decor }: { readonly plan: PlanPrepare; readonly 
   for (const r of plan.planches) etendre(r.x, r.y, Math.max(r.longueurM, r.largeurM) / 2);
   for (const s of plan.surfaces ?? []) for (const [x, y] of s.contour) etendre(x, y, 0);
   for (const a of plan.arbres ?? []) etendre(a.x, a.y, a.rayonM);
+  for (const c of plan.chemins ?? []) for (const [x, y] of c.points) etendre(x, y, c.largeurM / 2);
   // Le centre du plan, marqué d'un point : c'est lui qui va au centre de la vue.
   const c = centreDuPlan(plan);
   if (x0 > x1) [x0, x1, y0, y1] = [c.x - 1, c.x + 1, c.y - 1, c.y + 1];
@@ -359,6 +375,9 @@ function Dessin({ plan, exclus, decor }: { readonly plan: PlanPrepare; readonly 
     <svg data-testid="dessin-import-plan" viewBox={vue} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Dessin du plan, le nord en haut" style={{ width: '100%', maxHeight: '40vh', background: 'var(--couleur-fond)' }}>
       {plan.surfaces?.map((s, i) => (
         <polygon key={`s${String(i)}`} points={s.contour.map(([x, y]) => `${String(x)},${String(y)}`).join(' ')} {...TRAIT} data-ecarte={ecarte(decor.surfaces, i)} style={{ ...STYLE_SURFACE, ...estompe(decor.surfaces, i) }} />
+      ))}
+      {plan.chemins?.map((c, i) => (
+        <polyline key={`c${String(i)}`} points={c.points.map(([x, y]) => `${String(x)},${String(y)}`).join(' ')} strokeWidth={c.nature === 'piste' ? 0.6 : c.largeurM} data-ecarte={ecarte(decor.chemins ?? [], i)} style={{ ...STYLE_CHEMIN, ...estompe(decor.chemins ?? [], i) }} />
       ))}
       {plan.zones.map((z, i) => (
         <polygon key={`z${z.ref}`} points={z.contour.map(([x, y]) => `${String(x)},${String(y)}`).join(' ')} {...TRAIT} data-ecarte={ecarte(exclus.zones, i)} style={{ ...STYLE_ZONE, ...estompe(exclus.zones, i) }} />
@@ -382,13 +401,13 @@ function Dessin({ plan, exclus, decor }: { readonly plan: PlanPrepare; readonly 
 
 /** T111 : ce que l'import sait du décor de la ferme (brouillon compris). */
 const decorDeLaFerme = (decor: readonly Decor[]): DecorDeLaFerme => ({
-  arbres: decor.flatMap((d) => (estSurface(d) ? [] : [{ x: d.centre.x, y: d.centre.y, sorte: d.sorte }])),
+  arbres: decor.flatMap((d) => (!estArbre(d) ? [] : [{ x: d.centre.x, y: d.centre.y, sorte: d.sorte }])),
   surfaces: decor.flatMap((d) => (estSurface(d) ? [{ genre: d.genre, nom: d.nom }] : [])),
 });
 /** Le nombre d'éléments à créer. */
-const elements = (plan: PlanPrepare): number => plan.batiments.length + plan.zones.length + plan.planches.length + (plan.arbres?.length ?? 0) + (plan.surfaces?.length ?? 0);
+const elements = (plan: PlanPrepare): number => plan.batiments.length + plan.zones.length + plan.planches.length + (plan.arbres?.length ?? 0) + (plan.surfaces?.length ?? 0) + (plan.chemins?.length ?? 0);
 /** La ferme dépasserait-elle son nombre d'arbres au plus ? (La porte et le serveur le refuseraient.) */
-const tropDArbres = (reste: PlanPrepare, decor: readonly Decor[]): boolean => (reste.arbres?.length ?? 0) > 0 && decor.filter((d) => !estSurface(d)).length + (reste.arbres?.length ?? 0) > ARBRES_MAX_PAR_FERME;
+const tropDArbres = (reste: PlanPrepare, decor: readonly Decor[]): boolean => (reste.arbres?.length ?? 0) > 0 && decor.filter(estArbre).length + (reste.arbres?.length ?? 0) > ARBRES_MAX_PAR_FERME;
 const TROP_D_ARBRES = 'La ferme dépasserait 2\u00a0000 arbres, le maximum.';
 
 /** La valeur de l'option « 2 points sur la photo » de « Caler sur ». */
@@ -418,7 +437,7 @@ function attendreDeuxPoints(
     // La largeur d'allée de la grille suit l'échelle, comme la longueur et la largeur (relecture T99).
     const allee = (b: PlanBatiment, a: number | null | undefined): PlanBatiment => (b.grille === null || typeof a !== 'number' ? b : { ...b, grille: { ...b.grille, largeur_allee_m: mm(a) } });
     const aLEchelle: PlanPrepare = { ...plan, batiments: plan.batiments.map((b, i) => fois(allee(b, r.dimensions.allees[i]), r.dimensions.batiments[i])), planches: plan.planches.map((x, i) => fois(x, r.dimensions.planches[i])) };
-    const { plan: reste, pose } = ceQuiSeraCree(aLEchelle, r.pose, exclus, decorDejaPresent(aLEchelle, r.pose, decorDeLaFerme(decor)));
+    const { plan: reste, pose } = ceQuiSeraCree(aLEchelle, r.pose, exclus, decorExcluDe(aLEchelle, r.pose, decor));
     const refus = refusDeLAppli(reste);
     if (refus.length > 0) return `${refus.join(' ')} Recommencez.`;
     if (elementsTropLoin(pose, reste) > 0) return 'Le plan posé sortirait des 5\u00a0000 m autour de l’origine de la ferme : recommencez.';
@@ -604,7 +623,7 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
   const deuxPointsPropose = reperes !== null && p.calage !== undefined && (avecReperes || calages.length === 0);
   // T111 (décision du chef) : un arbre ne se reconnaît qu'à sa place. Si la ferme a déjà des arbres et qu'un bâtiment du plan y est, le calage
   // sur ce bâtiment passe devant les `reperes` : deux touchers à la main, même à 1 m près, doubleraient tous les arbres.
-  const fermeAvecArbres = decor.some((d) => !estSurface(d));
+  const fermeAvecArbres = decor.some(estArbre);
   const refCalage = choixCalage ?? (deuxPointsPropose && avecReperes && !(fermeAvecArbres && calages.length > 0) ? DEUX_POINTS : calages[0] === undefined ? '' : (accepte?.plan.batiments[calages[0].batiment]?.ref ?? ''));
   const enDeuxPoints = deuxPointsPropose && refCalage === DEUX_POINTS;
   const calage = useMemo(() => {
@@ -629,14 +648,14 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
   const decorExclu = useMemo(() => {
     if (accepte === null) return DECOR_GARDE;
     const echelle = calage === null ? undefined : { centre: calage.deLaFerme.centre, k: echelleDuCalage(calage.duPlan, calage.deLaFerme) };
-    return decorDejaPresent(accepte.plan, entiere ?? { batiments: [], zones: [], planches: [] }, decorDeLaFerme(decor), echelle);
+    return decorExcluDe(accepte.plan, entiere ?? { batiments: [], zones: [], planches: [] }, decor, echelle);
   }, [accepte, entiere, decor, calage]);
   const cree = useMemo(() => (accepte === null ? null : ceQuiSeraCree(accepte.plan, entiere ?? { batiments: [], zones: [], planches: [] }, accepte.presents.exclus, decorExclu)), [accepte, entiere, decorExclu]);
   const pose = entiere === null ? null : (cree?.pose ?? null);
   // Le dessin n'est refait que si ce qui est écarté change vraiment, pas à chaque chiffre de l'orientation.
   const cleDecor = JSON.stringify(decorExclu);
   const dessin = useMemo(() => (accepte === null ? null : <Dessin plan={accepte.plan} exclus={accepte.presents.exclus} decor={JSON.parse(cleDecor) as DecorExclu} />), [accepte, cleDecor]);
-  const ecrituresDuReste = useMemo(() => (accepte === null ? 0 : ecrituresDuPlan({ ...accepte.reste, arbres: [], surfaces: [] })), [accepte]);
+  const ecrituresDuReste = useMemo(() => (accepte === null ? 0 : ecrituresDuPlan({ ...accepte.reste, arbres: [], surfaces: [], chemins: [] })), [accepte]);
   // Les éléments créés qui sortiraient des 5 000 m autour de l'origine de la ferme, ou du centre de leur zone.
   const loin = useMemo(() => (cree === null || pose === null ? 0 : elementsTropLoin(pose, cree.plan)), [cree, pose]);
   const rien = cree !== null && elements(cree.plan) === 0;
@@ -644,7 +663,7 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
   const risqueDoublons = accepte !== null && fermeAvecArbres && (accepte.plan.arbres?.length ?? 0) > 0 && calage === null;
   // En deux points, on ne sait pas encore lesquels sont déjà là : les plafonds se jugent après les touchers (`attendreDeuxPoints`).
   const arbresInconnus = risqueDoublons && enDeuxPoints;
-  const ecrituresSansArbres = ecrituresDuReste + (cree?.plan.surfaces?.length ?? 0) + deja;
+  const ecrituresSansArbres = ecrituresDuReste + (cree?.plan.surfaces?.length ?? 0) + (cree?.plan.chemins?.length ?? 0) + deja;
   const ecrituresAuPlus = ecrituresSansArbres + (cree?.plan.arbres?.length ?? 0);
   const ecritures = arbresInconnus ? ecrituresSansArbres : ecrituresAuPlus;
   const plafondIncertain = arbresInconnus && cree !== null && (ecrituresAuPlus > ECRITURES_MAX || tropDArbres(cree.plan, decor));
@@ -665,14 +684,16 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
                 : `Ce plan demande ${String(ecritures)} écritures en un seul enregistrement (contours compris), ${String(ECRITURES_MAX)} au plus : coupez le plan en deux fichiers.`
               : null;
 
-  const [arbresCrees, surfacesCreees] = [cree?.plan.arbres?.length ?? 0, cree?.plan.surfaces?.length ?? 0];
+  const [arbresCrees, surfacesCreees, cheminsCrees] = [cree?.plan.arbres?.length ?? 0, cree?.plan.surfaces?.length ?? 0, cree?.plan.chemins?.length ?? 0];
+  const cheminsExclus = decorExclu.chemins?.length ?? 0;
   // Déjà dans la ferme : les bâtiments et les zones par leur nom, puis (T111) les surfaces, et les arbres d'une seule ligne.
   const dejaLa = [
     ...(accepte?.presents.presents ?? []),
     ...decorExclu.surfaces.map((i) => accepte?.plan.surfaces?.[i]?.nom ?? ''),
     ...(decorExclu.arbres.length > 0 ? [pluriel(decorExclu.arbres.length, 'arbre')] : []),
+    ...(cheminsExclus > 0 ? [pluriel(cheminsExclus, 'chemin')] : []),
   ];
-  const nbDejaLa = (accepte?.presents.presents.length ?? 0) + decorExclu.surfaces.length + decorExclu.arbres.length;
+  const nbDejaLa = (accepte?.presents.presents.length ?? 0) + decorExclu.surfaces.length + decorExclu.arbres.length + cheminsExclus;
 
   /** Met au brouillon ce qui sera créé, posé (comme T89 et T90) ; choisit le premier bâtiment. */
   function auBrouillon(reste: PlanPrepare, posee: PlanPose): void {
@@ -760,7 +781,7 @@ export function FicheImport(p: ProprietesFicheImport): ReactElement {
             </p>
             {/* Ce qui sera créé : sans ce qui est déjà dans la ferme (T96). */}
             <p data-testid="compte-import-plan" data-batiments={accepte.reste.batiments.length} data-zones={accepte.reste.zones.length} data-planches={accepte.reste.planches.length} data-arbres={arbresCrees} data-surfaces={surfacesCreees}>
-              {`${pluriel(accepte.reste.batiments.length, 'bâtiment')}, ${pluriel(accepte.reste.zones.length, 'zone')}, ${pluriel(accepte.reste.planches.length, 'planche')}${arbresCrees > 0 ? `, ${pluriel(arbresCrees, 'arbre')}` : ''}${surfacesCreees > 0 ? `, ${bassinsEtCours(surfacesCreees)}` : ''}`}
+              {`${pluriel(accepte.reste.batiments.length, 'bâtiment')}, ${pluriel(accepte.reste.zones.length, 'zone')}, ${pluriel(accepte.reste.planches.length, 'planche')}${arbresCrees > 0 ? `, ${pluriel(arbresCrees, 'arbre')}` : ''}${surfacesCreees > 0 ? `, ${bassinsEtCours(surfacesCreees)}` : ''}${cheminsCrees > 0 ? `, ${pluriel(cheminsCrees, 'chemin')}` : ''}`}
             </p>
             {nbDejaLa > 0 && (
               <div role="status" data-testid="deja-presents-import-plan" className="pl-message pl-message-info">

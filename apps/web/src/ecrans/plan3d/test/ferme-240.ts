@@ -30,7 +30,8 @@ const CULTURES = [
   ['Betterave', 4, 10, 115, 70, 40],
 ] as const;
 
-export function ferme240(annee: number): { readonly utilisateurId: string; readonly fermeId: string; readonly lignes: Readonly<Partial<Record<NomTableLocale, readonly LigneLocale[]>>> } {
+/** `couverture` (T128) : celle des serres, avec un hangar solaire ; nulle : la ferme d'avant. */
+export function ferme240(annee: number, couverture: string | null = null): { readonly utilisateurId: string; readonly fermeId: string; readonly lignes: Readonly<Partial<Record<NomTableLocale, readonly LigneLocale[]>>> } {
   const cree = `${String(annee)}-01-01T08:00:00.000Z`;
   const horo = { cree_le: cree, modifie_le: cree, supprime_le: null };
   const jour = (n: number): string => new Date(Date.UTC(annee, 0, n)).toISOString().slice(0, 10);
@@ -65,6 +66,7 @@ export function ferme240(annee: number): { readonly utilisateurId: string; reado
       nb_chapelles: 5,
       nb_troncons: 1,
       largeur_allee_m: 0,
+      couverture,
       ...horo,
     });
     for (let p = 0; p < PLANCHES_PAR_SERRE; p += 1) {
@@ -120,6 +122,9 @@ export function ferme240(annee: number): { readonly utilisateurId: string; reado
       }
     }
   }
+  if (couverture !== null) {
+    ajouter('batiment', { id: id(0x220), ferme_id: FERME, nom: 'Hangar', type: 'hangar', longueur_m: 30, largeur_m: 14, hauteur_m: 7, centre_x_m: -120, centre_y_m: 20, orientation_deg: 90, zone_id: null, nb_chapelles: null, nb_troncons: null, largeur_allee_m: null, couverture: 'solaire', ...horo });
+  }
   // Le champ d'asperges, à l'est des serres : un rang par planche.
   const champ = id(0x180);
   const plantation = id(0x190);
@@ -137,8 +142,8 @@ export function ferme240(annee: number): { readonly utilisateurId: string; reado
   return { utilisateurId: UTILISATEUR, fermeId: FERME, lignes };
 }
 
-export async function ecrireFerme240(base: Pick<BaseLocale, 'writeTransaction'>, annee: number): Promise<void> {
-  for (const [table, liste] of Object.entries(ferme240(annee).lignes) as [NomTableLocale, readonly LigneLocale[]][]) {
+export async function ecrireFerme240(base: Pick<BaseLocale, 'writeTransaction'>, annee: number, couverture: string | null = null): Promise<void> {
+  for (const [table, liste] of Object.entries(ferme240(annee, couverture).lignes) as [NomTableLocale, readonly LigneLocale[]][]) {
     const colonnes = ['id', ...Object.keys(TABLES_LOCALES[table])];
     const sql = `INSERT INTO ${table} (${colonnes.join(', ')}) VALUES (${colonnes.map(() => '?').join(', ')})`;
     await base.writeTransaction(async (tx) => {

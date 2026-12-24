@@ -98,6 +98,8 @@ export const TABLES_EXPORTEES: Readonly<Record<string, DescriptionTable>> = /* @
       nb_chapelles: entier('nombre de chapelles de la serre, dans la largeur (1 à 100) ; vide : une chapelle par sous-zone'),
       nb_troncons: entier('nombre de tronçons de la serre, dans la longueur (1 à 50) ; vide : un seul tronçon'),
       largeur_allee_m: reel('largeur des allées entre deux tronçons, en mètres ; les dimensions d’une case (chapelle × tronçon) se déduisent de la longueur et de la largeur du bâtiment'),
+      grille_detail: json('forme détaillée d’une serre aux tronçons inégaux ou aux chapelles absentes, en mètres : troncons_m (longueur de chaque tronçon), allees_m (largeur de chaque allée ; largeur_allee_m en est la moyenne), exceptions (chapelles absentes, de longueur 0, ou raccourcies, comptées de 1, debut_m depuis le début du tronçon) ; vide : grille simple'),
+      couverture: texte('couverture : bache, verre ou verre_solaire (verre et panneaux solaires) pour une serre ; tuile, tole_rouge, tole_grise ou solaire (panneaux solaires) pour un autre bâtiment ; vide : non précisée'),
       ...HORODATAGE,
     }),
     campagne: table('Campagnes annuelles des plantations pérennes : récoltes et rendement prévus de l’année.', {
@@ -114,6 +116,7 @@ export const TABLES_EXPORTEES: Readonly<Record<string, DescriptionTable>> = /* @
       nom: texte('nom du chemin (facultatif)'),
       points: json('tracé du chemin : liste JSON de points {x, y} en mètres dans le repère local de la ferme (x vers l’est, y vers le nord depuis ferme.origine_plan)'),
       largeur_m: reel('largeur du chemin en mètres'),
+      nature: texte('nature : route (voie publique goudronnée), chemin (chemin de la ferme, on y roule) ou piste (passage à pied ou au tracteur) ; vide : chemin'),
       ...HORODATAGE,
     }),
     emplacement: table('Emplacements de culture : planches, rangs et gouttières de chaque zone.', {

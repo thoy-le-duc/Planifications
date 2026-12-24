@@ -22,28 +22,27 @@
  */
 import { extend, flushSync, useFrame, useThree, type RootState } from '@react-three/fiber';
 import { Component, lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type RefObject, type ReactNode } from 'react';
-import { Color, DirectionalLight, DoubleSide, Fog, HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, Vector2 } from 'three';
+import { Color, DirectionalLight, DoubleSide, Fog, FrontSide, HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, Vector2 } from 'three';
 import type { DateCalendaire } from '@planif/core';
 import type { Plan } from '../plan/calculs.ts';
 import { COULEURS_SERRES_3D, FAMILLES, type CleFamille } from '../../ui/jetons.ts';
 import { lueursChauffage, voilesTires } from './vivante.ts';
-import type { Circulation } from './circulation.ts';
-import type { Eclairages } from './eclairages.ts';
-import { boiteDe, cadrage, demarrerVol, empriseDe, poseAu, pointsDeFerme, porteeDe, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
+import { useFermeVivante } from './ferme-vivante-hook.ts';
+import { avanceAuDepart, boiteDe, cadrage, demarrerVol, empriseDe, poseAu, pointsDeFerme, porteeDe, volArrive, type CibleVol, type Point3, type Pose, type Reserve, type Vol } from './cadrage.ts';
 import { vueOuverture } from './vue-ouverture.ts';
 import { imageANoter } from './balancement.ts';
-import { opaciteBache, piecesDetail } from './detail-abris.ts';
+import { opaciteBache, piecesDetail, serreAutour } from './detail-abris.ts';
 import { empreinteDe, geometrieArceau, geometrieBacheFermee, geometrieMurs, limitesDeBandes } from './formes.ts';
 import { geometrieButte, geometrieMursBatis, geometrieToitJeu } from './formes-jeu.ts';
 import type { Lumiere } from './lumiere.ts';
-import { BACHE, GRAVIER, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
+import { ASPHALTE, BACHE, GRAVIER, METAL_CLAIR, OPACITE_BACHE_RENDUE, REFLET_SOL, SOLEIL_DORE, cielDe, teinteMurs, teinteToit } from './palette-3d.ts';
 import { geometrieTerrain, repeindrePlanches } from './terrain-3d.ts';
 import { useQualite3d } from './qualite-hook.ts';
 import { cleMatiereBache, fixerCielReflete, matiereBache, matiereSol } from './matieres-3d.ts';
 import { RenduToile, useToile3d } from './toile-3d.ts';
 import type { ReglageQualite } from './qualite-3d.ts';
-import { piecesDeStructure, type PieceStructure } from './structure-serre.ts';
-import { boiteSousRayon, type BoiteZone } from './pointage.ts';
+import { estEnVerre, pansDe, piecesDeStructure, type PanDeSerre, type PieceStructure } from './structure-serre.ts';
+import { boite, boitesDeScene, boiteSousRayon, type BoiteZone } from './pointage.ts';
 import {
   appliquerFiltres,
   basculerFiltre,
@@ -57,6 +56,7 @@ import {
   hauteurRendue,
   optionsFiltres,
   sceneDeLaSemaine,
+  sousBache,
   versScene,
   type BatimentScene,
   type DimensionFiltre,
@@ -77,7 +77,7 @@ import type { Cultures } from './Cultures.tsx';
 import type { partagesDeLaSemaine } from './partages.ts';
 import type { RenduCultures } from './rendu-cultures.ts';
 import type { ProprietesPanneauTravaux3d } from './PanneauTravaux.tsx';
-import { APlacer } from './APlacer.tsx';
+import type { ProprietesAPlacer } from './APlacer.tsx';
 import { CouchePastilles, placerPastilles, type PastilleDessinee, type PointPose } from './Pastilles.tsx';
 import type { EtatVannes3d, ProprietesVannes3d } from './Vannes3d.tsx';
 // T58 : les serres (repères, fiche, filtre « Serres »), chargées à part par ./abris-differees.ts ; ici, leurs types seulement.
@@ -91,6 +91,8 @@ import { distanceApresPincement, nomsLisibles, seuilDeGlisse } from './gestes-3d
 import type { ProprietesChoixPlanche, Toucher } from './ChoixPlanche.tsx';
 import type { ProprietesTemps3d } from './Temps3d.tsx';
 import type { Camera as CameraThree } from 'three';
+import type { Marcheur, PiloteVue as Pilote } from './APied.tsx';
+import type { PoseVue, Trajet } from './allee.ts';
 import type { Masques } from '../aujourdhui/cache.ts';
 import type { LectureTravaux, pourDe, tachesVisibles, travauxDuJour3d, TravauxDuJour3d } from './travaux.ts';
 import type { ModeEquipe } from '../aujourdhui/cache.ts';
@@ -347,7 +349,7 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres, familles }: { r
         epaisseur: EPAISSEUR_SOCLE,
         limites: limitesDeBandes(scene.bandes ?? []),
         planches: scene.volumes.flatMap((v) => (v.placee ? [{ coins: coinsRectScene(v.x, v.z, v.longueur, v.largeur, v.angle), occupee: false }] : [])),
-        batiments: scene.batiments.map((b) => ({ coins: coinsRectScene(b.x, b.z, b.largeur, b.profondeur, b.angle) })),
+        batiments: scene.batiments.map((b) => ({ coins: b.contour ?? coinsRectScene(b.x, b.z, b.largeur, b.profondeur, b.angle) })),
         occlusion,
         rayon,
         centre,
@@ -378,25 +380,21 @@ function Sol({ scene, semaine, rayon, centre, occlusion, ombres, familles }: { r
  */
 export function appelsHorsPlants(scene: Scene, avecEtats = true, supplement = 0): number {
   const serres = scene.batiments.filter((b) => b.forme !== 'volume');
-  const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
-  const nefs = serres.reduce((n, b) => n + b.nefs, 0);
   const volumes = scene.batiments.length - serres.length;
-  // T61 : les bandes des chemins, un InstancedMesh.
-  const chemins = (scene.chemins ?? []).some((c) => c.segments.length > 0) ? 1 : 0;
+  // T133 : toute la voirie, un maillage (./Voirie3d.tsx).
+  const chemins = scene.chemins?.some((c) => c.segments.length > 0) ? 1 : 0;
   // T58 : ouvrants relevés et portes ouvertes des serres, un InstancedMesh.
   const ouvrants = panneauxOuverts(serres).length > 0 ? 1 : 0;
   // T103 : lueur du chauffage et voile tiré, un seul InstancedMesh, seulement s'il y en a.
   const vivante = avecEtats && lueursChauffage(serres).length + voilesTires(serres).length > 0 ? 1 : 0;
-  // T108, T102 : poteaux, gouttières, faîtières, lisses et portes des serres, un InstancedMesh.
-  const structure = serres.length > 0 ? 1 : 0;
-  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (arceaux > 0 ? 1 : 0) + (nefs > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante + supplement;
+  // Les arceaux, les bâches, et (T108, T102) les poteaux, gouttières, faîtières, lisses et portes des serres : trois InstancedMesh.
+  // T128 : une serre en verre n'a ni arceaux ni bâche ; panneaux et soubassements d'une part, verre de l'autre : deux maillages de plus au plus.
+  const verres = serres.filter(estEnVerre).length;
+  const structure = (serres.length > 0 ? 1 : 0) + (serres.length > verres ? 2 : 0) + (verres > 0 ? 2 : scene.batiments.some((b) => b.couverture === 'solaire') ? 1 : 0);
+  return structure + (scene.socles.length > 0 ? 1 : 0) + (scene.volumes.length > 0 ? 1 : 0) + (volumes > 0 ? 2 : 0) + chemins + ouvrants + vivante + supplement;
 }
 
-/** T61 : les chemins au sol, une bande plate par segment ; les bandes se rejoignent : chacune déborde d'une demi-largeur à ses bouts. */
-const bandesDeChemins = (scene: Scene): PanneauOuvert[] =>
-  (scene.chemins ?? []).flatMap((c) => c.segments.map((g) => ({ x: g.cx, y: c.epaisseur / 2, z: g.cz, angle: g.angle, ex: c.largeur, ey: c.epaisseur, ez: g.longueur + c.largeur })));
-
-/** Une boîte posée dans le repère de la scène : panneau d'abri ouvert (T58 : ouvrant relevé, porte ouverte), bande de chemin (T61). */
+/** Une boîte posée dans le repère de la scène : panneau d'abri ouvert (T58 : ouvrant relevé, porte ouverte). */
 interface PanneauOuvert {
   readonly x: number;
   readonly y: number;
@@ -425,25 +423,31 @@ function panneauxOuverts(serres: readonly BatimentScene[]): PanneauOuvert[] {
       const p = versScene(lx, lz);
       panneaux.push({ x: p.x, y, z: p.z, angle: b.angle, ex, ey, ez });
     };
-    const longueur = b.profondeur * 0.85;
+    const pans = pansDe(b);
     if (o.lateraux) {
       const y = Math.min(1.4, b.hauteur * 0.45);
-      for (const sens of [1, -1]) ajouter(sens * (b.largeur / 2 + 0.35), y, 0, 0.7, 0.06, longueur);
+      for (const sens of [1, -1]) {
+        for (const p of pans) if (!pans.some((q) => q.nef === p.nef + sens)) ajouter(p.x + sens * (p.largeur / 2 + 0.35), y, p.z, 0.7, 0.06, p.profondeur * 0.85);
+      }
     }
     if (o.faitage) {
-      const largeurNef = b.largeur / b.nefs;
-      for (let j = 0; j < b.nefs; j += 1) ajouter(-b.largeur / 2 + (j + 0.5) * largeurNef, b.hauteur + 0.35, 0, Math.min(1.2, largeurNef * 0.3), 0.06, longueur);
+      for (const p of pans) ajouter(p.x, b.hauteur + 0.35, p.z, Math.min(1.2, p.largeur * 0.3), 0.06, p.profondeur * 0.85);
     }
     if (o.portes) {
       const haut = Math.min(2.2, b.hauteur * 0.8);
-      ajouter(-0.6, haut / 2, b.profondeur / 2 + 0.6, 0.08, haut, 1.2);
+      const p = b.pans?.[0] ?? { x: 0, z: 0, profondeur: b.profondeur };
+      ajouter(p.x - 0.6, haut / 2, p.z + p.profondeur / 2 + 0.6, 0.08, haut, 1.2);
     }
   }
   return panneaux;
 }
 
-/** Des boîtes d'une même couleur (ouvrants des abris, chemins), en UN InstancedMesh (géométrie de la boîte unité des murs). */
-function Boites({ boites: panneaux, couleur, sol = false, ombres = false }: { readonly boites: readonly PanneauOuvert[]; readonly couleur: string | number; /** T122b : posées au sol : elles en prennent le grain, et les ombres. */ readonly sol?: boolean; readonly ombres?: boolean }) {
+/** T133 : sans le morceau de la ferme animée, les routes (gris) ou les chemins (gravier) en bandes simples ; un passage ne se dessine pas. */
+const bandesSimples = (scene: Scene, route: boolean): PanneauOuvert[] =>
+  (scene.chemins ?? []).flatMap((c) => (c.nature === 'piste' || (c.nature === 'route') !== route ? [] : c.segments.map((g) => ({ x: g.cx, y: route ? 0.04 : 0.02, z: g.cz, angle: g.angle, ex: c.largeur, ey: 0.05, ez: g.longueur + c.largeur }))));
+
+/** T58 : les ouvrants et les portes ouverts des abris (T133 : ou des bandes de chemin), en UN InstancedMesh (géométrie de la boîte unité des murs). */
+function Panneaux({ panneaux, couleur = COULEURS_SERRES_3D.ouverte }: { readonly panneaux: readonly PanneauOuvert[]; readonly couleur?: string | number }) {
   const invalider = useThree((s) => s.invalidate);
   const forme = useMemo(() => geometrieMurs(), []);
   useEffect(() => () => {
@@ -461,13 +465,12 @@ function Boites({ boites: panneaux, couleur, sol = false, ombres = false }: { re
       mesh.setMatrixAt(i, temporaire.matrix);
     });
     mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
     invalider();
   }, [panneaux, invalider]);
   if (panneaux.length === 0) return null;
   return (
-    <instancedMesh key={panneaux.length} ref={m} args={[forme, undefined, panneaux.length]} frustumCulled={false} receiveShadow={ombres}>
-      <meshLambertMaterial key={String(ombres)} color={couleur} {...(sol ? matiereSol(ombres) : {})} />
+    <instancedMesh key={panneaux.length} ref={m} args={[forme, undefined, panneaux.length]} frustumCulled={false}>
+      <meshLambertMaterial color={couleur} />
     </instancedMesh>
   );
 }
@@ -482,16 +485,11 @@ function chargerFermeAnimee(): Promise<FermeAnimee> {
   });
   return fermeAnimee;
 }
-const CIRCULATION_VIDE: Circulation = { trajets: [], vehicules: [], route: null };
-const ECLAIRAGES_VIDES: Eclairages = { lampadaires: [], fenetres: [] };
-interface FermeVivante {
-  readonly circulation: Circulation;
-  readonly eclairages: Eclairages;
-}
-const FERME_VIDE: FermeVivante = { circulation: CIRCULATION_VIDE, eclairages: ECLAIRAGES_VIDES };
 
 /** Part de la hauteur d'un volume simple occupée par les murs ; le reste est le toit. */
 const PART_MURS = 0.72;
+/** Les arceaux au-dessus d'un pan : ceux de la serre qu'il porte. */
+const arceauxDuPan = (b: BatimentScene, p: PanDeSerre): readonly number[] => b.arceaux.filter((z) => Math.abs(z - p.z) <= p.profondeur / 2 + 0.001);
 /** Pointe de l'arceau : le tube ne s'épaissit pas avec la serre (échelle z de l'instance). */
 const arceauEpais = (largeurNef: number, hauteurArc: number): number => Math.sqrt(largeurNef * hauteurArc);
 
@@ -500,13 +498,15 @@ const arceauEpais = (largeurNef: number, hauteurArc: number): number => Math.sqr
  * magasin…) : murs et toit, chacun en un InstancedMesh. Les géométries sont uniques ; seule l'échelle
  * de l'instance change d'un bâtiment à l'autre. Les matrices se posent quand le plan change.
  */
-function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene: Scene; readonly couleurs?: ReadonlyMap<string, string> | null; readonly ombres?: boolean }) {
+function Batiments({ scene, toiture, couleurs = null, ombres = false }: { readonly scene: Scene; /** T128 : les toits en verre sont à l'écran ; sinon ces serres restent sous bâche. */ readonly toiture: boolean; readonly couleurs?: ReadonlyMap<string, string> | null; readonly ombres?: boolean }) {
   const invalider = useThree((s) => s.invalidate);
-  const serres = useMemo(() => scene.batiments.filter((b) => b.forme !== 'volume'), [scene.batiments]);
+  const serres = useMemo(() => scene.batiments.filter((b) => b.forme !== 'volume').map((b) => (toiture ? b : sousBache(b))), [scene.batiments, toiture]);
   const ouvrants = useMemo(() => panneauxOuverts(serres), [serres]);
   const volumes = useMemo(() => scene.batiments.filter((b) => b.forme === 'volume'), [scene.batiments]);
-  const nefs = serres.reduce((n, b) => n + b.nefs, 0);
-  const arceaux = serres.reduce((n, b) => n + b.arceaux.length * b.nefs, 0);
+  // T128 : les serres en verre ont leur toiture à part (./Toiture3d.tsx).
+  const bachees = useMemo(() => serres.filter((b) => !estEnVerre(b)), [serres]);
+  const nefs = bachees.flatMap(pansDe).length;
+  const arceaux = bachees.flatMap((b) => pansDe(b).flatMap((p) => arceauxDuPan(b, p))).length;
   const formes = useMemo(() => ({ arceau: geometrieArceau(ombres ? 20 : 8), bache: geometrieBacheFermee(ombres ? 24 : 10), murs: geometrieMurs(), mursBatis: geometrieMursBatis(), toit: geometrieToitJeu() }), [ombres]);
   useEffect(
     () => () => {
@@ -519,7 +519,9 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
   const mBaches = useRef<InstancedMesh>(null);
   const mMurs = useRef<InstancedMesh>(null);
   const mStructure = useRef<InstancedMesh>(null);
-  const structure = useMemo(() => [...piecesDeStructure(serres), ...piecesDetail(serres)], [serres]);
+  // T122c : à pied, les portes de la serre où l'on est (ou que l'on approche) sont ouvertes.
+  const [ouverte, setOuverte] = useState<string | null>(null);
+  const structure = useMemo(() => [...piecesDeStructure(serres), ...piecesDetail(serres, ouverte)], [serres, ouverte]);
   // T102 : la bâche s'éclaircit quand la caméra approche (sauf sous le filtre « Serres », qui a besoin d'une teinte lisible).
   const matBache = useRef<(MeshStandardMaterial & MeshLambertMaterial) | null>(null);
   const mToits = useRef<InstancedMesh>(null);
@@ -533,46 +535,35 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       temporaire.updateMatrix();
       m.setMatrixAt(i, temporaire.matrix);
     };
+    const couleur = new Color();
     let iArceau = 0;
     let iBache = 0;
-    for (const b of serres) {
+    for (const b of bachees) {
       const cos = Math.cos(b.angle);
       const sin = Math.sin(b.angle);
-      const largeurNef = b.largeur / b.nefs;
       const hauteurArc = 2 * b.hauteur;
-      // Repère de la serre → scène : x local = largeur, z local = longueur.
-      const lx = (j: number): number => -b.largeur / 2 + (j + 0.5) * largeurNef;
-      for (let j = 0; j < b.nefs; j += 1) {
-        poser(mBaches.current, iBache, b.x + lx(j) * cos, 0, b.z - lx(j) * sin, b.angle, largeurNef, hauteurArc, b.profondeur);
+      // Repère de la serre → scène : x local = largeur, z local = longueur. Un pan par chapelle (T127 : ou par morceau de chapelle).
+      for (const p of pansDe(b)) {
+        poser(mBaches.current, iBache, b.x + p.x * cos + p.z * sin, 0, b.z - p.x * sin + p.z * cos, b.angle, p.largeur, hauteurArc, p.profondeur);
+        // T58 : filtre « Serres » : chaque bâche prend la couleur de son abri (ouvert, fermé, estompé).
+        if (couleurs !== null) mBaches.current?.setColorAt(iBache, couleur.set(couleurs.get(b.id) ?? b.couleur));
         iBache += 1;
-        for (const lz of b.arceaux) {
-          poser(mArceaux.current, iArceau, b.x + lx(j) * cos + lz * sin, 0, b.z - lx(j) * sin + lz * cos, b.angle, largeurNef, hauteurArc, arceauEpais(largeurNef, hauteurArc));
+        for (const lz of arceauxDuPan(b, p)) {
+          poser(mArceaux.current, iArceau, b.x + p.x * cos + lz * sin, 0, b.z - p.x * sin + lz * cos, b.angle, p.largeur, hauteurArc, arceauEpais(p.largeur, hauteurArc));
           iArceau += 1;
         }
       }
     }
-    const couleur = new Color();
     structure.forEach((p: PieceStructure, i) => {
       poser(mStructure.current, i, p.x, p.y, p.z, p.angle, p.ex, p.ey, p.ez);
       mStructure.current?.setColorAt(i, couleur.set(p.teinte));
     });
-    // T58 : filtre « Serres » : chaque bâche prend la couleur de son abri (ouvert, fermé, estompé).
-    if (couleurs !== null) {
-      let iB = 0;
-      for (const b of serres) {
-        couleur.set(couleurs.get(b.id) ?? b.couleur);
-        for (let j = 0; j < b.nefs; j += 1) {
-          mBaches.current?.setColorAt(iB, couleur);
-          iB += 1;
-        }
-      }
-    }
     volumes.forEach((b, i) => {
       const murs = b.hauteur * PART_MURS;
       poser(mMurs.current, i, b.x, murs / 2, b.z, b.angle, b.largeur, murs, b.profondeur);
       mMurs.current?.setColorAt(i, couleur.set(couleurs?.get(b.id) ?? teinteMurs(b.type)));
       poser(mToits.current, i, b.x, murs, b.z, b.angle, b.largeur + 1.2, b.hauteur - murs, b.profondeur + 1);
-      mToits.current?.setColorAt(i, couleur.set(teinteToit(b.type)));
+      mToits.current?.setColorAt(i, couleur.set(teinteToit(b.type, b.couverture)));
     });
     for (const m of [mStructure.current, mArceaux.current, mBaches.current, mMurs.current, mToits.current]) {
       if (m === null) continue;
@@ -581,17 +572,25 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       m.computeBoundingSphere();
     }
     invalider();
-  }, [serres, volumes, structure, couleurs, formes, invalider]);
+  }, [bachees, volumes, structure, couleurs, formes, invalider]);
 
   useFrame(({ camera }) => {
-    if (couleurs !== null || serres.length === 0) return;
+    setOuverte(serreAutour(serres, camera.position, 5));
+    if (couleurs !== null || bachees.length === 0) return;
     let distance = Infinity;
-    for (const b of serres) {
+    for (const b of bachees) {
       const horizontale = Math.max(0, Math.hypot(camera.position.x - b.x, camera.position.z - b.z) - Math.max(b.largeur, b.profondeur) / 2);
       distance = Math.min(distance, Math.hypot(horizontale, camera.position.y));
     }
-    const o = opaciteBache(Math.max(opacite, OPACITE_BACHE_RENDUE), distance);
-    if (matBache.current !== null) matBache.current.opacity = o;
+    const m = matBache.current;
+    if (m === null) return;
+    // T122c : de l'intérieur, la bâche se voit : un voile laiteux à travers lequel on devine le ciel.
+    const dedans = serreAutour(bachees, camera.position, 0) !== null;
+    m.opacity = dedans ? 0.24 : opaciteBache(Math.max(opacite, OPACITE_BACHE_RENDUE), distance);
+    if (dedans === (m.side === DoubleSide)) return;
+    m.side = dedans ? DoubleSide : FrontSide;
+    m.emissive.set(dedans ? 0x9aa3a8 : 0);
+    m.needsUpdate = true;
   });
 
   // T58 : filtre « Serres » allumé : bâches teintées par instance (matériau blanc), plus opaques ;
@@ -603,11 +602,6 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
 
   return (
     <>
-      {arceaux > 0 && (
-        <instancedMesh key={`a${String(arceaux)}${ombres ? 'o' : ''}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false} castShadow={ombres}>
-          {ombres ? <meshStandardMaterial color={METAL_CLAIR} roughness={0.35} metalness={0.15} /> : <meshLambertMaterial color={METAL_CLAIR} />}
-        </instancedMesh>
-      )}
       {structure.length > 0 && (
         <instancedMesh key={`p${String(structure.length)}${ombres ? 'o' : ''}`} ref={mStructure} args={[formes.murs, undefined, structure.length]} frustumCulled={false} castShadow={ombres} receiveShadow={ombres}>
           <meshLambertMaterial />
@@ -615,6 +609,9 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
       )}
       {nefs > 0 && (
         <>
+          <instancedMesh key={`a${String(arceaux)}${ombres ? 'o' : ''}`} ref={mArceaux} args={[formes.arceau, undefined, arceaux]} frustumCulled={false} castShadow={ombres}>
+            {ombres ? <meshStandardMaterial color={METAL_CLAIR} roughness={0.35} metalness={0.15} /> : <meshLambertMaterial color={METAL_CLAIR} />}
+          </instancedMesh>
           <instancedMesh key={`b${String(nefs)}${teinte}${ombres ? 'o' : ''}`} ref={mBaches} args={[formes.bache, undefined, nefs]} frustumCulled={false} renderOrder={1}>
             {/* « Champ » : sans l'éclat du soleil, un calcul plus léger là où les bâches se superposent. */}
             {ombres ? <meshStandardMaterial ref={matBache} {...bache} roughness={0.22} metalness={0} /> : <meshLambertMaterial ref={matBache} {...bache} />}
@@ -631,7 +628,7 @@ function Batiments({ scene, couleurs = null, ombres = false }: { readonly scene:
           </instancedMesh>
         </>
       )}
-      <Boites boites={ouvrants} couleur={COULEURS_SERRES_3D.ouverte} />
+      <Panneaux panneaux={ouvrants} />
     </>
   );
 }
@@ -701,8 +698,8 @@ function Volumes({
       temporaire.updateMatrix();
       m.setMatrixAt(i, temporaire.matrix);
     });
+    // Ni coupe par le champ, ni lancer de rayon sur ce maillage : sa sphère ne sert pas.
     m.instanceMatrix.needsUpdate = true;
-    m.computeBoundingSphere();
   }, [scene, plants, rendu, familles]);
   useLayoutEffect(() => {
     rendu?.lierDalles(poserDalles);
@@ -750,8 +747,12 @@ interface Orbite {
 /** Un vol en cours : son interpolation, l'heure de départ, et ce que la marque de fin nommera. */
 interface VolEnCours {
   readonly vol: Vol;
+  /** T122c : le chemin, quand on descend dans l'allée ou qu'on en remonte. */
+  readonly trajet: Trajet | undefined;
   readonly debut: number;
   readonly cible: string;
+  /** T134 : images déjà montrées. */
+  images: number;
 }
 
 /** T122b : un doigt (ou la souris) posé sur la toile, avec ce que la vue montrait à cet instant : c'est cela qu'un tap vise. */
@@ -767,9 +768,7 @@ interface Appui {
   readonly camera: CameraThree;
 }
 
-/** Les pilotes de la caméra, donnés à la vue pour ses boutons : voler vers une cible. */
-/** T119 : une cible donnée en fonction dit elle-même où arriver (un simple glissement, sans boîte à cadrer). */
-type Pilote = (cible: CibleVol | ((depart: Pose) => Pose)) => void;
+const poseDuVol = ({ vol, trajet, debut }: VolEnCours): PoseVue => (trajet === undefined ? poseAu(vol, performance.now() - debut) : trajet.au(performance.now() - debut));
 
 /** `prefers-reduced-motion: reduce`, relu à chaque vol (le réglage peut changer sans recharger). */
 function mouvementReduit(): boolean {
@@ -791,6 +790,7 @@ function Camera({
   suiviRef,
   piloteRef,
   toucherRef,
+  marcheRef,
   orbiteRef,
   surGlisse,
 }: {
@@ -805,6 +805,8 @@ function Camera({
   readonly suiviRef: RefObject<Suivi>;
   readonly piloteRef: RefObject<Pilote | null>;
   readonly toucherRef: RefObject<Toucher | null>;
+  /** T122c : non nul tant qu'on est au sol : la pose vient du marcheur, les gestes de l'orbite se taisent. */
+  readonly marcheRef: RefObject<Marcheur | null>;
   readonly surGlisse: (enCours: boolean) => void;
 }) {
   const lireEtat = useThree((s) => s.get);
@@ -869,12 +871,18 @@ function Camera({
       o.elevation = Math.min(ELEVATION_MAX, Math.max(ELEVATION_MIN, Math.asin(dy / d)));
       if (Math.hypot(dx, dz) > 1e-9) o.azimut = Math.atan2(dx, dz);
     };
-    const appliquer = (pose: Pose): void => {
+    const appliquer = (pose: PoseVue): void => {
       const { camera } = lireEtat();
       const d = Math.hypot(pose.position.x - pose.cible.x, pose.position.y - pose.cible.y, pose.position.z - pose.cible.z);
       camera.position.set(pose.position.x, pose.position.y, pose.position.z);
       camera.lookAt(pose.cible.x, pose.cible.y, pose.cible.z);
-      camera.near = Math.max(0.1, d / 100);
+      // T122c : au sol, un plan proche assez court pour ne pas trancher les plants voisins, et un champ plus large.
+      camera.near = pose.champ === undefined ? Math.max(0.1, d / 100) : 0.08;
+      const champ = pose.champ ?? CHAMP_DEGRES;
+      if ('fov' in camera && camera.fov !== champ) {
+        camera.fov = champ;
+        toile.dataset.champ = String(champ);
+      }
       camera.far = d * 4 + porteeRef.current * 2 + Math.hypot(pose.cible.x, pose.cible.z);
       camera.updateProjectionMatrix();
       suiviRef.current.cible = pose.cible;
@@ -886,15 +894,17 @@ function Camera({
       }
     };
     const placer = () => {
-      appliquer(poseDeOrbite());
+      appliquer(marcheRef.current?.pose() ?? poseDeOrbite());
       invalider();
     };
     placer();
 
-    const poseCourante = (): Pose => {
+    const poseCourante = (): PoseVue => {
       const v = enVol.current;
-      return v === null ? poseDeOrbite() : poseAu(v.vol, performance.now() - v.debut);
+      return v === null ? (marcheRef.current?.pose() ?? poseDeOrbite()) : poseDuVol(v);
     };
+    /** T122c : au sol, ou en train d'en remonter : l'orbite n'écoute pas les gestes (elle figerait la vue près du sol). */
+    const auSol = (): boolean => marcheRef.current !== null || enVol.current?.trajet !== undefined;
     /** Le geste de l'utilisateur reprend la main : le vol s'arrête là où il en est. */
     const arreterVol = () => {
       if (enVol.current === null) return;
@@ -907,7 +917,16 @@ function Camera({
       placer();
     };
 
+    // T134 : l'heure du dernier geste, tap sur la toile ou clic sur un bouton : le vol se compte à partir de lui.
+    let geste = -Infinity;
+    const noterGeste = (e: Event): void => {
+      geste = e.timeStamp;
+    };
     const aller: Pilote = (cible) => {
+      if (cible === null) {
+        placer();
+        return;
+      }
       // T122b : rien ne recadre la vue pendant qu'un doigt la touche ; la demande attend qu'il se lève.
       if (pointeur !== null) {
         volDemande = cible;
@@ -923,10 +942,20 @@ function Camera({
       const direction = Math.hypot(dx, dz) > 1e-9 ? { x: dx, z: dz } : { x: Math.sin(o.azimut), z: Math.cos(o.azimut) };
       const cadre = toile.getBoundingClientRect();
       const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
+      const avant = marcheRef.current;
       const arrivee = glisse !== null ? glisse(depart) : boite === null ? (vueOuverture(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
       if (arrivee === null) return;
-      const vol = demarrerVol(depart, arrivee, mouvementReduit());
-      enVol.current = { vol, debut: performance.now(), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id };
+      let vol = demarrerVol(depart, arrivee, mouvementReduit());
+      const trajet = marcheRef.current?.trajet(depart, arrivee, vol.dureeMs);
+      if (trajet !== undefined) vol = { ...vol, dureeMs: trajet.dureeMs };
+      // Tout vol qui n'est pas du marcheur lui-même (une zone, la ferme, « À prévoir ») fait quitter le sol.
+      if (avant !== null && marcheRef.current === avant) {
+        marcheRef.current = null;
+        avant.fin();
+      }
+      // Le fondu, lui, garde l'heure de son voile (./a-pied.css) : la caméra change de place quand l'écran est couvert.
+      const maintenant = performance.now();
+      enVol.current = { vol, trajet, debut: maintenant - (trajet?.fondu === true ? 0 : avanceAuDepart(maintenant - geste)), cible: typeof cible === 'function' ? '' : cible.sorte === 'ferme' ? 'ferme' : cible.id, images: 0 };
       suiviRef.current.vol = vol.dureeMs > 0;
       if (glisse === null) suiviRef.current.vols += 1;
       toile.dataset.vols = String(suiviRef.current.vols);
@@ -942,10 +971,11 @@ function Camera({
     imageDuVol.current = () => {
       const v = enVol.current;
       if (v === null) return;
-      const ecoule = performance.now() - v.debut;
-      const pose = poseAu(v.vol, ecoule);
+      v.images += 1;
+      const arrive = volArrive(v.vol.dureeMs, performance.now() - v.debut, v.images);
+      const pose = arrive ? v.vol.arrivee : poseDuVol(v);
       appliquer(pose);
-      if (ecoule >= v.vol.dureeMs) {
+      if (arrive) {
         enVol.current = null;
         suiviRef.current.vol = false;
         suiviRef.current.volFinEnAttente = v.cible;
@@ -971,7 +1001,7 @@ function Camera({
     let pointeur: Appui | null = null;
     let volDemande: Parameters<Pilote>[0] | null = null;
     const bas = (e: PointerEvent) => {
-      if (!e.isPrimary || e.button !== 0) return;
+      if (!e.isPrimary || e.button !== 0 || auSol()) return;
       // Un clic (T29) est un appui relâché sans avoir glissé de plus que le seuil.
       pointeur = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, glisse: false, seuil: seuilDeGlisse(e.pointerType, e.isTrusted), cadre: toile.getBoundingClientRect(), camera: (suiviRef.current.affichee?.camera ?? lireEtat().camera).clone() };
       volDemande = null;
@@ -989,7 +1019,7 @@ function Camera({
       return a === undefined || b === undefined ? 0 : Math.hypot(a.x - b.x, a.y - b.y);
     };
     const doigtPose = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse') return;
+      if (e.pointerType === 'mouse' || auSol()) return;
       if (doigts.size === 0) apresPincement = false;
       doigts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (doigts.size !== 2) return;
@@ -1041,6 +1071,7 @@ function Camera({
     };
     const haut = (e: PointerEvent) => {
       if (pointeur?.id !== e.pointerId) return;
+      noterGeste(e);
       const appui = pointeur;
       const demande = volDemande;
       pointeur = null;
@@ -1053,6 +1084,7 @@ function Camera({
       else if (e.type === 'pointerup') cliquer(appui);
     };
     const molette = (e: WheelEvent) => {
+      if (auSol()) return;
       e.preventDefault();
       arreterVol();
       o.distance = Math.min(Math.max(distanceDepart * 3, o.distance), Math.max(Math.min(distanceDepart * 0.15, o.distance), o.distance * Math.exp(e.deltaY * 0.001)));
@@ -1080,12 +1112,13 @@ function Camera({
     };
     const touche = (e: KeyboardEvent) => {
       const action = Object.hasOwn(actions, e.key) ? actions[e.key] : undefined;
-      if (action === undefined) return;
+      if (action === undefined || auSol()) return;
       arreterVol();
       action();
       e.preventDefault();
       placer();
     };
+    window.addEventListener('click', noterGeste, true);
     hote?.addEventListener('pointerdown', doigtPose, true);
     hote?.addEventListener('pointermove', doigtBouge, true);
     hote?.addEventListener('pointerup', doigtLeve, true);
@@ -1103,6 +1136,7 @@ function Camera({
       if (pointeur !== null) surGlisse(false);
       piloteRef.current = null;
       imageDuVol.current = null;
+      window.removeEventListener('click', noterGeste, true);
       hote?.removeEventListener('pointerdown', doigtPose, true);
       hote?.removeEventListener('pointermove', doigtBouge, true);
       hote?.removeEventListener('pointerup', doigtLeve, true);
@@ -1116,7 +1150,7 @@ function Camera({
       toile.removeEventListener('wheel', molette);
       toile.removeEventListener('keydown', touche);
     };
-  }, [lireEtat, toile, invalider, rayon, centre, suiviRef, piloteRef, toucherRef, orbiteRef, surGlisse]);
+  }, [lireEtat, toile, invalider, rayon, centre, suiviRef, piloteRef, toucherRef, marcheRef, orbiteRef, surGlisse]);
   return null;
 }
 
@@ -1288,6 +1322,10 @@ const ElementBatiment = memo(function ElementBatiment({ batiment, surAller }: { 
   );
 });
 
+/** T122c : un morceau chargé par le relais ./abris-differees.ts ; introuvable (hors ligne avant tout précache), la 3D reste entière sans lui. */
+const parRelais = <P,>(charger: (m: typeof import('./abris-differees.ts')) => Promise<{ default: (p: P) => ReactNode }>) =>
+  lazy((): Promise<{ default: (p: P) => ReactNode }> => import('./abris-differees.ts').then(charger).catch(() => ({ default: () => null })));
+
 /**
  * T57 : les vannes, chargées à la demande. Leur arrivée ne rend que ce composant, jamais la vue (un
  * rendu de la vue redessine la scène : la 3D au repos ne dessine aucune image). Morceau introuvable
@@ -1296,12 +1334,7 @@ const ElementBatiment = memo(function ElementBatiment({ batiment, surAller }: { 
  * T55 : le même morceau pose les repères « Ne pas récolter » (délai avant récolte) à la date du
  * curseur (`jour` : le lundi de la semaine montrée), dans la même couche que les vannes.
  */
-const VannesDifferees = lazy(
-  (): Promise<{ default: (p: ProprietesVannes3d) => ReactNode }> =>
-    import('./vannes-differees.ts')
-      .then((m) => m.chargerVannes3d())
-      .catch(() => ({ default: () => null })),
-);
+const VannesDifferees = parRelais<ProprietesVannes3d>((m) => m.chargerVannes3d());
 
 /**
  * T58 : les serres (repères, fiche d'un abri, filtre « Serres »), chargées à la demande par un
@@ -1309,45 +1342,23 @@ const VannesDifferees = lazy(
  * état arrive par `surEtatAbris` ; la vue ne se redessine que si un abri est ouvert, chauffé ou
  * voilé, ou si le filtre « Serres » est allumé.
  */
-const AbrisDifferes = lazy(
-  (): Promise<{ default: (p: ProprietesAbris3d) => ReactNode }> =>
-    import('./abris-differees.ts')
-      .then((m) => m.chargerAbris3d())
-      .catch(() => ({ default: () => null })),
-);
+const AbrisDifferes = parRelais<ProprietesAbris3d>((m) => m.chargerAbris3d());
 
 /** T117 : le bouton « Afficher » et sa liste, chargés à la demande (budget du morceau 3D) ; sans eux la ferme reste entière, seule. */
-const Calques3d = lazy(
-  (): Promise<{ default: (p: ProprietesCalques3d) => ReactNode }> => import('./Calques3d.tsx').then((m) => ({ default: m.Calques3d })).catch(() => ({ default: () => null })),
-);
+const Calques3d = parRelais<ProprietesCalques3d>((m) => m.chargerCalques3d());
 
 /** T61 : le lieu de rangement et la planche d'une consigne, chargés à la demande (seulement avec une cible). */
-const RangementDiffere = lazy(
-  (): Promise<{ default: (p: ProprietesRangement3d) => ReactNode }> => import('./Rangement3d.tsx').catch(() => ({ default: () => null })),
-);
+const RangementDiffere = parRelais<ProprietesRangement3d>((m) => m.chargerRangement3d());
 
 // T119 : toucher une planche (pointage, surbrillance, fiche), à part comme les serres ; sans lui, un tap vole vers la zone.
-const ChoixDiffere = lazy(
-  (): Promise<{ default: (p: ProprietesChoixPlanche) => ReactNode }> =>
-    import('./abris-differees.ts')
-      .then((m) => m.chargerChoixPlanche())
-      .catch(() => ({ default: () => null })),
-);
+const ChoixDiffere = parRelais<ProprietesChoixPlanche>((m) => m.chargerChoixPlanche());
+
+const APlacer = parRelais<ProprietesAPlacer>((m) => m.chargerAPlacer());
+
+const TravauxDifferes = parRelais<ProprietesPanneauTravaux3d>((m) => m.chargerTravaux3d());
 
 // T120 : le temps en mois et « À prévoir ».
-const TempsDiffere = lazy(
-  (): Promise<{ default: (p: ProprietesTemps3d) => ReactNode }> =>
-    import('./abris-differees.ts')
-      .then((m) => m.chargerTemps3d())
-      .catch(() => ({ default: () => null })),
-);
-
-const TravauxDifferes = lazy(
-  (): Promise<{ default: (p: ProprietesPanneauTravaux3d) => ReactNode }> =>
-    import('./abris-differees.ts')
-      .then((m) => m.chargerTravaux3d())
-      .catch(() => ({ default: () => null })),
-);
+const TempsDiffere = parRelais<ProprietesTemps3d>((m) => m.chargerTemps3d());
 
 export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter, surDicter, aMontrer, temps }: ProprietesVue3d) {
   // T28k (Q36) : le gérant place la ferme aussi au téléphone, à tout écran.
@@ -1424,7 +1435,6 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const sceneBrute = useMemo(() => (geometrie === null ? null : sceneDeLaSemaine(geometrie, plan, semaineBornee)), [geometrie, plan, semaineBornee]);
   // T111 : la brume, les ombres et la prairie vont jusqu'au décor ; le cadrage reste sur la ferme (`rayon`).
   const portee = useMemo(() => (geometrie === null ? 1 : porteeDe(geometrie)), [geometrie]);
-  const chemins = useMemo(() => (geometrie === null ? [] : bandesDeChemins(geometrie)), [geometrie]);
   const { centre, rayon } = useMemo(() => (geometrie === null ? { centre: { x: 0, y: 0, z: 0 }, rayon: 1 } : empriseDe(geometrie)), [geometrie]);
 
   // Plants (T32b) : ce que la 3D lit en plus du plan, une fois, en lecture seule ; sans lui, pas de plants.
@@ -1465,18 +1475,15 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     () => (sceneBrute === null || couche === null || occupations === null || lundi === undefined ? sceneBrute : couche.sceneSelonMode(sceneBrute, plan, occupations, couche.cultures, lundi as DateCalendaire, mode)),
     [sceneBrute, couche, occupations, plan, lundi, mode],
   );
-  // Un seul calcul de croissance par semaine affichée (ou par changement d'option ou de données), jamais à chaque image.
-  const plants = useMemo<readonly (PlantsPlanche | null)[] | null>(() => {
-    if (scene === null || couche === null || occupations === null || lundi === undefined) return null;
-    const entree = { scene, occupations, cultures: couche.cultures, jour: lundi as DateCalendaire, mode };
-    // Pendant la lecture, la semaine a souvent été calculée d'avance (au repos) : reprise telle quelle, sans
-    // effet de bord sur l'avance (un second appel, en StrictMode, rend le même tableau sans recalcul).
-    return couche.avance.plantsPour(entree);
-  }, [scene, couche, occupations, lundi, mode]);
-  const partages = useMemo(
-    () => (scene === null || couche === null || occupations === null || lundi === undefined || familles ? null : couche.partages({ scene, occupations, cultures: couche.cultures, jour: lundi as DateCalendaire, mode })),
-    [scene, couche, occupations, lundi, mode, familles],
+  const entree = useMemo(
+    () => (scene === null || couche === null || occupations === null || lundi === undefined ? null : { scene, occupations, cultures: couche.cultures, jour: lundi as DateCalendaire, mode }),
+    [scene, couche, occupations, lundi, mode],
   );
+  // Un seul calcul de croissance par semaine affichée (ou par changement d'option ou de données), jamais à chaque image.
+  // Pendant la lecture, la semaine a souvent été calculée d'avance (au repos) : reprise telle quelle, sans
+  // effet de bord sur l'avance (un second appel, en StrictMode, rend le même tableau sans recalcul).
+  const plants = useMemo<readonly (PlantsPlanche | null)[] | null>(() => (entree === null || couche === null ? null : couche.avance.plantsPour(entree)), [entree, couche]);
+  const partages = useMemo(() => (entree === null || couche === null || familles ? null : couche.partages(entree)), [entree, couche, familles]);
   // T59 : pendant la lecture, la semaine suivante se calcule quand le navigateur est au repos, pas au changement de semaine.
   useEffect(() => {
     if (!enLecture || couche === null || occupations === null || geometrie === null) return undefined;
@@ -1485,9 +1492,12 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     if (lundiSuivant === undefined) return undefined;
     return auRepos(() => {
       const jour = lundiSuivant as DateCalendaire;
-      couche.avance.preparer({ scene: couche.sceneSelonMode(sceneDeLaSemaine(geometrie, plan, suivante), plan, occupations, couche.cultures, jour, mode), occupations, cultures: couche.cultures, jour, mode });
+      const e = { scene: couche.sceneSelonMode(sceneDeLaSemaine(geometrie, plan, suivante), plan, occupations, couche.cultures, jour, mode), occupations, cultures: couche.cultures, jour, mode };
+      const prets = couche.avance.preparer(e);
+      // T132 : les partages et l'aspect des cultures aussi.
+      if (!familles) couche.naturel.prevoir(e.scene, prets, couche.partages(e));
     });
-  }, [enLecture, couche, occupations, geometrie, plan, semaineBornee, mode]);
+  }, [enLecture, couche, occupations, geometrie, plan, semaineBornee, mode, familles]);
   const rendu = couche?.rendu ?? null;
   // T59 : les vrais calculs de plants depuis l'ouverture (préparés d'avance et faits sur place), lus par l'e2e ; écrits sans rendu.
   const vueRef = useRef<HTMLElement>(null);
@@ -1586,16 +1596,15 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     // T58 : filtre « Serres » (filtre éteint : la scène reçue elle-même).
     return abris === null ? g : abris.colorer(g);
   }, [filtreeBrute, coloration, colorationRangement, abris]);
-  const univers = useCallback(
-    (dimension: DimensionFiltre): readonly string[] => (dimension === 'zones' ? options.zones.map((z) => z.id) : options[dimension]),
-    [options],
-  );
-  const basculer = useCallback(
-    (dimension: DimensionFiltre, valeur: string) => {
-      setFiltres((f) => basculerFiltre(f, dimension, valeur, univers(dimension)));
-    },
-    [univers],
-  );
+  // T132 : lues au clic, pour que les cases ne se refassent pas toutes à chaque semaine.
+  const optionsRef = useRef(options);
+  useLayoutEffect(() => {
+    optionsRef.current = options;
+  }, [options]);
+  const basculer = useCallback((dimension: DimensionFiltre, valeur: string) => {
+    const o = optionsRef.current;
+    setFiltres((f) => basculerFiltre(f, dimension, valeur, dimension === 'zones' ? o.zones.map((z) => z.id) : o[dimension]));
+  }, []);
   const toutCocher = useCallback((dimension: DimensionFiltre) => {
     setFiltres((f) => cocherTout(f, dimension));
   }, []);
@@ -1634,6 +1643,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
 
   // T119 : ce qu'un tap franc déclenche, et la planche allumée (posés par ./ChoixPlanche.tsx).
   const toucher = useRef<Toucher | null>(null);
+  const marcheur = useRef<Marcheur | null>(null);
   const orbite = useRef<Orbite | null>(null);
   const [surbrillance, setSurbrillance] = useState<ReactNode>(null);
   // T120 : les planches à prévoir, marquées dans la scène (./Temps3d.tsx).
@@ -1670,8 +1680,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
     if (s.cameraAEcrire) {
       const { x, y, z } = camera.position;
       const c = s.cible;
+      // T122c : au champ du moment, plus large au sol ; tête levée, le ciel couvre tout.
       // T122b : le ciel glisse avec l'horizon de la caméra ; quand elle plonge, il est entièrement hors de l'écran et ne se compose plus.
-      const pose = `translateY(${(Math.max(0, horizonEcran(camera.position, c, Math.hypot(x - c.x, z - c.z), CHAMP_DEGRES)) * 100 - 100).toFixed(1)}%)`;
+      const pose = `translateY(${(Math.min(1, Math.max(0, horizonEcran(camera.position, c, Math.hypot(x - c.x, z - c.z), 'fov' in camera ? camera.fov : CHAMP_DEGRES))) * 100 - 100).toFixed(1)}%)`;
       if (cielRef.current !== null && cielRef.current.style.transform !== pose) cielRef.current.style.transform = pose;
       ds.camera = `{"position":{"x":${String(x)},"y":${String(y)},"z":${String(z)}},"cible":{"x":${String(c.x)},"y":${String(c.y)},"z":${String(c.z)}}}`;
       s.cameraAEcrire = false;
@@ -1846,18 +1857,9 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // Ce que le pointeur peut toucher : les socles (au ras du sol) et les planches telles que dessinées.
   const boites = useMemo<readonly BoiteZone[]>(() => {
     if (filtree === null) return [];
-    const zones = new Set(filtree.socles.map((s) => s.id));
     return [
-      ...filtree.socles.map((s) => ({ zoneId: s.id, min: { x: s.x - s.largeur / 2, y: -EPAISSEUR_SOCLE, z: s.z - s.profondeur / 2 }, max: { x: s.x + s.largeur / 2, y: 0, z: s.z + s.profondeur / 2 }, angle: s.angle })),
-      ...filtree.volumes.map((v) => ({ zoneId: v.zoneId, min: { x: v.x - v.longueur / 2, y: 0, z: v.z - v.largeur / 2 }, max: { x: v.x + v.longueur / 2, y: v.hauteurRendue, z: v.z + v.largeur / 2 }, angle: v.angle })),
-      // Une serre se touche par sa zone ; un bâtiment qui n'abrite aucune zone de la scène, par lui-même.
-      ...filtree.batiments.map((b) => ({
-        zoneId: b.zoneId !== null && zones.has(b.zoneId) ? b.zoneId : '',
-        batimentId: b.id,
-        min: { x: b.x - b.largeur / 2, y: 0, z: b.z - b.profondeur / 2 },
-        max: { x: b.x + b.largeur / 2, y: b.hauteur, z: b.z + b.profondeur / 2 },
-        angle: b.angle,
-      })),
+      ...boitesDeScene(filtree, EPAISSEUR_SOCLE),
+      ...filtree.volumes.map((v) => ({ zoneId: v.zoneId, ...boite(v, v.longueur, v.largeur, 0, v.hauteurRendue) })),
     ];
   }, [filtree]);
 
@@ -1865,6 +1867,10 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   // T118 : les véhicules et les éclairages de nuit (graine fixe par ferme : mêmes trajets à chaque ouverture).
   // Le morceau de la ferme animée se charge après la première image (le morceau de la vue garde son budget de poids).
   const [animee, setAnimee] = useState<FermeAnimee | null>(null);
+  // T128 : les toits en verre sont à l'écran ; d'ici là, ces serres restent sous bâche.
+  const [toiture, setToiture] = useState(false);
+  const [sansAnimation, setSansAnimation] = useState(false);
+  const [routesSimples, cheminsSimples] = useMemo(() => [true, false].map((route) => (sansAnimation && geometrie !== null ? bandesSimples(geometrie, route) : [])) as [PanneauOuvert[], PanneauOuvert[]], [sansAnimation, geometrie]);
   useEffect(() => {
     if (!premiereImage) return undefined;
     let actif = true;
@@ -1873,26 +1879,19 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         if (actif) setAnimee(m);
       })
       .catch(() => {
-        /* Sans le morceau (hors ligne avant tout précache), la ferme reste sans véhicules ni éclairages de nuit : le décor attend. */
+        // Sans le morceau (hors ligne avant tout précache), ni véhicules, ni éclairages, ni décor : les routes et les chemins, eux, restent.
+        if (actif) setSansAnimation(true);
       });
     return () => {
       actif = false;
     };
   }, [premiereImage]);
-  // Le moteur de trajets n'est relancé que si les chemins, les emprises ou la graine changent (clé de ce qui le détermine), pas à chaque
-  // recalcul du plan.
-  const cleFerme = useMemo(() => (geometrie === null || animee === null ? '' : animee.cleCirculation(geometrie, fermeId ?? 'ferme')), [geometrie, animee, fermeId]);
-  const { circulation, eclairages } = useMemo<FermeVivante>(
-    () => {
-      if (geometrie === null || animee === null) return FERME_VIDE;
-      const c = animee.genererCirculation(geometrie, fermeId ?? 'ferme');
-      return { circulation: c, eclairages: animee.genererEclairages(geometrie, c.route?.points ?? null) };
-    },
-    // La clé résume ce qui détermine la circulation : le moteur ne repart que si elle change, pas à chaque recalcul du plan.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cleFerme, animee],
-  );
+  // Le moteur de trajets n'est relancé que si les chemins, les emprises ou la graine changent, et la vue fermée l'arrête (./ferme-vivante-hook.ts).
+  const { ferme: fermePrete, circulation, eclairages } = useFermeVivante(animee, geometrie, fermeId ?? 'ferme', auRepos);
   const nbVehicules = calques.circulation ? circulation.vehicules.length : 0;
+  // T135 : la toile ne les annonce qu'une fois à l'écran.
+  const [animationMontree, setAnimationMontree] = useState(false);
+  const vus = (n: number): number => (animationMontree ? n : 0);
   const appelsFerme = useMemo(
     () =>
       batimentsDessines === null
@@ -1927,15 +1926,14 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
       <GardeErreur surErreur={surErreur}>
         <Lumieres lumiere={lumiere} rayon={portee} centre={centre} ombres={qualite.parametres.ombres} definition={qualite.parametres.definitionOmbres} />
         <Sol familles={familles} scene={geometrie} semaine={scene} rayon={portee} centre={centre} occlusion={qualite.parametres.occlusion} ombres={qualite.parametres.ombres} />
-        <Batiments scene={batimentsDessines ?? geometrie} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
-        {animee !== null && calques.arrosage && <animee.Vivante serres={(batimentsDessines ?? geometrie).batiments} nuit={lumiere.nuit} />}
-        <Boites boites={chemins} couleur={GRAVIER} sol ombres={qualite.parametres.ombres} />
-        {animee !== null && <animee.Decor3d scene={geometrie} belle={qualite.parametres.ombres} />}
-        {animee !== null && <animee.Animation3d circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
+        <Batiments scene={batimentsDessines ?? geometrie} toiture={toiture} couleurs={couleursSerres} ombres={qualite.parametres.ombres} />
+        <Panneaux panneaux={routesSimples} couleur={ASPHALTE} />
+        <Panneaux panneaux={cheminsSimples} couleur={GRAVIER} />
+        {animee !== null && <animee.FermeAnimee scene={geometrie} semaine={semaineBornee} abris={batimentsDessines ?? geometrie} etats={calques.arrosage} belle={qualite.parametres.ombres} couleurs={couleursSerres} plancheChoisie={surbrillance !== null || plancheActive !== null} surToiture={setToiture} surAnimation={setAnimationMontree} prete={fermePrete !== ''} auRepos={auRepos} circulation={circulation} circulationAffichee={calques.circulation} eclairages={eclairages} nuit={lumiere.nuit} suspendu={enLecture} />}
         <Volumes key={`planches-${String(nbVolumes)}`} scene={scene} filtres={filtres} filtree={filtree} plants={plants} rendu={rendu} surGeometrie={surGeometrie} surCouleurs={surCouleurs} ombres={qualite.parametres.ombres} familles={familles} terre={couche?.naturel.terres[qualite.qualite] ?? null} />
         {plants !== null && couche !== null && partages !== null && <couche.Cultures key={`cultures-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} partages={partages} cultures={couche.naturel} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} plancheActive={plancheActive} qualite={qualite.qualite} />}
         {plants !== null && couche !== null && familles && <couche.Plants key={`plants-${String(nbVolumes)}`} scene={scene} filtree={filtree} plants={plants} rendu={couche.rendu} surBilan={surBilan} balises={calques.travaux} appelsHorsPlants={appelsFerme} plancheActive={plancheActive} qualite={qualite.qualite} />}
-        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} orbiteRef={orbite} surGlisse={surGlisse} />
+        <Camera rayon={rayon} portee={portee} centre={centre} scene={scene} boites={boites} suiviRef={suivi} piloteRef={pilote} toucherRef={toucher} marcheRef={marcheur} orbiteRef={orbite} surGlisse={surGlisse} />
         {marquage}
         {surbrillance}
         <RenduToile surImage={surImage} qualite={qualite.qualite} allege={qualite.allege} />
@@ -1988,7 +1986,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           replie={replie}
           surDeplier={() => { setReplie(false); }}
           surReplier={() => { setReplie(true); }}
-          enfantsTiroir={<APlacer zones={geometrie?.aPlacer ?? []} gerant={peutModifier} surOuvrir={(id) => { surModifierPlan?.(id); }} />}
+          enfantsTiroir={<Suspense>{(geometrie?.aPlacer ?? []).length > 0 && <APlacer zones={geometrie?.aPlacer ?? []} gerant={peutModifier} surOuvrir={(id) => { surModifierPlan?.(id); }} />}</Suspense>}
         />
       </div>
       {qualite.message !== null && (
@@ -2014,7 +2012,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
               {zoneChoisie !== null && <p>Vue sur la zone {zoneChoisie}</p>}
             </div>
           )}
-          <canvas key={cleToile} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-vehicules={nbVehicules} data-vehicule="" data-animation="figee" data-eclairages={lumiere.nuit ? 'allumes' : 'eteints'} data-lampadaires={eclairages.lampadaires.length} data-fenetres={eclairages.fenetres.length} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
+          <canvas key={cleToile} ref={toileRef} data-testid="toile-3d" data-volumes={nbVolumes} data-batiments={nbBatiments} data-arceaux={nbArceaux} data-lueurs={nbLueurs} data-voiles={nbVoiles} data-chemins-simples={routesSimples.length + cheminsSimples.length} data-vehicules={vus(nbVehicules)} data-vehicule="" data-animation="attendue" data-eclairages={lumiere.nuit ? 'allumes' : 'eteints'} data-lampadaires={vus(eclairages.lampadaires.length)} data-fenetres={vus(eclairages.fenetres.length)} data-placees={nbPlacees} data-rendus={0} data-geometries={0} data-estompes={0} data-plants={0} data-fruits={0} data-balises={0} data-lignes-rangs={0} data-active-en-detail="" data-planches-a-recolter={nbARecolter} data-formes-plants={0} data-hauteurs-plants="{}" data-semaine-plants={-1} data-vols={0} data-vol="non" data-travaux={jour.travaux.length} data-pastilles={JSON.stringify(jour.pastilles.map((p) => ({ planche: p.planche, x: p.x, z: p.z, numeros: p.numeros })))} data-travail-actif={travailActif === null ? '' : String(travailActif)} data-planche-active={plancheActive ?? ''} data-travaux-erreur={erreurTravaux ? 'oui' : 'non'} data-champ={CHAMP_DEGRES} role="img" aria-label={description} tabIndex={0} className="plan3d-toile" />
           <CouchePastilles pastilles={pastillesAffichees} actif={plancheActive} couche={couchePastilles} />
           {calques.travaux && <Suspense><TravauxDifferes travaux={jour.travaux} actif={travailActif} surChoisir={choisirTravail} erreur={erreurTravaux} /></Suspense>}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && <Suspense><VannesDifferees porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheVannes} surEtat={surEtatVannes} jour={lundi} instant={soleil.instantMs} afficherVannes={calques.vannes} afficherDar={calques.travaux} afficherArrosage={calques.arrosage} emplacementFiltre={emplacements.vannes} /></Suspense>}
@@ -2029,7 +2027,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           </Suspense>
           {porte !== undefined && filtree !== null && (
             <Suspense>
-              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} surPlanter={surPlanter} surDicter={surDicter} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
+              <ChoixDiffere porte={porte} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} surPlanter={surPlanter} surDicter={surDicter} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
             </Suspense>
           )}
           {temps !== undefined && porte !== undefined && fermeId !== undefined && filtree !== null && premiereImage && (

@@ -237,7 +237,7 @@ describe('T15b : creerZip avec compresseur (deflate) et contenus en morceaux', (
 
 /** Type d'export attendu d'une colonne du schéma local (règle du contrat de @planif/core). */
 function typeAttendu(colonne: string, typeLocal: 'texte' | 'entier' | 'reel'): TypeExport {
-  const JSON_ = new Set(['position', 'unites', 'parametres', 'rendement_prevu', 'dose_maximale', 'changements', 'avant', 'apres', 'detail', 'emplacement_ids', 'photos', 'remplace', 'origine_plan', 'contour', 'profil_croissance', 'engrais', 'points', 'equipements_abri']);
+  const JSON_ = new Set(['position', 'unites', 'parametres', 'rendement_prevu', 'dose_maximale', 'changements', 'avant', 'apres', 'detail', 'emplacement_ids', 'photos', 'remplace', 'origine_plan', 'contour', 'profil_croissance', 'engrais', 'points', 'equipements_abri', 'grille_detail']);
   // T56 : `engrais` (recette_fertirrigation) est un tableau JSON, comme `parametres`.
   // T61 : `points` (chemin) est le tracé, liste JSON de points {x, y}, comme `contour`.
   // T58 : `equipements_abri` (zone) est une liste JSON de noms d'équipement.

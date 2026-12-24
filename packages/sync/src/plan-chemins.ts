@@ -15,7 +15,7 @@
  * L'annulation rendue remet les valeurs d'avant, lues dans la base locale ; annuler une création
  * est une suppression douce.
  */
-import { ARBRES_MAX_PAR_FERME, identifiantNormalise, instantNormalise, nomDeChemin, validerArbre, validerChemin, validerOutil, validerPlaceRangement, validerPointPlan, validerSurfacePlan } from '@planif/core';
+import { ARBRES_MAX_PAR_FERME, identifiantNormalise, instantNormalise, natureDeChemin, nomDeChemin, validerArbre, validerChemin, validerOutil, validerPlaceRangement, validerPointPlan, validerSurfacePlan } from '@planif/core';
 import type { ChangementPlacement, PointPlacement, TransactionLocale } from './types.ts';
 
 /** Ce que la porte sait d'elle-même (comme ContextePlacement de placement.ts). */
@@ -29,7 +29,7 @@ type ChangementPlan = Extract<ChangementPlacement, { readonly sorte: SortePlan }
 
 /** Colonnes que `placer` écrit, par table (sans ferme_id ni horodatages techniques). */
 const COLONNES: Readonly<Record<SortePlan, readonly string[]>> = {
-  chemin: ['nom', 'points', 'largeur_m', 'supprime_le'],
+  chemin: ['nom', 'points', 'largeur_m', 'nature', 'supprime_le'],
   point_plan: ['nom', 'sorte', 'x_m', 'y_m', 'supprime_le'],
   arbre: ['x_m', 'y_m', 'rayon_m', 'hauteur_m', 'sorte', 'groupe', 'supprime_le'],
   surface_plan: ['genre', 'nom', 'contour', 'supprime_le'],
@@ -39,7 +39,7 @@ const COLONNES: Readonly<Record<SortePlan, readonly string[]>> = {
 };
 
 /** Valeur de chaque colonne quand une création ne la donne pas. */
-const DEFAUTS: Readonly<Record<string, null>> = { nom: null, groupe: null, supprime_le: null, batiment_id: null, point_plan_id: null, place_rangement_id: null };
+const DEFAUTS: Readonly<Record<string, null>> = { nom: null, nature: null, groupe: null, supprime_le: null, batiment_id: null, point_plan_id: null, place_rangement_id: null };
 
 const QUOI: Readonly<Record<SortePlan, string>> = {
   chemin: 'Chemin',
@@ -151,10 +151,11 @@ async function ligneValidee(tx: TransactionLocale, ctx: ContextePlan, table: Sor
     case 'chemin': {
       const nom = nomDeChemin(ligne.nom);
       if (nom === undefined) throw new Error('Le nom du chemin a de 1 à 80 caractères, ou pas de nom.');
+      if (natureDeChemin(ligne.nature) === undefined) throw new Error('La nature du chemin est inconnue : une route goudronnée, un chemin de la ferme ou un passage.');
       const r = validerChemin({ points: pointsLus(ligne.points), largeur_m: ligne.largeur_m });
       if (!r.ok) throw new Error(r.erreur.message);
       if (active) await exigerOrigine(tx, ctx);
-      return { nom, points: JSON.stringify(r.valeur.points), largeur_m: r.valeur.largeur_m, supprime_le: ligne.supprime_le };
+      return { nom, points: JSON.stringify(r.valeur.points), largeur_m: r.valeur.largeur_m, nature: ligne.nature ?? null, supprime_le: ligne.supprime_le };
     }
     case 'point_plan': {
       const r = validerPointPlan(ligne);

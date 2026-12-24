@@ -8,7 +8,8 @@
  * (`toISOString()`), jsonb et tableaux en texte JSON. C'est aussi le format des `donnees`
  * envoyées à POST /sync/upload.
  */
-import type { Evenement, GenerateurId, GenreSurface, Id, SorteArbre, TypeBatiment } from '@planif/core';
+import type { EquipementAbri, Evenement, GenerateurId, GenreSurface, Id, SorteArbre, TypeBatiment } from '@planif/core';
+import type { Couverture, GrilleDetail } from '@planif/core/placement';
 
 export interface TransactionLocale {
   getAll<T>(sql: string, parametres?: readonly unknown[]): Promise<T[]>;
@@ -155,6 +156,10 @@ export interface ValeursBatiment {
   readonly nb_chapelles?: number | null;
   readonly nb_troncons?: number | null;
   readonly largeur_allee_m?: number | null;
+  /** T127 : la forme détaillée d'une grande serre (tronçons inégaux, chapelles absentes) ; null : grille simple. */
+  readonly grille_detail?: GrilleDetail | null;
+  /** T128 : la couverture, qui va avec le type ; null : l'aspect d'avant. */
+  readonly couverture?: Couverture | null;
 }
 
 /**
@@ -209,6 +214,8 @@ export interface ValeursZoneCreation {
   readonly chapelle_debut?: number | null;
   readonly chapelle_fin?: number | null;
   readonly troncon?: number | null;
+  /** T127 : équipements d'abri d'une zone créée (repris des serres regroupées) ; absents ou null : ceux du type d'abri. Jamais sur une zone enregistrée. */
+  readonly equipements_abri?: readonly EquipementAbri[] | null;
 }
 
 /**
@@ -235,6 +242,8 @@ export interface ValeursChemin {
   /** Tracé en mètres du repère de la ferme ; rangé en texte JSON `[{x, y}]`. */
   readonly points?: readonly PointPlacement[];
   readonly largeur_m?: number;
+  /** T133 : absente ou nulle, un chemin de la ferme. */
+  readonly nature?: 'route' | 'chemin' | 'piste' | null;
   readonly supprime_le?: string | null;
 }
 export interface ValeursPointPlan {

@@ -6,7 +6,7 @@
  */
 import type { DateCalendaire } from '@planif/core';
 import { cultureAu, type CultureLue, type CulturesLues } from './donnees-plants.ts';
-import { prevuesSeules, type EntreePlantsSemaine, type ModeDates } from './deroule-plants.ts';
+import { concordent, prevuesSeules, type EntreePlantsSemaine, type ModeDates } from './deroule-plants.ts';
 import { plantsDePlanche, type PlantsPlanche } from './plants.ts';
 import type { VolumeScene } from './scene.ts';
 
@@ -83,8 +83,20 @@ function plantsDe(s: Sejour, v: VolumeScene, jour: DateCalendaire, cultures: Cul
   return plantsDePlanche({ volume: v, culture: cultureAu(s.culture, jour), jour, horsSol: cultures.horsSol.has(v.id) });
 }
 
+type Partages = ReadonlyMap<string, readonly PartPlanche[]>;
+/** T132 : la dernière semaine calculée. Pendant la lecture, c'est la suivante, préparée au repos et reprise telle quelle quand elle s'affiche. */
+const derniers = new WeakMap<CulturesLues, { readonly entree: EntreePlantsSemaine; readonly partages: Partages }>();
+
 /** Les planches partagées de la semaine ; absente : une seule culture, sur toute la planche. */
-export function partagesDeLaSemaine(e: EntreePlantsSemaine): ReadonlyMap<string, readonly PartPlanche[]> {
+export function partagesDeLaSemaine(e: EntreePlantsSemaine): Partages {
+  const dernier = derniers.get(e.cultures);
+  if (dernier !== undefined && concordent(dernier.entree, e)) return dernier.partages;
+  const partages = calculerPartages(e);
+  derniers.set(e.cultures, { entree: e, partages });
+  return partages;
+}
+
+function calculerPartages(e: EntreePlantsSemaine): Partages {
   const partages = new Map<string, readonly PartPlanche[]>();
   for (const v of e.scene.volumes) {
     const ids = e.occupations.get(v.id) ?? [];

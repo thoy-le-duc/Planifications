@@ -161,6 +161,10 @@ describe('T28a : colonnes du placement dans la liste blanche', () => {
       nb_chapelles: 'entier',
       nb_troncons: 'entier',
       largeur_allee_m: 'reel',
+      // T127 : la forme détaillée d'une grande serre.
+      grille_detail: 'json',
+      // T128 : la couverture du bâtiment.
+      couverture: 'texte',
       cree_le: 'instant',
       modifie_le: 'instant',
       supprime_le: 'instant',

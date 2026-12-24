@@ -8,6 +8,8 @@
  * début, une tous les `allée` mètres, et une à sa fin ; une allée est donc bordée de deux rangées, jamais traversée par une.
  */
 import { dimensionsGrille } from '@planif/core/placement';
+import { METAL_CLAIR } from './palette-3d.ts';
+import type { RectangleDeScene } from './parties-serre.ts';
 
 /** Vert de la structure des serres de Théophane (poteaux et gouttières de la serre-module) : une teinte de la scène, pas un jeton. */
 export const TEINTE_STRUCTURE_MODULE = 0x2e7d32;
@@ -26,6 +28,52 @@ export interface StructureSerre {
   readonly allees: readonly number[];
   /** Largeur des allées (m) ; 0 sans allée. */
   readonly largeurAllee: number;
+}
+
+/**
+ * T127 : la structure d'une grande serre en grille détaillée, calculée avec le plan (plan/structure-detaillee.ts) : la vue 3D la
+ * dessine sans en charger le calcul.
+ */
+export interface StructureDetaillee extends StructureSerre {
+  /** Le toit, chapelle par chapelle. */
+  readonly pans: readonly PanDeSerre[];
+  /** Les pans voisins de même étendue réunis, en repère de scène : l'emprise en peu de rectangles. */
+  readonly parties: readonly RectangleDeScene[];
+  /** La largeur de chaque allée, dans l'ordre de `allees`. */
+  readonly largeursAllees: readonly number[];
+  /** Poteaux, gouttières et sols d'allée, là où un pan les couvre : rien dans la découpe. */
+  readonly pieces: PiecesDetaillees;
+  /** Le tour de l'emprise dans le repère du bâtiment (x, y), et en repère de scène (x, z = −y). */
+  readonly tour: readonly { readonly x: number; readonly y: number }[];
+  readonly contour: readonly { readonly x: number; readonly z: number }[];
+}
+
+/** T127 : centres locaux (x, z) des poteaux ; gouttières [x, z, longueur] ; sols d'allée [x, z, largeur, profondeur]. */
+export interface PiecesDetaillees {
+  readonly poteaux: readonly (readonly [number, number])[];
+  readonly gouttieres: readonly (readonly [number, number, number])[];
+  readonly sols: readonly (readonly [number, number, number, number])[];
+}
+
+/** T127 : une bâche et ses deux pignons : une chapelle (`nef`, de 1) d'un tenant, allées comprises ; mètres, repère de la serre. */
+export interface PanDeSerre {
+  readonly nef: number;
+  readonly x: number;
+  readonly z: number;
+  readonly largeur: number;
+  readonly profondeur: number;
+}
+
+interface RectangleEnPans {
+  readonly largeur: number;
+  readonly profondeur: number;
+  readonly pans?: readonly PanDeSerre[];
+}
+
+/** Les pans d'une serre : ceux de sa grille détaillée, sinon un par chapelle, d'un bout à l'autre. */
+export function pansDe(b: RectangleEnPans & { readonly nefs: number }): readonly PanDeSerre[] {
+  const largeur = b.largeur / b.nefs;
+  return b.pans ?? Array.from({ length: b.nefs }, (_, j) => ({ nef: j + 1, x: -b.largeur / 2 + (j + 0.5) * largeur, z: 0, largeur, profondeur: b.profondeur }));
 }
 
 export interface GrilleBatiment {
@@ -94,7 +142,21 @@ interface SerreDessinee {
   readonly largeur: number;
   readonly allees?: readonly number[];
   readonly largeurAllee?: number;
+  readonly pieces?: PiecesDetaillees;
+  readonly couverture?: string;
+  readonly nefs?: number;
 }
+
+/**
+ * T128 : hauteur de gouttière (m) d'une serre en verre, une dent de scie douce au-dessus ; null pour tout autre bâtiment. Les poteaux et
+ * les gouttières montent jusque-là.
+ */
+export function gouttiereVitree(b: { readonly couverture?: string | undefined; readonly hauteur: number; readonly largeur: number; readonly nefs?: number }): number | null {
+  if (!estEnVerre(b)) return null;
+  return b.hauteur - Math.min(b.hauteur * 0.6, Math.min(3, Math.max(0.5, (0.2 * b.largeur) / (b.nefs ?? 1))));
+}
+/** T128 : une serre en verre, avec ou sans panneaux : ni arceaux, ni bâche, ni lisses ; ./toiture.ts la couvre. */
+export const estEnVerre = (b: { readonly couverture?: string | undefined }): boolean => b.couverture?.startsWith('verre') ?? false;
 
 /** Hauteur des poteaux (m) : au plus 2,5 m, la moitié de la serre sinon ; la gouttière court à leur sommet. */
 const hauteurPoteau = (hauteurSerre: number): number => Math.min(2.5, hauteurSerre / 2);
@@ -114,24 +176,25 @@ export function piecesDeStructure(serres: readonly SerreDessinee[]): PieceStruct
   for (const b of serres) {
     const cos = Math.cos(b.angle);
     const sin = Math.sin(b.angle);
-    const h = hauteurPoteau(b.hauteur);
-    const aScene = (lx: number, lz: number): { readonly x: number; readonly z: number } => ({ x: b.x + lx * cos + lz * sin, z: b.z - lx * sin + lz * cos });
+    const verre = gouttiereVitree(b);
+    const h = verre ?? hauteurPoteau(b.hauteur);
     // Poteaux : sur chaque ligne entre chapelles et sur les deux parois extérieures (côtés longs).
-    const lignes = (b.rangeesPoteaux ?? []).length > 0 ? [-b.largeur / 2, ...(b.lignesPoteaux ?? []), b.largeur / 2] : [];
-    for (const lx of lignes) {
-      for (const lz of b.rangeesPoteaux ?? []) {
-        const p = aScene(lx, lz);
-        pieces.push({ x: p.x, y: h / 2, z: p.z, angle: b.angle, ex: SECTION_POTEAU_M, ey: h, ez: SECTION_POTEAU_M, teinte: TEINTE_STRUCTURE_MODULE });
-      }
+    const { poteaux, gouttieres, sols }: PiecesDetaillees = b.pieces ?? {
+      poteaux: [-b.largeur / 2, ...(b.lignesPoteaux ?? []), b.largeur / 2].flatMap((lx) => (b.rangeesPoteaux ?? []).map((lz) => [lx, lz] as const)),
+      gouttieres: (b.gouttieres ?? []).map((lx) => [lx, 0, b.profondeur]),
+      sols: (b.allees ?? []).map((lz) => [0, lz, b.largeur, b.largeurAllee ?? 0]),
+    };
+    const poser = (lx: number, lz: number, y: number, ex: number, ey: number, ez: number, teinte: number): void => {
+      pieces.push({ x: b.x + lx * cos + lz * sin, z: b.z - lx * sin + lz * cos, y, angle: b.angle, ex, ey, ez, teinte });
+    };
+    // T128 : sous le verre, des poteaux fins ; ceux des parois et les chéneaux entre les chapelles sont clairs.
+    const section = verre === null ? SECTION_POTEAU_M : 0.25;
+    for (const [lx, lz] of poteaux) {
+      const bord = verre !== null && (Math.abs(lx) > b.largeur / 2 - 0.1 || Math.abs(lz) > b.profondeur / 2 - 0.1);
+      poser(lx, lz, h / 2, section, h, section, bord ? METAL_CLAIR : TEINTE_STRUCTURE_MODULE);
     }
-    for (const lx of b.gouttieres ?? []) {
-      const p = aScene(lx, 0);
-      pieces.push({ x: p.x, y: h, z: p.z, angle: b.angle, ex: LARGEUR_GOUTTIERE_M, ey: EPAISSEUR_GOUTTIERE_M, ez: b.profondeur, teinte: TEINTE_STRUCTURE_MODULE });
-    }
-    for (const lz of b.allees ?? []) {
-      const p = aScene(0, lz);
-      pieces.push({ x: p.x, y: EPAISSEUR_SOL_ALLEE_M / 2, z: p.z, angle: b.angle, ex: b.largeur, ey: EPAISSEUR_SOL_ALLEE_M, ez: b.largeurAllee ?? 0, teinte: TEINTE_SOL_ALLEE });
-    }
+    for (const [lx, lz, ez] of gouttieres) poser(lx, lz, h, verre === null ? LARGEUR_GOUTTIERE_M : 0.25, EPAISSEUR_GOUTTIERE_M, ez, verre === null ? TEINTE_STRUCTURE_MODULE : METAL_CLAIR);
+    for (const [lx, lz, ex, ez] of sols) poser(lx, lz, EPAISSEUR_SOL_ALLEE_M / 2, ex, EPAISSEUR_SOL_ALLEE_M, ez, TEINTE_SOL_ALLEE);
   }
   return pieces;
 }
