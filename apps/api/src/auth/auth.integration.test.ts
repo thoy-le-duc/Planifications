@@ -467,7 +467,13 @@ decrireAvecBase('T09 : comptes, fermes et jetons (API)', { timeout: 30_000 }, ()
         email,
       ]);
       expect(rangs).toHaveLength(1);
-      expect(String(rangs[0]?.brut)).not.toContain(code);
+      // Six chiffres peuvent sortir au hasard d'un UUID (id, adresse), d'une heure (microsecondes) ou de
+      // l'empreinte salée : ces formes complètes sont retirées, tout le reste est cherché.
+      const sansAleatoire = String(rangs[0]?.brut)
+        .replace(/(?<![0-9a-f])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f])/gi, 'UUID')
+        .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})/g, 'HEURE')
+        .replace(/(?<![\w-])[\w-]{22}\.[\w-]{43}(?![\w-])/g, 'EMPREINTE');
+      expect(sansAleatoire).not.toContain(code);
       expect((rangs[0]?.expire_le as Date).getTime()).toBe(DEBUT.getTime() + 10 * MINUTE);
     });
 
