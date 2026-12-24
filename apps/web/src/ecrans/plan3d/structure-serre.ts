@@ -131,6 +131,7 @@ export interface PieceStructure {
 }
 
 interface SerreDessinee {
+  readonly id?: string;
   readonly x: number;
   readonly z: number;
   readonly angle: number;
@@ -164,14 +165,16 @@ const SECTION_POTEAU_M = 0.4;
 const LARGEUR_GOUTTIERE_M = 0.6;
 const EPAISSEUR_GOUTTIERE_M = 0.25;
 const EPAISSEUR_SOL_ALLEE_M = 0.03;
+const SECTION_PRES_M = 0.08;
+const LARGEUR_GOUTTIERE_PRES_M = 0.12;
 /** Sol d'une allée entre deux tronçons : un sable clair, distinct du vert de la structure et du sol. */
 export const TEINTE_SOL_ALLEE = 0xd8c690;
 
 /**
  * Poteaux (à chaque croisement d'une ligne entre chapelles et d'une rangée de travée) et gouttières (une par ligne de chapelle,
- * sur toute la longueur) des serres en grille, tous en boîtes unités : un seul InstancedMesh les dessine.
+ * sur toute la longueur ; T130 : fins dans la serre `presDe`) des serres en grille, tous en boîtes unités : un seul InstancedMesh les dessine.
  */
-export function piecesDeStructure(serres: readonly SerreDessinee[]): PieceStructure[] {
+export function piecesDeStructure(serres: readonly SerreDessinee[], presDe: string | null = null): PieceStructure[] {
   const pieces: PieceStructure[] = [];
   for (const b of serres) {
     const cos = Math.cos(b.angle);
@@ -188,12 +191,15 @@ export function piecesDeStructure(serres: readonly SerreDessinee[]): PieceStruct
       pieces.push({ x: b.x + lx * cos + lz * sin, z: b.z - lx * sin + lz * cos, y, angle: b.angle, ex, ey, ez, teinte });
     };
     // T128 : sous le verre, des poteaux fins ; ceux des parois et les chéneaux entre les chapelles sont clairs.
-    const section = verre === null ? SECTION_POTEAU_M : 0.25;
+    // T130 : dans la serre où l'on est (ou que l'on approche), les tubes ont leur vraie section ; de loin, un trait lisible.
+    const pres = presDe !== null && b.id === presDe;
+    const section = pres ? SECTION_PRES_M : verre === null ? SECTION_POTEAU_M : 0.25;
+    const largeurGouttiere = pres ? LARGEUR_GOUTTIERE_PRES_M : verre === null ? LARGEUR_GOUTTIERE_M : 0.25;
     for (const [lx, lz] of poteaux) {
       const bord = verre !== null && (Math.abs(lx) > b.largeur / 2 - 0.1 || Math.abs(lz) > b.profondeur / 2 - 0.1);
       poser(lx, lz, h / 2, section, h, section, bord ? METAL_CLAIR : TEINTE_STRUCTURE_MODULE);
     }
-    for (const [lx, lz, ez] of gouttieres) poser(lx, lz, h, verre === null ? LARGEUR_GOUTTIERE_M : 0.25, EPAISSEUR_GOUTTIERE_M, ez, verre === null ? TEINTE_STRUCTURE_MODULE : METAL_CLAIR);
+    for (const [lx, lz, ez] of gouttieres) poser(lx, lz, h, largeurGouttiere, pres ? LARGEUR_GOUTTIERE_PRES_M : EPAISSEUR_GOUTTIERE_M, ez, verre === null ? TEINTE_STRUCTURE_MODULE : METAL_CLAIR);
     for (const [lx, lz, ex, ez] of sols) poser(lx, lz, EPAISSEUR_SOL_ALLEE_M / 2, ex, EPAISSEUR_SOL_ALLEE_M, ez, TEINTE_SOL_ALLEE);
   }
   return pieces;

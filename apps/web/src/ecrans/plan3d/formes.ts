@@ -144,18 +144,29 @@ function grille(c: number, r: number, sommet: (i: number, j: number) => readonly
   return geometrieDe(positions, normales, index);
 }
 
+/** T130 : épaisseur d'un tube d'arceau (m). */
+const SECTION_ARCEAU_M = 0.06;
+/**
+ * T130 : le rayon du tube de l'arceau unité pour que, mis à la largeur des chapelles de la ferme, il fasse environ 6 cm. Une seule
+ * géométrie pour toutes : la largeur retenue est au milieu (géométrique) de la plus étroite et de la plus large.
+ */
+export function rayonArceau(largeurs: readonly number[]): number {
+  const milieu = largeurs.length === 0 ? 8 : Math.sqrt(Math.min(...largeurs) * Math.max(...largeurs));
+  return SECTION_ARCEAU_M / 2 / Math.max(1, milieu);
+}
+
 /**
  * Un arceau : demi-cercle de rayon 0,5 dans le plan x-y (de x = −0,5 à 0,5, jusqu'à y = 0,5), tube
- * fin. L'échelle (largeur, 2 × hauteur, ~) en fait l'arceau d'une chapelle. Le demi-tore de TorusGeometry(0,5, 0,008, 3, 8, π).
+ * fin. L'échelle (largeur, 2 × hauteur, ~) en fait l'arceau d'une chapelle. Sans `rayon`, le demi-tore de TorusGeometry(0,5, 0,008, 3, 8, π).
  */
-export function geometrieArceau(segments = 8): BufferGeometry {
+export function geometrieArceau(segments = 8, rayon = 0.008): BufferGeometry {
   return grille(segments, 3, (i, j) => {
     const u = (i * Math.PI) / segments;
     const v = (j * 2 * Math.PI) / 3;
     const nx = Math.cos(v) * Math.cos(u);
     const ny = Math.cos(v) * Math.sin(u);
     const nz = Math.sin(v);
-    return [0.5 * Math.cos(u) + 0.008 * nx, 0.5 * Math.sin(u) + 0.008 * ny, 0.008 * nz, nx, ny, nz];
+    return [0.5 * Math.cos(u) + rayon * nx, 0.5 * Math.sin(u) + rayon * ny, rayon * nz, nx, ny, nz];
   });
 }
 
