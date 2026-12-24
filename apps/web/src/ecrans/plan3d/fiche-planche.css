@@ -146,6 +146,27 @@
   opacity: 0.85;
 }
 
+/* T152 : au-dessus des actions, plus discret qu'elles. */
+.fiche-hors-sol {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--couleur-foret);
+  border-radius: var(--rayon-etiquette);
+  background: transparent;
+  color: var(--couleur-foret);
+  font: inherit;
+  font-weight: 600;
+}
+
+.plan3d-fiche-planche > .fiche-manque {
+  flex: 0 0 auto;
+  margin: 0 !important;
+  color: var(--couleur-conflit);
+  font-weight: 600;
+  opacity: 1;
+}
+
 .fiche-planter {
   flex: 0 0 auto;
   min-height: 52px;

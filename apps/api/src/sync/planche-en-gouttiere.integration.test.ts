@@ -267,6 +267,19 @@ decrireAvecBase('T152')('T152 : planche cultivée en gouttière, côté serveur'
     expect(await ligne('occupation', s.occupation)).toMatchObject(metres);
   });
 
+  it('équipier, en deux envois (les places, puis la planche) : la planche reste une planche', async () => {
+    const p = await emplacement(a);
+    const s = await cultiver(a, p);
+    await lot([serieEnPains(s.serie), enPlaces(s.occupation)], equipier);
+    expect(await lot([enGouttiere(p)], equipier)).toHaveLength(1);
+    expect(await ligne('emplacement', p)).toMatchObject({ sorte: 'planche' });
+  });
+
+  it('équipier : une planche sans culture change de sorte comme avant', async () => {
+    const p = await emplacement(a);
+    expect(await lot([enGouttiere(p)], equipier)).toEqual([]);
+  });
+
   it('autre ferme : refusée en entier, rien ne change, et ses refus ne disent rien de la ferme visée', async () => {
     const p = await emplacement(a);
     const s = await cultiver(a, p);
@@ -358,6 +371,20 @@ decrireAvecBase('T152')('T152 : planche cultivée en gouttière, côté serveur'
     expect(await lot([enGouttiere(p)])).toEqual([]);
     await refusePourLaGouttiere([{ op: 'PATCH', table: 'occupation', id: s.occupation, donnees: { supprime_le: null } }]);
     expect((await ligne('occupation', s.occupation)).supprime_le).not.toBeNull();
+  });
+
+  it('culture passée, restée en mètres, rouverte sur la gouttière : refusée', async () => {
+    const p = await emplacement(a);
+    const { occupation } = await planter(a, p);
+    await base.pool.query(`UPDATE plantation SET date_arrachage = '2026-12-01' WHERE id = (SELECT plantation_id FROM occupation WHERE id = $1)`, [occupation]);
+    await base.pool.query(`UPDATE occupation SET reel_au = '2026-12-01' WHERE id = $1`, [occupation]);
+    expect(await lot([enGouttiere(p)])).toEqual([]);
+    const plantation = String((await ligne('occupation', occupation)).plantation_id);
+    await refusePourLaGouttiere([
+      { op: 'PATCH', table: 'plantation', id: plantation, donnees: { date_arrachage: null } },
+      { op: 'PATCH', table: 'occupation', id: occupation, donnees: { reel_au: null } },
+    ]);
+    expect(await ligne('occupation', occupation)).toMatchObject({ reel_au: '2026-12-01' });
   });
 
   // ── Les gouttières déjà dans ce cas ─────────────────────────────────────────────────────

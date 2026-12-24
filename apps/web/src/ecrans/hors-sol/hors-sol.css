@@ -1,0 +1,125 @@
+/* T152 — déclarer hors-sol : le formulaire d'une série (../serie/serie.css), et ce qu'il n'a pas. Cibles de
+ * 56 px au moins, jetons de couleur seulement. */
+.hors-sol-planches,
+.hors-sol-apercu {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hors-sol-planches li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hors-sol-planche {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.hors-sol-planche input {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  accent-color: var(--couleur-foret);
+}
+
+.hors-sol-planche strong {
+  font-family: var(--police-code);
+}
+
+.hors-sol-planche em {
+  display: block;
+  font-size: 14px;
+  font-style: normal;
+  color: var(--couleur-conflit);
+}
+
+.hors-sol-pains {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+}
+
+.hors-sol-pains .serie-champ {
+  width: 84px;
+  text-align: right;
+}
+
+.hors-sol-apercu li {
+  font-size: 17px;
+}
+
+.hors-sol-apercu strong {
+  font-family: var(--police-code);
+  margin-right: 4px;
+}
+
+.hors-sol-apercu span + span {
+  font-weight: 700;
+}
+
+.hors-sol-bandeau {
+  position: fixed;
+  z-index: 40;
+  left: 12px;
+  right: 12px;
+  top: max(12px, env(safe-area-inset-top));
+  max-width: 560px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 16px;
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--couleur-ombre) 30%, transparent);
+  font-size: 15px;
+}
+
+.hors-sol-bandeau > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hors-sol-bandeau strong {
+  display: block;
+  font-size: 16px;
+}
+
+.hors-sol-bandeau div {
+  flex-shrink: 0;
+  display: flex;
+  gap: 8px;
+}
+
+.hors-sol-bandeau button {
+  min-width: 56px;
+  min-height: 56px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--rayon-case);
+  background: var(--couleur-surface);
+  color: var(--couleur-foret);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+/* Dans la 3D : sous « ‹ Plan » et « Afficher », la fiche occupant le bas. */
+body:has(.plan3d) .hors-sol-bandeau {
+  top: calc(116px + env(safe-area-inset-top, 0px));
+}

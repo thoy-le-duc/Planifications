@@ -213,6 +213,19 @@ describe('T152 : la déclaration', () => {
     expect(desactive(bouton(/^Déclarer/, f))).toBe(false);
   });
 
+  it('… et la planche qui manque s’ajoute d’un tap, avec ses pains', async () => {
+    const f = await ouvrir(ID.p3);
+    await toucher(bouton('Ajouter F-P4', f));
+    expect(champ('F-P4', f).checked).toBe(true);
+    expect(champ('Pains de F-P4', f).value).toBe('30');
+    expect(aBouton('Ajouter F-P4', f)).toBe(false);
+    b.remiseAZero();
+    await toucher(bouton(/^Déclarer/, f));
+    await attendre(() => ligne('emplacement', ID.p4).sorte === 'gouttiere', 'F-P4 en gouttière');
+    expect(b.transactions()).toBe(1);
+    expect(await plants(ID.s3)).toEqual([360]);
+  });
+
   it.each(['', '0', '2,5'])('pains « %s » : rien ne se valide', async (valeur) => {
     const f = await ouvrir();
     await remplir(champ('Pains de F-P1', f), valeur);
@@ -287,8 +300,8 @@ describe('T152 : le même garde-fou dans « Ma ferme »', () => {
     await semer(true);
   });
 
-  async function zoneOuverte(): Promise<HTMLElement> {
-    await rendre('../parcellaire/index.ts', 'EcranParcellaire', { porte: b.porte, fermeId: FERME, aujourdhui: () => AUJOURDHUI, maintenant: () => MAINTENANT, surFermer: () => undefined });
+  async function zoneOuverte(gerant?: boolean): Promise<HTMLElement> {
+    await rendre('../parcellaire/index.ts', 'EcranParcellaire', { ...(gerant === undefined ? {} : { gerant }), porte: b.porte, fermeId: FERME, aujourdhui: () => AUJOURDHUI, maintenant: () => MAINTENANT, surFermer: () => undefined });
     await attendre(() => aBouton('Ouvrir Serre fraises'), 'zones lues');
     await toucher(bouton('Ouvrir Serre fraises'));
     return dialogueOuEchec('Serre fraises');
@@ -303,6 +316,18 @@ describe('T152 : le même garde-fou dans « Ma ferme »', () => {
     await toucher(bouton('Enregistrer', f));
     await attendre(() => /hors-sol/i.test(texte(document.querySelector('[role="alert"]'))) || ligne('emplacement', ID.p1).sorte === 'gouttiere', 'réponse');
     expect(tout()).toEqual(avant);
+  });
+
+  it('… et le gérant ouvre la déclaration de cette planche d’un tap', async () => {
+    const z = await zoneOuverte(true);
+    await toucher(bouton('Modifier F-P1', z));
+    const f = dialogueOuEchec('Modifier F-P1');
+    await remplir(liste('Sorte', f), 'gouttiere');
+    await toucher(bouton('Enregistrer', f));
+    await attendre(() => aBouton('Fraises hors-sol ? Le déclarer', f), 'proposition');
+    await toucher(bouton('Fraises hors-sol ? Le déclarer', f));
+    await attendre(() => [...document.querySelectorAll('input')].some((i) => i.getAttribute('aria-label') === 'Pains de F-P1'), 'déclaration ouverte');
+    expect(champ('F-P1').checked).toBe(true);
   });
 
   it('gouttière déjà cultivée sans places : signalée, jamais corrigée seule', async () => {

@@ -6,7 +6,7 @@
  * zones, puis des planches en lot (« 10 planches P de 30 × 0,8 m »), chacune modifiable ensuite.
  * Règles : ./regles.ts ; écritures (une transaction par geste, annulable 10 s) : ./ecritures.ts.
  */
-import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { painsParDefaut, type EquipementAbri } from '@planif/core';
 import { equipementsDeZone, EQUIPEMENTS_ABRI, validerEquipementsAbri } from '@planif/core/abris';
 import type { PorteDonnees } from '@planif/sync';
@@ -18,11 +18,13 @@ import {
   changerService,
   creerSaison,
   creerZone,
+  CultiveeEnMetres,
   EcritureRefusee,
   modifierEmplacement,
   modifierSaison,
   modifierEquipements,
   modifierZone,
+  SQL_SANS_PLACES,
   supprimerEmplacement,
   supprimerSaison,
   supprimerZone,
@@ -44,6 +46,9 @@ import {
 } from './regles.ts';
 import type { ProprietesEcranVannes } from './vannes/EcranVannes.tsx';
 
+/** T152 : « Fraises hors-sol ? Le déclarer », chargé à la demande. */
+const DeclarerHorsSol = lazy(() => import('../hors-sol/index.ts'));
+
 /** Durée du bandeau « Annuler » (comme T12, T13, T24). */
 export const DELAI_ANNULATION_MS = 10_000;
 
@@ -55,6 +60,8 @@ export interface ProprietesEcranParcellaire {
   readonly surFermer: () => void;
   /** « Vous avez déjà un tableur ? » : ouvre l'import (T14b). */
   readonly surImporter?: () => void;
+  /** T152 : le gérant déclare une planche hors-sol ; un équipier voit seulement ce qui ne va pas. */
+  readonly gerant?: boolean;
   readonly aujourdhui?: () => string;
   readonly maintenant?: () => Date;
 }
@@ -409,7 +416,16 @@ function FormulaireZone({
 
 // ── Planche ──────────────────────────────────────────────────────────────────────────────────
 
-function FormulairePlanche({ ctx, planche, codesPris, surFermer, surEnregistre }: ProprietesFormulaire & { readonly planche: PlancheLue; readonly codesPris: readonly string[] }) {
+function FormulairePlanche({
+  ctx,
+  planche,
+  codesPris,
+  surFermer,
+  surEnregistre,
+  surDeclarerHorsSol,
+}: ProprietesFormulaire & { readonly planche: PlancheLue; readonly codesPris: readonly string[]; readonly surDeclarerHorsSol: (() => void) | undefined }) {
+  /** T152 : refusée parce que cultivée en mètres : la déclaration hors-sol est proposée sur place. */
+  const [cultivee, setCultivee] = useState(false);
   const [code, setCode] = useState(planche.code);
   const [sorte, setSorte] = useState(planche.sorte);
   const [longueur, setLongueur] = useState(nombreFr(planche.longueurM));
@@ -430,6 +446,7 @@ function FormulairePlanche({ ctx, planche, codesPris, surFermer, surEnregistre }
     } catch (e) {
       console.error('Planche non enregistrée', e);
       setMessage(messageEchec(e));
+      setCultivee(e instanceof CultiveeEnMetres);
       setOccupe(false);
     }
   }
@@ -490,6 +507,11 @@ function FormulairePlanche({ ctx, planche, codesPris, surFermer, surEnregistre }
         )}
       </div>
       {sorte === 'gouttiere' && <p className="parc-aide">1 pain ≈ 1 m (pains, sacs ou pots posés sur la gouttière).</p>}
+      {cultivee && message !== null && surDeclarerHorsSol !== undefined && (
+        <button type="button" className="parc-bouton-secondaire" onClick={surDeclarerHorsSol}>
+          Fraises hors-sol ? Le déclarer
+        </button>
+      )}
       {!enService && <p className="parc-aide">Hors service depuis le {dateCourte(planche.actifAu)} : elle n’est plus proposée pour les nouvelles séries.</p>}
       <div className="parc-actions">
         <button type="button" className="parc-bouton-principal" disabled={occupe} onClick={enregistrer}>
@@ -633,7 +655,12 @@ function DialogueZone({
   surModifierZone,
   surModifierPlanche,
   surEnregistre,
+  sansPlaces,
+  surDeclarerHorsSol,
 }: {
+  /** T152 : gouttières cultivées sans places. */
+  readonly sansPlaces: ReadonlySet<string>;
+  readonly surDeclarerHorsSol: ((plancheId: string) => void) | undefined;
   readonly ctx: ContexteParcellaire;
   readonly zone: ZoneLue;
   readonly planches: readonly PlancheLue[];
@@ -682,6 +709,7 @@ function DialogueZone({
     setMessage(null);
   };
   const enService = planches.filter((p) => p.actifAu === null).length;
+  const enDefaut = planches.filter((p) => sansPlaces.has(p.id));
   return (
     <div className="parc-voile parc-voile-zone">
       <div
@@ -713,6 +741,26 @@ function DialogueZone({
           <button type="button" className="parc-bouton-secondaire" onClick={surModifierZone}>
             Modifier la zone
           </button>
+          {enDefaut[0] !== undefined && (
+            <section className="parc-carte" aria-label="Gouttières sans places">
+              <p className="parc-erreur">
+                {enDefaut.map((p) => p.code).join(', ')} : {enDefaut.length > 1 ? 'gouttières cultivées' : 'gouttière cultivée'} sans places. La place libre et les conflits y sont faux tant que les cultures ne sont pas comptées en pains.
+              </p>
+              {surDeclarerHorsSol === undefined ? (
+                <p className="parc-aide">Le gérant peut la corriger en la déclarant hors-sol.</p>
+              ) : (
+                <button
+                  type="button"
+                  className="parc-bouton-secondaire"
+                  onClick={() => {
+                    if (enDefaut[0] !== undefined) surDeclarerHorsSol(enDefaut[0].id);
+                  }}
+                >
+                  Fraises hors-sol ? Le déclarer
+                </button>
+              )}
+            </section>
+          )}
           <SectionEquipements ctx={ctx} zone={zone} surEnregistre={surEnregistre} />
           <section className="parc-carte" aria-label="Ajouter des planches">
             <h3 className="parc-etiquette">Ajouter des planches</h3>
@@ -749,6 +797,7 @@ function DialogueZone({
                         {libelleSorte(p.sorte)} · {nombreFr(p.longueurM)} m{p.largeurM === null ? '' : ` × ${nombreFr(p.largeurM)} m`}
                         {p.nombrePains === null ? '' : ` · ${String(p.nombrePains)} pains`}
                         {p.actifAu === null ? '' : ' · hors service'}
+                        {sansPlaces.has(p.id) && ' · sans places'}
                       </span>
                     </span>
                     <span aria-hidden="true" className="parc-chevron">
@@ -776,7 +825,7 @@ interface Bandeau extends Enregistrement {
   readonly numero: number;
 }
 
-export function EcranParcellaire({ porte, fermeId, section, surFermer, surImporter, aujourdhui = jourDuTelephone, maintenant = maintenantParDefaut }: ProprietesEcranParcellaire): ReactElement {
+export function EcranParcellaire({ porte, fermeId, section, surFermer, surImporter, gerant = false, aujourdhui = jourDuTelephone, maintenant = maintenantParDefaut }: ProprietesEcranParcellaire): ReactElement {
   const [jour] = useState(aujourdhui);
   const ctx = useMemo<ContexteParcellaire>(() => ({ porte, fermeId, maintenant, aujourdhui: jour }), [porte, fermeId, maintenant, jour]);
   const [saisons, setSaisons] = useState<SaisonLue[] | null>(null);
@@ -859,6 +908,17 @@ export function EcranParcellaire({ porte, fermeId, section, surFermer, surImport
       ),
     [porte, fermeId],
   );
+
+  // T152 : les gouttières cultivées sans places, signalées dans leur zone.
+  const [sansPlaces, setSansPlaces] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(
+    () =>
+      porte.surveiller<string>({ sql: SQL_SANS_PLACES, parametres: [fermeId, jour], tables: ['occupation', 'emplacement'], convertir: (l: L) => txt(l.id) }, (ids) => {
+        setSansPlaces(new Set(ids));
+      }),
+    [porte, fermeId, jour],
+  );
+  const [horsSol, setHorsSol] = useState<string | null>(null);
 
   const pret = saisons !== null && zones !== null && planches !== null;
 
@@ -1117,6 +1177,8 @@ export function EcranParcellaire({ porte, fermeId, section, surFermer, surImport
             ouvrir({ sorte: 'planche', planche: p });
           }}
           surEnregistre={enregistre}
+          sansPlaces={sansPlaces}
+          surDeclarerHorsSol={gerant ? setHorsSol : undefined}
         />
       )}
 
@@ -1159,7 +1221,31 @@ export function EcranParcellaire({ porte, fermeId, section, surFermer, surImport
             setFormulaire(null);
           }}
           surEnregistre={enregistre}
+          surDeclarerHorsSol={
+            gerant
+              ? () => {
+                  setHorsSol(formulaire.planche.id);
+                  setFormulaire(null);
+                }
+              : undefined
+          }
         />
+      )}
+
+      {horsSol !== null && (
+        <Suspense fallback={null}>
+          <DeclarerHorsSol
+            key={horsSol}
+            porte={porte}
+            fermeId={fermeId}
+            plancheId={horsSol}
+            aujourdhui={() => jour}
+            maintenant={maintenant}
+            surFermer={() => {
+              setHorsSol(null);
+            }}
+          />
+        </Suspense>
       )}
 
       {vannesOuvertes && Vannes !== null && (

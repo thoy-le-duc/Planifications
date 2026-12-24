@@ -437,6 +437,23 @@ function codeLibreApres(ctx: ContexteParcellaire, avant: Ligne, valeurs: Readonl
   };
 }
 
+/** T152 : une planche cultivée ne devient gouttière que par la déclaration hors-sol, qui compte ses cultures en pains. */
+export class CultiveeEnMetres extends EcritureRefusee {}
+
+/** Occupations en mètres, en cours ou à venir, de la planche `id` : la règle du serveur (T152). */
+async function exigerSansMetres(lire: Lire, fermeId: string, id: string, aujourdhui: string): Promise<void> {
+  const n = await compter(
+    lire,
+    'SELECT COUNT(*) AS n FROM occupation WHERE ferme_id = ? AND emplacement_id = ? AND supprime_le IS NULL AND longueur_m IS NOT NULL AND COALESCE(reel_au, prevu_au) > ?',
+    [fermeId, id, aujourdhui],
+  );
+  if (n > 0) throw new CultiveeEnMetres(`cette planche porte ${pluriel(n, 'culture comptée', 'cultures comptées')} en mètres. Pour la passer en gouttière, déclarez-la hors-sol : ses cultures se compteront en pains`);
+}
+
+/** Gouttières cultivées sans places (T152, règle 5) : signalées, jamais corrigées seules. */
+export const SQL_SANS_PLACES = `SELECT DISTINCT o.emplacement_id AS id FROM occupation o JOIN emplacement e ON e.id = o.emplacement_id
+  WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND o.longueur_m IS NOT NULL AND COALESCE(o.reel_au, o.prevu_au) > ? AND e.sorte = 'gouttiere' AND e.supprime_le IS NULL`;
+
 export async function modifierEmplacement(ctx: ContexteParcellaire, id: string, e: EmplacementVerifie): Promise<Enregistrement | null> {
   const avant = await lireLigne(ctx, 'emplacement', id);
   // T51 : une gouttière se compte en pains ; son ancien nombre de places reste tel quel (lecture
@@ -450,9 +467,14 @@ export async function modifierEmplacement(ctx: ContexteParcellaire, id: string, 
     ...(e.sorte === 'gouttiere' ? {} : { nombre_places: null }),
   });
   if (Object.keys(valeurs).length === 0) return null;
-  await ecrireVerifie(ctx, [miseAJour('emplacement', id, valeurs, ctx.maintenant().toISOString())], codeLibreApres(ctx, avant, valeurs));
+  /** Le code reste libre, et (T152) aucune culture en mètres ne se retrouve sur une gouttière, à l'annulation non plus. */
+  const verifier = (depart: Ligne, v: Readonly<Record<string, Valeur>>): VerificationEcriture => async (lire) => {
+    await codeLibreApres(ctx, depart, v)(lire);
+    if (v.sorte === 'gouttiere') await exigerSansMetres(lire, ctx.fermeId, id, ctx.aujourdhui);
+  };
+  await ecrireVerifie(ctx, [miseAJour('emplacement', id, valeurs, ctx.maintenant().toISOString())], verifier(avant, valeurs));
   const anciennes = Object.fromEntries(Object.keys(valeurs).map((c) => [c, avant[c] ?? null]));
-  return { texte: `${e.code} modifiée`, annuler: remettre(ctx, 'emplacement', id, anciennes, codeLibreApres(ctx, { ...avant, ...valeurs }, anciennes)) };
+  return { texte: `${e.code} modifiée`, annuler: remettre(ctx, 'emplacement', id, anciennes, verifier({ ...avant, ...valeurs }, anciennes)) };
 }
 
 /** Mise hors service (aujourd'hui, ou son premier jour s'il est à venir) ou remise en service. */
