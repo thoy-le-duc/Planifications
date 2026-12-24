@@ -23,7 +23,7 @@ export interface DemandePlantation {
 /** Ce que la scène sait déjà de la culture dessinée (moteur de croissance) : son stade et sa récolte. */
 export interface StadeAffiche {
   readonly stade: string;
-  readonly recolte: { readonly phase: string };
+  readonly recolte: { readonly phase: string; readonly apresCueillette?: true };
 }
 
 export interface ProprietesFichePlanche {
@@ -145,7 +145,7 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
 
   if (contenu === null) return null;
   const { actuelle, suivante, aussi } = contenu;
-  const etat = stade == null || actuelle?.occupationId !== occupationId ? null : (RECOLTES[stade.recolte.phase] ?? STADES[stade.stade] ?? null);
+  const etat = stade == null || actuelle?.occupationId !== occupationId ? null : ((stade.recolte.apresCueillette === true ? 'Cueillies, ça rougit' : RECOLTES[stade.recolte.phase]) ?? STADES[stade.stade] ?? null);
   const lundi = plan.semaines[semaine]?.lundi;
   const annee = lundi?.slice(0, 4) ?? '';
   const finDeSemaine = plan.semaines[semaine + 1]?.lundi ?? '9999';

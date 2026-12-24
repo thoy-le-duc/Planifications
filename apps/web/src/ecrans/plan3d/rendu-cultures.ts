@@ -9,6 +9,7 @@
  * L'ombre des cultures est celle du couvert entier : elle ne dépend pas de la caméra et ne se refait que quand la semaine change.
  */
 import {
+  DoubleSide,
   DynamicDrawUsage,
   Float32BufferAttribute,
   Frustum,
@@ -30,7 +31,7 @@ import {
 import type { DetailPlant } from './geometries-plants.ts';
 import { geometrieSilhouette, mesureSilhouette } from './geometries-silhouettes.ts';
 import { materiauCouvert, materiauPlants, materiauTerre, uniformes } from './materiaux-cultures.ts';
-import { barresDe, cleDePalissage, type Barres } from './palissage.ts';
+import { barresDe, barresDuSupport, cleDePalissage, type Barres } from './palissage.ts';
 import { segmentDe, type PartPlanche } from './partages.ts';
 import { COUVERT_DEBUT, ecrirePlants, ecrireTroncon, FLOTTANTS_PLANT, FLOTTANTS_TRONCON, hauteurSousBache, peuplementDe, PLANTS_ENTIERS, type Peuplement, type RangNaturel } from './peuplement.ts';
 import { LARGEUR_ECRAN_ETROIT_PX, type PlantsPlanche } from './plants.ts';
@@ -42,6 +43,9 @@ export const ENVELOPPE_PLANTS: Readonly<Record<DetailPlant, { readonly large: nu
   belle: { large: 110_000, etroit: 80_000 },
   champ: { large: 22_000, etroit: 14_000 },
 };
+/** T146 : sacs et pieds un à un pour les supports les plus proches seulement. */
+const SUPPORTS_DETAILLES = 4;
+const PORTEE_DETAIL_SUPPORT_M = 150;
 /** Mailles d'un tronçon du couvert, le long et en travers. */
 const MAILLES: Readonly<Record<DetailPlant, readonly [number, number]>> = { belle: [4, 5], champ: [3, 4] };
 /**
@@ -183,6 +187,15 @@ interface Palissage {
   readonly barres: readonly Barres[];
 }
 
+/** T146 : le support d'une planche hors-sol, gardé tant que sa clé ne change pas. */
+interface Support extends Palissage {
+  /** Le même, réduit à deux barres. */
+  readonly loin: readonly Barres[];
+  readonly x: number;
+  readonly z: number;
+  readonly longueur: number;
+}
+
 /** Un segment de sol à hauteur de culture, coupé par le champ de la caméra. */
 interface Coupe {
   readonly u0: number;
@@ -307,12 +320,15 @@ export class RenduCultures {
   private readonly lots = new Map<string, Lot>();
   /** Lots préparés, pas encore passés par une image. */
   private readonly enChauffe = new Set<string>();
-  private readonly matBarreaux = new MeshLambertMaterial();
+  /** Les deux faces : on voit dans le bout d'un sac (T146). */
+  private readonly matBarreaux = new MeshLambertMaterial({ side: DoubleSide });
   private readonly barreau = geometrieBarreau();
   private barreaux: InstancedMesh | null = null;
   /** Les barres posées sur ce maillage, dans l'ordre. */
   private dressees: readonly Barres[] = [];
   private readonly palissages = new Map<string, Palissage>();
+  /** T146 : les supports des planches hors-sol, qu'elles portent des plants ou non. */
+  private supports: readonly Support[] = [];
   /** Hauteur sous bâche de chaque planche : elle ne change qu'avec les bâtiments. */
   private readonly baches = new Map<string, number>();
   private batiments: Scene['batiments'] | null = null;
@@ -433,7 +449,7 @@ export class RenduCultures {
   }
 
   /** La semaine, un filtre ou la qualité ont changé : tout se rechoisit à la prochaine image. */
-  peupler(scene: Scene, filtree: SceneFiltree, plants: readonly (PlantsPlanche | null)[], partages: ReadonlyMap<string, readonly PartPlanche[]> = new Map()): void {
+  peupler(scene: Scene, filtree: SceneFiltree, plants: readonly (PlantsPlanche | null)[], partages: ReadonlyMap<string, readonly PartPlanche[]> = new Map(), supports: ReadonlyMap<string, number> = new Map()): void {
     if (this.batiments !== scene.batiments) {
       this.batiments = scene.batiments;
       this.baches.clear();
@@ -450,8 +466,9 @@ export class RenduCultures {
       suivants.set(cle, a);
       liste.push(a.q);
     });
+    const supportsRefaits = this.porter(scene, filtree, supports);
     // Rien n'a changé (hiver, filtre sans effet) : ce qui est à l'écran reste, ombres comprises.
-    if (!this.aRefaire && liste.length === this.peuplements.length && liste.every((q, i) => q === this.peuplements[i])) return;
+    if (!this.aRefaire && !supportsRefaits && liste.length === this.peuplements.length && liste.every((q, i) => q === this.peuplements[i])) return;
     this.aRefaire = false;
     this.precedents = suivants;
     this.peuplements = liste;
@@ -510,6 +527,22 @@ export class RenduCultures {
         this.enChauffe.add(cle);
       }
     }
+  }
+
+  /** T146 : les supports de la semaine ; vrai s'ils ont changé. */
+  private porter(scene: Scene, filtree: SceneFiltree, hauteurs: ReadonlyMap<string, number>): boolean {
+    const avant = new Map(this.supports.map((s) => [s.cle, s]));
+    const suivants = scene.volumes.flatMap((v, i): Support[] => {
+      const hauteur = hauteurs.get(v.id);
+      const f = filtree.volumes[i];
+      if (hauteur === undefined || f === undefined) return [];
+      const couleur = f.estompe || f.couleur !== v.couleur ? f.couleur : null;
+      const cle = `${v.id} ${String(hauteur)} ${String(couleur)} ${v.x.toFixed(2)},${v.z.toFixed(2)},${v.longueur.toFixed(2)},${v.largeur.toFixed(2)},${v.angle.toFixed(3)}`;
+      return [avant.get(cle) ?? { cle, x: v.x, z: v.z, longueur: v.longueur, barres: barresDuSupport(v, hauteur, couleur), loin: barresDuSupport(v, hauteur, couleur, true) }];
+    });
+    const change = suivants.length !== this.supports.length || suivants.some((s, i) => s !== this.supports[i]);
+    this.supports = suivants;
+    return change;
   }
 
   /** Le palissage de chaque planche, refait seulement quand sa culture ou sa hauteur change. */
@@ -829,12 +862,20 @@ export class RenduCultures {
 
   /** Le palissage assez proche pour se voir. */
   private dresser(oeil: Vector3, pixels: number): void {
-    const visibles = this.peuplements.flatMap((p) => {
-      const palissage = this.palissages.get(`${p.id}/${String(p.graine)}`);
-      if (palissage === undefined) return [];
-      const distance = Math.hypot(p.x - oeil.x, oeil.y, p.z - oeil.z) - p.longueur / 2;
-      return palissage.barres.filter((b) => (b.epaisseur * pixels) / Math.max(1, distance) >= BARREAU_LISIBLE_PX);
-    });
+    const lisibles = (x: number, z: number, longueur: number, barres: readonly Barres[]): Barres[] => {
+      const distance = Math.hypot(x - oeil.x, oeil.y, z - oeil.z) - longueur / 2;
+      return barres.filter((b) => (b.epaisseur * pixels) / Math.max(1, distance) >= BARREAU_LISIBLE_PX);
+    };
+    const eloignement = (s: Support): number => Math.hypot(s.x - oeil.x, oeil.y, s.z - oeil.z) - s.longueur / 2;
+    const detailles = new Set(this.supports.filter((s) => eloignement(s) < PORTEE_DETAIL_SUPPORT_M).sort((a, b) => eloignement(a) - eloignement(b)).slice(0, SUPPORTS_DETAILLES));
+    const visibles = [
+      // Dans l'ordre de la ferme, pas de la distance : tourner ne recopie rien.
+      ...this.supports.flatMap((s) => lisibles(s.x, s.z, s.longueur, detailles.has(s) ? s.barres : s.loin)),
+      ...this.peuplements.flatMap((p) => {
+        const palissage = this.palissages.get(`${p.id}/${String(p.graine)}`);
+        return palissage === undefined ? [] : lisibles(p.x, p.z, p.longueur, palissage.barres);
+      }),
+    ];
     // T132 : les mêmes barres qu'à la pose d'avant : rien à recopier, rien à renvoyer à la carte graphique.
     if (visibles.length === this.dressees.length && visibles.every((b, i) => b === this.dressees[i])) return;
     this.dressees = visibles;

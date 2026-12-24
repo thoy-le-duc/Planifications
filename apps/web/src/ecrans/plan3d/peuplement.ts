@@ -120,6 +120,8 @@ const marche = (a: number, b: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
+/** T146 : sur des sacs, les rangs et les touffes se resserrent. */
+const RAMASSE_HORS_SOL = 0.6;
 const JEUNE_POUSSE = teinteDe(enTexte(0xa9d65c));
 const JAUNI = teinteDe(enTexte(0xc2a544));
 /** Une planche teintée par un filtre garde un peu de son relief naturel. */
@@ -167,7 +169,8 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
   // Les feuilles d'un adulte débordent un peu sur le plant voisin, sur le rang comme en travers : un couvert, pas des quilles ; une courgette ou une courge, davantage.
   const adulte = plafond ? Math.max(pas * 1.04, v.largeur) : Math.min(g.largeurMax, Math.max(s.largeurAdulteM, pas) * (g.foisonne ?? 1.22), Math.max(entreRangs * (g.largeurMax > 1 ? 1.5 : 1.12), 0.16));
   // Un plant s’étale avant de monter.
-  const largeurPlantM = adulte * (plafond || turion ? 1 : 0.28 + 0.72 * croissance ** 0.7);
+  // T146 : hors-sol, des touffes plus ramassées : les sacs se voient autour, même de haut.
+  const largeurPlantM = adulte * (plafond || turion ? 1 : 0.28 + 0.72 * croissance ** 0.7) * (p.surelevationM > 0 ? RAMASSE_HORS_SOL : 1);
   const nombre = Math.max(1, Math.floor(v.longueur / pas + 1e-6));
   const reste = v.longueur - nombre * pas;
   const pleins = s.quinconce ? 0.5 : 0;
@@ -188,7 +191,7 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
     rangs: rangs.map((dz, r) => {
       const decale = r % 2 === 1 ? pleins : 0;
       const n = decale > 0 && nombre > 1 ? nombre - 1 : nombre;
-      return { dz, y: solDuRang(base, p.surelevationM, dz, v.largeur), nombre: n, debut: -v.longueur / 2 + reste / 2 + pas * (0.5 + (n < nombre ? decale : 0)) };
+      return { dz: p.surelevationM > 0 ? dz * RAMASSE_HORS_SOL : dz, y: solDuRang(base, p.surelevationM, dz, v.largeur), nombre: n, debut: -v.longueur / 2 + reste / 2 + pas * (0.5 + (n < nombre ? decale : 0)) };
     }),
     pas,
     hauteurM,
@@ -196,14 +199,15 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
     largeurPlantM,
     croissance,
     couverture: turion ? 0.45 : plafond ? marche(0, 0.5, croissance) : Math.min(1, largeurPlantM / pas) * (g.dense ?? 1) * (1 - 0.25 * jaune),
-    largeurLoinM: plafond ? Math.max(adulte, v.largeur) : Math.max(largeurPlantM, Math.min(entreRangs, v.largeur) * (turion ? 0.7 : 0.55 + 0.45 * marche(0, 0.6, croissance))),
+    largeurLoinM: plafond ? Math.max(adulte, v.largeur) : Math.max(largeurPlantM, Math.min(entreRangs, v.largeur) * (turion ? 0.7 : 0.55 + 0.45 * marche(0, 0.6, croissance)) * (p.surelevationM > 0 ? RAMASSE_HORS_SOL : 1)),
     ...recolteVue(p, g, croissance),
     feuille: meler(naturelle, cible, voile),
     fruit: meler(teinteDe(allure.fruit), cible, voile),
     voile,
     profil: g.profil,
     grain: g.grain,
-    eclat: g.eclat ?? 0,
+    // T146 : sur des sacs, le rang est mince : ses fruits mûrs ressortent davantage de haut.
+    eclat: (g.eclat ?? 0) * (p.surelevationM > 0 ? 2 : 1),
     aligne: g.aligne === true,
     surelevationM: p.surelevationM,
     sousBacheM: plafondM,

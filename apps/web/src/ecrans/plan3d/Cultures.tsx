@@ -20,6 +20,7 @@ export function Cultures({
   filtree,
   plants,
   partages,
+  supports,
   cultures,
   rendu,
   surBilan,
@@ -33,6 +34,8 @@ export function Cultures({
   readonly plants: readonly (PlantsPlanche | null)[];
   /** Les planches qui portent plusieurs cultures, ou une seule sur une partie. */
   readonly partages: ReadonlyMap<string, readonly PartPlanche[]>;
+  /** T146 : les planches hors-sol qui montrent leur support, et sa hauteur. */
+  readonly supports: ReadonlyMap<string, number>;
   readonly cultures: RenduCultures;
   /** Pour les balises seulement. */
   readonly rendu: RenduPlants;
@@ -57,9 +60,9 @@ export function Cultures({
 
   useLayoutEffect(() => {
     cultures.fixerQualite(qualite);
-    cultures.peupler(scene, filtree, plants, partages);
+    cultures.peupler(scene, filtree, plants, partages, supports);
     invalider();
-  }, [cultures, qualite, scene, filtree, plants, partages, invalider]);
+  }, [cultures, qualite, scene, filtree, plants, partages, supports, invalider]);
 
   useLayoutEffect(() => {
     const { x, y, z } = lireEtat().camera.position;
