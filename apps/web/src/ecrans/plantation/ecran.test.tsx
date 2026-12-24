@@ -168,6 +168,19 @@ describe('T142 : saisir une plantation à l’écran', () => {
     expect(noms.join(' ')).not.toMatch(/Batavia|Mâche/);
   });
 
+  it('année seule : une série finie dans l’année ne fait pas de conflit ; au jour près, si', async () => {
+    await b.base.writeTransaction(async (tx) => {
+      const [serie] = await tx.getAll<{ id: string }>('SELECT id FROM serie WHERE ferme_id = ? LIMIT 1', [FERME]);
+      await tx.execute('INSERT INTO occupation (id, ferme_id, emplacement_id, serie_id, longueur_m, prevu_du, prevu_au, cree_le, modifie_le) VALUES (?, ?, ?, ?, 30, ?, ?, ?, ?)', ['0192f0c1-0142-7000-8000-0000000000fe', FERME, A.rangs[4] ?? '', serie?.id ?? '', '2021-10-01', '2022-03-10', CREE_LE, CREE_LE]);
+    });
+    await ouvrir(A.rangs[4]);
+    await remplir('Culture', A.asperge);
+    await remplir('Année de plantation', '2022');
+    expect(conteneur.querySelector('[data-testid="conflits-plantation"]')).toBeNull();
+    await remplir('Ou le jour exact, si vous le savez', '2022-03-01');
+    expect(texte(conteneur.querySelector('[data-testid="conflits-plantation"]'))).toContain('A-05');
+  });
+
   it('« Fermer » ferme sans rien écrire', async () => {
     await ouvrir();
     await toucher(bouton('Fermer', conteneur));

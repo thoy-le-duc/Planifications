@@ -278,6 +278,14 @@ decrireAvecBase('T142')('T142 : POST /sync/upload accepte les plantations', { ti
     for (const o of occ) expect(await ligne('occupation', o.id)).toMatchObject({ reel_du: '2019-01-01', reel_au: '2026-12-01', supprime_le: null });
   });
 
+  it('plantation sans aucune planche : refusée (200, la file avance), rien n’est écrit ; l’envoi suivant passe', async () => {
+    const avant = await etat();
+    const res = await envoyer(gerant, [plantation()]);
+    expect([res.statut, res.refus.map((x) => [x.table, x.motif])]).toEqual([200, [['plantation', 'ecriture_invalide']]]);
+    expect(await etat()).toBe(avant);
+    await creer();
+  });
+
   it('DELETE refusé, rien ne bouge', async () => {
     const { p, occ } = await creer();
     const avant = await etat();
