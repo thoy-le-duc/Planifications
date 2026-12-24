@@ -102,3 +102,18 @@
   display: flex;
   flex-direction: column;
 }
+
+/* Une plantation à corriger aussi : toute la ligne se touche. */
+.plantation-semblable {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+}
+
+.plantation-semblable input {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  accent-color: var(--couleur-foret);
+}

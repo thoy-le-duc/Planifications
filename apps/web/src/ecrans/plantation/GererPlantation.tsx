@@ -17,9 +17,7 @@ import { ChampDate } from './ChampDate.tsx';
 import { Codes } from './Codes.tsx';
 import { lirePlantables, type PlancheAPlanter } from './donnees.ts';
 import {
-  lireAutresParties,
   lireEtat,
-  lireOrigine,
   lireSuite,
   PlantationChangee,
   preparerAnnulationArrachage,
@@ -70,7 +68,6 @@ interface PlancheDePlantation {
   readonly sorte: PlancheAPlanter['sorte'];
   readonly enPlace: boolean;
 }
-/** Une plantation, ou l'autre partie d'une plantation séparée. */
 interface PartieLue {
   readonly plantation: LigneLocale;
   readonly occupations: readonly LigneLocale[];
@@ -84,9 +81,8 @@ interface Lu extends PartieLue {
   readonly autour: readonly PlancheAPlanter[];
   /** Les planches telles quelles : ce qui a pris la place d'une plantation arrachée. */
   readonly surPlace: readonly PlancheAPlanter[];
-  readonly autres: readonly PartieLue[];
-  /** Où reviendrait une partie arrachée. */
-  readonly origine: PartieLue | null;
+  /** Même espèce, même variété, même année, dans la même zone : à corriger aussi, si l'utilisateur les coche. */
+  readonly semblables: readonly PartieLue[];
 }
 
 const nomPlanche = (p: PlancheDePlantation): string => `${p.nomZone} ${p.code}`;
@@ -108,6 +104,17 @@ async function lirePartie(porte: PorteDonnees, plantation: LigneLocale): Promise
   return { plantation, occupations, planches, suite };
 }
 
+async function lireSemblables(porte: PorteDonnees, p: LigneLocale): Promise<readonly PartieLue[]> {
+  const lignes = await porte.lire<LigneLocale>(
+    `SELECT * FROM plantation WHERE ferme_id = ? AND espece_id = ? AND variete_id IS ? AND substr(date_plantation, 1, 4) = ? AND id <> ? AND supprime_le IS NULL
+       AND id IN (SELECT o.plantation_id FROM occupation o JOIN emplacement e ON e.id = o.emplacement_id WHERE o.supprime_le IS NULL AND e.zone_id IN
+         (SELECT e2.zone_id FROM occupation o2 JOIN emplacement e2 ON e2.id = o2.emplacement_id WHERE o2.plantation_id = ? AND o2.supprime_le IS NULL))
+     ORDER BY date_arrachage, id`,
+    [p.ferme_id ?? null, p.espece_id ?? null, p.variete_id ?? null, String(p.date_plantation).slice(0, 4), p.id ?? null, p.id ?? null],
+  );
+  return Promise.all(lignes.map((l) => lirePartie(porte, l)));
+}
+
 async function lire(porte: PorteDonnees, id: string, action: ActionPlantation, aujourdhui: string): Promise<Lu | null> {
   const etat = await lireEtat(porte, id).catch((e: unknown) => {
     if (e instanceof PlantationChangee) return null;
@@ -116,13 +123,12 @@ async function lire(porte: PorteDonnees, id: string, action: ActionPlantation, a
   if (etat === null) return null;
   const { plantation } = etat;
   const fermeId = String(plantation.ferme_id);
-  const [partie, especes, varietes, autres, origine] = await Promise.all([
+  const [partie, especes, varietes, semblables] = await Promise.all([
     lirePartie(porte, plantation),
     porte.lire<LigneLocale>('SELECT nom FROM espece WHERE id = ?', [plantation.espece_id ?? '']),
     // La variété notée reste proposée, même retirée de la bibliothèque depuis.
     porte.lire<LigneLocale>('SELECT id, nom FROM variete WHERE espece_id = ? AND (ferme_id = ? OR ferme_id IS NULL) AND (supprime_le IS NULL OR id = ?)', [plantation.espece_id ?? '', fermeId, plantation.variete_id ?? '']),
-    action === 'corriger' ? lireAutresParties(porte, etat).then((l) => Promise.all(l.map((e) => lirePartie(porte, e.plantation)))) : [],
-    action === 'annuler-arrachage' ? lireOrigine(porte, etat).then((e) => (e === null ? null : lirePartie(porte, e.plantation))) : null,
+    action === 'corriger' ? lireSemblables(porte, plantation) : [],
   ]);
   const plantables = action === 'arracher' ? [] : (await lirePlantables(porte, fermeId, aujourdhui, await lireBibliotheque(porte, fermeId, aujourdhui))).planches;
   const surPlace = plantables.filter((p) => partie.planches.some((x) => x.id === p.id));
@@ -132,8 +138,7 @@ async function lire(porte: PorteDonnees, id: string, action: ActionPlantation, a
     varietes: varietes.map((v) => ({ id: String(v.id), nom: String(v.nom) })).sort((a, b) => comparerNoms(a.nom, b.nom)),
     autour: surPlace.map((p) => ({ ...p, occupations: p.occupations.filter(({ occupation: { occupant } }) => occupant.sorte !== 'plantation' || occupant.plantationId !== id) })),
     surPlace,
-    autres,
-    origine,
+    semblables,
   };
 }
 
@@ -294,7 +299,7 @@ export function GererPlantation({ porte, plantationId, action, aujourdhui, surFe
             occupe={occupe}
             alerte={<Alerte texte={message} />}
             surFermer={surFermer}
-            surValider={(texteDit) => void ecrire({ titre: 'Arrachage annulé', texte: texteDit }, () => preparerAnnulationArrachage(porte, plantationId, texte(lu.origine?.plantation.id)))}
+            surValider={(texteDit) => void ecrire({ titre: 'Arrachage annulé', texte: texteDit }, () => preparerAnnulationArrachage(porte, plantationId))}
           />
         ) : action === 'dater-arrachage' ? (
           <DaterArrachage
@@ -361,16 +366,15 @@ function Corriger({ lu, jour, occupe, alerte, surFermer, surEnregistrer }: Propr
   const [date, setDate] = useState<DatePlantation | null>(depart);
   const [varieteId, setVarieteId] = useState(texte(p.variete_id));
   const [plants, setPlants] = useState(p.nombre_plants === null || p.nombre_plants === undefined ? '' : String(p.nombre_plants));
-  /** Null : la question de l'autre partie n'a pas de réponse. */
-  const [ensemble, setEnsemble] = useState<boolean | null>(null);
+  const [aussi, setAussi] = useState<ReadonlySet<string>>(new Set());
   const [idVariete, idPlants] = [useId(), useId()];
   const nombrePlants = plants.trim() === '' ? null : Number(plants);
   const plantsLus = nombrePlants === null || (Number.isInteger(nombrePlants) && nombrePlants > 0 && nombrePlants <= 1_000_000);
   const essai = date === null ? null : corrigerPlantation({ plantation: p, occupations: lu.occupations, ...lu.suite }, date, jour);
-  // Date et variété valent pour toute la plantation d'origine ; le nombre de plants, pour chaque partie.
+  // Date et variété peuvent valoir pour plusieurs plantations ; le nombre de plants, jamais.
   const commun = date !== null && (date.datePlantation !== depart.datePlantation || date.precisionDate !== depart.precisionDate || varieteId !== texte(p.variete_id));
-  const demander = commun && lu.autres.length > 0;
-  const refusAutre = date === null || !demander || ensemble !== true ? undefined : lu.autres.map((x) => ({ x, r: corrigerPlantation({ plantation: x.plantation, occupations: x.occupations, ...x.suite }, date, jour) })).find((y) => !y.r.ok);
+  const suivent = commun ? lu.semblables.filter((x) => aussi.has(String(x.plantation.id))) : [];
+  const refusAutre = date === null ? undefined : suivent.map((x) => ({ x, r: corrigerPlantation({ plantation: x.plantation, occupations: x.occupations, ...x.suite }, date, jour) })).find((y) => !y.r.ok);
   const identique = date !== null && !commun && nombrePlants === (p.nombre_plants ?? null);
   const manque =
     date === null
@@ -381,11 +385,9 @@ function Corriger({ lu, jour, occupe, alerte, surFermer, surEnregistrer }: Propr
           ? 'Le nombre de plants est un nombre entier.'
           : identique
             ? 'Rien n’est changé pour l’instant.'
-            : demander && ensemble === null
-              ? 'Dites si l’autre partie est à corriger aussi.'
-              : refusAutre?.r.ok === false
-                ? `L’autre partie (${codesDe(refusAutre.x)}) : ${refusCorrection(refusAutre.r)}`
-                : null;
+            : refusAutre?.r.ok === false
+              ? `${codesDe(refusAutre.x)} : ${refusCorrection(refusAutre.r)}`
+              : null;
   const conflits = useMemo(() => (date === null || p.date_arrachage != null ? [] : conflitsPlantation(lu.autour, date.datePlantation, date.precisionDate, jour)), [lu, p, date, jour]);
   const nom = date === null ? null : `${nomDe(lu, varieteId, date.datePlantation, date.precisionDate, jour)}${nombrePlants === null ? '' : `, ${String(nombrePlants)} plants`}`;
   return (
@@ -432,30 +434,31 @@ function Corriger({ lu, jour, occupe, alerte, surFermer, surEnregistrer }: Propr
             />
           </div>
         </section>
-        {lu.autres.length > 0 && (
-          <section className="serie-carte" data-testid="autre-partie">
-            <span className="serie-etiquette">L’autre partie de cette plantation</span>
-            {lu.autres.map((x) => (
-              <p key={String(x.plantation.id)} className="plantation-lieu">
-                {typeof x.plantation.date_arrachage === 'string' ? `Arrachée le ${dateEnClair(x.plantation.date_arrachage, 'jour')}` : 'En place'} : <Codes texte={lieuPlantation(x.planches)} />
-              </p>
-            ))}
-            {demander && (
-              <div role="group" aria-label="Corriger aussi l’autre partie ?" className="plantation-choix">
-                {([true, false] as const).map((v) => (
-                  <button
-                    key={String(v)}
-                    type="button"
-                    aria-pressed={ensemble === v}
-                    onClick={() => {
-                      setEnsemble(v);
+        {commun && lu.semblables.length > 0 && (
+          <section className="serie-carte" data-testid="plantations-semblables">
+            <span className="serie-etiquette">À corriger aussi ?</span>
+            <p className="serie-aide">Mêmes culture et année dans cette zone. Cochez celles qui ont la même erreur.</p>
+            {lu.semblables.map((x) => {
+              const cle = String(x.plantation.id);
+              return (
+                <label key={cle} className="plantation-semblable">
+                  <input
+                    type="checkbox"
+                    checked={aussi.has(cle)}
+                    onChange={(e) => {
+                      const suite = new Set(aussi);
+                      if (e.target.checked) suite.add(cle);
+                      else suite.delete(cle);
+                      setAussi(suite);
                     }}
-                  >
-                    {v ? 'Corriger aussi l’autre partie' : 'Seulement celle-ci'}
-                  </button>
-                ))}
-              </div>
-            )}
+                  />
+                  <span>
+                    <Codes texte={lieuPlantation(x.planches)} /> · {nomDe({ ...lu, ...x }, texte(x.plantation.variete_id), String(x.plantation.date_plantation), texte(x.plantation.precision_date), jour)}
+                    {typeof x.plantation.nombre_plants === 'number' ? `, ${String(x.plantation.nombre_plants)} plants` : ''}
+                  </span>
+                </label>
+              );
+            })}
           </section>
         )}
         <section className="serie-carte" aria-live="polite">
@@ -478,10 +481,9 @@ function Corriger({ lu, jour, occupe, alerte, surFermer, surEnregistrer }: Propr
         surFermer={surFermer}
         surValider={() => {
           if (date === null || nom === null) return;
-          const aussi = demander && ensemble === true ? lu.autres : [];
-          surEnregistrer(aussi.length === 0 ? nom : `${nom} ; l’autre partie aussi (${aussi.map(codesDe).join(', ')})`, [
+          surEnregistrer(suivent.length === 0 ? nom : `${nom} ; aussi ${suivent.map(codesDe).join(', ')}`, [
             { plantationId: String(p.id), correction: { ...date, varieteId, nombrePlants } },
-            ...aussi.map((x) => ({ plantationId: String(x.plantation.id), correction: { ...date, varieteId } })),
+            ...suivent.map((x) => ({ plantationId: String(x.plantation.id), correction: { ...date, varieteId } })),
           ]);
         }}
       />
@@ -511,7 +513,7 @@ function PlaceReprise({ dits }: { readonly dits: readonly string[] }) {
 }
 
 function AnnulerArrachage({ lu, occupe, alerte, surFermer, surValider }: ProprietesFormulaire & { readonly surValider: (texte: string) => void }) {
-  const { plantation: p, origine } = lu;
+  const { plantation: p } = lu;
   const reprises = empechements(lu, null);
   const lieu = lieuPlantation(lu.planches);
   return (
@@ -524,17 +526,7 @@ function AnnulerArrachage({ lu, occupe, alerte, surFermer, surValider }: Proprie
           <p data-testid="planches-rouvertes" className="plantation-lieu">
             <Codes texte={lieu} />
           </p>
-          <p className="serie-aide">Comme si l’arrachage du {dateEnClair(String(p.date_arrachage), 'jour')} n’avait pas eu lieu.</p>
-          <p className="serie-aide">
-            {origine === null ? (
-              'Elles rouvrent à part, avec leur propre fiche.'
-            ) : (
-              <>
-                Elles rejoignent le reste de la plantation : <Codes texte={codesDe(origine)} />.
-              </>
-            )}
-          </p>
-          {origine !== null && typeof p.nombre_plants === 'number' && <p className="serie-aide">Les {p.nombre_plants} plants notés sur la partie arrachée ne s’ajoutent pas à ceux du reste : corrigez ce nombre ensuite.</p>}
+          <p className="serie-aide">Comme si l’arrachage du {dateEnClair(String(p.date_arrachage), 'jour')} n’avait pas eu lieu. Le reste ne change pas.</p>
         </section>
       </div>
       <Pied

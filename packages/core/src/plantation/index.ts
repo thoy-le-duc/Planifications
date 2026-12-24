@@ -384,41 +384,13 @@ export function arracherPlantation(d: PlantationLue & { readonly date: string; r
   };
 }
 
-/** Instant (ms) où un identifiant UUID v7 a été créé ; null : un autre genre d'identifiant. */
-function naissance(id: unknown): number | null {
-  return typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-7/i.test(id) ? Number.parseInt(id.slice(0, 8) + id.slice(9, 13), 16) : null;
-}
-/** Les occupations d'une saisie naissent ensemble, bien en deçà. */
-const MEME_SAISIE_MS = 1000;
-
-/**
- * Deux parties d'une même plantation, séparée par un arrachage, et encore identiques ? Une occupation garde
- * l'identifiant reçu à la saisie d'origine, sur quelque partie qu'elle passe : c'est le lien, sans réseau ni
- * colonne de plus. Une plantation semblable saisie à un autre moment n'est jamais prise pour l'autre partie.
- */
-export function memeOrigine(a: PlantationLue, b: PlantationLue): boolean {
-  const [p, q] = [a.plantation, b.plantation];
-  const valeur = (l: LigneLue, c: string): string | null => texteOuNul(l[c]) ?? (c === 'precision_date' ? 'jour' : null);
-  if (p.id === q.id || !active(p) || !active(q)) return false;
-  if (['ferme_id', 'espece_id', 'variete_id', 'date_plantation', 'precision_date'].some((c) => valeur(p, c) !== valeur(q, c))) return false;
-  const [na, nb] = [a, b].map((x) => x.occupations.filter(active).map((o) => naissance(o.id)));
-  const toutes = [...(na ?? []), ...(nb ?? [])];
-  if ((na ?? []).length === 0 || (nb ?? []).length === 0) return false;
-  const connues = toutes.filter((n) => n !== null);
-  return connues.length === toutes.length && Math.max(...connues) - Math.min(...connues) <= MEME_SAISIE_MS;
-}
-
 /** Les planches encore à elle, plantation arrachée ; null sinon. */
 const arrachees = ({ plantation, occupations }: PlantationLue): readonly LigneLue[] | null => (texteOuNul(plantation.date_arrachage) === null ? null : occupations.filter(active));
 
-/** Défaire un arrachage : les planches rejoignent l'origine, encore en place à l'identique, ou rouvrent la partie seule (`origineId` null). */
-export function annulerArrachage(
-  partie: PlantationLue,
-  origineId: string | null,
-): { readonly ok: true; readonly occupations: readonly { readonly id: string; readonly plantation_id: string; readonly reel_au: null }[] } | { readonly ok: false; readonly erreur: 'pas_arrachee' } {
+/** Défaire un arrachage après coup : la partie arrachée rouvre telle quelle, à part. Rien n'est réuni par déduction. */
+export function annulerArrachage(partie: PlantationLue): { readonly ok: true; readonly occupations: readonly { readonly id: string; readonly reel_au: null }[] } | { readonly ok: false; readonly erreur: 'pas_arrachee' } {
   const siennes = arrachees(partie);
-  if (siennes === null) return { ok: false, erreur: 'pas_arrachee' };
-  return { ok: true, occupations: siennes.map((o) => ({ id: texteDe(o.id), plantation_id: origineId ?? texteDe(partie.plantation.id), reel_au: null })) };
+  return siennes === null ? { ok: false, erreur: 'pas_arrachee' } : { ok: true, occupations: siennes.map((o) => ({ id: texteDe(o.id), reel_au: null })) };
 }
 
 /** L'arrachage a eu lieu un autre jour : ses planches suivent ; une planche arrachée plus tôt, à part, garde le sien. */

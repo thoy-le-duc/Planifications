@@ -4,7 +4,7 @@
  * transaction. Annuler : suppression douce, jamais de DELETE.
  */
 import { validerOccupationDePlantation, validerPlantation } from '@planif/core';
-import { annulerArrachage, arracherPlantation, corrigerDateArrachage, corrigerPlantation, memeOrigine, preparerPlantation, type CorrectionPlantation, type ErreurArrachage, type SuiteDePlantation } from '@planif/core/plantation';
+import { annulerArrachage, arracherPlantation, corrigerDateArrachage, corrigerPlantation, preparerPlantation, type CorrectionPlantation, type ErreurArrachage, type SuiteDePlantation } from '@planif/core/plantation';
 import type { OrdreEcriture, PorteDonnees } from '@planif/sync';
 import { enVigueur } from '../aujourdhui/calculs.ts';
 import { generateur } from '../serie/ecritures.ts';
@@ -83,7 +83,7 @@ export interface Changement {
   readonly retablir: () => Promise<readonly OrdreEcriture[]>;
 }
 
-export interface Etat {
+interface Etat {
   readonly plantation: LigneLocale;
   readonly occupations: readonly LigneLocale[];
 }
@@ -101,14 +101,6 @@ export async function lireSuite(porte: PorteDonnees, plantationId: string): Prom
     campagnes: campagnes.map((c) => c.annee),
     recoltes: enVigueur(recoltes.map((r) => ({ id: r.id, date: r.date, horodatage: r.horodatage, remplaceSorte: r.remplace_sorte, remplaceEvenementId: r.remplace_evenement_id }))).map((r) => r.date),
   };
-}
-
-/** T154 : les autres parties d'une plantation séparée, encore identiques à elle ; l'une des deux est arrachée. */
-export async function lireAutresParties(porte: PorteDonnees, etat: Etat): Promise<readonly Etat[]> {
-  const { plantation: p } = etat;
-  const semblables = await porte.lire<LigneLocale>('SELECT * FROM plantation WHERE ferme_id = ? AND espece_id = ? AND date_plantation = ? AND id <> ? AND supprime_le IS NULL ORDER BY id', [p.ferme_id ?? null, p.espece_id ?? null, p.date_plantation ?? null, p.id ?? null]);
-  const etats = await Promise.all(semblables.map(async (plantation) => ({ plantation, occupations: await porte.lire<LigneLocale>('SELECT * FROM occupation WHERE plantation_id = ? AND supprime_le IS NULL ORDER BY id', [plantation.id ?? null]) })));
-  return etats.filter((e) => (e.plantation.date_arrachage !== null || p.date_arrachage !== null) && memeOrigine(etat, e));
 }
 
 export async function lireEtat(porte: PorteDonnees, id: string): Promise<Etat> {
@@ -159,10 +151,8 @@ function changement(porte: PorteDonnees, creees: readonly Ligne[], retouches: re
     ],
     retablir: async () => {
       for (const { table, id, apres } of [...creees.map((l) => ({ table: 'plantation' as const, id: String(l.id), apres: l })), ...retouches]) {
-        const [l] = await porte.lire<LigneLocale>(`SELECT * FROM ${table} WHERE id = ?`, [id]);
-        // La suppression ne se compare que par sa présence : le serveur écrit l'instant à sa façon.
-        const supprimee = (x: Valeur | undefined): boolean => (x ?? null) !== null;
-        if (l === undefined || supprimee(l.supprime_le) !== supprimee(apres.supprime_le) || Object.entries(apres).some(([c, v]) => c !== 'supprime_le' && (l[c] ?? null) !== (v ?? null))) throw new PlantationChangee('changee');
+        const [l] = await porte.lire<LigneLocale>(`SELECT * FROM ${table} WHERE id = ? AND supprime_le IS NULL`, [id]);
+        if (l === undefined || Object.entries(apres).some(([c, v]) => (l[c] ?? null) !== (v ?? null))) throw new PlantationChangee('changee');
       }
       const quand = maintenant().toISOString();
       return [...[...retouches.filter((r) => r.table === 'plantation'), ...retouches.filter((r) => r.table === 'occupation')].map((r) => modifier(r.table, r.id, r.avant, quand)), ...creees.map((l) => marquer('plantation', String(l.id), quand, quand))];
@@ -243,34 +233,14 @@ export async function preparerCorrections(porte: PorteDonnees, demandes: readonl
 
 export const preparerCorrection = (porte: PorteDonnees, plantationId: string, correction: CorrectionPlantation, aujourdhui: string, maintenant?: () => Date): Promise<Changement> => preparerCorrections(porte, [{ plantationId, correction }], aujourdhui, maintenant);
 
-/**
- * L'origine où une partie arrachée peut revenir : la seule encore en place, à l'identique. Aucune, plusieurs, ou
- * une partie qui a sa propre campagne : null, elle rouvre à part, rien n'est perdu ni deviné.
- */
-export async function lireOrigine(porte: PorteDonnees, etat: Etat): Promise<Etat | null> {
-  const enPlace = (await lireAutresParties(porte, etat)).filter((e) => e.plantation.date_arrachage === null);
-  const [origine] = enPlace;
-  return origine === undefined || enPlace.length > 1 || (await lireSuite(porte, String(etat.plantation.id))).campagnes.length > 0 ? null : origine;
-}
-
-/** Défaire un arrachage à tout moment : `origineId` est celle que l'écran a annoncée ; si elle a changé, rien n'est écrit. */
-export async function preparerAnnulationArrachage(porte: PorteDonnees, plantationId: string, origineId: string | null, maintenant: () => Date = horloge): Promise<Changement> {
+/** Défaire un arrachage à tout moment : la plantation arrachée rouvre à part, avec son identifiant et ses attributs. */
+export async function preparerAnnulationArrachage(porte: PorteDonnees, plantationId: string, maintenant: () => Date = horloge): Promise<Changement> {
   const etat = await lireEtat(porte, plantationId);
-  const origine = await lireOrigine(porte, etat);
-  if ((origine === null ? null : String(origine.plantation.id)) !== origineId) throw new PlantationChangee('changee');
-  const r = annulerArrachage(etat, origineId);
+  const r = annulerArrachage(etat);
   if (!r.ok) throw new PlantationChangee(r.erreur);
   const occupations = etat.occupations.map((o): LigneLocale => ({ ...o, ...r.occupations.find((x) => x.id === o.id) }));
-  verifier(origine === null ? { plantation: { ...etat.plantation, date_arrachage: null }, occupations } : { plantation: origine.plantation, occupations });
-  return changement(
-    porte,
-    [],
-    [
-      ...etat.occupations.flatMap((o, i) => retouche('occupation', o, { plantation_id: occupations[i]?.plantation_id ?? null, reel_au: null })),
-      ...retouche('plantation', etat.plantation, origine === null ? { date_arrachage: null } : { supprime_le: maintenant().toISOString() }),
-    ],
-    maintenant,
-  );
+  verifier({ plantation: { ...etat.plantation, date_arrachage: null }, occupations });
+  return changement(porte, [], [...etat.occupations.flatMap((o) => retouche('occupation', o, { reel_au: null })), ...retouche('plantation', etat.plantation, { date_arrachage: null })], maintenant);
 }
 
 export async function preparerDateArrachage(porte: PorteDonnees, plantationId: string, date: string, maintenant: () => Date = horloge): Promise<Changement> {
