@@ -205,7 +205,7 @@ function Formulaire({ donnees, plancheId, jour, message, occupe, surFermer, surV
   const resume = (): string => {
     const cultives = preparation.ok ? preparation.lignes.reduce((t, l) => t + (l.places ?? 0), 0) : 0;
     const total = ids.reduce((t, id) => t + (choix.pains[id] ?? 0), 0);
-    return `${String(ids.length)} ${ids.length > 1 ? 'planches' : 'planche'} · ${String(total)} pains${cultives === 0 ? '' : ` · ${String(cultives)} cultivés${dePlus(cultives)}`}`;
+    return `${String(ids.length)} ${ids.length > 1 ? 'planches' : 'planche'} · ${String(total)} pains${cultives === 0 || cultives === total ? '' : ` dont ${String(cultives)} cultivés`}${cultives === 0 ? '' : dePlus(cultives)}`;
   };
   const dePlus = (n: number): string => (choix.plantsParPain === null ? '' : `, ${String(n * choix.plantsParPain)} plants`);
 
@@ -302,7 +302,7 @@ function Formulaire({ donnees, plancheId, jour, message, occupe, surFermer, surV
                 setPlants(e.target.value);
               }}
             />
-            <p className="serie-aide">{demande.plantsProposes === null ? 'Aucun itinéraire de la ferme ne le dit pour ces cultures : comptez les trous d’un pain.' : 'Repris de votre itinéraire en pains. Corrigez selon la variété.'}</p>
+            <p className="serie-aide">{demande.plantsProposes === null ? 'Aucun itinéraire de la ferme ne le dit pour ces cultures : comptez les trous d’un pain.' : 'Repris de l’itinéraire en pains de cette culture. Corrigez selon la variété.'}</p>
             {demande.graines && (
               <>
                 <label className="serie-etiquette" htmlFor={idGraines}>
