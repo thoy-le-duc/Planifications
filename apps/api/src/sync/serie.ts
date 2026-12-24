@@ -114,8 +114,10 @@ export interface SeriesTouchees {
   readonly plantations: Map<string, number>;
   /** T142 : plantations dont une occupation est supprimée par le lot : elles doivent l'être aussi. */
   readonly planchesRetirees: Map<string, number>;
+  /** T154 : plantations dont une planche est partie, arrachée : elles gardent les autres, et restent. */
+  readonly separees: Map<string, number>;
 }
-export const aucuneTouchee = (): SeriesTouchees => ({ series: new Map(), plantations: new Map(), planchesRetirees: new Map() });
+export const aucuneTouchee = (): SeriesTouchees => ({ series: new Map(), plantations: new Map(), planchesRetirees: new Map(), separees: new Map() });
 
 type Ligne = Readonly<Record<string, unknown>>;
 
@@ -451,6 +453,33 @@ async function verifierEmplacement(tx: TransactionDb, o: Occupation): Promise<Re
   return null;
 }
 
+/** T154 : la plantation a-t-elle une campagne non supprimée (récoltes, rendement) ? */
+async function aUneCampagne(tx: TransactionDb, plantationId: string, fermeId: string): Promise<boolean> {
+  const r = await tx.execute(sql`SELECT 1 FROM campagne WHERE plantation_id = ${plantationId}::uuid AND ferme_id = ${fermeId}::uuid AND supprime_le IS NULL LIMIT 1`);
+  return r.rows.length > 0;
+}
+
+/**
+ * T154 — une occupation ne passe d'une plantation à une autre que pour séparer les planches arrachées (en
+ * terre → copie arrachée), ou pour annuler cette séparation (copie arrachée → en terre). Les deux sont de la
+ * même ferme et disent la même chose : espèce, variété, date et précision. La plantation quittée garde une
+ * planche, ou est supprimée : fin de lot.
+ */
+async function verifierPassage(tx: TransactionDb, avant: Ligne, apres: Ligne, fermeId: string): Promise<Refus | null> {
+  const refus = invalide('une planche ne change de plantation que pour être arrachée à part, ou pour annuler cet arrachage', fermeId);
+  if (typeof avant.plantation_id !== 'string' || !estUuid(apres.plantation_id) || avant.supprime_le != null || apres.supprime_le != null) return refus;
+  const source = await plantationDeLaFerme(tx, avant.plantation_id, fermeId);
+  if ('refus' in source) return source.refus;
+  const cible = await plantationDeLaFerme(tx, apres.plantation_id, fermeId);
+  if ('refus' in cible) return cible.refus;
+  const [s, c] = [source.plantation, cible.plantation];
+  if (s.supprimeLe !== null || c.supprimeLe !== null) return refus;
+  if (s.especeId !== c.especeId || s.varieteId !== c.varieteId || s.datePlantation !== c.datePlantation || s.precisionDate !== c.precisionDate) return refus;
+  const separation = s.dateArrachage === null && avant.reel_au == null && c.dateArrachage !== null && apres.reel_au != null;
+  const annulation = s.dateArrachage !== null && avant.reel_au != null && c.dateArrachage === null && apres.reel_au == null;
+  return separation || annulation ? null : refus;
+}
+
 /**
  * PATCH : modification d'une ligne de la ferme (suppression douce, rétablissement compris). Ligne
  * introuvable ou d'une autre ferme : même refus, sans ferme (T10d). Un PATCH qui ne change rien
@@ -482,9 +511,11 @@ async function modifier(
     if (avant.evenement_id != null || (avant.serie_id == null) === (avant.plantation_id == null)) {
       return invalide("cette occupation n'est pas celle d'une série : elle ne se modifie pas depuis le téléphone", fermeId);
     }
-    const voulue = e.donnees.plantation_id;
-    if (voulue !== undefined && (typeof voulue === 'string' ? voulue.toLowerCase() : voulue) !== avant.plantation_id) {
-      return invalide('une occupation ne change pas de plantation', fermeId);
+    const recue = e.donnees.plantation_id;
+    const voulue = typeof recue === 'string' ? recue.toLowerCase() : recue;
+    if (voulue !== undefined && voulue !== avant.plantation_id) {
+      const refus = await verifierPassage(tx, avant, { ...avant, ...e.donnees, plantation_id: voulue }, fermeId);
+      if (refus !== null) return refus;
     }
     // T142 : seulement ce que l'appli écrit, l'arrachage, l'annulation et le rétablissement. La planche et sa longueur ne bougent plus.
     const figee = avant.plantation_id == null ? undefined : PLACE_FIGEE.find((c) => e.donnees[c] !== undefined && (e.donnees[c] ?? null) !== (avant[c] ?? null));
@@ -500,6 +531,10 @@ async function modifier(
   const validee = await valider(tx, e.table, { ...avant, ...e.donnees, id: avant.id }, fermeId);
   if ('refus' in validee) return validee.refus;
   const { ligne, valeur, touchee } = validee;
+  // T154 : une plantation qui a une campagne n'est pas une erreur de saisie ; elle s'arrache.
+  if (e.table === 'plantation' && avant.supprime_le === null && valeur.supprimeLe !== null && (await aUneCampagne(tx, valeur.id, fermeId))) {
+    return invalide('cette plantation a une campagne de récolte : elle s’arrache, elle ne se supprime pas', fermeId);
+  }
 
   if ((await identique(tx, e.table, ligne, valeur.id)) === true) return null;
 
@@ -541,6 +576,11 @@ async function modifier(
   if (suppression && e.table === 'occupation' && touchee.sorte === 'plantations') touchees.planchesRetirees.set(touchee.id, index);
   // Une occupation déplacée vers une autre série laisse l'ancienne à revérifier aussi.
   if (e.table === 'occupation' && typeof avant.serie_id === 'string') touchees.series.set(avant.serie_id, index);
+  // T154 : de même pour une plantation quittée ; il lui reste au moins une planche, ou elle s'annule en entier.
+  if (e.table === 'occupation' && typeof avant.plantation_id === 'string') {
+    touchees.plantations.set(avant.plantation_id, index);
+    if (avant.plantation_id !== touchee.id && valeur.supprimeLe === null && avant.reel_au == null) touchees.separees.set(avant.plantation_id, index);
+  }
   return null;
 }
 
@@ -689,6 +729,10 @@ async function verifierPlantationsFinDeLot(tx: TransactionDb, touchees: SeriesTo
           LEFT JOIN emplacement e ON e.id = o.emplacement_id AND e.ferme_id = o.ferme_id
           WHERE o.plantation_id = ${plantationId}::uuid AND o.ferme_id = ${fermeId}::uuid AND o.supprime_le IS NULL ORDER BY o.id`,
     );
+    const separee = touchees.separees.get(plantationId);
+    if (separee !== undefined && (plantation.valeur.supprimeLe !== null || occupations.rows.length === 0)) {
+      return { index: separee, refus: invalide('arracher une partie laisse au moins une planche à la plantation ; sinon, elle s’arrache en entier', fermeId) };
+    }
     if (occupations.rows.length > 0 && plantation.valeur.supprimeLe !== null) {
       return { index, refus: invalide('la plantation est supprimée mais occupe encore un emplacement', fermeId) };
     }
