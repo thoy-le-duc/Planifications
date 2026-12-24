@@ -979,6 +979,9 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   }, []);
   // T49 : parcours guidé (lu après l'affichage, seulement si l'appli sait changer d'onglet).
   const demarrage = useDemarrage(porte, fermeId, surOnglet !== undefined);
+  const ouvrirPlantation = useCallback(() => {
+    setPlantation(true);
+  }, []);
   const nouvelleSerie = useCallback(() => {
     setFormulaire({ sorte: 'creation', ...(saisonId === null ? {} : { saisonId }) });
   }, [saisonId]);
@@ -1222,6 +1225,11 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
             <span className="plan-outil-texte">Voir en 3D</span>
           </button>
         )}
+        {!en3d && (
+          <button type="button" className="plan-perenne plan-perenne-etroit" aria-label="Culture pérenne" disabled={lectureSeule} onClick={ouvrirPlantation}>
+            Pérenne
+          </button>
+        )}
         <button
           type="button"
           className="plan-nouvelle"
@@ -1293,14 +1301,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       {!en3d && (
         <div className="plan-bas">
           <Legende />
-          {/* T142 : hors de la barre d'outils, qui tient sur une ligne au téléphone (T50). */}
+          {/* T142 : hors de la barre d'outils, qui tient sur une ligne au téléphone (T50) ; dedans sous 380 px, où elle en prend deux. */}
           <button
             type="button"
             className="plan-perenne"
             disabled={lectureSeule}
-            onClick={() => {
-              setPlantation(true);
-            }}
+            onClick={ouvrirPlantation}
           >
             Culture pérenne
           </button>

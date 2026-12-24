@@ -430,6 +430,21 @@
   font-size: 15px;
 }
 
+/* Très petit téléphone : la barre d'outils a de la place à côté de la 3D, la légende n'en a pas. */
+.plan-perenne-etroit {
+  display: none;
+}
+
+@media (max-width: 379px) {
+  .plan-perenne-etroit {
+    display: block;
+  }
+
+  .plan-bas .plan-perenne {
+    display: none;
+  }
+}
+
 .plan-legende {
   display: flex;
   flex-wrap: wrap;
