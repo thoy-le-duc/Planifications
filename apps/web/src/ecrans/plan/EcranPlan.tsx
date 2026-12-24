@@ -1196,6 +1196,13 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     setTouchee({ zoneId: zone.id, haut: el.scrollTop });
   }, [zonesPlan]);
 
+  // T154 : le détail ouvert suit le plan relu (une correction à l'instant, une synchro), jamais une barre d'avant.
+  const detailSerie = useMemo(() => {
+    if (detail?.sorte !== 'serie') return null;
+    const ligne = plan?.lignes.find((l): l is LigneEmplacementPlan => l.sorte === 'emplacement' && l.id === detail.ligne.id);
+    const barre = ligne?.barres.find((x) => x.occupationId === detail.barre.occupationId);
+    return ligne === undefined || barre === undefined ? detail : { ligne, barre };
+  }, [detail, plan]);
   const gerer = (barre: BarrePlan, action: 'corriger' | 'arracher'): void => {
     if (barre.plantationId !== null) setAGerer({ plantationId: barre.plantationId, action });
   };
@@ -1396,7 +1403,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
         </div>
       )}
       {!en3d && alerte !== null && <CarteAlerte alerte={alerte} aujourdhui={jour} surOuvrir={surAlerte} />}
-      {detail?.sorte === 'serie' && <DetailSerie ligne={detail.ligne} barre={detail.barre} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} surGerer={lectureSeule ? null : gerer} confirmerSuppression={confirmerSuppression} />}
+      {detailSerie !== null && <DetailSerie ligne={detailSerie.ligne} barre={detailSerie.barre} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} surGerer={lectureSeule ? null : gerer} confirmerSuppression={confirmerSuppression} />}
       {detail?.sorte === 'conflits' && <DetailConflits ligne={detail.ligne} surFermer={fermerDetail} />}
       {formulaire !== null && porte !== null && (
         <Suspense fallback={null}>
