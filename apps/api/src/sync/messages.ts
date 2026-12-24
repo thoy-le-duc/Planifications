@@ -180,7 +180,7 @@ const LIBELLES_DES_CHAMPS: Readonly<Record<string, string>> = {
   statut: 'statut',
   rotation_acceptee: 'décision de rotation',
   plantation_id: 'plantation',
-  evenement_id: 'couverture',
+  evenement_id: 'bâchage',
   nom: 'nom',
   libelle: 'nom du type',
   masque: 'affichage',
@@ -227,6 +227,7 @@ const LIBELLES_DES_CHAMPS: Readonly<Record<string, string>> = {
   nb_troncons: 'nombre de tronçons',
   largeur_allee_m: 'largeur des allées',
   grille_detail: 'forme de la serre',
+  couverture: 'toit du bâtiment',
   // T112b : place d'une zone dans une serre-module.
   chapelle_debut: 'chapelles de la zone',
   chapelle_fin: 'chapelles de la zone',
@@ -309,7 +310,11 @@ export function precisionDuPlacement(erreur: ErreurPlacement): string {
   const champ = erreur.champ ?? '';
   const precisions: Readonly<Record<CodeErreurPlacement, string>> = {
     entree_invalide:
-      champ === 'type' ? 'le type de bâtiment est inconnu' : 'les contours de la zone sont illisibles : une liste de sommets est attendue',
+      champ === 'type'
+        ? 'le type de bâtiment est inconnu'
+        : champ === 'couverture'
+          ? 'ce toit ne va pas avec ce type de bâtiment : bâche ou verre pour une serre, tuile, tôle ou panneaux solaires pour un autre bâtiment'
+          : 'les contours de la zone sont illisibles : une liste de sommets est attendue',
     trop_peu_de_sommets: 'les contours d’une zone ont 3 sommets au moins',
     trop_de_sommets: 'les contours d’une zone ont 200 sommets au plus',
     coordonnee_invalide:

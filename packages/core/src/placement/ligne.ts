@@ -6,6 +6,8 @@
  *
  * Pures, sans exception quelle que soit l'entrée ; messages en français.
  */
+import type { TypeBatiment } from '../domaine/entites.ts';
+import { lireCouverture } from './couverture.ts';
 import {
   estNombre,
   orientationValide,
@@ -110,9 +112,12 @@ function validerBatiment(ligne: Readonly<Record<string, unknown>>): ResultatPlac
   }
   const grille = validerGrille(ligne, longueur, largeur);
   if (!grille.ok) return grille;
+  // T128 : une couverture va avec un type ; sans type connu, elle ne se vérifie pas.
+  const lue = estNul(type) ? null : lireCouverture(type as TypeBatiment, ligne.couverture);
+  if (!estNul(ligne.couverture) && lue === null) return refus('entree_invalide', 'couverture', 'Cette couverture n’existe pas pour ce type de bâtiment.');
   return {
     ok: true,
-    valeur: { longueur_m: longueur, largeur_m: largeur, hauteur_m: hauteur, centre_x_m: cx, centre_y_m: cy, orientation_deg: o, ...grille.valeur },
+    valeur: { longueur_m: longueur, largeur_m: largeur, hauteur_m: hauteur, centre_x_m: cx, centre_y_m: cy, orientation_deg: o, ...grille.valeur, ...(lue === null ? {} : { couverture: lue }) },
   };
 }
 

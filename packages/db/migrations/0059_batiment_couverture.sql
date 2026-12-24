@@ -1,0 +1,2 @@
+ALTER TABLE "batiment" ADD COLUMN "couverture" text;--> statement-breakpoint
+ALTER TABLE "batiment" ADD CONSTRAINT "batiment_couverture" CHECK ("batiment"."couverture" IS NULL OR CASE WHEN "batiment"."type" IN ('serre_tunnel', 'serre_chapelle') THEN "batiment"."couverture" IN ('bache', 'verre', 'verre_solaire') ELSE "batiment"."couverture" IN ('tuile', 'tole_rouge', 'tole_grise', 'solaire') END);

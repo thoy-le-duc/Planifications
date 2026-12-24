@@ -24,7 +24,7 @@ import {
   type SorteConflit,
   type TypeBatiment,
 } from '@planif/core';
-import { lireGrilleDetail, type GrilleDetail } from '@planif/core/placement';
+import { lireCouverture, lireGrilleDetail, type Couverture, type GrilleDetail } from '@planif/core/placement';
 import type { PorteDonnees } from '@planif/sync';
 import type { CleFamille } from '../../ui/jetons.ts';
 import type { StructureDetaillee } from '../plan3d/structure-serre.ts';
@@ -152,6 +152,8 @@ export interface BatimentPlan {
   readonly largeurAlleeM?: number;
   /** T127 : la forme détaillée d'une grande serre (tronçons inégaux, chapelles absentes) ; absente : grille simple. */
   readonly grilleDetail?: GrilleDetail;
+  /** T128 : la couverture ; absente : l'aspect d'avant. */
+  readonly couverture?: Couverture;
   /** Ce que la vue 3D en dessine, calculé ici (./structure-detaillee.ts). */
   readonly structure?: StructureDetaillee;
 }
@@ -313,7 +315,7 @@ const TYPES_BATIMENT_PLAN: ReadonlySet<string> = new Set<TypeBatiment>(['serre_t
 function versBatiment(l: LigneLocale): BatimentPlan {
   const type = texte(l.type);
   const detail = lireGrilleDetail(l.grille_detail);
-  const batiment: BatimentPlan = {
+  let batiment: BatimentPlan = {
     id: texte(l.id),
     nom: texte(l.nom),
     type: TYPES_BATIMENT_PLAN.has(type) ? (type as TypeBatiment) : 'autre',
@@ -329,6 +331,8 @@ function versBatiment(l: LigneLocale): BatimentPlan {
     ...(typeof l.largeur_allee_m === 'number' ? { largeurAlleeM: l.largeur_allee_m } : {}),
     ...(detail === null ? {} : { grilleDetail: detail }),
   };
+  const couverture = lireCouverture(batiment.type, l.couverture);
+  if (couverture !== null) batiment = { ...batiment, couverture };
   const structure = batiment.type === 'serre_chapelle' ? structureDetaillee(batiment) : null;
   return structure === null ? batiment : { ...batiment, structure };
 }
@@ -744,7 +748,7 @@ const COLONNES = {
   zone: 'id, nom, zone_parente_id, contour, chapelle_debut, chapelle_fin, troncon, supprime_le',
   emplacement:
     'id, ferme_id, zone_id, code, sorte, longueur_m, largeur_m, nombre_places, nombre_pains, actif_du, actif_au, supprime_le, placement_x_m, placement_y_m, orientation_deg',
-  batiment: 'id, nom, type, longueur_m, largeur_m, hauteur_m, centre_x_m, centre_y_m, orientation_deg, zone_id, nb_chapelles, nb_troncons, largeur_allee_m, grille_detail, supprime_le',
+  batiment: 'id, nom, type, longueur_m, largeur_m, hauteur_m, centre_x_m, centre_y_m, orientation_deg, zone_id, nb_chapelles, nb_troncons, largeur_allee_m, grille_detail, couverture, supprime_le',
   occupation:
     'id, ferme_id, emplacement_id, serie_id, plantation_id, evenement_id, longueur_m, nombre_places, position_m, prevu_du, prevu_au, reel_du, reel_au, supprime_le',
   occupant: 'id, espece_id, variete_id',

@@ -3,6 +3,7 @@
  * lignes locales (snake_case, JSON en texte) en objets typés. Une ligne illisible est écartée.
  */
 import { TYPES_BATIMENT, type TypeBatiment } from './coeur.ts';
+import type { Couverture } from '@planif/core/placement';
 import type { PorteDonnees, RequeteSurveillee } from '@planif/sync';
 import type { Position, Point } from './tuiles.ts';
 
@@ -18,6 +19,8 @@ export interface Batiment {
   readonly largeurM: number;
   readonly hauteurM: number;
   readonly zoneId: string | null;
+  /** T128 : la couverture (verre, tuile…), nulle ou absente : non précisée. */
+  readonly couverture?: Couverture | null;
   /** Posé dans le brouillon, pas encore écrit. */
   readonly nouveau: boolean;
   /**
@@ -138,6 +141,8 @@ export const requeteBatiments = (fermeId: string): RequeteSurveillee<Batiment | 
       largeurM,
       hauteurM,
       zoneId: texte(l.zone_id),
+      // Vérifiée avec le type par la porte, le serveur et la base.
+      couverture: l.couverture as Couverture | null,
       nouveau: false,
       ligne: l,
     };

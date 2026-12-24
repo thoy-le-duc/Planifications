@@ -7,6 +7,7 @@
  * (validerPlacement) est à part, dans ./ligne.ts : l'éditeur de placement, qui ne valide que des
  * contours, n'en charge pas le code (budget de son morceau, scripts/placement.test.ts).
  */
+import type { Couverture } from './couverture.ts';
 import type { PointLocal, TypeBatiment } from '../domaine/entites.ts';
 import type { GrilleDetail } from './grille-detail.ts';
 
@@ -84,6 +85,8 @@ export interface PlacementBatiment {
   readonly largeur_allee_m: number | null;
   /** T127 : la forme détaillée, normalisée ; absente pour une grille simple (la colonne est alors nulle). */
   readonly grille_detail?: GrilleDetail;
+  /** T128 : la couverture ; absente sans couverture (la colonne est alors nulle). */
+  readonly couverture?: Couverture;
 }
 export interface PlacementZone {
   readonly contour: readonly PointLocal[] | null;

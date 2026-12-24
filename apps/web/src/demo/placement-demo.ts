@@ -52,15 +52,18 @@ interface DescriptionBatiment {
   readonly cap: number;
   /** Nom de la zone abritée (une zone de la démo), ou nul. */
   readonly zone: string | null;
+  readonly chapelles?: number;
+  /** T128 : la couverture ; absente : l'aspect d'avant. */
+  readonly couverture?: 'verre_solaire' | 'solaire';
 }
 
 const BATIMENTS: readonly DescriptionBatiment[] = [
-  { id: 0xb1, nom: 'Serre à chapelles', type: 'serre_chapelle', longueurM: 36, largeurM: 16, hauteurM: 4.5, u: -17, v: 0, cap: CAP, zone: 'Serre M1' },
+  { id: 0xb1, nom: 'Serre à chapelles', type: 'serre_chapelle', longueurM: 36, largeurM: 16, hauteurM: 4.5, u: -17, v: 0, cap: CAP, zone: 'Serre M1', chapelles: 3, couverture: 'verre_solaire' },
   { id: 0xb2, nom: 'Tunnel 1', type: 'serre_tunnel', longueurM: 32, largeurM: 9.2, hauteurM: 3.5, u: 0, v: 0, cap: CAP, zone: 'Tunnel 1' },
   { id: 0xb3, nom: 'Tunnel 2', type: 'serre_tunnel', longueurM: 32, largeurM: 6.4, hauteurM: 3.2, u: 14, v: -2, cap: CAP, zone: 'Tunnel 2' },
   { id: 0xb4, nom: 'Serre des fraises', type: 'serre_tunnel', longueurM: 34, largeurM: 4.5, hauteurM: 3, u: 24, v: 0, cap: CAP, zone: 'Serre fraises' },
   { id: 0xb5, nom: 'Magasin', type: 'magasin', longueurM: 16, largeurM: 8, hauteurM: 4.2, u: -6, v: -36, cap: CAP_PERPENDICULAIRE, zone: null },
-  { id: 0xb6, nom: 'Hangar à matériel', type: 'hangar', longueurM: 20, largeurM: 9, hauteurM: 5.5, u: 18, v: -38, cap: CAP_PERPENDICULAIRE, zone: null },
+  { id: 0xb6, nom: 'Hangar à matériel', type: 'hangar', longueurM: 20, largeurM: 9, hauteurM: 5.5, u: 18, v: -38, cap: CAP_PERPENDICULAIRE, zone: null, couverture: 'solaire' },
 ];
 
 /** Planches des zones abritées : position (x', y') dans le repère de la serre, cap relatif 0 (le long de la serre). */
@@ -156,6 +159,8 @@ export function placerLaDemo(tables: Tables): Map<string, Ligne[]> {
       centre_y_m: centre.y,
       orientation_deg: b.cap,
       zone_id: zoneId,
+      nb_chapelles: b.chapelles ?? null,
+      couverture: b.couverture ?? null,
       cree_le: horodatage,
       modifie_le: horodatage,
       supprime_le: null,

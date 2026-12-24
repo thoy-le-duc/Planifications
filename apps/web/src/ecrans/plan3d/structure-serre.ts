@@ -8,6 +8,7 @@
  * début, une tous les `allée` mètres, et une à sa fin ; une allée est donc bordée de deux rangées, jamais traversée par une.
  */
 import { dimensionsGrille } from '@planif/core/placement';
+import { METAL_CLAIR } from './palette-3d.ts';
 import type { RectangleDeScene } from './parties-serre.ts';
 
 /** Vert de la structure des serres de Théophane (poteaux et gouttières de la serre-module) : une teinte de la scène, pas un jeton. */
@@ -142,7 +143,20 @@ interface SerreDessinee {
   readonly allees?: readonly number[];
   readonly largeurAllee?: number;
   readonly pieces?: PiecesDetaillees;
+  readonly couverture?: string;
+  readonly nefs?: number;
 }
+
+/**
+ * T128 : hauteur de gouttière (m) d'une serre en verre, une dent de scie douce au-dessus ; null pour tout autre bâtiment. Les poteaux et
+ * les gouttières montent jusque-là.
+ */
+export function gouttiereVitree(b: { readonly couverture?: string | undefined; readonly hauteur: number; readonly largeur: number; readonly nefs?: number }): number | null {
+  if (!estEnVerre(b)) return null;
+  return b.hauteur - Math.min(b.hauteur * 0.6, Math.min(3, Math.max(0.5, (0.2 * b.largeur) / (b.nefs ?? 1))));
+}
+/** T128 : une serre en verre, avec ou sans panneaux : ni arceaux, ni bâche, ni lisses ; ./toiture.ts la couvre. */
+export const estEnVerre = (b: { readonly couverture?: string | undefined }): boolean => b.couverture?.startsWith('verre') ?? false;
 
 /** Hauteur des poteaux (m) : au plus 2,5 m, la moitié de la serre sinon ; la gouttière court à leur sommet. */
 const hauteurPoteau = (hauteurSerre: number): number => Math.min(2.5, hauteurSerre / 2);
@@ -162,7 +176,8 @@ export function piecesDeStructure(serres: readonly SerreDessinee[]): PieceStruct
   for (const b of serres) {
     const cos = Math.cos(b.angle);
     const sin = Math.sin(b.angle);
-    const h = hauteurPoteau(b.hauteur);
+    const verre = gouttiereVitree(b);
+    const h = verre ?? hauteurPoteau(b.hauteur);
     // Poteaux : sur chaque ligne entre chapelles et sur les deux parois extérieures (côtés longs).
     const { poteaux, gouttieres, sols }: PiecesDetaillees = b.pieces ?? {
       poteaux: [-b.largeur / 2, ...(b.lignesPoteaux ?? []), b.largeur / 2].flatMap((lx) => (b.rangeesPoteaux ?? []).map((lz) => [lx, lz] as const)),
@@ -172,8 +187,13 @@ export function piecesDeStructure(serres: readonly SerreDessinee[]): PieceStruct
     const poser = (lx: number, lz: number, y: number, ex: number, ey: number, ez: number, teinte: number): void => {
       pieces.push({ x: b.x + lx * cos + lz * sin, z: b.z - lx * sin + lz * cos, y, angle: b.angle, ex, ey, ez, teinte });
     };
-    for (const [lx, lz] of poteaux) poser(lx, lz, h / 2, SECTION_POTEAU_M, h, SECTION_POTEAU_M, TEINTE_STRUCTURE_MODULE);
-    for (const [lx, lz, ez] of gouttieres) poser(lx, lz, h, LARGEUR_GOUTTIERE_M, EPAISSEUR_GOUTTIERE_M, ez, TEINTE_STRUCTURE_MODULE);
+    // T128 : sous le verre, des poteaux fins ; ceux des parois et les chéneaux entre les chapelles sont clairs.
+    const section = verre === null ? SECTION_POTEAU_M : 0.25;
+    for (const [lx, lz] of poteaux) {
+      const bord = verre !== null && (Math.abs(lx) > b.largeur / 2 - 0.1 || Math.abs(lz) > b.profondeur / 2 - 0.1);
+      poser(lx, lz, h / 2, section, h, section, bord ? METAL_CLAIR : TEINTE_STRUCTURE_MODULE);
+    }
+    for (const [lx, lz, ez] of gouttieres) poser(lx, lz, h, verre === null ? LARGEUR_GOUTTIERE_M : 0.25, EPAISSEUR_GOUTTIERE_M, ez, verre === null ? TEINTE_STRUCTURE_MODULE : METAL_CLAIR);
     for (const [lx, lz, ex, ez] of sols) poser(lx, lz, EPAISSEUR_SOL_ALLEE_M / 2, ex, EPAISSEUR_SOL_ALLEE_M, ez, TEINTE_SOL_ALLEE);
   }
   return pieces;

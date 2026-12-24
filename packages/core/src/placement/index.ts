@@ -110,6 +110,8 @@ export {
 export { lireGrilleDetail, type ExceptionDeCase, type GrilleDetail } from './grille-detail.ts';
 export { bandesContinues, contourDeSerre, dansLaSerre, empriseDeSerre, placeDansLaGrille, type BandeContinue, type EmpriseDeSerre, type PlaceDeZone } from './grille-emprise.ts';
 export { placeReduite } from './grille-regles.ts';
+// T128 : la couverture d'un bâtiment (bâche, verre, tuile, tôle, panneaux solaires).
+export { COUVERTURES_BATIMENT, COUVERTURES_SERRE, couvertureAcceptee, couverturesDe, lireCouverture, type Couverture, type CouvertureBatiment, type CouvertureSerre } from './couverture.ts';
 // T89 : la fiche « Serre ou tunnel » (valeurs par défaut, résumé, type et noms des zones).
 export {
   DEFAUTS_SERRE,
