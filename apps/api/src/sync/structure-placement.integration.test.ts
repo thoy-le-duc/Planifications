@@ -476,7 +476,8 @@ decrireAvecBase('T28s')('T28s : POST /sync/upload accepte le placement réel du 
         zone_id: null,
         supprime_le: null,
       });
-      expect(String(l?.cree_le), 'cree_le rempli par le serveur').not.toContain('2020');
+      // La date envoyée entière : « 2020 » seul sort aussi des microsecondes de l'heure du serveur.
+      expect(String(l?.cree_le), 'cree_le rempli par le serveur').not.toContain('2020-01-01');
       const h = await historique(b.id);
       expect(h).toHaveLength(1);
       expect(h[0]).toMatchObject({ ferme_id: ferme, nom_table: 'Batiment', auteur_id: theo.id, operation: 'creation', avant: null });

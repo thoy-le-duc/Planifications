@@ -215,6 +215,16 @@ decrireAvecBase('T10k')('T10k : résumé de la saisie refusée', { timeout: 60_0
     return JSON.stringify(r.rows[0]?.l ?? null);
   }
 
+  /**
+   * Sans les identifiants (UUID complets) ni les horodatages complets, tirés à chaque lancement : « 4821 » entre deux
+   * tirets d'un UUID est un mot pour `\b`. Tout ce qui n'a pas exactement cette forme reste cherché.
+   */
+  function sansAleatoire(texte: string): string {
+    return texte
+      .replace(/(?<![0-9a-f])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f])/gi, 'UUID')
+      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})/g, 'HEURE');
+  }
+
   // ── Écritures telles que le téléphone les envoie ────────────────────────────────────────────
 
   function putEvenement(donnees: Record<string, unknown>): EcritureEnvoyee {
@@ -530,7 +540,7 @@ decrireAvecBase('T10k')('T10k : résumé de la saisie refusée', { timeout: 60_0
         for (const champ of [r.saisie_type, r.saisie_culture, r.saisie_date, r.saisie_unite]) {
           expect(champ ?? '').not.toContain('portail');
         }
-        expect(await ligneQuiDescend(e.id)).not.toMatch(/portail|\b4821\b|Marie/);
+        expect(sansAleatoire(await ligneQuiDescend(e.id))).not.toMatch(/portail|\b4821\b|Marie/);
       }
     });
 
