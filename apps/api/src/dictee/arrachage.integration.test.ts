@@ -39,10 +39,10 @@ decrireAvecBase('T154')('T154 : dictée d’un arrachage', () => {
     await ajouterMembre(base.pool, moi, ferme, { role: 'gerant' });
     const q = (sql: string, p: unknown[]) => base.pool.query(sql, p);
     const contour = JSON.stringify([{ x: 85, y: 80 }, { x: 115, y: 80 }, { x: 115, y: 120 }, { x: 85, y: 120 }]);
-    const famille = randomUUID();
-    await q(`INSERT INTO famille (id, ferme_id, nom, delai_retour_minimal_ans, delai_retour_conseille_ans) VALUES ($1, NULL, 'Asparagacées', 4, 6)`, [famille]);
-    const asperge = randomUUID();
-    await q(`INSERT INTO espece (id, ferme_id, famille_id, nom, categorie, perenne, unite_recolte) VALUES ($1, NULL, $2, 'Asperge', 'legume', true, 'kg')`, [asperge, famille]);
+    // Celle de la bibliothèque commune (migration 0061) ; les homonymes : ./homonymes.integration.test.ts.
+    const [espece] = (await base.pool.query<{ id: string }>(`SELECT id FROM espece WHERE ferme_id IS NULL AND nom = 'asperge' AND supprime_le IS NULL`)).rows;
+    if (espece === undefined) throw new Error('asperge absente de la bibliothèque');
+    const asperge = espece.id;
     const planter = async (f: string, z: string, ids: readonly string[], dejaArraches: number) => {
       await q(`INSERT INTO zone (id, ferme_id, nom, type_abri, contour) VALUES ($1, $2, 'Asperges', 'plein_champ', $3::jsonb)`, [z, f, contour]);
       for (const [i, id] of ids.entries()) {
