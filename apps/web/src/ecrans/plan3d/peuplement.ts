@@ -121,7 +121,7 @@ const marche = (a: number, b: number, x: number): number => {
 };
 
 /** T146 : sur des sacs, les rangs et les touffes se resserrent. */
-const RAMASSE_HORS_SOL = 0.65;
+const RAMASSE_HORS_SOL = 0.6;
 const JEUNE_POUSSE = teinteDe(enTexte(0xa9d65c));
 const JAUNI = teinteDe(enTexte(0xc2a544));
 /** Une planche teintée par un filtre garde un peu de son relief naturel. */
@@ -199,7 +199,7 @@ export function peuplementDe(p: PlantsPlanche, v: VolumeScene, teinte: string | 
     largeurPlantM,
     croissance,
     couverture: turion ? 0.45 : plafond ? marche(0, 0.5, croissance) : Math.min(1, largeurPlantM / pas) * (g.dense ?? 1) * (1 - 0.25 * jaune),
-    largeurLoinM: plafond ? Math.max(adulte, v.largeur) : Math.max(largeurPlantM, Math.min(entreRangs, v.largeur) * (turion ? 0.7 : 0.55 + 0.45 * marche(0, 0.6, croissance))),
+    largeurLoinM: plafond ? Math.max(adulte, v.largeur) : Math.max(largeurPlantM, Math.min(entreRangs, v.largeur) * (turion ? 0.7 : 0.55 + 0.45 * marche(0, 0.6, croissance)) * (p.surelevationM > 0 ? RAMASSE_HORS_SOL : 1)),
     ...recolteVue(p, g, croissance),
     feuille: meler(naturelle, cible, voile),
     fruit: meler(teinteDe(allure.fruit), cible, voile),

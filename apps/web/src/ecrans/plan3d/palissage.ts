@@ -17,9 +17,10 @@ export interface Barres {
 
 const FIL = 0xd9dcd6;
 /** T146 : le hors-sol : des sacs clairs sur un support de métal, et l'ombre qu'il fait au sol. */
-const SAC = 0xf6f4ec;
+const SAC = 0xffffff;
 const METAL = 0x7d878e;
-const OMBRE = 0x2e2a20;
+/** Une ombre douce sur le sol clair, pas une fosse. */
+const OMBRE = 0x8d7d5c;
 
 const palissee = (p: Peuplement): boolean => p.profil === PROFIL.haie && p.silhouette !== 'mais' && p.silhouette !== 'asperge';
 /** Le fil est à hauteur de travail tant que la culture n'y est pas, puis la suit, par pas de 10 cm. */
@@ -67,7 +68,7 @@ function assembler(parEpaisseur: ReadonlyMap<number, readonly Barre[]>, angle: n
 
 /** Un sac tous les tant de mètres au moins, et le jour entre deux. */
 const PAS_SAC_M = 1.1;
-const JOUR_ENTRE_SACS_M = 0.18;
+const JOUR_ENTRE_SACS_M = 0.28;
 const SACS_MAX = 32;
 const PIEDS_MAX = 12;
 
@@ -85,7 +86,7 @@ export function barresDuSupport(v: { readonly x: number; readonly z: number; rea
     if (liste === undefined) parEpaisseur.set(epaisseur, (liste = []));
     liste.push({ x: v.x + dx * cos + dz * sin, y, z: v.z - dx * sin + dz * cos, long, couche, couleur: couleur ?? teinte, ...(section === undefined ? {} : { section }) });
   };
-  const travers = Math.min(0.75, v.largeur * 0.9);
+  const travers = Math.min(0.96, v.largeur * 1.2);
   const n = loin ? 1 : Math.min(SACS_MAX, Math.max(1, Math.floor(v.longueur / PAS_SAC_M)));
   const pas = v.longueur / n;
   for (let k = 0; k < n; k += 1) poser(travers, -v.longueur / 2 + k * pas + JOUR_ENTRE_SACS_M / 2, 0, hauteurM + 0.02, pas - JOUR_ENTRE_SACS_M, true, SAC, [0.15, travers]);
@@ -93,8 +94,9 @@ export function barresDuSupport(v: { readonly x: number; readonly z: number; rea
   for (const cote of [-0.5, 0.5]) {
     for (let k = 0; k < pieds; k += 1) poser(0.07, (k / (pieds - 1) - 0.5) * (v.longueur - 0.2), cote * travers * 0.8, 0, hauteurM - 0.06, false, METAL);
   }
-  const ombre = v.largeur * 1.5;
-  poser(ombre, -v.longueur / 2, 0, 0.03, v.longueur, true, OMBRE, [0.02, ombre]);
+  const ombre = v.largeur * 1.9;
+  // Décalée d'un côté, comme au soleil : vue de haut, elle dit que les sacs sont en l'air.
+  poser(ombre, -v.longueur / 2, v.largeur * 0.55, 0.03, v.longueur, true, OMBRE, [0.02, ombre]);
   return assembler(parEpaisseur, v.angle);
 }
 
