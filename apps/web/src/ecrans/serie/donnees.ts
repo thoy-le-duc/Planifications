@@ -29,7 +29,7 @@ const SQL = {
   zone: 'SELECT id, nom, zone_parente_id, type_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL',
   emplacement: 'SELECT * FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL',
   saison: 'SELECT id, debut, fin FROM saison WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY debut, id',
-  occupation: `SELECT o.*, COALESCE(s.espece_id, p.espece_id) AS espece_id_occupant, COALESCE(s.variete_id, p.variete_id) AS variete_id_occupant
+  occupation: `SELECT o.*, COALESCE(s.espece_id, p.espece_id) AS espece_id_occupant, COALESCE(s.variete_id, p.variete_id) AS variete_id_occupant, p.precision_date
     FROM occupation o
     LEFT JOIN serie s ON s.id = o.serie_id
     LEFT JOIN plantation p ON p.id = o.plantation_id
@@ -137,7 +137,7 @@ export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, auj
   for (const l of occupations) {
     const emplacement = parEmplacement.get(texte(l.emplacement_id));
     if (emplacement === undefined) continue;
-    const occupation = versOccupation(l, emplacement);
+    const occupation = versOccupation(l, emplacement, l.precision_date === 'annee');
     const especeId = texteOuNul(l.espece_id_occupant);
     const espece = especeId === null ? undefined : especesParId.get(especeId);
     const varieteId = texteOuNul(l.variete_id_occupant);

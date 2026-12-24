@@ -12,8 +12,8 @@ const uniques = <T>(l: readonly T[]): T[] => [...new Set(l)];
 /** Toute la planche : ses mètres, ou les pains de la gouttière. */
 const placeEntiere = (p: PlancheAPlanter): PlaceDePlantation => (p.sorte === 'gouttiere' ? { id: p.id, pains: p.nombrePains ?? 0 } : { id: p.id, longueurM: p.longueurM });
 
-/** Les conflits que ces planches auraient, une phrase chacun (moteur T03). */
-export function conflitsPlantation(planches: readonly PlancheAPlanter[], date: string): string[] {
+/** Les conflits que ces planches auraient, une phrase chacun (moteur T03). Année seule : ceux qui existent quel que soit le jour. */
+export function conflitsPlantation(planches: readonly PlancheAPlanter[], date: string, precisionDate: PrecisionDatePlantation): string[] {
   const phrases = new Map<string, string[]>();
   for (const p of planches) {
     const place = placeEntiere(p);
@@ -28,6 +28,7 @@ export function conflitsPlantation(planches: readonly PlancheAPlanter[], date: s
       prevuDu: date as DateCalendaire,
       prevuAu: DATE_SANS_FIN,
       reel: null,
+      ...(precisionDate === 'annee' ? { anneeSeule: true } : {}),
     };
     const libelles = new Map(p.occupations.map((o) => [o.occupation.id as string, o.libelle]));
     const trouves = detecterConflits(p.emplacement, [...p.occupations.map((o) => o.occupation), proposee]).filter((c) => c.occupations.includes(proposee.id));

@@ -11,7 +11,7 @@ import { dateDepuisJourAbsolu, jourAbsolu } from '../dates/index.ts';
 import type { DateCalendaire } from '../dates/index.ts';
 import { verifierExhaustif } from '../domaine/index.ts';
 import type { Emplacement, Id, Occupation, PlaceOccupee } from '../domaine/index.ts';
-import { centimetres, DATE_SANS_FIN, periodeOccupation } from './occupations.ts';
+import { centimetres, DATE_SANS_FIN, debutCertain, periodeOccupation } from './occupations.ts';
 
 export type SorteConflit = 'chevauchement' | 'surcharge' | 'depassement' | 'emplacement_inactif' | 'periode_invalide';
 
@@ -86,7 +86,7 @@ function versSegment(occupation: Occupation, rang: number): Segment {
   return {
     rang,
     id: occupation.id,
-    debut: jourAbsolu(periode.du),
+    debut: jourAbsolu(debutCertain(occupation)),
     fin: periode.au === null ? JOUR_SANS_FIN : jourAbsolu(periode.au),
     quantite: quantite(occupation.place),
     positionCm: occupation.positionM === null ? null : centimetres(occupation.positionM),

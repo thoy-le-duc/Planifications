@@ -696,6 +696,7 @@ async function verifierPlantationsFinDeLot(tx: TransactionDb, touchees: SeriesTo
     if (retiree !== undefined && plantation.valeur.supprimeLe === null) {
       return { index: retiree, refus: invalide('une planche ne se retire pas d’une plantation : elle s’arrache, ou la plantation s’annule en entier', fermeId) };
     }
+    if (occupations.rows.length === 0 && plantation.valeur.supprimeLe === null) return { index, refus: invalide('la plantation n’a aucune planche', fermeId) };
     for (const o of occupations.rows) {
       if (o.inactif && plantation.valeur.dateArrachage === null) return { index, refus: invalide('la plantation occupe un emplacement supprimé', fermeId) };
       const lecture = validerOccupationDePlantation(o.l, plantation.valeur);

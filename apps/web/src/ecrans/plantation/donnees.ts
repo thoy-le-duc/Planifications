@@ -10,6 +10,7 @@ import type { Bibliotheque, OccupationLue, PlancheLue } from '../serie/calculs.t
 
 export interface PlancheAPlanter extends PlancheLue {
   readonly surPlan: SurPlan | null;
+  readonly rang: boolean;
   /** Une plantation y est en place : hors du « reste ». */
   readonly occupee: boolean;
   readonly occupations: readonly OccupationLue[];
@@ -62,7 +63,7 @@ export async function lirePlantables(porte: PorteDonnees, fermeId: string, aujou
   return {
     planches: toutes.map((p) => {
       const occupations = bib.occupationsPar.get(p.id) ?? [];
-      return { ...p, surPlan: surPlan.get(p.id) ?? null, occupations, occupee: occupations.some(enPlace) };
+      return { ...p, rang: p.sorte === 'rang', surPlan: surPlan.get(p.id) ?? null, occupations, occupee: occupations.some(enPlace) };
     }),
   };
 }

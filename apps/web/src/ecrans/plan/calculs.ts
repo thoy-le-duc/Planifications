@@ -366,8 +366,8 @@ export function versEmplacement(l: LigneLocale): Emplacement {
   return { ...commun, sorte: l.sorte === 'rang' ? 'rang' : 'planche' };
 }
 
-/** Ligne `occupation` locale → Occupation de T01, sur son emplacement (partagé avec T12). */
-export function versOccupation(l: LigneLocale, emplacement: Emplacement): Occupation {
+/** Ligne `occupation` locale → Occupation de T01, sur son emplacement (partagé avec T12). `anneeSeule` : l'année seule de sa plantation est connue (T142). */
+export function versOccupation(l: LigneLocale, emplacement: Emplacement, anneeSeule = false): Occupation {
   const serieId = texteOuNul(l.serie_id);
   const plantationId = texteOuNul(l.plantation_id);
   const occupant: OccupantEmplacement =
@@ -392,6 +392,7 @@ export function versOccupation(l: LigneLocale, emplacement: Emplacement): Occupa
     prevuDu: texte(l.prevu_du) as DateCalendaire,
     prevuAu: texte(l.prevu_au) as DateCalendaire,
     reel: reelDu === null ? null : { du: reelDu as DateCalendaire, au: texteOuNul(l.reel_au) as DateCalendaire | null },
+    ...(anneeSeule ? { anneeSeule: true } : {}),
   };
 }
 
@@ -611,12 +612,13 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
   }
   const culture = cultures(donnees);
   const zones = parId(donnees.zone);
+  const anneeSeule = new Set(donnees.plantation.filter((p) => p.precision_date === 'annee').map((p) => p.id));
 
   function ligneEmplacement(e: LigneLocale, zoneId: string, chapelleId: string | null): LigneEmplacementPlan {
     const emplacement = versEmplacement(e);
     const placement = lirePlacement(e);
     const siennes = occupationsPar.get(emplacement.id) ?? [];
-    const occupations = siennes.map((o) => versOccupation(o, emplacement));
+    const occupations = siennes.map((o) => versOccupation(o, emplacement, anneeSeule.has(o.plantation_id ?? null)));
 
     const trouves = detecterConflits(emplacement, occupations).filter((c) => recoupe(c.du, c.au, saison));
     let conflits: ConflitPlan[] = [];

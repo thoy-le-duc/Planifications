@@ -253,7 +253,7 @@ function Formulaire({ lu: { bib, plantables }, jour, depart, message, occupe, su
   const ids = choix?.ok === true ? (choix.groupes[0] ?? []) : [];
   const retenues = ids.flatMap((id) => siennes.find((p) => p.id === id) ?? []);
   const enCause = choix?.ok === false ? choix.planches.flatMap((id) => siennes.find((p) => p.id === id)?.code ?? []) : [];
-  const conflits = date === null ? [] : conflitsPlantation(retenues, date.datePlantation);
+  const conflits = date === null ? [] : conflitsPlantation(retenues, date.datePlantation, date.precisionDate);
   const pasPlacees = nonPlacees(retenues);
 
   const espece = perennes.find((e) => e.id === especeId);

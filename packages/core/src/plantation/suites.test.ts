@@ -74,14 +74,15 @@ describe('T142 : moteurs et dates sans fin', () => {
     expect(detecterConflits(planche, [occ('s', { sorte: 'serie', serieId: 's' as Id<'Serie'> }, '2019-01-01', '2019-05-01')]).map((c) => c.sorte)).toEqual(['emplacement_inactif']);
   });
   it('année seule : un conflit seulement s’il existe quel que soit le jour de la plantation', () => {
-    const en2022 = { ...occ('a', { sorte: 'plantation', plantationId: 'p' as Id<'Plantation'> }, '2022-01-01', '9999-12-31'), anneeSeule: true as const };
+    const auJour = occ('a', { sorte: 'plantation', plantationId: 'p' as Id<'Plantation'> }, '2022-01-01', '9999-12-31');
+    const en2022: Occupation = { ...auJour, anneeSeule: true };
     const serie = (du: string, au: string) => occ('s', { sorte: 'serie', serieId: 's' as Id<'Serie'> }, du, au);
     const ouverte = { ...planche, actifDu: '2010-01-01' as DateCalendaire };
     expect(detecterConflits(ouverte, [serie('2021-10-01', '2022-03-10'), en2022])).toEqual([]);
     expect(detecterConflits(ouverte, [serie('2022-10-01', '2022-12-31'), en2022])).toEqual([]);
     expect(detecterConflits(ouverte, [serie('2022-10-01', '2023-03-10'), en2022])).toMatchObject([{ sorte: 'surcharge', du: '2022-12-31', au: '2023-03-10' }]);
     // Au jour près, la même série gêne ; plantée et arrachée la même année : pas une période inversée.
-    expect(detecterConflits(ouverte, [serie('2021-10-01', '2022-03-10'), { ...en2022, anneeSeule: undefined } as Occupation])).toHaveLength(1);
+    expect(detecterConflits(ouverte, [serie('2021-10-01', '2022-03-10'), auJour])).toHaveLength(1);
     expect(detecterConflits(ouverte, [{ ...en2022, reel: { du: '2022-01-01' as DateCalendaire, au: '2022-06-01' as DateCalendaire } }])).toEqual([]);
   });
   it('une série par-dessus : un conflit, sur la durée de la série, sans fin démesurée', () => {
