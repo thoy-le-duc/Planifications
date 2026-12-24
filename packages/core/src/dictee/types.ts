@@ -61,6 +61,12 @@ export interface PlantationProposee {
   readonly groupe: GroupePlanches;
 }
 
+/** T142 : un groupe de planches dit (« les 3 à droite », « le reste »), et la zone où il se compte. */
+export interface GroupeDansZone {
+  readonly zoneId: string;
+  readonly planches: GroupePlanches;
+}
+
 export interface ActionProposee {
   readonly type: TypeAction;
   /** Les mots compris, pour l'écran quand rien ne correspond. */
@@ -85,6 +91,10 @@ export interface ActionProposee {
   readonly problemes: readonly ProblemeDictee[];
   /** T142 : seulement pour une espèce pérenne plantée. */
   readonly plantation?: PlantationProposee;
+  /** T142 : le groupe dit pour autre chose qu'une pérenne reconnue ; l'écran le recompte si la culture change. */
+  readonly groupe?: GroupeDansZone;
+  /** T142 : l'année dite sans jour, quand elle n'a pas pu servir de date (`date_incomprise`). */
+  readonly annee?: number;
   /** T142 : les planches que nomme un problème de choix (« pas placées sur le plan »). */
   readonly planchesEnCause?: readonly string[];
 }

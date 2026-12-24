@@ -5,7 +5,7 @@ import { designes } from '@planif/core/dictee';
 import { comparerNoms, libelleDate } from '../serie/calculs.ts';
 import { ChampDate } from '../plantation/ChampDate.tsx';
 import { Codes } from '../plantation/Codes.tsx';
-import { estPlantation, jourDeSemaine, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
+import { estPlantation, jourDeSemaine, planchesPossibles, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { texteProbleme } from './textes.ts';
 
@@ -56,8 +56,7 @@ function Liste({ nom, valeur, choix, surChoix }: { readonly nom: string; readonl
 /** La zone, puis une case par planche. */
 function Planches({ ligne, donnees, surChange }: Pick<ProprietesLigneDictee, 'ligne' | 'donnees' | 'surChange'>) {
   // T142 : une plantation pérenne va aussi sur des rangs.
-  const toutes = estPlantation(donnees, ligne) ? donnees.plantables.planches : donnees.bib.planches;
-  const proposees = toutes.filter((p) => p.proposee);
+  const proposees = planchesPossibles(donnees, ligne);
   const zones = [...new Map(proposees.map((p) => [p.zoneId, { id: p.zoneId, nom: p.nomZone }])).values()].sort((a, b) => comparerNoms(a.nom, b.nom));
   const [choisie, setChoisie] = useState<string | null>(null);
   const dite = ligne.action.dit.zone === null ? [] : designes(ligne.action.dit.zone, zones, true);
@@ -88,7 +87,7 @@ function Planches({ ligne, donnees, surChange }: Pick<ProprietesLigneDictee, 'li
                   if (e.target.checked) coches.add(p.id);
                   else coches.delete(p.id);
                   // Dans l'ordre des planches ; une planche absente de ce téléphone part avec la correction.
-                  surChange({ ...lieu, emplacementIds: toutes.filter((x) => coches.has(x.id)).map((x) => x.id) });
+                  surChange({ ...lieu, emplacementIds: proposees.filter((x) => coches.has(x.id)).map((x) => x.id) });
                 }}
               />
               <span>{p.code}</span>
@@ -157,7 +156,7 @@ function Dates({ ligne, surChange, surSaisie, max }: Pick<ProprietesLigneDictee,
           id={id}
           type="date"
           max={max}
-          value={ligne.date}
+          value={ligne.anneeDite === null ? ligne.date : ''}
           onChange={(e) => {
             surSaisie();
             choisir(e.target.value);

@@ -117,6 +117,7 @@ describe('T142 : « asperches »', () => {
     expect(problemes).toContain('planche_ambigue');
     expect(codes(0)).toEqual([]);
     // Et retour : tout revient.
+    await toucher(bouton('Corriger', ligne(0)));
     await choisirCulture(0, A.asperge);
     expect([ligne(0).dataset.problemes, ligne(0).dataset.plantation, codes(0)]).toEqual(['', '2019', rangs(8, 20)]);
   });

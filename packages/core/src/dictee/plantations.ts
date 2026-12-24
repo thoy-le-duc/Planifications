@@ -6,7 +6,7 @@ import type { DateCalendaire } from '../dates/index.ts';
 import { choisirPlanches, datePlantationDe, type DatePlantation, type ErreurChoix, type GroupePlanches } from '../plantation/index.ts';
 import { dateDictee, nombre, type DateDictee } from './dates.ts';
 import { motsDe } from './noms.ts';
-import type { ActionModele, ActionProposee, FermeDictee, PlantationProposee, ProblemeDictee } from './types.ts';
+import type { ActionModele, ActionProposee, FermeDictee, ProblemeDictee, TypeAction } from './types.ts';
 
 /** L'année seule dite dans `quand` : « en 2019 », « l'année dernière », « il y a cinq ans » ; sinon null. */
 function anneeDite(quand: string, aujourdhui: string): number | null {
@@ -24,24 +24,47 @@ export interface DatePlantee extends DatePlantation {
   readonly possibles: DateDictee['possibles'];
 }
 
+/** L'année de la date retenue n'est pas celle dite à part : « hier » et « en 2025 » ne vont pas ensemble. */
+const discordante = (date: string, annee: number | null | undefined): boolean => annee != null && Number(date.slice(0, 4)) !== annee;
+
+/** Le jour dit, complété de l'année rendue à part (« le 12 mars » et 2019). */
+const quandComplet = (a: ActionModele): string => {
+  const dit = a.quand?.trim() ?? '';
+  return dit !== '' && a.annee != null && !/\d{4}/.test(dit) ? `${dit} ${String(a.annee)}` : dit;
+};
+
 /** Rien de dit sur le jour : la question est posée (une pérenne est souvent là depuis des années). */
 export function datePlantee(a: ActionModele, aujourdhui: string): DatePlantee {
   const jour = aujourdhui as DateCalendaire;
-  const juger = (d: DatePlantation): DatePlantee => (d.datePlantation > aujourdhui ? { ...d, probleme: 'date_future', possibles: [] } : { ...d, probleme: null, possibles: [d.datePlantation] });
+  const juger = (d: DatePlantation): DatePlantee =>
+    d.datePlantation > aujourdhui
+      ? { ...d, probleme: 'date_future', possibles: [] }
+      : { ...d, probleme: discordante(d.datePlantation, a.annee) ? 'date_discordante' : null, possibles: [d.datePlantation] };
   const dit = a.quand?.trim() ?? '';
   const decalage = a.decalageJours ?? null;
   const annee = dit === '' ? (decalage === null ? (a.annee ?? null) : null) : anneeDite(dit, aujourdhui);
   const seule = annee === null ? null : datePlantationDe({ annee });
   if (seule !== null) return juger(seule);
   if (dit === '' && decalage === null) return { datePlantation: jour, precisionDate: 'jour', probleme: 'date_incomprise', possibles: [] };
-  // « le 12 mars » et l'année rendue à part : ensemble.
-  const quand = dit !== '' && a.annee != null && !/\d{4}/.test(dit) ? `${dit} ${String(a.annee)}` : dit;
-  const d = dateDictee({ quand, decalageJours: decalage, temps: a.temps ?? 'passe', dejaFait: false }, jour);
+  const d = dateDictee({ quand: quandComplet(a), decalageJours: decalage, temps: a.temps ?? 'passe', dejaFait: false }, jour);
   // « mars 2019 » : le jour ne se sait pas, l'année si.
   const deRepli = d.probleme === 'date_incomprise' && a.annee != null ? datePlantationDe({ annee: a.annee }) : null;
   if (deRepli !== null) return juger(deRepli);
   if (d.probleme === null) return juger({ datePlantation: d.date, precisionDate: 'jour' });
   return { datePlantation: d.date, precisionDate: 'jour', probleme: d.probleme, possibles: d.possibles };
+}
+
+/**
+ * La date de tout le reste (série, récolte, travail) : il leur faut un jour. L'année seule est rendue
+ * (`annee`) et le jour demandé, jamais « aujourd'hui » à la place.
+ */
+export function dateAvecAnnee(a: ActionModele, aujourdhui: string, dejaFait: boolean): DateDictee & { readonly annee: number | null } {
+  const annee = a.annee ?? null;
+  const quand = quandComplet(a);
+  if (annee !== null && quand === '' && a.decalageJours == null) return { date: aujourdhui as DateCalendaire, possibles: [], probleme: 'date_incomprise', annee };
+  const d = dateDictee({ quand: quand === '' ? null : quand, decalageJours: a.decalageJours ?? null, temps: a.temps ?? null, dejaFait }, aujourdhui as DateCalendaire);
+  if (d.probleme === 'date_incomprise') return { ...d, annee };
+  return d.probleme === null && discordante(d.date, annee) ? { ...d, probleme: 'date_discordante', annee: null } : { ...d, annee: null };
 }
 
 /** Problème montré pour chaque erreur du choix des planches. */
@@ -59,64 +82,117 @@ export const PROBLEMES_CHOIX: Readonly<Record<ErreurChoix, ProblemeDictee>> = {
 export function groupeDit(a: ActionModele): GroupePlanches | 'incomplet' | null {
   const liste = (a.planches?.length ?? 0) > 0 || (a.rangs?.length ?? 0) > 0;
   const cote = a.cote ?? null;
-  const n = a.nombre ?? null;
+  // « 12 kg » rendu deux fois : c'est la quantité, pas un nombre de planches.
+  const n = cote === null && a.nombre != null && a.nombre === a.quantite ? null : (a.nombre ?? null);
   if (a.reste === true) return liste || cote !== null ? 'incomplet' : { sorte: 'reste' };
   if (cote === null && n === null) return null;
   // « 13 rangs » sans côté, « à droite » sans nombre : on ne devine pas l'autre moitié.
   return cote === null || n === null || liste ? 'incomplet' : { sorte: 'cote', cote, nombre: n };
 }
 
-type Planches = Pick<PlantationProposee, 'zoneId' | 'groupe'>;
+/**
+ * Ce que le groupe désigne : la place d'une pérenne (rangs compris ; une espèce pas encore comprise en est
+ * peut-être une), celle d'une série, ou des planches où un geste est fait.
+ */
+export type SorteGroupe = 'perenne' | 'planter' | 'autre';
+
+export function sorteGroupe(type: TypeAction, especeId: string | null, perenne: boolean): SorteGroupe {
+  if (type === 'planter') return perenne || especeId === null ? 'perenne' : 'planter';
+  return type === 'semer' ? 'planter' : 'autre';
+}
+
+interface ARepartir {
+  readonly zoneId: string;
+  readonly groupe: GroupePlanches;
+  readonly sorte: SorteGroupe;
+}
 interface Repartie {
   readonly emplacementIds: readonly string[];
   readonly probleme: ProblemeDictee | null;
   readonly enCause: readonly string[];
 }
+const bloquee = (probleme: ProblemeDictee, enCause: readonly string[] = []): Repartie => ({ emplacementIds: [], probleme, enCause });
 
 /**
- * Les planches de chaque plantation (même ordre), celles d'une zone comptées ensemble. `citees` :
- * planches nommées ailleurs dans la phrase, hors du « reste ». `incertaines` : zones où une plantation
- * désigne des planches qu'on n'a pas trouvées ; « le reste » ne s'y compte pas.
+ * Les planches de chaque groupe (même ordre), zone par zone. Ce qui se plante ou se sème prend de la
+ * place : compté ensemble, sans chevauchement. Récolter ou travailler peut revenir sur les mêmes planches.
+ * « Le reste » se compte après tout ce que la phrase désigne dans la zone ; s'il n'y a rien d'autre, il
+ * n'a de sens que pour une pérenne (ce qui n'est pas encore planté). `citees` : planches nommées ailleurs
+ * dans la phrase. `incertaines` : zones où des planches dites n'ont pas été trouvées.
  */
 export function repartir(
-  plantations: readonly Planches[],
+  groupes: readonly ARepartir[],
   emplacements: FermeDictee['emplacements'],
   options: { readonly citees?: readonly string[]; readonly incertaines?: ReadonlySet<string>; readonly droiteVers?: ReadonlyMap<string, 'nord' | 'sud'> } = {},
 ): readonly Repartie[] {
-  const resultat: Repartie[] = plantations.map(() => ({ emplacementIds: [], probleme: 'emplacement_manquant', enCause: [] }));
-  for (const zoneId of new Set(plantations.map((p) => p.zoneId))) {
-    const rangs = plantations.flatMap((p, i) => (p.zoneId === zoneId ? [i] : []));
+  const resultat: Repartie[] = groupes.map(() => bloquee('emplacement_manquant'));
+  for (const zoneId of new Set(groupes.map((g) => g.zoneId))) {
     const siens = emplacements.filter((e) => e.zoneId === zoneId);
+    const planches = siens.map((e) => ({ id: e.id, code: e.code, surPlan: e.surPlan ?? null }));
+    const occupees = siens.filter((e) => e.occupee === true).map((e) => e.id);
+    const citees = new Set((options.citees ?? []).filter((id) => siens.some((e) => e.id === id)));
     const vers = options.droiteVers?.get(zoneId);
-    const groupes = rangs.flatMap((i) => plantations[i]?.groupe ?? []);
-    const r = choisirPlanches(
-      siens.map((e) => ({ id: e.id, code: e.code, surPlan: e.surPlan ?? null })),
-      groupes,
-      { occupees: [...siens.filter((e) => e.occupee === true).map((e) => e.id), ...(options.citees ?? [])], ...(vers === undefined ? {} : { droiteVers: vers }) },
-    );
-    rangs.forEach((i, k) => {
-      if (!r.ok) resultat[i] = { emplacementIds: [], probleme: PROBLEMES_CHOIX[r.erreur], enCause: r.planches };
-      else if (options.incertaines?.has(zoneId) === true && groupes[k]?.sorte === 'reste') resultat[i] = { emplacementIds: [], probleme: 'planche_inconnue', enCause: [] };
-      else resultat[i] = { emplacementIds: r.groupes[k] ?? [], probleme: null, enCause: [] };
+    const choisir = (g: readonly GroupePlanches[], prises: readonly string[]) => choisirPlanches(planches, g, { occupees: prises, ...(vers === undefined ? {} : { droiteVers: vers }) });
+    const ici = groupes.flatMap((g, i) => (g.zoneId === zoneId ? [{ i, ...g }] : []));
+    // Une série ne se met pas sur un rang : là où il y en a, « les 3 à droite » se compte de deux façons.
+    const rangs = siens.some((e) => e.rang === true);
+    const comptables = ici.filter((g) => {
+      if (rangs && g.sorte !== 'perenne') resultat[g.i] = bloquee('planche_ambigue');
+      return !(rangs && g.sorte !== 'perenne');
     });
+    let incertaine = options.incertaines?.has(zoneId) === true;
+    const estReste = (g: ARepartir): boolean => g.groupe.sorte === 'reste';
+
+    for (const g of comptables.filter((x) => x.sorte === 'autre' && !estReste(x))) {
+      const r = choisir([g.groupe], []);
+      if (r.ok) for (const id of r.groupes[0] ?? []) citees.add(id);
+      else incertaine = true;
+      resultat[g.i] = r.ok ? { emplacementIds: r.groupes[0] ?? [], probleme: null, enCause: [] } : bloquee(PROBLEMES_CHOIX[r.erreur], r.planches);
+    }
+
+    const places = comptables.filter((g) => g.sorte !== 'autre');
+    const seul = citees.size === 0 && !places.some((g) => !estReste(g));
+    const plantes = places.filter((g) => {
+      if (seul && estReste(g) && g.sorte === 'planter') resultat[g.i] = bloquee('planche_ambigue');
+      return !(seul && estReste(g) && g.sorte === 'planter');
+    });
+    if (plantes.length > 0) {
+      const r = choisir(plantes.map((g) => g.groupe), [...occupees, ...citees]);
+      plantes.forEach((g, k) => {
+        if (!r.ok) resultat[g.i] = bloquee(PROBLEMES_CHOIX[r.erreur], r.planches);
+        else if (incertaine && estReste(g)) resultat[g.i] = bloquee('planche_inconnue');
+        else {
+          const ids = r.groupes[k] ?? [];
+          resultat[g.i] = { emplacementIds: ids, probleme: null, enCause: [] };
+          for (const id of ids) citees.add(id);
+        }
+      });
+      if (!r.ok) incertaine = true;
+    }
+
+    for (const g of comptables.filter((x) => x.sorte === 'autre' && estReste(x))) {
+      const r = incertaine || citees.size === 0 ? null : choisir([g.groupe], [...citees]);
+      resultat[g.i] = r === null ? bloquee('planche_ambigue') : r.ok ? { emplacementIds: r.groupes[0] ?? [], probleme: null, enCause: [] } : bloquee(PROBLEMES_CHOIX[r.erreur], r.planches);
+    }
   }
   return resultat;
 }
 
-/** Les plantations d'une phrase, réparties ensemble ; les autres actions intactes. */
-export function repartirActions(actions: readonly ActionProposee[], emplacements: FermeDictee['emplacements'], ignorees: ReadonlySet<ActionProposee>): readonly ActionProposee[] {
-  const deplantation = actions.flatMap((a) => (a.plantation === undefined || ignorees.has(a) ? [] : [{ a, p: a.plantation }]));
+/** Les groupes d'une phrase, répartis ensemble ; les autres actions intactes. */
+export function repartirActions(actions: readonly ActionProposee[], ferme: FermeDictee, ignorees: ReadonlySet<ActionProposee>): readonly ActionProposee[] {
+  const perennes = new Set(ferme.especes.filter((e) => e.perenne === true).map((e) => e.id));
+  const groupes = actions.flatMap((a) => {
+    const g = a.plantation === undefined ? a.groupe : { zoneId: a.plantation.zoneId, planches: a.plantation.groupe };
+    return g === undefined || ignorees.has(a) ? [] : [{ a, zoneId: g.zoneId, groupe: g.planches, sorte: sorteGroupe(a.type, a.especeId, a.especeId !== null && perennes.has(a.especeId)) }];
+  });
   const incertaines = new Set([...ignorees].flatMap((a) => (a.plantation === undefined ? [] : [a.plantation.zoneId])));
-  const citees = actions.filter((a) => a.plantation === undefined).flatMap((a) => a.emplacementIds);
-  const parties = repartir(deplantation.map(({ p }) => p), emplacements, { citees, incertaines });
+  const citees = actions.filter((a) => a.plantation === undefined && a.groupe === undefined).flatMap((a) => a.emplacementIds);
+  const parties = repartir(groupes, ferme.emplacements, { citees, incertaines });
   return actions.map((a) => {
-    const partie = parties[deplantation.findIndex((x) => x.a === a)];
+    const partie = parties[groupes.findIndex((x) => x.a === a)];
     if (partie === undefined) return a;
-    return {
-      ...a,
-      emplacementIds: partie.emplacementIds,
-      problemes: partie.probleme === null || a.problemes.includes(partie.probleme) ? a.problemes : [...a.problemes, partie.probleme],
-      ...(partie.enCause.length === 0 ? {} : { planchesEnCause: partie.enCause }),
-    };
+    // Le lieu se lit avant la date, comme pour les autres actions.
+    const lieu = partie.probleme === null || a.problemes.includes(partie.probleme) ? [] : [partie.probleme];
+    return { ...a, emplacementIds: partie.emplacementIds, problemes: [...a.problemes, ...lieu], ...(partie.enCause.length === 0 ? {} : { planchesEnCause: partie.enCause }) };
   });
 }

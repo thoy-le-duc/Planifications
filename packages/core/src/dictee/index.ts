@@ -4,16 +4,14 @@
  * manque ou se lit de deux façons est signalé (`problemes`), l'écran le fait corriger. Pur.
  * Contrat : ./test/contrat.ts.
  */
-import type { DateCalendaire } from '../dates/index.ts';
-import { dateDictee } from './dates.ts';
 import { designes, motsDe } from './noms.ts';
-import { datePlantee, groupeDit, repartirActions } from './plantations.ts';
+import { dateAvecAnnee, datePlantee, groupeDit, repartirActions } from './plantations.ts';
 import { lireReponse } from './schema.ts';
 import type { ActionModele, ActionProposee, ContexteDictee, FermeDictee, ProblemeDictee, ResultatProposition } from './types.ts';
 
 export { designes, motsDe } from './noms.ts';
 export { lundiApres } from './dates.ts';
-export { PROBLEMES_CHOIX, repartir } from './plantations.ts';
+export { PROBLEMES_CHOIX, repartir, sorteGroupe, type SorteGroupe } from './plantations.ts';
 export * from './types.ts';
 
 type Emplacement = FermeDictee['emplacements'][number];
@@ -173,14 +171,16 @@ function verifierPlantation(a: ActionModele, c: Culture, ferme: FermeDictee, con
 }
 
 function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, contexte: ContexteDictee): ActionProposee {
-  const l = lieuDit(a, c, ferme, contexte.ici);
-  const d = dateDictee(
-    { quand: dit(a.quand), decalageJours: a.decalageJours ?? null, temps: a.temps ?? null, dejaFait: a.type === 'recolter' || a.type === 'fait' },
-    contexte.aujourdhui as DateCalendaire,
-  );
+  // T142 : « les 3 à droite », « le reste » : la zone d'abord ; les planches se comptent sur toute la phrase (`repartirActions`).
+  const groupe = groupeDit(a);
+  const ici = groupe === null ? contexte.ici : (ferme.emplacements.find((e) => e.id === contexte.ici)?.zoneId ?? contexte.ici);
+  const l = lieuDit(groupe === null ? a : { ...a, planches: null, rangs: null }, c, ferme, ici);
+  const zoneId = l.emplacements[0]?.zoneId;
+  const d = dateAvecAnnee(a, contexte.aujourdhui, a.type === 'recolter' || a.type === 'fait');
   const quantite = a.quantite ?? null;
   const problemes: ProblemeDictee[] = [...c.problemes];
   if (l.probleme !== null) problemes.push(l.probleme);
+  else if (groupe === 'incomplet') problemes.push('planche_ambigue');
   if (a.type === 'recolter' && quantite === null) problemes.push('quantite_manquante');
   if (d.probleme !== null) problemes.push(d.probleme);
   return {
@@ -188,7 +188,7 @@ function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, context
     dit: { espece: dit(a.espece), variete: dit(a.variete), zone: dit(a.zone), quand: dit(a.quand) },
     especeId: c.especeId,
     varieteId: c.varieteId,
-    emplacementIds: [...new Set([...l.emplacements].sort(parNumero).map((e) => e.id))],
+    emplacementIds: groupe !== null ? [] : [...new Set([...l.emplacements].sort(parNumero).map((e) => e.id))],
     date: d.date,
     ...(d.probleme === null ? {} : { datesPossibles: d.possibles }),
     quantite,
@@ -197,6 +197,8 @@ function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, context
     temps: a.temps ?? null,
     semis: a.semis ?? null,
     problemes,
+    ...(groupe === null || groupe === 'incomplet' || zoneId === undefined || l.probleme !== null ? {} : { groupe: { zoneId, planches: groupe } }),
+    ...(d.annee === null ? {} : { annee: d.annee }),
   };
 }
 
@@ -204,15 +206,17 @@ function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, context
 export function verifierProposition(brut: unknown, ferme: FermeDictee, contexte: ContexteDictee): ResultatProposition {
   const actions = lireReponse(brut);
   if (actions === null) return { ok: false, erreur: 'hors_schema' };
-  // Les rangs ne servent qu'aux pérennes : pour le reste, ce sont les planches et les gouttières, comme avant.
+  // Les rangs ne servent qu'aux pérennes (et à une espèce pas comprise, qui en est peut-être une) : pour le reste, les planches et les gouttières.
   const sansRangs = { ...ferme, emplacements: ferme.emplacements.filter((e) => e.rang !== true) };
   const ignorees = new Set<ActionProposee>();
   const proposees = actions.map((a) => {
     const c = culture(a, ferme);
-    if (a.type !== 'planter' || ferme.especes.find((e) => e.id === c.especeId)?.perenne !== true) return verifierAction(a, c, sansRangs, contexte);
+    if (a.type !== 'planter' || ferme.especes.find((e) => e.id === c.especeId)?.perenne !== true) {
+      return verifierAction(a, c, a.type === 'planter' && c.especeId === null ? ferme : sansRangs, contexte);
+    }
     const { action, aRepartir } = verifierPlantation(a, c, ferme, contexte);
     if (!aRepartir) ignorees.add(action);
     return action;
   });
-  return { ok: true, actions: repartirActions(proposees, ferme.emplacements, ignorees) };
+  return { ok: true, actions: repartirActions(proposees, ferme, ignorees) };
 }

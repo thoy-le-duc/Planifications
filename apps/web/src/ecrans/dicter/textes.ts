@@ -44,7 +44,7 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
     case 'planche_inconnue':
       return 'Une des planches dites n’existe pas ici : cochez les bonnes.';
     case 'planche_ambigue':
-      return 'Ce nom désigne plusieurs planches : choisissez la zone et la planche.';
+      return 'Quelles planches exactement ? Choisissez la zone, puis cochez-les.';
     case 'rangs_sans_planche':
       return 'Cette culture a plusieurs rangs par planche : « rang » ne dit pas quelle planche. Cochez-la.';
     case 'rangs_est_ouest':
