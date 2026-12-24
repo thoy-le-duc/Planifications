@@ -4,9 +4,9 @@
 
 **Dépend de** : T149. **Critique** : comptes, isolement, données personnelles.
 
-**À préciser** : l'accord de Théophane sur les limites ci-dessous, et l'information préalable de ses salariés (à vérifier avec son conseil : c'est de la géolocalisation de salariés).
+**Réponse de Théophane (24 décembre)** : l'équipe, c'est aussi lui, son frère et son père ; chacun le saura en utilisant l'application. L'information se fait donc dans l'appli, avant tout partage (règle 2).
 
-## Règles proposées
+## Règles
 
 1. Un point par personne avec l'heure de la dernière position (« il y a 4 min »), seulement entre « Je commence » et « J'ai fini ».
 2. La personne l'accepte sur son téléphone, voit quand elle est visible, coupe d'un tap.
