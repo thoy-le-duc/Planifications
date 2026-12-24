@@ -81,6 +81,24 @@
       "delaiRetourMinAnnees": 3,
       "delaiRetourConseilleAnnees": 4,
       "remarque": "Fraisier. En pleine terre, ne pas replanter au même endroit avant 3 à 4 ans ; en hors-sol (gouttières, pains de substrat), pas de rotation."
+    },
+    {
+      "nom": "Asparagacées",
+      "delaiRetourMinAnnees": 8,
+      "delaiRetourConseilleAnnees": 10,
+      "remarque": "Asperge. Délais validés par Théophane (Q17, 2026-09-30)."
+    },
+    {
+      "nom": "Paeoniacées",
+      "delaiRetourMinAnnees": 5,
+      "delaiRetourConseilleAnnees": 8,
+      "remarque": "Pivoine. Délais validés par Théophane (Q17, 2026-09-30), peu sûrs."
+    },
+    {
+      "nom": "Actinidiacées",
+      "delaiRetourMinAnnees": 0,
+      "delaiRetourConseilleAnnees": 0,
+      "remarque": "Kiwi. Liane pérenne, hors rotation (Q17) : 0 / 0, jamais d'alerte."
     }
   ],
   "especes": [
@@ -299,6 +317,27 @@
       "famille": "Rosacées",
       "categorie": "petit_fruit",
       "uniteRecolte": "kg"
+    },
+    {
+      "nom": "asperge",
+      "famille": "Asparagacées",
+      "categorie": "legume",
+      "uniteRecolte": "kg",
+      "perenne": true
+    },
+    {
+      "nom": "kiwi",
+      "famille": "Actinidiacées",
+      "categorie": "fruit",
+      "uniteRecolte": "kg",
+      "perenne": true
+    },
+    {
+      "nom": "pivoine",
+      "famille": "Paeoniacées",
+      "categorie": "fleur",
+      "uniteRecolte": "botte",
+      "perenne": true
     }
   ],
   "itineraires": [
