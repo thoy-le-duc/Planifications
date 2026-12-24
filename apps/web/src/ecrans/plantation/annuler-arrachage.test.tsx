@@ -117,6 +117,43 @@ describe('T154 : annuler un arrachage bien après', () => {
   });
 });
 
+describe('T154 (contre-relecture) : deux plantations de la même phrase ne se réunissent jamais', () => {
+  /** « … en 2019, le reste en 2019 » : A-01 à A-03 (300 plants, `id`), puis A-04 et A-05 (200), saisies à 40 ms près. */
+  async function deuxPlantations(): Promise<string> {
+    const p = ordresPlantation(FERME, { especeId: A.asperge, varieteId: null, nombrePlants: 200, datePlantation: '2019-01-01' as never, precisionDate: 'annee', emplacements: [3, 4].map((i) => ({ id: rang(i), longueurM: 30 })) });
+    await b.porte.ecrireEnsemble(p.ordres);
+    return p.id;
+  }
+  const lue = (p: string) => b.base.lireDirect<Ligne>('SELECT id, date_plantation, nombre_plants, date_arrachage, supprime_le FROM plantation WHERE id = ?', [p])[0];
+  const planches = (p: string) => occupations().filter((o) => o.plantation_id === p).map((o) => o.emplacement_id);
+
+  it('la seconde arrachée en entier puis rouverte : elle garde ses rangs et ses 200 plants, la première ne bouge pas', async () => {
+    const seconde = await deuxPlantations();
+    const avant = [lue(id), lue(seconde), planches(id), planches(seconde)];
+    await b.porte.ecrireEnsemble((await preparerArrachages(b.porte, [{ plantationId: seconde, date: ARRACHAGE, emplacementIds: [rang(3), rang(4)] }])).ordres);
+    const f = await ouvrir(3, 'Annuler l’arrachage', 'annuler-arrachage');
+    await toucher(bouton('Oui, annuler l’arrachage', f));
+    await attendre(() => occupations().every((o) => o.reel_au === null), 'rouverte');
+    expect([lue(id), lue(seconde), planches(id), planches(seconde)]).toEqual(avant);
+  });
+
+  it('corriger l’année : l’autre est montrée avec ses planches et ses plants, rien de coché ; elle ne suit que cochée', async () => {
+    const seconde = await deuxPlantations();
+    const f = await ouvrir(1, 'Corriger', 'corriger-plantation');
+    await remplir(champ('Année de plantation', f), '2020');
+    const autres = zone('plantations-semblables');
+    for (const dit of ['A-04', 'A-05', '200 plants']) expect(texte(autres)).toContain(dit);
+    const cases = [...(autres?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])];
+    expect(cases.map((c) => c.checked)).toEqual([false]);
+    b.remiseAZero();
+    await toucher(cases[0] ?? conteneur);
+    await toucher(bouton('Enregistrer la correction', f));
+    await attendre(() => lue(id)?.date_plantation === '2020-01-01', 'corrigée');
+    expect(b.transactions()).toBe(1);
+    expect([lue(seconde)?.date_plantation, lue(seconde)?.nombre_plants, lue(id)?.nombre_plants]).toEqual(['2020-01-01', 200, 300]);
+  });
+});
+
 describe('T154 : corriger la date d’arrachage', () => {
   it('les planches suivent ; à venir, avant la plantation ou sur la culture suivante : bloqué', async () => {
     await arracher([0]);
