@@ -173,6 +173,7 @@ export function preparerImport(plan: PlanPrepare, posee: PlanPose, nouvelId: () 
       largeurM: b.largeurM,
       hauteurM: b.hauteurM,
       zoneId: idDe(b.zone),
+      couverture: b.couverture ?? null,
       nouveau: true,
       ligne: { ...grille },
     };

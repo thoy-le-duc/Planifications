@@ -31,7 +31,7 @@ Dans tous les cas, le plan se pose en entier, puis on retire ce qui est déjà d
   "batiments": [
     { "ref": "b1", "nom": "Serre A", "type": "serre_chapelle", "x": 60, "y": 30, "longueurM": 120, "largeurM": 57.6,
       "hauteurM": 6, "orientationDeg": 90, "zone": "z1",
-      "grille": { "nb_chapelles": 6, "nb_troncons": 3, "largeur_allee_m": 4.7 } }
+      "grille": { "nb_chapelles": 6, "nb_troncons": 3, "largeur_allee_m": 4.7 }, "couverture": "verre_solaire" }
   ],
   "zones": [
     { "ref": "z1", "nom": "Serre A", "typeAbri": "serre", "contour": [[0,0],[120,0],[120,57.6],[0,57.6]] },
@@ -74,6 +74,7 @@ Racine : `format` (toujours `"planifications/plan"`), `version` (toujours `1`), 
 | | `orientationDeg` | oui | 0 à 360 |
 | | `zone` | non | `ref` de la zone abritée ; une zone n'a qu'un bâtiment |
 | | `grille` | non | `{ nb_chapelles: 1 à 100, nb_troncons: 1 à 50, largeur_allee_m: 0 à 500 }`, entiers pour les deux premiers |
+| | `couverture` | non | serre (`serre_tunnel`, `serre_chapelle`) : `bache`, `verre`, `verre_solaire` (un pan de panneaux solaires, un pan de verre) ; autre bâtiment : `tuile`, `tole_rouge`, `tole_grise`, `solaire` ; absente ou `null` : non précisée, l'aspect habituel. Une valeur inconnue, ou qui ne va pas avec le type, fait refuser le fichier |
 | Zone | `ref` | oui | texte unique parmi les zones |
 | | `nom` | oui | texte, différent des zones déjà présentes dans la ferme (casse et espaces autour ignorés) |
 | | `typeAbri` | non | `plein_champ`, `tunnel`, `serre`, `hors_sol` |

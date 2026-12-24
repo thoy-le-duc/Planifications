@@ -144,6 +144,8 @@ export const COLONNES_STRUCTURE: Readonly<Record<TableEcrite, readonly string[]>
     'largeur_allee_m',
     // T127 : texte JSON ; un téléphone d'avant ne l'envoie pas, la valeur en base est gardée.
     'grille_detail',
+    // T128 : pas envoyée par un téléphone d'avant, la valeur en base est alors gardée.
+    'couverture',
     'supprime_le',
   ],
   // T57 : l'adresse Modbus (phase 3) n'est pas écrite par le téléphone.
@@ -503,6 +505,8 @@ const LIRE: Readonly<Record<TableEcrite, (lire: Lecteurs, id: string, entree: Li
     type: lire.choix('type', TYPES_BATIMENT),
     // T127 : le détail de la grille, lu du texte reçu puis validé avec les trois nombres ; nul pour une grille simple.
     grille_detail: null,
+    // T128 : vérifiée avec le type par le cœur, qui l'omet quand elle est nulle.
+    couverture: null,
     ...placement(validerPlacement({ table: 'batiment', ligne: { ...entree, grille_detail: lire.grilleDetail('grille_detail') } })),
     zone_id: lire.id('zone_id', false),
   }),

@@ -13,7 +13,7 @@
  * N'importe pas le morceau de l'éditeur : des types, React et le cœur.
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
-import { depuisRepereZone, lireGrilleDetail, regrouperEnModule, versRepereZone, type BatimentPourModule, type ModuleCree, type RepereZone, type ZonePourModule } from '@planif/core/placement';
+import { depuisRepereZone, lireCouverture, lireGrilleDetail, regrouperEnModule, versRepereZone, type BatimentPourModule, type ModuleCree, type RepereZone, type ZonePourModule } from '@planif/core/placement';
 import type { EquipementAbri, TypeAbri } from '@planif/core';
 import { equipementsDeZone, validerEquipementsAbri, type ZoneAbri } from '@planif/core/abris';
 import type { ChangementPlacement, PorteDonnees } from '@planif/sync';
@@ -54,7 +54,7 @@ export async function lireFermePourRegrouper(porte: Pick<PorteDonnees, 'lire'>, 
   const lire = (sql: string): Promise<Ligne[]> => porte.lire<Ligne>(sql, [fermeId]);
   const [batiments, zones, emplacements, assolements, etatsAbri] = await Promise.all([
     lire(
-      `SELECT id, nom, type, centre_x_m, centre_y_m, orientation_deg, longueur_m, largeur_m, hauteur_m, nb_chapelles, nb_troncons, largeur_allee_m, grille_detail, zone_id
+      `SELECT id, nom, type, centre_x_m, centre_y_m, orientation_deg, longueur_m, largeur_m, hauteur_m, nb_chapelles, nb_troncons, largeur_allee_m, grille_detail, couverture, zone_id
          FROM batiment WHERE ferme_id = ? AND supprime_le IS NULL AND type IN ('serre_tunnel', 'serre_chapelle') AND nb_chapelles IS NOT NULL ORDER BY nom, id`,
     ),
     lire('SELECT id, nom, zone_parente_id, chapelle_debut, chapelle_fin, troncon, type_abri, equipements_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY id'),
@@ -85,6 +85,7 @@ export async function lireFermePourRegrouper(porte: Pick<PorteDonnees, 'lire'>, 
         nbTroncons: nombre(b.nb_troncons),
         largeurAlleeM: nombre(b.largeur_allee_m),
         ...(detail === null ? {} : { grilleDetail: detail }),
+        couverture: lireCouverture('serre_chapelle', b.couverture),
         zoneId: texte(b.zone_id),
       },
     ];
@@ -198,6 +199,7 @@ export function changementsDuModule(ferme: FermePourRegrouper, r: ModuleCree, in
         nb_troncons: b.nbTroncons,
         largeur_allee_m: b.largeurAlleeM,
         ...(b.grilleDetail == null ? {} : { grille_detail: b.grilleDetail }),
+        ...(b.couverture == null ? {} : { couverture: lireCouverture('serre_chapelle', b.couverture) }),
       },
     },
   ];

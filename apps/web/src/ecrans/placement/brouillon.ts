@@ -76,6 +76,7 @@ function changementBatiment(avant: Batiment | undefined, b: Batiment): { readonl
   if (avant === undefined || !memeM(avant.centre.y, b.centre.y)) v.centre_y_m = arrondiM(b.centre.y);
   if (avant === undefined || !memeCap(avant.orientationDeg, b.orientationDeg)) v.orientation_deg = arrondiDeg(b.orientationDeg);
   if (b.zoneId !== (avant?.zoneId ?? null)) v.zone_id = b.zoneId;
+  if ((b.couverture ?? null) !== (avant?.couverture ?? null)) v.couverture = b.couverture ?? null;
   return { valeurs: v, change: avant === undefined || Object.keys(v).length > 0 };
 }
 

@@ -49,6 +49,8 @@ const COLONNES_BATIMENT = [
   'largeur_allee_m',
   // T127 : sa forme détaillée, en texte JSON sur le téléphone.
   'grille_detail',
+  // T128 : la couverture (facultative), règle du cœur avec le type.
+  'couverture',
 ] as const;
 type ColonneBatiment = (typeof COLONNES_BATIMENT)[number];
 const estColonneBatiment = (c: string): c is ColonneBatiment => (COLONNES_BATIMENT as readonly string[]).includes(c);

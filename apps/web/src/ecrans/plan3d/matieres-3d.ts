@@ -77,7 +77,7 @@ const SOL_FIN = sol(true);
 const SOL_SIMPLE = sol(false);
 
 /** La couleur du ciel que la bâche renvoie : partagée, mise à jour avec la lumière. */
-const CIEL_REFLETE = { value: new Color(1, 1, 1) };
+export const CIEL_REFLETE = { value: new Color(1, 1, 1) };
 export function fixerCielReflete(couleur: Color, force: number): void {
   CIEL_REFLETE.value.copy(couleur).multiplyScalar(force);
 }

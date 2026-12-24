@@ -33,6 +33,7 @@ import type {
   UniteFertilisant,
   UniteRecolte,
 } from '@planif/core';
+import type { CouvertureBatiment, CouvertureSerre } from '@planif/core/placement';
 
 /** Liste non vide sans valeur manquante : `Manquantes` doit être `never`. */
 type Complete<T extends string, L extends readonly T[]> = [Exclude<T, L[number]>] extends [never]
@@ -45,6 +46,10 @@ function toutes<T extends string>() {
 
 export const TYPES_ABRI = toutes<TypeAbri>()(['plein_champ', 'tunnel', 'serre', 'hors_sol']);
 export const TYPES_BATIMENT = toutes<TypeBatiment>()(['serre_tunnel', 'serre_chapelle', 'hangar', 'local', 'chambre_froide', 'magasin', 'autre']);
+/** T128 : les types de serre, et les couvertures de chaque sorte de bâtiment (nulle : non précisée). */
+export const TYPES_SERRE = ['serre_tunnel', 'serre_chapelle'] as const satisfies readonly TypeBatiment[];
+export const COUVERTURES_SERRE = toutes<CouvertureSerre>()(['bache', 'verre', 'verre_solaire']);
+export const COUVERTURES_BATIMENT = toutes<CouvertureBatiment>()(['tuile', 'tole_rouge', 'tole_grise', 'solaire']);
 /** T61 : sortes d'un point du plan. */
 export const SORTES_POINT_PLAN = toutes<SortePointPlan>()(['point_eau', 'repere']);
 /** T133 : natures d'un chemin (nulle : chemin). */

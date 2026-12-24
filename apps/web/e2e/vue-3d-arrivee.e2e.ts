@@ -221,6 +221,16 @@ test(`T135 : ferme-240, vue au repos, CPU ×${String(RALENTISSEMENT_CPU)} : l’
   expect(r.script, `script d’un seul tenant (${r.source})`).toBeLessThanOrEqual(SCRIPT_MAX_MS);
 });
 
+// T128 : huit serres en verre et panneaux, un hangar solaire : la toiture remplace la bâche, sans long script.
+test(`T128 : ferme-240 en verre, vue au repos, CPU ×${String(RALENTISSEMENT_CPU)} : l’arrivée des toitures ne bloque pas l’écran`, async ({ page }) => {
+  test.setTimeout(DELAI_AMORCAGE_MS + 300_000);
+  await amorcer(page, 'ferme-240&couverture=verre_solaire');
+  const releves: Releve[] = [];
+  for (let i = 0; i < OUVERTURES; i += 1) releves.push(await arrivee(page, false));
+  console.log(`arrivée des toitures (ferme-240 en verre) : ${releves.map(dire).join(' | ')}`);
+  expect(mediane(releves.map((r) => r.script)), 'script d’un seul tenant, médiane des trois ouvertures').toBeLessThanOrEqual(SCRIPT_MAX_MS);
+});
+
 test(`T135 : le morceau arrive pendant la lecture, CPU ×${String(RALENTISSEMENT_CPU)} : ${String(IMAGE_MOYENNE_MAX_MS)} ms au plus par semaine en moyenne`, async ({ page }) => {
   test.setTimeout(DELAI_AMORCAGE_MS + 180_000);
   await amorcer(page, 't07-place');

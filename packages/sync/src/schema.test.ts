@@ -147,6 +147,8 @@ describe('schéma local', () => {
       largeur_allee_m: 'reel',
       // T127 : la forme détaillée d'une grande serre (texte JSON).
       grille_detail: 'texte',
+      // T128 : la couverture du bâtiment.
+      couverture: 'texte',
       cree_le: 'texte',
       modifie_le: 'texte',
       supprime_le: 'texte',

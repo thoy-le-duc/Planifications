@@ -1,5 +1,5 @@
 /**
- * T135 — la ferme animée se pose pièce par pièce (routes, décor, état des serres, puis véhicules et éclairages) : un seul nouveau
+ * T135 — la ferme animée se pose pièce par pièce (toits en verre, routes, décor, état des serres, puis véhicules et éclairages) : un seul nouveau
  * maillage par image, et seulement quand la carte graphique a fini d'en compiler les programmes. Posées ensemble, leur première image retenait
  * l'écran un quart de seconde sur un téléphone, plus que le calcul des trajets.
  */
@@ -11,6 +11,8 @@ import { auCalme } from './calme.ts';
 import { Decor3d } from './Decor3d.tsx';
 import type { AuRepos } from './preparation-ferme.ts';
 import type { Scene } from './scene.ts';
+import { aUneToiture } from './toiture.ts';
+import { Toiture3d } from './Toiture3d.tsx';
 import { Vivante } from './Vivante.tsx';
 import { Voirie3d } from './Voirie3d.tsx';
 
@@ -158,15 +160,22 @@ export interface ProprietesFermeAnimee extends ProprietesAnimation3d {
   /** Les trajets et les éclairages sont prêts. */
   readonly prete: boolean;
   readonly auRepos: AuRepos;
+  /** T128 : filtre « Serres » et planche choisie, pour les toits en verre. */
+  readonly couleurs?: ReadonlyMap<string, string> | null;
+  readonly plancheChoisie?: boolean;
+  /** T128 : les toits en verre sont à l'écran, ou n'y sont plus : la vue retire ou remet la bâche. */
+  readonly surToiture?: (montree: boolean) => void;
   /** Les véhicules et les éclairages sont à l'écran, ou n'y sont plus : la vue ne les annonce qu'alors. */
   readonly surAnimation?: (montree: boolean) => void;
 }
 
-export function FermeAnimee({ scene, semaine = 0, abris, etats, belle, prete, auRepos: auxTempsLibres, surAnimation, ...animation }: ProprietesFermeAnimee): ReactElement {
+export function FermeAnimee({ scene, semaine = 0, abris, etats, belle, prete, auRepos: auxTempsLibres, couleurs = null, plancheChoisie = false, surToiture, surAnimation, ...animation }: ProprietesFermeAnimee): ReactElement {
   const auRepos = useTempsCalmes(auxTempsLibres, semaine, animation.suspendu);
   const [directe] = useState(() => posees.has(scene));
+  const [toiturePosee, setToiturePosee] = useState(directe);
   const [animationPosee, setAnimationPosee] = useState(directe);
   const pieces: readonly (ReactElement | null)[] = [
+    aUneToiture(abris.batiments) ? <Toiture3d key="toiture" batiments={abris.batiments} couleurs={couleurs} plancheChoisie={plancheChoisie} belle={belle} /> : null,
     (scene.chemins ?? []).length > 0 ? <Voirie3d key="voirie" scene={scene} belle={belle} /> : null,
     <Decor3d key="decor" scene={scene} belle={belle} />,
     etats ? <Vivante key="vivante" serres={abris.batiments} nuit={animation.nuit} /> : null,
@@ -185,6 +194,14 @@ export function FermeAnimee({ scene, semaine = 0, abris, etats, belle, prete, au
   const surPosee = useCallback(() => {
     setAvancee((a) => ({ ...a, posee: true }));
   }, []);
+  const surToiturePosee = useCallback((montree: boolean) => {
+    setToiturePosee(montree);
+    surPosee();
+  }, [surPosee]);
+  useLayoutEffect(() => {
+    surToiture?.(toiturePosee);
+    return () => surToiture?.(false);
+  }, [toiturePosee, surToiture]);
   const surAnimationPosee = useCallback((montree: boolean) => {
     setAnimationPosee(montree);
     surPosee();
@@ -197,7 +214,7 @@ export function FermeAnimee({ scene, semaine = 0, abris, etats, belle, prete, au
   return (
     <>
       {pieces.slice(0, ouvertes).map((p) => p !== null && (
-        <Piece key={p.key} directe={directe} auRepos={auRepos} surPosee={p.key === 'animation' ? surAnimationPosee : surPosee}>
+        <Piece key={p.key} directe={directe} auRepos={auRepos} surPosee={p.key === 'toiture' ? surToiturePosee : p.key === 'animation' ? surAnimationPosee : surPosee}>
           {p}
         </Piece>
       ))}

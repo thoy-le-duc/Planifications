@@ -414,6 +414,13 @@
       "when": 1798035077823,
       "tag": "0058_chemin_nature",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798045465657,
+      "tag": "0059_batiment_couverture",
+      "breakpoints": true
     }
   ]
 }

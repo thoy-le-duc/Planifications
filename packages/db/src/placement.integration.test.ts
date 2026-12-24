@@ -57,6 +57,7 @@ const VIOLATION_UNICITE = '23505';
 const COLONNES_BATIMENT = [
   'centre_x_m',
   'centre_y_m',
+  'couverture',
   'cree_le',
   'ferme_id',
   'grille_detail',
@@ -213,6 +214,7 @@ decrireAvecBase('T28a : placement en base (PostgreSQL)', { timeout: 30_000 }, ()
         centre_y_m: { type: 'numeric', nul: false },
         cree_le: { type: 'timestamp with time zone', nul: false },
         ferme_id: { type: 'uuid', nul: false },
+        couverture: { type: 'text', nul: true },
         grille_detail: { type: 'jsonb', nul: true },
         hauteur_m: { type: 'numeric', nul: false },
         id: { type: 'uuid', nul: false },
