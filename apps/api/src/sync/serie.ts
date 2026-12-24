@@ -46,6 +46,7 @@ import {
   refusDuCoeur,
 } from './messages.ts';
 import type { Refus } from './motifs.ts';
+import { aucunHorsSol, changeDUnite, noterOccupation, PRECISION_PLACE_DE_PLANTATION, type SuiviHorsSol } from './hors-sol.ts';
 import { visibleParLaFerme, type TransactionDb } from './references.ts';
 import { TABLES_STRUCTURE } from './structure-lignes.ts';
 
@@ -114,8 +115,10 @@ export interface SeriesTouchees {
   readonly plantations: Map<string, number>;
   /** T142 : plantations dont une occupation est supprimée par le lot : elles doivent l'être aussi. */
   readonly planchesRetirees: Map<string, number>;
+  /** T152 : gouttières et occupations à revoir (hors-sol.ts). */
+  readonly horsSol: SuiviHorsSol;
 }
-export const aucuneTouchee = (): SeriesTouchees => ({ series: new Map(), plantations: new Map(), planchesRetirees: new Map() });
+export const aucuneTouchee = (): SeriesTouchees => ({ series: new Map(), plantations: new Map(), planchesRetirees: new Map(), horsSol: aucunHorsSol() });
 
 type Ligne = Readonly<Record<string, unknown>>;
 
@@ -440,6 +443,7 @@ async function creer(
   }
   await historiser(tx, ctx, e.table, valeur.id, fermeId, auteurId, maintenant, 'creation', null);
   touchees[touchee.sorte].set(touchee.id, index);
+  if (e.table === 'occupation') noterOccupation(touchees.horsSol, ligne, null, ctx.jourServeur(), { index, fermeId });
   return null;
 }
 
@@ -487,8 +491,9 @@ async function modifier(
       return invalide('une occupation ne change pas de plantation', fermeId);
     }
     // T142 : seulement ce que l'appli écrit, l'arrachage, l'annulation et le rétablissement. La planche et sa longueur ne bougent plus.
-    const figee = avant.plantation_id == null ? undefined : PLACE_FIGEE.find((c) => e.donnees[c] !== undefined && (e.donnees[c] ?? null) !== (avant[c] ?? null));
-    if (figee !== undefined) return invalide('la place d’une plantation ne change pas : elle s’arrache, ou s’annule', fermeId);
+    // T152 : sauf ses mètres qui passent en pains quand la planche est déclarée hors-sol (vérifié en fin de lot).
+    const figee = avant.plantation_id == null || changeDUnite(avant, e.donnees) ? undefined : PLACE_FIGEE.find((c) => e.donnees[c] !== undefined && (e.donnees[c] ?? null) !== (avant[c] ?? null));
+    if (figee !== undefined) return invalide(PRECISION_PLACE_DE_PLANTATION, fermeId);
   }
 
   const fermeDemandee = e.donnees.ferme_id;
@@ -538,6 +543,7 @@ async function modifier(
   const suppression = avant.supprime_le === null && valeur.supprimeLe !== null;
   await historiser(tx, ctx, e.table, valeur.id, fermeId, auteurId, maintenant, suppression ? 'suppression' : 'modification', existante.texte);
   touchees[touchee.sorte].set(touchee.id, index);
+  if (e.table === 'occupation') noterOccupation(touchees.horsSol, ligne, avant, ctx.jourServeur(), { index, fermeId });
   if (suppression && e.table === 'occupation' && touchee.sorte === 'plantations') touchees.planchesRetirees.set(touchee.id, index);
   // Une occupation déplacée vers une autre série laisse l'ancienne à revérifier aussi.
   if (e.table === 'occupation' && typeof avant.serie_id === 'string') touchees.series.set(avant.serie_id, index);
