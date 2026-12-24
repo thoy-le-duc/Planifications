@@ -421,6 +421,13 @@
       "when": 1798045465657,
       "tag": "0059_batiment_couverture",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798120770559,
+      "tag": "0060_plantation_precision",
+      "breakpoints": true
     }
   ]
 }

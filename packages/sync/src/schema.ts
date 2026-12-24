@@ -41,7 +41,7 @@ export const TABLES_LOCALES = {
   outil: { ferme_id: T, nom: T, lieu_rangement_id: T, place_rangement_id: T, cree_le: T, modifie_le: T, supprime_le: T },
   personne: { ferme_id: T, prenom: T, membre_id: T, cree_le: T, modifie_le: T, supprime_le: T },
   place_rangement: { ferme_id: T, lieu_rangement_id: T, nom: T, cree_le: T, modifie_le: T, supprime_le: T },
-  plantation: { ferme_id: T, espece_id: T, variete_id: T, date_plantation: T, nombre_plants: 'entier', date_arrachage: T, cree_le: T, modifie_le: T, supprime_le: T },
+  plantation: { ferme_id: T, espece_id: T, variete_id: T, date_plantation: T, precision_date: T, nombre_plants: 'entier', date_arrachage: T, cree_le: T, modifie_le: T, supprime_le: T },
   point_plan: { ferme_id: T, nom: T, sorte: T, x_m: 'reel', y_m: 'reel', cree_le: T, modifie_le: T, supprime_le: T },
   produit_fertilisant: { ferme_id: T, nom: T, forme: T, unite: T, teneur_n: 'reel', teneur_p2o5: 'reel', teneur_k2o: 'reel', organique: 'entier', utilisable_en_bio: 'entier', source: T, densite_kg_par_l: 'reel', cree_le: T, modifie_le: T, supprime_le: T },
   produit_phyto: { ferme_id: T, nom_commercial: T, numero_amm: T, substance_active: T, delai_avant_recolte_jours: 'entier', utilisable_en_bio: 'entier', dose_maximale: T, cree_le: T, modifie_le: T, supprime_le: T },
