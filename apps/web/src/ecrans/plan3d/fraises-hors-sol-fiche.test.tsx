@@ -42,4 +42,15 @@ describe('T146 : la fiche après une cueillette', () => {
     });
     expect(texte(conteneur.querySelector<HTMLElement>('[data-testid="fiche-culture"]'))).toContain('Cueillies');
   });
+
+  it('une plantation pérenne : son nom avec l’année (T142) et l’état de la cueillette, ensemble', async () => {
+    const datee: Plan = { ...plan, lignes: plan.lignes.map((l) => (l.sorte === 'emplacement' ? { ...l, barres: l.barres.map((x) => ({ ...x, plantee: 'plantée en 2019' })) } : l)) };
+    await act(async () => {
+      racine.render(createElement(FichePlanche, { porte: b.porte, plan: datee, plancheId: EMPLACEMENT.t2p02, semaine: 14, occupationId: OCCUPATION_LAITUE, stade: { stade: 'pleine_production', recolte: { phase: 'fruits-en-formation', apresCueillette: true } }, surFermer: () => undefined }));
+      await Promise.resolve();
+    });
+    const vu = texte(conteneur.querySelector<HTMLElement>('[data-testid="fiche-culture"]'));
+    expect(vu).toContain('plantée en 2019');
+    expect(vu).toContain('Cueillies, ça rougit');
+  });
 });

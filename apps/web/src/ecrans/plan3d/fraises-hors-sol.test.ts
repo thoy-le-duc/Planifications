@@ -118,6 +118,15 @@ describe('T146 règle 4 : la récolte saisie', () => {
     expect(vus(r, '2027-06-11').recolte).toMatchObject({ phase: 'fruits-en-formation', maturite: 0.75 });
   });
 
+  it('plantation arrachée (T142) : la lecture tient, plus rien après l’arrachage ; supprimée, ses récoltes sont ignorées', () => {
+    const r = [recolte('r1', '2027-06-01'), recolte('r2', '2027-06-10')];
+    const arrachee = construireCultures({ ...lignes, occupations: [{ ...occupation, p_arrachage: '2027-06-20' }], recoltes: r }).parOccupation.get('o1');
+    if (arrachee === undefined) throw new Error('culture absente');
+    const semaine = d('2027-06-21');
+    expect(plantsDePlanche({ volume, culture: cultureAu(arrachee, semaine), jour: semaine, horsSol: true, aujourdhui: d('2027-06-25') })).toBeNull();
+    expect(construireCultures({ ...lignes, occupations: [], recoltes: r }).parOccupation.size).toBe(0);
+  });
+
   it('« Prévu seul » ignore les récoltes saisies', () => {
     const lues: CulturesLues = { ...construireCultures({ ...lignes, recoltes: [recolte('r1', '2027-06-10')] }), aujourdhui: d('2027-06-10') };
     const scene = { volumes: [{ ...volume, occupationId: 'o1' }] } as unknown as Scene;
