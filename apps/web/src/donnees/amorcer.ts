@@ -46,6 +46,9 @@
  * (src/ecrans/plan3d/test/ferme-240.ts), pour régler et mesurer la 3D à cette échelle. T128 : `&couverture=verre_solaire` : ses serres en
  * verre et panneaux solaires, un hangar solaire à côté.
  *
+ * T142 — `?jeu=asperges` : la ferme du plan et des asperges (src/ecrans/dicter/test/ferme-asperges.ts ;
+ * e2e/plantation.e2e.ts), dans la base de l'utilisateur de `?jeu=serie`.
+ *
  * Garde-fous : seule la base de l'utilisateur du jeu (identifiant de test, jamais un vrai compte)
  * est ouverte, sans session ; la synchro n'est jamais branchée (aucun appel à connect()), et la
  * file d'envoi est vidée : rien de ce jeu ne partira vers un serveur.
@@ -58,6 +61,7 @@ import { ecrireGrandeFerme, grandeFerme } from '../ecrans/aujourdhui/test/grande
 import { ecrireFermeItineraires, fermeItineraires } from '../ecrans/itineraires/test/ferme-itineraires.ts';
 import { ecrireRefus, REFUS_DU_JEU_TOTAL, refusDuJeu } from '../ecrans/ferme/test/refus.ts';
 import { ecrireFermeSerie, fermeSerie } from '../ecrans/serie/test/ferme-serie.ts';
+import { ajouterAsperges } from '../ecrans/dicter/test/ferme-asperges.ts';
 import { ecrireFermeImport, fermeImport } from '../ecrans/import/test/ferme-import.ts';
 import { ecrireFermePlacement, fermePlacement } from '../ecrans/placement/test/ferme-placement.ts';
 import { ecrireFermeNeuve, fermeNeuve } from '../ecrans/parcellaire/test/ferme-neuve.ts';
@@ -233,6 +237,15 @@ async function amorcerFermeNeuve(parametres: URLSearchParams): Promise<Amorcage>
   return { utilisateurId: ferme.utilisateurId, fermeId: ferme.fermeId, lignes: ferme.total };
 }
 
+async function amorcerAsperges(): Promise<Amorcage> {
+  const ferme = fermeSerie();
+  await remplirBase(ferme.utilisateurId, ferme.fermeId, async (base) => {
+    await ecrireFermeSerie(base);
+    await ajouterAsperges(base);
+  });
+  return { utilisateurId: ferme.utilisateurId, fermeId: ferme.fermeId, lignes: ferme.total };
+}
+
 function amorcer(): Promise<Amorcage> {
   const parametres = new URLSearchParams(location.search);
   const jeu = parametres.get('jeu');
@@ -242,6 +255,7 @@ function amorcer(): Promise<Amorcage> {
   if (jeu === 'aujourdhui-travaux') return amorcerAujourdhui(parametres.get('date') ?? '', true);
   if (jeu === 'aujourdhui-grande-ferme') return amorcerGrandeFerme(parametres.get('date') ?? '');
   if (jeu === 'serie') return amorcerSerie();
+  if (jeu === 'asperges') return amorcerAsperges();
   if (jeu === 'itineraires') return amorcerItineraires(parametres.get('date') ?? '');
   if (jeu === 'refus') return amorcerRefus(parametres.get('date') ?? '');
   if (jeu === 'import') return amorcerImport();
