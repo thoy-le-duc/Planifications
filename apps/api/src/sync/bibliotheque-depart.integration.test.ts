@@ -112,11 +112,11 @@ decrireAvecBase('T41')('T41 : la bibliothèque de départ face aux écritures de
 
   describe('la bibliothèque est en base, à ferme_id nul, dès les migrations', () => {
     // T51 : 0038 ajoute Rosacées, fraise et « Fraise hors-sol en gouttière ».
-    it('47 itinéraires, 36 espèces, 11 familles : ce qu’une ferme neuve reçoit (flux *_reference de powersync/sync-config.yaml)', async () => {
+    it('47 itinéraires, 39 espèces, 14 familles : ce qu’une ferme neuve reçoit (flux *_reference de powersync/sync-config.yaml)', async () => {
       const n = async (table: string) => (await base.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table} WHERE ferme_id IS NULL AND supprime_le IS NULL`)).rows[0]?.n;
       expect(await n('itineraire')).toBe(47);
-      expect(await n('espece')).toBe(36);
-      expect(await n('famille')).toBe(11);
+      expect(await n('espece')).toBe(39);
+      expect(await n('famille')).toBe(14);
     });
   });
 

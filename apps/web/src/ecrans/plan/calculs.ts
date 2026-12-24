@@ -24,6 +24,7 @@ import {
   type SorteConflit,
   type TypeBatiment,
 } from '@planif/core';
+import { libellePlantee } from '@planif/core/plantation';
 import { lireCouverture, lireGrilleDetail, type Couverture, type GrilleDetail } from '@planif/core/placement';
 import type { PorteDonnees } from '@planif/sync';
 import type { CleFamille } from '../../ui/jetons.ts';
@@ -86,6 +87,8 @@ export interface BarrePlan {
   readonly serieId: string | null;
   readonly plantationId: string | null;
   readonly libelle: string;
+  /** T142 : « plantée en 2019 », « plantée le 15/03/2019 » ; absent : pas une plantation. */
+  readonly plantee?: string;
   readonly famille: string | null;
   readonly cleFamille: CleFamille | null;
   readonly etat: 'reel' | 'prevu';
@@ -363,8 +366,8 @@ export function versEmplacement(l: LigneLocale): Emplacement {
   return { ...commun, sorte: l.sorte === 'rang' ? 'rang' : 'planche' };
 }
 
-/** Ligne `occupation` locale → Occupation de T01, sur son emplacement (partagé avec T12). */
-export function versOccupation(l: LigneLocale, emplacement: Emplacement): Occupation {
+/** Ligne `occupation` locale → Occupation de T01, sur son emplacement (partagé avec T12). `anneeSeule` : l'année seule de sa plantation est connue (T142). */
+export function versOccupation(l: LigneLocale, emplacement: Emplacement, anneeSeule = false): Occupation {
   const serieId = texteOuNul(l.serie_id);
   const plantationId = texteOuNul(l.plantation_id);
   const occupant: OccupantEmplacement =
@@ -389,6 +392,7 @@ export function versOccupation(l: LigneLocale, emplacement: Emplacement): Occupa
     prevuDu: texte(l.prevu_du) as DateCalendaire,
     prevuAu: texte(l.prevu_au) as DateCalendaire,
     reel: reelDu === null ? null : { du: reelDu as DateCalendaire, au: texteOuNul(l.reel_au) as DateCalendaire | null },
+    ...(anneeSeule ? { anneeSeule: true } : {}),
   };
 }
 
@@ -483,6 +487,7 @@ interface Culture {
   readonly libelle: string;
   readonly famille: string | null;
   readonly cleFamille: CleFamille;
+  readonly plantee?: string;
 }
 
 const COUVERTURE: Culture = { libelle: 'Couverture', famille: null, cleFamille: 'autre' };
@@ -509,7 +514,7 @@ function cultures(donnees: DonneesPlan): (occupation: LigneLocale) => Culture {
     const familleId = espece === undefined ? null : texteOuNul(espece.famille_id);
     const ligneFamille = familleId === null ? undefined : familles.get(familleId);
     const famille = ligneFamille === undefined ? null : texte(ligneFamille.nom);
-    return { libelle: variete === undefined ? nomEspece : `${nomEspece} ${texte(variete.nom)}`, famille, cleFamille: cleFamille(famille) };
+    return { libelle: variete === undefined ? nomEspece : `${nomEspece} ${texte(variete.nom)}`, famille, cleFamille: cleFamille(famille), ...(texteOuNul(occupant?.date_plantation) === null ? {} : { plantee: libellePlantee(texte(occupant?.date_plantation), texteOuNul(occupant?.precision_date)) }) };
   }
 
   function retenue(id: string, table: ReadonlyMap<string, LigneLocale>): Culture {
@@ -607,12 +612,13 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
   }
   const culture = cultures(donnees);
   const zones = parId(donnees.zone);
+  const anneeSeule = new Set(donnees.plantation.filter((p) => p.precision_date === 'annee').map((p) => p.id));
 
   function ligneEmplacement(e: LigneLocale, zoneId: string, chapelleId: string | null): LigneEmplacementPlan {
     const emplacement = versEmplacement(e);
     const placement = lirePlacement(e);
     const siennes = occupationsPar.get(emplacement.id) ?? [];
-    const occupations = siennes.map((o) => versOccupation(o, emplacement));
+    const occupations = siennes.map((o) => versOccupation(o, emplacement, anneeSeule.has(o.plantation_id ?? null)));
 
     const trouves = detecterConflits(emplacement, occupations).filter((c) => recoupe(c.du, c.au, saison));
     let conflits: ConflitPlan[] = [];
@@ -646,6 +652,7 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
         serieId: o.occupant.sorte === 'serie' ? o.occupant.serieId : null,
         plantationId: o.occupant.sorte === 'plantation' ? o.occupant.plantationId : null,
         libelle: c.libelle,
+        ...(c.plantee === undefined ? {} : { plantee: c.plantee }),
         famille: c.famille,
         cleFamille: c.cleFamille,
         etat: o.reel === null ? 'prevu' : 'reel',
@@ -818,7 +825,7 @@ async function lireOccupations(porte: PorteDonnees, fermeId: string): Promise<Oc
   const [occupation, serie, plantation] = await Promise.all([
     porte.lire<LigneLocale>(`SELECT ${COLONNES.occupation} FROM occupation WHERE ferme_id = ? AND supprime_le IS NULL`, [fermeId]),
     porte.lire<LigneLocale>(`SELECT ${COLONNES.occupant} FROM serie WHERE ferme_id = ?`, [fermeId]),
-    porte.lire<LigneLocale>(`SELECT ${COLONNES.occupant} FROM plantation WHERE ferme_id = ?`, [fermeId]),
+    porte.lire<LigneLocale>(`SELECT ${COLONNES.occupant}, date_plantation, precision_date FROM plantation WHERE ferme_id = ?`, [fermeId]),
   ]);
   return { occupation, serie, plantation };
 }
@@ -831,7 +838,8 @@ async function lireOccupationsDesEmplacements(porte: PorteDonnees, fermeId: stri
   if (emplacementIds.length === 0) return { occupation: [], serie: [], plantation: [] };
   const lignes = await porte.lire<LigneLocale>(
     `SELECT ${COLONNES.occupation.split(', ').map((c) => `o.${c}`).join(', ')},
-       s.espece_id AS s_espece_id, s.variete_id AS s_variete_id, p.espece_id AS p_espece_id, p.variete_id AS p_variete_id
+       s.espece_id AS s_espece_id, s.variete_id AS s_variete_id, p.espece_id AS p_espece_id, p.variete_id AS p_variete_id,
+       p.date_plantation AS p_date, p.precision_date AS p_precision
      FROM occupation o
      LEFT JOIN serie s ON s.id = o.serie_id
      LEFT JOIN plantation p ON p.id = o.plantation_id
@@ -843,12 +851,12 @@ async function lireOccupationsDesEmplacements(porte: PorteDonnees, fermeId: stri
   const plantation = new Map<string, LigneLocale>();
   for (const l of lignes) {
     if (l.ferme_id !== fermeId || (l.supprime_le !== null && l.supprime_le !== undefined)) continue;
-    const { s_espece_id, s_variete_id, p_espece_id, p_variete_id, ...o } = l;
+    const { s_espece_id, s_variete_id, p_espece_id, p_variete_id, p_date, p_precision, ...o } = l;
     occupation.push(o);
     const serieId = texteOuNul(o.serie_id);
     if (serieId !== null) serie.set(serieId, { id: serieId, espece_id: s_espece_id ?? null, variete_id: s_variete_id ?? null });
     const plantationId = texteOuNul(o.plantation_id);
-    if (plantationId !== null) plantation.set(plantationId, { id: plantationId, espece_id: p_espece_id ?? null, variete_id: p_variete_id ?? null });
+    if (plantationId !== null) plantation.set(plantationId, { id: plantationId, espece_id: p_espece_id ?? null, variete_id: p_variete_id ?? null, date_plantation: p_date ?? null, precision_date: p_precision ?? null });
   }
   return { occupation, serie: [...serie.values()], plantation: [...plantation.values()] };
 }

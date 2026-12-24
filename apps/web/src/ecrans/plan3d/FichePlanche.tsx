@@ -3,7 +3,7 @@
  * jusqu'à quand), ce qui vient après, ce qu'il faut prévoir (graines, plants), et « Planter ici ».
  * DOM seul (ni three ni fiber), chargée à la demande. Contrat : ./test/contrat-planche.ts.
  */
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
 import type { Plan } from '../plan/calculs.ts';
 import { lireBesoinsSerie, type BesoinsDeSerie } from '../serie/besoins-serie.ts';
@@ -56,10 +56,16 @@ const STADES: Readonly<Record<string, string | undefined>> = {
 
 /** « 5 avr. (S14) » ; « 1 avr. 2024 (S14) » quand l'année n'est pas celle de la semaine affichée. */
 const quand = (date: string, annee: string): string => `${dateCourte(date)}${date.startsWith(annee) ? '' : ` ${date.slice(0, 4)}`} (S${semaineDe(date).slice(6)})`;
+/** T142 : saisie d'une culture pérenne, chargée à la demande. */
+const EcranPlantation = lazy(() => import('../plantation/index.ts'));
+
 /** Une occupation sans fin prévue porte une date lointaine : on ne l'écrit pas. */
 const finie = (au: string | null): au is string => au !== null && !au.startsWith('9999');
 
+/** Vide : rien à ajouter au nom de la culture. */
 function periode(c: CultureFiche, annee: string): string {
+  // T142 : « plantée en 2019 » est déjà dit, sans jour ; jamais « depuis le 1er janvier ».
+  if (c.plantee !== undefined && !c.plantee.includes('/')) return finie(c.au) ? `Arrachée le ${quand(c.au, annee)}` : '';
   const debut = c.etat === 'reel' ? `En place depuis le ${quand(c.du, annee)}` : `Prévue à partir du ${quand(c.du, annee)}`;
   return finie(c.au) ? `${debut}, jusqu’au ${quand(c.au, annee)}` : debut;
 }
@@ -130,6 +136,8 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
       actif = false;
     };
   }, [porte, plan, plancheId, occupee]);
+  /** T142 : la ferme de la planche, le temps de saisir une culture pérenne. */
+  const [perenneDans, setPerenneDans] = useState<string | null>(null);
   const fermer = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (prendreFocus) fermer.current?.focus();
@@ -152,7 +160,19 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
   const plusTard = lundiLibre !== undefined && semaineLibre !== semaine;
   const dans = (n: number): string => `${nombreLisible(n)} ${connue?.unite === 'pains' ? 'pains' : 'm'}`;
 
+  const saisirPerenne = (): void => {
+    porte.lire<{ readonly ferme_id: string }>('SELECT ferme_id FROM emplacement WHERE id = ?', [plancheId]).then(
+      ([l]) => {
+        if (l !== undefined) setPerenneDans(l.ferme_id);
+      },
+      (erreur: unknown) => {
+        console.error('Fiche de planche : ferme illisible', erreur);
+      },
+    );
+  };
+
   return (
+    <>
     <section
       data-testid="fiche-planche"
       data-planche={plancheId}
@@ -188,9 +208,9 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
           </p>
         ) : (
           <p data-testid="fiche-culture" className="fiche-culture">
-            <strong>{actuelle.libelle}</strong>
+            <strong>{actuelle.plantee === undefined ? actuelle.libelle : `${actuelle.libelle}, ${actuelle.plantee}`}</strong>
             {etat !== null && <em>{etat}</em>}
-            <span>{periode(actuelle, annee)}</span>
+            {periode(actuelle, annee) !== '' && <span>{periode(actuelle, annee)}</span>}
             {avec !== '' && <span>Aussi sur la planche : {avec}</span>}
             {partielle !== null && !plusTard && connue !== null && (
               <span className="fiche-reste">
@@ -262,7 +282,23 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
             {plusTard ? `Planter ici dès S${semaineDe(lundiLibre).slice(6)}${lundiLibre.startsWith(annee) ? '' : ` ${lundiLibre.slice(0, 4)}`}` : 'Planter ici'}
           </button>
         )}
+        <button type="button" data-testid="fiche-perenne" className="fiche-dicter" aria-label="Culture pérenne" onClick={saisirPerenne}>
+          Pérenne
+        </button>
       </div>
     </section>
+    {perenneDans !== null && (
+      <Suspense fallback={null}>
+        <EcranPlantation
+          porte={porte}
+          fermeId={perenneDans}
+          emplacementId={plancheId}
+          surFermer={() => {
+            setPerenneDans(null);
+          }}
+        />
+      </Suspense>
+    )}
+    </>
   );
 }

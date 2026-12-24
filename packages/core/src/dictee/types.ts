@@ -1,4 +1,5 @@
 /** T105 — types de la dictée. Contrat : ./test/contrat.ts ; en plus : le jour dicté et les dates à choisir. */
+import type { GroupePlanches, PrecisionDatePlantation, SurPlan } from '../plantation/index.ts';
 import type { ProblemeDate, TempsDicte } from './dates.ts';
 
 export type { TempsDicte };
@@ -25,6 +26,13 @@ export interface ActionModele {
   readonly quantite?: number | null;
   readonly unite?: UniteDictee | null;
   readonly tache?: string | null;
+  /** T142 — plantation pérenne : l'année, si elle est dite. */
+  readonly annee?: number | null;
+  /** « les 13 rangs à droite » : le côté et le nombre. */
+  readonly cote?: 'droite' | 'gauche' | null;
+  readonly nombre?: number | null;
+  /** « le reste », « les rangs restants ». */
+  readonly reste?: boolean | null;
 }
 
 export type ProblemeDictee =
@@ -38,7 +46,26 @@ export type ProblemeDictee =
   | 'rangs_sans_planche'
   | 'emplacement_manquant'
   | 'quantite_manquante'
+  | 'rangs_est_ouest'
+  | 'planches_non_placees'
+  | 'trop_peu_de_planches'
+  | 'cote_ambigu'
+  | 'groupes_chevauches'
   | ProblemeDate;
+
+/** T142 : ce qui fait d'une action une plantation pérenne ; ses planches se recomptent à l'écran depuis `groupe`. */
+export interface PlantationProposee {
+  readonly precisionDate: PrecisionDatePlantation;
+  readonly datePlantation: string;
+  readonly zoneId: string;
+  readonly groupe: GroupePlanches;
+}
+
+/** T142 : un groupe de planches dit (« les 3 à droite », « le reste »), et la zone où il se compte. */
+export interface GroupeDansZone {
+  readonly zoneId: string;
+  readonly planches: GroupePlanches;
+}
 
 export interface ActionProposee {
   readonly type: TypeAction;
@@ -62,13 +89,34 @@ export interface ActionProposee {
   readonly temps?: TempsDicte | null;
   readonly semis?: SemisDicte | null;
   readonly problemes: readonly ProblemeDictee[];
+  /** T142 : seulement pour une espèce pérenne plantée. */
+  readonly plantation?: PlantationProposee;
+  /** T142 : le groupe dit pour autre chose qu'une pérenne reconnue ; l'écran le recompte si la culture change. */
+  readonly groupe?: GroupeDansZone;
+  /** T142 : l'année dite sans jour, quand elle n'a pas pu servir de date (`date_incomprise`). */
+  readonly annee?: number;
+  /** T142 : les planches que nomme un problème de choix (« pas placées sur le plan »). */
+  readonly planchesEnCause?: readonly string[];
+}
+
+export interface EmplacementDictee {
+  readonly id: string;
+  readonly zoneId: string;
+  readonly code: string;
+  /** T142 : un rang ne sert qu'aux plantations pérennes. */
+  readonly rang?: boolean;
+  /** T142 : place dans le repère de la ferme ; null ou absent : pas placée. */
+  readonly surPlan?: SurPlan | null;
+  /** T142 : une plantation y est en place. */
+  readonly occupee?: boolean;
 }
 
 /** `especes` et `varietes` : celles de la ferme avant celles de la bibliothèque commune (homonymes). */
 export interface FermeDictee {
   readonly zones: readonly { readonly id: string; readonly nom: string }[];
-  readonly emplacements: readonly { readonly id: string; readonly zoneId: string; readonly code: string }[];
-  readonly especes: readonly { readonly id: string; readonly nom: string }[];
+  readonly emplacements: readonly EmplacementDictee[];
+  /** `perenne` (T142) : se plante pour des années, sans itinéraire. */
+  readonly especes: readonly { readonly id: string; readonly nom: string; readonly perenne?: boolean }[];
   readonly varietes: readonly { readonly id: string; readonly especeId: string; readonly nom: string }[];
   /** rangsParPlanche null : densité sans rangs (à la volée). */
   readonly itineraires: readonly { readonly especeId: string; readonly varieteId: string | null; readonly rangsParPlanche: number | null }[];

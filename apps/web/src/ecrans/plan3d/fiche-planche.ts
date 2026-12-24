@@ -8,6 +8,8 @@ export interface CultureFiche {
   readonly occupationId: string;
   readonly serieId: string | null;
   readonly libelle: string;
+  /** T142 : « plantée en 2019 » pour une culture pérenne. */
+  readonly plantee?: string;
   readonly du: string;
   readonly au: string | null;
   readonly etat: 'reel' | 'prevu';
@@ -21,7 +23,7 @@ export interface ContenuFiche {
   readonly suivante: CultureFiche | null;
 }
 
-const culture = (b: BarrePlan): CultureFiche => ({ occupationId: b.occupationId, serieId: b.serieId, libelle: b.libelle, du: b.du, au: b.au, etat: b.etat });
+const culture = (b: BarrePlan): CultureFiche => ({ occupationId: b.occupationId, serieId: b.serieId, libelle: b.libelle, ...(b.plantee === undefined ? {} : { plantee: b.plantee }), du: b.du, au: b.au, etat: b.etat });
 
 /** La barre qui couvre le plus de jours de la semaine qui commence au jour `debut`. */
 function principale(barres: readonly BarrePlan[], debut: number): BarrePlan | null {

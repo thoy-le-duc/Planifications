@@ -1,6 +1,6 @@
 /**
  * T105 — « Valider » : toutes les écritures d'une dictée en UNE transaction, préparées par les chemins
- * existants (série de T12, « Fait » et récolte de T13), source 'voix'. Tout ou rien ; « Annuler » de même.
+ * existants (série de T12, plantation pérenne de T142, « Fait » et récolte de T13), source 'voix'. Tout ou rien ; « Annuler » de même.
  */
 import type { OrdreEcriture, PorteDonnees, VerificationEcriture } from '@planif/sync';
 import {
@@ -15,6 +15,7 @@ import {
 } from '../aujourdhui/ecritures.ts';
 import type { Culture } from '../aujourdhui/calculs.ts';
 import { ordresSuppression, preparerCreation } from '../serie/ecritures.ts';
+import { ordresPlantation, ordresSuppressionPlantation } from '../plantation/ecritures.ts';
 import type { Ecriture } from './analyse.ts';
 import type { Preuve } from './attente.ts';
 
@@ -29,6 +30,7 @@ export class EcritureIncertaine extends Error {}
 /** Un lot préparé : les séries créées, les saisies, et leurs ordres. */
 class Lot {
   readonly series: string[] = [];
+  readonly plantations: string[] = [];
   readonly saisies: { readonly id: string; readonly ctx: ContexteEcriture }[] = [];
   private readonly ordres: OrdreEcriture[] = [];
   private readonly verifications: VerificationEcriture[] = [];
@@ -73,6 +75,12 @@ async function preparer(porte: PorteDonnees, fermeId: string, lignes: readonly E
           if (e.etape !== null) lot.ajouterSaisie(ctx, preparerFait(ctx, { ...e.culture, cible: { sorte: 'serie', serieId: id }, cibleId: id } as Culture, e.etape));
           break;
         }
+        case 'plantation': {
+          const { id, ordres } = ordresPlantation(fermeId, e.plantation);
+          lot.plantations.push(id);
+          lot.ajouterOrdres(ordres);
+          break;
+        }
         case 'fait':
           lot.ajouterSaisie(ctx, preparerFait(ctx, e.culture, e.etape));
           break;
@@ -104,6 +112,7 @@ async function defaire(porte: PorteDonnees, fermeId: string, fait: Lot): Promise
     }
   }
   for (const id of fait.series) lot.ajouterOrdres(await ordresSuppression({ porte, fermeId, maintenant: () => new Date() }, id));
+  for (const id of fait.plantations) lot.ajouterOrdres(await ordresSuppressionPlantation(porte, id));
   await lot.ecrire(porte);
 }
 
@@ -114,7 +123,8 @@ async function defaire(porte: PorteDonnees, fermeId: string, fait: Lot): Promise
  */
 export async function ecrireDictee(porte: PorteDonnees, fermeId: string, lignes: readonly EcrituresLigne[], avant: (preuve: Preuve) => void): Promise<() => Promise<void>> {
   const lot = await preparer(porte, fermeId, lignes);
-  const preuve: Preuve = lot.series[0] === undefined ? { table: 'evenement', id: lot.saisies[0]?.id ?? '' } : { table: 'serie', id: lot.series[0] };
+  const preuve: Preuve =
+    lot.series[0] !== undefined ? { table: 'serie', id: lot.series[0] } : lot.plantations[0] !== undefined ? { table: 'plantation', id: lot.plantations[0] } : { table: 'evenement', id: lot.saisies[0]?.id ?? '' };
   avant(preuve);
   try {
     await lot.ecrire(porte);

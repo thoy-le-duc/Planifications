@@ -42,6 +42,8 @@ export interface EspeceLue {
   readonly fermeId?: string | null;
   /** T32c : profil de croissance réglé par la ferme (texte JSON du téléphone), null = par défaut. */
   readonly profilCroissance?: string | null;
+  /** T142 : se plante pour des années. */
+  readonly perenne?: boolean;
 }
 
 export interface ItineraireLu {
@@ -105,7 +107,7 @@ export function versItineraire(l: Readonly<Record<string, unknown>>): Itineraire
 }
 
 export function versEspece(l: Readonly<Record<string, unknown>>): EspeceLue {
-  return { id: texte(l.id), nom: texte(l.nom), fermeId: texteOuNul(l.ferme_id), profilCroissance: texteOuNul(l.profil_croissance) };
+  return { id: texte(l.id), nom: texte(l.nom), fermeId: texteOuNul(l.ferme_id), profilCroissance: texteOuNul(l.profil_croissance), perenne: l.perenne === 1 };
 }
 
 /** Type lu, ou null si sa catégorie est inconnue (ligne d'une version future : ignorée). */

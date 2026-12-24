@@ -12,6 +12,7 @@
  * - T10e : une série et ses occupations (serie.ts) se créent (PUT) et se modifient (PATCH, la
  *   suppression douce comprise) ; un lot qui en contient est tout ou rien comme le stock, et la
  *   cohérence série ↔ occupations se vérifie en fin de lot. Contrat : serie.integration.test.ts.
+ *   T142 : une plantation pérenne et ses occupations de même. Contrat : plantation.integration.test.ts.
  * - T23 : un itinéraire et un type d'intervention (itineraire.ts) se créent et se modifient de même,
  *   tout ou rien avec les séries du même lot ; la bibliothèque commune reste en lecture seule.
  *   Contrat : itineraire.integration.test.ts.
@@ -100,7 +101,7 @@ import type { MotifRefus, Refus } from './motifs.ts';
 import { archiverRefus, TABLE_REFUS } from './archiver-refus.ts';
 import { verifierCorrection, verifierReferences, verifierRemplacementRecolte, type TransactionDb } from './references.ts';
 import { ecrireItineraire, estTableItineraire, TABLES_ITINERAIRE } from './itineraire.ts';
-import { ecrireSerie, fermesDesLignesVisees, TABLES_SERIE, verifierFinDeLot, type SeriesTouchees } from './serie.ts';
+import { aucuneTouchee, ecrireSerie, estTableSerie, fermesDesLignesVisees, TABLES_SERIE, verifierFinDeLot, type SeriesTouchees } from './serie.ts';
 import { RESUME_VIDE, resumerSaisies, type ResumeSaisie } from './resume.ts';
 import { ecrireStructure, estTableStructure, TABLES_STRUCTURE, verifierStructureFinDeLot, type FinDeLotStructure } from './structure.ts';
 import { ecrireOrigine, fermesDesOrigines } from './structure-origine.ts';
@@ -510,7 +511,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
       if (e.op !== 'PATCH') return { motif: 'table_interdite', fermeId: estUuid(e.id) && fermes.has(e.id.toLowerCase()) ? e.id.toLowerCase() : null };
       return ecrireOrigine(tx, ctx, { id: e.id, donnees: e.donnees ?? {} }, fermes, gerees, utilisateurId);
     }
-    if (e.op === 'PATCH' && (e.table === 'serie' || e.table === 'occupation')) {
+    if (e.op === 'PATCH' && estTableSerie(e.table)) {
       // T10e : une série et ses occupations se modifient (suppression douce comprise).
       return ecrireSerie(tx, ctx, { op: 'PATCH', table: e.table, id: e.id, donnees: e.donnees ?? {} }, fermeDonnee, fermes, utilisateurId, touchees, index);
     }
@@ -556,7 +557,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
       if (!lecture.ok) return refusDuCoeur(lecture.erreur, fermeDonnee);
       return ecrireEvenement(tx, lecture.valeur, utilisateurId, remplacements, index);
     }
-    if (e.table === 'serie' || e.table === 'occupation') {
+    if (estTableSerie(e.table)) {
       return ecrireSerie(tx, ctx, { op: 'PUT', table: e.table, id: e.id, donnees }, fermeDonnee, fermes, utilisateurId, touchees, index);
     }
     if (estTableItineraire(e.table)) return ecrireItineraire(tx, ctx, { op: 'PUT', table: e.table, id: e.id, donnees }, fermeDonnee, fermes, utilisateurId);
@@ -586,7 +587,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
     try {
       await transactionVerrouillee(db, async (tx, verrous) => {
         // Rejouable depuis le début (verrous.ts) : tout ce qui s'accumule naît ici.
-        const touchees: SeriesTouchees = new Map();
+        const touchees = aucuneTouchee();
         const remplacements: RemplacementEcrit[] = [];
         // T112c : grille des modules et chevauchement des zones, vérifiés une fois tout le lot écrit (structure.ts).
         const finStructure: FinDeLotStructure = { zones: new Map(), modules: new Map() };

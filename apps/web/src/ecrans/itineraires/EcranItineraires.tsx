@@ -12,6 +12,7 @@ import { validerTypeIntervention, type CategorieIntervention } from '@planif/cor
 import type { PorteDonnees } from '@planif/sync';
 import './itineraires.css';
 import { CATEGORIES, cleType, comparerNoms, resumeItineraire, typesUtilises, type EspeceLue, type ItineraireLu, type TypeLu } from './calculs.ts';
+import { especesSansDoublon } from '@planif/core/plantation';
 import { requeteEspeces, requeteItineraires, requeteLargeurPlanche, requeteTypes } from './donnees.ts';
 import { ajouterType, EcritureRefusee, modifierType, nouvelId, ramener, supprimerType, type ContexteEcriture } from './ecritures.ts';
 import { CROIX, FormulaireItineraire, garderLeFocus, type DepartFormulaire, type SaisieAnnulable } from './FormulaireItineraire.tsx';
@@ -302,6 +303,8 @@ export function EcranItineraires({ porte, fermeId, utilisateurId, surFermer, auj
   }, [itineraires, especesTriees]);
   /** T32g : espèce de la ferme par nom rapproché (la copie d'une espèce de la bibliothèque garde son nom). */
   const deLaFerme = useMemo(() => new Map(especesTriees.filter((e) => e.fermeId !== null).map((e) => [rapprocher(e.nom), e.id] as const)), [especesTriees]);
+  /** T142 : « asperge » de la bibliothèque s'efface devant celle de la ferme. */
+  const especesAChoisir = useMemo(() => especesSansDoublon(especesTriees.map((e) => ({ ...e, perenne: e.perenne === true, deLaFerme: e.fermeId !== null }))), [especesTriees]);
   const utilises = useMemo(() => typesUtilises(itineraires ?? []), [itineraires]);
 
   function enregistre(s: SaisieAnnulable): void {
@@ -746,7 +749,7 @@ export function EcranItineraires({ porte, fermeId, utilisateurId, surFermer, auj
         <FormulaireItineraire
           key={depart.numero}
           depart={depart}
-          especes={especesTriees}
+          especes={especesAChoisir}
           types={listeTypes}
           largeurPlancheCm={largeurPlanche}
           ctx={ctx}

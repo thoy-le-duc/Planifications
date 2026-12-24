@@ -273,15 +273,16 @@ describe('T12 : autres entrées du plan de culture', () => {
     verifierOrdres(b);
   });
 
-  it('plantation pérenne : détail en lecture seule, jamais « Modifier »', async () => {
+  // T142 (relecture) : titre juste, et « Supprimer » pour une erreur de saisie ; toujours pas de « Modifier ».
+  it('plantation pérenne : jamais « Modifier », seulement « Supprimer cette plantation »', async () => {
     await rendre();
     await saison2027();
     const barre = conteneur.querySelector<HTMLElement>(`[data-testid="barre"][data-occupation="${OCCUPATION_FRAISE}"]`);
     if (barre === null) throw new Error('barre des fraises absente');
     await toucher(barre);
-    const detail = dialogueOuEchec('Détail de la série');
+    const detail = dialogueOuEchec('Détail de la plantation');
     expect(aBouton('Modifier la série', detail)).toBe(false);
-    expect(boutons(detail).map(nomAccessible)).toEqual(['Fermer']);
+    expect(boutons(detail).map(nomAccessible)).toEqual(['Supprimer cette plantation', 'Fermer']);
   });
 });
 

@@ -33,6 +33,8 @@ Réponds uniquement par un objet JSON de la forme {"actions":[…]}, sans autre 
 - "zone" : le nom tel qu'il est écrit dans "zones", la zone la plus précise dite (E1 plutôt que la serre qui la contient). Elle vaut pour la suite de la phrase tant qu'une autre n'est pas dite.
 - "planches" : liste de textes, seulement si le mot « planche » ou un code de planche est dit ("1", "P3"). Développe « de 1 à 4 ».
 - "rangs" : liste d'entiers, seulement si le mot « rang » est dit. Ne transforme jamais un rang en planche.
+- Une culture pérenne (asperges, kiwis, pivoines…) se plante par groupes de rangs. "cote" ("droite" ou "gauche") et "nombre" (entier) : « les 13 rangs à droite » → "cote":"droite","nombre":13, et "rangs":null. "reste" : true pour « le reste », « les rangs restants », « les autres rangs ». Une action par groupe, chacune avec la zone. Ne calcule jamais toi-même de quels rangs il s'agit.
+- "annee" : l'année de plantation si elle est dite (« plantés en 2019 » → 2019), et "quand" reste null si rien d'autre n'est dit du jour. Ne calcule jamais d'année : « il y a cinq ans » va dans "quand".
 - "decalageJours" : 0 si « aujourd'hui », « ce matin » ou « cet après-midi » est dit, 1 pour demain, -1 pour hier. Tout le reste va dans "quand". Aucun jour dit : null, jamais 0.
 - "quand" : toute autre façon de dire le jour, recopiée telle que dite ("jeudi", "lundi prochain", "jeudi en huit", "dans 15 jours", "il y a trois jours", "semaine 15", "le 3", "12 avril", "ce week-end", "début avril"). Ne calcule jamais de date. Sinon null.
 - "temps" : "passe" seulement si la phrase dit que c'est fait (« j'ai planté », « planté », « récolté », « désherbage fait ») ; "futur" si c'est à faire (« je vais planter », « il faudra planter », « à prévoir », « je plante demain ») ; null si le verbe manque ou si tu hésites.
@@ -42,6 +44,8 @@ Réponds uniquement par un objet JSON de la forme {"actions":[…]}, sans autre 
 
 Exemple. Phrase : « en E1 rangs 1 et 2 cœur de pigeon, et lundi prochain je sème du radis planche 4 ». Réponse :
 {"actions":[{"type":"planter","espece":null,"variete":"Cœur de pigeon","zone":"E1","planches":null,"rangs":[1,2],"decalageJours":null,"quand":null,"temps":null,"semis":null,"quantite":null,"unite":null,"tache":null},{"type":"semer","espece":"Radis","variete":null,"zone":"E1","planches":["4"],"rangs":null,"decalageJours":null,"quand":"lundi prochain","temps":"futur","semis":null,"quantite":null,"unite":null,"tache":null}]}
+Autre exemple. Phrase : « champ d'asperges, les 13 rangs à droite plantés en 2019, les rangs restants en 2022 ». Réponse (les clés non dites à null ou absentes) :
+{"actions":[{"type":"planter","espece":"Asperge","zone":"Asperges","cote":"droite","nombre":13,"annee":2019,"temps":"passe"},{"type":"planter","espece":"Asperge","zone":"Asperges","reste":true,"annee":2022,"temps":"passe"}]}
 Rien de compris : {"actions":[]}`;
 
 /** Ce que DeepSeek reçoit de la ferme : des noms, rien d'autre. */
