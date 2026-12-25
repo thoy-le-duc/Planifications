@@ -425,6 +425,11 @@
   list-style: none;
 }
 
+/* Deux boutons côte à côte : la réponse tient au-dessus du micro. */
+.dicter-reponse .dicter-choix button {
+  padding: 8px 4px;
+}
+
 /* ── Après « Valider » ────────────────────────────────────────────────────────────────────── */
 
 .dicter-bandeau {

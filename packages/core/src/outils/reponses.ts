@@ -298,7 +298,7 @@ export function recolteDite(d: Demande, donnees: DonneesOutils, contexte: Contex
   const detail = [
     ...plafonner(interdites.map(({ x, r }) => (r.interdiction === null ? '' : texteInterdiction(r.interdiction, produit(r.interdiction.produitPhytoId), x.emplacement === null ? [] : [nom(x)]))), 'planches interdites'),
     ...plafonner(douteuses.flatMap(({ x, r: { douteux } }) => (douteux === null ? [] : [`${nom(x)} : délai avant récolte inconnu (${produit(douteux.produitPhytoId)}, traité le ${jourCourt(douteux.date, d.aujourdhui)}). Vérifiez avant de récolter.`])), 'planches à vérifier'),
-    ...(contexte.donneesAJour ? [] : ['Ce téléphone n’est pas à jour : un traitement noté ailleurs peut manquer.']),
+    ...(contexte.donneesAJour ? [] : ['Un traitement noté sur un autre téléphone peut manquer ici.']),
     ...(sures.length > 0 && sures.length < jugees.length ? [`Aucun délai noté : ${enumerer(sures.map((j) => nom(j.x)))}`] : []),
     ...(sures.length === jugees.length ? ['D’après les traitements notés dans l’appli, rien d’autre.'] : []),
   ];
