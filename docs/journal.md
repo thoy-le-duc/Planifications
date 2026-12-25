@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-25 (nuit) — La voix répond, l'arrachage, les fraises hors-sol (T154, T152, T143, T153)
+
+- **Fait** : corriger, arracher (tout ou partie), annuler ou redater un arrachage, à l'écran et à la voix (T154) ; déclarer ses fraises hors-sol, planches et cultures converties ensemble, et le retour en planche (T152) ; poser une question à la voix, calculée sur le téléphone, avec une boîte à outils commune à MCP (T143) ; une PR de documentation ne lance plus les mesures de vitesse, et chaque mesure écrit l'état de la machine (T153). Tout est en production.
+- **Décidé** : un conflit de place est une alerte, jamais un refus du serveur (T10e, règle 7, confirmée) ; jamais de réunion de deux plantations par déduction ; « je peux récolter ? » ne répond jamais « oui ». Tickets de suite : T155, T156, T143c, et T157 (la place suit les dates réelles), à faire avant les suggestions (T145).
+- **Bloquant** : **session encore en cours le 25 au matin sur T144 (PR #371) et T143b : ne pas les prendre.** Libres sans fichier commun : T139, T141. T153 règle 3 (juger les mesures autrement qu'à la durée fixe) attend l'accord de Théophane, après deux semaines de relevés.
+
 ## 2026-12-24 (après-midi et soir) — Asperges et fraises (T142, T146), demande de Théophane
 
 - **Fait** : plantations pérennes à l'écran et à la voix, « les 13 rangs à droite en 2019, le reste en 2022 » (T142, en production, migrations 0060 et 0061) ; fraises hors-sol dessinées en hauteur, et le rouge qui disparaît après une récolte notée (T146). Tickets T142 à T155 écrits d'après sa demande : voix, remplir les planches, suggestions, bâtiments, équipe dans la 3D, objectifs de production (T151, le but final).

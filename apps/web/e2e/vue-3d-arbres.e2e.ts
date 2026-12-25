@@ -2,6 +2,10 @@ import { expect, test } from '@playwright/test';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { CLE_REGLAGE_QUALITE } from '../src/ecrans/plan3d/qualite-3d.ts';
 import { arreterImages, BORNES_DEMO, demarrerImages, instrumenter3d, verifierGardeFous } from './fluidite-3d.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T111 — la 3D de la démo montre des arbres, au téléphone (`pnpm e2e:demo`). La toile `toile-3d` porte `data-arbres` (instances
