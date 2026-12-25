@@ -886,7 +886,7 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
     plantation: null,
     problemes: restants,
     alertes: uniques(partie.alertes ?? []),
-    messages: uniques([...(partie.messages ?? []), ...nombreAutre(l), ...motsNonNotes(l), ...planchesNommees(ctx.d, l)]),
+    messages: uniques([...(partie.messages ?? []), ...(l.action.jourPasDit === true && l.date === l.action.date ? ['Jour pas dit dans la phrase : vérifiez-le.'] : []), ...nombreAutre(l), ...motsNonNotes(l), ...planchesNommees(ctx.d, l)]),
     semaineLibre: partie.semaineLibre ?? null,
     itineraires: partie.itineraires ?? [],
     itineraireId: partie.itineraireId ?? null,

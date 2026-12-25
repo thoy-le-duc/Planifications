@@ -30,7 +30,7 @@ const LIAISONS = new Set(['et', 'puis', 'au', 'aux', 'a', 'la', 'le', 'les', 'l'
 export type Geste = 'traiter' | 'recolter' | 'planter' | 'semer' | 'arracher' | 'fait' | 'irriguer' | 'fertiliser' | 'abri' | 'observer';
 /** `faible` : le mot se dit aussi d'autre chose (« ouvert la vanne ») ; ce que la phrase nomme décide avant lui. */
 const VERBES: readonly { readonly geste: Geste; readonly motif: RegExp; readonly faible?: true }[] = [
-  { geste: 'traiter', motif: /^(?:trait(?:e|es|ee|ees|er|ement|ements)|pulveris(?:e|es|ee|ees|er|ation)|applique)$/ },
+  { geste: 'traiter', motif: /^(?:trait(?:e|es|ee|ees|er|ement|ements)|pulveris(?:e|es|ee|ees|er|ation)|sulfat(?:e|es|ee|ees|er|age)|applique)$/ },
   { geste: 'recolter', motif: /^(?:recolt|cueill|ramass)/ },
   { geste: 'planter', motif: /^(?:plante|plantee|plantes|plantees|planter|plantation|repique|repiquee|repiquees)$/ },
   { geste: 'semer', motif: /^(?:seme|semee|semees|semes|semer|semis)$/ },
@@ -69,6 +69,18 @@ interface Repere {
   readonly debut: number;
   readonly faible: boolean;
 }
+
+interface JourDevant {
+  readonly debut: number;
+  readonly fin: number;
+  /** Le verbe qui le suit, et le geste d'avant. */
+  readonly geste: Geste;
+  readonly avant: Geste;
+  readonly verbe: number;
+  readonly doute: boolean;
+}
+/** Entre un jour et son verbe : « hier j'ai récolté ». */
+const AUXILIAIRES = new Set(['j', 'je', 'ai', 'a', 'on', 'nous', 'avons', 'aussi', 'encore', 'et', 'puis']);
 
 export interface Morceau {
   /** Les mots de la phrase, avec la liaison qui les précède. */
@@ -151,6 +163,44 @@ export class Lecture {
     this.connus ??= this.lireReperes();
     return this.connus;
   }
+  private memoJours: { readonly reperes: readonly Repere[]; readonly jours: readonly JourDevant[] } | null = null;
+  /**
+   * « Vendredi arrosé la 12 ce matin traité… » : un jour dit juste avant un verbe est le sien, quand le geste d'avant a
+   * déjà son jour. Sinon (« arrosé la 12 hier traité… »), on ne sait pas duquel : `doute`.
+   */
+  private joursDevant(): readonly JourDevant[] {
+    const reperes = this.reperes();
+    if (this.memoJours?.reperes === reperes) return this.memoJours.jours;
+    const dates = datesDites(this.phrase);
+    const devant = dates.map((x) => {
+      const suivant = this.mots.find((m) => m.debut >= x.fin && !AUXILIAIRES.has(m.mot));
+      const verbe = reperes.find((r) => r.debut === suivant?.debut);
+      return verbe !== undefined && !/[.;!?]/.test(this.phrase.slice(x.fin, verbe.debut)) ? verbe : null;
+    });
+    const enTete = this.finEnTete();
+    const jours = dates.flatMap((x, i): readonly JourDevant[] => {
+      const verbe = devant[i];
+      const avant = reperes.findLast((r) => r.debut < x.debut);
+      if (verbe == null || avant === undefined || /[.;!?](?!\d)/.test(this.phrase.slice(avant.debut, x.debut))) return [];
+      // « arrosé la 12 hier, traité », « …, hier traité » : la virgule sépare déjà ; « …, hier, traité » ne dit rien de sûr.
+      if (this.clauseA(avant.debut) === this.clauseA(x.debut) && /[,:]/.test(this.phrase.slice(x.fin, verbe.debut))) return [];
+      if (this.clauseA(x.debut) === this.clauseA(verbe.debut) && this.clauseA(avant.debut) !== this.clauseA(x.debut)) return [];
+      const date = dates.some((y, j) => j !== i && y.fin <= x.debut && (devant[j] === avant || y.debut >= avant.debut || y.fin <= enTete));
+      return [{ debut: x.debut, fin: x.fin, geste: verbe.geste, avant: avant.geste, verbe: verbe.debut, doute: !date }];
+    });
+    this.memoJours = { reperes, jours };
+    return jours;
+  }
+  /** Un jour entre deux gestes, dont on ne sait pas duquel il est : à demander pour les deux. */
+  jourDouteux(geste: Geste): boolean {
+    return this.joursDevant().some((x) => x.doute && x.geste !== x.avant && (x.geste === geste || x.avant === geste));
+  }
+  /** Où commence chaque fois que ce geste est dit : au jour dit devant lui, sinon à sa partie de phrase. */
+  debutsDe(debuts: readonly number[]): readonly number[] {
+    const jours = this.joursDevant();
+    return [...new Set(debuts.map((v) => jours.find((x) => x.verbe === v)?.debut ?? this.clauseA(v)?.debut ?? 0))].sort((a, b) => a - b);
+  }
+
   private lireReperes(): readonly Repere[] {
     const dits = [
       ...this.ancres,
@@ -181,6 +231,8 @@ export class Lecture {
     const dits = this.reperes();
     const clause = this.clauseA(position);
     const ici = dits.filter((r) => this.clauseA(r.debut) === clause);
+    const devant = apres ? this.joursDevant().find((x) => position >= x.debut && position < x.fin) : undefined;
+    if (devant !== undefined) return devant.geste;
     // « … sur P2. Lundi prochain, je sème » : une phrase qui commence parle de ce qui la suit.
     if (ici.length === 0 && clause !== undefined && apres) {
       const suivant = this.debutDePhrase(clause.debut);
@@ -201,8 +253,15 @@ export class Lecture {
     const dite = plate(this.phrase);
     const sujet = /(?<!\p{L})(?:j'ai|j'|je |on |nous )/u.exec(dite.slice(0, premier.debut));
     if (sujet !== null) return sujet.index;
-    const jour = /^\s*(?:avant[- ]hier|hier|ce|aujourd'hui|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|le \d)/.test(dite) ? datesDites(this.phrase)[0] : undefined;
+    const [jour] = datesDites(this.phrase);
     return jour !== undefined && jour.fin <= premier.debut && dite.slice(0, jour.debut).trim() === '' ? jour.fin : 0;
+  }
+
+  /** Le premier point, après le premier geste ; la longueur de la phrase s'il n'y en a pas. L'en-tête ne va pas plus loin. */
+  finDePhrase(): number {
+    const depuis = this.reperes()[0]?.debut ?? 0;
+    const point = /[.;!?](?!\d)/.exec(this.phrase.slice(depuis));
+    return point === null ? this.phrase.length : depuis + point.index;
   }
 
   /**
@@ -213,10 +272,12 @@ export class Lecture {
     const reperes = this.reperes();
     if (!reperes.some((r) => r.geste !== geste && (geste !== 'observer' || presents.has(r.geste)))) return this.phrase;
     const fin = this.finEnTete();
+    // L'en-tête s'arrête avec sa phrase : « Vendredi j'ai récolté… . J'ai traité… » ne date pas le traitement.
+    const partage = enTete && reperes.some((r) => r.geste === geste && r.debut < this.finDePhrase());
     let texte = this.phrase;
     for (const m of this.mots) {
       const g = this.gesteA(m.debut);
-      const sien = m.debut < fin ? enTete : g === null || g === geste || (geste === 'observer' && !presents.has(g));
+      const sien = m.debut < fin ? partage : g === null || g === geste || (geste === 'observer' && !presents.has(g));
       if (!sien) texte = texte.slice(0, m.debut) + 'ø'.repeat(m.fin - m.debut) + texte.slice(m.fin);
     }
     return texte;

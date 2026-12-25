@@ -10,7 +10,7 @@ import { lireReponse } from './schema.ts';
 import type { ActionModele, ActionProposee, ContexteDictee, FermeDictee, MotsDits, ProblemeDictee, ResultatProposition, TypeAction } from './types.ts';
 
 export { cleNom, designes, motsDe } from './noms.ts';
-export { lundiApres } from './dates.ts';
+export { dateDictee, lundiApres } from './dates.ts';
 export { apparier, associerDoses, lieuxParProduit, partoutDit, type Mention, zoneEntendue, zonesEntendues } from './ecoute.ts';
 export { dateDeLaPhrase, type DateDePhrase } from './date-phrase.ts';
 export { Lecture, lemme, racinesTravail, type Clause, type Geste, type Morceau } from './explication.ts';

@@ -148,6 +148,8 @@ export interface ActionProposee {
   readonly planchesEnCause?: readonly string[];
   /** T154 : un nombre dit à côté de planches nommées, quand il ne va pas avec elles (« les 3 rangs, 1 et 2 »). Elles font foi, l'écran le dit. */
   readonly nombreDit?: number;
+  /** T143d : une mise en place à venir dont la phrase ne dit pas le jour ; l'écran le dit. */
+  readonly jourPasDit?: true;
   /** T144 : les plants à placer sur `emplacementIds`, dans l'ordre ; l'écran les répartit et dit ce qui ne rentre pas. */
   readonly plants?: number;
   /** T143b, T143d : toujours pour les gestes d'une saisie ; pour un autre geste, seulement si l'un d'eux est dit (l'écran dit qu'il ne se note pas là). */
