@@ -36,7 +36,7 @@
  *     noter_etat_serre, noter_observation, noter_travail.
  *
  * ── Le téléphone (EcranDicter) ──────────────────────────────────────────────────────────────
- * Envoie gestes ['arracher', 'questions', 'saisies']. Les noms de produits, vannes et recettes ne
+ * Envoie gestes ['arracher', 'questions', 'saisies', 'terrain'] (« terrain » : T143d, le téléphone de T143b annonce déjà « saisies »). Les noms de produits, vannes et recettes ne
  * partent PAS chez DeepSeek : le rapprochement se fait ici. Prop en plus `chargerCatalogue?` (comme
  * SaisieTraitement). Une ligne par geste et par culture, data-type = type, data-problemes :
  *   produit_manquant, produit_inconnu, produit_a_choisir, dose_manquante, unite_manquante,
