@@ -14,6 +14,7 @@ import {
   type Id,
   type ProduitPourTraitement,
   type Quantite,
+  type SourceSaisie,
 } from '@planif/core';
 import type { PorteDonnees, SaisieEvenement } from '@planif/sync';
 import { chaineDe } from '@planif/sync/fait-unique';
@@ -45,6 +46,10 @@ export interface CultureEnPlace {
   readonly nom: string;
   /** Espèce de la série ou de la plantation : l'usage e-phy de la culture traitée en dépend (T76). */
   readonly espece: string;
+  readonly especeId: string;
+  readonly varieteId: string | null;
+  /** Récolte prévue, si le plan la donne. */
+  readonly recolte: { readonly du: string; readonly au: string } | null;
   readonly emplacements: readonly EmplacementTraite[];
 }
 
@@ -55,14 +60,14 @@ export interface ProduitUtilisable extends ProduitPourTraitement {
 }
 
 /** Paramètres : ferme, jour, jour. */
-const SQL_SERIES = `SELECT s.id AS cible, e.nom AS espece, v.nom AS variete FROM serie s
+const SQL_SERIES = `SELECT s.id AS cible, e.nom AS espece, v.nom AS variete, s.espece_id, s.variete_id, s.prevu_debut_recolte AS recolte_du, s.prevu_fin_recolte AS recolte_au FROM serie s
   JOIN espece e ON e.id = s.espece_id LEFT JOIN variete v ON v.id = s.variete_id
   WHERE s.ferme_id = ? AND s.supprime_le IS NULL AND s.statut IN ('prevue', 'en_cours')
     AND EXISTS (SELECT 1 FROM occupation o WHERE o.serie_id = s.id AND o.supprime_le IS NULL
       AND coalesce(o.reel_du, o.prevu_du) <= ? AND coalesce(o.reel_au, o.prevu_au) >= ?)`;
 
 /** Paramètres : ferme, année, jour. */
-const SQL_CAMPAGNES = `SELECT c.id AS cible, c.plantation_id AS plantation, e.nom AS espece, v.nom AS variete FROM campagne c
+const SQL_CAMPAGNES = `SELECT c.id AS cible, c.plantation_id AS plantation, e.nom AS espece, v.nom AS variete, p.espece_id, p.variete_id, c.debut_recolte_prevu AS recolte_du, c.fin_recolte_prevue AS recolte_au FROM campagne c
   JOIN plantation p ON p.id = c.plantation_id JOIN espece e ON e.id = p.espece_id LEFT JOIN variete v ON v.id = p.variete_id
   WHERE c.ferme_id = ? AND c.supprime_le IS NULL AND p.supprime_le IS NULL AND c.annee = ?
     AND (p.date_arrachage IS NULL OR p.date_arrachage > ?)`;
@@ -77,13 +82,32 @@ const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, co
 const SQL_PRODUITS = `SELECT id, nom_commercial, numero_amm, delai_avant_recolte_jours, dose_maximale, utilisable_en_bio FROM produit_phyto
   WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL ORDER BY nom_commercial, id`;
 
+interface LigneCulture {
+  readonly cible: string;
+  readonly espece: string;
+  readonly variete: string | null;
+  readonly espece_id: string;
+  readonly variete_id: string | null;
+  readonly recolte_du: string | null;
+  readonly recolte_au: string | null;
+}
+
+const communDe = (l: LigneCulture) => ({
+  cibleId: l.cible,
+  nom: nomDe(l.espece, l.variete),
+  espece: l.espece,
+  especeId: l.espece_id,
+  varieteId: l.variete_id,
+  recolte: l.recolte_du === null ? null : { du: l.recolte_du, au: l.recolte_au ?? l.recolte_du },
+});
+
 const nomDe = (espece: string, variete: string | null) => (variete === null || variete === '' ? espece : `${espece} ${variete}`);
 
 /** Cultures en place le `jour` : séries prévues ou en cours dont une occupation le couvre, campagnes de l'année. */
 export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, jour: string): Promise<CultureEnPlace[]> {
   const [series, campagnes, emplacements] = await Promise.all([
-    porte.lire<{ cible: string; espece: string; variete: string | null }>(SQL_SERIES, [fermeId, jour, jour]),
-    porte.lire<{ cible: string; plantation: string; espece: string; variete: string | null }>(SQL_CAMPAGNES, [fermeId, Number(jour.slice(0, 4)), jour]),
+    porte.lire<LigneCulture>(SQL_SERIES, [fermeId, jour, jour]),
+    porte.lire<LigneCulture & { readonly plantation: string }>(SQL_CAMPAGNES, [fermeId, Number(jour.slice(0, 4)), jour]),
     porte.lire<{ serie_id: string | null; plantation_id: string | null; id: string; code: string; longueur: number | null; largeur: number | null }>(SQL_EMPLACEMENTS, [
       fermeId,
       jour,
@@ -101,12 +125,10 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
     return [...vus.values()].sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true }));
   };
   const cultures: CultureEnPlace[] = [
-    ...series.map((s) => ({ cible: { sorte: 'serie' as const, serieId: s.cible as Id<'Serie'> }, cibleId: s.cible, nom: nomDe(s.espece, s.variete), espece: s.espece, emplacements: de('serie_id', s.cible) })),
+    ...series.map((s) => ({ cible: { sorte: 'serie' as const, serieId: s.cible as Id<'Serie'> }, ...communDe(s), emplacements: de('serie_id', s.cible) })),
     ...campagnes.map((c) => ({
       cible: { sorte: 'campagne' as const, campagneId: c.cible as Id<'Campagne'> },
-      cibleId: c.cible,
-      nom: nomDe(c.espece, c.variete),
-      espece: c.espece,
+      ...communDe(c),
       emplacements: de('plantation_id', c.plantation),
     })),
   ];
@@ -155,11 +177,16 @@ export interface TraitementEcrit {
 
 type Verification = NonNullable<Parameters<PorteDonnees['ecrireEnsemble']>[1]>;
 
-/**
- * Écrit les saisies en UNE transaction, chacune vérifiée par les règles du serveur avant ; tout ou rien.
- * `verifier` reçoit la ferme des lignes préparées et rend la vérification lue DANS la transaction.
- */
-async function ecrire(porte: PorteDonnees, saisies: readonly SaisieEvenement[], annoncer: Annoncer | undefined, verifier?: (fermeId: string) => Verification): Promise<string[]> {
+/** Un lot prêt à écrire : ses événements (ids dans l'ordre), leurs ordres, et la vérification à lire DANS la transaction. */
+export interface LotPrepare {
+  readonly ids: readonly string[];
+  readonly ordres: Parameters<PorteDonnees['ecrireEnsemble']>[0];
+  readonly verification: Verification;
+  readonly cultures: readonly CultureConcernee[];
+}
+
+/** Prépare les saisies, chacune vérifiée par les règles du serveur. `verifier` reçoit la ferme des lignes préparées. */
+function preparer(porte: PorteDonnees, saisies: readonly SaisieEvenement[], verifier: (fermeId: string) => Verification): LotPrepare {
   if (saisies.length === 0) throw new TraitementRefuse('aucune culture à traiter');
   const preparees = saisies.map((saisie) => {
     const e = porte.preparerSaisie(saisie);
@@ -167,27 +194,32 @@ async function ecrire(porte: PorteDonnees, saisies: readonly SaisieEvenement[], 
     if (!r.ok) throw new TraitementRefuse(r.erreur.message);
     return e;
   });
-  const retraits = annoncer === undefined ? [] : saisies.flatMap((saisie) => (saisie.culture === null ? [] : [annoncer(saisie.culture)]));
+  return {
+    ids: preparees.map((e) => e.id),
+    ordres: preparees.map((e) => e.ordre),
+    verification: verifier(preparees[0]?.ligne.ferme_id ?? ''),
+    cultures: saisies.flatMap((s) => s.culture ?? []),
+  };
+}
+
+/** Écrit un lot préparé en UNE transaction ; tout ou rien. */
+async function ecrire(porte: PorteDonnees, lot: LotPrepare, annoncer: Annoncer | undefined): Promise<void> {
+  const retraits = annoncer === undefined ? [] : lot.cultures.map((c) => annoncer(c));
   try {
-    const ferme = preparees[0]?.ligne.ferme_id ?? '';
-    await porte.ecrireEnsemble(
-      preparees.map((e) => e.ordre),
-      verifier?.(ferme),
-    );
+    await porte.ecrireEnsemble(lot.ordres, lot.verification);
   } catch (erreur) {
     for (const retirer of retraits) retirer();
     throw erreur;
   }
-  return preparees.map((e) => e.id);
 }
 
-function saisieDe(s: SaisieDuTraitement): { readonly saisie: SaisieEvenement; readonly recolteAutoriseeLe: string } {
+function saisieDe(s: SaisieDuTraitement, source: SourceSaisie): { readonly saisie: SaisieEvenement; readonly recolteAutoriseeLe: string } {
   const detail = detailTraitement(s.produit, { dose: s.dose, surfaceTraiteeM2: s.surfaceTraiteeM2, cible: s.cible, operateur: s.operateur }, s.date as DateCalendaire);
   return {
     saisie: {
       type: 'traitement',
       date: s.date as DateCalendaire,
-      source: 'tap',
+      source,
       culture: s.culture,
       emplacementIds: s.emplacementIds as Id<'Emplacement'>[],
       note: null,
@@ -213,16 +245,25 @@ export async function ecrireTraitement(porte: PorteDonnees, s: SaisieDuTraitemen
  * registre note ce qui est fait), ou un lot vide → TraitementRefuse, rien d'écrit ni annoncé.
  */
 export async function ecrireLotTraitement(porte: PorteDonnees, saisies: readonly SaisieDuTraitement[], annoncer?: Annoncer, aujourdhui: string = jourDuTelephone()): Promise<TraitementEcrit[]> {
+  const { lot, ecrits } = preparerLotTraitement(porte, saisies, aujourdhui);
+  await ecrire(porte, lot, annoncer);
+  return ecrits;
+}
+
+/**
+ * Le lot de `ecrireLotTraitement`, sans l'écrire : la dictée (T143b, `source` 'voix') l'écrit avec le reste de la
+ * phrase, dans la même transaction. Mêmes refus, même relecture.
+ */
+export function preparerLotTraitement(porte: PorteDonnees, saisies: readonly SaisieDuTraitement[], aujourdhui: string, source: SourceSaisie = 'tap'): { readonly lot: LotPrepare; readonly ecrits: TraitementEcrit[] } {
   for (const s of saisies) {
     // Dates 'AAAA-MM-JJ' : l'ordre du texte est celui des jours ; une autre forme est refusée.
     if (!JOUR.test(s.date)) throw new TraitementRefuse('date du traitement illisible ; rien n’a été enregistré');
     if (s.date > aujourdhui) throw new TraitementRefuse('la date du traitement ne peut pas être après aujourd’hui ; rien n’a été enregistré');
   }
-  const lot = saisies.map(saisieDe);
-  const ids = await ecrire(
+  const preparees = saisies.map((s) => saisieDe(s, source));
+  const lot = preparer(
     porte,
-    lot.map((l) => l.saisie),
-    annoncer,
+    preparees.map((l) => l.saisie),
     (fermeId) => async (lire) => {
       // Relecture : un emplacement supprimé, ou actif ni à la date du traitement ni aujourd'hui (le formulaire
       // propose ceux d'aujourd'hui, un traitement se note après coup), refuse tout le lot.
@@ -240,7 +281,7 @@ export async function ecrireLotTraitement(porte: PorteDonnees, saisies: readonly
       }
     },
   );
-  return lot.map((l, i) => ({ id: ids[i] ?? '', recolteAutoriseeLe: l.recolteAutoriseeLe }));
+  return { lot, ecrits: preparees.map((l, i) => ({ id: lot.ids[i] ?? '', recolteAutoriseeLe: l.recolteAutoriseeLe })) };
 }
 
 /** La saisie visée n'est plus en vigueur (déjà annulée ou corrigée, ici ou ailleurs) : rien n'est écrit. */
@@ -315,10 +356,17 @@ export async function annulerTraitement(porte: PorteDonnees, fermeId: string, id
  * ids des annulations, dans l'ordre de `ids`.
  */
 export async function annulerLotTraitement(porte: PorteDonnees, fermeId: string, ids: readonly string[], jour: string, annoncer?: Annoncer): Promise<string[]> {
+  const lot = await preparerAnnulationTraitements(porte, fermeId, ids, jour);
+  await ecrire(porte, lot, annoncer);
+  return [...lot.ids];
+}
+
+/** L'annulation de `annulerLotTraitement`, sans l'écrire (dictée, T143b). */
+export async function preparerAnnulationTraitements(porte: PorteDonnees, fermeId: string, ids: readonly string[], jour: string): Promise<LotPrepare> {
   if (new Set(ids.map((i) => i.toLowerCase())).size !== ids.length) throw new TraitementRefuse('le même traitement figure deux fois dans le lot');
   const annulations: SaisieEvenement[] = [];
   for (const id of ids) annulations.push(await annulationDe(porte, fermeId, id, jour));
-  return ecrire(porte, annulations, annoncer, () => async (lire) => {
+  return preparer(porte, annulations, () => async (lire) => {
     for (const id of ids) {
       const c = await chaineDe(lire, fermeId, id);
       if (c.annulee || c.enVigueur !== id) throw new TraitementPlusEnVigueur('ce traitement a déjà été annulé ou corrigé');
