@@ -11,6 +11,8 @@
  *   - `aVerifier`, « peut-être encore occupée » : fin prévue atteinte sans arrachage, récolte datée après
  *     l'arrachage, arrachage sans planche ou daté d'avant la mise en place. Levé quand une autre culture,
  *     qui ne tient pas à côté, a pris la suite sur la planche.
+ *   - Cette suite notée en place prouve l'arrachage : une fois sa fin prévue passée, la précédente finit la veille.
+ *     Fin prévue encore à venir : les deux se chevauchent, le conflit le dit (planche mal notée, arrachage oublié).
  */
 import { ajouterJours, ecartEnJours, estDateValide, type DateCalendaire } from '../dates/index.ts';
 import type { Emplacement, EtapeRealisee, Occupation } from '../domaine/index.ts';
@@ -117,10 +119,12 @@ interface Lue {
   readonly occupation: Occupation;
   /** Une mise en place ou une récolte dit qu'elle a vraiment poussé là. */
   readonly enTerre: boolean;
+  /** Le jour de sa mise en place, noté. */
+  readonly posee: DateCalendaire | null;
 }
 
 function lireOccupation(o: Occupation, notes: NotesDeSerie | undefined, aujourdhui: string, close: boolean): Lue {
-  if (o.reel?.au != null) return { occupation: o, enTerre: true };
+  if (o.reel?.au != null) return { occupation: o, enTerre: true, posee: o.reel.du };
   const planche = o.emplacementId;
   const { poses, arrachages, recoltes }: NotesDeSerie = notes ?? { poses: [], arrachages: [], recoltes: [] };
   const plusTot = (d: DateCalendaire | null): DateCalendaire | null => (d !== null && d < o.prevuDu ? d : null);
@@ -135,14 +139,14 @@ function lireOccupation(o: Occupation, notes: NotesDeSerie | undefined, aujourdh
     const arracheeLe = arrachage.date;
     const du = debut !== null && debut <= arracheeLe ? debut : o.prevuDu < arracheeLe ? o.prevuDu : arracheeLe;
     const doute = !close && notes !== undefined && recoltes.some((r) => contredit(r, planche, arracheeLe, notes));
-    return { occupation: { ...o, reel: { du, au: arracheeLe }, arracheeLe, arrachageId: arrachage.id, ...(doute ? { aVerifier: true as const } : {}) }, enTerre: true };
+    return { occupation: { ...o, reel: { du, au: arracheeLe }, arracheeLe, arrachageId: arrachage.id, ...(doute ? { aVerifier: true as const } : {}) }, enTerre: true, posee: pose };
   }
   // Une date réelle déjà portée par l'occupation (import) ne déplace pas la fin prévue, elle non plus réécrite.
   const retard = o.reel === null && debut !== null && estDateValide(o.prevuDu) && estDateValide(o.prevuAu) ? ecartEnJours(o.prevuDu, debut) : 0;
   const fin = retard > 0 ? ajouterJours(o.prevuAu, retard) : o.prevuAu;
   const doute = !close && (fin <= aujourdhui || arrachages.some((n) => viseOuToutes(n, planche)));
-  if (debut === null && !doute) return { occupation: o, enTerre };
-  return { occupation: { ...o, reel: debut === null || o.reel !== null ? o.reel : { du: debut, au: retard > 0 ? fin : null }, ...(doute ? { aVerifier: true as const } : {}) }, enTerre };
+  if (debut === null && !doute) return { occupation: o, enTerre, posee: pose };
+  return { occupation: { ...o, reel: debut === null || o.reel !== null ? o.reel : { du: debut, au: retard > 0 ? fin : null }, ...(doute ? { aVerifier: true as const } : {}) }, enTerre, posee: pose };
 }
 
 /** Ce que prend une occupation, en centimètres ou en pains. */
@@ -172,7 +176,11 @@ function succede({ occupation: suivante, enTerre }: Lue, o: Occupation, aujourdh
 
 export function occupationsReelles({ occupations, journal, aujourdhui, closes, emplacements }: DemandeOccupationsReelles): readonly Occupation[] {
   const notes = notesParSerie(journal);
-  const lues = occupations.map((o): Lue => (o.occupant.sorte === 'serie' ? lireOccupation(o, notes.get(o.fermeId)?.get(o.occupant.serieId), aujourdhui, closes?.has(o.occupant.serieId) === true) : { occupation: o, enTerre: true }));
+  const lues = occupations.map((o): Lue => {
+    if (o.occupant.sorte !== 'serie') return { occupation: o, enTerre: true, posee: null };
+    const { serieId } = o.occupant;
+    return lireOccupation(o, notes.get(o.fermeId)?.get(serieId), aujourdhui, closes?.has(serieId) === true);
+  });
   if (!lues.some((l) => l.occupation.aVerifier === true)) return lues.map((l) => l.occupation);
 
   const parPlanche = new Map<string, Lue[]>();
@@ -184,10 +192,15 @@ export function occupationsReelles({ occupations, journal, aujourdhui, closes, e
   const parId = new Map<string, Emplacement>();
   for (const e of emplacements ?? []) parId.set(e.id, e);
   return lues.map(({ occupation: o }) => {
-    if (o.aVerifier !== true || parPlanche.get(o.emplacementId)?.some((l) => succede(l, o, aujourdhui, parId.get(o.emplacementId))) !== true) return o;
+    if (o.aVerifier !== true) return o;
+    const suites = parPlanche.get(o.emplacementId)?.filter((l) => succede(l, o, aujourdhui, parId.get(o.emplacementId))) ?? [];
+    if (suites.length === 0) return o;
     const sure = { ...o };
     delete (sure as { aVerifier?: true }).aVerifier;
-    return sure;
+    // Un arrachage noté garde sa date ; sinon, la première suite notée en place la donne, si elle vient avant la fin.
+    const { du, au } = periodeOccupation(o);
+    const suite = suites.reduce<DateCalendaire | null>((min, { posee }) => (posee !== null && (min === null || posee < min) ? posee : min), null);
+    return o.arracheeLe !== undefined || suite === null || au === null || suite >= au ? sure : { ...sure, reel: { du, au: suite } };
   });
 }
 

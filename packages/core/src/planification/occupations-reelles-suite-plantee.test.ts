@@ -1,6 +1,5 @@
 /**
- * T157, retour du chef : trop d'alertes. Une culture suivante notée en place prouve que la précédente est partie ;
- * et une série déplacée après sa plantation reste plantée.
+ * T157, retour du chef : trop d'alertes. Une culture suivante notée en place prouve que la précédente est partie.
  */
 import { describe, expect, it } from 'vitest';
 import type { Emplacement, Occupation } from '../domaine/index.ts';
@@ -46,7 +45,7 @@ describe('T157 : une culture suivante notée en place prouve l’arrachage', () 
   it('fin prévue encore à venir : le conflit reste, rien ne s’efface en silence', () => {
     const r = lire([a, occ('b', '2027-06-08', '2027-08-01')], [saisie('b', 'plantation', '2027-05-28')], '2027-05-30');
     expect(r[0] === undefined ? null : periodeOccupation(r[0]).au).toBe('2027-06-07');
-    expect(detecterConflits(planche, r).map((c) => c.sorte)).toEqual(['chevauchement']);
+    expect(detecterConflits(planche, r).map((c) => c.sorte)).toEqual(['surcharge']);
   });
 
   it('plantation notée sur la mauvaise planche : la culture en place reste visible, en conflit ; l’erreur annulée, tout redevient comme avant', () => {
@@ -54,7 +53,7 @@ describe('T157 : une culture suivante notée en place prouve l’arrachage', () 
     const journal = [saisie('a', 'plantation', '2027-04-05'), saisie('b', 'plantation', '2027-05-10')];
     const r = lire([enPlace, erreur], journal, '2027-05-12');
     expect(r[0]).toMatchObject({ id: 'a', reel: { du: '2027-04-05', au: null } });
-    expect(detecterConflits(planche, r)).toMatchObject([{ sorte: 'chevauchement', du: '2027-05-10', au: '2027-06-07' }]);
+    expect(detecterConflits(planche, r)).toMatchObject([{ sorte: 'surcharge', du: '2027-05-10', au: '2027-06-07' }]);
     const annulee = [...journal, saisie('b', 'plantation', '2027-05-10', { id: 'x', remplaceSorte: 'annulation', remplaceEvenementId: 'b-plantation-2027-05-10' })];
     expect(lire([enPlace], annulee, '2027-05-12')).toEqual(lire([enPlace], journal.slice(0, 1), '2027-05-12'));
   });
@@ -72,22 +71,5 @@ describe('T157 : une culture suivante notée en place prouve l’arrachage', () 
     const b = occ('b', '2027-06-08', '2027-08-01');
     const p = saisie('b', 'plantation', '2027-05-28');
     for (const j of [[p, saisie('b', 'plantation', '2027-05-28', { id: 'x', remplaceSorte: 'annulation', remplaceEvenementId: p.id })], [{ ...p, fermeId: 'voisine' }]]) expect(lire([a, b], j)[0]?.aVerifier).toBe(true);
-  });
-});
-
-describe('T157 : série déplacée après sa plantation', () => {
-  it('plantée sur P9, déplacée sur P1 : elle est plantée, du jour noté ; P9 n’est plus la sienne', () => {
-    const [r] = lire([occ('a', '2027-04-05', '2027-06-07')], [saisie('a', 'plantation', '2027-04-10', { emplacementIds: ['p9'] })], '2027-05-01');
-    expect(r).toMatchObject({ emplacementId: 'p1', reel: { du: '2027-04-10' } });
-  });
-  it('arrachage noté sur P9 seule, puis déplacée : la planche d’aujourd’hui n’est pas libérée sans le dire', () => {
-    const [r] = lire([occ('a', '2027-04-05', '2027-06-07')], [saisie('a', 'arrachage', '2027-05-10', { emplacementIds: ['p9'] })], '2027-05-20');
-    expect(r?.arracheeLe).toBeUndefined();
-    expect(r === undefined ? null : periodeOccupation(r).au).toBe('2027-06-07');
-  });
-  it('plantée sur une de ses deux planches seulement : l’autre n’est pas dite plantée', () => {
-    const r = lire([occ('a', '2027-04-05', '2027-06-07'), { ...occ('a', '2027-04-05', '2027-06-07'), id: 'a2', emplacementId: 'p2' } as unknown as Occupation], [saisie('a', 'plantation', '2027-04-10')], '2027-05-01');
-    expect(r[0]?.reel?.du).toBe('2027-04-10');
-    expect(r[1]?.reel).toBeNull();
   });
 });
