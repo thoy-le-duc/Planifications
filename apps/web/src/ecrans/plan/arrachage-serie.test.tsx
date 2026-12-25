@@ -173,6 +173,17 @@ describe('T157 : le plan gardé suit l’occupation sans lire le journal', () =>
     await obtenirPlan(porte, FERME, S2027, jour);
     expect(arracheeDansLePlan(porte)).toBe(true);
   });
+
+  it('écran fermé, mais la série elle-même change (itinéraire appliqué) : jamais les dates d’avant', async () => {
+    const porte = porteAu(jour);
+    await obtenirPlan(porte, FERME, S2027, jour);
+    await porteAu(jour).ecrireEnsemble([
+      { sql: `UPDATE serie SET prevu_fin_recolte = '2027-06-14' WHERE id = ?`, parametres: [SERIE_LAITUE] },
+      { sql: `UPDATE occupation SET prevu_au = '2027-06-14' WHERE serie_id = ?`, parametres: [SERIE_LAITUE] },
+    ]);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(planEnCache(porte, FERME, S2027, jour)).toBeNull();
+  });
 });
 
 describe('T157 : À faire, à la voix', () => {
