@@ -89,6 +89,10 @@ function nomMorceau(morceau: MorceauNomme): string {
   }
   if (morceau.moduleIds.some((id) => MOTIF_SQLITE_ANNEXE.test(id))) return nomSortie('sqlite-annexe', '.js');
   if (morceau.moduleIds.some((id) => MOTIF_SQLITE.test(id))) return nomSortie('sqlite', '.js');
+  // T172 : le morceau des dessins des cultures garde un nom court. Écrit en entier dans la table
+  // des dépendances de la vue 3D (qui charge Aujourd'hui), « DessinCulture » dépassait sa marge.
+  // Seul le nom change : un morceau manuel emporterait aussi react/jsx-runtime.
+  if (morceau.name === 'DessinCulture') return 'assets/d-[hash].js';
   return 'assets/[name]-[hash].js';
 }
 

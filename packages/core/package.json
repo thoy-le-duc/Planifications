@@ -14,6 +14,7 @@
     "./abris": "./src/abris/index.ts",
     "./soleil": "./src/soleil/index.ts",
     "./dictee": "./src/dictee/index.ts",
+    "./noms": "./src/dictee/noms.ts",
     "./outils": "./src/outils/index.ts",
     "./catalogue-outils": "./src/outils/catalogue.ts",
     "./place-libre": "./src/planification/place-libre.ts",

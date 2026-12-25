@@ -3,7 +3,7 @@
  * reconnue par son nom (cleNom, la règle des noms dictés) : jamais un nom « proche », pour ne
  * jamais montrer le mauvais légume. Sinon la fleur de sa famille, sinon une pousse.
  */
-import { cleNom } from '@planif/core/dictee';
+import { cleNom } from '@planif/core/noms';
 
 /** Nom de fichier → noms d'espèce qu'il dessine (aucun : variété, gardée pour T172b). */
 const ESPECES: Readonly<Record<string, readonly string[]>> = {
