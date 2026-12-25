@@ -15,7 +15,7 @@ import { creerPorte, SCHEMA_LOCAL, type PorteDonnees } from '@planif/sync';
 import { PowerSyncDatabase, SyncStreamConnectionMethod } from '@powersync/web';
 import { borner } from '../connexion/reponse.ts';
 import { CLE_SESSION, type SessionConnexion } from '../connexion/session.ts';
-import { brancherSynchro, type EtatSynchro } from './connecteur.ts';
+import { brancherSynchro, type EtatSynchro, type Fraicheur } from './connecteur.ts';
 import { nomBaseLocale } from './effacer.ts';
 import { gererJetons } from './jeton.ts';
 
@@ -81,6 +81,8 @@ export interface OptionsSynchro {
 export interface Synchro {
   /** Appelle `rappel` avec l'état tout de suite, puis à chaque changement ; rend le désabonnement. */
   surveillerEtat(rappel: (etat: EtatSynchro) => void): () => void;
+  /** T143 : données à jour ou non, et de quand elles datent, à cet instant. */
+  fraicheur(): Fraicheur;
   /** T124 : session neuve du même compte rangée ; la synchro repart si elle était expirée. */
   reprendre(): void;
   /** T125 : fermes du compte d'après GET /moi ; null sans réponse sûre (hors ligne, session expirée, erreur). */
@@ -117,6 +119,7 @@ export function synchroniser(base: PowerSyncDatabase, o: OptionsSynchro): Synchr
         return null;
       }
     },
+    fraicheur: () => synchro.fraicheur(),
     reprendre: () => {
       synchro.reprendre();
     },

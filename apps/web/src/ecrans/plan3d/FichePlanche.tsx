@@ -80,13 +80,14 @@ interface Place {
   readonly plancheId: string;
   readonly plan: Plan;
   readonly quantites: ReadonlyMap<string, number | null>;
+  readonly positions: ReadonlyMap<string, number | null>;
   readonly capacite: number;
   readonly unite: 'm' | 'pains';
 }
 
 async function lirePlace(porte: PorteDonnees, plan: Plan, plancheId: string): Promise<Place | null> {
   const lignes = await porte.lire<Readonly<Record<string, string | number | null>>>(
-    'SELECT e.sorte, e.longueur_m AS capacite_m, e.nombre_pains, o.id, o.longueur_m, o.nombre_places FROM emplacement e LEFT JOIN occupation o ON o.emplacement_id = e.id AND o.supprime_le IS NULL WHERE e.id = ?',
+    'SELECT e.sorte, e.longueur_m AS capacite_m, e.nombre_pains, o.id, o.longueur_m, o.nombre_places, o.position_m FROM emplacement e LEFT JOIN occupation o ON o.emplacement_id = e.id AND o.supprime_le IS NULL WHERE e.id = ?',
     [plancheId],
   );
   const [premiere] = lignes;
@@ -97,6 +98,7 @@ async function lirePlace(porte: PorteDonnees, plan: Plan, plancheId: string): Pr
     plancheId,
     plan,
     quantites: new Map(lignes.flatMap((l): [string, number | null][] => (typeof l.id === 'string' ? [[l.id, nombre(pains ? l.nombre_places : (l.longueur_m ?? l.nombre_places))]] : []))),
+    positions: new Map(pains ? [] : lignes.flatMap((l): [string, number | null][] => (typeof l.id === 'string' ? [[l.id, nombre(l.position_m)]] : []))),
     capacite: nombre(pains ? premiere.nombre_pains : premiere.capacite_m) ?? 0,
     unite: pains ? 'pains' : 'm',
   };
@@ -200,7 +202,7 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
 
   // « Planter ici » : la semaine affichée si la planche est libre ; sinon la première où il reste de la place.
   const connue = place !== null && place.plancheId === plancheId && place.plan === plan ? place : null;
-  const creneau = actuelle === null || connue === null ? null : premierCreneau(plan, plancheId, semaine, connue.quantites, connue.capacite);
+  const creneau = actuelle === null || connue === null ? null : premierCreneau(plan, plancheId, semaine, connue.quantites, connue.capacite, connue.positions);
   const semaineLibre = actuelle === null ? semaine : creneau?.semaine;
   const lundiLibre = semaineLibre === undefined ? undefined : plan.semaines[semaineLibre]?.lundi;
   const partielle = creneau !== null && connue !== null && creneau.libre < connue.capacite ? creneau.libre : null;

@@ -1,5 +1,6 @@
 /** T105 — lecture STRICTE de la réponse du modèle : une seule clé ou valeur hors schéma, et tout est rejeté. */
 import { ANNEE_PLANTATION_MAX, ANNEE_PLANTATION_MIN } from '../plantation/index.ts';
+import { lireQuestion, QUESTIONS_MAX, type Question } from '../outils/catalogue.ts';
 import type { ActionModele, TypeAction, UniteDictee } from './types.ts';
 
 const TYPES: readonly TypeAction[] = ['planter', 'semer', 'recolter', 'fait', 'arracher'];
@@ -44,9 +45,21 @@ function estAction(v: unknown): v is ActionModele {
   return Object.entries(v).every(([cle, x]) => cle === 'type' || (Object.hasOwn(VALIDES, cle) && (x === null || VALIDES[cle as keyof typeof VALIDES](x))));
 }
 
-/** Les actions du modèle, ou null si la réponse sort du schéma. */
-export function lireReponse(brut: unknown): readonly ActionModele[] | null {
-  if (!objet(brut) || Object.keys(brut).length !== 1 || !Array.isArray(brut.actions)) return null;
+export interface ReponseModele {
+  readonly actions: readonly ActionModele[];
+  /** T143 : les questions qui tiennent dans le registre des outils. */
+  readonly questions: readonly Question[];
+  /** Une question au moins n'y tient pas (outil ou argument inventé, question non prévue). */
+  readonly incompris: boolean;
+}
+
+/** Ce que rend le modèle, ou null si la réponse sort du schéma. */
+export function lireReponse(brut: unknown): ReponseModele | null {
+  if (!objet(brut) || !Array.isArray(brut.actions) || !Object.keys(brut).every((c) => c === 'actions' || c === 'questions')) return null;
   const actions: readonly unknown[] = brut.actions;
-  return actions.length <= ACTIONS_MAX && actions.every(estAction) ? actions : null;
+  if (actions.length > ACTIONS_MAX || !actions.every(estAction)) return null;
+  const dites: unknown = brut.questions ?? [];
+  if (!Array.isArray(dites) || dites.length > QUESTIONS_MAX) return null;
+  const questions = dites.flatMap((q: unknown) => lireQuestion(q) ?? []);
+  return { actions, questions, incompris: questions.length < dites.length };
 }

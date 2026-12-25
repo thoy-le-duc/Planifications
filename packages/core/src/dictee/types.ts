@@ -1,5 +1,6 @@
 /** T105 — types de la dictée. Contrat : ./test/contrat.ts ; en plus : le jour dicté et les dates à choisir. */
 import type { GroupePlanches, PrecisionDatePlantation, SurPlan } from '../plantation/index.ts';
+import type { Question } from '../outils/catalogue.ts';
 import type { ProblemeDate, TempsDicte } from './dates.ts';
 
 export type { TempsDicte };
@@ -140,7 +141,14 @@ export interface ContexteDictee {
   readonly ici: string | null;
 }
 
-export type ResultatProposition = { readonly ok: true; readonly actions: readonly ActionProposee[] } | { readonly ok: false; readonly erreur: 'hors_schema' };
+/** T143 : les questions de la phrase, absentes quand il n'y en a pas. Le téléphone y répond (@planif/core/outils). */
+export interface QuestionsDites {
+  readonly questions?: readonly Question[];
+  /** Une question n'a pas été comprise : l'écran le dit. */
+  readonly incompris?: true;
+}
+
+export type ResultatProposition = ({ readonly ok: true; readonly actions: readonly ActionProposee[] } & QuestionsDites) | { readonly ok: false; readonly erreur: 'hors_schema' };
 
 export interface DemandeDictee {
   readonly texte: string;
@@ -162,7 +170,7 @@ export type RaisonEchecDictee =
   | 'texte_trop_long'
   | 'erreur';
 
-export type ResultatDictee = { readonly ok: true; readonly actions: readonly ActionProposee[] } | { readonly ok: false; readonly raison: RaisonEchecDictee };
+export type ResultatDictee = ({ readonly ok: true; readonly actions: readonly ActionProposee[] } & QuestionsDites) | { readonly ok: false; readonly raison: RaisonEchecDictee };
 
 /** Longueur au plus d'une phrase dictée. */
 export const TEXTE_DICTE_MAX = 1000;

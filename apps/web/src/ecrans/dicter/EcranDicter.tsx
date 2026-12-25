@@ -3,10 +3,12 @@
  * Rien n'est écrit avant « Valider » ; « Annuler » défait tout pendant 10 s. La phrase part chez
  * DeepSeek par notre serveur, après accord donné sur l'appareil. Une ligne se lit et se corrige dans
  * ./LigneDictee.tsx ; ce qu'elle écrira est décidé dans ./analyse.ts, écrit dans ./ecrire.ts.
- * Contrat : packages/core/src/dictee/test/contrat.ts.
+ * T143 : une question posée dans la phrase a sa réponse, calculée ici sur la base du téléphone (./repondre.ts).
+ * Contrats : packages/core/src/dictee/test/contrat.ts, packages/core/src/outils/test/contrat.ts.
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { TEXTE_DICTE_MAX, type DemandeDictee, type ResultatDictee } from '@planif/core/dictee';
+import type { ContexteQuestion, Question } from '@planif/core/outils';
 import type { PorteDonnees } from '@planif/sync';
 import { BoutonPrincipal } from '../../ui/elements.tsx';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
@@ -16,6 +18,8 @@ import { accordDonne, chacunSonTour, demandeDe, donnerAccord, garderPhrase, oubl
 import { phraseDUnite } from '../hors-sol/convertir.ts';
 import { ecrireDictee, EcritureIncertaine, estEcrit } from './ecrire.ts';
 import { lireDonnees, type DonneesDictee } from './lecture.ts';
+import { preparerReponses, repondre } from './repondre.ts';
+import { QuestionIncomprise, ReponseQuestion, type ReponseAffichee } from './ReponseQuestion.tsx';
 import { LigneDictee } from './LigneDictee.tsx';
 import { ecouter, microDisponible, type Ecoute } from './micro.ts';
 import { DEJA_NOTEE, MESSAGES_ECHEC, MESSAGES_MICRO, NON_GARDEE, RIEN_COMPRIS } from './textes.ts';
@@ -39,13 +43,16 @@ export interface ProprietesEcranDicter {
   readonly stockage?: StockageDictee;
   /** « Voir dans la 3D », après « Valider ». Absent : pas de bouton. */
   readonly surVoir3d?: ((p: PlancheAVoir) => void) | undefined;
+  /** T143 : où en est la synchro quand une question arrive. Absent : ce téléphone n'est pas dit à jour. */
+  readonly synchro?: ContexteQuestion['synchro'] | (() => ContexteQuestion['synchro']) | undefined;
   /** Démo : une phrase d'exemple, annoncée comme telle ; ni accord, ni micro, ni réseau. */
   readonly exemple?: string | undefined;
 }
 
 const DUREE_ANNULER_MS = 10_000;
 /** T154 : ce que cet écran sait afficher en plus ; annoncé à chaque envoi, une phrase gardée avant la mise à jour comprise. */
-const GESTES: readonly string[] = ['arracher'];
+const GESTES: readonly string[] = ['arracher', 'questions'];
+const PAS_A_JOUR: ContexteQuestion['synchro'] = { aJour: false, le: null };
 const nouvelId = generateur(() => new Date());
 
 interface Fait {
@@ -66,6 +73,15 @@ interface Proposition {
   readonly droiteVers: DroiteVers;
 }
 
+/** T143 : ce qui répond aux questions de la dernière phrase envoyée. */
+interface Reponses {
+  readonly phrase: PhraseGardee;
+  readonly questions: readonly Question[];
+  readonly liste: readonly ReponseAffichee[];
+  /** Une question au moins n'a pas été comprise par l'assistant. */
+  readonly incompris: boolean;
+}
+
 const SANS_REPONSE: DroiteVers = new Map();
 
 /** Première planche écrite, et son jour (une plantation d'il y a dix ans se regarde aujourd'hui). */
@@ -84,7 +100,7 @@ function Micro() {
   );
 }
 
-export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null, aujourdhui = jourDuTelephone, stockage = localStorage, surVoir3d, exemple }: ProprietesEcranDicter) {
+export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null, aujourdhui = jourDuTelephone, stockage = localStorage, surVoir3d, synchro = PAS_A_JOUR, exemple }: ProprietesEcranDicter) {
   const [accord, setAccord] = useState(() => exemple !== undefined || accordDonne(stockage));
   const [phrase, setPhrase] = useState(exemple ?? '');
   /** La phrase du champ, envoyée ou reprise : intacte, elle garde son jour ; retouchée, son envoi remplace celle qui est gardée. */
@@ -97,6 +113,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   const [ecritureEnCours, setEcritureEnCours] = useState(false);
   const [ecoute, setEcoute] = useState<Ecoute | null>(null);
   const [proposition, setProposition] = useState<Proposition | null>(null);
+  const [reponses, setReponses] = useState<Reponses | null>(null);
   const [fait, setFait] = useState<Fait | null>(null);
   const idPhrase = useId();
   const idValider = useId();
@@ -119,6 +136,12 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     },
     [ecoute],
   );
+
+  // T143 : la base se réveille pendant que la phrase se dit ; la démo ne pose pas de question.
+  const sansQuestion = exemple !== undefined;
+  useEffect(() => {
+    return sansQuestion ? undefined : preparerReponses(porte, fermeId, jourDuTelephone());
+  }, [porte, fermeId, sansQuestion]);
 
   // ── Envoyer ────────────────────────────────────────────────────────────────────────────────
 
@@ -149,6 +172,24 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     setRetouchee(false);
   }
 
+  /** Les réponses sur la base de maintenant : après « Valider » ou « Annuler », elles ont changé. « Demain » reste celui de la dictée. */
+  function repondreA(questions: readonly Question[], p: PhraseGardee): Promise<readonly ReponseAffichee[]> {
+    const contexte = { aujourdhui: aujourdhui(), jourDicte: p.jour, phrase: p.texte, synchro: typeof synchro === 'function' ? synchro() : synchro, ici: p.ici?.id ?? null };
+    return Promise.all(questions.map(async (q, i) => ({ cle: `${p.id} ${String(i)}`, outil: q.outil, reponse: await repondre(porte, fermeId, q, contexte) })));
+  }
+  async function recalculerReponses(): Promise<void> {
+    if (reponses === null || reponses.liste.length === 0) return;
+    const { questions, phrase: p } = reponses;
+    try {
+      const liste = await repondreA(questions, p);
+      if (monte.current) setReponses((x) => (x?.phrase === p ? { ...x, liste } : x));
+    } catch (erreur) {
+      console.error('Dictée : réponse non recalculée', erreur);
+      // Une réponse d'avant l'écriture serait fausse : plus de réponse.
+      if (monte.current) setReponses((x) => (x?.phrase === p ? null : x));
+    }
+  }
+
   async function demander(p: PhraseGardee): Promise<void> {
     if (envoiEnCours.current) return;
     envoiEnCours.current = true;
@@ -156,6 +197,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     setMessage(null);
     setFait(null);
     setProposition(null);
+    setReponses(null);
     setOrigine(p);
     setRetouchee(false);
     // Gardée jusqu'à « Valider » ou « Abandonner » : ni une coupure, ni un refus, ni l'appli fermée ne la perd.
@@ -172,12 +214,21 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
         return;
       }
       const jour = aujourdhui();
+      const { questions = [], incompris = false } = r;
+      const liste = await repondreA(questions, p);
       const donnees = r.actions.length > 0 ? await lireDonnees(porte, fermeId, jour) : null;
       // Écran quitté pendant la réponse : la phrase repart à sa réouverture.
       if (!monte.current) return;
+      if (liste.length > 0 || incompris) setReponses({ phrase: p, questions, liste, incompris });
+      // Que des questions, et leurs réponses : rien à valider, donc rien à garder ; le champ attend la suivante.
+      if (donnees === null && !incompris && liste.length > 0 && liste.every((x) => x.reponse.compris)) {
+        oublier(p);
+        viderChamp();
+        return;
+      }
       garder({ ...p, automatique: false });
-      if (donnees === null) setMessage(RIEN_COMPRIS);
-      else setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: r.actions.map((a) => ligneDe(a, ++derniereCle.current)) });
+      if (donnees !== null) setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: r.actions.map((a) => ligneDe(a, ++derniereCle.current)) });
+      else if (liste.length === 0 && !incompris) setMessage(RIEN_COMPRIS);
     } catch (erreur) {
       console.error('Dictée : proposition illisible sur ce téléphone', erreur);
       garder({ ...p, automatique: false });
@@ -349,6 +400,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     setFait({ texte: ecrites.map((x) => `${x.titre}, ${x.quand}`).join(' · '), voir: aVoir(aNoter, analyses, jour), defaire });
     setProposition(null);
     viderChamp();
+    await recalculerReponses();
   }
 
   const aDefaire = fait?.defaire ?? null;
@@ -369,6 +421,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     aDefaire().then(
       (converti) => {
         setMessage(converti === null ? 'Annulé : tout est comme avant.' : `Annulé. ${converti}`);
+        void recalculerReponses();
       },
       (erreur: unknown) => {
         console.error('Dictée : annulation impossible', erreur);
@@ -407,6 +460,12 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   useEffect(() => {
     if (arrivee !== null) section.current?.scrollIntoView({ block: 'start' });
   }, [arrivee]);
+
+  // T143 : la réponse aussi, quand rien n'est à valider avec elle.
+  const zoneReponses = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (reponses !== null && arrivee === null) zoneReponses.current?.scrollIntoView({ block: 'start' });
+  }, [reponses, arrivee]);
 
   // ── Rendu ──────────────────────────────────────────────────────────────────────────────────
 
@@ -471,7 +530,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
           maxLength={TEXTE_DICTE_MAX}
           readOnly={exemple !== undefined || envoi || ecritureEnCours}
           rows={enProposition ? 2 : 4}
-          placeholder="En E1, planches 1 et 2, planté des tomates cœur de pigeon"
+          placeholder="Planté des tomates en E1, planche 1. Ou : combien de place libre en E1 ?"
           onChange={(e) => {
             changerPhrase(e.target.value);
           }}
@@ -509,6 +568,18 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
           </div>
         </div>
       ))}
+      {/* Toujours là : un lecteur d'écran annonce ce qui y arrive. */}
+      <div ref={zoneReponses} aria-live="polite" className="dicter-reponses">
+        {reponses !== null && (
+          <>
+            {reponses.liste.length > 0 && !enProposition && phrase.trim() !== reponses.phrase.texte.trim() && <p className="dicter-question">« {reponses.phrase.texte} »</p>}
+            {reponses.liste.map((x) => (
+              <ReponseQuestion key={x.cle} affichee={x} surVoir3d={surVoir3d} sansSaisie={enProposition} />
+            ))}
+            {reponses.incompris && <QuestionIncomprise />}
+          </>
+        )}
+      </div>
       {enProposition && (
         <section ref={section} data-testid="proposition" aria-label="Ce que j’ai compris" className="dicter-proposition">
           <h2>Ce que j’ai compris</h2>

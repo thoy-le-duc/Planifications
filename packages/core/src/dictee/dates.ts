@@ -26,7 +26,7 @@ export interface QuandDicte {
 }
 
 const JOURS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
-const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
+export const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
 const RELATIFS: Readonly<Record<string, number>> = { 'aujourd hui': 0, demain: 1, 'apres demain': 2, hier: -1, 'avant hier': -2 };
 
 const PETITS_MOTS = new Set(['le', 'la', 'l', 'du', 'de', 'des', 'en', 'ce', 'cet', 'cette', 'pour', 'au', 'a']);
@@ -46,7 +46,7 @@ const deux = (n: number): string => String(n).padStart(2, '0');
 const jourNomme = (quand: string): number => JOURS.findIndex((j) => motsDe(quand).includes(j));
 
 /** Lectures possibles de la phrase, la plus probable d'abord ; [] si elle ne se lit pas. */
-function lectures(quand: string, aujourdhui: DateCalendaire, temps: TempsDicte | null): DateCalendaire[] {
+export function joursDits(quand: string, aujourdhui: DateCalendaire, temps: TempsDicte | null): DateCalendaire[] {
   let t = motsDe(quand)
     .filter((m) => !PETITS_MOTS.has(m))
     .join(' ')
@@ -123,7 +123,7 @@ function joursImprecis(quand: string, aujourdhui: DateCalendaire, temps: TempsDi
   }
   if (!mots.includes('semaine') || mots.includes('dans') || mots.includes('y') || temps === 'futur') return null;
   // Une semaine à venir se prévoit à son lundi ; une semaine passée ne dit pas quel jour c'était.
-  const [seule, autre] = lectures(quand, aujourdhui, temps);
+  const [seule, autre] = joursDits(quand, aujourdhui, temps);
   return seule === undefined || autre !== undefined || seule >= lundi ? null : [0, 1, 2, 3, 4, 5, 6].map((n) => ajouterJours(seule, n));
 }
 
@@ -152,7 +152,7 @@ export function dateDictee(q: QuandDicte, aujourdhui: DateCalendaire): DateDicte
   }
   const imprecis = joursImprecis(quand, aujourdhui, temps);
   if (imprecis !== null) return { date: aujourdhui, possibles: imprecis, probleme: 'date_incomprise' };
-  const lues = [...new Set(lectures(quand, aujourdhui, temps))];
+  const lues = [...new Set(joursDits(quand, aujourdhui, temps))];
   const [premiere] = lues;
   if (premiere === undefined) return { date: aujourdhui, possibles: [aujourdhui], probleme: 'date_incomprise' };
   // « jeudi 9 avril » quand le 9 est un vendredi : la date et le jour se contredisent, rien n'est tranché.

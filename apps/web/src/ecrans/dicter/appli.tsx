@@ -35,5 +35,5 @@ export default function DicterAppli({ session, ferme, ici, surVoir3d }: Propriet
       </Suspense>
     );
   }
-  return <EcranDicter key={`${ferme.fermeId} ${ici?.id ?? ''}`} porte={ferme.porte} fermeId={ferme.fermeId} utilisateurId={session.utilisateurId} envoyer={client.envoyer} ici={ici} surVoir3d={surVoir3d} />;
+  return <EcranDicter key={`${ferme.fermeId} ${ici?.id ?? ''}`} porte={ferme.porte} fermeId={ferme.fermeId} utilisateurId={session.utilisateurId} envoyer={client.envoyer} ici={ici} surVoir3d={surVoir3d} synchro={ferme.fraicheur} />;
 }

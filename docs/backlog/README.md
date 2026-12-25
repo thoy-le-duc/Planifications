@@ -282,7 +282,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T137](T137-image-dessinee-deux-fois.md) | 3D : images trop chères, image dessinée deux fois, rarement (1re partie fusionnée, PR #359) | T135, T136 | à faire (suite) |
 | [T142](T142-plantations-perennes.md) | Plantations pérennes à l'écran et à la voix (« les 13 rangs à droite en X, le reste en Y ») — **critique** | T105, T119 | fait |
 | [T146](T146-fraises-hors-sol-vivantes.md) | Fraises : hors-sol visible, stades, la récolte se voit | T130 | fait |
-| [T154](T154-corriger-arracher-perenne.md) | Pérennes : corriger l'année, arracher tout ou partie — **critique** | T142 | à faire |
+| [T154](T154-corriger-arracher-perenne.md) | Pérennes : corriger l'année, arracher tout ou partie — **critique** | T142 | fait |
 | [T152](T152-planche-en-gouttiere.md) | Déclarer des fraises hors-sol sans rien perdre (planche → gouttière) — **critique** | T146 | fait |
 | [T155](T155-perennes-cas-rares.md) | Pérennes : cas rares après un arrachage — **critique** | T154 | à faire |
 | [T143](T143-demander-a-la-voix.md) | Demander à la voix (« combien de mètres libres en E1 ? »), boîte à outils commune à MCP — **critique** | T105, T142, T154 | à faire |

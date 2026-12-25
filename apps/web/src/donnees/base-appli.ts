@@ -7,7 +7,7 @@
 import type { Id } from '@planif/core';
 import { creerPorte } from '@planif/sync';
 import type { SessionConnexion } from '../connexion/session.ts';
-import type { EtatSynchro } from './connecteur.ts';
+import type { EtatSynchro, Fraicheur } from './connecteur.ts';
 import { ETAT_DONNEES_INITIAL, type EtatDonnees, type PoigneeDonnees } from './etat-appli.ts';
 import { lireFermes, suivreFermeActive } from './ferme-active.ts';
 import { effacerFermesQuittees, type StockageFermes } from './fermes-quittees.ts';
@@ -34,6 +34,11 @@ export function ouvrirBaseAppli(o: OptionsBaseAppli, surEtat: (e: EtatDonnees) =
   let synchro: Synchro | null = null;
   // Sans service de synchro, rien ne part : le téléphone est « hors ligne » pour la synchro.
   let etat: EtatDonnees = { ...ETAT_DONNEES_INITIAL, synchro: o.urlPowerSync === null ? 'hors-ligne' : 'connexion' };
+  /** Des saisies pas encore parties retiennent aussi ce qui vient du serveur : pas à jour (T143). */
+  const fraicheur = (): Fraicheur => {
+    const f = synchro?.fraicheur() ?? { aJour: false, le: null };
+    return { ...f, aJour: f.aJour && etat.enAttente === 0 };
+  };
   const publier = (changement: Partial<EtatDonnees>) => {
     if (fermee) return;
     etat = { ...etat, ...changement };
@@ -49,7 +54,7 @@ export function ouvrirBaseAppli(o: OptionsBaseAppli, surEtat: (e: EtatDonnees) =
           base,
           { utilisateurId, stockage: o.stockage },
           (f) => {
-            publier(f.etat === 'prete' ? { base: 'prete', ferme: { porte: f.porte, fermeId: f.fermeId } } : { base: 'sans-ferme', ferme: null });
+            publier(f.etat === 'prete' ? { base: 'prete', ferme: { porte: f.porte, fermeId: f.fermeId, fraicheur } } : { base: 'sans-ferme', ferme: null });
           },
           // Ferme active illisible : l'écran dit l'échec au lieu de rester sur « Ouverture… ».
           () => {

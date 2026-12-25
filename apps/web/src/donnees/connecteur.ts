@@ -17,7 +17,17 @@ import type { GestionJetons } from './jeton.ts';
 /** État de la synchro montré à l'écran. */
 export type EtatSynchro = 'connexion' | 'synchronise' | 'hors-ligne' | 'session-expiree';
 
-type StatutSynchro = Pick<SyncStatus, 'connected' | 'hasSynced'>;
+type StatutSynchro = Pick<SyncStatus, 'connected' | 'hasSynced'> & { readonly downloading?: boolean; readonly lastSyncedAt?: Date | undefined };
+
+/** T143 : les données de ce téléphone sont-elles celles du serveur, et de quand datent-elles ? */
+export interface Fraicheur {
+  readonly aJour: boolean;
+  /** Instant ISO de la dernière synchro complète, ou null. */
+  readonly le: string | null;
+}
+
+/** Rebranché depuis ce délai sans rien recevoir : il n'y avait rien à recevoir. */
+export const DELAI_RATTRAPAGE_MS = 30_000;
 
 export function etatDepuisStatut(statut: StatutSynchro, enLigne: boolean): Exclude<EtatSynchro, 'session-expiree'> {
   if (!enLigne) return 'hors-ligne';
@@ -78,6 +88,11 @@ export interface OptionsBranchement extends OptionsConnecteur {
 
 export interface SynchroBranchee {
   etat(): EtatSynchro;
+  /**
+   * T143 : « connecté » ne dit pas « à jour » : au retour du réseau, ce que le serveur a de neuf n'est pas
+   * encore là. À jour : une synchro complète depuis la connexion, et rien en cours de réception.
+   */
+  fraicheur(): Fraicheur;
   /** Appelle `rappel` avec l'état tout de suite, puis à chaque changement ; rend le désabonnement. */
   surveillerEtat(rappel: (etat: EtatSynchro) => void): () => void;
   /**
@@ -120,7 +135,20 @@ export function brancherSynchro(base: BaseSynchronisable, options: OptionsBranch
       connecteur.invalidateCredentials();
     },
   };
-  base.registerListener({ statusChanged: signaler });
+  /** L'état à la dernière connexion : l'instant, et la dernière synchro complète d'avant. */
+  let connexion: { readonly le: number; readonly synchro: number | undefined } | null = null;
+  const noterConnexion = (): void => {
+    const { connected, lastSyncedAt } = base.currentStatus;
+    if (!connected) connexion = null;
+    else connexion ??= { le: Date.now(), synchro: lastSyncedAt?.getTime() };
+  };
+  noterConnexion();
+  base.registerListener({
+    statusChanged: () => {
+      noterConnexion();
+      signaler();
+    },
+  });
   const connecter = () =>
     base.connect(surveille, {
       retryDelayMs: DELAI_ESSAI_MS,
@@ -132,6 +160,11 @@ export function brancherSynchro(base: BaseSynchronisable, options: OptionsBranch
 
   return {
     etat,
+    fraicheur() {
+      const { downloading, lastSyncedAt } = base.currentStatus;
+      const recue = connexion !== null && (lastSyncedAt?.getTime() !== connexion.synchro || Date.now() - connexion.le >= DELAI_RATTRAPAGE_MS);
+      return { aJour: etat() === 'synchronise' && downloading !== true && recue, le: lastSyncedAt?.toISOString() ?? null };
+    },
     surveillerEtat(rappel) {
       abonnes.add(rappel);
       rappel(etat());
