@@ -41,7 +41,9 @@ export interface EmplacementTraite {
 }
 
 export interface CultureEnPlace {
-  readonly cible: CultureConcernee;
+  /** null (T143b) : une plantation pérenne sans campagne cette année ; ses planches disent ce qui est traité. */
+  readonly cible: CultureConcernee | null;
+  /** Série, campagne, ou plantation sans campagne. */
   readonly cibleId: string;
   readonly nom: string;
   /** Espèce de la série ou de la plantation : l'usage e-phy de la culture traitée en dépend (T76). */
@@ -72,11 +74,20 @@ const SQL_CAMPAGNES = `SELECT c.id AS cible, c.plantation_id AS plantation, e.no
   WHERE c.ferme_id = ? AND c.supprime_le IS NULL AND p.supprime_le IS NULL AND c.annee = ?
     AND (p.date_arrachage IS NULL OR p.date_arrachage > ?)`;
 
-/** Paramètres : ferme, jour, jour, jour, jour. */
+/**
+ * T143b : asperges, kiwis, fraises en place depuis des années, sans campagne notée pour l'année (l'appli n'en
+ * crée pas). Paramètres : ferme, jour, jour, année.
+ */
+const SQL_PLANTATIONS = `SELECT p.id AS cible, p.id AS plantation, e.nom AS espece, v.nom AS variete, p.espece_id, p.variete_id, NULL AS recolte_du, NULL AS recolte_au FROM plantation p
+  JOIN espece e ON e.id = p.espece_id LEFT JOIN variete v ON v.id = p.variete_id
+  WHERE p.ferme_id = ? AND p.supprime_le IS NULL AND p.date_plantation <= ? AND (p.date_arrachage IS NULL OR p.date_arrachage > ?)
+    AND NOT EXISTS (SELECT 1 FROM campagne c WHERE c.plantation_id = p.id AND c.supprime_le IS NULL AND c.annee = ?)`;
+
+/** Une plantation n'a pas de fin prévue. Paramètres : ferme, jour, jour, jour, jour. */
 const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, coalesce(o.longueur_m, em.longueur_m) AS longueur, em.largeur_m AS largeur
   FROM occupation o JOIN emplacement em ON em.id = o.emplacement_id
   WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND em.supprime_le IS NULL
-    AND coalesce(o.reel_du, o.prevu_du) <= ? AND coalesce(o.reel_au, o.prevu_au) >= ?
+    AND coalesce(o.reel_du, o.prevu_du) <= ? AND coalesce(o.reel_au, o.prevu_au, '9999-12-31') >= ?
     AND em.actif_du <= ? AND (em.actif_au IS NULL OR em.actif_au > ?)`;
 
 const SQL_PRODUITS = `SELECT id, nom_commercial, numero_amm, delai_avant_recolte_jours, dose_maximale, utilisable_en_bio FROM produit_phyto
@@ -103,11 +114,13 @@ const communDe = (l: LigneCulture) => ({
 
 const nomDe = (espece: string, variete: string | null) => (variete === null || variete === '' ? espece : `${espece} ${variete}`);
 
-/** Cultures en place le `jour` : séries prévues ou en cours dont une occupation le couvre, campagnes de l'année. */
+/** Cultures en place le `jour` : séries prévues ou en cours dont une occupation le couvre, campagnes de l'année, plantations pérennes sans campagne. */
 export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, jour: string): Promise<CultureEnPlace[]> {
-  const [series, campagnes, emplacements] = await Promise.all([
+  const annee = Number(jour.slice(0, 4));
+  const [series, campagnes, plantations, emplacements] = await Promise.all([
     porte.lire<LigneCulture>(SQL_SERIES, [fermeId, jour, jour]),
-    porte.lire<LigneCulture & { readonly plantation: string }>(SQL_CAMPAGNES, [fermeId, Number(jour.slice(0, 4)), jour]),
+    porte.lire<LigneCulture & { readonly plantation: string }>(SQL_CAMPAGNES, [fermeId, annee, jour]),
+    porte.lire<LigneCulture & { readonly plantation: string }>(SQL_PLANTATIONS, [fermeId, jour, jour, annee]),
     porte.lire<{ serie_id: string | null; plantation_id: string | null; id: string; code: string; longueur: number | null; largeur: number | null }>(SQL_EMPLACEMENTS, [
       fermeId,
       jour,
@@ -131,6 +144,8 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
       ...communDe(c),
       emplacements: de('plantation_id', c.plantation),
     })),
+    // Sans campagne ni planche, le traitement ne dirait pas ce qu'il vise.
+    ...plantations.map((p) => ({ cible: null, ...communDe(p), emplacements: de('plantation_id', p.plantation) })).filter((p) => p.emplacements.length > 0),
   ];
   return cultures.sort((a, b) => a.nom.localeCompare(b.nom, 'fr') || a.cibleId.localeCompare(b.cibleId));
 }
