@@ -55,6 +55,19 @@ function bandeFamille(nomFamille: string | null): BandeFamille | null {
 }
 
 /**
+/**
+ * T172 : nom de la famille botanique d'une culture, pour le dessin d'une espèce qui n'en a pas.
+ * À côté de la journée et non dedans : ce n'est qu'un habillage, la journée lue reste la même
+ * (référence figée de T13b, grande-ferme.test.ts).
+ */
+const FAMILLES_DES_CULTURES = new WeakMap<CultureRecoltee, string>();
+export const nomFamilleDe = (culture: CultureRecoltee): string | null => FAMILLES_DES_CULTURES.get(culture) ?? null;
+export function noterFamille<C extends CultureRecoltee>(culture: C, nom: string | null): C {
+  if (nom !== null) FAMILLES_DES_CULTURES.set(culture, nom);
+  return culture;
+}
+
+/**
  * Ce qu'une récolte peut viser (T161) : une `Culture`, ou une pérenne sans campagne (l'appli n'en
  * crée pas) : `cible` null, sa récolte ne dit que ses planches.
  */
@@ -759,7 +772,7 @@ export async function lirePerennes(porte: PorteDonnees, fermeId: string, jour: s
     if (siennes.size === 0 && occupations.some((o) => texte(o.plantation_id) === id)) continue;
     const c = campagneDuJour(campagnes.filter((x) => texte(x.plantation_id) === id), jour, siennes.size === 0);
     if (c === undefined && siennes.size === 0) continue;
-    cultures.push({
+    const perenne: CultureRecoltee = {
       cible: c === undefined ? null : { sorte: 'campagne', campagneId: texte(c.id) as Id<'Campagne'> },
       cibleId: c === undefined ? id : texte(c.id),
       especeId: texte(p.espece_id),
@@ -769,7 +782,8 @@ export async function lirePerennes(porte: PorteDonnees, fermeId: string, jour: s
       unite: unite(p.unite_recolte),
       famille: bandeFamille(texteOuNul(p.famille)),
       emplacements: trierEmplacements([...siennes.values()]),
-    });
+    };
+    cultures.push(noterFamille(perenne, texteOuNul(p.famille)));
   }
   return cultures;
 }
@@ -1087,7 +1101,7 @@ function socleDe(lignes: LignesJournee, aujourdhui: string): Socle {
     const nomEspece = texte(espece?.nom) || 'Culture';
     const variete = texteOuNul(varietes.get(texte(s.variete_id))?.nom);
     const emplacements = trierEmplacements(parSerie.get(id) ?? []);
-    cultures.set(id, {
+    const cultureLue: Culture = {
       cible: { sorte: 'serie', serieId: id as Id<'Serie'> },
       cibleId: id,
       especeId: texte(s.espece_id),
@@ -1097,7 +1111,8 @@ function socleDe(lignes: LignesJournee, aujourdhui: string): Socle {
       unite: unite(espece?.unite_recolte),
       famille: bandeFamille(texteOuNul(espece?.famille)),
       emplacements,
-    });
+    };
+    cultures.set(id, noterFamille(cultureLue, texteOuNul(espece?.famille)));
     const statut = texte(s.statut) as StatutSerie;
     const active = statut === 'prevue' || statut === 'en_cours';
     const { mode, travaux: travauxPrevus } = parametresDe(id, s.parametres);
@@ -1146,7 +1161,7 @@ function socleDe(lignes: LignesJournee, aujourdhui: string): Socle {
       famille: bandeFamille(texteOuNul(c.famille)),
       emplacements,
     };
-    cultures.set(id, culture);
+    cultures.set(id, noterFamille(culture, texteOuNul(c.famille)));
     const arrachage = texteOuNul(c.date_arrachage);
     const lue: CampagneLue = {
       arrachee: arrachage !== null && arrachage <= aujourdhui,
@@ -1299,7 +1314,7 @@ function cultureDe(socle: Socle, e: EvenementLu): CultureRecoltee | null {
 /** T157 : après un arrachage en partie, seules les planches qui restent se récoltent. */
 export function surLesPlanchesRestantes<C extends CultureRecoltee>(realises: RealisesLus, culture: C): C {
   const reste = realises.aArracher.get(culture.cibleId as Id<'Serie'>);
-  return reste === undefined ? culture : { ...culture, emplacements: culture.emplacements.filter((e) => reste.includes(e.id)) };
+  return reste === undefined ? culture : noterFamille({ ...culture, emplacements: culture.emplacements.filter((e) => reste.includes(e.id)) }, nomFamilleDe(culture));
 }
 
 /**

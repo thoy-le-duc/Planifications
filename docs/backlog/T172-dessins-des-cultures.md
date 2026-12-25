@@ -20,6 +20,8 @@
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : chaque espèce de la bibliothèque a son dessin ; espèce inconnue ; poids total ; budget de démarrage inchangé.
-- [ ] Visible dans le choix de la culture et la récolte, sur fond clair et sombre.
-- [ ] Planche de tous les dessins à 20 et 240 px dans la PR, pour l'œil de Théophane.
+- [x] Tests rouges d'abord : chaque espèce de la bibliothèque a son dessin ; espèce inconnue ; poids total ; budget de démarrage inchangé.
+- [x] Visible dans le choix de la culture et la récolte, sur fond clair et sombre.
+- [x] Planche de tous les dessins à 20 et 240 px dans la PR, pour l'œil de Théophane.
+
+**Livré** : règles 1, 2, 5 et 7. **Reste** : règles 3 et 4 dans T172b (critique), règle 6 après T161.

@@ -3,7 +3,8 @@
  * nom, variété, zone ou code de planche, sans accents ni casse.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { codesEmplacements, nomCulture, type CultureRecoltee } from './calculs.ts';
+import { imageDeCulture } from '../../ui/cultures.ts';
+import { codesEmplacements, nomCulture, nomFamilleDe, type CultureRecoltee } from './calculs.ts';
 import type { CultureEnPlace } from './en-place.ts';
 
 /** Cartes dessinées d'un coup : une grande ferme en a des centaines en place. */
@@ -70,6 +71,7 @@ export function AutreCulture({ lire, surChoisir }: { readonly lire: () => Promis
               <li key={c.cibleId}>
                 <button type="button" data-testid="choix-culture" data-cible={c.cibleId} className="auj-choix-bouton" onClick={() => { surChoisir(c); }}>
                   <span aria-hidden="true" className={`auj-bande auj-bande-${c.famille ?? 'neutre'}`} />
+                  <img {...imageDeCulture(c.espece, nomFamilleDe(c))} />
                   <span className="auj-choix-corps">
                     <span className="auj-choix-nom">{c.espece}</span>
                     {c.variete !== null && <span className="auj-choix-variete">{c.variete}</span>}
