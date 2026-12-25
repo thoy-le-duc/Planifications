@@ -13,8 +13,9 @@
 1. Un dessin SVG par espèce de la bibliothèque (35), plus fraise, kiwi, pivoine et asperge. Même lumière, même trait, lisible à 20 px comme à 240 px.
 2. Une espèce sans dessin : celui de sa famille, sinon une pousse. Jamais une case vide ni le mauvais légume.
 3. Une espèce créée par la ferme : on choisit un dessin dans la liste, ou sa photo (T173).
-4. Hors ligne dès la première ouverture, sans retarder l'affichage : hors du JavaScript de démarrage, 150 Kio en tout au plus une fois compressés.
-5. Le nom reste toujours écrit. Le dessin est ignoré par le lecteur d'écran.
+4. **Variétés** : le dessin peut prendre la couleur de la variété (tomate rouge, noire, jaune, verte ; aubergine violette ou blanche), choisie dans une courte liste et enregistrée avec elle. Sans choix : la couleur de l'espèce. Si cela demande une colonne, elle est additive et le ticket devient **critique**.
+5. Hors ligne dès la première ouverture, sans retarder l'affichage : hors du JavaScript de démarrage, 150 Kio en tout au plus une fois compressés.
+6. Le nom reste toujours écrit. Le dessin est ignoré par le lecteur d'écran.
 
 ## Critères d'acceptation
 

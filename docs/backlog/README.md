@@ -317,7 +317,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T170](T170-semaines-a-venir.md) | Les semaines à venir, et leurs heures | durées : Q69 | à faire |
 | [T171](T171-copier-une-saison.md) | Copier une saison, conflits et rotation annoncés — **critique** | T157, T167, T169 | à faire |
 | [T172](T172-dessins-des-cultures.md) | Un dessin par culture | — | à faire |
-| [T173](T173-photos.md) | Tes photos : cultures, observations, suivi — **critique** | T143d, T172 | à préciser (Q70, à découper) |
+| [T173](T173-photos.md) | Tes photos : une par variété, puis observations et suivi — **critique** | T143d, T172 | à préciser (Q70, à découper) |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
 **Ordre du 2026-12-25 (accord de Théophane)** : **T161, T163, puis T162 passent en tête**, dès que T157 est fusionné (fichiers communs). T161 et T163 peuvent aller en parallèle ; T162 suit T161 (même écran). T172 (les dessins) dès qu'une place est libre : aucun fichier commun. Puis T164 et T165 dès que Théophane a validé les maquettes (l'un après l'autre, avant les autres tickets du formulaire, pour ne pas le refaire deux fois), T168, T166, T167, T169, T170, et T171. T145 et T151 viennent après T166 et T168, dont ils se servent. L'ordre du 24 décembre reprend pour le reste ; la voix et les tickets en cours ne s'arrêtent pas.
