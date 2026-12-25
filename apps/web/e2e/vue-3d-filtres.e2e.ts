@@ -10,6 +10,7 @@ import { MARQUES_3D, TESTID_3D, type ModuleScene, type Plan3d } from '../src/ecr
 import { MARQUES_3D_FILTRES, TESTID_3D_FILTRES as T, type DimensionFiltre, type FiltresScene, type ModuleFiltres } from '../src/ecrans/plan3d/test/contrat-filtres.ts';
 import { decrireSerie, repeterMesures, REPETITIONS_MESURE, surveillerCsp, jugerSerie } from './outils.ts';
 import { suivreTemoin } from './temoin.ts';
+import { journaliserImages, lireJournalImages } from './journal-images.ts';
 
 // T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
 suivreTemoin();
@@ -128,7 +129,7 @@ async function estompeesDansLaListe(page: Page): Promise<{ tous: string[]; estom
 }
 
 /** Clique `cible` et renvoie le temps (ms) entre le clic et la marque « image dessinée avec les nouveaux filtres ». */
-async function cliquerEtMesurer(page: Page, cible: Locator): Promise<{ ms: number; estompes: number }> {
+async function cliquerEtMesurer(page: Page, cible: Locator): Promise<{ ms: number; estompes: number; depart: number }> {
   await page.evaluate((marque) => {
     performance.clearMarks(marque);
     const f = window as unknown as { __clic?: number };
@@ -147,7 +148,7 @@ async function cliquerEtMesurer(page: Page, cible: Locator): Promise<{ ms: numbe
     const clic = (window as unknown as { __clic?: number }).__clic ?? Number.NaN;
     const m = performance.getEntriesByName(marque, 'mark').at(-1) as PerformanceMark | undefined;
     const detail = m?.detail as { estompes?: number } | null | undefined;
-    return { ms: (m?.startTime ?? Number.NaN) - clic, estompes: detail?.estompes ?? -1 };
+    return { ms: (m?.startTime ?? Number.NaN) - clic, estompes: detail?.estompes ?? -1, depart: clic };
   }, MARQUES_3D_FILTRES.filtre);
 }
 
@@ -170,6 +171,7 @@ test('vue 3D : filtres et légende, grande ferme de T07, ordinateur', async ({ p
   expect(options.familles.length, 'la grande ferme a au moins 3 familles cette semaine').toBeGreaterThanOrEqual(3);
   expect(options.zones.length, 'et au moins 2 zones').toBeGreaterThanOrEqual(2);
   const violations = await surveillerCsp(page);
+  await journaliserImages(page);
 
   await ouvrirPlanches(page, attendu);
   await ouvrirEn3d(page, nbPlanches);
@@ -233,9 +235,11 @@ test('vue 3D : filtres et légende, grande ferme de T07, ordinateur', async ({ p
     expect(geometries, 'la géométrie a été construite au moins une fois').toBeGreaterThanOrEqual(1);
     const famille = options.familles[0] ?? '';
     const caseFamille = caseDe(page, T.famille, famille);
+    const journal: string[] = [];
     const series = await repeterMesures(REPETITIONS_MESURE, async (i) => {
       // Décocher aux répétitions paires, recocher aux impaires.
-      const { ms, estompes } = await cliquerEtMesurer(page, caseFamille);
+      const { ms, estompes, depart } = await cliquerEtMesurer(page, caseFamille);
+      journal.push(`répétition ${String(i + 1)} : ${ms.toFixed(0)} ms ; ${await lireJournalImages(page, depart, ms)}`);
       filtres = m.basculerFiltre(filtres, 'familles', famille, options.familles);
       const attendue = m.appliquerFiltres(scene, filtres).volumes.filter((v) => v.estompe).length;
       expect(estompes, `répétition ${String(i + 1)} : la marque nomme le nombre de planches estompées`).toBe(attendue);
@@ -243,7 +247,9 @@ test('vue 3D : filtres et légende, grande ferme de T07, ordinateur', async ({ p
       return { filtre: ms };
     });
     console.log(decrireSerie('vue 3D, changement de filtre', series.filtre, BUDGET_FILTRE_MS));
-    expect(jugerSerie(series.filtre, BUDGET_FILTRE_MS).raisons, 'changement de filtre').toEqual([]);
+    const verdict = jugerSerie(series.filtre, BUDGET_FILTRE_MS);
+    if (!verdict.ok) console.log(`vue 3D, changement de filtre en échec, image par image\n${journal.join('\n')}`);
+    expect(verdict.raisons, 'changement de filtre').toEqual([]);
     // 5 bascules depuis « tout » : la famille est décochée, donc des planches sont estompées.
     expect(await caseFamille.isChecked()).toBe(false);
     expect(await nombreAttr(toile(page), 'data-estompes'), 'décocher une famille estompe ses planches').toBeGreaterThan(0);
@@ -343,6 +349,7 @@ test('vue 3D : filtres et légende, grande ferme de T07, ordinateur', async ({ p
     const famille = options.familles[0] ?? '';
     await caseDe(page, T.famille, famille).click();
     await page.getByTestId(TESTID_3D.curseur).focus();
+    const journal: string[] = [];
     const series = await repeterMesures(REPETITIONS_MESURE, async (i) => {
       await page.evaluate((marque) => {
         performance.clearMarks(marque);
@@ -358,14 +365,17 @@ test('vue 3D : filtres et légende, grande ferme de T07, ordinateur', async ({ p
       }, MARQUES_3D.semaine);
       await page.getByTestId(TESTID_3D.curseur).press(i % 2 === 0 ? 'ArrowRight' : 'ArrowLeft');
       await page.waitForFunction((mq) => performance.getEntriesByName(mq, 'mark').length > 0, MARQUES_3D.semaine);
-      const ms = await page.evaluate((marque) => {
+      const { ms, depart } = await page.evaluate((marque) => {
         const touche = (window as unknown as { __touche?: number }).__touche ?? Number.NaN;
-        return (performance.getEntriesByName(marque, 'mark').at(-1)?.startTime ?? Number.NaN) - touche;
+        return { ms: (performance.getEntriesByName(marque, 'mark').at(-1)?.startTime ?? Number.NaN) - touche, depart: touche };
       }, MARQUES_3D.semaine);
+      journal.push(`changement ${String(i + 1)} : ${ms.toFixed(0)} ms ; ${await lireJournalImages(page, depart, ms)}`);
       return { semaine: ms };
     });
     console.log(decrireSerie('vue 3D, changement de semaine avec un filtre actif', series.semaine, 100));
-    expect(jugerSerie(series.semaine, 100).raisons, 'changement de semaine').toEqual([]);
+    const verdict = jugerSerie(series.semaine, 100);
+    if (!verdict.ok) console.log(`vue 3D, changement de semaine en échec, image par image\n${journal.join('\n')}`);
+    expect(verdict.raisons, 'changement de semaine').toEqual([]);
   });
 
   expect(await violations(), 'violations de la CSP').toEqual([]);
