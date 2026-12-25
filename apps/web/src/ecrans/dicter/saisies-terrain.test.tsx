@@ -51,7 +51,7 @@ describe('T143b : irrigation', () => {
     expect(ecrits(b)).toEqual([evt('irrigation', eau)]);
   });
   it.each(['21', '99'])('vanne « %s » (mal entendue, ou d’une autre ferme) : à choisir', async (v) => {
-    await dicter(b, 'arrosé', { type: 'irriguer', vanne: v, duree: 20 });
+    await dicter(b, `arrosé la ${v}, 20 minutes`, { type: 'irriguer', vanne: v, duree: 20 });
     expect(problemes(b)).toEqual(['vanne_inconnue']);
     expect([...liste('Vanne', b.ligne()).options].map((o) => o.value)).not.toContain(S.vVoisine);
     expect(liste('Vanne', b.ligne()).value).toBe('');
@@ -69,17 +69,17 @@ describe('T143b : fertirrigation', () => {
     detailFertirrigation({ secteurIrrigationId: S.v12, dureeMinutes: 30, recette: recette(), noms: new Map([[S.nitrate, 'Nitrate de calcium']]), volumeM3, ecMesuree: null, phMesure: null });
 
   it('« fertirrigation fraise floraison, vanne 12, 30 minutes » : volume et doses par le code', async () => {
-    await dicter(b, 'fertirrigation', { type: 'irriguer', vanne: '12', duree: 30, recette: 'fraise floraison' });
+    await dicter(b, 'fertirrigation fraise floraison, vanne 12, 30 minutes', { type: 'irriguer', vanne: '12', duree: 30, recette: 'fraise floraison' });
     await validerEtAnnuler(evt('irrigation', detail(volumeIrrigationM3(30, 1200) ?? 0)));
   });
   it('vanne sans débit : le volume est demandé', async () => {
-    await dicter(b, 'fertirrigation', { type: 'irriguer', vanne: '13', duree: 30, recette: 'fraise floraison' });
+    await dicter(b, 'fertirrigation fraise floraison, vanne 13, 30 minutes', { type: 'irriguer', vanne: '13', duree: 30, recette: 'fraise floraison' });
     expect(problemes(b)).toEqual(['volume_manquant']);
     expect(champ('Volume (m³)', b.ligne()).value).toBe('');
     rien();
   });
   it('recette mal entendue : à choisir, jamais de l’eau seule à la place', async () => {
-    await dicter(b, 'fertirrigation', { type: 'irriguer', vanne: '12', duree: 30, recette: 'fraise flo raison' });
+    await dicter(b, 'fertirrigation fraise flo raison, vanne 12, 30 minutes', { type: 'irriguer', vanne: '12', duree: 30, recette: 'fraise flo raison' });
     expect(problemes(b)).toEqual(['recette_a_choisir']);
     rien();
   });
@@ -91,16 +91,16 @@ describe('T143b : engrais solide', () => {
   const attendu = evt('intervention', detailApport('amendement', { id: S.compost, nom: 'Compost de déchets verts' }, { valeur: 2, unite: 't' }), { emplacement_ids: p12 });
 
   it('« 2 tonnes de compost en E1, planches 1 et 2 » : l’écriture du formulaire', async () => {
-    await dicter(b, 'compost', apport);
+    await dicter(b, 'mis 2 tonnes de compost en E1, planches 1 et 2', apport);
     await validerEtAnnuler(attendu);
   });
   it('incomplète : quantité et unité demandées', async () => {
-    await dicter(b, 'mis du compost en E1', { ...apport, dose: null, doseUnite: null });
+    await dicter(b, 'mis du compost en E1, planches 1 et 2', { ...apport, dose: null, doseUnite: null });
     expect(problemes(b)).toEqual(['dose_manquante', 'unite_manquante']);
     rien();
   });
   it('produit mal entendu : à choisir dans la liste', async () => {
-    await dicter(b, 'compote', { ...apport, produit: 'compote' });
+    await dicter(b, 'mis 2 tonnes de compote en E1, planches 1 et 2', { ...apport, produit: 'compote' });
     expect(liste('Produit', b.ligne()).value).toBe('');
     rien();
     await remplir(liste('Produit', b.ligne()), S.compost);
@@ -112,7 +112,7 @@ describe('T143b : engrais solide', () => {
 describe('T143b : état de serre', () => {
   const fermees = { type: 'abri', zone: 'Serre à légumes E', equipement: 'portes', actif: false };
   it('« fermé les portes de la serre E »', async () => {
-    await dicter(b, 'fermé les portes', fermees);
+    await dicter(b, 'fermé les portes de la serre E', fermees);
     await validerEtAnnuler(evt('etat_abri', { zoneId: D.serreE, equipement: 'portes', actif: false }));
   });
   it('incomplète : ni équipement ni état devinés', async () => {
@@ -131,11 +131,11 @@ describe('T143b : état de serre', () => {
 describe('T143b : observation', () => {
   const pucerons = { type: 'observer', zone: 'E1', espece: 'tomate', nature: 'ravageur', gravite: 'forte', note: 'pucerons' };
   it('« beaucoup de pucerons sur les tomates de E1 »', async () => {
-    await dicter(b, 'pucerons', pucerons);
-    await validerEtAnnuler(evt('observation', { nature: 'ravageur', gravite: 'forte' }, { serie_id: S.sTomate, emplacement_ids: [D.planches[0], D.planches[1]], note: 'pucerons' }));
+    await dicter(b, 'beaucoup de pucerons sur les tomates de E1', pucerons);
+    await validerEtAnnuler(evt('observation', { nature: 'ravageur', gravite: 'forte' }, { serie_id: S.sTomate, emplacement_ids: [D.planches[0], D.planches[1]], note: 'beaucoup de pucerons sur les tomates de E1' }));
   });
   it('incomplète : la nature est demandée, la gravité reste vide', async () => {
-    await dicter(b, 'vu un truc', { ...pucerons, nature: null, gravite: null });
+    await dicter(b, 'vu un truc sur les tomates de E1', { ...pucerons, nature: null, gravite: null });
     expect(problemes(b)).toEqual(['nature_manquante']);
     rien();
     await remplir(liste('Nature', b.ligne()), 'maladie');
@@ -153,7 +153,7 @@ describe('T143b : observation', () => {
 describe('T143b : travail non prévu', () => {
   const butte = { type: 'fait', zone: 'E1', espece: 'tomate', tache: 'buttage', temps: 'passe' };
   it('« butté les tomates de E1 »', async () => {
-    await dicter(b, 'butté', butte);
+    await dicter(b, 'butté les tomates de E1', butte);
     expect(problemes(b)).toEqual([]);
     await validerEtAnnuler(evt('intervention', { categorie: 'travail_sol', type: 'buttage', outil: null }, { serie_id: S.sTomate, emplacement_ids: [D.planches[0], D.planches[1]] }));
   });
@@ -163,11 +163,26 @@ describe('T143b : travail non prévu', () => {
     rien();
   });
   it('mot mal entendu : à choisir dans la liste, jamais écrit tel quel', async () => {
-    await dicter(b, 'butage', { ...butte, tache: 'butage' });
+    await dicter(b, 'butage des tomates de E1', { ...butte, tache: 'butage' });
     expect(problemes(b)).toEqual(['travail_introuvable']);
     rien();
     await remplir(liste('Travail', b.ligne()), 'buttage');
     await b.noter();
     expect(ecrits(b)[0]?.detail).toMatchObject({ categorie: 'travail_sol', type: 'buttage' });
+  });
+});
+
+describe('T143d : ce que la phrase ne dit pas reste vide, même si le modèle le rend', () => {
+  it.each<[string, Record<string, unknown>, readonly string[]]>([
+    ['arrosé', { type: 'irriguer', vanne: '12', duree: 20 }, ['vanne_manquante', 'duree_manquante']],
+    ['fertirrigation', { type: 'irriguer', vanne: '12', duree: 30, recette: 'fraise floraison' }, ['vanne_manquante', 'duree_manquante', 'recette_a_choisir']],
+    ['compost', { type: 'fertiliser', zone: 'E1', planches: ['1', '2'], produit: 'compost', dose: 2, doseUnite: 't' }, ['dose_manquante', 'unite_manquante', 'emplacement_manquant']],
+    ['fermé les portes', { type: 'abri', zone: 'Serre à légumes E', equipement: 'portes', actif: false }, ['zone_manquante']],
+    ['pucerons', { type: 'observer', zone: 'E1', espece: 'tomate', nature: 'ravageur', gravite: 'forte', note: 'pucerons' }, ['culture_a_confirmer']],
+    ['butté', { type: 'fait', zone: 'E1', espece: 'tomate', tache: 'buttage', temps: 'passe' }, ['emplacement_manquant']],
+  ])('« %s »', async (phrase, modele, manquent) => {
+    await dicter(b, phrase, modele);
+    expect(problemes(b)).toEqual(expect.arrayContaining([...manquent]));
+    rien();
   });
 });
