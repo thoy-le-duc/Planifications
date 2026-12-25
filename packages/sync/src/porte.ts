@@ -3,6 +3,7 @@
  * locale. Aucun réseau ici : une écriture change l'écran tout de suite, et part dans la file
  * d'envoi de PowerSync (voir envoi.ts) au retour du réseau.
  */
+import { culturesMalComptees, exigerUnites, TOUCHE_UNITES } from './unites.ts';
 import { creerGenerateurId, ECRITURES_MAX_PAR_LOT, TAILLE_MAX_PAR_LOT, validerSaisie, type Id } from '@planif/core';
 import type {
   BaseLocale,
@@ -287,6 +288,17 @@ export function creerPorte(base: BaseLocale, options: OptionsPorte): PorteDonnee
   ): Promise<void> {
     const lire = <T>(sql: string, parametres?: readonly unknown[]) => tx.getAll<T>(sql, parametres ?? []);
     if (verifier !== undefined && !verificationsPreparees.has(verifier)) await verifier(lire);
+    // T152 : aucune culture en mètres sur une gouttière, ni en pains sur une planche, par aucun écran.
+    const unites = ordres.some((o) => TOUCHE_UNITES.test(o.sql));
+    const d = maintenant();
+    const jour = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    const avantUnites = unites ? await culturesMalComptees(lire, jour) : [];
+    await ecrireOrdres(tx, lire, ordres, verifier, exigerVerificateur);
+    if (unites) await exigerUnites(lire, jour, avantUnites, options.utilisateurId);
+  }
+
+  /** Les ordres, et le contrôle des « Fait » écrits. */
+  async function ecrireOrdres(tx: TransactionLocale, lire: Parameters<VerificationEcriture>[0], ordres: readonly OrdreEcriture[], verifier: VerificationEcriture | undefined, exigerVerificateur: boolean): Promise<void> {
     if (!ordres.some((o) => NOMME_JOURNAL.test(o.sql))) {
       for (const ordre of ordres) await tx.execute(ordre.sql, ordre.parametres ?? []);
       return;

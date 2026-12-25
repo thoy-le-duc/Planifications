@@ -71,6 +71,8 @@
  *   Contrat : equipe.integration.test.ts.
  * - T61 : chemins, points du plan, lieux de rangement, places et outils (plan-chemins.ts), écrits
  *   par le gérant seul, tout ou rien avec le reste du lot. Contrat : plan-chemins.integration.test.ts.
+ * - T152 : une planche cultivée passe en gouttière avec ses occupations comptées en pains (hors-sol.ts) ;
+ *   aucune gouttière cultivée ne reste sans places. Contrat : planche-en-gouttiere.integration.test.ts.
  */
 import { ECRITURES_MAX_PAR_LOT, type Id } from '@planif/core';
 import {
@@ -104,6 +106,7 @@ import { ecrireItineraire, estTableItineraire, TABLES_ITINERAIRE } from './itine
 import { aucuneTouchee, ecrireSerie, estTableSerie, fermesDesLignesVisees, TABLES_SERIE, verifierFinDeLot, type SeriesTouchees } from './serie.ts';
 import { RESUME_VIDE, resumerSaisies, type ResumeSaisie } from './resume.ts';
 import { ecrireStructure, estTableStructure, TABLES_STRUCTURE, verifierStructureFinDeLot, type FinDeLotStructure } from './structure.ts';
+import { verifierHorsSolFinDeLot } from './hors-sol.ts';
 import { ecrireOrigine, fermesDesOrigines } from './structure-origine.ts';
 import { ecrireProduitPhyto, TABLE_PHYTO } from './phyto.ts';
 import { ecrireProduitFertilisant, TABLE_FERTILISANT } from './fertilisation.ts';
@@ -590,7 +593,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
         const touchees = aucuneTouchee();
         const remplacements: RemplacementEcrit[] = [];
         // T112c : grille des modules et chevauchement des zones, vérifiés une fois tout le lot écrit (structure.ts).
-        const finStructure: FinDeLotStructure = { zones: new Map(), modules: new Map() };
+        const finStructure: FinDeLotStructure = { zones: new Map(), modules: new Map(), horsSol: touchees.horsSol };
         // T125 : le verrou des fermes d'abord, puis le compte, puis les adhésions, relues.
         const visibles = fermesLues;
         // Un seul verrou par ferme visée (relecture T10c, T10e), pris avant toute écriture, fermes
@@ -637,6 +640,9 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
         // T10e, décision 1 : la cohérence série ↔ occupations se vérifie une fois tout le lot écrit.
         const incoherence = await verifierFinDeLot(tx, touchees, fermes);
         if (incoherence !== null) throw new RefusDansLot(incoherence.index, incoherence.refus);
+        // T152 : aucune gouttière cultivée sans places, par aucun chemin.
+        const horsSol = await verifierHorsSolFinDeLot(tx, touchees.horsSol, gerees, ctx.jourServeur());
+        if (horsSol !== null) throw new RefusDansLot(horsSol.index, horsSol.refus);
         // T112c : aucune zone hors de la grille de sa serre, aucune zone sur la place d'une autre, une fois tout le lot écrit.
         const incoherenceStructure = await verifierStructureFinDeLot(tx, finStructure);
         if (incoherenceStructure !== null) throw new RefusDansLot(incoherenceStructure.index, incoherenceStructure.refus);

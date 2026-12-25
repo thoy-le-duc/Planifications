@@ -6,7 +6,7 @@
  * zones, puis des planches en lot (« 10 planches P de 30 × 0,8 m »), chacune modifiable ensuite.
  * Règles : ./regles.ts ; écritures (une transaction par geste, annulable 10 s) : ./ecritures.ts.
  */
-import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { painsParDefaut, type EquipementAbri } from '@planif/core';
 import { equipementsDeZone, EQUIPEMENTS_ABRI, validerEquipementsAbri } from '@planif/core/abris';
 import type { PorteDonnees } from '@planif/sync';
@@ -18,11 +18,14 @@ import {
   changerService,
   creerSaison,
   creerZone,
+  CultiveeEnMetres,
+  CultiveeEnPains,
   EcritureRefusee,
   modifierEmplacement,
   modifierSaison,
   modifierEquipements,
   modifierZone,
+  SQL_MAL_COMPTES,
   supprimerEmplacement,
   supprimerSaison,
   supprimerZone,
@@ -44,6 +47,13 @@ import {
 } from './regles.ts';
 import type { ProprietesEcranVannes } from './vannes/EcranVannes.tsx';
 
+/** T152 : « Fraises hors-sol ? Le déclarer », chargé à la demande. */
+const DeclarerHorsSol = lazy(() => import('../hors-sol/index.ts'));
+const RevenirEnPlanche = lazy(() => import('../hors-sol/index.ts').then((m) => ({ default: m.RevenirEnPlanche })));
+/** Le geste proposé, et la planche d'où il part. */
+type Geste = 'hors-sol' | 'planche';
+const GESTES: Readonly<Record<Geste, string>> = { 'hors-sol': 'Fraises hors-sol ? Le déclarer', planche: 'Compter en mètres et revenir en planche' };
+
 /** Durée du bandeau « Annuler » (comme T12, T13, T24). */
 export const DELAI_ANNULATION_MS = 10_000;
 
@@ -55,6 +65,8 @@ export interface ProprietesEcranParcellaire {
   readonly surFermer: () => void;
   /** « Vous avez déjà un tableur ? » : ouvre l'import (T14b). */
   readonly surImporter?: () => void;
+  /** T152 : le gérant déclare une planche hors-sol ; un équipier voit seulement ce qui ne va pas. */
+  readonly gerant?: boolean;
   readonly aujourdhui?: () => string;
   readonly maintenant?: () => Date;
 }
@@ -409,7 +421,16 @@ function FormulaireZone({
 
 // ── Planche ──────────────────────────────────────────────────────────────────────────────────
 
-function FormulairePlanche({ ctx, planche, codesPris, surFermer, surEnregistre }: ProprietesFormulaire & { readonly planche: PlancheLue; readonly codesPris: readonly string[] }) {
+function FormulairePlanche({
+  ctx,
+  planche,
+  codesPris,
+  surFermer,
+  surEnregistre,
+  surConvertir,
+}: ProprietesFormulaire & { readonly planche: PlancheLue; readonly codesPris: readonly string[]; readonly surConvertir: ((geste: Geste) => void) | undefined }) {
+  /** T152 : refusée parce que cultivée dans l'autre unité : le geste qui convertit est proposé sur place. */
+  const [geste, setGeste] = useState<Geste | null>(null);
   const [code, setCode] = useState(planche.code);
   const [sorte, setSorte] = useState(planche.sorte);
   const [longueur, setLongueur] = useState(nombreFr(planche.longueurM));
@@ -430,6 +451,7 @@ function FormulairePlanche({ ctx, planche, codesPris, surFermer, surEnregistre }
     } catch (e) {
       console.error('Planche non enregistrée', e);
       setMessage(messageEchec(e));
+      setGeste(e instanceof CultiveeEnMetres ? 'hors-sol' : e instanceof CultiveeEnPains ? 'planche' : null);
       setOccupe(false);
     }
   }
@@ -490,6 +512,17 @@ function FormulairePlanche({ ctx, planche, codesPris, surFermer, surEnregistre }
         )}
       </div>
       {sorte === 'gouttiere' && <p className="parc-aide">1 pain ≈ 1 m (pains, sacs ou pots posés sur la gouttière).</p>}
+      {geste !== null && message !== null && surConvertir !== undefined && (
+        <button
+          type="button"
+          className="parc-bouton-secondaire"
+          onClick={() => {
+            surConvertir(geste);
+          }}
+        >
+          {GESTES[geste]}
+        </button>
+      )}
       {!enService && <p className="parc-aide">Hors service depuis le {dateCourte(planche.actifAu)} : elle n’est plus proposée pour les nouvelles séries.</p>}
       <div className="parc-actions">
         <button type="button" className="parc-bouton-principal" disabled={occupe} onClick={enregistrer}>
@@ -623,6 +656,23 @@ function SectionEquipements({ ctx, zone, surEnregistre }: { readonly ctx: Contex
   );
 }
 
+/** T152 : le gérant corrige d'un tap ; un équipier sait à qui le demander. */
+function Correction({ gestes, plancheId, surConvertir }: { readonly gestes: readonly Geste[]; readonly plancheId: string; readonly surConvertir: ((geste: Geste, plancheId: string) => void) | undefined }) {
+  if (surConvertir === undefined) return <p className="parc-aide">Demandez au gérant de la corriger, dans « Ma ferme ».</p>;
+  return gestes.map((g) => (
+    <button
+      key={g}
+      type="button"
+      className="parc-bouton-secondaire"
+      onClick={() => {
+        surConvertir(g, plancheId);
+      }}
+    >
+      {GESTES[g]}
+    </button>
+  ));
+}
+
 // ── Dialogue d'une zone : ses planches, en ajouter en lot ────────────────────────────────────
 
 function DialogueZone({
@@ -633,7 +683,12 @@ function DialogueZone({
   surModifierZone,
   surModifierPlanche,
   surEnregistre,
+  malComptes,
+  surConvertir,
 }: {
+  /** T152 : gouttières cultivées sans places, planches cultivées en pains. */
+  readonly malComptes: ReadonlySet<string>;
+  readonly surConvertir: ((geste: Geste, plancheId: string) => void) | undefined;
   readonly ctx: ContexteParcellaire;
   readonly zone: ZoneLue;
   readonly planches: readonly PlancheLue[];
@@ -682,6 +737,8 @@ function DialogueZone({
     setMessage(null);
   };
   const enService = planches.filter((p) => p.actifAu === null).length;
+  const enDefaut = planches.filter((p) => malComptes.has(p.id) && p.sorte === 'gouttiere');
+  const enPains = planches.filter((p) => malComptes.has(p.id) && p.sorte !== 'gouttiere');
   return (
     <div className="parc-voile parc-voile-zone">
       <div
@@ -713,6 +770,22 @@ function DialogueZone({
           <button type="button" className="parc-bouton-secondaire" onClick={surModifierZone}>
             Modifier la zone
           </button>
+          {enDefaut[0] !== undefined && (
+            <section className="parc-carte" aria-label="Gouttières sans places">
+              <p className="parc-erreur">
+                {enDefaut.map((p) => p.code).join(', ')} : {enDefaut.length > 1 ? 'gouttières cultivées' : 'gouttière cultivée'} sans places. La place libre et les conflits y sont faux tant que les cultures ne sont pas comptées en pains.
+              </p>
+              <Correction gestes={['hors-sol']} plancheId={enDefaut[0].id} surConvertir={surConvertir} />
+            </section>
+          )}
+          {enPains[0] !== undefined && (
+            <section className="parc-carte" aria-label="Planches comptées en pains">
+              <p className="parc-erreur">
+                {enPains.map((p) => p.code).join(', ')} : {enPains.length > 1 ? 'planches cultivées' : 'planche cultivée'} en pains, lue comme si elle n’occupait rien. Est-ce une gouttière, ou faut-il compter en mètres ?
+              </p>
+              <Correction gestes={['hors-sol', 'planche']} plancheId={enPains[0].id} surConvertir={surConvertir} />
+            </section>
+          )}
           <SectionEquipements ctx={ctx} zone={zone} surEnregistre={surEnregistre} />
           <section className="parc-carte" aria-label="Ajouter des planches">
             <h3 className="parc-etiquette">Ajouter des planches</h3>
@@ -749,6 +822,7 @@ function DialogueZone({
                         {libelleSorte(p.sorte)} · {nombreFr(p.longueurM)} m{p.largeurM === null ? '' : ` × ${nombreFr(p.largeurM)} m`}
                         {p.nombrePains === null ? '' : ` · ${String(p.nombrePains)} pains`}
                         {p.actifAu === null ? '' : ' · hors service'}
+                        {malComptes.has(p.id) && (p.sorte === 'gouttiere' ? ' · sans places' : ' · culture en pains')}
                       </span>
                     </span>
                     <span aria-hidden="true" className="parc-chevron">
@@ -776,7 +850,7 @@ interface Bandeau extends Enregistrement {
   readonly numero: number;
 }
 
-export function EcranParcellaire({ porte, fermeId, section, surFermer, surImporter, aujourdhui = jourDuTelephone, maintenant = maintenantParDefaut }: ProprietesEcranParcellaire): ReactElement {
+export function EcranParcellaire({ porte, fermeId, section, surFermer, surImporter, gerant = false, aujourdhui = jourDuTelephone, maintenant = maintenantParDefaut }: ProprietesEcranParcellaire): ReactElement {
   const [jour] = useState(aujourdhui);
   const ctx = useMemo<ContexteParcellaire>(() => ({ porte, fermeId, maintenant, aujourdhui: jour }), [porte, fermeId, maintenant, jour]);
   const [saisons, setSaisons] = useState<SaisonLue[] | null>(null);
@@ -859,6 +933,19 @@ export function EcranParcellaire({ porte, fermeId, section, surFermer, surImport
       ),
     [porte, fermeId],
   );
+
+  // T152 : les emplacements cultivés dans la mauvaise unité, signalés dans leur zone.
+  const [malComptes, setMalComptes] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(
+    () =>
+      porte.surveiller<string>({ sql: SQL_MAL_COMPTES, parametres: [fermeId, jour], tables: ['occupation', 'emplacement'], convertir: (l: L) => txt(l.id) }, (ids) => {
+        setMalComptes(new Set(ids));
+      }),
+    [porte, fermeId, jour],
+  );
+  const [conversion, setConversion] = useState<{ readonly geste: Geste; readonly plancheId: string } | null>(null);
+
+  const Conversion = conversion?.geste === 'planche' ? RevenirEnPlanche : DeclarerHorsSol;
 
   const pret = saisons !== null && zones !== null && planches !== null;
 
@@ -1117,6 +1204,14 @@ export function EcranParcellaire({ porte, fermeId, section, surFermer, surImport
             ouvrir({ sorte: 'planche', planche: p });
           }}
           surEnregistre={enregistre}
+          malComptes={malComptes}
+          surConvertir={
+            gerant
+              ? (geste, plancheId) => {
+                  setConversion({ geste, plancheId });
+                }
+              : undefined
+          }
         />
       )}
 
@@ -1159,7 +1254,31 @@ export function EcranParcellaire({ porte, fermeId, section, surFermer, surImport
             setFormulaire(null);
           }}
           surEnregistre={enregistre}
+          surConvertir={
+            gerant
+              ? (geste) => {
+                  setConversion({ geste, plancheId: formulaire.planche.id });
+                  setFormulaire(null);
+                }
+              : undefined
+          }
         />
+      )}
+
+      {conversion !== null && (
+        <Suspense fallback={null}>
+          <Conversion
+            key={conversion.geste + conversion.plancheId}
+            porte={porte}
+            fermeId={fermeId}
+            plancheId={conversion.plancheId}
+            aujourdhui={() => jour}
+            maintenant={maintenant}
+            surFermer={() => {
+              setConversion(null);
+            }}
+          />
+        </Suspense>
       )}
 
       {vannesOuvertes && Vannes !== null && (

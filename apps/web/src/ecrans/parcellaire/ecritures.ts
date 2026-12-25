@@ -437,6 +437,35 @@ function codeLibreApres(ctx: ContexteParcellaire, avant: Ligne, valeurs: Readonl
   };
 }
 
+/** T152 : une planche cultivée ne devient gouttière que par la déclaration hors-sol, qui compte ses cultures en pains. */
+export class CultiveeEnMetres extends EcritureRefusee {}
+
+/** Occupations en mètres, en cours ou à venir, de la planche `id` : la règle du serveur (T152). */
+async function exigerSansMetres(lire: Lire, fermeId: string, id: string, aujourdhui: string): Promise<void> {
+  const n = await compter(
+    lire,
+    'SELECT COUNT(*) AS n FROM occupation WHERE ferme_id = ? AND emplacement_id = ? AND supprime_le IS NULL AND longueur_m IS NOT NULL AND COALESCE(reel_au, prevu_au) > ?',
+    [fermeId, id, aujourdhui],
+  );
+  if (n > 0) throw new CultiveeEnMetres(`cette planche porte ${pluriel(n, 'culture comptée', 'cultures comptées')} en mètres. Pour la passer en gouttière, déclarez-la hors-sol : ses cultures se compteront en pains`);
+}
+
+/** L'inverse : une gouttière cultivée ne redevient planche ou rang qu'avec ses cultures remises en mètres. */
+export class CultiveeEnPains extends EcritureRefusee {}
+
+async function exigerSansPains(lire: Lire, fermeId: string, id: string, aujourdhui: string): Promise<void> {
+  const n = await compter(
+    lire,
+    'SELECT COUNT(*) AS n FROM occupation WHERE ferme_id = ? AND emplacement_id = ? AND supprime_le IS NULL AND nombre_places IS NOT NULL AND COALESCE(reel_au, prevu_au) > ?',
+    [fermeId, id, aujourdhui],
+  );
+  if (n > 0) throw new CultiveeEnPains(`cette gouttière porte ${pluriel(n, 'culture comptée', 'cultures comptées')} en pains. Pour revenir en planche, comptez-les d’abord en mètres : c’est le même geste, réservé au gérant`);
+}
+
+/** Emplacements cultivés dans la mauvaise unité (T152) : gouttière en mètres, planche en pains. Signalés, jamais corrigés seuls. */
+export const SQL_MAL_COMPTES = `SELECT DISTINCT o.emplacement_id AS id, e.sorte FROM occupation o JOIN emplacement e ON e.id = o.emplacement_id
+  WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND (o.longueur_m IS NOT NULL) = (e.sorte = 'gouttiere') AND COALESCE(o.reel_au, o.prevu_au) > ? AND e.supprime_le IS NULL`;
+
 export async function modifierEmplacement(ctx: ContexteParcellaire, id: string, e: EmplacementVerifie): Promise<Enregistrement | null> {
   const avant = await lireLigne(ctx, 'emplacement', id);
   // T51 : une gouttière se compte en pains ; son ancien nombre de places reste tel quel (lecture
@@ -450,9 +479,15 @@ export async function modifierEmplacement(ctx: ContexteParcellaire, id: string, 
     ...(e.sorte === 'gouttiere' ? {} : { nombre_places: null }),
   });
   if (Object.keys(valeurs).length === 0) return null;
-  await ecrireVerifie(ctx, [miseAJour('emplacement', id, valeurs, ctx.maintenant().toISOString())], codeLibreApres(ctx, avant, valeurs));
+  /** Le code reste libre, et (T152) aucune culture ne se retrouve dans la mauvaise unité, à l'annulation non plus. */
+  const verifier = (depart: Ligne, v: Readonly<Record<string, Valeur>>): VerificationEcriture => async (lire) => {
+    await codeLibreApres(ctx, depart, v)(lire);
+    if (v.sorte === undefined || (v.sorte === 'gouttiere') === (depart.sorte === 'gouttiere')) return;
+    await (v.sorte === 'gouttiere' ? exigerSansMetres : exigerSansPains)(lire, ctx.fermeId, id, ctx.aujourdhui);
+  };
+  await ecrireVerifie(ctx, [miseAJour('emplacement', id, valeurs, ctx.maintenant().toISOString())], verifier(avant, valeurs));
   const anciennes = Object.fromEntries(Object.keys(valeurs).map((c) => [c, avant[c] ?? null]));
-  return { texte: `${e.code} modifiée`, annuler: remettre(ctx, 'emplacement', id, anciennes, codeLibreApres(ctx, { ...avant, ...valeurs }, anciennes)) };
+  return { texte: `${e.code} modifiée`, annuler: remettre(ctx, 'emplacement', id, anciennes, verifier({ ...avant, ...valeurs }, anciennes)) };
 }
 
 /** Mise hors service (aujourd'hui, ou son premier jour s'il est à venir) ou remise en service. */

@@ -23,6 +23,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { PorteDonnees } from '@planif/sync';
+import { phraseDUnite } from '../hors-sol/convertir.ts';
 import type { DepartSerie, SaisieSerieAnnulable } from '../serie/index.ts';
 import { chargerVue3d, MARQUE_MODULE_3D, webglDisponible } from '../plan3d/entree.ts';
 import type { ProprietesVue3d } from '../plan3d/index.ts';
@@ -1088,14 +1089,15 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     setEchecAnnulation(null);
     a.annuler().then(
       (laisse) => {
-        if (laisse !== null) setEchecAnnulation({ titre: 'Annulation incomplète', texte: `${a.texte} : ${laisse}.` });
+        if (laisse !== null && typeof laisse !== 'string') setEchecAnnulation({ titre: 'Annulé, compté autrement', texte: laisse.converti });
+        else if (laisse !== null) setEchecAnnulation({ titre: 'Annulation incomplète', texte: `${a.texte} : ${laisse}.` });
       },
       (erreur: unknown) => {
         console.error('Annulation impossible', erreur);
         setEchecAnnulation({
           titre: 'Annulation impossible',
           // Avec un titre à elle : une plantation, sans historique à l'écran.
-          texte: a.titre === undefined ? `${a.texte} reste enregistrée telle quelle. Réessaie depuis l’historique de la série.` : `${a.texte} : rien n’a été défait, la plantation a pu changer depuis. Touchez-la dans Planches pour la corriger.`,
+          texte: phraseDUnite(erreur) ?? (a.titre === undefined ? `${a.texte} reste enregistrée telle quelle. Réessaie depuis l’historique de la série.` : `${a.texte} : rien n’a été défait, la plantation a pu changer depuis. Touchez-la dans Planches pour la corriger.`),
         });
       },
     );

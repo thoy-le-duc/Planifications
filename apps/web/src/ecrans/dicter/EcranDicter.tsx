@@ -15,6 +15,7 @@ import { jourDuTelephone } from '../aujourdhui/jour.ts';
 import { generateur } from '../serie/ecritures.ts';
 import { analyserTout, cocher, inverserCotes, jourDeSemaine, lieuCourt, ligneDe, recompter, type Analyse, type DroiteVers, type Ligne } from './analyse.ts';
 import { accordDonne, chacunSonTour, demandeDe, donnerAccord, garderPhrase, oublierPhrase, phrasesGardees, retirerAccord, type PhraseGardee, type StockageDictee } from './attente.ts';
+import { phraseDUnite } from '../hors-sol/convertir.ts';
 import { ecrireDictee, EcritureIncertaine, estEcrit } from './ecrire.ts';
 import { lireDonnees, type DonneesDictee } from './lecture.ts';
 import { preparerReponses, repondre } from './repondre.ts';
@@ -57,7 +58,7 @@ const nouvelId = generateur(() => new Date());
 interface Fait {
   readonly texte: string;
   readonly voir: PlancheAVoir | null;
-  readonly defaire: (() => Promise<void>) | null;
+  readonly defaire: (() => Promise<string | null>) | null;
 }
 
 interface Proposition {
@@ -418,15 +419,15 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     const avant = fait;
     setFait(null);
     aDefaire().then(
-      () => {
-        setMessage('Annulé : tout est comme avant.');
+      (converti) => {
+        setMessage(converti === null ? 'Annulé : tout est comme avant.' : `Annulé. ${converti}`);
         void recalculerReponses();
       },
       (erreur: unknown) => {
         console.error('Dictée : annulation impossible', erreur);
         // Une transaction : rien n'est défait, « Annuler » revient.
         setFait(avant);
-        setMessage('Annulation impossible pour l’instant : tout est encore noté. Réessayez.');
+        setMessage(phraseDUnite(erreur) ?? 'Annulation impossible pour l’instant : tout est encore noté. Réessayez.');
       },
     );
   }

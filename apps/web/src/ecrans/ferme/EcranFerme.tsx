@@ -704,6 +704,7 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
           porte={ouverte.porte}
           fermeId={ouverte.fermeId}
           section={parcellaire.section}
+          gerant={DEMO || gerantDe === ouverte.fermeId}
           surFermer={() => {
             setParcellaire(null);
           }}
