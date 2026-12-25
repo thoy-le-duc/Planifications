@@ -86,6 +86,13 @@ describe('T143d : la partie de chaque geste', () => {
     expect(quantitesDites(partie).map((q) => q.texte)).toEqual(['2 litres hectare']);
     expect(partie).toHaveLength(phrase.length);
   });
+  it('« … sur P2. Lundi prochain, je sème » : le jour est celui du semis', () => {
+    const phrase = 'En E1, planté aujourd’hui : tomate sur P1 et P2. Lundi prochain, je sème : radis sur P3.';
+    const l = new Lecture(phrase, new Set(['planter', 'semer'] as const));
+    expect(l.gesteA(phrase.indexOf('Lundi'))).toBe('semer');
+    expect(l.partieDe('planter', new Set(['planter', 'semer'] as const))).not.toMatch(/Lundi|P3/);
+    expect(l.partieDe('semer', new Set(['planter', 'semer'] as const))).toMatch(/^En E1.*Lundi prochain, je sème : radis sur P3\.$/);
+  });
   it('un verbe sans ligne n’est pas vide de sens', () => {
     expect(new Lecture('arrosé puis traité', new Set(['irriguer'] as const)).reste().map((m) => m.texte)).toEqual(['arrosé puis traité']);
   });

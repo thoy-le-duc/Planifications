@@ -30,6 +30,8 @@ const PHRASES: readonly (readonly [string, readonly Mots[], readonly string[]])[
   ['récolté 3 kilos de tomates en E1 et 2 kilos de fraises planche 1 du tunnel 2', [R('tomate', 3, { zone: 'E1' }), R('fraise', 2, FRAISE)], ['récolte 3 kg tomates P1+P2', 'récolte 2 kg fraises T2-P01']],
   ['récolté les fraises plantées en 2024, planche 1 du tunnel 2, 2 kilos', [R('fraise', 2, FRAISE)], ['récolte 2 kg fraises T2-P01']],
   ['semé du radis en E1 planche 4', [S()], ['serie P4']],
+  // L'exemple de la démo (./demo.tsx).
+  ['En E1, planté aujourd’hui : tomate sur P3. Lundi prochain, je sème : radis sur P4.', [{ ...P, type: 'planter', espece: 'tomate', zone: 'E1', planches: ['P3'], decalageJours: 0 }, { ...S(), planches: ['P4'], quand: 'lundi prochain', temps: 'futur' }], ['serie P3', 'serie P4']],
   ['semé du radis en E1 planche 4, à arroser demain', [S()], ['serie P4']],
   ['ce matin récolté 5 kilos de tomates en E1 et arrosé la 12 20 minutes', [R('tomate', 5, { zone: 'E1' }), I('12', 20)], ['récolte 5 kg tomates P1+P2', V12]],
   ['j’ai arrosé la 12 et la 13, 20 minutes, puis fermé les portes de la serre E', [I('12', 20), I('13', 20), A('portes', false)], [V12, 'irrigation V13 20 min', PORTES]],

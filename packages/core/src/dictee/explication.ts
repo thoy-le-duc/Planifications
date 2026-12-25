@@ -167,10 +167,25 @@ export class Lecture {
     return this.clauses.findLast((c) => c.debut <= position);
   }
 
+  /** Le premier geste de la même phrase, quand cette partie la commence (après un point) sans en dire un elle-même. */
+  private debutDePhrase(debut: number): Repere | null {
+    const point = [...this.phrase.slice(0, debut + 1).matchAll(/[.;!?](?!\d)/g)].at(-1)?.index;
+    if (point === undefined) return null;
+    const fin = /[.;!?](?!\d)/.exec(this.phrase.slice(point + 1));
+    const dits = this.reperes().filter((r) => r.debut > point && r.debut < (fin === null ? this.phrase.length : point + 1 + fin.index));
+    return dits.some((r) => r.debut < debut) ? null : (dits[0] ?? null);
+  }
+
   /** Le geste dont parle la phrase à cet endroit : le dernier verbe de sa partie, sinon celui des parties d'avant, sinon le premier après (sauf `apres` faux). */
   gesteA(position: number, apres = true): Geste | null {
     const dits = this.reperes();
-    const ici = dits.filter((r) => this.clauseA(r.debut) === this.clauseA(position));
+    const clause = this.clauseA(position);
+    const ici = dits.filter((r) => this.clauseA(r.debut) === clause);
+    // « … sur P2. Lundi prochain, je sème » : une phrase qui commence parle de ce qui la suit.
+    if (ici.length === 0 && clause !== undefined && apres) {
+      const suivant = this.debutDePhrase(clause.debut);
+      if (suivant !== null) return suivant.geste;
+    }
     return (ici.findLast((v) => v.debut <= position) ?? ici[0] ?? dits.findLast((v) => v.debut <= position) ?? (apres ? dits[0] : undefined))?.geste ?? null;
   }
 
