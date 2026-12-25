@@ -293,6 +293,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T156](T156-hors-sol-finitions.md) | Hors-sol : finitions de la conversion — **critique** | T152 | à faire |
 | [T144](T144-remplir-les-planches.md) | « J'ai 300 plants » : remplir un groupe de planches, voir ce qui reste — **critique** | T142 | fait |
 | [T157](T157-place-reelle.md) | La place suit la vraie vie : planté plus tôt, arraché plus tôt — **critique** | T143, T144 | à faire |
+| [T160](T160-feuille-reste-ouverte.md) | Planches : la fiche ouverte ne se referme plus toute seule | T11h | fait |
 | [T145](T145-suggerer-pour-le-reste.md) | « Il reste 25 m » : que mettre dedans ? | T144 | à faire |
 | [T147](T147-hangars-sechoirs.md) | Hangars et séchoirs qui ressemblent aux vrais — **critique** | T128 | à préciser (photos, Q68) |
 | [T148](T148-travailler-dans-la-3d.md) | Travailler dans la 3D : fait, récolte, traitement | T119, T131 | à faire |

@@ -698,6 +698,30 @@
   margin-top: 8px;
 }
 
+/* T160 : dit au lecteur d'écran, jamais montré. */
+.plan-annonce {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.plan-avis {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 6px solid var(--couleur-orange);
+  font-weight: 700;
+}
+
+/* Toujours dans la feuille, pour que le lecteur d'écran annonce ce qui y arrive. */
+.plan-avis:empty {
+  position: absolute;
+  padding: 0;
+  border: 0;
+}
+
 .plan-fermer {
   min-height: 56px;
   border: 0;
