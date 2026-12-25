@@ -93,6 +93,8 @@ interface CacheFerme {
   /** Plans calculés, par données lues puis par saison et jour. */
   readonly plans: WeakMap<DonneesPlan, Map<string, Plan>>;
   readonly abonnes: Set<() => void>;
+  /** T157 : lectures du journal en pause, écran fermé ; appelées quand il se rouvre. */
+  readonly reveils: Set<() => void>;
   /** T13u : préchargements en cours, qui cèdent aux saisies ; `presser` les fait lire sans plus céder (T13v : plusieurs, App.tsx relance à chaque nouvel objet ferme). */
   readonly presser: Set<() => void>;
 }
@@ -142,6 +144,7 @@ function cacheDe(porte: PorteDonnees, fermeId: string): CacheFerme {
       derniere: Number.NEGATIVE_INFINITY,
       plans: new WeakMap(),
       abonnes: new Set(),
+      reveils: new Set(),
       presser: new Set(),
     };
     cache = neuf;
@@ -224,11 +227,33 @@ function relire(porte: PorteDonnees, fermeId: string, cache: CacheFerme): void {
     });
 }
 
+/** T157 : écran Planches quitté pendant la lecture de la ferme : chaque requête du journal attend au plus ce délai (une dizaine en tout), l'écran ouvert à sa place lit d'abord. */
+export const PAUSE_ECRAN_FERME_MS = 5_000;
+
+/** Avant chaque requête du journal de la ferme : une saisie en cours passe d'abord ; l'écran quitté, celui qui l'a remplacé aussi. */
+function patience(cache: CacheFerme): () => Promise<void> {
+  // Lue sans écran dès le départ : quelqu'un attend la réponse, pas de pause.
+  if (cache.abonnes.size === 0) return () => cederAuxSaisies();
+  return async () => {
+    await cederAuxSaisies();
+    if (cache.abonnes.size > 0) return;
+    await new Promise<void>((reprendre) => {
+      const fin = () => {
+        clearTimeout(minuterie);
+        cache.reveils.delete(fin);
+        reprendre();
+      };
+      const minuterie = setTimeout(fin, PAUSE_ECRAN_FERME_MS);
+      cache.reveils.add(fin);
+    });
+  };
+}
+
 /** La même lecture, avec le journal d'aujourd'hui ; le même objet s'il n'a rien changé. L'ancienne valeur reste montrable d'ici là. */
-function rafraichir<T extends DonneesPlan>(porte: PorteDonnees, fermeId: string, avant: Entree<T>, toute: boolean, oublier: (e: Entree<T>) => void): Entree<T> {
+function rafraichir<T extends DonneesPlan>(porte: PorteDonnees, fermeId: string, avant: Entree<T>, toute: boolean, patienter: () => Promise<void>, oublier: (e: Entree<T>) => void): Entree<T> {
   const e = retenir(async () => {
     const donnees = await avant.promesse;
-    const journal = await relireJournal(porte, fermeId, donnees, toute);
+    const journal = await relireJournal(porte, fermeId, donnees, toute, patienter);
     return journal.cle === donnees.journal?.cle ? donnees : { ...donnees, journal };
   }, oublier);
   e.valeur = avant.valeur;
@@ -242,11 +267,11 @@ function rafraichirJournal(porte: PorteDonnees, fermeId: string, cache: CacheFer
   // Le début ne sert plus une fois la ferme entière lue : relu avec elle, il coûterait pour rien.
   if (cache.tout !== null) {
     cache.debut = null;
-    cache.tout = rafraichir(porte, fermeId, cache.tout, true, (x) => {
+    cache.tout = rafraichir(porte, fermeId, cache.tout, true, patience(cache), (x) => {
       if (cache.tout === x) cache.tout = null;
     });
   } else if (cache.debut !== null) {
-    cache.debut = rafraichir(porte, fermeId, cache.debut, false, (x) => {
+    cache.debut = rafraichir(porte, fermeId, cache.debut, false, patience(cache), (x) => {
       if (cache.debut === x) cache.debut = null;
     });
   }
@@ -309,7 +334,7 @@ function lireTout(porte: PorteDonnees, fermeId: string): Promise<DonneesPlan> {
   const e =
     cache.tout ??
     retenir(
-      () => lireDonneesPlan(porte, fermeId),
+      () => lireDonneesPlan(porte, fermeId, patience(cache)),
       (x) => {
         if (cache.tout === x) cache.tout = null;
       },
@@ -379,6 +404,7 @@ export function planEnCache(porte: PorteDonnees, fermeId: string, saison: Saison
 export function surChangement(porte: PorteDonnees, fermeId: string, rappel: () => void): () => void {
   const cache = cacheDe(porte, fermeId);
   cache.abonnes.add(rappel);
+  for (const reveiller of [...cache.reveils]) reveiller();
   // T157 : une saisie depuis la dernière fois : le plan gardé se montre, le journal se relit.
   if (cache.journalPerime && !cache.enRelecture) void relireLeJournal(porte, fermeId, cache);
   return () => {
@@ -400,6 +426,8 @@ export const CESSION_MAX_MS = 2_000;
  * `donnees/`.
  */
 export function cederAuxSaisies(levee?: Promise<void>): Promise<void> {
+  // Sans page (Node) : aucune saisie à attendre.
+  if (typeof document === 'undefined') return Promise.resolve();
   const html = document.documentElement;
   const libre = () => html.dataset.saisieEnCours !== 'oui';
   if (libre()) return Promise.resolve();

@@ -11,7 +11,7 @@ import { avecDensiteNotee } from '@planif/core/remplissage';
 import type { PorteDonnees } from '@planif/sync';
 import { enVigueur } from '../aujourdhui/calculs.ts';
 import type { LigneLocale } from '../plan/calculs.ts';
-import { lireJournalReel, seriesDe, type JournalReel } from '../plan/journal-reel.ts';
+import { lireJournalDeFerme, type JournalReel } from '../plan/journal-reel.ts';
 import type { CultureDePlanche } from './plants.ts';
 
 /** Écartement supposé (m) quand l'itinéraire n'en donne pas (semis à la volée, paramètres illisibles). */
@@ -323,7 +323,7 @@ async function lireLignes(porte: PorteDonnees, fermeId: string): Promise<LignesP
   );
   const [occupations, journal, campagnes, zones, emplacements] = await Promise.all([
     occupationsLues,
-    lireJournalReel(porte, fermeId, occupationsLues.then(seriesDe)),
+    lireJournalDeFerme(porte, fermeId, occupationsLues),
     porte.lire<LigneLocale>('SELECT id, plantation_id, annee, debut_recolte_prevu, fin_recolte_prevue FROM campagne WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, zone_parente_id, type_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, zone_id, sorte, longueur_m, nombre_pains FROM emplacement WHERE ferme_id = ?', [fermeId]),

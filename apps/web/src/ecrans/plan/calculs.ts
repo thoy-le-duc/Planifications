@@ -31,7 +31,7 @@ import { lireCouverture, lireGrilleDetail, type Couverture, type GrilleDetail } 
 import type { PorteDonnees } from '@planif/sync';
 import type { CleFamille } from '../../ui/jetons.ts';
 import type { StructureDetaillee } from '../plan3d/structure-serre.ts';
-import { avecJournal, JOURNAL_VIDE, lireJournalReel, seriesDe, type JournalReel } from './journal-reel.ts';
+import { avecJournal, JOURNAL_VIDE, lireJournalDeFerme, lireJournalReel, seriesDe, type JournalReel } from './journal-reel.ts';
 import { structureDetaillee } from './structure-detaillee.ts';
 
 // ── Types (contrat : ./test/contrat.ts) ──────────────────────────────────────────────────────
@@ -816,8 +816,7 @@ type StructurePlan = Pick<DonneesPlan, 'zone' | 'emplacement' | 'espece' | 'vari
 /** Ce qui occupe les emplacements : occupations, et les séries et plantations qu'elles portent. */
 type OccupationsPlan = Pick<DonneesPlan, 'occupation' | 'serie' | 'plantation'>;
 /** T157 : la partie des données qu'une saisie change, et elle seule. */
-const lireJournalDe = (porte: PorteDonnees, fermeId: string, occupation: Promise<readonly LigneLocale[]> | readonly LigneLocale[], toute: boolean): Promise<JournalReel> => lireJournalReel(porte, fermeId, Promise.resolve(occupation).then(seriesDe), toute);
-export const relireJournal = (porte: PorteDonnees, fermeId: string, donnees: DonneesPlan, toute: boolean): Promise<JournalReel> => lireJournalDe(porte, fermeId, donnees.occupation, toute);
+export const relireJournal = (porte: PorteDonnees, fermeId: string, { occupation }: DonneesPlan, toute: boolean, patienter?: () => Promise<void>): Promise<JournalReel> => (toute ? lireJournalDeFerme(porte, fermeId, occupation, patienter) : lireJournalReel(porte, fermeId, seriesDe(occupation)));
 
 /** Colonnes lues : seules celles dont le plan se sert (moins de données à faire passer du worker). */
 const COLONNES = {
@@ -930,10 +929,10 @@ async function lireOccupationsDesEmplacements(porte: PorteDonnees, fermeId: stri
   return { occupation, serie: [...serie.values()], plantation: [...plantation.values()] };
 }
 
-/** Toutes les lignes de la ferme dont le plan se sert, quelle que soit la saison. */
-export async function lireDonneesPlan(porte: PorteDonnees, fermeId: string): Promise<DonneesPlan> {
+/** Toutes les lignes de la ferme dont le plan se sert, quelle que soit la saison. `patienter` : voir `lireJournalDeFerme`. */
+export async function lireDonneesPlan(porte: PorteDonnees, fermeId: string, patienter?: () => Promise<void>): Promise<DonneesPlan> {
   const occupations = lireOccupations(porte, fermeId);
-  const [structure, lues, journal] = await Promise.all([lireStructure(porte, fermeId), occupations, lireJournalDe(porte, fermeId, occupations.then((o) => o.occupation), true)]);
+  const [structure, lues, journal] = await Promise.all([lireStructure(porte, fermeId), occupations, lireJournalDeFerme(porte, fermeId, occupations.then((o) => o.occupation), patienter)]);
   return { ...structure, ...lues, journal };
 }
 
@@ -1079,7 +1078,7 @@ export async function lireDebutDePlan(
     serie: [...new Map(lus.flatMap((l) => l.serie).map((x) => [texte(x.id), x])).values()],
     plantation: [...new Map(lus.flatMap((l) => l.plantation).map((x) => [texte(x.id), x])).values()],
   };
-  const journal = await lireJournalDe(porte, fermeId, occupations.occupation, false);
+  const journal = await lireJournalReel(porte, fermeId, seriesDe(occupations.occupation));
   const bibliotheque = { zone: zones, espece, variete, famille, batiment };
   return {
     ...bibliotheque,

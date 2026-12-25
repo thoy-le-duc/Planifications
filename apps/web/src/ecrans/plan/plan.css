@@ -300,19 +300,10 @@
   box-shadow: inset 0 0 0 1px var(--couleur-surface);
 }
 
-/* T157 : « peut-être encore occupée » : la fin n'est pas sûre, le bord droit est ouvert et porte un point d'interrogation. */
+/* T157 : « peut-être encore occupée » : un « ? » après le nom, et un trait orange à droite. Une ombre, pas une
+   bordure pointillée ni un élément de plus : le plan en dessine des centaines en défilant. */
 .barre-a-verifier {
-  border-right: 6px dotted var(--couleur-orange);
-}
-
-.barre-a-verifier:not(.barre-etroite)::after {
-  content: '?';
-  margin-left: auto;
-  padding: 0 5px;
-  border-radius: 6px;
-  background: var(--couleur-surface);
-  color: var(--couleur-texte-orange);
-  font-size: 15px;
+  box-shadow: inset -5px 0 0 var(--couleur-orange);
 }
 
 /* Barre étroite (quelques jours) : sans marge intérieure ni texte, la largeur dessinée reste

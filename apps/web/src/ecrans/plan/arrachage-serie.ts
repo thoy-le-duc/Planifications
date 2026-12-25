@@ -2,10 +2,11 @@
  * T157 — « Arraché ? » depuis Planches et la fiche 3D : l'arrachage d'UNE planche d'une série, par les
  * écritures d'Aujourd'hui (T13), mêmes règles, même journal, même annulation. Chargé au tap.
  */
-import type { Id } from '@planif/core';
+import { occupationsReelles, type DateCalendaire, type Id, type Occupation } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
 import type { Culture } from '../aujourdhui/calculs.ts';
 import { annulerSaisie, changerDate, DejaFait, evenementDuJournal, marquerFait, SaisiePlusEnVigueur, type ContexteEcriture } from '../aujourdhui/ecritures.ts';
+import { lireJournalReel, saisieOuverte } from './journal-reel.ts';
 
 export interface PlancheDeSerie {
   readonly serieId: string;
@@ -56,6 +57,29 @@ export async function arracherPlanche(porte: PorteDonnees, fermeId: string, aujo
     if (e instanceof DejaFait) return null;
     throw e;
   }
+}
+
+/**
+ * La saisie qui note l'arrachage de cette planche. Le plan de toute la ferme ne la connaît pas toujours (elle
+ * est ancienne, `lireJournalDeFerme`) : elle se retrouve alors par le journal de sa série.
+ */
+export async function saisieDArrachage(porte: PorteDonnees, fermeId: string, serieId: string, plancheId: string, connue: string): Promise<string | null> {
+  if (saisieOuverte(connue)) return connue;
+  const { saisies } = await lireJournalReel(porte, fermeId, [serieId]);
+  const jour = '1900-01-01' as DateCalendaire;
+  const occupation: Occupation = {
+    id: '' as Id<'Occupation'>,
+    fermeId: fermeId as Id<'Ferme'>,
+    supprimeLe: null,
+    emplacementId: plancheId as Id<'Emplacement'>,
+    occupant: { sorte: 'serie', serieId: serieId as Id<'Serie'> },
+    place: { unite: 'longueur', longueurM: 1 },
+    positionM: null,
+    prevuDu: jour,
+    prevuAu: jour,
+    reel: null,
+  };
+  return occupationsReelles({ occupations: [occupation], journal: saisies, aujourdhui: jour })[0]?.arrachageId ?? null;
 }
 
 /** Les autres planches que la même saisie note arrachées : la corriger ou l'annuler les touche aussi. */

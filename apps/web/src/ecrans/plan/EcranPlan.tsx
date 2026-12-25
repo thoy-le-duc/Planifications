@@ -232,9 +232,39 @@ function sortesDe(conflits: readonly ConflitPlan[]): SorteConflit[] {
   return sortes;
 }
 
-function Barre({ ligne, barre, surBarre }: { readonly ligne: LigneEmplacementPlan; readonly barre: BarrePlan; readonly surBarre: ProprietesLigne['surBarre'] }) {
+const AUCUNE_BARRE: readonly BarrePlan[] = [];
+/** Moitié de la cible tactile (px). */
+const DEMI_CIBLE_PX = 22;
+
+/**
+ * T157 : la découpe d'une barre dessinée par-dessus le milieu d'autres, plus anciennes (deux cultures en même
+ * temps sur la planche). Sans elle, celle du dessous ne se touche plus : une fenêtre d'une cible de large la
+ * laisse voir et toucher, comme un pont. Le milieu de la barre elle-même n'est jamais découpé. Null : rien à découper.
+ */
+export function decoupe(barre: Pick<BarrePlan, 'debutJour' | 'finJour'>, dessous: readonly Pick<BarrePlan, 'debutJour' | 'finJour'>[]): string | null {
+  const milieuDe = (b: Pick<BarrePlan, 'debutJour' | 'finJour'>) => ((b.debutJour + b.finJour) / 2) * PX_PAR_JOUR;
+  const gauche = barre.debutJour * PX_PAR_JOUR;
+  const droite = barre.finJour * PX_PAR_JOUR;
+  const milieu = milieuDe(barre);
+  const fenetres: { de: number; a: number }[] = [];
+  for (const m of dessous.map(milieuDe).sort((x, y) => x - y)) {
+    if (m <= gauche || m >= droite || Math.abs(m - milieu) <= DEMI_CIBLE_PX) continue;
+    const de = Math.max(gauche, m < milieu ? m - DEMI_CIBLE_PX : Math.max(m - DEMI_CIBLE_PX, milieu + DEMI_CIBLE_PX)) - gauche;
+    const a = Math.min(droite, m < milieu ? Math.min(m + DEMI_CIBLE_PX, milieu - DEMI_CIBLE_PX) : m + DEMI_CIBLE_PX) - gauche;
+    const derniere = fenetres.at(-1);
+    if (derniere !== undefined && de <= derniere.a) derniere.a = Math.max(derniere.a, a);
+    else fenetres.push({ de, a });
+  }
+  if (fenetres.length === 0) return null;
+  const px = (n: number) => `${String(Math.round(n * 10) / 10)}px`;
+  const bas = 'calc(100% + 2px)';
+  return `polygon(0 -2px, ${fenetres.map(({ de, a }) => `${px(de)} -2px, ${px(de)} ${bas}, ${px(a)} ${bas}, ${px(a)} -2px`).join(', ')}, 100% -2px, 100% ${bas}, 0 ${bas})`;
+}
+
+function Barre({ ligne, barre, dessous, surBarre }: { readonly ligne: LigneEmplacementPlan; readonly barre: BarrePlan; readonly dessous: readonly BarrePlan[]; readonly surBarre: ProprietesLigne['surBarre'] }) {
   const largeur = Math.max(PX_PAR_JOUR, (barre.finJour - barre.debutJour) * PX_PAR_JOUR);
-  const style: CSSProperties = { left: LARGEUR_ETIQUETTE + barre.debutJour * PX_PAR_JOUR, width: largeur };
+  const fenetres = dessous.length === 0 ? null : decoupe(barre, dessous);
+  const style: CSSProperties = { left: LARGEUR_ETIQUETTE + barre.debutJour * PX_PAR_JOUR, width: largeur, ...(fenetres === null ? {} : { clipPath: fenetres }) };
   const etat = barre.etat === 'reel' ? 'en place' : 'prévu';
   // Barre étroite : sans marge intérieure, sa largeur dessinée reste celle de ses dates.
   const etroite = largeur < LARGEUR_BARRE_ETROITE;
@@ -254,7 +284,8 @@ function Barre({ ligne, barre, surBarre }: { readonly ligne: LigneEmplacementPla
         surBarre(ligne, barre);
       }}
     >
-      <span>{barre.libelle}</span>
+      {/* Un seul texte, sans nœud de plus : le défilement en dessine des centaines. */}
+      <span>{barre.aVerifier === true ? `${barre.libelle} ?` : barre.libelle}</span>
     </button>
   );
 }
@@ -305,7 +336,7 @@ const Ligne = memo(function Ligne({ ligne, index, surBarre, surConflits }: Propr
       )}
       {ligne.barres.map((b, i) => (
         // T11e : clé par position, le bouton d'une ligne réutilisée au défilement est mis à jour, pas recréé.
-        <Barre key={i} ligne={ligne} barre={b} surBarre={surBarre} />
+        <Barre key={i} ligne={ligne} barre={b} dessous={i === 0 ? AUCUNE_BARRE : ligne.barres.slice(0, i)} surBarre={surBarre} />
       ))}
     </div>
   );
@@ -1319,10 +1350,11 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
             arracher({ serieId: barre.serieId, plancheId: ligne.id, code: ligne.code, libelle: barre.libelle });
           },
           note: (ligne, barre) =>
+            barre.serieId !== null &&
             barre.arrachageId !== undefined &&
             barre.arracheeLe !== undefined && (
               <Suspense fallback={null}>
-                <ArrachageNote key={barre.arrachageId} porte={porte} fermeId={fermeId} aujourdhui={aujourdhui()} plancheId={ligne.id} arrachageId={barre.arrachageId} date={barre.arracheeLe} depuis={barre.du} surFait={fermerDetail} />
+                <ArrachageNote key={barre.arrachageId} porte={porte} fermeId={fermeId} aujourdhui={aujourdhui()} serieId={barre.serieId} plancheId={ligne.id} arrachageId={barre.arrachageId} date={barre.arracheeLe} depuis={barre.du} surFait={fermerDetail} />
               </Suspense>
             ),
         };

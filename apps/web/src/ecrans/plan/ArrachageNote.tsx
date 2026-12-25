@@ -4,13 +4,15 @@
  */
 import { useEffect, useId, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
-import { annulerArrachage, autresPlanches, daterArrachage } from './arrachage-serie.ts';
+import { annulerArrachage, autresPlanches, daterArrachage, saisieDArrachage } from './arrachage-serie.ts';
 
 export interface ProprietesArrachageNote {
   readonly porte: PorteDonnees;
   readonly fermeId: string;
   readonly aujourdhui: string;
+  readonly serieId: string;
   readonly plancheId: string;
+  /** Celle que le plan connaît ; la vraie se retrouve si besoin. */
   readonly arrachageId: string;
   readonly date: string;
   /** Un arrachage ne vient pas avant la mise en place. */
@@ -18,17 +20,22 @@ export interface ProprietesArrachageNote {
   readonly surFait: () => void;
 }
 
-export function ArrachageNote({ porte, fermeId, aujourdhui, plancheId, arrachageId, date, depuis, surFait }: ProprietesArrachageNote) {
+export function ArrachageNote({ porte, fermeId, aujourdhui, serieId, plancheId, arrachageId: connue, date, depuis, surFait }: ProprietesArrachageNote) {
   const id = useId();
+  const [arrachageId, setArrachageId] = useState<string | null>(null);
   const [autres, setAutres] = useState<readonly string[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
   useEffect(() => {
     let actif = true;
-    autresPlanches(porte, fermeId, arrachageId, plancheId).then(
-      (codes) => {
-        if (actif) setAutres(codes);
-      },
+    const lire = async (): Promise<void> => {
+      const trouvee = await saisieDArrachage(porte, fermeId, serieId, plancheId, connue);
+      const codes = trouvee === null ? [] : await autresPlanches(porte, fermeId, trouvee, plancheId);
+      if (!actif) return;
+      setArrachageId(trouvee);
+      setAutres(codes);
+    };
+    lire().catch(
       (erreur: unknown) => {
         console.error('Arrachage illisible', erreur);
       },
@@ -36,13 +43,13 @@ export function ArrachageNote({ porte, fermeId, aujourdhui, plancheId, arrachage
     return () => {
       actif = false;
     };
-  }, [porte, fermeId, arrachageId, plancheId]);
+  }, [porte, fermeId, connue, serieId, plancheId]);
 
-  const ecrire = (action: () => Promise<boolean>): void => {
-    if (occupe) return;
+  const ecrire = (action: (id: string) => Promise<boolean>): void => {
+    if (occupe || arrachageId === null) return;
     setOccupe(true);
     setMessage(null);
-    action()
+    action(arrachageId)
       .then(
         (fait) => {
           if (fait) surFait();
@@ -66,18 +73,18 @@ export function ArrachageNote({ porte, fermeId, aujourdhui, plancheId, arrachage
         value={date}
         min={depuis}
         max={aujourdhui}
-        disabled={occupe}
+        disabled={occupe || arrachageId === null}
         onChange={(e) => {
           const choisie = e.target.value;
-          if (choisie !== '' && choisie !== date && choisie >= depuis && choisie <= aujourdhui) ecrire(() => daterArrachage(porte, fermeId, aujourdhui, arrachageId, choisie));
+          if (choisie !== '' && choisie !== date && choisie >= depuis && choisie <= aujourdhui) ecrire((saisie) => daterArrachage(porte, fermeId, aujourdhui, saisie, choisie));
         }}
       />
       <button
         type="button"
         className="plan-modifier"
-        disabled={occupe}
+        disabled={occupe || arrachageId === null}
         onClick={() => {
-          ecrire(() => annulerArrachage(porte, fermeId, aujourdhui, arrachageId).then(() => true));
+          ecrire((saisie) => annulerArrachage(porte, fermeId, aujourdhui, saisie).then(() => true));
         }}
       >
         Annuler l’arrachage

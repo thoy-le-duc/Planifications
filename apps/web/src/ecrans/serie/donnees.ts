@@ -11,7 +11,7 @@ import { cleHorodatageSql } from '@planif/sync/fait-unique';
 import { instantHorodatage } from '@planif/sync/horodatage';
 import type { EtatSerie } from '../../donnees/etat-serie.ts';
 import { versEmplacement, versOccupation } from '../plan/calculs.ts';
-import { avecJournal, lireJournalReel, seriesDe } from '../plan/journal-reel.ts';
+import { avecJournal, lireJournalDeFerme } from '../plan/journal-reel.ts';
 import { comparerNoms, libelleCulture, versAssolement, type Bibliotheque, type FamilleLue, type OccupationLue, type PlancheLue, type VarieteLue } from './calculs.ts';
 
 export type LigneLocale = Readonly<Record<string, string | number | null>>;
@@ -100,7 +100,7 @@ export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, auj
     lire(SQL.saison),
     occupationsLues,
     lire(SQL.assolement),
-    lireJournalReel(porte, fermeId, occupationsLues.then(seriesDe), true),
+    lireJournalDeFerme(porte, fermeId, occupationsLues),
   ]);
 
   const parFamille = new Map<string, FamilleLue>();
