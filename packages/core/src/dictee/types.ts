@@ -22,18 +22,18 @@ export interface MotsDits {
   /** Le motif : maladie ou ravageur visé. */
   readonly cible: string | null;
   readonly operateur: string | null;
-  /** T143d — la vanne, par son numéro ou son nom ; la durée en minutes ; la recette d'une fertirrigation ; le volume en m³. */
-  readonly vanne: string | null;
-  readonly duree: number | null;
-  readonly recette: string | null;
-  readonly volume: number | null;
+  /** T143d (absents : serveur d'avant) — la vanne, par son numéro ou son nom ; la durée en minutes ; la recette d'une fertirrigation ; le volume en m³. */
+  readonly vanne?: string | null;
+  readonly duree?: number | null;
+  readonly recette?: string | null;
+  readonly volume?: number | null;
   /** T143d — l'équipement d'un abri ; vrai : ouvert, allumé, posé. */
-  readonly equipement: EquipementAbri | null;
-  readonly actif: boolean | null;
+  readonly equipement?: EquipementAbri | null;
+  readonly actif?: boolean | null;
   /** T143d — une observation. */
-  readonly nature: NatureObservation | null;
-  readonly gravite: Gravite | null;
-  readonly note: string | null;
+  readonly nature?: NatureObservation | null;
+  readonly gravite?: Gravite | null;
+  readonly note?: string | null;
 }
 
 /** Une action telle que le modèle doit la rendre : des mots, jamais d'identifiant ni de date. */

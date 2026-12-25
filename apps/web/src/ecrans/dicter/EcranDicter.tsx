@@ -24,7 +24,8 @@ import { preparerReponses, repondre } from './repondre.ts';
 import { QuestionIncomprise, ReponseQuestion, type ReponseAffichee } from './ReponseQuestion.tsx';
 import { LigneDictee } from './LigneDictee.tsx';
 import { QuestionPartage } from './LigneTraitement.tsx';
-import { ajouterOubli, autreCulture, choisirCulture, choisirZone, dater, ecartsDe, eclater, joursTraites, pasNote, preparerLignes, type Partage, type Repartitions } from './traitement.ts';
+import { ajouterOubli, autreCulture, choisirCulture, choisirZone, dater, ecartsDe, eclater, joursTraites, pasNote, placer, preparerLignes, type Partage, type Repartitions } from './traitement.ts';
+import { terrainALire } from './terrain.ts';
 import { ecouter, microDisponible, type Ecoute } from './micro.ts';
 import { DEJA_NOTEE, MESSAGES_ECHEC, MESSAGES_MICRO, NON_GARDEE, RIEN_COMPRIS } from './textes.ts';
 import './dicter.css';
@@ -59,8 +60,8 @@ export interface ProprietesEcranDicter {
 }
 
 const DUREE_ANNULER_MS = 10_000;
-/** T154 : ce que cet écran sait afficher en plus ; annoncé à chaque envoi, une phrase gardée avant la mise à jour comprise. */
-const GESTES: readonly string[] = ['arracher', 'questions', 'saisies'];
+/** T154 : ce que cet écran sait afficher en plus ('terrain' : T143d) ; annoncé à chaque envoi, une phrase gardée avant la mise à jour comprise. */
+const GESTES: readonly string[] = ['arracher', 'questions', 'saisies', 'terrain'];
 const PAS_A_JOUR: ContexteQuestion['synchro'] = { aJour: false, le: null };
 const nouvelId = generateur(() => new Date());
 
@@ -96,6 +97,8 @@ interface Reponses {
   /** Une question au moins n'a pas été comprise par l'assistant. */
   readonly incompris: boolean;
 }
+
+const partageDe = (a: Analyse): Partage | null => a.traitement?.partage ?? a.terrain?.partage ?? null;
 
 const SANS_REPONSE: DroiteVers = new Map();
 
@@ -139,6 +142,8 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
 
   const monte = useRef(true);
   const envoiEnCours = useRef(false);
+  /** Lu sans attendre le rendu : deux taps d'un coup n'écrivent qu'une fois. */
+  const validationEnCours = useRef(false);
   /** Une clé par ligne et par envoi : rien d'une ancienne proposition ne passe dans la suivante. */
   const derniereCle = useRef(0);
   useEffect(() => {
@@ -235,7 +240,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       const liste = await repondreA(questions, p);
       // T143b : le jour d'un traitement se lit dans la phrase, depuis le jour où elle a été dite.
       const actions = dater(r.actions, p.texte, p.jour);
-      const donnees = actions.length > 0 ? await lireDonnees(porte, fermeId, jour, joursTraites(actions, jour)) : null;
+      const donnees = actions.length > 0 ? await lireDonnees(porte, fermeId, jour, joursTraites(actions, jour), terrainALire(actions)) : null;
       // Écran quitté pendant la réponse : la phrase repart à sa réouverture.
       if (!monte.current) return;
       if (liste.length > 0 || incompris) setReponses({ phrase: p, questions, liste, incompris });
@@ -248,7 +253,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       garder({ ...p, automatique: false });
       if (donnees !== null) {
         const cle = () => ++derniereCle.current;
-        const arrivee = preparerLignes(donnees, p.texte, actions.map((a) => ligneDe(a, cle())), jour, cle, p.ici?.id ?? null);
+        const arrivee = preparerLignes(donnees, p.texte, actions.map((a) => ligneDe(a, cle())), jour, cle, p.ici?.id ?? null, p.jour);
         setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: arrivee, arrivee, repartitions: new Map(), verifies: new Set() });
       } else if (liste.length === 0 && !incompris) setMessage(RIEN_COMPRIS);
     } catch (erreur) {
@@ -350,8 +355,8 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   }
   // ── Traitements (T143b) ────────────────────────────────────────────────────────────────────
 
-  const partages = [...new Map(analyses.flatMap((a) => (a.traitement?.partage == null ? [] : [[a.traitement.partage.lot, a.traitement.partage] as const]))).values()];
-  const partsDe = (p: Partage) => analyses.flatMap(({ traitement: t }) => (t?.partage?.lot === p.lot ? [{ nom: t.cultures.find((c) => c.cle === t.culture?.cibleId)?.libelle ?? 'Culture à choisir', dose: t.dose === '' ? '?' : `${t.dose} ${t.unite}` }] : []));
+  const partages = [...new Map(analyses.flatMap((a) => partageDe(a) ?? []).map((p) => [p.lot, p])).values()];
+  const partsDe = (p: Partage) => analyses.flatMap(({ traitement: t, terrain, lieu }) => terrain?.partage?.lot === p.lot ? [{ nom: lieu, dose: terrain.dose === '' ? '?' : `${terrain.dose} ${terrain.unite}` }] : (t?.partage?.lot === p.lot ? [{ nom: t.cultures.find((c) => c.cle === t.culture?.cibleId)?.libelle ?? 'Culture à choisir', dose: t.dose === '' ? '?' : `${t.dose} ${t.unite}` }] : []));
   const nonDits = useMemo(
     () => (proposition === null ? [] : pasNote(proposition.phrase.texte, proposition.arrivee)),
     [proposition],
@@ -386,7 +391,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     setProposition((p) => {
       if (p === null || phyto === null) return p;
       const donnees = { ...p.donnees, phyto: { ...phyto, cultures: new Map([...(p.donnees.phyto?.cultures ?? []), ...phyto.cultures]) } };
-      return { ...p, donnees, lignes: eclater(donnees, p.lignes, p.jour, () => ++derniereCle.current) };
+      return { ...p, donnees, lignes: eclater(donnees, p.lignes.map((l) => (l.terrain !== null && l.emplacementIds.length === 0 ? placer(donnees, l, p.jour) : l)), p.jour, () => ++derniereCle.current) };
     });
   }
   const derniereRelecture = useRef(relirePhyto);
@@ -429,7 +434,8 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   }
 
   async function valider(): Promise<void> {
-    if (proposition === null || ecritureEnCours || ecarts.length > 0) return;
+    if (proposition === null || ecritureEnCours || validationEnCours.current || ecarts.length > 0) return;
+    validationEnCours.current = true;
     setEcritureEnCours(true);
     setMessage(null);
     try {
@@ -444,6 +450,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       }
       setMessage('Rien n’a été enregistré : ce téléphone a refusé l’écriture. Relisez les lignes et réessayez.');
     } finally {
+      validationEnCours.current = false;
       setEcritureEnCours(false);
     }
   }
@@ -460,7 +467,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       }
     }
     // Le plan a pu changer depuis la proposition (synchro, autre onglet) : on n'écrit que ce qui a été lu à l'écran.
-    const donnees = await lireDonnees(porte, fermeId, jour, joursTraites(aNoter.map((l) => ({ type: l.action.type, date: l.date })), jour));
+    const donnees = await lireDonnees(porte, fermeId, jour, joursTraites(aNoter.map((l) => ({ type: l.action.type, date: l.date })), jour), terrainALire(aNoter.map((l) => l.action)));
     const lire = (d: DonneesDictee): string => JSON.stringify(analyserTout({ d, aujourdhui: jour, ephy, repartitions: reste.repartitions }, aNoter));
     if (lire(donnees) !== lire(lues)) {
       setProposition({ phrase: p, gardee, lignes: aNoter, jour, donnees, ...reste });

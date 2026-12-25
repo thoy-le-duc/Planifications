@@ -14,7 +14,7 @@ export interface Etendue {
 }
 
 /** Masque ce qui est déjà lu, lettre pour lettre : « la 12 20 minutes » ne dit pas 1 220 minutes. */
-export const masquer = (phrase: string, lus: readonly Etendue[]): string => lus.reduce((t, x) => t.slice(0, x.debut) + '·'.repeat(x.fin - x.debut) + t.slice(x.fin), phrase);
+export const masquer = (phrase: string, lus: readonly Etendue[]): string => lus.reduce((t, x) => t.slice(0, x.debut) + 'ø'.repeat(x.fin - x.debut) + t.slice(x.fin), phrase);
 
 // ── Durées ───────────────────────────────────────────────────────────────────────────────────
 

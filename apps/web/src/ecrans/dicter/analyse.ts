@@ -8,9 +8,9 @@
  */
 import { debutCertain, ecartEnJours, periodeOccupation, type DateCalendaire, type EtapeRealisee, type Id, type Occupation, type UniteRecolte } from '@planif/core';
 import { noterPlants, type ManqueDensite } from '@planif/core/remplissage';
-import { cleNom, designes, lundiApres, motsDe, porte, repartir, sorteGroupe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
+import { cleNom, designes, estSaisie, lundiApres, porte, repartir, sorteGroupe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
 import { dateEnClair, libellePlantee, type GroupePlanches, type PrecisionDatePlantation } from '@planif/core/plantation';
-import { capitale, ETAPES_FAITES, nomCulture, quantiteAvecUnite, type Culture, type TacheJour } from '../aujourdhui/calculs.ts';
+import { capitale, nomCulture, quantiteAvecUnite, type Culture, type TacheJour } from '../aujourdhui/calculs.ts';
 import { alerteRecolte } from '../aujourdhui/dar.ts';
 import {
   calculer,
@@ -38,11 +38,15 @@ import { densiteManquante, manquantsEnClair, plantsANoter, plantsEnClair, type D
 import type { TexteDensite } from '../serie/ApercuRemplissage.tsx';
 import type { SerieAEcrire } from '../serie/ecritures.ts';
 import type { DonneesDictee, SerieAuPlan } from './lecture.ts';
-import { analyserTraitement, avecTraitementsDictes, dosesDe, recoltePermise, traitementDe, type AnalyseTraitement, type Repartitions, type TraitementLigne, type TraitementMontre } from './traitement.ts';
+import { analyserTraitement, avecTraitementsDictes, dosesDe, recoltePermise, traitementDe, type AnalyseTraitement, type DoseLue, type Repartitions, type TraitementLigne, type TraitementMontre } from './traitement.ts';
+import { analyserTerrain, detailTravail, libelleTache, ressemble, terrainDe, TRAVAUX_CONNUS, type TerrainLigne, type TerrainMontre } from './terrain.ts';
+import type { SaisieEvenement } from '@planif/sync';
 import type { SaisieDuTraitement } from '../aujourdhui/traitement/donnees.ts';
 import type { EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
 
-export type ProblemeLigne = ProblemeDictee | 'avant_plantation' | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit' | 'densite_manquante' | 'plants_a_repartir' | 'plants_illisibles' | 'plants_sans_place' | 'aucune_place' | ProblemeTraitement;
+export type ProblemeLigne = ProblemeDictee | 'avant_plantation' | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit' | 'densite_manquante' | 'plants_a_repartir' | 'plants_illisibles' | 'plants_sans_place' | 'aucune_place' | ProblemeTraitement | ProblemeTerrain;
+/** T143d : ce qui manque à une saisie de terrain. 'etat_depasse' : l'équipement a changé d'état depuis. */
+export type ProblemeTerrain = 'vanne_manquante' | 'vanne_inconnue' | 'duree_manquante' | 'recette_a_choisir' | 'volume_manquant' | 'equipement_manquant' | 'etat_manquant' | 'etat_depasse' | 'nature_manquante';
 /** T143b : ce qui manque à un traitement dicté ; demandé, jamais deviné. */
 export type ProblemeTraitement = 'produit_manquant' | 'produit_inconnu' | 'produit_a_choisir' | 'dose_manquante' | 'repartition_a_choisir' | 'unite_manquante' | 'surface_manquante' | 'cible_manquante' | 'dar_manquant' | 'culture_a_confirmer' | 'cultures_en_lecture';
 export type ModeSemis = 'semis_direct' | 'plant_maison';
@@ -89,6 +93,8 @@ export interface Ligne {
   readonly plantsAilleurs: boolean | null;
   /** T143b : seulement pour 'traiter'. */
   readonly traitement: TraitementLigne | null;
+  /** T143d : les autres saisies, et un travail que le plan ne prévoit pas. */
+  readonly terrain: TerrainLigne | null;
 }
 
 export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
@@ -110,7 +116,7 @@ export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
   seriePrevue: null,
   precisionDate: action.plantation?.precisionDate ?? 'jour',
   // T143b : les planches d'un traitement sont celles de la culture en place ; elles ne se recomptent pas ici.
-  groupe: action.type === 'traiter' ? null : action.plantation === undefined ? (action.groupe ?? null) : { zoneId: action.plantation.zoneId, planches: action.plantation.groupe },
+  groupe: estSaisie(action.type) ? null : action.plantation === undefined ? (action.groupe ?? null) : { zoneId: action.plantation.zoneId, planches: action.plantation.groupe },
   planchesEnCause: action.planchesEnCause ?? [],
   anneeDite: action.plantation?.precisionDate === 'annee' ? Number(action.plantation.datePlantation.slice(0, 4)) : (action.annee ?? null),
   plants: action.plants ?? null,
@@ -118,6 +124,7 @@ export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
   manquantsAcceptes: null,
   plantsAilleurs: null,
   traitement: traitementDe(action),
+  terrain: terrainDe(action),
 });
 
 /** T142 : une espèce pérenne plantée est une plantation, pas une série. */
@@ -196,7 +203,9 @@ export type Ecriture =
   | { readonly sorte: 'recolte'; readonly culture: Culture; readonly quantite: number; readonly unite: UniteRecolte; readonly note: string | null }
   | { readonly sorte: 'travail'; readonly tache: TacheJour }
   /** T143b ; `jour` : aujourd'hui, le registre refuse une date à venir. */
-  | { readonly sorte: 'traitement'; readonly saisie: SaisieDuTraitement; readonly jour: string };
+  | { readonly sorte: 'traitement'; readonly saisie: SaisieDuTraitement; readonly jour: string }
+  /** T143d : l'événement du formulaire, source 'voix'. */
+  | { readonly sorte: 'terrain'; readonly saisie: SaisieEvenement };
 
 export interface Choix {
   readonly cle: string;
@@ -225,6 +234,8 @@ export interface Analyse {
   readonly ecritures: readonly Ecriture[];
   /** T143b : les champs d'un traitement. */
   readonly traitement?: TraitementMontre;
+  /** T143d : les champs d'une saisie de terrain. */
+  readonly terrain?: TerrainMontre;
   /** T144 : les plants dits, planche par planche. */
   readonly remplissage?: RemplissageCalcule | undefined;
   /** T144 : ce que l'itinéraire ne dit pas pour les compter. */
@@ -285,6 +296,8 @@ const LIEUX_SEMIS: Readonly<Record<ModeSemis, string>> = { semis_direct: ' en pl
 /** Codes des planches d'une ligne : « P3, P4 ». */
 export const lieuCourt = ({ bib }: DonneesDictee, l: Ligne): string => bib.planches.filter((p) => l.emplacementIds.includes(p.id)).map((p) => p.code).join(', ');
 
+const VERBES_TERRAIN = { irriguer: 'arrosé', fertiliser: 'apporté', abri: 'noté', observer: 'vu' } as const;
+
 function quandEnClair(l: Ligne, aujourdhui: string, etat: Etat, semis: ModeSemis | true | null): string {
   if (l.anneeDite !== null) return `en ${String(l.anneeDite)}`;
   const jour = l.date === aujourdhui ? `aujourd’hui, ${jourDeSemaine(l.date)}` : `le ${jourDeSemaine(l.date)}`;
@@ -295,7 +308,7 @@ function quandEnClair(l: Ligne, aujourdhui: string, etat: Etat, semis: ModeSemis
   const venir = etat === 'a_venir';
   const lieu = semis === null || semis === true ? '' : LIEUX_SEMIS[semis];
   const verbe =
-    l.action.type === 'traiter' ? (venir ? 'à traiter' : 'traité') : l.action.type === 'arracher' ? (venir ? 'à arracher' : 'arraché') : l.action.type === 'recolter' ? (venir ? 'à récolter' : 'récolté') : l.action.type === 'fait' ? (venir ? 'à faire' : 'fait') : `${semis === null ? (venir ? 'à planter' : 'planté') : venir ? 'à semer' : 'semé'}${lieu}`;
+    l.terrain !== null && l.action.type !== 'fait' ? (venir ? 'pas encore fait,' : VERBES_TERRAIN[l.action.type as 'irriguer']) : l.action.type === 'traiter' ? (venir ? 'à traiter' : 'traité') : l.action.type === 'arracher' ? (venir ? 'à arracher' : 'arraché') : l.action.type === 'recolter' ? (venir ? 'à récolter' : 'récolté') : l.action.type === 'fait' ? (venir ? 'à faire' : 'fait') : `${semis === null ? (venir ? 'à planter' : 'planté') : venir ? 'à semer' : 'semé'}${lieu}`;
   return `${verbe} ${jour}${annee}${semaine}`;
 }
 
@@ -616,15 +629,6 @@ function recolter({ d }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLu
 
 // ── Fait : un travail prévu ──────────────────────────────────────────────────────────────────
 
-/** « désherbage », « désherber », « désherbage manuel » : le même travail (début de mot commun). */
-function ressemble(dit: string, libelle: string): boolean {
-  const racines = (t: string) => motsDe(t).filter((m) => m.length >= 4).map((m) => m.slice(0, 6));
-  const connues = new Set(racines(libelle));
-  return racines(dit).some((r) => connues.has(r));
-}
-
-const libelleTache = (t: TacheJour): string => (t.tache.etape === 'travail' ? t.tache.travail.type : t.tache.etape === 'debut_recolte' ? '' : ETAPES_FAITES[t.tache.etape]);
-
 function travailFait({ d }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
   const dites = new Set(planches.map((p) => p.id));
   const ici = d.taches.filter((t) => t.tache.etape !== 'debut_recolte' && convient(d, t.culture, l) && t.culture.emplacements.some((e) => dites.has(e.id)));
@@ -645,7 +649,10 @@ function travailFait({ d }: ContexteAnalyse, l: Ligne, planches: readonly Planch
   const choisi = l.cible !== null && noms.includes(l.cible) ? l.cible : proches.length === 1 ? proches[0] : undefined;
   const titre = capitale(choisi ?? (dit === '' ? 'Travail' : dit));
   if (choisi === undefined) {
-    return { titre, cibles, problemes: planches.length === 0 ? [] : ['travail_introuvable'], messages: planches.length > 0 && noms.length === 0 ? ['Aucun travail prévu sur ces planches cette semaine.'] : [], ecritures: [] };
+    // Rien de prévu là : un travail connu se choisit, et se note en plus.
+    const connu = noms.length === 0 && l.cible !== null ? detailTravail(l.cible) : null;
+    if (connu !== null && planches.length > 0) return { titre: capitale(l.cible ?? ''), cibles: TRAVAUX_CONNUS.map((x) => ({ cle: x, libelle: capitale(x) })), problemes: [], messages: ['Pas prévu au plan : noté en plus.'], ecritures: [{ sorte: 'terrain', saisie: { type: 'intervention', date: l.date as DateCalendaire, source: 'voix', culture: null, emplacementIds: planches.map((p) => p.emplacement.id), note: null, photos: [], remplaceEvenement: null, detail: connu } }] };
+    return { titre, cibles: noms.length === 0 ? TRAVAUX_CONNUS.map((x) => ({ cle: x, libelle: capitale(x) })) : cibles, problemes: planches.length === 0 ? [] : ['travail_introuvable'], messages: planches.length > 0 && noms.length === 0 ? ['Aucun travail prévu sur ces planches cette semaine.'] : [], ecritures: [] };
   }
   const retenues = taches.filter((t) => libelleTache(t) === choisi);
   const ailleurs = uniques(retenues.flatMap((t) => t.culture.emplacements).filter((e) => !dites.has(e.id)).map((e) => e.code));
@@ -661,7 +668,7 @@ function travailFait({ d }: ContexteAnalyse, l: Ligne, planches: readonly Planch
 // ── Une ligne, puis toutes ───────────────────────────────────────────────────────────────────
 
 type Partielle = (ctx: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[], reservees: readonly Reservation[], etat: Etat) => Partie;
-const PARTIES: Readonly<Record<Exclude<ActionProposee['type'], 'arracher' | 'traiter'>, Partielle>> = { planter: mettreEnPlace, semer: mettreEnPlace, recolter, fait: travailFait };
+const PARTIES: Readonly<Record<'planter' | 'semer' | 'recolter' | 'fait', Partielle>> = { planter: mettreEnPlace, semer: mettreEnPlace, recolter, fait: travailFait };
 
 // ── Plantation pérenne (T142) ────────────────────────────────────────────────────────────────
 
@@ -798,11 +805,41 @@ function traiter({ d, aujourdhui }: ContexteAnalyse, l: Ligne, t: AnalyseTraitem
   };
 }
 
+/** T143d : une saisie de terrain ; le fond est dans ./terrain.ts, ici le jour et « C'est fait ? », comme les autres. */
+function saisir({ d, aujourdhui }: ContexteAnalyse, l: Ligne, t: TerrainLigne, doses: ReadonlyMap<Ligne, DoseLue>): Analyse {
+  const a = analyserTerrain(d, aujourdhui, l, t, doses);
+  const problemes: ProblemeLigne[] = [...a.problemes];
+  if (l.date > aujourdhui) problemes.push('date_future');
+  const etat = etatDe(l, aujourdhui);
+  if (!problemes.some((p) => PROBLEMES_DATE.has(p))) {
+    if (etat === 'a_dire') problemes.push('fait_a_preciser');
+    else if (etat === 'a_venir') problemes.push('pas_encore_fait');
+  }
+  const planches = d.plantables.planches.filter((p) => l.emplacementIds.includes(p.id));
+  const restants = uniques(problemes);
+  return {
+    titre: a.titre,
+    quand: quandEnClair(l, aujourdhui, etat, null),
+    lieu: a.lieu ?? (planches.length === 0 ? (l.action.dit.zone ?? 'Planche à choisir') : lieuEnClair(planches)),
+    plantation: null,
+    problemes: restants,
+    alertes: a.alertes,
+    messages: uniques([...a.messages, ...nombreAutre(l), ...(l.action.type === 'fait' ? motsNonNotes(l) : [])]),
+    semaineLibre: null,
+    itineraires: [],
+    itineraireId: null,
+    modesSemis: [],
+    cibles: a.cibles,
+    ecritures: restants.length > 0 ? [] : a.saisies.map((saisie) => ({ sorte: 'terrain' as const, saisie })),
+    terrain: a.terrain,
+  };
+}
+
 /** T143b : un produit ou une dose dits avec un autre geste (« désherbé au vinaigre ») ne s'y notent pas : on le dit. */
 function motsNonNotes({ action: { mots } }: Ligne): readonly string[] {
   if (mots === undefined) return [];
-  const { produit, dose, doseUnite, surface, cible, operateur } = mots;
-  const dits = [produit, dose === null ? doseUnite : `${String(dose).replace('.', ',')} ${doseUnite ?? ''}`.trim(), surface === null ? null : `${String(surface).replace('.', ',')} m²`, cible, operateur].filter((x) => x !== null);
+  const { produit, dose, doseUnite, surface, cible, operateur, vanne, duree, volume, recette } = mots;
+  const dits = [produit, dose === null ? doseUnite : `${String(dose).replace('.', ',')} ${doseUnite ?? ''}`.trim(), surface === null ? null : `${String(surface).replace('.', ',')} m²`, cible, operateur, vanne == null ? null : `vanne ${vanne}`, duree == null ? null : `${String(duree)} min`, volume == null ? null : `${String(volume).replace('.', ',')} m³`, recette ?? null].filter((x) => x !== null);
   return dits.length === 0 ? [] : [`Dit, mais pas noté avec ce geste : ${dits.join(', ')}. Pour un traitement, dites « traité ».`];
 }
 
@@ -829,7 +866,7 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
   const etat = etatDe(l, ctx.aujourdhui);
   const enPlace = l.action.type === 'planter' || l.action.type === 'semer';
   // Un traitement est analysé à part, avec toute la phrase (`analyserTout`).
-  const partie = PARTIES[l.action.type === 'traiter' ? 'fait' : l.action.type](ctx, l, planches, reservees, etat);
+  const partie = PARTIES[l.action.type === 'planter' || l.action.type === 'semer' || l.action.type === 'recolter' ? l.action.type : 'fait'](ctx, l, planches, reservees, etat);
   problemes.push(...partie.problemes);
   // Le jour d'abord, puis « C'est fait ? ».
   if (!enPlace && l.date > ctx.aujourdhui) problemes.push('date_future');
@@ -876,6 +913,10 @@ function cleDuFait(e: Ecriture): string[] {
     const cle = `${JSON.stringify(culture)}:traitee:${produit.id}:${date}`;
     return emplacementIds.length === 0 ? [cle] : emplacementIds.map((id) => `${cle}:${id}`);
   }
+  if (e.sorte === 'terrain') {
+    const { type, date, culture, emplacementIds, detail, note } = e.saisie;
+    return [JSON.stringify([type, date, culture, emplacementIds, detail, note])];
+  }
   if (e.sorte !== 'travail') return [];
   const { tache, culture } = e.tache;
   return [tache.etape === 'travail' ? e.tache.cle : `${culture.cibleId}:${tache.etape}`];
@@ -893,7 +934,7 @@ export function analyserTout(ctx: ContexteAnalyse, lignes: readonly Ligne[]): re
   const traitees = new Map(lus.map(([l, t]) => [l, traiter(ctx, l, t, connus)]));
   const suite: ContexteAnalyse = lus.length === 0 ? ctx : { ...ctx, d: { ...ctx.d, traitements: connus } };
   return lignes.map((l, i) => {
-    const a = traitees.get(l) ?? analyser(suite, l, reservees);
+    const a = traitees.get(l) ?? (l.terrain !== null ? saisir(suite, l, l.terrain, doses) : null) ?? analyser(suite, l, reservees);
     const faits = a.ecritures.flatMap(cleDuFait);
     const premiere = faits.map((f) => dits.get(f)).find((n) => n !== undefined);
     if (premiere !== undefined) return { ...a, problemes: ['deja_dit'], messages: [`Déjà dit à la ligne ${String(premiere)} : retirez l’une des deux.`], ecritures: [] };

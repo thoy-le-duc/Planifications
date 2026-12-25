@@ -156,11 +156,11 @@ export class Lecture {
     return this.clauses.findLast((c) => c.debut <= position);
   }
 
-  /** Le geste dont parle la phrase à cet endroit : le dernier verbe de sa partie, sinon celui des parties d'avant, sinon le premier après. */
-  gesteA(position: number): Geste | null {
+  /** Le geste dont parle la phrase à cet endroit : le dernier verbe de sa partie, sinon celui des parties d'avant, sinon le premier après (sauf `apres` faux). */
+  gesteA(position: number, apres = true): Geste | null {
     const dits = this.reperes();
     const ici = dits.filter((r) => this.clauseA(r.debut) === this.clauseA(position));
-    return (ici.findLast((v) => v.debut <= position) ?? ici[0] ?? dits.findLast((v) => v.debut <= position) ?? dits[0])?.geste ?? null;
+    return (ici.findLast((v) => v.debut <= position) ?? ici[0] ?? dits.findLast((v) => v.debut <= position) ?? (apres ? dits[0] : undefined))?.geste ?? null;
   }
 
   /** La phrase réduite à ce qui parle de `geste`, lettre pour lettre : le reste est masqué. Un seul geste présent : toute la phrase. */
@@ -189,6 +189,11 @@ export class Lecture {
   /** Coche ces mots, où qu'ils soient. */
   motsSeuls(mots: readonly string[]): void {
     for (const m of this.mots) if (mots.includes(m.mot) || mots.includes(m.cle)) m.couvert = true;
+  }
+
+  /** Les verbes sûrs de ces gestes, là où ils sont dits. */
+  verbesDits(gestes: ReadonlySet<Geste>): readonly { readonly geste: Geste; readonly texte: string; readonly debut: number }[] {
+    return this.mots.flatMap((m) => VERBES.filter((v) => v.faible !== true && gestes.has(v.geste) && v.motif.test(m.mot)).map((v) => ({ geste: v.geste, texte: this.phrase.slice(m.debut, m.fin), debut: m.debut })));
   }
 
   /** Coche les verbes de ce geste : une ligne le porte. */

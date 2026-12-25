@@ -2,8 +2,9 @@
  * T143b — les champs d'un traitement dicté, nommés comme au formulaire : ce qui est dit est rempli, ce qui
  * manque est vide. Et la question d'une quantité dite pour plusieurs cultures.
  */
-import { useId, type ReactNode } from 'react';
-import type { Ligne } from './analyse.ts';
+import { useId } from 'react';
+import type { Choix, Ligne } from './analyse.ts';
+import { ChampListe, ChampTexte, ChoixZone, ConfirmerCulture } from './champs.tsx';
 import { libelleUsage } from '../ferme/phyto/RechercheEphy.tsx';
 import type { Partage, Repartition, TraitementLigne, TraitementMontre } from './traitement.ts';
 
@@ -17,16 +18,6 @@ export interface GestesTraitement {
 
 const UNITES_COURANTES = ['kg/ha', 'L/ha', 'g/hL', 'kg', 'L', 'g'];
 
-function Champ({ nom, large = false, children }: { readonly nom: string; readonly large?: boolean; readonly children: (id: string) => ReactNode }) {
-  const id = useId();
-  return (
-    <div className={large ? 'dicter-champ dicter-champ-large' : 'dicter-champ'}>
-      <label htmlFor={id}>{nom}</label>
-      {children(id)}
-    </div>
-  );
-}
-
 export function ChampsTraitement({ ligne, lu, ouverte, bloqueeCulture, surChange, gestes }: { readonly ligne: Ligne; readonly lu: TraitementMontre; readonly ouverte: boolean; readonly bloqueeCulture: boolean; readonly surChange: (l: Partial<Ligne>) => void; readonly gestes: GestesTraitement }) {
   const idUnites = useId();
   const { traitement: t } = ligne;
@@ -34,72 +25,17 @@ export function ChampsTraitement({ ligne, lu, ouverte, bloqueeCulture, surChange
   const change = (c: Partial<TraitementLigne>): void => {
     surChange({ traitement: { ...t, ...c } });
   };
-  const saisie = (nom: string, valeur: string, surValeur: (v: string) => void, o: { readonly mode?: 'decimal' | 'numeric'; readonly liste?: string; readonly large?: boolean } = {}) => (
-    <Champ nom={nom} large={o.large === true}>
-      {(id) => (
-        <input
-          id={id}
-          type="text"
-          inputMode={o.mode}
-          list={o.liste}
-          autoComplete="off"
-          value={valeur}
-          onChange={(e) => {
-            surValeur(e.target.value);
-          }}
-        />
-      )}
-    </Champ>
-  );
-  const liste = (nom: string, valeur: string, choix: readonly { readonly cle: string; readonly libelle: string }[], surChoix: (v: string) => void) => (
-    <Champ nom={nom} large>
-      {(id) => (
-        <select
-          id={id}
-          value={valeur}
-          onChange={(e) => {
-            surChoix(e.target.value);
-          }}
-        >
-          <option value="">Choisir…</option>
-          {choix.map((c) => (
-            <option key={c.cle} value={c.cle}>
-              {c.libelle}
-            </option>
-          ))}
-        </select>
-      )}
-    </Champ>
-  );
+  const saisie = (nom: string, valeur: string, surValeur: (v: string) => void, o: { readonly mode?: 'decimal' | 'numeric'; readonly liste?: string; readonly large?: boolean } = {}) => <ChampTexte nom={nom} valeur={valeur} surValeur={surValeur} {...o} />;
+  const liste = (nom: string, valeur: string, choix: readonly Choix[], surChoix: (v: string) => void) => <ChampListe nom={nom} valeur={valeur} choix={choix} surChoix={surChoix} />;
   return (
     <div className="dicter-traitement">
-      {lu.aConfirmer !== null && (
-        <div className="dicter-choix dicter-champ-large">
-          <button
-            type="button"
-            onClick={() => {
-              change({ cultureAConfirmer: false });
-            }}
-          >
-            Oui, {lu.aConfirmer}
-          </button>
-        </div>
-      )}
-      {lu.zones.length > 0 && (
-        <div className="dicter-choix dicter-champ-large" role="group" aria-label="Zone traitée">
-          {lu.zones.map((z) => (
-            <button
-              key={z.cle}
-              type="button"
-              onClick={() => {
-                gestes.surZone(z.cle);
-              }}
-            >
-              {z.libelle}
-            </button>
-          ))}
-        </div>
-      )}
+      <ConfirmerCulture
+        nom={lu.aConfirmer}
+        surOui={() => {
+          change({ cultureAConfirmer: false });
+        }}
+      />
+      <ChoixZone zones={lu.zones} surZone={gestes.surZone} />
       {(ouverte || bloqueeCulture) && liste('Culture traitée', lu.culture?.cibleId ?? '', lu.cultures, (v) => {
         if (v !== '') gestes.surCulture(v);
       })}
@@ -176,7 +112,7 @@ export function QuestionPartage({ partage, parts, surChoix }: { readonly partage
   return (
     <div data-testid="partage-quantite" className={partage.choix === null ? 'dicter-partage dicter-partage-a-repondre' : 'dicter-partage'} role="group" aria-label={`${partage.quantite} : au total ou pour chaque culture ?`}>
       <p>
-        <strong>{partage.quantite}</strong> pour {partage.nombre} cultures : au total, ou pour chaque culture ?
+        <strong>{partage.quantite}</strong> pour {partage.nombre} {partage.apport === true ? 'endroits : au total, ou pour chacun' : 'cultures : au total, ou pour chaque culture'} ?
       </p>
       <div className="dicter-choix">
         {CHOIX.map((c) => (
@@ -188,7 +124,7 @@ export function QuestionPartage({ partage, parts, surChoix }: { readonly partage
               surChoix(c.cle);
             }}
           >
-            {c.libelle}
+            {partage.apport === true && c.cle === 'chacune' ? 'Pour chacun' : c.libelle}
           </button>
         ))}
       </div>

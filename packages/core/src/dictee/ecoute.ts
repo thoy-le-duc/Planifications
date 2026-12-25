@@ -34,6 +34,12 @@ export function zoneEntendue(zone: string, phrase: string, zones: readonly strin
   return zones.filter((z) => dits.every((m) => motsLus(z).includes(m))).length === 1;
 }
 
+/** Les zones dites, la plus précise : « la serre E » dit « Serre à légumes E », pas « Serre ». */
+export function zonesEntendues(phrase: string, zones: readonly string[]): readonly string[] {
+  const dites = zones.filter((z) => zoneEntendue(z, phrase, zones)).map((nom) => ({ nom, mots: motsLus(nom) }));
+  return dites.filter((z) => !dites.some((x) => x.mots.length > z.mots.length && z.mots.every((m) => x.mots.includes(m)))).map((z) => z.nom);
+}
+
 /** « toutes les tomates », « partout » : tous les endroits où pousse la culture. */
 export const partoutDit = (phrase: string): boolean => motsDe(phrase).some((m) => ['partout', 'toutes', 'tous'].includes(m));
 
