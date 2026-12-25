@@ -253,10 +253,10 @@ describe('T11 : écran Planches, ferme de T07 (430 lignes)', () => {
     for (const c of ligne.conflits.filter((x) => x.occupations.includes(cible.occupationId))) expect(detail.textContent).toContain(c.nom);
     // Lecture seule : ni champ, ni autre bouton que « Fermer »… sauf, depuis T12, « Modifier la
     // série » pour une barre de série (qui ouvre le formulaire de T12) ; jamais pour une
-    // plantation (décision du chef, T12).
+    // plantation (décision du chef, T12) ; et, depuis T157, « Arraché ? » pour une série en terre.
     expect(detail.querySelectorAll('input, select, textarea, [contenteditable="true"]')).toHaveLength(0);
     const boutons = [...detail.querySelectorAll<HTMLElement>('button, [role="button"]')];
-    const attendus = cible.serieId !== null ? ['Fermer', 'Modifier la série'] : ['Fermer'];
+    const attendus = cible.serieId !== null ? [...(cible.du <= AUJOURDHUI ? ['Arraché ?'] : []), 'Fermer', 'Modifier la série'] : ['Fermer'];
     expect(boutons.map((b) => b.textContent.trim()).sort()).toEqual(attendus.sort());
     const fermer = boutons.find((b) => b.textContent.trim() === 'Fermer');
 
@@ -266,6 +266,23 @@ describe('T11 : écran Planches, ferme de T07 (430 lignes)', () => {
     });
     await laisserFinir(3);
     expect(conteneur.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('T157 : une série pas encore en terre ne propose pas « Arraché ? »', async () => {
+    await rendre();
+    const aVenir = (l: Plan['lignes'][number]) => (l.sorte === 'emplacement' ? l.barres.find((b) => b.serieId !== null && b.du > AUJOURDHUI) : undefined);
+    const index = plan2026.lignes.findIndex((l) => aVenir(l) !== undefined);
+    const ligne = plan2026.lignes[index];
+    const cible = ligne === undefined ? undefined : aVenir(ligne);
+    expect(cible, 'le jeu a une série à venir').toBeDefined();
+    await defilerA(Math.max(0, index - 2) * calculs.HAUTEUR_LIGNE_PX);
+    await act(async () => {
+      conteneur.querySelector<HTMLElement>(`[data-testid="barre"][data-occupation="${cible?.occupationId ?? ''}"]`)?.click();
+      await Promise.resolve();
+    });
+    await laisserFinir(5);
+    const boutons = [...conteneur.querySelectorAll<HTMLElement>('[role="dialog"] button')].map((b) => b.textContent.trim());
+    expect(boutons.sort()).toEqual(['Fermer', 'Modifier la série']);
   });
 
   it('marque de performance « planif:plan-affiche » posée à l’affichage', async () => {

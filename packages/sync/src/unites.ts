@@ -4,6 +4,8 @@
  * refuserait (apps/api/src/sync/hors-sol.ts), après un « Annulé » ou un « Enregistré » à l'écran.
  * Ce qui était déjà dans ce cas ne bloque rien.
  */
+import { finOccupationSqlite } from '@planif/core';
+
 export type CultureMalComptee = Readonly<Record<string, string | number | null>> & { readonly id: string; readonly emplacement_id: string; readonly code: string; readonly sorte: string };
 
 /** Rien n'est écrit. `cultures` : les occupations telles qu'elles auraient été, avec leur emplacement ; `series` : leurs séries, de même. */
@@ -32,7 +34,7 @@ export const TOUCHE_UNITES = /\b(INTO|UPDATE)\s+(occupation|emplacement)\b/i;
 export const culturesMalComptees = (lire: Lire, jour: string): Promise<CultureMalComptee[]> =>
   lire(
     `SELECT o.*, e.code, e.sorte, e.longueur_m AS capacite_m, e.nombre_pains FROM occupation o JOIN emplacement e ON e.id = o.emplacement_id
-     WHERE o.supprime_le IS NULL AND e.supprime_le IS NULL AND COALESCE(o.reel_au, o.prevu_au) > ? AND (e.sorte = 'gouttiere') = (o.longueur_m IS NOT NULL)`,
+     WHERE o.supprime_le IS NULL AND e.supprime_le IS NULL AND ${finOccupationSqlite('o')} > ? AND (e.sorte = 'gouttiere') = (o.longueur_m IS NOT NULL)`,
     [jour],
   );
 

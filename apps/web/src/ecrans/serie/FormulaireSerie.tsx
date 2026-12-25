@@ -92,6 +92,9 @@ function jourDuTelephone(): string {
   return `${String(d.getFullYear())}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
 }
 
+/** T157 : planches nommées dans « peut-être encore occupées » ; le reste est compté. */
+const ENCORE_MONTREES = 4;
+
 const maintenantParDefaut = () => new Date();
 
 const ETAPES: readonly { readonly cle: 'semisPepiniere' | 'miseEnPlace' | 'debutRecolte' | 'finRecolte'; readonly libelle: string }[] = [
@@ -1017,6 +1020,17 @@ export function FormulaireSerie({
             <span>La planche est déjà prise à ces dates. Change la semaine, la longueur ou la planche.</span>
           </div>
         ))}
+
+        {calcul.aVerifier.length > 0 && (
+          <div data-testid="encore-occupee" className="serie-alerte">
+            <strong>{calcul.aVerifier.length > 1 ? 'Planches' : 'Planche'} peut-être encore {calcul.aVerifier.length > 1 ? 'occupées' : 'occupée'}</strong>
+            {calcul.aVerifier.slice(0, ENCORE_MONTREES).map((e) => (
+              <span key={e.emplacementId}>{e.texte}</span>
+            ))}
+            {calcul.aVerifier.length > ENCORE_MONTREES && <span>Et {calcul.aVerifier.length - ENCORE_MONTREES} autres.</span>}
+            <span>{'À vérifier sur place. Dans Planches, touche la culture puis «\u00a0Arraché\u00a0?\u00a0».'}</span>
+          </div>
+        )}
 
         {calcul.alertes.map((a) => (
           <div key={`${a.emplacementId}-${a.niveau}`} data-testid="alerte-rotation" data-niveau={a.niveau} data-emplacement={a.emplacementId} className={`serie-alerte serie-alerte-${a.niveau}`}>

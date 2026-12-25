@@ -988,11 +988,20 @@ decrireAvecBase('T10e')('T10e : POST /sync/upload accepte les séries des télé
       ['longueur et places', { nombre_places: 40 }],
       ['longueur nulle', { longueur_m: 0 }],
       ['position négative', { position_m: -1 }],
-      ['fin réelle sans début', { reel_au: '2027-06-10' }],
     ])('occupation avec %s : ecriture_invalide, rien d’écrit', async (_cas, autres) => {
       const serie = putSerie();
       const occupation = putOccupation(serie, planche1, autres);
       await refuseEnEntier([serie, occupation, putOccupation(serie, planche2)], occupation, 'ecriture_invalide');
+    });
+
+    // T157, règle 4 : le serveur calcule ces dates pour une série, et ignore celles du téléphone sans refuser le lot.
+    it('fin réelle sans début : ignorée pour une série ; toujours refusée pour une couverture', async () => {
+      const serie = putSerie();
+      const occupation = putOccupation(serie, planche1, { reel_au: '2027-06-10' });
+      expect((await lot([serie, occupation, putOccupation(serie, planche2)])).refus).toEqual([]);
+      expect(await ligne('occupation', occupation.id)).toMatchObject({ reel_du: null, reel_au: null });
+      const couverture = putOccupation(serie, planche1, { serie_id: null, evenement_id: evenementCouverture, reel_au: '2027-06-10' });
+      await refuseEnEntier([couverture], couverture, 'ecriture_invalide');
     });
 
     it('série en nombre de plants, en semis direct ancré sur le semis : acceptée', async () => {

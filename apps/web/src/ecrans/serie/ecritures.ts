@@ -9,7 +9,7 @@
  * celle de la série (plantation, couverture). Identifiants : UUID v7.
  */
 import { creerGenerateurId, validerOccupation, validerSerie, type DatesSerie, type Serie, type TypeAncreSerie } from '@planif/core';
-import type { OrdreEcriture, PorteDonnees } from '@planif/sync';
+import type { OrdreEcriture, PorteDonnees, VerificationEcriture } from '@planif/sync';
 import { entreeAnnulable, lireEtatSerie, lireModificationsOccupations, type EtatSerie, type Modification } from './donnees.ts';
 import { dire, ecrireOuConvertir, type Converti } from '../hors-sol/convertir.ts';
 import { etatSerieValide } from '../../donnees/etat-serie.ts';
@@ -296,6 +296,37 @@ export async function modifierSerie(ctx: ContexteEcriture, serieId: string, s: S
   await ctx.porte.ecrireEnsemble(ordres);
   return { serieId, lignes };
 }
+
+// ── Jamais plantée (T157) ────────────────────────────────────────────────────────────────────
+
+/** Une plantation, une récolte ou un arrachage vient d'être noté : elle a existé, rien n'est retiré. */
+export class SeriePlantee extends Error {}
+
+/** Aucun réalisé ni récolte en vigueur, la pépinière mise à part. Paramètres : liste JSON des séries, ferme. */
+const SQL_PLANTEES = `SELECT e.id FROM evenement e WHERE e.serie_id IN (SELECT value FROM json_each(?)) AND e.ferme_id = ? AND e.type IN ('realise', 'recolte') AND e.remplace_sorte IS NOT 'annulation'
+  AND (e.type = 'recolte' OR json_extract(e.detail, '$.etape') IS NOT 'semis_pepiniere') AND NOT EXISTS (SELECT 1 FROM evenement r WHERE r.remplace_evenement_id = e.id) LIMIT 1`;
+
+/**
+ * « Jamais plantée » : la série est abandonnée, ses planches lui sont retirées (suppression douce), rien ne s'efface.
+ * Prépare sans écrire : plusieurs séries tiennent dans une transaction, avec `verifier`.
+ */
+export async function preparerAbandon(ctx: ContexteEcriture, serieId: string): Promise<{ readonly ecriture: EcritureSerie; readonly ordres: readonly OrdreEcriture[] } | null> {
+  const avant = await lireEtatSerie(ctx.porte, serieId);
+  if (avant?.serie.supprime_le !== null) return null;
+  const iso = ctx.maintenant().toISOString();
+  const lignes = [
+    trace('serie', avant.serie, { statut: 'abandonnee' }),
+    ...avant.occupations.filter((o) => o.supprime_le === null).map((o) => trace('occupation', o, { supprime_le: iso })),
+  ].filter((t) => t !== null);
+  return { ecriture: { serieId, lignes }, ordres: lignes.map((t) => ordreTrace(t, t.apres, iso)) };
+}
+
+/** À vérifier dans la transaction : un autre onglet a pu noter une plantation entre-temps. */
+export const verifierJamaisPlantees =
+  (fermeId: string, serieIds: readonly string[]): VerificationEcriture =>
+  async (lire) => {
+    if ((await lire(SQL_PLANTEES, [JSON.stringify(serieIds), fermeId])).length > 0) throw new SeriePlantee('une de ces cultures vient d’être notée en terre');
+  };
 
 // ── Annuler ──────────────────────────────────────────────────────────────────────────────────
 

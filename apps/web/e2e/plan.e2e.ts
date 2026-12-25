@@ -427,14 +427,22 @@ test('plan des planches : ferme de T07, hors ligne, CPU ×4', async ({ page, con
   });
 
   await test.step('réel plein, prévu hachuré, couleur de la famille', async () => {
-    const barres = await page.getByTestId('barre').evaluateAll((els) =>
-      els.map((e) => {
-        const s = getComputedStyle(e);
-        return { etat: e.getAttribute('data-etat'), famille: e.getAttribute('data-famille') ?? '', fond: s.backgroundColor, image: s.backgroundImage };
-      }),
-    );
-    const reelles = barres.filter((b) => b.etat === 'reel' && b.famille !== '');
-    const prevues = barres.filter((b) => b.etat === 'prevu');
+    const lire = () =>
+      page.getByTestId('barre').evaluateAll((els) =>
+        els.map((e) => {
+          const s = getComputedStyle(e);
+          return { etat: e.getAttribute('data-etat'), famille: e.getAttribute('data-famille') ?? '', fond: s.backgroundColor, image: s.backgroundImage };
+        }),
+      );
+    const reelles = (await lire()).filter((b) => b.etat === 'reel' && b.famille !== '');
+    // T157 : le journal du jeu rend réelles presque toutes les barres ; les prévues se lisent sur la première ligne qui en a une.
+    const index = plan.lignes.findIndex((l) => l.sorte === 'emplacement' && l.barres.some((b) => b.etat === 'prevu'));
+    expect(index, 'une barre prévue dans la saison affichée').toBeGreaterThanOrEqual(0);
+    await defilement(page).evaluate((el, y) => {
+      el.scrollTop = y;
+    }, Math.max(0, index - 2) * H);
+    await expect(page.locator(`[data-testid="ligne-plan"][data-id="${plan.lignes[index]?.id ?? ''}"]`)).toBeVisible();
+    const prevues = (await lire()).filter((b) => b.etat === 'prevu');
     expect(reelles.length, 'barres réelles d’une famille attitrée à l’écran').toBeGreaterThan(0);
     expect(prevues.length, 'barres prévues à l’écran').toBeGreaterThan(0);
     const bandes = FAMILLES as Readonly<Record<string, { readonly bande: string }>>;

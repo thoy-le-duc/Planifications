@@ -4,7 +4,8 @@
  * Chaque lecteur filtre par la ferme TOUTE lecture et toute jointure ; ce fichier ne lit rien.
  */
 import type { DateCalendaire } from '../dates/index.ts';
-import { painsParDefaut, type Emplacement, type Id, type Instant, type Occupation, type OccupantEmplacement, type PlaceOccupee } from '../domaine/index.ts';
+import { painsParDefaut, type Emplacement, type Id, type Instant, type Occupation, type EtapeRealisee, type OccupantEmplacement, type PlaceOccupee } from '../domaine/index.ts';
+import type { SaisieDeCulture } from '../planification/occupations-reelles.ts';
 import type { TraitementNote } from './recolte-possible.ts';
 
 export type LigneOutil = Readonly<Record<string, string | number | null | undefined>>;
@@ -45,7 +46,7 @@ export interface LignesTaches {
   readonly campagnes: readonly LigneOutil[];
   /** serie_id, plantation_id, emplacement_id, code, zone : emplacements en service aujourd'hui */
   readonly occupations: readonly LigneOutil[];
-  /** serie_id, campagne_id, type, etape, date : première date en vigueur de chaque étape */
+  /** serie_id, campagne_id, type, etape, date : première date en vigueur de chaque étape ; arrachees : pour un arrachage, les planches de chaque saisie (`listesArrachees`) */
   readonly realises: readonly LigneOutil[];
   /** serie_id, date, categorie, type_intervention, occurrence_visee : en vigueur */
   readonly interventions: readonly LigneOutil[];
@@ -60,7 +61,10 @@ export interface LecteurOutils {
   campagnes(): Promise<readonly LigneOutil[]>;
   /** Parmi ces séries et plantations, celles qui ont une planche quelque part dans la ferme : serie_id, plantation_id */
   culturesPlacees(f: { readonly serieIds: readonly string[]; readonly plantationIds: readonly string[] }): Promise<readonly LigneOutil[]>;
-  /** Mises en place et arrachages notés de ces séries (et leurs récoltes si `recoltes`), corrections et annulations comprises : id, serie_id, date, horodatage, remplace_sorte, remplace_evenement_id, etape */
+  /**
+   * Les réalisés de ces séries (et leurs récoltes si `recoltes`), corrections et annulations comprises : id, serie_id, type, etape,
+   * date, horodatage, emplacement_ids, remplace_sorte, remplace_evenement_id (T157 : la règle est `datesARanger`)
+   */
   realises(serieIds: readonly string[], recoltes: boolean): Promise<readonly LigneOutil[]>;
   /** Récoltes de la période, et toutes les corrections et annulations de récoltes : id, date, horodatage, remplace_sorte, remplace_evenement_id, emplacement_ids, quantite, unite, espece_id, variete_id */
   recoltes(f: FiltrePeriode): Promise<readonly LigneOutil[]>;
@@ -161,6 +165,16 @@ export function maillonDeLigne(l: LigneOutil): Pick<TraitementNote, 'id' | 'date
     remplaceEvenementId: texteOuNul(l.remplace_evenement_id),
   };
 }
+
+/** La ferme n'est pas dite : le lecteur n'a lu que la sienne, comme pour `occupationDeLigne`. */
+export const saisieDeLigne = (l: LigneOutil): SaisieDeCulture => ({
+  ...maillonDeLigne(l),
+  fermeId: '',
+  serieId: texte(l.serie_id),
+  type: l.type === 'recolte' ? 'recolte' : 'realise',
+  etape: texteOuNul(l.etape) as EtapeRealisee | null,
+  emplacementIds: listeTextes(l.emplacement_ids),
+});
 
 export const traitementNote = (l: LigneOutil): TraitementNote => ({
   ...maillonDeLigne(l),

@@ -73,6 +73,8 @@
  *   par le gérant seul, tout ou rien avec le reste du lot. Contrat : plan-chemins.integration.test.ts.
  * - T152 : une planche cultivée passe en gouttière avec ses occupations comptées en pains (hors-sol.ts) ;
  *   aucune gouttière cultivée ne reste sans places. Contrat : planche-en-gouttiere.integration.test.ts.
+ * - T157 : les dates réelles d'une série se recalculent en fin de lot depuis tous ses événements ; celles du
+ *   téléphone sont ignorées, sans refus (dates-reelles.ts). Contrat : dates-reelles.integration.test.ts.
  */
 import { ECRITURES_MAX_PAR_LOT, type Id } from '@planif/core';
 import {
@@ -94,6 +96,7 @@ import { garde, type VariablesAuthentifiees } from '../auth/garde.ts';
 import { estUuid } from '../auth/jetons.ts';
 import type { Contexte } from '../dependances.ts';
 import { ligneDeJournal } from '../journal.ts';
+import { fermesDesSeries, sansDatesDuTelephone, touchePlace } from './dates-reelles.ts';
 import { enregistrerEnvoiSynchro } from './debit.ts';
 import { verifierEtatAbri } from './etat-abri.ts';
 import { validerEvenement } from './evenement.ts';
@@ -103,7 +106,7 @@ import type { MotifRefus, Refus } from './motifs.ts';
 import { archiverRefus, TABLE_REFUS } from './archiver-refus.ts';
 import { verifierCorrection, verifierReferences, verifierRemplacementRecolte, type TransactionDb } from './references.ts';
 import { ecrireItineraire, estTableItineraire, TABLES_ITINERAIRE } from './itineraire.ts';
-import { aucuneTouchee, ecrireSerie, estTableSerie, fermesDesLignesVisees, TABLES_SERIE, verifierFinDeLot, type SeriesTouchees } from './serie.ts';
+import { aucuneTouchee, ecrireSerie, estTableSerie, fermesDesLignesVisees, rangerSeriesTouchees, TABLES_SERIE, verifierFinDeLot, type SeriesTouchees } from './serie.ts';
 import { RESUME_VIDE, resumerSaisies, type ResumeSaisie } from './resume.ts';
 import { ecrireStructure, estTableStructure, TABLES_STRUCTURE, verifierStructureFinDeLot, type FinDeLotStructure } from './structure.ts';
 import { verifierHorsSolFinDeLot } from './hors-sol.ts';
@@ -427,6 +430,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
     l: LigneEvenement,
     auteurId: Id<'Utilisateur'>,
     remplacements: RemplacementEcrit[],
+    touchees: SeriesTouchees,
     index: number,
   ): Promise<Refus | null> {
     const maintenant = ctx.maintenant();
@@ -447,6 +451,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
       return (await identique(tx, l)) ? null : { motif: 'ajout_seul', fermeId: l.fermeId };
     }
     // T10g, décision 8 : son stock est complété en fin de lot si le téléphone n'a pas envoyé de mouvement.
+    if (l.serieId !== null && (l.type === 'realise' || l.type === 'recolte')) touchees.aRanger.add(l.serieId);
     if (l.type === 'recolte' && l.remplaceSorte !== null) remplacements.push({ id: l.id, fermeId: l.fermeId, date: l.date, sorte: l.remplaceSorte, index });
     await tx.insert(modification).values({
       id: ctx.nouvelId(),
@@ -558,7 +563,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
       if (estUuid(auteur) && auteur.toLowerCase() !== utilisateurId) return { motif: 'auteur_invalide', fermeId: fermeDonnee };
       const lecture = validerEvenement(e.id, donnees);
       if (!lecture.ok) return refusDuCoeur(lecture.erreur, fermeDonnee);
-      return ecrireEvenement(tx, lecture.valeur, utilisateurId, remplacements, index);
+      return ecrireEvenement(tx, lecture.valeur, utilisateurId, remplacements, touchees, index);
     }
     if (estTableSerie(e.table)) {
       return ecrireSerie(tx, ctx, { op: 'PUT', table: e.table, id: e.id, donnees }, fermeDonnee, fermes, utilisateurId, touchees, index);
@@ -583,7 +588,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
    * première refusée (et rien n'est écrit). Une donnée refusée par la base est un refus de
    * l'écriture en cours ; une panne lève (500, PowerSync renverra le lot).
    */
-  async function ecrireEnsemble(ecritures: readonly EcritureRecue[], utilisateurId: Id<'Utilisateur'>, fermesLues: ReadonlySet<string>): Promise<IssueLot> {
+  async function ecrireEnsemble(ecritures: readonly EcritureRecue[], utilisateurId: Id<'Utilisateur'>, fermesLues: ReadonlySet<string>, aRecalculer: ReadonlySet<string> = new Set()): Promise<IssueLot> {
     let courante = 0;
     let fermes = fermesLues;
     let anciens: ReadonlySet<number> = new Set();
@@ -591,6 +596,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
       await transactionVerrouillee(db, async (tx, verrous) => {
         // Rejouable depuis le début (verrous.ts) : tout ce qui s'accumule naît ici.
         const touchees = aucuneTouchee();
+        for (const serie of aRecalculer) touchees.aRanger.add(serie);
         const remplacements: RemplacementEcrit[] = [];
         // T112c : grille des modules et chevauchement des zones, vérifiés une fois tout le lot écrit (structure.ts).
         const finStructure: FinDeLotStructure = { zones: new Map(), modules: new Map(), horsSol: touchees.horsSol };
@@ -605,7 +611,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
         // le même verrou, deux corrections concurrentes de la même ferme passent l'une après l'autre.
         // T10h (décision 2) : tout remplacement, quelle que soit sa catégorie, prend ce verrou.
         const tout = ecritures.filter((e) => TABLES_TOUT_OU_RIEN.has(e.table));
-        const declarees = [...tout, ...ecritures.filter(remplacement)]
+        const declarees = [...tout, ...ecritures.filter((e) => remplacement(e) || touchePlace(e))]
           .map(fermeDesDonnees)
           .filter((f): f is string => f !== null && visibles.has(f));
         // T28s : un bâtiment modifié est trouvé avec le parcellaire (fermesDesLignesVisees) ; l'origine
@@ -614,7 +620,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
         const equipe = await fermesDesLignesEquipe(tx, tout, visibles);
         // T61 : un chemin, un point, un lieu, une place ou un outil modifié prend le verrou de sa ferme.
         const plan = await fermesDesLignesPlan(tx, tout, visibles);
-        await verrous.fermes([...declarees, ...fermesDesOrigines(tout, visibles), ...(await fermesDesLignesVisees(tx, tout, visibles)), ...equipe, ...plan]);
+        await verrous.fermes([...declarees, ...fermesDesOrigines(tout, visibles), ...(await fermesDesLignesVisees(tx, tout, visibles)), ...(await fermesDesSeries(tx, aRecalculer, visibles)), ...equipe, ...plan]);
         await verrous.comptes(eq(utilisateur.id, utilisateurId), 'key share');
         // T125 : droits de tout le lot, tenus jusqu'à sa fin. Un retrait ou une rétrogradation attend que
         // le lot finisse, ou le lot les voit.
@@ -637,6 +643,8 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
           const refus = await completerStock(tx, ctx, r, utilisateurId);
           if (refus !== null) throw new RefusDansLot(r.index, refus);
         }
+        // T157 : avant les vérifications de fin de lot, qui lisent la période de chaque occupation.
+        await rangerSeriesTouchees(tx, ctx, touchees, fermes, utilisateurId);
         // T10e, décision 1 : la cohérence série ↔ occupations se vérifie une fois tout le lot écrit.
         const incoherence = await verifierFinDeLot(tx, touchees, fermes);
         if (incoherence !== null) throw new RefusDansLot(incoherence.index, incoherence.refus);
@@ -652,7 +660,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
       });
       return { echec: null, fermes, anciens };
     } catch (erreur) {
-      if (erreur instanceof FermeRejointe) return ecrireEnsemble(ecritures, utilisateurId, new Set(erreur.fermes));
+      if (erreur instanceof FermeRejointe) return ecrireEnsemble(ecritures, utilisateurId, new Set(erreur.fermes), aRecalculer);
       if (erreur instanceof RefusDansLot) return { echec: { index: erreur.index, refus: erreur.refus }, fermes, anciens };
       // Dernier recours : une donnée que la base refuse est un refus, jamais un 500.
       if (!refusParLaBase(erreur)) throw erreur;
@@ -790,7 +798,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
     const utilisateurId = c.get('utilisateurId');
     // Droits relus en base à chaque lot (un membre retiré perd l'accès tout de suite).
     const fermes = new Set<string>(await fermesDeLUtilisateur(db, utilisateurId));
-    const ecritures = (brutes as unknown[]).map(lireEcriture);
+    const recues: readonly EcritureRecue[] = (brutes as unknown[]).map(lireEcriture);
     const refus: { table: string; id: string; motif: MotifRefus }[] = [];
     const refuser = async (liste: readonly (readonly [EcritureRecue, Refus])[], fermesDuLot: ReadonlySet<string> = fermes): Promise<void> => {
       // T10j : le détail technique d'un refus va au journal, avant la réponse ; jamais au téléphone.
@@ -799,11 +807,11 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
       for (const [e, r] of liste) refus.push({ table: e.table, id: e.id, motif: r.motif });
     };
 
-    if (ecritures.length > ECRITURES_MAX_PAR_LOT || octets.byteLength > TAILLE_MAX_CORPS) {
+    if (recues.length > ECRITURES_MAX_PAR_LOT || octets.byteLength > TAILLE_MAX_CORPS) {
       // T10d : lot trop gros, avant toute autre règle. Rien d'écrit (200 : la file PowerSync
       // avance). Chaque écriture plausible a son refus, rien ne disparaît du téléphone en silence ;
       // le reste tient en une ligne récapitulative (pas d'amplification).
-      const { plausibles, autres } = trierLotTropGros(ecritures);
+      const { plausibles, autres } = trierLotTropGros(recues);
       const liste: (readonly [EcritureRecue, Refus])[] = plausibles.map((e) => [e, { motif: 'lot_trop_gros', fermeId: fermeDesDonnees(e) }] as const);
       if (autres > 0) {
         const recapitulatif: EcritureRecue = { op: null, table: 'lot', id: ctx.nouvelId(), donnees: null, donneesIllisibles: false };
@@ -815,6 +823,7 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
       return c.json({ refus });
     }
 
+    const { ecritures, aRecalculer } = await sansDatesDuTelephone(db, recues, fermes);
     if (ecritures.some((e) => TABLES_TOUT_OU_RIEN.has(e.table) || changeEtatAbri(e))) {
       // T10c, T10e, T58 : une saisie de stock, une série ou un changement d'état de serre, tout ou rien. Chaque écriture d'un lot refusé a son refus.
       const { echec, fermes: relues, anciens } = await ecrireEnsemble(ecritures, utilisateurId, fermes);
@@ -833,6 +842,8 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
         if (echec !== null) await refuser([[e, echec.refus]], relues);
       }
     }
+    // T157 : séries que le téléphone a rangées sans nouvelle saisie : recalculées ici, à part.
+    if (aRecalculer.size > 0) await ecrireEnsemble([], utilisateurId, fermes, aRecalculer);
     return c.json({ refus });
   });
 

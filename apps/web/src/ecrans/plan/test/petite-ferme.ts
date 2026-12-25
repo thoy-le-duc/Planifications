@@ -172,7 +172,8 @@ export const PETITE_FERME: DonneesPlan = {
   ],
   occupation: [
     // T2-P2 : tomate plantée le 8 avril (réel), fin prévue le 3 août.
-    occupation(O.tomateReelle, E.t2p2, { serie_id: S.tomate }, '2026-04-06', '2026-08-03', { reel_du: '2026-04-08' }),
+    // T157 : plantée en avance (prévue le 10/04) : la fin prévue reste ; un retard l'aurait fait reculer d'autant.
+    occupation(O.tomateReelle, E.t2p2, { serie_id: S.tomate }, '2026-04-10', '2026-08-03', { reel_du: '2026-04-08' }),
     // Même tronçon (0–15 m) du 1er juin au 13 juillet : chevauchement.
     occupation(O.laituePrevue, E.t2p2, { serie_id: S.laitue }, '2026-06-01', '2026-07-13'),
     // Tronçon 15–30 m, commencée en 2025 : bornée au début de la saison.

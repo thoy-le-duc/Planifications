@@ -5,6 +5,7 @@
  */
 import { ajouterJours, dateDepuisJourAbsolu, jourAbsolu, type DateCalendaire } from '../dates/index.ts';
 import type { Emplacement, Id, Occupation } from '../domaine/index.ts';
+import { peutEtreEncoreLa } from './occupations-reelles.ts';
 import { morceauxLibres, placeLibre, rangement, enService, type Morceau } from './place-libre.ts';
 
 export { avecDensiteNotee, lirePlantsNotes, noterPlants, reporterPlantsNotes, type PlantsNotes } from './plants-notes.ts';
@@ -62,6 +63,8 @@ export interface ResteDePlanche {
   readonly offerts: readonly Morceau[];
   /** Une culture présente n'a pas sa place notée : elle est supposée rangée depuis le début. */
   readonly supposee: boolean;
+  /** T157 : une culture finie d'après le plan est peut-être encore sur la planche. */
+  readonly aVerifier?: true;
 }
 
 export interface Remplissage {
@@ -118,14 +121,14 @@ export function remplir({ demandes, densite, planches, periode }: DemandeRemplis
       libre += a - debut;
       if (plantsSur(a - debut, pas) === 0) inutilisable += a - debut;
     }
-    restes.push({ emplacementId: emplacement.id, unite, libre, inutilisable, capacite, offerts, supposee });
+    restes.push({ emplacementId: emplacement.id, unite, libre, inutilisable, capacite, offerts, supposee, ...(offerts.length > 0 && occupations.some((o) => o.emplacementId === emplacement.id && peutEtreEncoreLa(o, jours)) ? { aVerifier: true as const } : {}) });
   }
   return { placements, manquants: aPlacer.map(({ cle, plants }) => ({ cle, plants })), restes, ecartes };
 }
 
 export type MorceauDeBande =
   | { readonly sorte: 'pris'; readonly deCm: number; readonly aCm: number; readonly occupationId: Id<'Occupation'> }
-  | { readonly sorte: 'libre'; readonly deCm: number; readonly aCm: number; readonly du: DateCalendaire | null; readonly au: DateCalendaire | null };
+  | { readonly sorte: 'libre'; readonly deCm: number; readonly aCm: number; readonly du: DateCalendaire | null; readonly au: DateCalendaire | null; /** T157 : une culture y est peut-être encore. */ readonly aVerifier?: true };
 
 /**
  * La planche un jour donné, morceau par morceau depuis son début. Un morceau libre l'est depuis la dernière
@@ -140,6 +143,9 @@ export function bandePlanche(emplacement: Emplacement, occupations: readonly Occ
   const n = jourAbsolu(jour as DateCalendaire);
   const rangees = rangement(emplacement, occupations);
   const presents = rangees.filter((r) => r.debut <= n && r.fin > n).flatMap((r) => r.morceaux.map((m) => ({ ...m, occupationId: r.id })));
+  // Sa place supposée ne suffit pas à dire quel morceau elle tient : tous sont alors à vérifier.
+  const encore = new Set(occupations.filter((o) => peutEtreEncoreLa(o, ceJour)).map((o) => o.id));
+  const douteuses = encore.size === 0 ? [] : rangees.filter((r) => encore.has(r.id));
   const bande: MorceauDeBande[] = [];
   const libre = (deCm: number, fin: number): void => {
     const aCm = libres.find((m) => m.de === deCm)?.a ?? deCm;
@@ -147,7 +153,7 @@ export function bandePlanche(emplacement: Emplacement, occupations: readonly Occ
     const siennes = rangees.filter((r) => r.morceaux.some((m) => m.de < aCm && m.a > deCm));
     const fins = siennes.flatMap((r) => (r.fin <= n ? [r.fin] : []));
     const debuts = siennes.flatMap((r) => (r.debut > n ? [r.debut] : []));
-    bande.push({ sorte: 'libre', deCm, aCm, du: fins.length === 0 ? null : dateDepuisJourAbsolu(Math.max(...fins)), au: debuts.length === 0 ? null : dateDepuisJourAbsolu(Math.min(...debuts)) });
+    bande.push({ sorte: 'libre', deCm, aCm, du: fins.length === 0 ? null : dateDepuisJourAbsolu(Math.max(...fins)), au: debuts.length === 0 ? null : dateDepuisJourAbsolu(Math.min(...debuts)), ...(douteuses.some((r) => !r.notee || siennes.includes(r)) ? { aVerifier: true as const } : {}) });
   };
   let bord = 0;
   for (const m of presents.sort((x, y) => x.de - y.de || y.a - x.a)) {

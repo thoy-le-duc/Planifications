@@ -31,6 +31,8 @@ import {
   type TailleSerie,
   type TravailPrevu,
   type UniteRecolte,
+  listesArrachees,
+  resteAArracher,
 } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
 import { CHAINES } from '@planif/sync/fait-unique';
@@ -428,12 +430,13 @@ const EN_VIGUEUR = `((e.remplace_sorte IS NULL AND e.id NOT IN (SELECT value FRO
  * série dans l'ordre de l'index, sans tri ; un événement vise au plus une culture
  * (`au_plus_une_culture`) : pas de campagne à regrouper.
  */
-const SQL_REALISES_SERIES = `SELECT e.serie_id, 'recolte' AS type, NULL AS etape, MIN(e.date) AS date
+const SQL_REALISES_SERIES = `SELECT e.serie_id, 'recolte' AS type, NULL AS etape, MIN(e.date) AS date, NULL AS arrachees
   FROM evenement e
   WHERE e.serie_id IN (${DANS}) AND e.ferme_id = ? AND e.type = 'recolte' AND json_valid(e.detail) AND ${EN_VIGUEUR}
   GROUP BY e.serie_id
   UNION ALL
-  SELECT e.serie_id, 'realise' AS type, json_extract(e.detail, '$.etape') AS etape, MIN(e.date) AS date
+  SELECT e.serie_id, 'realise' AS type, json_extract(e.detail, '$.etape') AS etape, MIN(e.date) AS date,
+    json_group_array(CASE json_extract(e.detail, '$.etape') WHEN 'arrachage' THEN e.emplacement_ids END) AS arrachees
   FROM evenement e
   WHERE e.serie_id IN (${DANS}) AND e.ferme_id = ? AND e.type = 'realise' AND json_valid(e.detail) AND ${EN_VIGUEUR}
   GROUP BY e.serie_id, etape`;
@@ -954,6 +957,8 @@ interface Socle {
 interface RealisesLus {
   readonly series: Map<Id<'Serie'>, Partial<Record<EtapeSerie, DateCalendaire>>>;
   readonly campagnes: Map<Id<'Campagne'>, DateCalendaire>;
+  /** T157 : séries arrachées en partie : les planches qui restent à arracher. */
+  readonly aArracher: Map<Id<'Serie'>, readonly string[]>;
   readonly interventions: Map<Id<'Serie'>, InterventionRealisee[]>;
 }
 
@@ -1079,8 +1084,11 @@ function socleDe(lignes: LignesJournee, aujourdhui: string): Socle {
   return { aujourdhui, jour: J, semaine: semaineIso(J), cultures, series, campagnes, actives, listeCampagnes, rangs };
 }
 
-/** Ajoute des lignes de réalisés (`SQL_REALISES_*`) aux réalisés lus. */
-function ajouterRealises(realises: RealisesLus, lignes: readonly Ligne[]): void {
+/**
+ * Ajoute des lignes de réalisés (`SQL_REALISES_*`) aux réalisés lus. T157 : une série n'est arrachée qu'une
+ * fois toutes ses planches faites ; d'ici là, sa tâche reste, pour celles qui restent.
+ */
+function ajouterRealises(realises: RealisesLus, lignes: readonly Ligne[], socle: Socle): void {
   for (const l of lignes) {
     const date = texte(l.date);
     const serieId = texteOuNul(l.serie_id);
@@ -1091,6 +1099,14 @@ function ajouterRealises(realises: RealisesLus, lignes: readonly Ligne[]): void 
       if (l.type === 'recolte') etape = 'debutRecolte';
       else if ((ETAPES as readonly string[]).includes(etapeRealisee)) etape = etapeSerie(etapeRealisee as EtapeRealisee);
       if (etape === null) continue;
+      if (etape === 'finRecolte') {
+        const planches = (socle.cultures.get(serieId)?.emplacements ?? []).map((e) => e.id);
+        const reste = resteAArracher(planches, listesArrachees(l.arrachees));
+        if (reste.length > 0 && reste.length < planches.length) {
+          realises.aArracher.set(serieId as Id<'Serie'>, reste);
+          continue;
+        }
+      }
       const r = realises.series.get(serieId as Id<'Serie'>) ?? {};
       r[etape] = plusTot(r[etape], date);
       realises.series.set(serieId as Id<'Serie'>, r);
@@ -1129,8 +1145,13 @@ function tachesDe(socle: Socle, realises: RealisesLus, series: readonly SerieSem
     const cibleId = t.cible.sorte === 'serie' ? t.cible.serieId : t.cible.campagneId;
     const culture = socle.cultures.get(cibleId);
     if (culture === undefined) continue;
+    const reste = t.etape === 'arrachage' ? realises.aArracher.get(cibleId as Id<'Serie'>) : undefined;
     const cle = t.etape === 'travail' ? `${cibleId}:travail:${String(t.travail.indice)}:${t.datePrevue}` : `${cibleId}:${t.etape}`;
-    taches.push({ cle, tache: t, culture });
+    if (reste === undefined) taches.push({ cle, tache: t, culture });
+    else {
+      const emplacements = culture.emplacements.filter((e) => reste.includes(e.id));
+      taches.push({ cle, tache: { ...t, emplacements }, culture: { ...culture, emplacements } });
+    }
   }
   return taches;
 }
@@ -1238,8 +1259,8 @@ export function calculerEtat(lignes: LignesJournee, aujourdhui: string): EtatJou
   const socle = socleDe(lignes, aujourdhui);
 
   // Réalisés des séries et des campagnes (agrégés dans la base), interventions en vigueur.
-  const realises: RealisesLus = { series: new Map(), campagnes: new Map(), interventions: new Map() };
-  ajouterRealises(realises, lignes.realises);
+  const realises: RealisesLus = { series: new Map(), campagnes: new Map(), aArracher: new Map(), interventions: new Map() };
+  ajouterRealises(realises, lignes.realises, socle);
   ajouterInterventions(realises, lignes.interventions);
 
   // Saisies récentes en vigueur (règle jugée par la base sur toute la chaîne, comme le
@@ -1321,14 +1342,16 @@ export function recalculerCultures(etat: EtatJournee, lues: LignesCultures): Eta
   const realises: RealisesLus = {
     series: new Map(etat.realises.series),
     campagnes: new Map(etat.realises.campagnes),
+    aArracher: new Map(etat.realises.aArracher),
     interventions: new Map(etat.realises.interventions),
   };
   for (const id of series) {
     realises.series.delete(id as Id<'Serie'>);
+    realises.aArracher.delete(id as Id<'Serie'>);
     realises.interventions.delete(id as Id<'Serie'>);
   }
   for (const id of campagnes) realises.campagnes.delete(id as Id<'Campagne'>);
-  ajouterRealises(realises, lues.realises);
+  ajouterRealises(realises, lues.realises, socle);
   ajouterInterventions(realises, lues.interventions);
 
   const j = etat.journee;

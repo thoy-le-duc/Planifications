@@ -4,8 +4,10 @@
  * Rien pour une gouttière : ses pains n'ont pas de place. Contrat : ./fiche-bande.test.tsx.
  */
 import { useEffect, useState } from 'react';
+import { occupationsReelles, serieClose } from '@planif/core';
 import { bandePlanche, type MorceauDeBande } from '@planif/core/remplissage';
 import type { PorteDonnees } from '@planif/sync';
+import { jourDuTelephone } from '../aujourdhui/jour.ts';
 import { versEmplacement, versOccupation, type LigneLocale, type Plan } from '../plan/calculs.ts';
 import { semaineDe } from '../serie/calculs.ts';
 import { libreEnClair } from '../serie/remplissage.ts';
@@ -23,12 +25,17 @@ interface Lue {
 async function lire(porte: PorteDonnees, plan: Plan, plancheId: string): Promise<Lue | null> {
   const [emplacements, lignes] = await Promise.all([
     porte.lire<LigneLocale>('SELECT * FROM emplacement WHERE id = ? AND supprime_le IS NULL', [plancheId]),
-    porte.lire<LigneLocale>('SELECT o.*, p.precision_date FROM occupation o LEFT JOIN plantation p ON p.id = o.plantation_id WHERE o.emplacement_id = ? AND o.supprime_le IS NULL', [plancheId]),
+    porte.lire<LigneLocale>('SELECT o.*, p.precision_date, s.statut AS statut_serie FROM occupation o LEFT JOIN plantation p ON p.id = o.plantation_id LEFT JOIN serie s ON s.id = o.serie_id WHERE o.emplacement_id = ? AND o.supprime_le IS NULL', [plancheId]),
   ]);
   const [ligne] = emplacements;
   if (ligne === undefined) return null;
   const emplacement = versEmplacement(ligne);
-  const occupations = lignes.map((l) => versOccupation(l, emplacement, l.precision_date === 'annee'));
+  const occupations = occupationsReelles({
+    occupations: lignes.map((l) => versOccupation(l, emplacement, l.precision_date === 'annee')),
+    aujourdhui: jourDuTelephone(),
+    closes: new Set(lignes.flatMap((l) => (serieClose(l.statut_serie) ? [String(l.serie_id)] : []))),
+    emplacements: [emplacement],
+  });
   return { plan, plancheId, longueurCm: Math.round(emplacement.longueurM * 100), bandeAu: (jour) => bandePlanche(emplacement, occupations, jour), supposees: new Set(occupations.flatMap((o) => (o.positionM === null ? [o.id] : []))) };
 }
 
@@ -93,6 +100,7 @@ export function SuitePlanche({ porte, plan, plancheId, semaine, surPlanter }: Pr
         <span key={m.deCm}>
           {libreEnClair(m.aCm - m.deCm, 'cm')}
           {quandLibre(m, annee)}
+          {m.aVerifier === true && ', peut-être encore occupé'}
         </span>
       ))}
       {libres.length > 0 && bande.some((m) => m.sorte === 'pris' && lue.supposees.has(m.occupationId)) && <span className="fiche-supposee">Place exacte de la culture pas notée : supposée au début de la planche.</span>}

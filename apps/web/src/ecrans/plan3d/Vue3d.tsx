@@ -140,6 +140,8 @@ export interface ProprietesVue3d {
   readonly temps?: Pick<ProprietesTemps3d, 'saisons' | 'surVoirSaison' | 'surCreerSaison'> | undefined;
   /** T105 : « Dicter ici » depuis la fiche. */
   readonly surDicter?: ProprietesChoixPlanche['surDicter'];
+  /** T157 : « Arraché ? » depuis la fiche. */
+  readonly surArracher?: ProprietesChoixPlanche['surArracher'];
   /** T105 : planche à montrer dès l'ouverture, à la semaine de `date`. */
   readonly aMontrer?: { readonly emplacementId: string; readonly date: string } | null;
 }
@@ -1374,7 +1376,8 @@ const TravauxDifferes = parRelais<ProprietesPanneauTravaux3d>((m) => m.chargerTr
 // T120 : le temps en mois et « À prévoir ».
 const TempsDiffere = parRelais<ProprietesTemps3d>((m) => m.chargerTemps3d());
 
-export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter, surDicter, aMontrer, temps }: ProprietesVue3d) {
+// `actions` : surPlanter, surArracher, surDicter, passées telles quelles à la fiche (octets comptés, T71).
+export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, aMontrer, temps, ...actions }: ProprietesVue3d) {
   // T28k (Q36) : le gérant place la ferme aussi au téléphone, à tout écran.
   const peutModifier = gerant && surModifierPlan !== undefined;
   const sansPlacement = useMemo(() => fermeSansPlacement(plan), [plan]);
@@ -2001,14 +2004,12 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
             setFiltresOuverts((o) => !o);
           }}
           peutModifier={peutModifier && !sansPlacement}
-          surModifierPlan={() => {
-            surModifierPlan?.();
-          }}
+          surModifierPlan={surModifierPlan}
           qualite={{ reglage: qualite.reglage, libelleAuto: `Auto (${qualite.qualite === 'belle' ? 'Belle' : 'Champ'})`, surChoisir: (r) => { qualite.choisir(r as ReglageQualite); } }}
           replie={replie}
           surDeplier={() => { setReplie(false); }}
           surReplier={() => { setReplie(true); }}
-          enfantsTiroir={<Suspense>{(geometrie?.aPlacer ?? []).length > 0 && <APlacer zones={geometrie?.aPlacer ?? []} gerant={peutModifier} surOuvrir={(id) => { surModifierPlan?.(id); }} />}</Suspense>}
+          enfantsTiroir={<Suspense>{(geometrie?.aPlacer ?? []).length > 0 && <APlacer zones={geometrie?.aPlacer ?? []} gerant={peutModifier} surOuvrir={surModifierPlan} />}</Suspense>}
         />
       </div>
       {qualite.message !== null && (
@@ -2049,7 +2050,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           </Suspense>
           {porte !== undefined && filtree !== null && (
             <Suspense>
-              <ChoixDiffere porte={porte} fermeId={fermeId} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} surPlanter={surPlanter} surDicter={surDicter} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
+              <ChoixDiffere porte={porte} fermeId={fermeId} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} {...actions} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
             </Suspense>
           )}
           {temps !== undefined && porte !== undefined && fermeId !== undefined && filtree !== null && premiereImage && (
@@ -2059,7 +2060,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           )}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && rangement !== null && (
             <Suspense>
-              <RangementDiffere porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheRangement} cible={rangement} surEtat={surEtatRangement} {...(surFermerRangement === undefined ? {} : { surFermer: surFermerRangement })} />
+              <RangementDiffere porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheRangement} cible={rangement} surEtat={surEtatRangement} surFermer={surFermerRangement} />
             </Suspense>
           )}
         </div>

@@ -11,12 +11,12 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { creerPorte, SCHEMA_LOCAL, type PorteDonnees } from '@planif/sync';
-import type { Id } from '@planif/core';
+import { occupationsReelles, type EtapeRealisee, type Id, type SaisieDeCulture } from '@planif/core';
 import { creerBaseMemoire, type BaseMemoire } from '../../../../../packages/sync/src/test/base-memoire.ts';
 import { remplirJeuT07, type JeuT07 } from '../../../../../packages/sync/src/test/jeu-t07.ts';
 import type { BarrePlan, DonneesPlan, LigneEmplacementPlan, LigneLocale, ModuleCalculsPlan, Plan, SaisonPlan } from './test/contrat.ts';
 import { E, FERME, LIGNES_SAISON, O, PETITE_FERME, PLANTATION, S, SAISON_2025, SAISON_2026, SAISONS, Z } from './test/petite-ferme.ts';
-import { comparable, conflitsAttendus, recoupeSaison } from './test/t03.ts';
+import { comparable, conflitsAttendus, recoupeSaison, versEmplacement, versOccupation } from './test/t03.ts';
 import { mesurer } from '../../../../../packages/core/src/test/mesurer.ts';
 
 /** Chemin tenu dans une variable : le typage ne dépend pas du module pas encore écrit. */
@@ -276,6 +276,116 @@ describe('T11 : fenêtre de lignes à dessiner (virtualisation)', () => {
 const lignesDe = (base: BaseMemoire, table: string, fermeId: string): LigneLocale[] =>
   base.lireDirect<LigneLocale>(`SELECT * FROM ${table} WHERE ferme_id = ? OR ferme_id IS NULL`, [fermeId]);
 
+/** T157 : le journal brut de la ferme, relu ici sans passer par la lecture de l'écran : tous les réalisés, toutes les récoltes. */
+function journalBrut(base: BaseMemoire, fermeId: string): SaisieDeCulture[] {
+  return base
+    .lireDirect<Record<'id' | 'serie_id' | 'type' | 'detail' | 'date' | 'horodatage' | 'emplacement_ids', string> & { remplace_sorte: 'correction' | 'annulation' | null; remplace_evenement_id: string | null }>(
+      "SELECT * FROM evenement WHERE ferme_id = ? AND type IN ('realise', 'recolte') AND serie_id IS NOT NULL",
+      [fermeId],
+    )
+    .map((e) => ({
+      id: e.id,
+      fermeId,
+      serieId: e.serie_id,
+      type: e.type === 'recolte' ? 'recolte' : 'realise',
+      etape: (JSON.parse(e.detail) as { etape?: EtapeRealisee }).etape ?? null,
+      date: e.date,
+      horodatage: e.horodatage,
+      emplacementIds: JSON.parse(e.emplacement_ids) as string[],
+      remplaceSorte: e.remplace_sorte,
+      remplaceEvenementId: e.remplace_evenement_id,
+    }));
+}
+
+/** T157 : les occupations actives et leur période d'après le journal. Une date réelle déjà rangée par le jeu est gardée. */
+function periodesDuJournal(base: BaseMemoire, fermeId: string) {
+  const journal = journalBrut(base, fermeId);
+  const notees = new Set<string | null>(journal.map((s) => s.serieId));
+  const lignes = base.lireDirect<LigneLocale>('SELECT * FROM occupation WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]);
+  const parId = new Map(base.lireDirect<LigneLocale>('SELECT * FROM emplacement WHERE ferme_id = ?', [fermeId]).map((e) => [e.id, versEmplacement(e)]));
+  const occupations = lignes.map((o) => {
+    const e = parId.get(o.emplacement_id ?? null);
+    if (e === undefined) throw new Error('emplacement absent');
+    return versOccupation(o, e);
+  });
+  const reelles = occupationsReelles({ occupations, journal, aujourdhui: '2026-09-30', emplacements: parId.values() });
+  return lignes.map((ligne, i) => ({ ligne, notee: notees.has(String(ligne.serie_id)), lue: reelles[i] }));
+}
+
+/** T157 : les occupations de la ferme telles qu'elles doivent se lire (cas écrits en dur plus bas). */
+function occupationsAvecJournal(base: BaseMemoire, fermeId: string): LigneLocale[] {
+  return periodesDuJournal(base, fermeId).map(({ ligne, lue }) => ({ ...ligne, reel_du: lue?.reel?.du ?? null, reel_au: lue?.reel?.au ?? null }));
+}
+
+/** T157 : range `reel_du` / `reel_au` comme la porte et le serveur : la mise en place notée, l'arrachage noté seul (le décalage se lit). */
+function rangerDatesReelles(base: BaseMemoire, fermeId: string): void {
+  for (const { ligne, notee, lue } of periodesDuJournal(base, fermeId)) {
+    if (notee) base.recevoir('UPDATE occupation SET reel_du = ?, reel_au = ? WHERE id = ?', [lue?.reel?.du ?? null, lue?.arracheeLe ?? null, ligne.id ?? null]);
+  }
+}
+
+describe('T157 : ferme de T07, dates réelles relevées à la main dans le journal du jeu', () => {
+  const occ = (n: string) => `0192f0c1-7a6e-7cc3-a000-00000000${n}`;
+  let plan: Plan;
+  let base: BaseMemoire;
+
+  beforeAll(async () => {
+    base = creerBaseMemoire(SCHEMA_LOCAL);
+    const jeu = await remplirJeuT07(base);
+    const f = jeu.principale.fermeId;
+    // Le jeu ne note que des plantations, jamais avant la date prévue : deux saisies de plus, écrites ici.
+    for (const [id, serie, etape, date] of [
+      ['0192f0c1-1570-7000-8000-000000000001', occ('26d9'), 'plantation', '2026-09-14'],
+      ['0192f0c1-1570-7000-8000-000000000002', occ('247e'), 'arrachage', '2026-09-28'],
+    ] as const) {
+      const [o] = base.lireDirect<{ emplacement_id: string }>('SELECT emplacement_id FROM occupation WHERE serie_id = ?', [serie]);
+      base.recevoir(`INSERT INTO evenement (id, ferme_id, type, date, horodatage, auteur_id, source, serie_id, emplacement_ids, detail, photos) VALUES (?, ?, 'realise', ?, ?, ?, 'tap', ?, ?, ?, '[]')`, [id, f, date, `${date}T07:00:00.000Z`, jeu.utilisateurId, serie, JSON.stringify([o?.emplacement_id]), JSON.stringify({ etape, quantiteReelle: null })]);
+    }
+    rangerDatesReelles(base, f);
+    const porte = creerPorte(base, { utilisateurId: jeu.utilisateurId as Id<'Utilisateur'>, fermeId: f as Id<'Ferme'> });
+    const saison = m.saisonParDefaut(await m.chargerSaisons(porte, f), '2026-09-30');
+    if (saison === null) throw new Error('aucune saison');
+    plan = await m.chargerPlan(porte, f, { saison, aujourdhui: '2026-09-30' });
+  }, 120_000);
+  afterAll(() => {
+    base.fermer();
+  });
+
+  it.each([
+    ['Z02-P03, prévue du 20/09 au 25/11, plantée le 14/09 : commence plus tôt, la fin prévue reste', '26da', { etat: 'reel', du: '2026-09-14', au: '2026-11-25' }],
+    ['Z01-P02, prévue du 29/05 au 30/07, plantée le 02/06 (4 jours plus tard) : la fin recule de 4 jours', '2230', { etat: 'reel', du: '2026-06-02', au: '2026-08-03' }],
+    ['Z01-P04, prévue du 01/05 au 27/09, plantée le 22/05 (21 jours plus tard) : encore là le 30/09', '20d4', { etat: 'reel', du: '2026-05-22', au: '2026-10-18' }],
+    ['Z01-P07, prévue du 03/04 au 08/06, aucune saisie de plantation : inchangée', '25f9', { du: '2026-04-03', au: '2026-06-08' }],
+    ['Z01-P05, prévue du 17/08 au 20/10, arrachée le 28/09 : s’arrête ce jour-là', '247f', { etat: 'reel', du: '2026-08-17', au: '2026-09-28', arracheeLe: '2026-09-28' }],
+  ])('%s', (_cas, id, attendu) => {
+    expect(barre(plan, occ(id))).toMatchObject(attendu);
+  });
+
+  it('Z04-P02, prévue du 25/03 au 29/05, une seule saisie, une récolte le 23/05 : réelle depuis la date prévue, pas depuis la récolte', () => {
+    const notees = base.lireDirect<{ type: string; date: string }>(`SELECT type, date FROM evenement WHERE serie_id = (SELECT serie_id FROM occupation WHERE id = ?) AND type IN ('realise', 'recolte')`, [occ('24a9')]);
+    expect(notees).toEqual([{ type: 'recolte', date: '2026-05-23' }]);
+    expect(barre(plan, occ('24a9'))).toMatchObject({ etat: 'reel', du: '2026-03-25', au: '2026-05-29' });
+  });
+
+  it('sans plantation ni récolte notée : quatre barres de 2026 restent prévues, à leurs dates', () => {
+    const prevues = emplacements(plan).flatMap((l) => l.barres.filter((b) => b.etat === 'prevu').map((b) => [l.code, b.du, b.au]));
+    expect(prevues).toEqual([
+      ['Z19-P07', '2026-07-18', '2026-12-01'],
+      ['Z22-P07', '2026-10-21', '2026-12-27'],
+      ['Z23-P12', '2026-06-19', '2026-11-11'],
+      ['Z29-P05', '2026-07-17', '2026-11-18'],
+    ]);
+  });
+
+  it('Z13-P01 : la culture plantée le 10/08 au lieu du 08/07 dépasse la planche jusqu’au 01/11, pas jusqu’au 29/09', () => {
+    const l = emplacements(plan).find((x) => x.code === 'Z13-P01');
+    expect(l?.conflits.map((c) => ({ sorte: c.sorte, occupations: [...c.occupations].sort(), du: c.du, au: c.au }))).toEqual([
+      { sorte: 'depassement', occupations: [occ('2149')], du: '2026-08-10', au: '2026-11-01' },
+      { sorte: 'chevauchement', occupations: [occ('2455'), occ('269e')], du: '2026-09-05', au: '2026-10-31' },
+    ]);
+  });
+});
+
 describe('T11 : ferme de T07 (jeu de T15), lue par la porte', () => {
   let base: BaseMemoire;
   const aFermer: BaseMemoire[] = [];
@@ -289,6 +399,7 @@ describe('T11 : ferme de T07 (jeu de T15), lue par la porte', () => {
     base = creerBaseMemoire(SCHEMA_LOCAL);
     aFermer.push(base);
     jeu = await remplirJeuT07(base);
+    rangerDatesReelles(base, jeu.principale.fermeId);
     porte = creerPorte(base, { utilisateurId: jeu.utilisateurId as Id<'Utilisateur'>, fermeId: jeu.principale.fermeId as Id<'Ferme'> });
     saisons = await m.chargerSaisons(porte, jeu.principale.fermeId);
     const s = m.saisonParDefaut(saisons, '2026-09-30');
@@ -330,7 +441,8 @@ describe('T11 : ferme de T07 (jeu de T15), lue par la porte', () => {
   });
 
   it('une barre par occupation qui recoupe 2026', () => {
-    const occupations = base.lireDirect<LigneLocale>('SELECT * FROM occupation WHERE ferme_id = ? AND supprime_le IS NULL', [jeu.principale.fermeId]);
+    // T157 : d'après les dates réelles du journal.
+    const occupations = occupationsAvecJournal(base, jeu.principale.fermeId);
     const attendues = occupations
       .filter((o) => {
         const du = String(o.reel_du ?? o.prevu_du);
@@ -352,7 +464,7 @@ describe('T11 : ferme de T07 (jeu de T15), lue par la porte', () => {
   it('conflits : ceux de T03, et le jeu en contient (témoin)', () => {
     const attendus = conflitsAttendus(
       lignesDe(base, 'emplacement', jeu.principale.fermeId).filter((e) => e.ferme_id === jeu.principale.fermeId),
-      base.lireDirect<LigneLocale>('SELECT * FROM occupation WHERE ferme_id = ?', [jeu.principale.fermeId]),
+      occupationsAvecJournal(base, jeu.principale.fermeId),
       saison,
     );
     let total = 0;

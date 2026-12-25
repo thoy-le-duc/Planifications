@@ -17,6 +17,10 @@
  * relectures commencent à au moins ESPACEMENT_RELECTURES_MS d'écart, une seule à la fois, et un
  * changement arrivé pendant l'une en relance une après elle (la dernière voit le dernier
  * changement).
+ *
+ * T157 : une saisie d'Aujourd'hui range ses dates dans l'occupation, donc change le plan. Aucun écran ouvert : rien
+ * n'est relu, et le plan d'avant se montre à la prochaine ouverture, comme un début, le temps que le vrai se lise.
+ * Seulement si l'occupation seule a changé : une série redatée (itinéraire appliqué) ne se montre jamais à ses dates d'avant.
  */
 import type { PorteDonnees } from '@planif/sync';
 import {
@@ -69,6 +73,10 @@ interface CacheFerme {
   tout: Entree<DonneesPlan> | null;
   /** Ferme entière lue avant le dernier changement : montrée tant que la relecture n'a pas abouti. */
   ancien: DonneesPlan | null;
+  /** T157 : `ancien` date d'un changement survenu sans écran ouvert : rien ne le relit encore, à qui le montre de le faire. */
+  perime: boolean;
+  /** Autre chose que l'occupation a changé depuis la dernière lecture : le plan d'avant ne se montre pas à l'ouverture. */
+  redate: boolean;
   /** Changement pas encore relu. */
   sale: boolean;
   /** Premier et dernier changement pas encore relus (performance.now). */
@@ -120,6 +128,8 @@ function cacheDe(porte: PorteDonnees, fermeId: string): CacheFerme {
       debut: null,
       tout: null,
       ancien: null,
+      perime: false,
+      redate: false,
       sale: false,
       premierChangement: 0,
       dernierChangement: 0,
@@ -132,6 +142,15 @@ function cacheDe(porte: PorteDonnees, fermeId: string): CacheFerme {
     };
     cache = neuf;
     parFerme.set(fermeId, neuf);
+    let premiereAutre = true;
+    porte.surveiller({ sql: 'SELECT 1 AS temoin', tables: TABLES_DU_PLAN.filter((t) => t !== 'occupation') }, () => {
+      if (premiereAutre) {
+        premiereAutre = false;
+        return;
+      }
+      if (neuf.perime) oublierAncien(neuf);
+      else neuf.redate = true;
+    });
     // Premier appel tout de suite (rien n'a changé) : ignoré ; ensuite, chaque changement fait
     // relire la ferme (regroupé, voir planifierRelecture).
     let premier = true;
@@ -148,6 +167,11 @@ function cacheDe(porte: PorteDonnees, fermeId: string): CacheFerme {
     });
   }
   return cache;
+}
+
+function oublierAncien(cache: CacheFerme): void {
+  cache.ancien = null;
+  cache.perime = false;
 }
 
 /**
@@ -179,9 +203,12 @@ function relire(porte: PorteDonnees, fermeId: string, cache: CacheFerme): void {
   cache.tout = null;
   if (cache.abonnes.size === 0) {
     // Aucun écran ouvert : rien à relire maintenant, le prochain affichage lira.
-    cache.ancien = null;
+    if (cache.redate) oublierAncien(cache);
+    else cache.perime = true;
+    cache.redate = false;
     return;
   }
+  cache.redate = false;
   cache.enRelecture = true;
   void Promise.allSettled([obtenirSaisons(porte, fermeId), lireTout(porte, fermeId)])
     .then(([, tout]) => {
@@ -239,7 +266,17 @@ function lireTout(porte: PorteDonnees, fermeId: string): Promise<DonneesPlan> {
         if (cache.tout === x) cache.tout = null;
       },
     );
-  cache.tout = e;
+  if (cache.tout !== e) {
+    cache.tout = e;
+    e.promesse.then(
+      () => {
+        if (cache.tout !== e) return;
+        cache.ancien = null;
+        cache.perime = false;
+      },
+      () => undefined,
+    );
+  }
   return e.promesse;
 }
 
@@ -287,12 +324,13 @@ export async function obtenirPlan(porte: PorteDonnees, fermeId: string, saison: 
 
 /**
  * Le plan le plus complet que les données déjà lues permettent, ou null. Pendant une relecture,
- * la ferme entière lue avant le changement (complète, bientôt remplacée).
+ * la ferme entière lue avant le changement (complète, bientôt remplacée) ; si rien ne la relit encore, elle se dit
+ * incomplète et l'écran demande le plan à jour (T157).
  */
 export function planEnCache(porte: PorteDonnees, fermeId: string, saison: SaisonPlan, aujourdhui: string): PlanLu | null {
   const cache = cacheDe(porte, fermeId);
   const tout = cache.tout?.valeur ?? cache.ancien;
-  if (tout !== null) return complet(cache, tout, saison, aujourdhui);
+  if (tout !== null) return { ...complet(cache, tout, saison, aujourdhui), complet: cache.tout?.valeur != null || !cache.perime };
   const debut = cache.debut?.valeur ?? null;
   return debut === null ? null : debutDe(cache, debut, saison, aujourdhui);
 }

@@ -155,6 +155,7 @@ export async function verifierReferences(tx: TransactionDb, l: LigneEvenement): 
  * événements sont en ajout seul : la chaîne ne change pas, rien à verrouiller.
  */
 export async function verifierCorrection(tx: TransactionDb, l: LigneEvenement): Promise<RefusReference | null> {
+  if (l.type === 'realise') return verifierSerieGardee(tx, l);
   if (l.type !== 'recolte' || l.remplaceSorte !== 'correction' || l.remplaceEvenementId === null) return null;
   const unite = 'unite' in l.detail && typeof l.detail.unite === 'string' ? l.detail.unite : null;
   // Montée par la clé composée (ferme_id, remplace_evenement_id) : toute la chaîne est de la ferme.
@@ -178,6 +179,20 @@ export async function verifierCorrection(tx: TransactionDb, l: LigneEvenement): 
     return { motif: 'ecriture_invalide', precision: "une correction garde la série, la campagne et l'unité de la récolte : annulez-la puis ressaisissez-la" };
   }
   return null;
+}
+
+/**
+ * T157 : un réalisé (plantation, arrachage…) corrigé ou annulé garde la culture de la saisie visée, sinon les dates
+ * réelles des deux séries, chacune calculée d'après ses saisies, seraient fausses. Aucun écran n'en change ; refusé
+ * comme une récolte (200, la file avance). De proche en proche, toute la chaîne garde celle de son origine.
+ */
+async function verifierSerieGardee(tx: TransactionDb, l: LigneEvenement): Promise<RefusReference | null> {
+  if (l.remplaceEvenementId === null) return null;
+  const r = await tx.execute<{ garde: boolean }>(
+    sql`SELECT (serie_id IS NOT DISTINCT FROM ${l.serieId}::uuid AND campagne_id IS NOT DISTINCT FROM ${l.campagneId}::uuid) AS garde
+        FROM evenement WHERE id = ${l.remplaceEvenementId}::uuid AND ferme_id = ${l.fermeId}::uuid`,
+  );
+  return r.rows[0]?.garde === false ? { motif: 'ecriture_invalide', precision: 'une correction garde la culture du travail noté : annulez-le, puis notez-le sur la bonne culture' } : null;
 }
 
 /** Un événement de la chaîne d'une récolte, tel que la base le connaît. */

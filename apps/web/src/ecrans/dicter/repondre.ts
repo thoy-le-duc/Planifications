@@ -3,7 +3,7 @@
  * locale. Rien ne part, rien ne s'écrit. Toute lecture et toute jointure est filtrée par la ferme (ou la
  * bibliothèque commune, `ferme_id` nul). Le pendant pour MCP : apps/mcp/src/lecteur-outils.ts.
  */
-import { ajouterJours, DAR_MAX_JOURS, type DateCalendaire } from '@planif/core';
+import { ajouterJours, DAR_MAX_JOURS, finOccupationSqlite, type DateCalendaire } from '@planif/core';
 import { repondreAvec, type ContexteQuestion, type LecteurOutils, type LigneOutil, type LignesPlan, type ReponseOutil } from '@planif/core/outils';
 import type { PorteDonnees } from '@planif/sync';
 import { lireJournee } from '../aujourdhui/calculs.ts';
@@ -41,14 +41,14 @@ const SQL = {
     LEFT JOIN serie s ON s.id = e.serie_id AND s.ferme_id = e.ferme_id
     LEFT JOIN plantation p ON p.id = e.plantation_id AND p.ferme_id = e.ferme_id
     WHERE ${ici ? `e.emplacement_id IN (${DANS}) AND +e.ferme_id = ?` : 'e.ferme_id = ?'} AND e.supprime_le IS NULL
-      AND (e.prevu_au > ? OR e.reel_au > ?) AND (e.prevu_du <= ? OR e.reel_du <= ?)
+      AND (e.prevu_au > ? OR ${finOccupationSqlite('e')} > ?) AND (e.prevu_du <= ? OR e.reel_du <= ?)
     ORDER BY e.prevu_du, e.id`,
   campagnes: `SELECT c.id, c.plantation_id, p.espece_id, p.variete_id FROM campagne c JOIN plantation p ON p.id = c.plantation_id AND p.ferme_id = c.ferme_id
     WHERE c.ferme_id = ? AND c.supprime_le IS NULL AND p.supprime_le IS NULL ORDER BY c.id`,
   /** Deux recherches dans l'index ferme_culture, comme SQL_OCCUPATIONS d'Aujourd'hui. */
   culturesPlacees: `SELECT DISTINCT serie_id, plantation_id FROM occupation WHERE ferme_id = ?1 AND serie_id IN (SELECT value FROM json_each(?2)) AND supprime_le IS NULL
     UNION ALL SELECT DISTINCT serie_id, plantation_id FROM occupation WHERE ferme_id = ?1 AND serie_id IS NULL AND plantation_id IN (SELECT value FROM json_each(?3)) AND supprime_le IS NULL`,
-  realises: `SELECT e.id, e.serie_id, e.date, e.horodatage, e.remplace_sorte, e.remplace_evenement_id, ${champ('etape')} AS etape
+  realises: `SELECT e.id, e.serie_id, e.date, e.horodatage, e.remplace_sorte, e.remplace_evenement_id, e.type, e.emplacement_ids, ${champ('etape')} AS etape
     FROM evenement e WHERE e.serie_id IN (${DANS}) AND e.ferme_id = ? AND e.type IN ('realise', ?)`,
   recoltes: RECOLTES,
   /** Par l'index ferme_type : les traitements seuls. Chercher leurs corrections parmi toutes celles du journal coûtait 1,2 s à froid (grande ferme, CPU ×4). */
@@ -129,7 +129,7 @@ export function preparerReponses(porte: PorteDonnees, fermeId: string, aujourdhu
     for (const z of zones) {
       if (plans.get(porte) !== prepare || prepare.interroge) return;
       const lues = await l.occupations({ emplacementIds: emplacements.flatMap((e) => (e.zone_id === z.id && typeof e.id === 'string' ? [e.id] : [])), du: depuis, au: null });
-      await l.realises(lues.flatMap((o) => (typeof o.serie_id === 'string' ? [o.serie_id] : [])), false);
+      await l.realises(lues.flatMap((o) => (typeof o.serie_id === 'string' && o.reel_du === null ? [o.serie_id] : [])), false);
     }
   };
   // Base occupée ou fermée : la réponse lira elle-même.
