@@ -8,7 +8,7 @@
  *   à la dernière CI verte de `main` (jamais au commit précédent).
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -135,11 +135,43 @@ describe('T153 : décision sur une branche', () => {
     expect(decider(branche(depot, base)).e2e).toBe(true);
   });
 
-  it('première poussée de la branche : tout', () => {
+  it('branche neuve de pure documentation : e2e sautés (tout l’écart avec main est comparé)', () => {
     const { depot } = depotNeuf();
     ecrire(depot, { 'docs/journal.md': 'deux\n' });
+    expect(decider(branche(depot, ZEROS)).e2e).toBe(false);
+  });
+
+  it('branche neuve avec du code, même suivi de documentation : tout', () => {
+    const { depot } = depotNeuf();
+    ecrire(depot, { 'apps/web/src/a.ts': 'export const a = 2;\n' });
+    ecrire(depot, { 'docs/journal.md': 'deux\n' });
     expect(decider(branche(depot, ZEROS)).e2e).toBe(true);
+  });
+
+  it('branche neuve sans ancêtre commun, sans écart, ou commit précédent absent : tout', () => {
+    const { depot, base } = depotNeuf();
+    expect(decider(branche(depot, ZEROS)).e2e).toBe(true);
+    ecrire(depot, { 'docs/journal.md': 'deux\n' });
     expect(decider(branche(depot, '')).e2e).toBe(true);
+    git(depot, 'update-ref', 'refs/remotes/origin/main', git(depot, 'commit-tree', '-m', 'sans lien', `${base}^{tree}`));
+    expect(decider(branche(depot, ZEROS)).e2e).toBe(true);
+  });
+
+  it.each([
+    ['lien symbolique', (depot: string) => symlinkSync('../apps/web/src/a.ts', join(depot, 'docs/lien.md'))],
+    [
+      'fichier exécutable',
+      (depot: string) => {
+        writeFileSync(join(depot, 'docs/outil.md'), '#!/bin/sh\n');
+        chmodSync(join(depot, 'docs/outil.md'), 0o755);
+      },
+    ],
+  ])('un %s en .md compte comme du code', (_, poser) => {
+    const { depot } = depotNeuf();
+    poser(depot);
+    git(depot, 'add', '-A');
+    git(depot, 'commit', '-q', '-m', 'mode');
+    expect(decider(branche(depot, ZEROS)).e2e).toBe(true);
   });
 
   it('commit précédent inconnu ou historique réécrit : tout', () => {
