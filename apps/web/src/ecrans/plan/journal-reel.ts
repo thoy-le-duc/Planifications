@@ -67,6 +67,25 @@ const sqlDatesRecoltes = (toutes: boolean) => `SELECT json_group_array(json_arra
 /** Récoltes datées après l'arrachage ; paramètres : [série, premier arrachage][], ferme. */
 const SQL_RECOLTES_APRES = `SELECT ${LISTE} FROM evenement e WHERE e.id IN (${APRES_ARRACHAGE})`;
 
+/**
+ * Quelques planches, en une requête, dans l'index seul autant que possible : au lancement, chaque saisie ouverte
+ * est une page à aller chercher (228 pour le début du plan de T07, un quart de seconde). Ne s'ouvrent que les
+ * séries arrachées ou sur plusieurs planches, et les corrections. Paramètres : ferme, planches.
+ */
+const SQL_PLANCHES = `WITH ici AS MATERIALIZED (SELECT DISTINCT serie_id AS id FROM occupation WHERE emplacement_id IN (${DANS.replace('?', '?2')}) AND +ferme_id = ?1 AND serie_id IS NOT NULL AND supprime_le IS NULL),
+  voulues AS MATERIALIZED (SELECT serie_id AS id, MIN(emplacement_id) AS planche, COUNT(DISTINCT emplacement_id) AS n FROM occupation WHERE ferme_id = ?1 AND serie_id IN (SELECT id FROM ici) AND supprime_le IS NULL GROUP BY serie_id),
+  dates AS MATERIALIZED (SELECT e.serie_id, e.type, CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.etape') END AS etape, e.date
+    FROM evenement e WHERE e.serie_id IN (SELECT id FROM voulues) AND e.ferme_id = ?1 AND e.type IN ('realise', 'recolte') AND e.remplace_sorte IS NULL),
+  ouvertes AS MATERIALIZED (SELECT id FROM voulues WHERE n > 1 UNION SELECT serie_id FROM dates WHERE etape = 'arrachage')
+  SELECT json_array(
+    json((SELECT json_group_array(json_array(d.serie_id, CASE d.type WHEN 'realise' THEN d.etape END, d.date, v.planche)) FROM dates d JOIN voulues v ON v.id = d.serie_id
+      WHERE d.serie_id NOT IN (SELECT id FROM ouvertes) AND (d.type = 'recolte' OR d.etape <> 'semis_pepiniere'))),
+    json((SELECT ${LISTE.replace(' AS saisies', '')} FROM evenement e WHERE e.id IN (
+      SELECT r.id FROM evenement r WHERE r.remplace_evenement_id >= '' AND +r.ferme_id = ?1
+      UNION ALL SELECT r.remplace_evenement_id FROM evenement r WHERE r.remplace_evenement_id >= '' AND +r.ferme_id = ?1
+      UNION ALL SELECT r.id FROM evenement r WHERE r.serie_id IN (SELECT id FROM ouvertes) AND r.ferme_id = ?1 AND r.type IN ('realise', 'recolte')
+    ) AND +e.ferme_id = ?1 AND +e.type IN ('realise', 'recolte')))) AS saisies`;
+
 /** Au-delà, une série finie est ancienne : ses saisies ne s'ouvrent plus. */
 const JOURS_RECENTS = 60;
 /** Séries par requête : la base n'a qu'une connexion, une saisie passe entre deux (mesuré à froid, grande ferme : 0,35 s pour 1 000 séries). */
@@ -74,8 +93,10 @@ const SERIES_PAR_LOT = 250;
 
 const texte = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-function versSaisies(json: string, fermeId: string): SaisieDeCulture[] {
-  return (JSON.parse(json) as readonly (readonly (string | null)[])[]).map(([id, serieId, type, etape, date, horodatage, planches, sorte, remplace]) => {
+type LigneLue = readonly (string | null)[];
+
+function versSaisies(lues: string | readonly LigneLue[], fermeId: string): SaisieDeCulture[] {
+  return (typeof lues === 'string' ? (JSON.parse(lues) as readonly LigneLue[]) : lues).map(([id, serieId, type, etape, date, horodatage, planches, sorte, remplace]) => {
     let emplacementIds: readonly string[] = [];
     try {
       const l: unknown = JSON.parse(planches ?? '[]');
@@ -125,6 +146,38 @@ type Ligne = Readonly<Record<string, unknown>>;
 const SANS_ID = '~';
 export const saisieOuverte = (id: string): boolean => !id.startsWith(SANS_ID);
 
+type LueDansIndex = readonly [serieId: string, etape: EtapeRealisee | null, date: string, planche?: string];
+
+/** Les saisies lues dans l'index seul, moins celles que `chaines` dit corrigées ou annulées depuis. `planchesDe` : toutes celles de la série. */
+function sansRemplacees(fermeId: string, chaines: readonly SaisieDeCulture[]): (lues: readonly LueDansIndex[], planchesDe: (serieId: string, planche: string | undefined) => readonly string[]) => SaisieDeCulture[] {
+  const remplacees = new Map<string, number>();
+  const cleDe = (serie: string, etape: string | null, date: string) => `${serie}|${etape ?? ''}|${date}`;
+  for (const s of chaines) if (s.remplaceSorte === null) remplacees.set(cleDe(s.serieId, s.etape, s.date), (remplacees.get(cleDe(s.serieId, s.etape, s.date)) ?? 0) + 1);
+  return (lues, planchesDe) =>
+    lues.flatMap(([serieId, etape, date, planche], i): SaisieDeCulture[] => {
+      const cle = cleDe(serieId, etape, date);
+      const n = remplacees.get(cle) ?? 0;
+      if (n > 0) {
+        remplacees.set(cle, n - 1);
+        return [];
+      }
+      // Un arrachage n'est pris ici que si la série n'a qu'une planche.
+      return [{ id: `${SANS_ID}${cle}|${String(i)}`, fermeId, serieId, type: etape === null ? 'recolte' : 'realise', etape, date, horodatage: '', emplacementIds: planchesDe(serieId, planche), remplaceSorte: null, remplaceEvenementId: null }];
+    });
+}
+
+/** Le journal des séries de quelques planches, un lot par requête : part en même temps que la lecture de leurs occupations, sans l'attendre. */
+export async function lireJournalDesPlanches(porte: PorteDonnees, fermeId: string, lots: readonly (readonly string[])[]): Promise<JournalReel> {
+  const lus = await Promise.all(lots.map((lot) => lecteur(porte)(SQL_PLANCHES, [fermeId, JSON.stringify(lot)])));
+  const saisies = lus.flatMap((texteLu) => {
+    const [dates = [], ouvertes = []] = JSON.parse(texteLu) as readonly [(readonly LueDansIndex[])?, (readonly LigneLue[])?];
+    const chaines = versSaisies(ouvertes, fermeId);
+    return [...chaines, ...sansRemplacees(fermeId, chaines)(dates, (_, planche) => (planche === undefined ? [] : [planche]))];
+  });
+  // Une série sur deux lots, une correction : lues deux fois, gardées une.
+  return { saisies: [...new Map(saisies.map((s) => [s.id, s])).values()], cle: lus.join('\n') };
+}
+
 /** Le journal de toute la ferme. `occupations` : les siennes (serie_id, emplacement_id, prevu_au). `patienter` : attendu avant chaque requête, pour laisser passer plus pressé. */
 export async function lireJournalDeFerme(porte: PorteDonnees, fermeId: string, occupations: Promise<readonly Ligne[]> | readonly Ligne[], patienter: () => Promise<void> = () => Promise.resolve()): Promise<JournalReel> {
   const planches = new Map<string, string[]>();
@@ -157,27 +210,11 @@ export async function lireJournalDeFerme(porte: PorteDonnees, fermeId: string, o
   const texteChaines = await lire(SQL_CHAINES, [fermeId, fermeId, fermeId]);
   cles.push(texteChaines);
   const chaines = versSaisies(texteChaines, fermeId);
-  /** Lues dans l'index, mais corrigées ou annulées depuis : `chaines` les a. */
-  const remplacees = new Map<string, number>();
-  const cleDe = (serie: string, etape: string | null, date: string) => `${serie}|${etape ?? ''}|${date}`;
-  for (const s of chaines) if (s.remplaceSorte === null) remplacees.set(cleDe(s.serieId, s.etape, s.date), (remplacees.get(cleDe(s.serieId, s.etape, s.date)) ?? 0) + 1);
-  const dansIndex = (textes: readonly string[]): SaisieDeCulture[] =>
-    textes.flatMap((t) =>
-      (JSON.parse(t) as readonly (readonly [string, EtapeRealisee | null, string])[]).flatMap(([serieId, etape, date], i): SaisieDeCulture[] => {
-        const cle = cleDe(serieId, etape, date);
-        const n = remplacees.get(cle) ?? 0;
-        if (n > 0) {
-          remplacees.set(cle, n - 1);
-          return [];
-        }
-        // Toutes les planches de la série : un arrachage n'est pris ici que si elle n'en a qu'une.
-        const emplacementIds = planches.get(serieId) ?? [];
-        return [{ id: `${SANS_ID}${cle}|${String(i)}`, fermeId, serieId, type: etape === null ? 'recolte' : 'realise', etape, date, horodatage: '', emplacementIds, remplaceSorte: null, remplaceEvenementId: null }];
-      }),
-    );
+  const dansIndex = sansRemplacees(fermeId, chaines);
+  const depuisIndex = (textes: readonly string[]) => dansIndex(textes.flatMap((t) => JSON.parse(t) as readonly LueDansIndex[]), (serieId) => planches.get(serieId) ?? []);
 
   const ids = [...planches.keys()];
-  const lues = dansIndex(await parLots(SQL_DATES, ids));
+  const lues = depuisIndex(await parLots(SQL_DATES, ids));
   // À ouvrir : leurs planches comptent (plusieurs, ou une série encore d'actualité).
   const aOuvrir = [...new Set(lues.flatMap((s) => ((planches.get(s.serieId)?.length ?? 0) > 1 ? s.etape === 'arrachage' || recentes.has(s.serieId) : s.etape === 'arrachage' && recentes.has(s.serieId)) ? [s.serieId] : []))];
   const ouvertes = new Set(aOuvrir);
@@ -187,7 +224,7 @@ export async function lireJournalDeFerme(porte: PorteDonnees, fermeId: string, o
   const apres = (await parLots(SQL_RECOLTES_APRES, [...arrachages])).flatMap((t) => versSaisies(t, fermeId));
   const corrigees = new Set(chaines.flatMap((s) => (s.type === 'recolte' ? [s.serieId] : [])));
   const sansPose = ids.filter((id) => !plantees.has(id));
-  const premieres = dansIndex([...(await parLots(sqlDatesRecoltes(false), sansPose.filter((id) => !corrigees.has(id)))), ...(await parLots(sqlDatesRecoltes(true), sansPose.filter((id) => corrigees.has(id))))]);
+  const premieres = depuisIndex([...(await parLots(sqlDatesRecoltes(false), sansPose.filter((id) => !corrigees.has(id)))), ...(await parLots(sqlDatesRecoltes(true), sansPose.filter((id) => corrigees.has(id))))]);
   const uniques = new Map([...actes, ...apres, ...premieres].map((s) => [s.id, s]));
   return { saisies: [...uniques.values()], cle: cles.join('\n') };
 }

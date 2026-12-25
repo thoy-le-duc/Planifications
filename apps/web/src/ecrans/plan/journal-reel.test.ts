@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { occupationsReelles, type EtapeRealisee, type Id, type Occupation } from '@planif/core';
 import { creerPorte, SCHEMA_LOCAL, type PorteDonnees } from '@planif/sync';
 import { creerBaseMemoire, type BaseMemoire } from '../../../../../packages/sync/src/test/base-memoire.ts';
-import { lireJournalDeFerme, lireJournalReel } from './journal-reel.ts';
+import { lireJournalDeFerme, lireJournalDesPlanches, lireJournalReel } from './journal-reel.ts';
 
 const FERME = 'f1';
 let base: BaseMemoire;
@@ -74,6 +74,10 @@ describe('T157 : le journal de la ferme, lu dans l’index', () => {
         .lireDirect<Record<'id' | 'serie_id' | 'type' | 'date' | 'horodatage' | 'detail' | 'emplacement_ids', string> & { remplace_sorte: 'correction' | 'annulation' | null; remplace_evenement_id: string | null }>('SELECT * FROM evenement WHERE ferme_id = ?', [FERME])
         .map((e) => ({ id: e.id, fermeId: FERME, serieId: e.serie_id, type: e.type === 'recolte' ? ('recolte' as const) : ('realise' as const), etape: (JSON.parse(e.detail) as { etape?: EtapeRealisee }).etape ?? null, date: e.date, horodatage: e.horodatage, emplacementIds: JSON.parse(e.emplacement_ids) as string[], remplaceSorte: e.remplace_sorte, remplaceEvenementId: e.remplace_evenement_id }));
       const ferme = await lireJournalDeFerme(porte, FERME, lignes(o));
+      for (const x of o) base.recevoir('INSERT INTO occupation (id, ferme_id, emplacement_id, serie_id) VALUES (?, ?, ?, ?)', [x.id, FERME, x.emplacementId, x.occupant.sorte === 'serie' ? x.occupant.serieId : null]);
+      const planches = [...new Set(o.map((x) => x.emplacementId))];
+      const parLots = await lireJournalDesPlanches(porte, FERME, [planches.slice(0, 5), planches.slice(5)]);
+      expect(calcul(parLots.saisies), `quelques planches, graine ${String(graine)}`).toEqual(calcul(brut));
       expect(calcul(ouvert.saisies), `quelques séries, graine ${String(graine)}`).toEqual(calcul(brut));
       expect(calcul(ferme.saisies), `toute la ferme, graine ${String(graine)}`).toEqual(calcul(brut));
     }
@@ -85,5 +89,25 @@ describe('T157 : le journal de la ferme, lu dans l’index', () => {
     const a = await lireJournalDeFerme(porte, FERME, lignes(o));
     expect(a.saisies.map((s) => [s.id.startsWith('~'), s.serieId, s.date, s.emplacementIds])).toEqual([[true, 's1', '2020-05-18', ['p1']]]);
     expect((await lireJournalDeFerme(porte, FERME, lignes(o))).cle).toBe(a.cle);
+  });
+
+  it('par planches : le journal de leurs séries, sans attendre les occupations ; jamais celui de la voisine ni d’une occupation supprimée', async () => {
+    remplir(7, 2099);
+    remplir(8, 2099, 'voisine');
+    const occuper = (id: string, ferme: string, planche: string, serie: string, supprime: string | null) => {
+      base.recevoir('INSERT INTO occupation (id, ferme_id, emplacement_id, serie_id, supprime_le) VALUES (?, ?, ?, ?, ?)', [id, ferme, planche, serie, supprime]);
+    };
+    occuper('o1', FERME, 'p1', 's1', null);
+    occuper('o2', FERME, 'q3', 's3', null);
+    occuper('o3', FERME, 'p1', 's4', '2099-01-01T00:00:00Z');
+    occuper('o4', 'voisine', 'p1', 's5', null);
+    occuper('o5', FERME, 'p9', 's6', null);
+    const { saisies } = await lireJournalDesPlanches(porte, FERME, [['p1', 'p9'], ['q3', 'p1']]);
+    // Une correction peut venir d'une autre série de la ferme : elles sont toutes lues ; les autres saisies, non.
+    expect(new Set(saisies.filter((x) => x.id.startsWith('~')).map((x) => x.serieId)).isSubsetOf(new Set(['s1', 's3', 's6']))).toBe(true);
+    expect(saisies.length).toBeGreaterThan(5);
+    expect(saisies.filter((x) => !x.id.startsWith('~')).every((x) => x.id.startsWith(FERME))).toBe(true);
+    expect(new Set(saisies.map((x) => x.id)).size).toBe(saisies.length);
+    expect((await lireJournalDesPlanches(porte, FERME, [])).saisies).toEqual([]);
   });
 });
