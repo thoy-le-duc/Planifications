@@ -41,14 +41,25 @@ export function geometrieVoirie(couches: readonly CoucheVoirie[]): BufferGeometr
 /**
  * T131 : en vue rasante, la profondeur ne départage plus des couches distantes de quelques millimètres. La voirie, posée au sol (rien
  * au-dessus de lui ne passe derrière elle), se dessine après le sol, dans l'ordre de ses couches, sans écrire la profondeur, et tirée
- * vers la caméra ; les bâches (ordre 1) viennent ensuite.
+ * vers la caméra ; les bâches (ordre 1) viennent ensuite. Le décalage reste d'un quart de pixel : à deux, en vue rasante, la route
+ * mangeait le bas des roues.
  */
 const APRES_LE_SOL = 0.5;
+
+/**
+ * T131 : sans profondeur écrite, une boîte ne se cache plus elle-même ; son dessous et ses tranches de dos, éclairés à l'envers (matière à
+ * deux faces), repeindraient la voirie en noir. On ne dessine que les dessus : la troisième face d'une BoxGeometry (sommets 12 à 17 de 36).
+ */
+function dessusSeuls(g: BufferGeometry): BufferGeometry {
+  const boites = g.getAttribute('position').count / 36;
+  g.setIndex(Array.from({ length: boites * 6 }, (_, i) => Math.floor(i / 6) * 36 + 12 + (i % 6)));
+  return g;
+}
 
 export function Voirie3d({ scene: { chemins }, belle }: { readonly scene: Pick<Scene, 'chemins'>; /** Qualité « Belle » : les ombres se posent au sol. */ readonly belle: boolean }) {
   const invalider = useThree((s) => s.invalidate);
   const couches = useMemo(() => couchesVoirie(chemins ?? []), [chemins]);
-  const geometrie = useMemo(() => geometrieVoirie([...bordsDeChemin(couches), ...couches]), [couches]);
+  const geometrie = useMemo(() => dessusSeuls(geometrieVoirie([...bordsDeChemin(couches), ...couches])), [couches]);
   useLayoutEffect(() => {
     invalider();
   }, [geometrie, invalider]);
@@ -58,7 +69,7 @@ export function Voirie3d({ scene: { chemins }, belle }: { readonly scene: Pick<S
   if (couches.length === 0) return null;
   return (
     <mesh geometry={geometrie} frustumCulled={false} receiveShadow={belle} renderOrder={APRES_LE_SOL}>
-      <meshLambertMaterial key={String(belle)} vertexColors side={DoubleSide} depthWrite={false} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-8} {...matiereSol(belle)} />
+      <meshLambertMaterial key={String(belle)} vertexColors side={DoubleSide} depthWrite={false} polygonOffset polygonOffsetFactor={-0.25} polygonOffsetUnits={-4} {...matiereSol(belle)} />
     </mesh>
   );
 }
