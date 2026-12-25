@@ -10,6 +10,7 @@ import type { Plan } from '../plan/calculs.ts';
 import { lireBesoinsSerie, type BesoinsDeSerie } from '../serie/besoins-serie.ts';
 import { dateCourte, nombreLisible, semaineDe } from '../serie/calculs.ts';
 import { contenuFiche, premierCreneau, type CultureFiche } from './fiche-planche.ts';
+import { SuitePlanche } from './SuitePlanche.tsx';
 import './fiche-planche.css';
 
 export interface DemandePlantation {
@@ -19,6 +20,8 @@ export interface DemandePlantation {
   readonly saisonId: string;
   /** Ce qui reste libre (mètres ou pains), quand la planche ne l'est qu'en partie. */
   readonly quantite?: number;
+  /** T144 : « Planter à la suite » : où commence ce qui reste (m). */
+  readonly positionM?: number;
 }
 
 /** Ce que la scène sait déjà de la culture dessinée (moteur de croissance) : son stade et sa récolte. */
@@ -268,6 +271,7 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
             )}
           </p>
         )}
+        <SuitePlanche porte={porte} plan={plan} plancheId={plancheId} semaine={semaine} surPlanter={surPlanter} />
         {plantation !== undefined && (
           <div className="fiche-actions fiche-plantation">
             {(['corriger', 'arracher'] as const).map((action) =>
