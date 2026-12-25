@@ -521,7 +521,7 @@ function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, arrachage
           <strong>Planche peut-être encore occupée</strong>
           <span>
             {barre.arracheeLe === undefined
-              ? `La fin prévue est passée et aucun arrachage n’est noté. ${barre.serieId !== null && arrachage !== null ? 'Si la planche est vide, touchez « Arraché ? ».' : ''}`
+              ? `La fin prévue est passée et aucun arrachage n’est noté. ${barre.serieId !== null && arrachage !== null ? 'Si la planche est vide, touchez «\u00a0Arraché\u00a0?\u00a0».' : ''}`
               : 'Une récolte est notée après l’arrachage : corrigez la date de l’un ou de l’autre.'}
           </span>
         </p>
