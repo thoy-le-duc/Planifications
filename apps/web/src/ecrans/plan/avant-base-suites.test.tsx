@@ -194,7 +194,7 @@ describe('T11h — instantané de Planches en lecture seule', () => {
     let lacher = (): void => undefined;
     const toute = new Promise<void>((fini) => (lacher = fini));
     const p = creerPorte(base, { utilisateurId: jeu.utilisateurId as Id<'Utilisateur'>, fermeId: jeu.principale.fermeId as Id<'Ferme'> });
-    const retenue: PorteDonnees = { ...p, lire: (sql, x) => (/FROM occupation WHERE ferme_id/.test(sql) ? toute.then(() => p.lire(sql, x)) : p.lire(sql, x)) };
+    const retenue: PorteDonnees = { ...p, lire: (sql, x) => (sql.includes('FROM occupation WHERE ferme_id') ? toute.then(() => p.lire(sql, x)) : p.lire(sql, x)) };
     await act(async () => {
       racine.render(<EcranPlan porte={retenue} fermeId={jeu.principale.fermeId} utilisateurId={jeu.utilisateurId} stockage={s} aujourdhui={() => AUJOURDHUI} />);
       await Promise.resolve();
