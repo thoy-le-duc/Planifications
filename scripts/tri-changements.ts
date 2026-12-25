@@ -75,22 +75,43 @@ function baseDeComparaison({ depot, ref, avant, derniereCiVerte }: Contexte): { 
     return { base: verte, depuis: `la dernière CI verte de main (${verte.slice(0, 8)})` };
   }
   if (!ref.startsWith('refs/heads/')) throw new Doute('ce n’est pas une branche');
-  if (!SHA.test(avant) || /^0+$/.test(avant)) throw new Doute('première poussée de la branche');
-  if (!ancetreDeHead(depot, avant)) throw new Doute('commit précédent inconnu ou histoire réécrite');
-  if (git(depot, 'rev-list', '--merges', `${avant}..HEAD`).trim() !== '') throw new Doute('fusion dans les commits poussés');
-  return { base: git(depot, 'merge-base', 'origin/main', 'HEAD').trim(), depuis: 'le départ de la branche sur main' };
+  if (!SHA.test(avant)) throw new Doute('commit précédent inconnu');
+  // Des zéros : première poussée, tous les commits de la branche sont nouveaux.
+  const nouvelle = /^0+$/.test(avant);
+  if (!nouvelle && !ancetreDeHead(depot, avant)) throw new Doute('commit précédent inconnu ou histoire réécrite');
+  const base = git(depot, 'merge-base', 'origin/main', 'HEAD').trim();
+  if (git(depot, 'rev-list', '--merges', `${nouvelle ? base : avant}..HEAD`).trim() !== '') throw new Doute('fusion dans les commits poussés');
+  return { base, depuis: 'le départ de la branche sur main' };
+}
+
+/** Modes git d'un fichier ordinaire, ou absent. Un lien (120000) ou un exécutable (100755) est du code. */
+const MODES_ORDINAIRES: readonly string[] = ['000000', '100644'];
+
+interface Change {
+  readonly chemin: string;
+  readonly ordinaire: boolean;
+}
+
+/** --no-renames : un code renommé en document apparaît aussi comme supprimé. -z : noms tels quels. */
+function changements(depot: string, base: string): Change[] {
+  const champs = git(depot, 'diff', '--raw', '--no-renames', '-z', base, 'HEAD').split('\0');
+  const liste: Change[] = [];
+  for (let i = 0; i + 1 < champs.length; i += 2) {
+    const [avant = '', apres = ''] = (champs[i] ?? '').replace(/^:/, '').split(' ');
+    liste.push({ chemin: champs[i + 1] ?? '', ordinaire: MODES_ORDINAIRES.includes(avant) && MODES_ORDINAIRES.includes(apres) });
+  }
+  return liste;
 }
 
 export function decider(contexte: Contexte): Decision {
   try {
     if (contexte.evenement !== 'push') return { e2e: true, raison: `tout se lance : lancement « ${contexte.evenement} »` };
     const { base, depuis } = baseDeComparaison(contexte);
-    // --no-renames : un code renommé en document apparaît aussi comme supprimé. -z : noms tels quels.
-    const fichiers = git(contexte.depot, 'diff', '--name-only', '--no-renames', '-z', base, 'HEAD').split('\0').filter(Boolean);
+    const fichiers = changements(contexte.depot, base);
     if (fichiers.length === 0) return { e2e: true, raison: `tout se lance : aucun changement depuis ${depuis}` };
-    const code = fichiers.filter((f) => !estDocumentation(f));
+    const code = fichiers.filter((f) => !f.ordinaire || !estDocumentation(f.chemin));
     if (code.length > 0) {
-      const exemple = (code[0] ?? '').replace(/[\r\n]+/g, ' ');
+      const exemple = (code[0]?.chemin ?? '').replace(/[\r\n]+/g, ' ');
       return { e2e: true, raison: `tout se lance : ${String(code.length)} fichier(s) hors documentation depuis ${depuis}, dont ${exemple}` };
     }
     return { e2e: false, raison: `e2e et mesures sautés : documentation seule (${String(fichiers.length)} fichier(s)) depuis ${depuis}` };
