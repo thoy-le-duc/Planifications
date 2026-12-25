@@ -1,6 +1,6 @@
 /**
- * Récolte en trois gestes (T13, maquette Saisie) : la culture parmi les récoltes en cours, la
- * quantité au pavé géant, « Valider ». L'unité est préremplie depuis la culture
+ * Récolte en trois gestes (T13, maquette Saisie) : la culture parmi les récoltes en cours (ou,
+ * T161, « Autre culture » : toute culture en place), la quantité au pavé géant, « Valider ». L'unité est préremplie depuis la culture
  * (espece.unite_recolte). Valider écrit tout de suite, sans confirmation (saisie manuelle,
  * principe 3) : « Annuler » reste possible 10 s, puis depuis l'historique.
  *
@@ -14,7 +14,8 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { UniteRecolte } from '@planif/core';
-import { codesEmplacements, dateCourte, nomCulture, quantiteAvecUnite, type Culture, type DerniereRecolte } from './calculs.ts';
+import { AutreCulture } from './AutreCulture.tsx';
+import { codesEmplacements, dateCourte, nomCulture, quantiteAvecUnite, type Culture, type CultureEnPlace, type CultureRecoltee, type DerniereRecolte } from './calculs.ts';
 import { useFocusDuDialogue } from './dialogue.ts';
 import { appuyer, quantiteDe, type Touche } from './pave.ts';
 
@@ -33,15 +34,17 @@ export interface ProprietesRecolte {
   readonly culture: Culture | null;
   readonly recoltesEnCours: readonly Culture[];
   readonly dernieres: ReadonlyMap<string, DerniereRecolte>;
+  /** T161 : toutes les cultures en place, pour « Autre culture ». */
+  readonly enPlace: () => Promise<readonly CultureEnPlace[]>;
   /** `note` : l'avertissement d'une récolte confirmée sous délai avant récolte (T52), sinon null. */
-  readonly surValider: (culture: Culture, quantite: number, unite: UniteRecolte, note: string | null) => void;
+  readonly surValider: (culture: CultureRecoltee, quantite: number, unite: UniteRecolte, note: string | null) => void;
   /** T52 : alerte de délai avant récolte de la culture (« Récolte interdite jusqu’au… »), ou null. */
-  readonly interdiction?: (culture: Culture) => string | null;
+  readonly interdiction?: (culture: CultureRecoltee) => string | null;
   /**
    * T52 : présent tant que le suivi des délais n'est pas prêt : « Valider » l'attend (lecture des
    * traitements) avant d'écrire, puis demande la même confirmation qu'à l'habitude.
    */
-  readonly verifierInterdiction?: ((culture: Culture) => Promise<string | null>) | undefined;
+  readonly verifierInterdiction?: ((culture: CultureRecoltee) => Promise<string | null>) | undefined;
   readonly surFermer: () => void;
   /** Échec de la dernière écriture, montré dans la récolte (l'écran est dessous). */
   readonly erreur?: string | null;
@@ -101,10 +104,13 @@ function uniteAffichee(quantite: number, u: UniteRecolte): string {
   return quantiteAvecUnite(quantite, u).replace(/^\S+ /, '');
 }
 
-export function Recolte({ culture: initiale, recoltesEnCours, dernieres, surValider, surFermer, interdiction, verifierInterdiction, erreur = null, enAttente = false, occupe = false, texteOccupe = 'Saisies précédentes en cours d’enregistrement…' }: ProprietesRecolte) {
-  const [culture, setCulture] = useState<Culture | null>(initiale);
+export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace, surValider, surFermer, interdiction, verifierInterdiction, erreur = null, enAttente = false, occupe = false, texteOccupe = 'Saisies précédentes en cours d’enregistrement…' }: ProprietesRecolte) {
+  const [culture, setCulture] = useState<CultureRecoltee | null>(initiale);
   const [unite, setUnite] = useState<UniteRecolte>(initiale?.unite ?? 'kg');
   const [texte, setTexte] = useState('');
+  /** T161 : « Autre culture » demandée ; sans récolte en cours, la liste s'ouvre directement. */
+  const [autre, setAutre] = useState(false);
+  const autres = culture === null && !enAttente && (autre || recoltesEnCours.length === 0);
   const retour = useRef<HTMLButtonElement>(null);
   const garderFocus = useFocusDuDialogue();
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
@@ -125,7 +131,7 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, surVali
   const affichee = texte === '' ? '0' : texte;
   const libelleUnite = uniteAffichee(quantite === 0 ? 2 : quantite, unite);
   /** T52 : alerte lue à « Valider » quand le suivi n'était pas prêt (pour cette culture). */
-  const [alerteLue, setAlerteLue] = useState<{ readonly culture: Culture; readonly texte: string } | null>(null);
+  const [alerteLue, setAlerteLue] = useState<{ readonly culture: CultureRecoltee; readonly texte: string } | null>(null);
   const [verification, setVerification] = useState(false);
   const alerte = recoltee === null ? null : (interdiction?.(recoltee) ?? (alerteLue?.culture === recoltee ? alerteLue.texte : null));
   /** T52 : confirmation de la récolte sous délai avant récolte, en attente de réponse. */
@@ -170,7 +176,7 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, surVali
     setTexte((x) => appuyer(x, t));
   };
 
-  function choisir(c: Culture): void {
+  function choisir(c: CultureRecoltee): void {
     setCulture(c);
     setUnite(c.unite);
     setTexte('');
@@ -232,7 +238,10 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, surVali
         onKeyDown={surTouche}
       >
         <div className="auj-recolte-tete">
-          <button ref={retour} type="button" aria-label="Retour" className="auj-retour" onClick={surFermer}>
+          <button ref={retour} type="button" aria-label="Retour" className="auj-retour" onClick={() => {
+            if (autres && autre && recoltesEnCours.length > 0) setAutre(false);
+            else surFermer();
+          }}>
             <IconeRetour />
           </button>
           <div className="auj-recolte-titres">
@@ -244,9 +253,10 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, surVali
         {culture === null ? (
           enAttente ? (
             <p className="auj-recolte-vide">Lecture des récoltes en cours…</p>
-          ) : recoltesEnCours.length === 0 ? (
-            <p className="auj-recolte-vide">Aucune récolte en cours cette semaine. Les cultures dont la fenêtre de récolte est ouverte s’afficheront ici.</p>
+          ) : autres ? (
+            <AutreCulture lire={enPlace} surChoisir={choisir} />
           ) : (
+            <>
             <ul className="auj-choix">
               {recoltesEnCours.map((c) => (
                 <li key={c.cibleId}>
@@ -261,6 +271,10 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, surVali
                 </li>
               ))}
             </ul>
+            <button type="button" className="auj-autre" onClick={() => { setAutre(true); }}>
+              Autre culture
+            </button>
+            </>
           )
         ) : (
           <>

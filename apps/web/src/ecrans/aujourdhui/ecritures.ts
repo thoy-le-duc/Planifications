@@ -29,7 +29,7 @@ import {
 import type { EvenementPrepare, OrdreEcriture, PorteDonnees, SaisieEvenement, VerificationEcriture } from '@planif/sync';
 import { chaineDe, DejaFait, type Lire } from '@planif/sync/fait-unique';
 import { annoncerSaisie } from './cache.ts';
-import { COLONNES_DETAIL, evenementLu, listeTextes, type Culture, type EvenementLu, type LigneJournal } from './calculs.ts';
+import { COLONNES_DETAIL, evenementLu, listeTextes, type Culture, type CultureRecoltee, type EvenementLu, type LigneJournal } from './calculs.ts';
 
 const nouvelId = creerGenerateurId({
   horloge: () => Date.now(),
@@ -93,7 +93,7 @@ export function evenement(porte: PorteDonnees, saisie: SaisieEvenement): Eveneme
   return e;
 }
 
-function ordreArticle(ctx: ContexteEcriture, culture: Culture, unite: UniteRecolte): { readonly id: string; readonly ordre: OrdreEcriture } {
+function ordreArticle(ctx: ContexteEcriture, culture: CultureRecoltee, unite: UniteRecolte): { readonly id: string; readonly ordre: OrdreEcriture } {
   const id = nouvelId<'ArticleStock'>();
   const ligne = { id, ferme_id: ctx.fermeId, espece_id: culture.especeId, variete_id: culture.varieteId, unite, categorie: null };
   const r = validerArticleStock(ligne);
@@ -113,7 +113,7 @@ function ordreMouvement(ctx: ContexteEcriture, articleId: string, quantite: numb
  * Article de la ferme pour (espèce, variété, unité, catégorie nulle) : l'existant, sinon un
  * ordre qui le crée dans la même transaction.
  */
-async function article(ctx: ContexteEcriture, culture: Culture, unite: UniteRecolte): Promise<{ readonly id: string; readonly ordres: OrdreEcriture[] }> {
+async function article(ctx: ContexteEcriture, culture: CultureRecoltee, unite: UniteRecolte): Promise<{ readonly id: string; readonly ordres: OrdreEcriture[] }> {
   const existant = await ctx.porte.lire<{ id: string }>(SQL_TROUVER_ARTICLE, [ctx.fermeId, culture.especeId, culture.varieteId, unite]);
   const id = existant[0]?.id;
   if (id !== undefined) return { id, ordres: [] };
@@ -121,7 +121,7 @@ async function article(ctx: ContexteEcriture, culture: Culture, unite: UniteReco
   return { id: cree.id, ordres: [cree.ordre] };
 }
 
-const culturePour = (culture: Culture) => culture.cible;
+const culturePour = <C extends CultureRecoltee>(culture: C): C['cible'] => culture.cible;
 
 /**
  * Écrit les ordres d'une saisie en UNE transaction, annoncée d'abord à la journée suivie (T13c) :
@@ -160,7 +160,7 @@ async function ecrirePreparee(ctx: ContexteEcriture, s: SaisiePreparee): Promise
   return s.id;
 }
 
-const emplacementsDe = (culture: Culture) => culture.emplacements.map((e) => e.id);
+const emplacementsDe = (culture: CultureRecoltee) => culture.emplacements.map((e) => e.id);
 
 /**
  * « Fait » : le réalisé de l'étape, à la date du jour. T13h : rejet DejaFait, rien d'écrit, si un
@@ -239,12 +239,12 @@ export function preparerTravailFait(ctx: ContexteEcriture, culture: Culture, tra
  * Récolte : l'événement et son entrée en stock (+quantité), l'article créé s'il n'existe pas.
  * T52 : `note` garde l'avertissement d'une récolte confirmée sous délai avant récolte.
  */
-export async function noterRecolte(ctx: ContexteEcriture, culture: Culture, quantite: number, unite: UniteRecolte, note: string | null = null): Promise<Id<'Evenement'>> {
+export async function noterRecolte(ctx: ContexteEcriture, culture: CultureRecoltee, quantite: number, unite: UniteRecolte, note: string | null = null): Promise<Id<'Evenement'>> {
   return ecrirePreparee(ctx, await preparerRecolte(ctx, culture, quantite, unite, note));
 }
 
 /** `crees` : articles déjà créés par le même lot (deux récoltes d'une même culture nouvelle en stock n'en font qu'un). */
-export async function preparerRecolte(ctx: ContexteEcriture, culture: Culture, quantite: number, unite: UniteRecolte, note: string | null, crees = new Map<string, string>()): Promise<SaisiePreparee> {
+export async function preparerRecolte(ctx: ContexteEcriture, culture: CultureRecoltee, quantite: number, unite: UniteRecolte, note: string | null, crees = new Map<string, string>()): Promise<SaisiePreparee> {
   const detail: DetailRecolte = { quantite, unite, categorie: null };
   const e = evenement(ctx.porte, {
     type: 'recolte',
