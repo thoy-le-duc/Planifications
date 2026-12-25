@@ -220,6 +220,7 @@ describe('T11h — instantané de Planches en lecture seule', () => {
       expect(q(`[data-occupation="${id}"]`)).toBeNull();
       expect(q('.plan-detail'), 'détail d’une culture disparue').toBeNull();
       expect(document.activeElement, 'le focus revient au plan').not.toBe(document.body);
+      expect(q('.plan-annonce')?.textContent).toMatch(/n’est plus au plan/);
     } finally {
       base.recevoir('UPDATE occupation SET supprime_le = NULL WHERE id = ?', [id]);
     }
@@ -249,26 +250,37 @@ describe('T11h — instantané de Planches en lecture seule', () => {
     for (let k = 0; k < 400 && !vrai(); k++) await laisserFinir(1);
     expect(vrai(), quoi).toBe(true);
   }
-  const annonce = () => q('.plan-annonce')?.textContent ?? '';
+  const dit = () => q('.plan-detail [role="status"]')?.textContent ?? '';
 
-  it('T160 : culture supprimée par une synchro, plan complet déjà là : le détail se ferme, le focus revient à sa planche, et c’est dit', async () => {
+  it('T160 : culture supprimée par une synchro, plan complet déjà là : le détail reste ouvert, dit qu’elle n’y est plus, sans bouton qui écrit ; « Fermer » rend le focus à sa planche', async () => {
     await relire(await relancerSurInstantane(AUJOURDHUI));
     const barre = q('[data-testid="barre"]');
     const id = barre?.dataset.occupation ?? '';
     const planche = barre?.closest<HTMLElement>('[data-testid="ligne-plan"]');
     ouvrirPremiereBarre();
+    const feuille = q('.plan-detail');
+    const culture = feuille?.querySelector('.plan-detail-culture')?.textContent;
+    const zone = q('.plan-detail [role="status"]');
+    expect(zone).not.toBeNull();
     expect(bouton('Modifier la série')).toBeDefined();
-    expect(annonce()).toBe('');
+    expect(dit()).toBe('');
     base.recevoir(`UPDATE occupation SET supprime_le = '2026-09-30T06:00:00.000Z' WHERE id = ?`, [id]);
     try {
-      await attendre(() => q('.plan-detail') === null, 'détail fermé');
+      await attendre(() => dit() !== '', 'la phrase en tête');
+      expect(dit()).toBe('Cette culture n’est plus au plan : supprimée ou déplacée ailleurs.');
+      expect(q('.plan-detail'), 'la même feuille').toBe(feuille);
+      expect(q('.plan-detail [role="status"]'), 'la zone lue était là avant : le lecteur d’écran l’annonce').toBe(zone);
+      expect(feuille?.querySelector('.plan-detail-culture')?.textContent, 'toujours lisible').toBe(culture);
+      expect(document.activeElement).toBe(bouton('Fermer'));
+      for (const b of ECRITURES) expect(bouton(b), b).toBeUndefined();
+      act(() => {
+        bouton('Fermer')?.click();
+      });
+      expect(q('.plan-detail')).toBeNull();
       expect(document.activeElement?.closest<HTMLElement>('[data-testid="ligne-plan"]')?.dataset.id).toBe(planche?.dataset.id);
-      expect(annonce()).toMatch(/n’est plus dans le plan/);
     } finally {
       base.recevoir('UPDATE occupation SET supprime_le = NULL WHERE id = ?', [id]);
     }
-    await laisserFinir(30);
-    expect(q('.plan-detail'), 'revenue : rien ne se rouvre seul').toBeNull();
   }, 60_000);
 
   it('T160 : culture déplacée sur une autre planche : le détail la suit, même feuille, même focus', async () => {
@@ -289,7 +301,7 @@ describe('T11h — instantané de Planches en lecture seule', () => {
       expect(q('.plan-detail')).toBe(feuille);
       expect(document.activeElement).toBe(bouton('Fermer'));
       expect(bouton('Modifier la série')).toBeDefined();
-      expect(annonce()).toBe('');
+      expect(dit()).toBe('');
     } finally {
       base.recevoir('UPDATE occupation SET emplacement_id = ? WHERE id = ?', [ancienne, id]);
     }
