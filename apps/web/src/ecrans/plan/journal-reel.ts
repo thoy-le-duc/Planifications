@@ -34,15 +34,21 @@ const SQL_ACTES_DE = `SELECT ${LISTE} FROM evenement e WHERE e.serie_id IN (${DA
 /** Récoltes datées après l'arrachage ; `LIMIT -1` et les `+` : SQLite part de la liste des arrachages et cherche chaque série dans l'index, au lieu de lire toutes les récoltes. */
 const APRES_ARRACHAGE = `SELECT r.id FROM (SELECT json_extract(value, '$[0]') AS serie, json_extract(value, '$[1]') AS le FROM json_each(?) LIMIT -1) a JOIN evenement r ON r.serie_id = a.serie AND +r.ferme_id = ? AND +r.type = 'recolte' AND r.date > a.le`;
 /**
- * Récoltes, par l'index serie puis l'index remplacement ; paramètres : [série, premier arrachage][], ferme,
- * séries sans mise en place notée, ferme, ferme.
+ * Quelques séries, en UNE requête (un aller-retour vers le worker de la base coûte plus qu'elle) : leurs réalisés,
+ * par l'index serie ; et les récoltes qui comptent, datées après le premier arrachage, ou d'une série sans mise en
+ * place notée (jamais corrigée ni annulée), ou corrections et annulations. Paramètres : ferme, séries.
  */
-const SQL_RECOLTES = `SELECT ${LISTE} FROM evenement e WHERE e.id IN (
-    ${APRES_ARRACHAGE}
-    UNION ALL
-    SELECT r.id FROM evenement r WHERE r.serie_id IN (${DANS}) AND r.ferme_id = ? AND r.type = 'recolte'
-    UNION ALL
-    SELECT r.id FROM evenement r WHERE r.remplace_evenement_id >= '' AND +r.ferme_id = ? AND +r.type = 'recolte')`;
+const SQL_SERIES = `WITH voulues AS MATERIALIZED (SELECT value AS id FROM json_each(?2)),
+  actes AS MATERIALIZED (SELECT e.id, e.serie_id, CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.etape') END AS etape, e.date, e.remplace_sorte, e.remplace_evenement_id
+    FROM evenement e WHERE e.serie_id IN (SELECT id FROM voulues) AND e.ferme_id = ?1 AND e.type = 'realise'),
+  arrachees AS MATERIALIZED (SELECT serie_id, MIN(date) AS le FROM actes WHERE etape = 'arrachage' GROUP BY serie_id),
+  plantees AS MATERIALIZED (SELECT serie_id FROM actes WHERE etape NOT IN ('arrachage', 'semis_pepiniere') AND remplace_sorte IS NULL
+    AND id NOT IN (SELECT remplace_evenement_id FROM actes WHERE remplace_evenement_id IS NOT NULL))
+  SELECT ${LISTE} FROM evenement e WHERE e.id IN (
+    SELECT id FROM actes
+    UNION ALL SELECT r.id FROM (SELECT serie_id, le FROM arrachees LIMIT -1) a JOIN evenement r ON r.serie_id = a.serie_id AND +r.ferme_id = ?1 AND +r.type = 'recolte' AND r.date > a.le
+    UNION ALL SELECT r.id FROM evenement r WHERE r.serie_id IN (SELECT id FROM voulues WHERE id NOT IN (SELECT serie_id FROM plantees)) AND r.ferme_id = ?1 AND r.type = 'recolte'
+    UNION ALL SELECT r.id FROM evenement r WHERE r.remplace_evenement_id >= '' AND +r.ferme_id = ?1 AND +r.type = 'recolte')`;
 
 // ── Toute la ferme ───────────────────────────────────────────────────────────────────────────
 
@@ -110,12 +116,8 @@ function reperes(saisies: readonly SaisieDeCulture[]): { readonly arrachages: Re
 /** Le journal de quelques séries. */
 export async function lireJournalReel(porte: PorteDonnees, fermeId: string, ids: readonly string[]): Promise<JournalReel> {
   if (ids.length === 0) return JOURNAL_VIDE;
-  const lire = lecteur(porte);
-  const actes = await lire(SQL_ACTES_DE, [JSON.stringify(ids), fermeId]);
-  const saisies = versSaisies(actes, fermeId);
-  const { arrachages, plantees } = reperes(saisies);
-  const recoltes = await lire(SQL_RECOLTES, [JSON.stringify([...arrachages]), fermeId, JSON.stringify(ids.filter((id) => !plantees.has(id))), fermeId, fermeId]);
-  return { saisies: [...saisies, ...versSaisies(recoltes, fermeId)], cle: `${actes}\n${recoltes}` };
+  const cle = await lecteur(porte)(SQL_SERIES, [fermeId, JSON.stringify(ids)]);
+  return { saisies: versSaisies(cle, fermeId), cle };
 }
 
 type Ligne = Readonly<Record<string, unknown>>;
