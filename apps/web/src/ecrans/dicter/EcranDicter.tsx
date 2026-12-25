@@ -139,7 +139,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   // T143 : la base se réveille pendant que la phrase se dit ; la démo ne pose pas de question.
   const sansQuestion = exemple !== undefined;
   useEffect(() => {
-    if (!sansQuestion) void preparerReponses(porte, fermeId, jourDuTelephone());
+    return sansQuestion ? undefined : preparerReponses(porte, fermeId, jourDuTelephone());
   }, [porte, fermeId, sansQuestion]);
 
   // ── Envoyer ────────────────────────────────────────────────────────────────────────────────

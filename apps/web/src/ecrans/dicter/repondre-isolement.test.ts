@@ -1,9 +1,9 @@
 /** T143 — des lignes abîmées qui pointent vers une autre ferme (membre de deux fermes) ne prêtent rien à la réponse. */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PorteDonnees } from '@planif/sync';
 import { AUJOURDHUI, fermeQuestions, Q } from '../../../../../packages/core/src/outils/test/ferme-questions.ts';
 import type { BaseMemoire } from '../../../../../packages/sync/src/test/base-memoire.ts';
-import { repondre } from './repondre.ts';
+import { preparerReponses, repondre } from './repondre.ts';
 import { creerBaseQuestions } from './test/base-questions.ts';
 
 let base: BaseMemoire;
@@ -37,5 +37,16 @@ describe('T143 : isolement entre les fermes du téléphone', () => {
     const r = await demander('total_recolte', { culture: 'fraises', quand: 'cette semaine' }, Q.voisine);
     expect(r.phrase).toMatch(/999/);
     expect((await demander('place_libre', { zone: 'Champ Nord' }, Q.voisine)).compris).toBe(false);
+  });
+
+  it('plan gardé par l’écran ouvert : jamais prêté à une autre ferme, relu dès qu’il change', async () => {
+    const arreter = preparerReponses(porte, Q.ferme, AUJOURDHUI);
+    expect((await demander('place_libre', { zone: 'Champ Nord' })).compris).toBe(true);
+    expect((await demander('place_libre', { zone: 'Champ Nord' }, Q.voisine)).compris).toBe(false);
+    await modifier('UPDATE zone SET nom = ? WHERE id = ?', ['Champ Sud', Q.champ]);
+    await vi.waitFor(async () => {
+      expect((await demander('place_libre', { zone: 'Champ Sud' })).compris).toBe(true);
+    });
+    arreter();
   });
 });

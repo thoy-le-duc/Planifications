@@ -4,7 +4,7 @@
  * bibliothèque commune, `ferme_id` nul). Le pendant pour MCP : apps/mcp/src/lecteur-outils.ts.
  */
 import { ajouterJours, DAR_MAX_JOURS, type DateCalendaire } from '@planif/core';
-import { repondreAvec, type ContexteQuestion, type LecteurOutils, type LigneOutil, type ReponseOutil } from '@planif/core/outils';
+import { repondreAvec, type ContexteQuestion, type LecteurOutils, type LigneOutil, type LignesPlan, type ReponseOutil } from '@planif/core/outils';
 import type { PorteDonnees } from '@planif/sync';
 import { lireJournee } from '../aujourdhui/calculs.ts';
 
@@ -57,12 +57,33 @@ const SQL = {
     WHERE e.ferme_id = ? AND e.type = 'traitement' AND (e.date >= ? OR e.remplace_evenement_id IS NOT NULL)`,
 } as const;
 
+type Lire = (sql: string, parametres: readonly unknown[]) => Promise<readonly LigneOutil[]>;
+
+async function lirePlan(lire: Lire, fermeId: string): Promise<LignesPlan> {
+  const [zones, emplacements, especes, varietes] = await Promise.all([SQL.zones, SQL.emplacements, SQL.especes, SQL.varietes].map((sql) => lire(sql, [fermeId])));
+  return { zones: zones ?? [], emplacements: emplacements ?? [], especes: especes ?? [], varietes: varietes ?? [] };
+}
+
+/** Le plan (zones, planches, noms) lu d'avance par l'écran ouvert, d'une ferme ; oublié dès qu'une de ces tables change. */
+interface Prepare {
+  readonly fermeId: string;
+  plan: Promise<LignesPlan> | null;
+  /** Une question est arrivée : la lecture d'avance s'arrête. */
+  interroge: boolean;
+}
+const plans = new WeakMap<PorteDonnees, Prepare>();
+
 function lecteurLocal(porte: PorteDonnees, fermeId: string, aujourdhui: string): LecteurOutils {
   const lire = (sql: string, parametres: readonly unknown[]) => porte.lire<LigneOutil>(sql, parametres);
   return {
-    async plan() {
-      const [zones, emplacements, especes, varietes] = await Promise.all([SQL.zones, SQL.emplacements, SQL.especes, SQL.varietes].map((sql) => lire(sql, [fermeId])));
-      return { zones: zones ?? [], emplacements: emplacements ?? [], especes: especes ?? [], varietes: varietes ?? [] };
+    plan: () => {
+      const prepare = plans.get(porte);
+      if (prepare?.fermeId !== fermeId) return lirePlan(lire, fermeId);
+      return (prepare.plan ??= lirePlan(lire, fermeId).catch((erreur: unknown) => {
+        // Une lecture ratée ne se garde pas.
+        prepare.plan = null;
+        throw erreur;
+      }));
     },
     occupations: ({ emplacementIds, du, au }) => {
       const dates = [du, du, au ?? '9999-12-31', au ?? '9999-12-31'];
@@ -78,20 +99,43 @@ function lecteurLocal(porte: PorteDonnees, fermeId: string, aujourdhui: string):
   };
 }
 
-export const repondre = (porte: PorteDonnees, fermeId: string, question: unknown, contexte: ContexteQuestion): Promise<ReponseOutil> => repondreAvec(lecteurLocal(porte, fermeId, contexte.aujourdhui), question, contexte);
+export function repondre(porte: PorteDonnees, fermeId: string, question: unknown, contexte: ContexteQuestion): Promise<ReponseOutil> {
+  const prepare = plans.get(porte);
+  if (prepare !== undefined) prepare.interroge = true;
+  return repondreAvec(lecteurLocal(porte, fermeId, contexte.aujourdhui), question, contexte);
+}
 
 /**
- * Lit d'avance ce que les questions lisent (le plan, les campagnes, les traitements ; pas les occupations, trop longues pour toute la ferme), pendant que la
- * phrase se dit : sur une grande ferme, la première réponse attendait 1,2 s que la base sorte du disque (CPU ×4). Rien
- * n'est gardé ici, la réponse relit tout : seule la base s'en souvient.
+ * Pendant que la phrase se dit : le plan, gardé tant que l'écran est ouvert, puis les campagnes, les traitements
+ * et ce qui occupe chaque zone, lus une fois pour que la base les ait sous la main (rien d'autre n'est gardé :
+ * la réponse relit). Rend de quoi arrêter.
  */
-export async function preparerReponses(porte: PorteDonnees, fermeId: string, aujourdhui: string): Promise<void> {
+export function preparerReponses(porte: PorteDonnees, fermeId: string, aujourdhui: string): () => void {
+  const prepare: Prepare = { fermeId, plan: null, interroge: false };
+  plans.set(porte, prepare);
+  // Le premier appel dit seulement que l'écoute a commencé.
+  let commencee = false;
+  const arreter = porte.surveiller({ sql: 'SELECT 1 AS signal', tables: ['zone', 'emplacement', 'espece', 'variete'] }, () => {
+    if (commencee) prepare.plan = null;
+    commencee = true;
+  });
   const l = lecteurLocal(porte, fermeId, aujourdhui);
-  try {
-    await l.plan();
+  const lire = async (): Promise<void> => {
+    const depuis = ajouterJours(aujourdhui as DateCalendaire, -(DAR_MAX_JOURS + 1));
+    const { zones, emplacements } = await l.plan();
     await l.campagnes();
-    await l.traitements(ajouterJours(aujourdhui as DateCalendaire, -(DAR_MAX_JOURS + 1)));
-  } catch {
-    // Base occupée ou fermée : la réponse lira elle-même.
-  }
+    await l.traitements(depuis);
+    // Zone par zone : une question posée entre-temps passe devant, et arrête là.
+    for (const z of zones) {
+      if (plans.get(porte) !== prepare || prepare.interroge) return;
+      const lues = await l.occupations({ emplacementIds: emplacements.flatMap((e) => (e.zone_id === z.id && typeof e.id === 'string' ? [e.id] : [])), du: depuis, au: null });
+      await l.realises(lues.flatMap((o) => (typeof o.serie_id === 'string' ? [o.serie_id] : [])), false);
+    }
+  };
+  // Base occupée ou fermée : la réponse lira elle-même.
+  lire().catch(() => undefined);
+  return () => {
+    arreter();
+    if (plans.get(porte) === prepare) plans.delete(porte);
+  };
 }
