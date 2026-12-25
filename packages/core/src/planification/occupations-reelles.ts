@@ -52,25 +52,48 @@ interface NotesDeSerie {
   readonly recoltes: Note[];
 }
 
+/**
+ * Les saisies en vigueur d'une ferme (`enVigueurDesTraitements`, la seule règle). Une saisie que rien ne
+ * remplace l'est d'office : seules les chaînes se démêlent, quelques-unes sur des milliers de saisies.
+ */
+function enVigueur(saisies: readonly SaisieDeCulture[]): readonly SaisieDeCulture[] {
+  const visees = new Set<string>();
+  for (const s of saisies) if (s.remplaceEvenementId !== null) visees.add(s.remplaceEvenementId.toLowerCase());
+  if (visees.size === 0) return saisies.filter((s) => s.remplaceSorte === null);
+  const seules: SaisieDeCulture[] = [];
+  const chaines: SaisieDeCulture[] = [];
+  for (const s of saisies) (s.remplaceSorte === null && s.remplaceEvenementId === null && !visees.has(s.id.toLowerCase()) ? seules : chaines).push(s);
+  return [...seules, ...enVigueurDesTraitements(chaines)];
+}
+
 /** Les saisies en vigueur, par ferme et série. Chaque ferme juge ses chaînes seule : une autre ne peut rien y annuler. */
-function notesParSerie(journal: readonly SaisieDeCulture[]): ReadonlyMap<string, NotesDeSerie> {
+function notesParSerie(journal: readonly SaisieDeCulture[]): ReadonlyMap<string, ReadonlyMap<string, NotesDeSerie>> {
   const parFerme = new Map<string, SaisieDeCulture[]>();
   for (const s of journal) {
     const siennes = parFerme.get(s.fermeId);
     if (siennes === undefined) parFerme.set(s.fermeId, [s]);
     else siennes.push(s);
   }
-  const notes = new Map<string, NotesDeSerie>();
+  // Des milliers de saisies, quelques centaines de jours : une date ne se vérifie qu'une fois.
+  const jours = new Map<string, DateCalendaire | null>();
+  const jourDe = (d: string): DateCalendaire | null => {
+    let lu = jours.get(d);
+    if (lu === undefined) jours.set(d, (lu = estDateValide(d) ? d : null));
+    return lu;
+  };
+  const toutes = new Map<string, ReadonlyMap<string, NotesDeSerie>>();
   for (const [fermeId, siennes] of parFerme) {
-    for (const s of enVigueurDesTraitements(siennes)) {
-      if (!estDateValide(s.date) || (s.type === 'realise' && (s.etape === null || s.etape === 'semis_pepiniere'))) continue;
-      const cle = `${fermeId}|${s.serieId}`;
-      const n = notes.get(cle) ?? { poses: [], arrachages: [], recoltes: [] };
-      notes.set(cle, n);
-      (s.type === 'recolte' ? n.recoltes : s.etape === 'arrachage' ? n.arrachages : n.poses).push({ id: s.id, date: s.date, planches: s.emplacementIds });
+    const notes = new Map<string, NotesDeSerie>();
+    toutes.set(fermeId, notes);
+    for (const s of enVigueur(siennes)) {
+      const date = jourDe(s.date);
+      if (date === null || (s.type === 'realise' && (s.etape === null || s.etape === 'semis_pepiniere'))) continue;
+      let n = notes.get(s.serieId);
+      if (n === undefined) notes.set(s.serieId, (n = { poses: [], arrachages: [], recoltes: [] }));
+      (s.type === 'recolte' ? n.recoltes : s.etape === 'arrachage' ? n.arrachages : n.poses).push({ id: s.id, date, planches: s.emplacementIds });
     }
   }
-  return notes;
+  return toutes;
 }
 
 const vise = (n: Note, planche: string): boolean => n.planches.includes(planche) || n.planches.some((p) => p.toLowerCase() === planche.toLowerCase());
@@ -149,7 +172,7 @@ function succede({ occupation: suivante, enTerre }: Lue, o: Occupation, aujourdh
 
 export function occupationsReelles({ occupations, journal, aujourdhui, closes, emplacements }: DemandeOccupationsReelles): readonly Occupation[] {
   const notes = notesParSerie(journal);
-  const lues = occupations.map((o): Lue => (o.occupant.sorte === 'serie' ? lireOccupation(o, notes.get(`${o.fermeId}|${o.occupant.serieId}`), aujourdhui, closes?.has(o.occupant.serieId) === true) : { occupation: o, enTerre: true }));
+  const lues = occupations.map((o): Lue => (o.occupant.sorte === 'serie' ? lireOccupation(o, notes.get(o.fermeId)?.get(o.occupant.serieId), aujourdhui, closes?.has(o.occupant.serieId) === true) : { occupation: o, enTerre: true }));
   if (!lues.some((l) => l.occupation.aVerifier === true)) return lues.map((l) => l.occupation);
 
   const parPlanche = new Map<string, Lue[]>();
