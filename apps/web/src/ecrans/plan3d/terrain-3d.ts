@@ -80,12 +80,44 @@ export function saisonDe(lundi: string | undefined): Saison {
 
 const VERT_LOIN = new Color(HERBE_LOIN);
 
-/** Un sommet d'herbe et ce qui fixe sa couleur, quelle que soit la saison. */
+/**
+ * Un point d'herbe, quelle que soit la saison : sa place entre les trois verts (`t`, de l'ombre au soleil), la part d'herbe sèche et son
+ * éloignement. Le bruit ne dépend que du lieu : il se calcule une fois (T141).
+ */
 interface Herbe {
-  readonly x: number;
-  readonly z: number;
-  readonly echelle: number;
+  readonly t: number;
+  readonly sec: number;
   readonly distance: number;
+}
+
+function lieuHerbe(x: number, z: number, echelle: number, distance: number): Herbe {
+  const grand = bruitLisse(x / (echelle * 0.9), z / (echelle * 0.9));
+  const petit = bruitLisse(x / (echelle * 0.3) + 17, z / (echelle * 0.3) - 9);
+  const sec = bruitLisse(x / (echelle * 0.22) - 31, z / (echelle * 0.22) + 5);
+  return {
+    t: Math.min(1, Math.max(0, (grand * 0.55 + petit * 0.45 - 0.5) * 2.2 + 0.5)),
+    sec: Math.min(1, Math.max(0, (sec - 0.55) * 3)),
+    distance,
+  };
+}
+
+/** Les couleurs d'une saison, converties une fois par repeinte, et combien le loin refroidit le vert. */
+function teintesDe(saison: Saison) {
+  const tons = HERBES_SAISON[saison];
+  return {
+    profonde: new Color(tons.profonde),
+    moyenne: new Color(tons.moyenne),
+    claire: new Color(tons.claire),
+    seche: new Color(tons.seche),
+    froid: saison === 'printemps' ? 0.5 : 0.2,
+  };
+}
+
+/** La couleur d'un point d'herbe, écrite dans `c` : des mélanges seulement, sans rien créer. */
+function teinter(c: Color, h: Herbe, tons: ReturnType<typeof teintesDe>): Color {
+  if (h.t < 0.5) c.lerpColors(tons.profonde, tons.moyenne, h.t * 2);
+  else c.lerpColors(tons.moyenne, tons.claire, (h.t - 0.5) * 2);
+  return c.lerp(tons.seche, h.sec).lerp(VERT_LOIN, Math.min(1, h.distance * tons.froid));
 }
 
 /**
@@ -93,14 +125,7 @@ interface Herbe {
  * plaques de la prairie aux petites taches ; par endroits, de l'herbe sèche ; au loin, un vert plus froid.
  */
 export function herbeA(x: number, z: number, echelle: number, distance: number, saison: Saison = 'printemps'): Color {
-  const tons = HERBES_SAISON[saison];
-  const grand = bruitLisse(x / (echelle * 0.9), z / (echelle * 0.9));
-  const petit = bruitLisse(x / (echelle * 0.3) + 17, z / (echelle * 0.3) - 9);
-  const t = Math.min(1, Math.max(0, (grand * 0.55 + petit * 0.45 - 0.5) * 2.2 + 0.5));
-  const c = new Color(t < 0.5 ? tons.profonde : tons.moyenne).lerp(new Color(t < 0.5 ? tons.moyenne : tons.claire), t < 0.5 ? t * 2 : (t - 0.5) * 2);
-  const sec = bruitLisse(x / (echelle * 0.22) - 31, z / (echelle * 0.22) + 5);
-  c.lerp(new Color(tons.seche), Math.min(1, Math.max(0, (sec - 0.55) * 3)));
-  return c.lerp(VERT_LOIN, Math.min(1, distance * (saison === 'printemps' ? 0.5 : 0.2)));
+  return teinter(new Color(), lieuHerbe(x, z, echelle, distance), teintesDe(saison));
 }
 
 /** Le tour `e` écarté de `m` vers l'extérieur. */
@@ -154,8 +179,9 @@ export function geometrieTerrain(p: ParametresTerrain): BufferGeometry {
   const lieux = new Map<Color, Herbe>();
   const herbe = (x: number, z: number, distance: number): Color => {
     const echelle = Math.max(1, p.rayon) * 0.6;
-    const c = herbeA(x, z, echelle, distance);
-    lieux.set(c, { x, z, echelle, distance });
+    const lieu = lieuHerbe(x, z, echelle, distance);
+    const c = teinter(new Color(), lieu, teintesDe('printemps'));
+    lieux.set(c, lieu);
     return c;
   };
   /** Un triangle posé à plat, face vers le haut. */
@@ -293,8 +319,11 @@ export function repeindreHerbe(terrain: BufferGeometry, saison: Saison): void {
   if (h.saison === saison) return;
   h.saison = saison;
   const couleurs = terrain.getAttribute('color');
+  // T141 : dans la tâche qui affiche la semaine : des mélanges sur les lieux déjà calculés, pour que le changement de saison ne pèse pas.
+  const tons = teintesDe(saison);
+  const c = new Color();
   for (const s of h.sommets) {
-    const c = herbeA(s.x, s.z, s.echelle, s.distance, saison);
+    teinter(c, s, tons);
     couleurs.setXYZ(s.i, c.r, c.g, c.b);
   }
   couleurs.needsUpdate = true;
