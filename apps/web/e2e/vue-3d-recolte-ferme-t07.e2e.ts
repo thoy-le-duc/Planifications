@@ -6,6 +6,10 @@ import { TESTID_3D_CAMERA as T } from '../src/ecrans/plan3d/test/contrat-camera.
 import { TESTID_3D_RECOLTE as R } from '../src/ecrans/plan3d/test/contrat-recolte.ts';
 import { MENTION_DERNIERES_RECOLTES } from '../src/ecrans/plan3d/test/contrat-recolte-suites.ts';
 import { arreterImages, BORNES_JUMEAU_RECOLTE_T07, demarrerImages, instrumenter3d, verifierGardeFous } from './fluidite-3d.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T32f — la récolte en pleine saison dans la grande ferme de T07 (`pnpm e2e`, ordinateur : Chromium

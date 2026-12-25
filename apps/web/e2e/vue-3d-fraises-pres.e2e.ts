@@ -6,6 +6,10 @@ import type { Pose } from '../src/ecrans/plan3d/test/contrat-camera.ts';
 import { TESTID_3D_TRAVAUX as T } from '../src/ecrans/plan3d/test/contrat-travaux.ts';
 import { distance, projeter } from '../src/ecrans/plan3d/test/projection.ts';
 import { arreterImages, BORNES_DEMO, demarrerImages, instrumenter3d, verifierGardeFous } from './fluidite-3d.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T37b — la gouttière de fraises vue de près, au téléphone (390 × 844), sur la démo en ligne avec

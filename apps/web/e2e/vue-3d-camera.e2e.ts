@@ -12,6 +12,10 @@ import { distance, projeter, versPixel } from '../src/ecrans/plan3d/test/project
 import { surveillerCsp, type PassageDefilement } from './outils.ts';
 import { arreterImages, journaliserTachesLongues, lireReleveCharge, MEDIANE_NAVIGATION_MAX_MS, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, type PassageRelatif, margeVolMs, mesurerPlancher, messageDureeVol, verifierGardeFous, type Plancher } from './fluidite-3d.ts';
 import { attendreFigee } from './animation-3d.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T29 — vue 3D : la caméra vole vers une zone, de bout en bout, sur ordinateur (Chromium

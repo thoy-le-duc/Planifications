@@ -16,6 +16,10 @@ import {
   typeDepart,
 } from '../src/ecrans/itineraires/test/ferme-itineraires.ts';
 import { decrireSerie, ralentirCpu, REPETITIONS_MESURE, repeterMesure, surveillerCsp, jugerSerie } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T24 — mes itinéraires et mes types d'intervention, de bout en bout, sur le build des essais

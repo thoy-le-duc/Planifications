@@ -6,6 +6,10 @@ import { remplirJeuT07 } from '../../../packages/sync/src/test/jeu-t07.ts';
 import { lireZip, texteZip, verifierAvecUnzip } from '../../../packages/sync/src/test/zip.ts';
 import { CLE_SESSION } from '../src/connexion/session.ts';
 import { ralentirCpu, surveillerCsp } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T15e — l'export de toute la ferme continue en arrière-plan quand on change d'onglet (Q28),

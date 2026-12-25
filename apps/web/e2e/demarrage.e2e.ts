@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { CLE_SESSION } from '../src/connexion/session.ts';
 import { decrireSerie, ralentirCpu, repeterMesure, REPETITIONS_MESURE, tempsAppPrete, jugerSerie } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * Contrat (T16, relecture, point 3) : deux réouvertures hors ligne, CPU ralenti ×4, sous 300 ms

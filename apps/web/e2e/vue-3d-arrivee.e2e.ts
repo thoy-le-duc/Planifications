@@ -3,6 +3,10 @@ import { CLE_SESSION } from '../src/connexion/session.ts';
 import { MARQUES_3D, TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { ATTRIBUTS_DEROULE, MARQUE_LECTURE, TESTID_DEROULE } from '../src/ecrans/plan3d/test/contrat-deroule.ts';
 import { ralentirCpu, RALENTISSEMENT_CPU } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T135 — ce qui arrive après la première image (routes, décor, véhicules, éclairages : le morceau `ferme-animee`) ne bloque pas l'écran.
