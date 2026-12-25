@@ -13,16 +13,17 @@ suivreTemoin();
  * src/ecrans/plan/finies-t07.test.ts.
  */
 const JOUR = new Date('2026-12-25T08:00:00Z');
-/** À l'ouverture : 969 notées plantées, cochées, et 9 que rien ne dit plantées, à part. */
-const PLANTEES = 969;
-const JAMAIS = 9;
+/** À l'ouverture : 977 plantées d'après le journal, cochées, dont 8 par un traitement ou une irrigation seulement (T174), et une que rien ne dit plantée, à part. */
+const PLANTEES = 977;
+const JAMAIS = 1;
 /**
  * Après la première annulation : le jeu n'avait pas rangé toutes ses dates réelles ; noter puis annuler range celles des
  * séries touchées d'après leurs saisies (T157 ; le rattrapage d'ensemble : T157b). Les autres n'étaient « finies » que
- * d'après le prévu : plantées en retard, ou suivies d'une plantation notée. Ensuite, plus rien ne bouge.
+ * d'après le prévu : plantées en retard, ou suivies d'une plantation notée. Le deuxième tour
+ * range les voisines apparues au premier, et une culture passe pour suivie (finies-t07.test.ts, stable au troisième).
  */
-const PLANTEES_ENSUITE = 694;
-const JAMAIS_ENSUITE = 7;
+const PLANTEES_ENSUITE = 704;
+const PLANTEES_ENFIN = 703;
 
 test.use({ actionTimeout: 20_000, viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -73,18 +74,18 @@ test('noter d’un coup les cultures finies de toute la ferme, puis tout annuler
   expect(ouverture).toBeLessThan(300);
   await expect(liste.getByRole('button', { name: 'Fermer' })).toBeInViewport();
 
-  const noterPuisAnnuler = async (n: number, resteAPart: number) => {
+  const noterPuisAnnuler = async (n: number, ensuite: number) => {
     const debut = Date.now();
     await liste.getByRole('button', { name: `Noter ${String(n)} arrachages` }).click();
     await expect(page.getByTestId('saisie-annulable')).toContainText(`${String(n)} arrachages notés`, { timeout: 90_000 });
     console.log(`cultures finies : ${String(n)} arrachages notés en ${String(Date.now() - debut)} ms`);
     // Restent celles que rien ne dit plantées : sans réponse, elles ne changent pas.
-    await expect.poll(async () => /(\d+) cultures? finies?/.exec((await ligne(page).textContent()) ?? '')?.[1], { timeout: 30_000 }).toBe(String(resteAPart));
+    await expect.poll(async () => /(\d+) cultures? finies?/.exec((await ligne(page).textContent()) ?? '')?.[1], { timeout: 30_000 }).toBe(String(JAMAIS));
     await page.getByTestId('saisie-annulable').getByRole('button', { name: 'Annuler' }).click();
-    await expect.poll(() => nombre(page), { timeout: 90_000 }).toBe(PLANTEES_ENSUITE + JAMAIS_ENSUITE);
+    await expect.poll(() => nombre(page), { timeout: 90_000 }).toBe(ensuite + JAMAIS);
   };
-  await noterPuisAnnuler(PLANTEES, JAMAIS_ENSUITE);
+  await noterPuisAnnuler(PLANTEES, PLANTEES_ENSUITE);
   await ligne(page).click();
   await toute.click();
-  await noterPuisAnnuler(PLANTEES_ENSUITE, JAMAIS_ENSUITE);
+  await noterPuisAnnuler(PLANTEES_ENSUITE, PLANTEES_ENFIN);
 });
