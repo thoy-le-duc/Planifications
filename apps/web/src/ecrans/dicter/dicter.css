@@ -530,3 +530,50 @@
     box-shadow: none;
   }
 }
+
+/* ── Un traitement dicté (T143b) : les champs du formulaire, deux par ligne ───────────────────── */
+
+.dicter-traitement {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: var(--espace-m);
+}
+
+.dicter-champ-large {
+  grid-column: 1 / -1;
+}
+
+.dicter-traitement fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.dicter-traitement legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.dicter-partage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-m);
+  padding: 14px 16px;
+  border-left: 8px solid var(--couleur-foret);
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-surface);
+  box-shadow: var(--ombre-carte);
+  font-size: 18px;
+}
+
+.dicter-partage-a-repondre {
+  border-left-color: var(--couleur-orange);
+}
+
+.dicter .dicter-partage ul {
+  gap: 4px;
+}
