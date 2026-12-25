@@ -156,14 +156,44 @@ describe('T143b : plusieurs cultures, rien ne disparaît', () => {
   const kilos = { type: 'traiter', produit: 'bouillie bordelaise', dose: 2, doseUnite: 'kg', cible: 'botrytis', decalageJours: 0 };
   const phrase = '2 kilos de bouillie bordelaise sur E1 et les fraises ce matin, botrytis';
 
+  /** La réponse à « au total ou pour chaque culture ? ». */
+  const repondre = (r: string) => toucher(bouton(r, b.un('partage-quantite') ?? b.conteneur));
+
+  // Décision du chef (25 décembre) : une quantité dite pour plusieurs cultures se demande, au lieu d'être gardée
+  // pour chacune avec un avis ; rien ne se valide sans ce choix.
   it('une ligne par culture, chacune sa surface ; un événement chacune, en une transaction', async () => {
     await dicter(b, phrase, { ...kilos, zone: 'E1' }, { ...kilos, espece: 'fraises' });
     expect(b.lignes()).toHaveLength(2);
     expect([valeur('Surface traitée (m²)', 0), valeur('Surface traitée (m²)', 1)]).toEqual(['48', '24']);
-    expect(texte(b.un('proposition')), 'quantité totale comptée pour chaque culture').toContain('pour chaque culture');
+    expect(texte(b.un('partage-quantite'))).toMatch(/2 kg.*au total, ou pour chaque culture \?/);
+    expect([problemes(b, 0), problemes(b, 1)]).toEqual([['repartition_a_choisir'], ['repartition_a_choisir']]);
+    expect(b.bloque(), 'rien ne se valide sans ce choix').toBe(true);
+    await repondre('Pour chaque culture');
+    expect([valeur('Dose', 0), valeur('Dose', 1)]).toEqual(['2', '2']);
     await b.noter();
     expect(ecrits(b).map((e) => [e.serie_id, e.emplacement_ids])).toEqual([[S.sTomate, [D.planches[0], D.planches[1]]], [S.sFraise, [EMPLACEMENT.t2p01]]]);
+    expect(ecrits(b).map((e) => (e.detail as { dose: unknown }).dose)).toEqual([{ valeur: 2, unite: 'kg' }, { valeur: 2, unite: 'kg' }]);
     expect(b.b.transactions()).toBe(1);
+  });
+
+  it('« au total » : réparti selon la surface, montré avant de valider, et recalculé quand une ligne change', async () => {
+    await dicter(b, phrase, { ...kilos, zone: 'E1' }, { ...kilos, espece: 'fraises' });
+    await repondre('Au total');
+    expect([valeur('Dose', 0), valeur('Dose', 1)], '48 et 24 m²').toEqual(['1,333', '0,667']);
+    expect(texte(b.un('partage-quantite'))).toMatch(/1,333 kg.*0,667 kg/);
+    expect(b.evenements()).toEqual([]);
+    await remplir(champ('Surface traitée (m²)', b.ligne(0)), '24');
+    expect([valeur('Dose', 0), valeur('Dose', 1)]).toEqual(['1', '1']);
+    await remplir(champ('Dose', b.ligne(0)), '1,5');
+    expect(valeur('Dose', 1), 'le total reste 2 kg').toBe('0,5');
+    await b.noter();
+    expect(ecrits(b).map((e) => (e.detail as { dose: { valeur: number } }).dose.valeur)).toEqual([1.5, 0.5]);
+  });
+
+  it('une dose par hectare vaut pour chaque culture : pas de question', async () => {
+    await dicter(b, 'bouillie 2 kilos hectare sur E1 et les fraises, botrytis', { ...kilos, doseUnite: 'kilos hectare', zone: 'E1' }, { ...kilos, doseUnite: 'kilos hectare', espece: 'fraises' });
+    expect(b.un('partage-quantite')).toBeNull();
+    expect([valeur('Unité', 0), valeur('Unité', 1), b.bloque()]).toEqual(['kg/ha', 'kg/ha', false]);
   });
 
   it('les fraises oubliées par le modèle sont signalées', async () => {
