@@ -4,4 +4,4 @@
 
 **Règle** (T11h, règle 2 : « se ferme ou se met à jour ») : la fiche reste ouverte et suit le plan relu ; elle se ferme seulement si la culture n'y est plus. Les boutons qui écrivent sont absents tant que seul l'instantané est là, leur place gardée. Le focus et la position de lecture restent.
 
-- [ ] Le test B2 de T11h devient deux cas : reste ouverte et à jour ; culture disparue, fermée.
+- [x] Le test B2 de T11h devient deux cas : reste ouverte et à jour ; culture disparue, fermée.
