@@ -5,6 +5,7 @@
  * posée au sol, se dessine donc dans l'ordre de ses couches, sans écrire la profondeur, après le sol, et tirée vers la caméra.
  */
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
+import { Vector3, type BufferGeometry } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { CheminScene } from './scene.ts';
 import { Voirie3d } from './Voirie3d.tsx';
@@ -38,6 +39,21 @@ describe('T131 : la voirie en vue rasante', () => {
       expect(p.polygonOffset).toBe(true);
       expect(p.polygonOffsetFactor ?? 0).toBeLessThan(0);
       expect(p.polygonOffsetUnits ?? 0).toBeLessThan(0);
+    }
+  });
+
+  it('seuls les dessus se dessinent : sans profondeur écrite, un dessous (éclairé à l’envers, donc noir) repeindrait la route', () => {
+    const maillage = Voirie3d({ scene: { chemins: [{ ...chemin, nature: 'route' }] }, belle: false }) as ReactElement<{ geometry: BufferGeometry }>;
+    const g = maillage.props.geometry;
+    const [index, p] = [g.getIndex(), g.getAttribute('position')];
+    expect(index, 'les triangles dessinés sont choisis').not.toBeNull();
+    if (index === null) return;
+    expect(index.count, 'un dessus (deux triangles) par boîte de 36 sommets').toBe((p.count / 36) * 6);
+    for (let i = 0; i < index.count; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(p, index.getX(i + k))) as [Vector3, Vector3, Vector3];
+      const normale = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+      expect(normale.y, `triangle ${String(i / 3)} tourné vers le ciel`).toBeCloseTo(1, 4);
+      expect(a.y, 'au-dessus du sol').toBeGreaterThan(0);
     }
   });
 });
