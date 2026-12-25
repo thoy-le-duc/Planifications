@@ -7,6 +7,7 @@
  */
 import type { DateCalendaire } from '@planif/core';
 import { bornesCueillies, campagneEnCours, profilEffectif, type DatesCroissance, type EntreePerenne, type ProfilCroissance } from '@planif/core/croissance';
+import { avecDensiteNotee } from '@planif/core/remplissage';
 import type { PorteDonnees } from '@planif/sync';
 import { enVigueur } from '../aujourdhui/calculs.ts';
 import type { LigneLocale } from '../plan/calculs.ts';
@@ -92,7 +93,7 @@ interface DensiteLue {
 /** La densité des paramètres figés de la série, ou nulle si illisible. */
 function densiteDe(parametres: string | number | null | undefined): DensiteLue | null {
   try {
-    return typeof parametres === 'string' ? ((JSON.parse(parametres) as { densite?: DensiteLue } | null)?.densite ?? null) : null;
+    return typeof parametres === 'string' ? ((avecDensiteNotee((JSON.parse(parametres) ?? {}) as Readonly<Record<string, unknown>>) as { densite?: DensiteLue }).densite ?? null) : null;
   } catch {
     return null;
   }

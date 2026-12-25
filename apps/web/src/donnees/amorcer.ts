@@ -8,6 +8,9 @@
  * contrat : src/ecrans/aujourdhui/test/contrat.ts, « Amorçage ». T22 — `?jeu=aujourdhui-travaux` : la
  * même ferme, avec des travaux prévus (fermeDuJour(date, { travaux: true })).
  *
+ * T144 — `?jeu=serie&grande=1` : en plus, 240 planches et 2 400 occupations (src/ecrans/serie/test/ferme-serie-grande.ts ;
+ * e2e/remplir.e2e.ts).
+ *
  * T12 — `?jeu=serie` : la ferme du plan (src/ecrans/serie/test/ferme-serie.ts : chapelle C3 de
  * T04, batavia de T02), dans la base de SON utilisateur de test ; contrat :
  * src/ecrans/serie/test/contrat.ts, « Amorçage ». Hors navigation, hors service worker et hors
@@ -61,6 +64,7 @@ import { ecrireGrandeFerme, grandeFerme } from '../ecrans/aujourdhui/test/grande
 import { ecrireFermeItineraires, fermeItineraires } from '../ecrans/itineraires/test/ferme-itineraires.ts';
 import { ecrireRefus, REFUS_DU_JEU_TOTAL, refusDuJeu } from '../ecrans/ferme/test/refus.ts';
 import { ecrireFermeSerie, fermeSerie } from '../ecrans/serie/test/ferme-serie.ts';
+import { ajouterGrandChamp } from '../ecrans/serie/test/ferme-serie-grande.ts';
 import { ajouterAsperges } from '../ecrans/dicter/test/ferme-asperges.ts';
 import { ecrireFermeImport, fermeImport } from '../ecrans/import/test/ferme-import.ts';
 import { ecrireFermePlacement, fermePlacement } from '../ecrans/placement/test/ferme-placement.ts';
@@ -162,9 +166,12 @@ async function amorcerGrandeFerme(date: string): Promise<Amorcage> {
 }
 
 /** T12 : la ferme du plan (dates fixes). */
-async function amorcerSerie(): Promise<Amorcage> {
+async function amorcerSerie(grande = false): Promise<Amorcage> {
   const ferme = fermeSerie();
-  await remplirBase(ferme.utilisateurId, ferme.fermeId, (base) => ecrireFermeSerie(base));
+  await remplirBase(ferme.utilisateurId, ferme.fermeId, async (base) => {
+    await ecrireFermeSerie(base);
+    if (grande) await ajouterGrandChamp(base);
+  });
   return { utilisateurId: ferme.utilisateurId, fermeId: ferme.fermeId, lignes: ferme.total };
 }
 
@@ -254,7 +261,7 @@ function amorcer(): Promise<Amorcage> {
   if (jeu === 'aujourdhui') return amorcerAujourdhui(parametres.get('date') ?? '', false, parametres.get('place') === '1');
   if (jeu === 'aujourdhui-travaux') return amorcerAujourdhui(parametres.get('date') ?? '', true);
   if (jeu === 'aujourdhui-grande-ferme') return amorcerGrandeFerme(parametres.get('date') ?? '');
-  if (jeu === 'serie') return amorcerSerie();
+  if (jeu === 'serie') return amorcerSerie(parametres.get('grande') === '1');
   if (jeu === 'asperges') return amorcerAsperges();
   if (jeu === 'itineraires') return amorcerItineraires(parametres.get('date') ?? '');
   if (jeu === 'refus') return amorcerRefus(parametres.get('date') ?? '');

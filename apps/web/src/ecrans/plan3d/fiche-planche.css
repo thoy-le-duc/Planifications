@@ -259,3 +259,56 @@
   top: calc(116px + env(safe-area-inset-top, 0px));
   bottom: auto;
 }
+
+/* T144 — la planche d'un bout à l'autre, et « Planter à la suite ». */
+.fiche-suite {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 8px 0 2px;
+  font-size: 15px;
+}
+
+.fiche-bande {
+  display: flex;
+  gap: 2px;
+  height: 16px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.fiche-bande i {
+  flex: 0 1 0;
+  min-width: 2px;
+}
+
+.fiche-bande-pris {
+  background: var(--couleur-foret);
+}
+
+.fiche-bande-libre {
+  background: repeating-linear-gradient(-45deg, var(--couleur-surface) 0 5px, var(--couleur-trait) 5px 8px);
+  box-shadow: inset 0 0 0 2px var(--couleur-tertiaire);
+}
+
+.fiche-supposee {
+  color: var(--couleur-secondaire);
+}
+
+.fiche-suite .fiche-planter {
+  margin-top: 3px;
+}
+
+/* Un seul bouton pour planter : « à la suite » dit mieux où. */
+.plan3d-fiche-planche:has([data-testid='planter-a-la-suite']) [data-testid='planter-ici'] {
+  display: none;
+}
+
+.fiche-bande-incertain {
+  background: var(--couleur-orange);
+}
+
+.fiche-incertain {
+  font-weight: 700;
+  color: var(--couleur-texte-orange);
+}

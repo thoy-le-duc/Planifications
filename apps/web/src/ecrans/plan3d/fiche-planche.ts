@@ -59,7 +59,8 @@ export function contenuFiche(plan: Plan, plancheId: string, semaine: number, occ
     code: ligne.code,
     zone: [...nomDe(ligne.zoneId), ...nomDe(ligne.chapelleId)].join(' · '),
     actuelle: actuelle === null ? null : culture(actuelle),
-    aussi: aussi.map(culture),
+    // T144 : une série en deux morceaux sur la planche n'est qu'une culture.
+    aussi: aussi.filter((b, i) => b.serieId === null || (b.serieId !== reference?.serieId && aussi.findIndex((x) => x.serieId === b.serieId) === i)).map(culture),
     suivante: suivante === null ? null : culture(suivante),
   };
 }

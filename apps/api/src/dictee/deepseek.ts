@@ -46,6 +46,7 @@ Réponds uniquement par un objet JSON de la forme {"actions":[…],"questions":[
 - "temps" : "passe" seulement si la phrase dit que c'est fait (« j'ai planté », « planté », « récolté », « désherbage fait ») ; "futur" si c'est à faire (« je vais planter », « il faudra planter », « à prévoir », « je plante demain ») ; null si le verbe manque ou si tu hésites.
 - "semis" : pour "semer" seulement, "place" si « en place », « en direct » ou « en pleine terre » est dit, "pepiniere" si « en pépinière », « en mottes », « en plaques » ou « en godets » est dit. Sinon null.
 - "quantite" (nombre) et "unite" ("kg", "botte", "piece" ou "barquette") : pour une récolte.
+- "plants" (entier) : pour "planter" seulement, le nombre de plants à mettre en place s'il est dit : « j'ai 300 plants de tomates à mettre en E1 » → "type":"planter","espece":"Tomate","zone":"E1","plants":300,"temps":"futur". Ce n'est ni un nombre de rangs, ni un nombre de planches, ni une quantité récoltée. Ne calcule jamais combien de planches il faut.
 - "tache" : pour "fait" seulement, le travail en un ou deux mots ("désherbage").
 
 Questions. Le maraîcher peut demander au lieu de noter (« combien… ? », « qu'est-ce qu'il y a… », « où sont… », « je peux récolter… ? »), ou faire les deux dans la même phrase. Une question : {"outil":nom,"args":{…}}, ${String(QUESTIONS_MAX)} au plus. N'y réponds jamais toi-même : aucun chiffre, aucune date calculée, aucun conseil. Les outils et leurs arguments, tous facultatifs :

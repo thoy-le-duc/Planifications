@@ -12,6 +12,7 @@ import {
   besoinsSerie,
   calculerDatesSerie,
   detecterConflits,
+  ECRITURES_MAX_PAR_LOT,
   lundiDeSemaine,
   nombreSemainesIso,
   semaineIso,
@@ -32,7 +33,9 @@ import {
   type TypeAncreSerie,
   verifierDensiteSurEmplacement,
 } from '@planif/core';
-import { NOMS_CONFLITS } from '../plan/calculs.ts';
+import { avecDensiteNotee, lirePlantsNotes } from '@planif/core/remplissage';
+import { metresEnCause, NOMS_CONFLITS } from '../plan/calculs.ts';
+import { calculerRemplissage, lirePlants, type DensiteSaisie, type RemplissageCalcule } from './remplissage.ts';
 
 // ── Bibliothèque lue (./donnees.ts) ──────────────────────────────────────────────────────────
 
@@ -323,6 +326,15 @@ export interface EmplacementSaisi {
   readonly id: string;
   /** Texte du champ : mètres sur une planche ; sur une gouttière (T51), nombre de pains occupés. */
   readonly longueur: string;
+  /** T144 : où la culture commence sur la planche (m) ; null ou absent : pas noté. */
+  readonly positionM?: number | null;
+}
+
+/** T144 : ce qui s'enregistre sur un emplacement : mètres ou pains, et la position si elle tient. */
+export interface PlaceCalculee {
+  readonly id: string;
+  readonly quantite: number;
+  readonly positionM: number | null;
 }
 
 export interface Saisie {
@@ -339,10 +351,16 @@ export interface Saisie {
    */
   readonly ancreGardee: DateCalendaire | null;
   readonly emplacements: readonly EmplacementSaisi[];
+  /** T144 : « j'ai 300 plants » : répartis sur `emplacements`, dans leur ordre. Vide : les longueurs saisies. */
+  readonly plants?: string;
+  /** T144 : ce que l'itinéraire ne dit pas (rangs, écartement), pour compter les plants. */
+  readonly densite?: DensiteSaisie;
 }
 
 export interface ContexteCalcul {
   readonly bib: Bibliotheque;
+  /** T144 : ce qui sera pris par ailleurs (lignes précédentes d'une dictée), par emplacement. */
+  readonly enPlus?: ReadonlyMap<string, readonly OccupationLue[]>;
   /** Occupations de la série modifiée : ni en conflit avec elle-même, ni dans sa rotation. */
   readonly exclure: ReadonlySet<string>;
 }
@@ -385,6 +403,10 @@ export interface Calcul {
   readonly saisonId: string | null;
   /** Ce qui manque pour enregistrer, ou null si tout est là. */
   readonly manque: string | null;
+  /** T144 : ce qui s'écrit, un par morceau de planche. */
+  readonly places: readonly PlaceCalculee[];
+  /** T144 : l'aperçu, quand un nombre de plants est donné ; sinon null. */
+  readonly remplissage: RemplissageCalcule | null;
 }
 
 const LIBELLES_BESOINS: Readonly<Record<string, (n: string) => string>> = {
@@ -414,7 +436,8 @@ const nombreOuNul = (v: unknown): number | null => (typeof v === 'number' && Num
 export function entreeBesoins(p: Readonly<Record<string, unknown>>, variete: VarieteLue | undefined): ItineraireBesoins | null {
   const germination = variete?.germination ?? 100;
   const pmgMg = variete?.pmgG === null || variete?.pmgG === undefined ? null : Math.round(variete.pmgG * 1000);
-  const q = p as unknown as ParametresItineraire;
+  // T144 : la densité tapée pour compter les plants complète celle de l'itinéraire.
+  const q = avecDensiteNotee(p) as unknown as ParametresItineraire;
   switch (q.mode) {
     case 'plant_maison':
       return {
@@ -457,8 +480,11 @@ export function besoins(p: Readonly<Record<string, unknown>>, variete: VarieteLu
   try {
     r = besoinsSerie(entree, etendue) as unknown as Readonly<Record<string, unknown>>;
   } catch {
-    return [];
+    r = {};
   }
+  // T144 : semis à la volée, au mètre : les plants dits, que la densité de l'itinéraire ne donne pas.
+  const notes = lirePlantsNotes(p);
+  if (notes?.nombre != null && notes.nombre > notes.sansPlace && !CLES_PLANTS.some((c) => typeof r[c] === 'number')) r = { ...r, plants: notes.nombre - notes.sansPlace };
   const alveoles = nombreOuNul(p.alveolesParPlaque);
   const liste: BesoinAffiche[] = [];
   for (const [cle, v] of Object.entries(r)) {
@@ -483,36 +509,58 @@ function dates(p: Readonly<Record<string, unknown>>, ancre: TypeAncreSerie, date
  * Occupation proposée sur une planche (`quantite` en mètres) ou une gouttière (T51 : `quantite`
  * en pains), telle que T03 la compare aux autres.
  */
-function occupationProposee(planche: PlancheLue, quantite: number, d: DatesSerie): Occupation {
+function occupationProposee(planche: PlancheLue, quantite: number, d: DatesSerie, positionM: number | null, rang: number): Occupation {
   return {
-    id: `proposee-${planche.id}` as Id<'Occupation'>,
+    id: `proposee-${String(rang)}-${planche.id}` as Id<'Occupation'>,
     fermeId: planche.emplacement.fermeId,
     supprimeLe: null,
     emplacementId: planche.emplacement.id,
     occupant: { sorte: 'serie', serieId: 'proposee' as Id<'Serie'> },
     place: planche.sorte === 'gouttiere' ? { unite: 'places', nombrePlaces: quantite } : { unite: 'longueur', longueurM: quantite },
-    positionM: null,
+    positionM,
     prevuDu: d.miseEnPlace,
     prevuAu: d.finRecolte,
     reel: null,
   };
 }
 
-function conflitsSur(ctx: ContexteCalcul, planche: PlancheLue, quantite: number, d: DatesSerie): ConflitAffiche[] {
+/** Tout ce qui occupe une planche, hors la série modifiée ; les lignes précédentes d'une dictée comprises. */
+const occupantsDe = (ctx: ContexteCalcul, id: string): readonly OccupationLue[] => {
+  const siennes = ctx.bib.occupationsPar.get(id) ?? [];
+  const autres = ctx.exclure.size === 0 ? siennes : siennes.filter((o) => !ctx.exclure.has(o.occupation.id));
+  const plus = ctx.enPlus?.get(id);
+  return plus === undefined ? autres : [...autres, ...plus];
+};
+
+/** `memeSerie` : les autres morceaux de la série sur cette planche (T144). */
+function conflitsSur(ctx: ContexteCalcul, planche: PlancheLue, proposee: Occupation, memeSerie: readonly Occupation[]): ConflitAffiche[] {
   const autres = (ctx.bib.occupationsPar.get(planche.id) ?? []).filter((o) => !ctx.exclure.has(o.occupation.id));
-  const proposee = occupationProposee(planche, quantite, d);
-  const trouves = detecterConflits(planche.emplacement, [...autres.map((o) => o.occupation), proposee]);
+  const toutes = [...autres.map((o) => o.occupation), ...memeSerie, proposee];
+  const trouves = detecterConflits(planche.emplacement, toutes);
   const libelles = new Map(autres.map((o) => [o.occupation.id as string, o.libelle]));
   return trouves
     .filter((c) => c.occupations.includes(proposee.id))
     .map((c) => {
       const cultures = c.occupations.filter((id) => id !== proposee.id).map((id) => libelles.get(id) ?? 'Culture');
       const avec = cultures.length === 0 ? '' : ` : ${[...new Set(cultures)].join(', ')}`;
-      return { sorte: c.sorte, emplacementId: planche.id, texte: `${NOMS_CONFLITS[c.sorte]} sur ${planche.code}${avec}` };
+      const metres = metresEnCause(c, planche.emplacement, toutes);
+      return { sorte: c.sorte, emplacementId: planche.id, texte: `${NOMS_CONFLITS[c.sorte]} sur ${planche.code}${avec}${metres === '' ? '' : ` (${metres})`}` };
     });
 }
 
-function alertesSur(ctx: ContexteCalcul, culture: ChoixCulture, planche: PlancheLue, annee: number): AlerteAffichee[] {
+/** Les alertes ne dépendent ni du nombre de plants ni des longueurs : gardées le temps de cette lecture (T144, 240 planches). */
+const alertesGardees = new WeakMap<Bibliotheque, Map<string, readonly AlerteAffichee[]>>();
+function alertesSur(ctx: ContexteCalcul, culture: ChoixCulture, planche: PlancheLue, annee: number): readonly AlerteAffichee[] {
+  if (ctx.exclure.size > 0) return chercherAlertes(ctx, culture, planche, annee);
+  const gardees = alertesGardees.get(ctx.bib) ?? new Map<string, readonly AlerteAffichee[]>();
+  alertesGardees.set(ctx.bib, gardees);
+  const cle = `${culture.especeId}/${planche.id}/${String(annee)}`;
+  const deja = gardees.get(cle) ?? chercherAlertes(ctx, culture, planche, annee);
+  gardees.set(cle, deja);
+  return deja;
+}
+
+function chercherAlertes(ctx: ContexteCalcul, culture: ChoixCulture, planche: PlancheLue, annee: number): AlerteAffichee[] {
   const espece = ctx.bib.especes.find((e) => e.id === culture.especeId);
   if (espece === undefined) return [];
   const famille = ctx.bib.familles.get(espece.familleId);
@@ -578,7 +626,12 @@ export function calculer(ctx: ContexteCalcul, s: Saisie): Calcul {
   const ancreDate = s.ancreGardee ?? lundiDe(s.semaine);
   const d = parametres === null || ancreDate === null ? null : dates(parametres, s.ancre, ancreDate);
   const contenants = enContenants(parametres);
-  const choisis = s.emplacements.map((e) => ({ e, planche: ctx.bib.planches.find((p) => p.id === e.id) }));
+  const parId = planchesParId(ctx.bib);
+  const plants = lirePlants(s.plants);
+  const choisies = plants === null ? [] : [...new Set(s.emplacements.map((e) => e.id))].flatMap((id) => parId.get(id) ?? []);
+  const remplissage = plants === null || Number.isNaN(plants) || d === null || choisies.length === 0 ? null : calculerRemplissage(plants, s.densite ?? {}, parametres, choisies, (id) => occupantsDe(ctx, id), d);
+  const saisis: readonly EmplacementSaisi[] = remplissage === null ? s.emplacements : remplissage.places.map((p) => ({ id: p.id, longueur: String(p.quantite), positionM: p.positionM }));
+  const choisis = saisis.map((e) => ({ e, planche: parId.get(e.id) }));
   // Mètres sur une planche ; pains (entiers) sur une gouttière (T51).
   const quantites = choisis.map(({ e, planche }) => (planche?.sorte === 'gouttiere' ? lirePains(e.longueur) : lireLongueur(e.longueur)));
   const valides = quantites.every((q): q is number => q !== null && q > 0 && q <= 10_000);
@@ -592,19 +645,38 @@ export function calculer(ctx: ContexteCalcul, s: Saisie): Calcul {
 
   const conflits: ConflitAffiche[] = [];
   const alertes: AlerteAffichee[] = [];
+  const positions = choisis.map(({ e }) => e.positionM ?? null);
   if (d !== null) {
     const annee = Number(d.miseEnPlace.slice(0, 4));
+    const proposees = choisis.map(({ planche }, i): Occupation | null => {
+      const q = quantites[i];
+      if (planche === undefined || q == null || q <= 0) return null;
+      // Une position qui ne tient plus dans la planche (longueur changée) n'est plus notée.
+      if (positions[i] != null && Math.round((positions[i] ?? 0) * 100) + Math.round(q * 100) > Math.round(planche.longueurM * 100)) positions[i] = null;
+      return occupationProposee(planche, q, d, positions[i] ?? null, i);
+    });
+    const vues = new Set<string>();
     choisis.forEach(({ planche }, i) => {
       if (planche === undefined) return;
-      const q = quantites[i];
-      if (q !== null && q !== undefined && q > 0) conflits.push(...conflitsSur(ctx, planche, q, d));
-      if (s.culture !== null) alertes.push(...alertesSur(ctx, s.culture, planche, annee));
+      const proposee = proposees[i];
+      // Remplie, une planche n'a pas de conflit : seule la place libre est prise.
+      if (proposee != null && remplissage === null) {
+        const memeSerie = proposees.filter((o): o is Occupation => o !== null && o !== proposee && o.emplacementId === proposee.emplacementId);
+        const siens = conflitsSur(ctx, planche, proposee, memeSerie);
+        // Nouvelle place déjà prise : le conflit se dit, la position ne s'écrit pas : jamais un tronçon posé sur un autre.
+        if (ctx.exclure.size === 0 && siens.some((c) => c.sorte === 'chevauchement')) positions[i] = null;
+        conflits.push(...siens.filter((c) => !conflits.some((x) => x.texte === c.texte)));
+      }
+      if (s.culture !== null && !vues.has(planche.id)) alertes.push(...alertesSur(ctx, s.culture, planche, annee));
+      vues.add(planche.id);
     });
   }
 
   const listeBesoins =
     parametres === null || s.culture === null ? [] : besoins(parametres, variete, contenants ? painsTotal : Math.round(longueurTotale * 100));
-  const nombrePlants = contenants ? (CLES_PLANTS.map((c) => listeBesoins.find((b) => b.cle === c)).find((b) => b !== undefined)?.valeur ?? null) : null;
+  const calcules = contenants ? (CLES_PLANTS.map((c) => listeBesoins.find((b) => b.cle === c)).find((b) => b !== undefined)?.valeur ?? null) : null;
+  // T144 : le nombre dit, pas celui de pains pleins.
+  const nombrePlants = contenants && remplissage !== null && remplissage.plants > 0 ? remplissage.plants : calcules;
   const sortes = choisis.flatMap(({ planche }) => (planche === undefined ? [] : [planche.sorte]));
   const refusee = parametres === null ? null : sorteRefusee(parametres, contenants, sortes);
   const lieu = contenants ? 'gouttière' : 'planche';
@@ -621,6 +693,7 @@ export function calculer(ctx: ContexteCalcul, s: Saisie): Calcul {
             : s.emplacements.length === 0
               ? `Ajoute une ${lieu}.`
               : (refusee ??
+                manqueDesPlants(plants, remplissage) ??
                 (!valides
                   ? contenants
                     ? 'Donne un nombre de pains entier à chaque gouttière.'
@@ -639,7 +712,26 @@ export function calculer(ctx: ContexteCalcul, s: Saisie): Calcul {
     alertes,
     saisonId: saison?.id ?? null,
     manque,
+    places: choisis.map(({ e }, i) => ({ id: e.id, quantite: quantites[i] ?? 0, positionM: positions[i] ?? null })),
+    remplissage,
   };
+}
+
+/** T144 : ce qui empêche d'enregistrer un remplissage. */
+function manqueDesPlants(plants: number | null, r: RemplissageCalcule | null): string | null {
+  if (plants === null) return null;
+  if (Number.isNaN(plants) || r === null) return 'Donne un nombre de plants entier, 1 000 000 au plus.';
+  if (r.manque.length > 0) return r.manque.includes('ecartement') ? 'Donne l’écartement pour compter les plants.' : r.manque.includes('rangs') ? 'Donne le nombre de rangs pour compter les plants.' : 'Donne les plants par pain pour compter.';
+  if (r.places.length === 0) return 'Aucun plant ne rentre sur ces planches à ces dates.';
+  // La série et ses places partent en un seul envoi.
+  return r.places.length >= ECRITURES_MAX_PAR_LOT ? `Trop de planches pour une seule série : ${String(ECRITURES_MAX_PAR_LOT - 1)} au plus. Fais-en deux.` : null;
+}
+
+const index = new WeakMap<Bibliotheque, ReadonlyMap<string, PlancheLue>>();
+export function planchesParId(bib: Bibliotheque): ReadonlyMap<string, PlancheLue> {
+  const fait = index.get(bib) ?? new Map(bib.planches.map((p) => [p.id, p]));
+  index.set(bib, fait);
+  return fait;
 }
 
 /** Assolement local → Assolement de T01 (null si illisible). */

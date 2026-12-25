@@ -153,7 +153,7 @@ async function verifierEmplacementLibre(lire: Lire, fermeId: string, ids: readon
   const marques = ids.map(() => '?').join(', ');
   const n = await compter(
     lire,
-    `SELECT COUNT(*) AS n FROM occupation o
+    `SELECT COUNT(DISTINCT COALESCE(o.serie_id, o.plantation_id)) AS n FROM occupation o
        LEFT JOIN serie s ON s.id = o.serie_id
        LEFT JOIN plantation p ON p.id = o.plantation_id
      WHERE o.ferme_id = ? AND o.emplacement_id IN (${marques}) AND o.supprime_le IS NULL
@@ -219,7 +219,7 @@ export async function avertissementSaison(ctx: ContexteParcellaire, id: string, 
 export async function avertissementHorsService(ctx: ContexteParcellaire, id: string): Promise<string | null> {
   const n = await compter(
     (sql, p) => ctx.porte.lire(sql, p),
-    `SELECT COUNT(*) AS n FROM occupation o
+    `SELECT COUNT(DISTINCT COALESCE(o.serie_id, o.plantation_id)) AS n FROM occupation o
        LEFT JOIN serie s ON s.id = o.serie_id
        LEFT JOIN plantation p ON p.id = o.plantation_id
      WHERE o.ferme_id = ? AND o.emplacement_id = ? AND o.supprime_le IS NULL
