@@ -5,7 +5,7 @@
  */
 import { jourAbsolu } from '../dates/index.ts';
 import type { DateCalendaire } from '../dates/index.ts';
-import { BORNES_CONTENANTS } from '../domaine/densite.ts';
+import { BORNES_CONTENANTS, painsParDefaut } from '../domaine/densite.ts';
 import type { Emplacement, Occupation } from '../domaine/index.ts';
 import { centimetres, debutCertain, periodeOccupation } from '../planification/occupations.ts';
 
@@ -103,6 +103,56 @@ export function preparerDeclarationHorsSol({ emplacements, pains, occupations, a
     converties.push(...r);
   }
   return { ok: true, emplacements: planches, occupations: converties };
+}
+
+// ── Le chemin inverse : une gouttière cultivée redevient une planche ─────────────────────────
+
+export interface MetresConnus {
+  readonly longueurM: number;
+  readonly positionM: number | null;
+}
+
+export interface RetourEnPlanche {
+  /** Gouttières à rendre planches, ou planches déjà cultivées en pains. */
+  readonly emplacements: readonly Emplacement[];
+  /** Les mètres d'avant la déclaration, par id d'occupation, quand ils sont connus et que ses pains n'ont pas changé. */
+  readonly metresConnus: Readonly<Record<string, MetresConnus>>;
+  readonly occupations: readonly Occupation[];
+  readonly aujourdhui: string;
+}
+
+export type RetourPrepare = { readonly ok: true; readonly occupations: readonly { readonly id: string; readonly longueurM: number; readonly positionM: number | null }[] } | { readonly ok: false; readonly message: string };
+
+/** Pains → mètres, en cours et à venir ; les passées restent en pains. Contrat : ./retour.test.ts. */
+export function preparerRetourEnPlanche({ emplacements, metresConnus, occupations, aujourdhui }: RetourEnPlanche): RetourPrepare {
+  const rendues: { id: string; longueurM: number; positionM: number | null }[] = [];
+  for (const e of emplacements) {
+    const longueur = centimetres(e.longueurM);
+    const siennes = occupations.filter((o) => o.emplacementId === e.id && occupationACourir(o, aujourdhui));
+    const parts = siennes.map((o): Part => {
+      const commun = { id: o.id, debut: jour(debutCertain(o)), fin: jour(periodeOccupation(o).au), reste: 0 };
+      return o.place.unite === 'places' ? { ...commun, cm: null, places: o.place.nombrePlaces } : { ...commun, cm: centimetres(o.place.longueurM), places: 0 };
+    });
+    const portes = maximum(parts, (p) => p.places);
+    const pains = e.sorte === 'gouttiere' ? e.nombrePains : Math.max(painsParDefaut(e.longueurM), portes);
+    if (!(longueur > 0) || portes > pains) return { ok: false, message: `${e.code} porte plus de cultures qu’elle n’a de pains : corrigez les séries qui se gênent, puis recommencez.` };
+    const enCm = (connus: boolean): Part[] =>
+      parts.map((p) => {
+        const connue = connus ? metresConnus[p.id]?.longueurM : undefined;
+        return { ...p, cm: p.cm ?? (connue === undefined ? Math.max(1, Math.floor((p.places * longueur) / pains)) : centimetres(connue)) };
+      });
+    let [converties, repris] = [enCm(true), true];
+    if (maximum(converties, (p) => p.cm ?? 0) > longueur) [converties, repris] = [enCm(false), false];
+    if (maximum(converties, (p) => p.cm ?? 0) > longueur) return { ok: false, message: `${e.code} n’est pas assez longue pour les cultures qui y sont en même temps.` };
+    rendues.push(...converties.filter((p) => p.places > 0).map((p) => ({ id: p.id, longueurM: (p.cm ?? 0) / 100, positionM: repris ? (metresConnus[p.id]?.positionM ?? null) : null })));
+  }
+  return { ok: true, occupations: rendues };
+}
+
+/** Planches et rangs cultivés en pains : une occupation en cours ou à venir s'y lirait « 0 m ». */
+export function planchesEnPains(emplacements: readonly Emplacement[], occupations: readonly Occupation[], aujourdhui: string): readonly string[] {
+  const enPains = new Set<string>(occupations.filter((o) => o.place.unite === 'places' && occupationACourir(o, aujourdhui)).map((o) => o.emplacementId));
+  return emplacements.filter((e) => e.sorte !== 'gouttiere' && enPains.has(e.id)).map((e) => e.id);
 }
 
 /** Règle 5 : les gouttières cultivées sans places (une occupation en cours ou à venir encore en mètres). */

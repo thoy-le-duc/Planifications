@@ -1,10 +1,10 @@
 /**
  * T152 — planche cultivée passée en gouttière. Contrat : planche-en-gouttiere.integration.test.ts.
  *
- * Garde-fou de fin de lot : aucune écriture ne LAISSE une gouttière avec, en cours ou à venir, une
- * occupation comptée en mètres. Seul ce que le lot fait naître est refusé : chaque écriture note ici ce
- * qu'elle a pu créer, et l'état final est relu une fois tout le lot écrit, quel que soit son ordre. Une
- * gouttière qui était déjà dans ce cas n'est ni corrigée ni bloquée.
+ * Garde-fou de fin de lot : aucune écriture ne LAISSE, en cours ou à venir, une occupation comptée en
+ * mètres sur une gouttière, ni en pains sur une planche ou un rang. Seul ce que le lot fait naître est refusé : chaque écriture note ici ce
+ * qu'elle a pu créer, et l'état final est relu une fois tout le lot écrit, quel que soit son ordre. Un
+ * emplacement qui était déjà dans ce cas n'est ni corrigé ni bloqué.
  *
  * La même fin de lot juge les occupations qui changent d'unité sur place (mètres ↔ pains) : avec leur
  * emplacement, c'est la déclaration ou son annulation, réservées au gérant ; et l'occupation d'une
@@ -23,20 +23,29 @@ interface Note {
 
 /** Ce que le lot a écrit et qui se vérifie à sa fin. Clés : ids. */
 export interface SuiviHorsSol {
-  /** Emplacements devenus gouttières, ou gouttières rétablies. */
-  readonly gouttieres: Map<string, Note>;
+  /** Emplacements qui changent d'unité, créés ou rétablis. */
+  readonly emplacements: Map<string, Note>;
   /** Emplacements passés en gouttière, ou qui ont cessé d'en être. */
   readonly sortes: Set<string>;
-  /** Occupations qui n'étaient pas, avant, en mètres en cours ou à venir sur ce même emplacement. */
+  /** Occupations qui n'étaient pas déjà, en cours ou à venir, dans cette unité sur ce même emplacement. */
   readonly occupations: Map<string, Note>;
   /** Occupations passées de mètres en pains, ou l'inverse, sur le même emplacement. */
   readonly unites: Map<string, Note>;
 }
-export const aucunHorsSol = (): SuiviHorsSol => ({ gouttieres: new Map(), sortes: new Set(), occupations: new Map(), unites: new Map() });
+export const aucunHorsSol = (): SuiviHorsSol => ({ emplacements: new Map(), sortes: new Set(), occupations: new Map(), unites: new Map() });
 
 const PRECISION_SEUL_LE_GERANT_HORS_SOL = 'seul le gérant peut déclarer une planche cultivée hors-sol, ou revenir en arrière';
 export const PRECISION_PLACE_DE_PLANTATION = 'la place d’une plantation ne change pas : elle s’arrache, ou s’annule';
-const precisionSansPlaces = (code: string): string => `la gouttière ${code.slice(0, 24)} porterait une culture comptée en mètres : déclarez-la hors-sol, avec ses pains, depuis la fiche de la planche`;
+/** L'emplacement a changé de sorte, ses cultures non : l'emplacement reste ce qu'il était. */
+const precisionSorte = (code: string, gouttiere: boolean): string =>
+  gouttiere
+    ? `la gouttière ${code} porterait une culture comptée en mètres : déclarez-la hors-sol, avec ses pains, depuis la fiche de la planche`
+    : `la planche ${code} porterait une culture comptée en pains : repassez-la en planche dans « Ma ferme », appli à jour`;
+/** Une culture créée, déplacée ou rouverte dans la mauvaise unité. Un vieux téléphone la lit aussi : un geste qu'il peut faire. */
+const precisionCulture = (code: string, gouttiere: boolean): string =>
+  gouttiere
+    ? `la gouttière ${code} se compte en pains, pas en mètres : mettez l’appli à jour, puis demandez au gérant de recommencer`
+    : `la planche ${code} se compte en mètres, pas en pains : mettez l’appli à jour, puis demandez au gérant de recommencer`;
 
 const invalide = (precision: string, fermeId: string): Refus => ({ motif: 'ecriture_invalide', precision, fermeId });
 const active = (l: Ligne): boolean => l.supprime_le == null;
@@ -44,9 +53,9 @@ const active = (l: Ligne): boolean => l.supprime_le == null;
 /** Après l'écriture d'un emplacement (`avant` : null à la création). */
 export function noterEmplacement(suivi: SuiviHorsSol, l: Ligne, avant: Ligne | null, note: Note): void {
   const id = String(l.id);
-  const [apres, etait] = [l.sorte === 'gouttiere', avant?.sorte === 'gouttiere'];
-  if (avant !== null && apres !== etait) suivi.sortes.add(id);
-  if (apres && active(l) && !(etait && avant !== null && active(avant))) suivi.gouttieres.set(id, note);
+  const change = avant !== null && (l.sorte === 'gouttiere') !== (avant.sorte === 'gouttiere');
+  if (change) suivi.sortes.add(id);
+  if (active(l) && (change || avant === null || !active(avant))) suivi.emplacements.set(id, note);
 }
 
 /** L'occupation finit-elle après `jour` ? Le réel prime sur le prévu, comme dans le cœur. */
@@ -57,8 +66,9 @@ const enMetres = (l: Ligne): boolean => l.longueur_m != null;
 export function noterOccupation(suivi: SuiviHorsSol, l: Ligne, avant: Ligne | null, jour: string, note: Note): void {
   const id = String(l.id);
   const surPlace = avant !== null && avant.emplacement_id === l.emplacement_id;
-  if (surPlace && enMetres(avant) !== enMetres(l)) suivi.unites.set(id, note);
-  if (!(surPlace && active(avant) && enMetres(avant) && aCourir(avant, jour))) suivi.occupations.set(id, note);
+  const memeUnite = avant !== null && enMetres(avant) === enMetres(l);
+  if (surPlace && !memeUnite) suivi.unites.set(id, note);
+  if (!(surPlace && memeUnite && active(avant) && aCourir(avant, jour))) suivi.occupations.set(id, note);
 }
 
 /** L'occupation d'une plantation passe-t-elle de mètres en pains ou l'inverse, sur la même planche ? Jugé en fin de lot. */
@@ -69,44 +79,47 @@ export function changeDUnite(avant: Ligne, recu: Ligne): boolean {
 
 /** Fin de lot : null si tout va bien, sinon l'écriture fautive et le refus. `jour` : celui du serveur. */
 export async function verifierHorsSolFinDeLot(tx: TransactionDb, suivi: SuiviHorsSol, gerees: ReadonlySet<string>, jour: string): Promise<{ readonly index: number; readonly refus: Refus } | null> {
+  const refuser = (note: Note, precision: string) => ({ index: note.index, refus: invalide(precision, note.fermeId) });
   if (suivi.unites.size > 0) {
-    const r = await tx.execute<{ id: string; emplacement_id: string; de_plantation: boolean; en_places: boolean; gouttiere: boolean }>(
+    const r = await tx.execute<{ id: string; emplacement_id: string; de_plantation: boolean; accordee: boolean }>(
       sql`SELECT o.id::text AS id, o.emplacement_id::text AS emplacement_id, o.plantation_id IS NOT NULL AS de_plantation,
-                 o.nombre_places IS NOT NULL AS en_places, e.sorte = 'gouttiere' AS gouttiere
+                 (o.nombre_places IS NOT NULL) = (e.sorte = 'gouttiere') AS accordee
           FROM occupation o JOIN emplacement e ON e.id = o.emplacement_id AND e.ferme_id = o.ferme_id
           WHERE o.id = ANY(${sql.param([...suivi.unites.keys()])}::uuid[]) ORDER BY o.id`,
     );
     for (const o of r.rows) {
       const note = suivi.unites.get(o.id);
       if (note === undefined) continue;
-      const declaree = suivi.sortes.has(o.emplacement_id);
-      // Une gouttière déjà en défaut se corrige sans changer de sorte ; une planche ne se rend aux mètres qu'en cessant d'être gouttière.
-      if (o.de_plantation && (o.en_places !== o.gouttiere || (!o.en_places && !declaree))) return { index: note.index, refus: invalide(PRECISION_PLACE_DE_PLANTATION, note.fermeId) };
-      if ((declaree || o.de_plantation) && !gerees.has(note.fermeId)) return { index: note.index, refus: invalide(PRECISION_SEUL_LE_GERANT_HORS_SOL, note.fermeId) };
+      // Une pérenne ne change d'unité que pour prendre celle de sa planche.
+      if (o.de_plantation && !o.accordee) return refuser(note, PRECISION_PLACE_DE_PLANTATION);
+      if ((suivi.sortes.has(o.emplacement_id) || o.de_plantation) && !gerees.has(note.fermeId)) return refuser(note, PRECISION_SEUL_LE_GERANT_HORS_SOL);
     }
   }
-  // De même en deux envois : une planche cultivée ne devient gouttière que par le gérant.
-  const devenues = [...suivi.gouttieres].filter(([id, note]) => suivi.sortes.has(id) && !gerees.has(note.fermeId));
-  if (devenues.length > 0) {
+  // De même en deux envois : un emplacement cultivé ne change d'unité que par le gérant.
+  const changes = [...suivi.emplacements].filter(([id, note]) => suivi.sortes.has(id) && !gerees.has(note.fermeId)).map(([id]) => id);
+  if (changes.length > 0) {
     const r = await tx.execute<{ id: string }>(
       sql`SELECT o.emplacement_id::text AS id FROM occupation o
-          WHERE o.emplacement_id = ANY(${sql.param(devenues.map(([id]) => id))}::uuid[]) AND o.supprime_le IS NULL AND COALESCE(o.reel_au, o.prevu_au) > ${jour}::date
+          WHERE o.emplacement_id = ANY(${sql.param(changes)}::uuid[]) AND o.supprime_le IS NULL AND COALESCE(o.reel_au, o.prevu_au) > ${jour}::date
           ORDER BY o.emplacement_id LIMIT 1`,
     );
-    const note = suivi.gouttieres.get(r.rows[0]?.id ?? '');
-    if (note !== undefined) return { index: note.index, refus: invalide(PRECISION_SEUL_LE_GERANT_HORS_SOL, note.fermeId) };
+    const note = suivi.emplacements.get(r.rows[0]?.id ?? '');
+    if (note !== undefined) return refuser(note, PRECISION_SEUL_LE_GERANT_HORS_SOL);
   }
-  if (suivi.gouttieres.size === 0 && suivi.occupations.size === 0) return null;
-  const r = await tx.execute<{ id: string; emplacement_id: string; code: string }>(
-    sql`SELECT o.id::text AS id, o.emplacement_id::text AS emplacement_id, e.code
+  if (suivi.emplacements.size === 0 && suivi.occupations.size === 0) return null;
+  const r = await tx.execute<{ id: string; emplacement_id: string; code: string; gouttiere: boolean }>(
+    sql`SELECT o.id::text AS id, o.emplacement_id::text AS emplacement_id, e.code, e.sorte = 'gouttiere' AS gouttiere
         FROM occupation o JOIN emplacement e ON e.id = o.emplacement_id AND e.ferme_id = o.ferme_id
-        WHERE (o.id = ANY(${sql.param([...suivi.occupations.keys()])}::uuid[]) OR o.emplacement_id = ANY(${sql.param([...suivi.gouttieres.keys()])}::uuid[]))
-          AND e.sorte = 'gouttiere' AND e.supprime_le IS NULL
-          AND o.supprime_le IS NULL AND o.longueur_m IS NOT NULL AND COALESCE(o.reel_au, o.prevu_au) > ${jour}::date
+        WHERE (o.id = ANY(${sql.param([...suivi.occupations.keys()])}::uuid[]) OR o.emplacement_id = ANY(${sql.param([...suivi.emplacements.keys()])}::uuid[]))
+          AND (e.sorte = 'gouttiere') = (o.longueur_m IS NOT NULL) AND e.supprime_le IS NULL
+          AND o.supprime_le IS NULL AND COALESCE(o.reel_au, o.prevu_au) > ${jour}::date
         ORDER BY e.code, o.id LIMIT 1`,
   );
   const [fautive] = r.rows;
   if (fautive === undefined) return null;
-  const note = suivi.gouttieres.get(fautive.emplacement_id) ?? suivi.occupations.get(fautive.id);
-  return note === undefined ? null : { index: note.index, refus: invalide(precisionSansPlaces(fautive.code), note.fermeId) };
+  const emplacement = suivi.emplacements.get(fautive.emplacement_id);
+  const note = emplacement ?? suivi.occupations.get(fautive.id);
+  if (note === undefined) return null;
+  const code = fautive.code.slice(0, 24);
+  return refuser(note, (emplacement === undefined ? precisionCulture : precisionSorte)(code, fautive.gouttiere));
 }
