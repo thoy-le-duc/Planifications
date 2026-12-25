@@ -131,6 +131,8 @@ const COMMANDES_AVANT_T45: readonly string[] = [
   'pnpm build:demo',
   'pnpm e2e:demo',
   'pnpm e2e:synchro',
+  // T153 : tri des changements (documentation seule : ni e2e ni mesures), dans les jobs concernés.
+  'node scripts/tri-changements.ts',
 ];
 
 const ACTIONS_AVANT_T45: readonly string[] = ['actions/checkout@v7', 'pnpm/action-setup@v6', 'actions/setup-node@v7'];
