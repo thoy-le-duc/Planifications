@@ -324,6 +324,20 @@ type OrigineFeuille =
   /** T11e : la carte d'alerte ; le focus lui revient (la planche en retard est souvent hors de vue). */
   | { readonly sorte: 'alerte' };
 
+/** Le même détail d'après ces lignes ; null : sa culture, ou son conflit, n'y est plus. */
+function relireDetail(detail: Detail, lignes: readonly LignePlan[]): Detail | null {
+  for (const ligne of lignes) {
+    if (ligne.sorte !== 'emplacement') continue;
+    if (detail.sorte === 'conflits') {
+      if (ligne.id === detail.ligne.id) return ligne.conflits.length === 0 ? null : { sorte: 'conflits', ligne };
+      continue;
+    }
+    const barre = ligne.barres.find((x) => x.occupationId === detail.barre.occupationId);
+    if (barre !== undefined) return { sorte: 'serie', ligne, barre };
+  }
+  return null;
+}
+
 /** Élément qui reçoit le focus à la fermeture : la barre ou l'étiquette, sinon la ligne, sinon la grille. */
 function cibleDuFocus(grille: HTMLElement, origine: OrigineFeuille): HTMLElement {
   if (origine.sorte === 'alerte') return grille.closest('.plan')?.querySelector<HTMLElement>('[data-testid="plan-alerte"]') ?? grille;
@@ -344,7 +358,8 @@ const metresDits = (conflits: readonly ConflitPlan[]): string => {
 const cleConflit = (c: ConflitPlan) => `${c.sorte}-${c.du}-${c.occupations.join('-')}`;
 
 /** Feuille en bas de l'écran : titre, contenu, un seul bouton « Fermer » (Échap ferme aussi). */
-function Feuille({ titre, surFermer, actions, children }: { readonly titre: string; readonly surFermer: () => void; readonly actions?: ReactNode; readonly children: ReactNode }) {
+/** `avis` : une phrase en tête, annoncée au lecteur d'écran quand elle arrive (sa zone est toujours là). */
+function Feuille({ titre, avis = '', surFermer, actions, children }: { readonly titre: string; readonly avis?: string; readonly surFermer: () => void; readonly actions?: ReactNode; readonly children: ReactNode }) {
   const idTitre = useId();
   const fermer = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -361,6 +376,9 @@ function Feuille({ titre, surFermer, actions, children }: { readonly titre: stri
     <div className="plan-voile">
       <div role="dialog" aria-modal="true" aria-labelledby={idTitre} className="plan-detail">
         <h2 id={idTitre}>{titre}</h2>
+        <p role="status" className="plan-avis">
+          {avis}
+        </p>
         {children}
         {actions}
         <button ref={fermer} type="button" className="plan-fermer" onClick={surFermer}>
@@ -392,6 +410,8 @@ function Action({ surTap, children }: { readonly surTap: (() => void) | null; re
 interface ProprietesDetailSerie {
   readonly ligne: LigneEmplacementPlan;
   readonly barre: BarrePlan;
+  /** T160 : n'est plus au plan depuis l'ouverture du détail. */
+  readonly disparue: boolean;
   readonly surFermer: () => void;
   /** T11g/T11h : null tant que l'instantané est affiché : pas de « Modifier ». */
   readonly surModifier: ((serieId: string) => void) | null;
@@ -405,7 +425,7 @@ interface ProprietesDetailSerie {
  * Détail d'une barre. Une série se modifie (T12, « Modifier la série ») ; une plantation (T142 : saisie
  * par « Culture pérenne ») se corrige, s'arrache (T154) ou se supprime ; une couverture reste en lecture seule.
  */
-function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, confirmerSuppression }: ProprietesDetailSerie) {
+function DetailSerie({ ligne, barre, disparue, surFermer, surModifier, surGerer, confirmerSuppression }: ProprietesDetailSerie) {
   const conflits = ligne.conflits.filter((c) => c.occupations.includes(barre.occupationId));
   const nature = barre.serieId !== null ? 'Série' : barre.plantationId !== null ? 'Plantation' : 'Couverture';
   const serieId = barre.serieId;
@@ -459,7 +479,7 @@ function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, confirmer
       </>
     );
   return (
-    <Feuille titre={barre.plantationId === null ? 'Détail de la série' : 'Détail de la plantation'} surFermer={surFermer} actions={actions}>
+    <Feuille titre={barre.plantationId === null ? 'Détail de la série' : 'Détail de la plantation'} avis={disparue ? 'Cette culture n’est plus au plan : supprimée ou déplacée ailleurs.' : ''} surFermer={surFermer} actions={actions}>
       <p className="plan-detail-culture">{barre.libelle}</p>
       <dl>
         <dt>Emplacement</dt>
@@ -497,10 +517,10 @@ function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, confirmer
 const nomPlantation = (b: BarrePlan): string => (b.plantee === undefined ? b.libelle : `${b.libelle}, ${b.plantee}`);
 
 /** Tous les conflits d'une planche, noms longs (cultures en cause), dans l'ordre de T03. */
-function DetailConflits({ ligne, surFermer }: { readonly ligne: LigneEmplacementPlan; readonly surFermer: () => void }) {
+function DetailConflits({ ligne, disparus, surFermer }: { readonly ligne: LigneEmplacementPlan; readonly disparus: boolean; readonly surFermer: () => void }) {
   const n = ligne.conflits.length;
   return (
-    <Feuille titre={`Conflits de ${ligne.code}`} surFermer={surFermer}>
+    <Feuille titre={`Conflits de ${ligne.code}`} avis={disparus ? 'Plus aucun conflit sur cette planche.' : ''} surFermer={surFermer}>
       <p className="plan-detail-culture">
         {String(n)} conflit{n > 1 ? 's' : ''} sur cette planche
       </p>
@@ -1043,6 +1063,13 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     origine.current = null;
     if (o !== null && grille.current !== null) cibleDuFocus(grille.current, o).focus({ preventScroll: true });
   }, [detail]);
+  /** T160 : le détail fermé de lui-même (sa culture a quitté le plan) : dit au lecteur d'écran, et le focus revient de même. */
+  const [disparu, setDisparu] = useState<Detail | null>(null);
+  useLayoutEffect(() => {
+    if (disparu === null || grille.current === null || document.activeElement !== document.body) return;
+    cibleDuFocus(grille.current, origine.current ?? { sorte: 'alerte' }).focus({ preventScroll: true });
+    origine.current = null;
+  }, [disparu]);
   const modifierSerie = useCallback((serieId: string) => {
     setDetail(null);
     setFormulaire({ sorte: 'modification', serieId });
@@ -1215,23 +1242,23 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   }, [zonesPlan]);
 
   // T154 : le détail ouvert suit le plan relu (une correction à l'instant, une synchro), jamais une barre d'avant.
-  const detailRelu = useMemo((): Detail | null => {
-    const ligne = detail === null ? undefined : plan?.lignes.find((l): l is LigneEmplacementPlan => l.sorte === 'emplacement' && l.id === detail.ligne.id);
-    if (detail === null || ligne === undefined) return null;
-    if (detail.sorte === 'conflits') return ligne.conflits.length === 0 ? null : { sorte: 'conflits', ligne };
-    const barre = ligne.barres.find((x) => x.occupationId === detail.barre.occupationId);
-    return barre === undefined ? null : { sorte: 'serie', ligne, barre };
-  }, [detail, plan]);
+  // T160 : une culture se suit par son identifiant : déplacée sur une autre planche, son détail l'y suit.
+  const detailRelu = useMemo(() => (detail === null || plan === null ? null : relireDetail(detail, plan.lignes)), [detail, plan]);
   const detailMontre = detailRelu ?? detail;
   // T11h, T160 : ouvert sur l'instantané, le détail reste ouvert quand le plan relu arrive, et le suit. Il ne se ferme
   // que si la culture (ou le conflit) n'y est plus : le début du plan ne le dit que pour ses planches, le plan complet tranche.
   const [departInstantane, setDepartInstantane] = useState(surInstantane);
   if (departInstantane && lu?.complet === true) {
     setDepartInstantane(false);
-    if (detailRelu === null) setDetail(null);
+    if (detail !== null && detailRelu === null) {
+      setDetail(null);
+      setDisparu(detail);
+    }
   }
-  /** Rien ne s'écrit d'après une barre de l'instantané pas encore relue. */
-  const detailFige = lectureSeule || (detailRelu === null && lu?.complet !== true);
+  // Disparue ensuite (synchro), elle ne se ferme pas sous les yeux de qui la lit : la feuille le dit (T11b, T160).
+  const plusAuPlan = detail !== null && detailRelu === null && lu?.complet === true;
+  /** Rien ne s'écrit d'après une barre de l'instantané pas encore relue, ou qui n'est plus au plan. */
+  const detailFige = lectureSeule || detailRelu === null;
   const gerer = (barre: BarrePlan, action: ActionPlantation): void => {
     if (barre.plantationId !== null) setAGerer({ plantationId: barre.plantationId, action });
   };
@@ -1432,8 +1459,11 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
         </div>
       )}
       {!en3d && alerte !== null && <CarteAlerte alerte={alerte} aujourdhui={jour} surOuvrir={surAlerte} />}
-      {detailMontre?.sorte === 'serie' && <DetailSerie ligne={detailMontre.ligne} barre={detailMontre.barre} surFermer={fermerDetail} surModifier={detailFige ? null : modifierSerie} surGerer={detailFige ? null : gerer} confirmerSuppression={detailFige ? null : confirmerSuppression} />}
-      {detailMontre?.sorte === 'conflits' && <DetailConflits ligne={detailMontre.ligne} surFermer={fermerDetail} />}
+      <p aria-live="polite" className="plan-annonce">
+        {disparu === null ? '' : disparu.sorte === 'serie' ? `${disparu.barre.libelle}, ${disparu.ligne.code} : cette culture n’est plus au plan.` : `${disparu.ligne.code} : plus aucun conflit.`}
+      </p>
+      {detailMontre?.sorte === 'serie' && <DetailSerie ligne={detailMontre.ligne} barre={detailMontre.barre} disparue={plusAuPlan} surFermer={fermerDetail} surModifier={detailFige ? null : modifierSerie} surGerer={detailFige ? null : gerer} confirmerSuppression={detailFige ? null : confirmerSuppression} />}
+      {detailMontre?.sorte === 'conflits' && <DetailConflits ligne={detailMontre.ligne} disparus={plusAuPlan} surFermer={fermerDetail} />}
       {formulaire !== null && porte !== null && (
         <Suspense fallback={null}>
           <FormulaireSerie porte={porte} fermeId={fermeId} depart={formulaire} aujourdhui={() => jour} surFermer={fermerFormulaire} surEnregistree={surEnregistree} />
