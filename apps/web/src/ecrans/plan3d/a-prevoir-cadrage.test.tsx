@@ -7,7 +7,7 @@
  * jusqu'à 60 px. Trois planches de 30 m, éloignées de 60 m. Après le vol, les quatre coins de
  * chacune tombent dans 0…393 × 60…330.
  */
-import { act, createElement } from 'react';
+import { act, createElement, Fragment, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BoxGeometry } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -56,6 +56,11 @@ interface Ouvert {
   readonly toile: HTMLCanvasElement;
   readonly toucher: (testid: string) => Promise<void>;
   readonly changerDeMois: (semaine: number) => Promise<void>;
+  /**
+   * T177 : un nouveau rendu de l'écran, hors `act`, et le doigt qui tape avant que React ait passé
+   * les effets de ce rendu : au téléphone lent, la scène se redessine encore quand on touche le bouton.
+   */
+  readonly toucherPendantUnRendu: (testid: string) => Promise<void>;
   readonly fermer: () => void;
 }
 
@@ -94,15 +99,30 @@ async function monter({ aPied = false, hauteurPanneau = 390, lecture }: { aPied?
   const vols: ((depart: Pose) => Pose)[] = [];
   const conteneur = document.createElement('div');
   const racine = createRoot(conteneur);
+  let aTaper: string | null = null;
+  /** Posé après l'écran : son effet de mise en page passe au milieu du rendu, avant les effets différés de l'écran. */
+  function Doigt(): null {
+    useLayoutEffect(() => {
+      const testid = aTaper;
+      aTaper = null;
+      if (testid !== null) conteneur.querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)?.click();
+    });
+    return null;
+  }
+  const ecran = (semaine: number) =>
+    createElement(
+      Fragment,
+      null,
+      createElement(Temps3d, {
+        porte, fermeId: FERME, plan: plan2, semaine, surSemaine: () => undefined, saisons: [], surVoirSaison: () => undefined,
+        volumes, champDegres: CHAMP, toileRef: { current: toile }, piloteRef: { current: (g: (depart: Pose) => Pose) => vols.push(g) },
+        forme: () => new BoxGeometry(), surMarquage: () => undefined,
+      }),
+      createElement(Doigt),
+    );
   const rendre = async (semaine: number): Promise<void> => {
     await act(async () => {
-      racine.render(
-        createElement(Temps3d, {
-          porte, fermeId: FERME, plan: plan2, semaine, surSemaine: () => undefined, saisons: [], surVoirSaison: () => undefined,
-          volumes, champDegres: CHAMP, toileRef: { current: toile }, piloteRef: { current: (g: (depart: Pose) => Pose) => vols.push(g) },
-          forme: () => new BoxGeometry(), surMarquage: () => undefined,
-        }),
-      );
+      racine.render(ecran(semaine));
       await Promise.resolve();
     });
   };
@@ -111,6 +131,16 @@ async function monter({ aPied = false, hauteurPanneau = 390, lecture }: { aPied?
     vols,
     toile,
     changerDeMois: rendre,
+    toucherPendantUnRendu: async (testid) => {
+      const global = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      global.IS_REACT_ACT_ENVIRONMENT = false;
+      aTaper = testid;
+      racine.render(ecran(0));
+      await vi.waitFor(() => {
+        expect(aTaper).toBeNull();
+      });
+      global.IS_REACT_ACT_ENVIRONMENT = true;
+    },
     toucher: async (testid) => {
       await act(async () => {
         conteneur.querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)?.click();
@@ -221,6 +251,15 @@ describe('T131 : ouvrir « À prévoir » cadre les planches marquées', () => {
     const avant = o.vols.length;
     await o.changerDeMois(0);
     expect(o.vols.length, 'aucun vol panneau fermé').toBe(avant);
+    o.fermer();
+  });
+
+  it('T177 : tapé pendant que l’écran se redessine (téléphone lent), le recadrage n’est pas perdu', async () => {
+    telephone(true);
+    const o = await monter();
+    await o.toucherPendantUnRendu('ouvrir-a-prevoir');
+    await marquees(o, '3');
+    expect(o.vols).toHaveLength(1);
     o.fermer();
   });
 });
