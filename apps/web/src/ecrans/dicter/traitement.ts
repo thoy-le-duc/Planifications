@@ -7,7 +7,7 @@
  * plusieurs cultures attend « au total » ou « pour chaque culture ».
  */
 import { avertissementDose, dateRecolteAutorisee, enVigueurDesTraitements, interdictionRecolte, jourMois, repartirQuantite, surfaceEmplacements, type DateCalendaire, type TraitementLu } from '@planif/core';
-import { associerDoses, cleNom, contenantsDits, dateDeLaPhrase, dosesSansUnite, dureesDites, entendu, equipementsDits, estSaisie, estSurface, Lecture, lemme, lieuxParProduit, memeQuantite, motsDe, naturesDites, nomsNonRepris, numeroPlanche, partiesDites, partiesProduit, partoutDit, planchesDansPhrase, plate, proches, quantitesDites, rapprocherNom, uniteDite, zoneEntendue, zonesEntendues, type ActionProposee, type DateDePhrase, type Geste, type Mention, type ProblemeDictee, type QuantiteDite } from '@planif/core/dictee';
+import { associerDoses, cleNom, contenantsDits, dateDeLaPhrase, dosesSansUnite, dureesDites, entendu, equipementsDits, estSaisie, estSurface, Lecture, lemme, lieuxParProduit, memeQuantite, motsDe, naturesDites, nomsNonRepris, numeroPlanche, partiesDites, partiesProduit, partoutDit, planchesDansPhrase, plate, proches, quantitesDites, rapprocherNom, uniteDite, vannesDites, zoneEntendue, zonesEntendues, type ActionProposee, type DateDePhrase, type Geste, type Mention, type ProblemeDictee, type QuantiteDite } from '@planif/core/dictee';
 import type { UsageEphy } from '@planif/core/ephy';
 import type { CultureEnPlace, ProduitUtilisable, SaisieDuTraitement } from '../aujourdhui/traitement/donnees.ts';
 import { darPropose, enFrancais, ephyInconnu, libelleProduit, lireJours, lireNombre, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
@@ -158,6 +158,11 @@ export function lectureDe(phrase: string, actions: readonly ActionProposee[]): L
   }
   if (presents.has('abri')) for (const e of equipementsDits(phrase)) lecture.ancrer('abri', e.debut, true);
   if (presents.has('irriguer')) for (const m of plate(phrase).matchAll(/(?<!\p{L})(?:vannes?|electrovannes?|secteurs?|v\d+)(?!\p{L})/gu)) lecture.ancrer('irriguer', m.index, true);
+  // « 20 minutes sur la 12 » : une vanne et une durée, sans verbe.
+  if (presents.has('irriguer')) {
+    const durees = dureesDites(phrase);
+    for (const v of vannesDites(phrase, [])) if (lecture.clauses.some((c) => v.debut >= c.debut && v.debut < c.fin && durees.some((x) => x.debut >= c.debut && x.debut < c.fin))) lecture.ancrer('irriguer', v.debut);
+  }
   if (presents.has('observer')) {
     // « Traité au Success 4, thrips » : le ravageur visé, pas une observation.
     const vues = [...plate(phrase).matchAll(/\p{L}+/gu)].filter((m) => naturesDites(m[0]).size > 0 && lecture.gesteA(m.index, false) !== 'traiter');

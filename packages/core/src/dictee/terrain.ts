@@ -54,7 +54,7 @@ export interface VanneDite extends Etendue {
 }
 
 /** Après « la 12 » : rien, un nombre, ou un mot qui n'en fait pas « les 2 serres ». */
-const SUITE_NUE = /^(?:\s*$|\s*[,.;:!?]|\s*(?:\d|et |puis |pendant |durant |ce |cet |cette |hier|avant|aujourd|pour |en |avec |de |du |sur |dans |a |au |cinq|dix|quinze|vingt|trente|quarante|une? (?:heure|demi|quart)|trois quarts|deux heures))/;
+const SUITE_NUE = /^(?:\s*$|\s*[,.;:!?]|\s*(?:\d|ø|et |puis |pendant |durant |ce |cet |cette |hier|avant|aujourd|pour |en |avec |de |du |sur |dans |a |au |cinq|dix|quinze|vingt|trente|quarante|une? (?:heure|demi|quart)|trois quarts|deux heures))/;
 
 /** « vannes 12 et 13 », « V12 », et « la 12 » : chaque numéro dit. Les planches et les zones n'en sont pas. */
 export function vannesDites(phrase: string, zones: readonly string[]): readonly VanneDite[] {

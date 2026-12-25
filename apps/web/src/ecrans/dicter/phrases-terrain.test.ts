@@ -73,6 +73,7 @@ const COMPLETES: readonly Cas[] = [
   cas('traité les tomates de E1 au Success 4, 2 litres hectare, thrips, et mis 2 tonnes de compost planche 3', [traite(), apport('compost', 2, 't', { planches: ['3'] })], [S4, 'apport compost 2 t P3']),
   cas('arrosé la 12 20 minutes, fermé les portes de la serre E et vu beaucoup de pucerons sur les tomates de E1', [eau('12', 20), abri('portes', false), vu('ravageur', { gravite: 'forte' })], ['irrigation V12 20 min', 'abri serre E portes non', 'observation ravageur forte tomates P1+P2 « vu beaucoup de pucerons sur les tomates de E1 »']),
   cas('vu des pucerons sur les tomates de E1, traité au Success 4, 2 litres hectare', [vu('ravageur'), traite({ cible: 'pucerons' })], ['observation ravageur - tomates P1+P2 « vu des pucerons sur les tomates de E1 »', 'traitement Success 2 L/ha tomates pucerons']),
+  cas('20 minutes sur la 12 et fermé les portes de la serre E', [eau('12', 20), abri('portes', false)], ['irrigation V12 20 min', 'abri serre E portes non']),
   cas('hier j’ai arrosé la 12 20 minutes et fermé les portes de la serre E', [eau('12', 20), abri('portes', false)], ['irrigation V12 20 min', 'abri serre E portes non'], { date: HIER }),
 ];
 
