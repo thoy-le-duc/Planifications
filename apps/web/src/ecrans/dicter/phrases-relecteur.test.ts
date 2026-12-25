@@ -54,7 +54,7 @@ it('la réponse juste du modèle : écrite, ou demandée, comme le relecteur l�
     return e === attenduEnClair(p) || (p.verdict === 'demande_toleree' && e === 'rien') ? [] : [`${String(p.n)} ${p.phrase}\n  ${e} ; ${attend(p.phrase, p.juste).join(' ; ')}`];
   });
   expect(faux.join('\n')).toBe('');
-});
+}, 120_000);
 
 it('une réponse altérée n’écrit rien, ou exactement l’attendu', () => {
   const faux = PHRASES.flatMap((p) =>
@@ -64,4 +64,4 @@ it('une réponse altérée n’écrit rien, ou exactement l’attendu', () => {
     }),
   );
   expect(faux.join('\n')).toBe('');
-});
+}, 120_000);

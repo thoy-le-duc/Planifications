@@ -340,20 +340,32 @@ function noteObservee({ phrase, lecture, presents }: Pick<ContextePhrase, 'phras
     .replace(phrase === '' ? '' : /^\s+|\s+$/gu, '');
 }
 
+/** « Des pucerons et du mildiou sur les tomates », rendus en une ligne : une par nature, même culture. */
+function deuxNatures({ partie, nouvelleCle }: ContextePhrase, lignes: readonly Ligne[]): readonly Ligne[] {
+  const [seule] = lignes;
+  const mots = seule?.action.mots;
+  const natures = [...naturesDites(partie)].filter((n) => n !== 'stade');
+  if (seule === undefined || mots === undefined || lignes.length > 1 || natures.length < 2) return lignes;
+  return natures.map((nature, i) => ({ ...seule, cle: i === 0 ? seule.cle : nouvelleCle(), action: { ...seule.action, mots: { ...mots, nature } } }));
+}
+
 function observations(c: ContextePhrase, lignes: readonly Ligne[]): readonly Ligne[] {
   const { d, partie, lecture } = c;
   const note = noteObservee(c);
   const clauses = lecture.clauses.map((x) => partie.slice(x.debut, x.fin));
-  return lignes.map((l) => {
+  const memeCulture = new Set(lignes.map((l) => `${l.especeId ?? ''} ${l.emplacementIds.join()}`)).size < 2;
+  return deuxNatures(c, lignes).map((l) => {
     const espece = d.bib.especes.find((e) => e.id === l.especeId)?.nom;
     const siens = [espece, l.action.dit.espece, l.action.dit.variete, l.action.dit.zone].flatMap((x) => (x == null || x === '' ? [] : [x]));
     const siennes = clauses.filter((t) => nomsNonRepris(t, [], siens).length > 0);
-    const deLaLigne = siennes.length > 0 && siennes.length < clauses.length ? naturesDites(siennes.join(' ')) : new Set<NatureObservation>();
+    const deLaLigne = !memeCulture && siennes.length > 0 && siennes.length < clauses.length ? naturesDites(siennes.join(' ')) : new Set<NatureObservation>();
     const natures = deLaLigne.size > 0 ? deLaLigne : naturesDites(partie);
     const rendue = l.action.mots?.nature ?? null;
     // Lue dans les mots de la phrase ; « autre » : ni ravageur, ni maladie, ni stade reconnu, et l'assistant est d'accord.
     const nature = rendue !== null && natures.has(rendue) ? rendue : natures.size === 1 ? ([...natures][0] ?? null) : natures.size === 0 && rendue === 'autre' ? rendue : null;
-    const gravite = graviteDite(deLaLigne.size > 0 ? siennes.join(' ') : partie);
+    // « Beaucoup de pucerons et quelques taches de mildiou » : à chaque nature sa gravité.
+    const deLaNature = nature === null || natures.size < 2 ? [] : clauses.filter((t) => naturesDites(t).has(nature as 'ravageur') && naturesDites(t).size === 1);
+    const gravite = graviteDite(deLaNature.length > 0 ? deLaNature.join(' ') : deLaLigne.size > 0 ? siennes.join(' ') : partie);
     return lire(l, { note, nature, gravite }, { nonEntendus: [...(rendue !== null && rendue !== 'autre' && nature === null ? ['nature'] : []), ...(l.action.mots?.gravite != null && gravite === null ? ['gravité'] : [])] });
   });
 }

@@ -1129,6 +1129,9 @@ function avecParentes(d: DonneesDictee, id: string): readonly string[] {
 
 const GESTES: readonly Geste[] = ['traiter', 'irriguer', 'fertiliser', 'observer', 'recolter', 'planter', 'semer', 'arracher'];
 
+/** Des produits de traitement que tout le monde nomme, même sans fiche dans la ferme. */
+const PRODUITS_COURANTS = /(?<!\p{L})(?:savon noir|soufre|cuivre|bouillie|bicarbonate|pyrethres?|(?:huile de )?neem|bacillus|insecticides?|fongicides?|acaricides?)(?!\p{L})/gu;
+
 /**
  * Ce qu'un texte dit d'un geste qu'aucune ligne ne porte : un verbe, un produit de la ferme, une dose, une vanne, un
  * équipement. Dans une récolte ou une plantation seules, et dans une observation, qui garde pourtant tout son texte.
@@ -1156,6 +1159,15 @@ export function gestesTus(d: DonneesDictee, texte: string, lignes: readonly Lign
   const mots = motsDe(texte).map(lemme);
   // Le premier mot d'une fiche (« bouillie », « compost ») suffit, s'il n'est ni une culture ni déjà sur une ligne.
   for (const tete of new Set([...phyto, ...engrais].flatMap((nom) => motsDe(nom).map(lemme).slice(0, 1)))) if (tete.length > 3 && mots.includes(tete) && !repris.includes(tete) && !cultures.has(tete)) dit(`produit:${tete}`, texte.split(/[^\p{L}\p{N}]+/u).find((m) => lemme(motsDe(m)[0] ?? '') === tete) ?? tete);
+
+  // « Un coup de savon noir », sans fiche ni ligne : un traitement tu, jamais une simple note.
+  const dite = plate(texte);
+  for (const m of dite.matchAll(PRODUITS_COURANTS)) {
+    const siens = motsDe(m[0]).map(lemme);
+    if (!presents.has('traiter') && !siens.some((x) => repris.includes(x)) && !ecarts.some((e) => siens.some((x) => e.cle === `produit:${x}`)) && !aFaire(m.index)) dit(`produit:${m[0]}`, texte.slice(m.index, m.index + m[0].length));
+  }
+  // « …, beaucoup de botrytis » après une récolte : une observation tue. « Vers midi » n'en est pas une.
+  if (!presents.has('observer') && !presents.has('traiter')) for (const m of dite.matchAll(/\p{L}+/gu)) if (!/^(?:vers|feu)$/.test(m[0]) && !cultures.has(lemme(m[0])) && ['ravageur', 'maladie'].some((n) => naturesDites(m[0]).has(n as 'ravageur')) && !aFaire(m.index)) dit(`vu:${String(m.index)}`, texte.slice(m.index, m.index + m[0].length));
 
   const doses = lignes.flatMap((l) => [[l.action.mots?.dose, l.action.mots?.doseUnite], [l.action.quantite, l.action.unite]] as const);
   for (const q of quantitesDites(texte, [...phyto, ...engrais])) {
@@ -1228,7 +1240,10 @@ function lignesMelees(d: DonneesDictee, phrase: string, lignes: readonly Ligne[]
       });
       if (autres.length > 0 && l.action.groupe === undefined && l.action.plantation === undefined) ailleurs('planches', autres.map((p) => p.code).join(', '));
       const { zone } = l.action.dit;
-      if (zone !== null && zoneEntendue(zone, phrase, nomsZones) && !zoneEntendue(zone, lieu.zones, nomsZones)) ailleurs('zone', zone);
+      // « Semé des radis en E1 planche 3 puis planté des tomates planche 4 » : une seule zone dite, avant ; elle vaut encore.
+      const deLaPhrase = zonesEntendues(phrase, nomsZones);
+      const encore = (l.action.type === 'planter' || l.action.type === 'semer') && deLaPhrase.length === 1 && deLaPhrase[0] === zone && zonesEntendues(phrase.slice(0, lecture.debutsDe(lecture.verbesDits(new Set([l.action.type])).map((v) => v.debut)).at(-1) ?? 0), nomsZones).length > 0;
+      if (zone !== null && !encore && zoneEntendue(zone, phrase, nomsZones) && !zoneEntendue(zone, lieu.zones, nomsZones)) ailleurs('zone', zone);
     }
     const nom = d.bib.especes.find((e) => e.id === l.especeId)?.nom;
     if (nom !== undefined && l.especeId === l.action.especeId && entendu(nom, phrase).entier && !entendu(nom, lieu.cultures).entier && !entendu(l.action.dit.variete ?? nom, lieu.cultures).entier) ailleurs('culture', nom);
@@ -1242,9 +1257,9 @@ function lignesMelees(d: DonneesDictee, phrase: string, lignes: readonly Ligne[]
     }
     if (l.date === l.action.date && l.anneeDite === null) {
       const lu = jourDuGeste(phrase, parts, jourDicte as DateCalendaire, l.action.type, lecture);
-      const deLaPhrase = dateDeLaPhrase(phrase, jourDicte as DateCalendaire).quand !== null;
-      if (deLaPhrase && lu.probleme !== null && lu.possibles.length > 1 && dateDeLaPhrase(parts.partie, jourDicte as DateCalendaire).quand === null) ailleurs('jour', `Quel jour ? « ${lu.quand ?? ''} »`);
-      else if (deLaPhrase && lu.probleme === null && lu.date <= jourDicte && lu.date !== l.date) ailleurs('jour', `Le ${jourMois(l.date)}`);
+      const jourDit = dateDeLaPhrase(phrase, jourDicte as DateCalendaire).quand !== null;
+      if (jourDit && lu.probleme !== null && lu.possibles.length > 1 && dateDeLaPhrase(parts.partie, jourDicte as DateCalendaire).quand === null) ailleurs('jour', `Quel jour ? « ${lu.quand ?? ''} »`);
+      else if (jourDit && lu.probleme === null && lu.date <= jourDicte && lu.date !== l.date) ailleurs('jour', `Le ${jourMois(l.date)}`);
     }
   }
   return ecarts;

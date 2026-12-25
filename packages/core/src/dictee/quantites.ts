@@ -235,6 +235,8 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[], quo
     const apresSauf = SAUF.test(mots[i] ?? '') && !/^(?:pas|sans)$/.test(mots[i] ?? '') ? i + (/^(?:la|les)$/.test(mots[i + 1] ?? '') ? 2 : 1) : null;
     if (apresSauf !== null && numeroA(apresSauf, true) !== null) reprise = { ou: apresSauf, zone: null };
     if (suiteDeListe === null && !parMot && !(code.test(mots[i] ?? '') && dansLieu(i) === undefined)) continue;
+    // « Planche 1 du tunnel 2, la 13 vingt minutes » : une vanne et sa durée, pas la suite des planches.
+    if (suiteDeListe !== null && !parMot && quoi === PLANCHES && nombre(mots[i + 1]) !== null && /^(?:minutes?|min|mn|heures?|h)$/.test(mots[i + 2] ?? '')) continue;
     const debut = i;
     let j = parMot ? i + 1 : i;
     if (parMot && /^(?:de|n|no|numeros?)$/.test(mots[j] ?? '')) j++;
