@@ -2,6 +2,10 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { CLE_SESSION } from '../src/connexion/session.ts';
 import { EMPLACEMENT, fermeSerie, SAISON, VARIETE } from '../src/ecrans/serie/test/ferme-serie.ts';
 import { decrireSerie, jugerSerie, ralentirCpu, REPETITIONS_MESURE, repeterMesure } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T144 — au téléphone, hors ligne, CPU ×4 : « j'ai 400 plants » sur le Tunnel 2 (deux planches de 30 m
