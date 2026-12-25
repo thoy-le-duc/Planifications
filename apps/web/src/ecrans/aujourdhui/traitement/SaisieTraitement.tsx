@@ -25,7 +25,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { avertissementDose, DAR_MAX_JOURS, detailsLotTraitement, jourMois, surfaceEmplacements } from '@planif/core';
-import { propositionsPourCultures, type CatalogueEphy, type UsageEphy } from '@planif/core/ephy';
+import type { CatalogueEphy } from '@planif/core/ephy';
 import { libelleUsage } from '../../ferme/phyto/RechercheEphy.tsx';
 import type { PorteDonnees } from '@planif/sync';
 import '../../parcellaire/parcellaire.css';
@@ -42,6 +42,8 @@ import {
   type SaisieDuTraitement,
   type TraitementEcrit,
 } from './donnees.ts';
+import { chargerCatalogueParDefaut, useCatalogueEphy } from './catalogue-ephy.ts';
+import { darPropose, enFrancais, ephyInconnu as usageInconnu, lireJours, lireNombre, libelleProduit, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue, type UsagesCulture } from './regles.ts';
 
 export interface ProprietesSaisieTraitement {
   readonly porte: PorteDonnees;
@@ -58,39 +60,6 @@ export interface ProprietesSaisieTraitement {
   readonly chargerCatalogue?: () => Promise<CatalogueEphy>;
 }
 
-/** Catalogue gardé en mémoire pour la session : une seule lecture ; un échec se retente à l'ouverture suivante. */
-let catalogueEnMemoire: Promise<CatalogueEphy> | null = null;
-
-function chargerCatalogueParDefaut(): Promise<CatalogueEphy> {
-  catalogueEnMemoire ??= import('../../ferme/phyto/catalogue.ts')
-    .then((m) => m.chargerCatalogueEphy())
-    .catch((e: unknown) => {
-      catalogueEnMemoire = null;
-      throw e;
-    });
-  return catalogueEnMemoire;
-}
-
-/** Le catalogue e-phy du dialogue : en chargement, lu, ou en échec (on peut réessayer). */
-type EtatCatalogue = { readonly sorte: 'chargement' } | { readonly sorte: 'lu'; readonly catalogue: CatalogueEphy } | { readonly sorte: 'echec' };
-
-/** Ce que l'e-phy dit du produit pour une culture traitée. */
-interface UsagesCulture {
-  readonly homologue: boolean;
-  readonly candidats: readonly UsageEphy[];
-  readonly dar: number | null;
-}
-
-/**
- * Ce que l'e-phy dit du produit pour chaque culture cochée (T76 par culture, T78), par id de
- * culture ; null : produit hors e-phy (ou catalogue absent).
- */
-function usagesCultures(catalogue: CatalogueEphy | null, produit: ProduitUtilisable | null, cultures: readonly CultureEnPlace[]): ReadonlyMap<string, UsagesCulture> | null {
-  if (catalogue === null || produit === null || produit.numeroAmm === '') return null;
-  const p = catalogue.produits.find((x) => x.amm.trim() === produit.numeroAmm);
-  return p === undefined ? null : new Map(propositionsPourCultures(p, cultures.map((c) => ({ id: c.cibleId, espece: c.espece }))).map((x) => [x.id, x]));
-}
-
 /**
  * DAR tapé pour le lot, même règle que `lireJours` (chiffres seuls) : vide → null (manquant) ;
  * tout autre texte (« 1e1 », « 0x5 », « 5. », « +3 », « 2,5 ») → NaN, que le cœur refuse (invalide).
@@ -101,28 +70,7 @@ function joursDuLot(texte: string): number | null {
   return /^\d+$/.test(t) ? Number(t) : Number.NaN;
 }
 
-/** Unité par surface (« L/ha », « kg/ha », « g/hL ») ; sinon une quantité totale. */
-const unitePorteeParSurface = (unite: string): boolean => /\/\s*h[al]\b/i.test(unite.trim());
-
-/** « 12 » → 12 ; vide, décimal, négatif ou au-delà d'un an → null. */
-function lireJours(texte: string): number | null {
-  const t = texte.trim();
-  if (!/^\d+$/.test(t)) return null;
-  const n = Number(t);
-  return n <= DAR_MAX_JOURS ? n : null;
-}
-
 const UNITE_PAR_DEFAUT = 'L/ha';
-
-/** « 2,5 » ou « 2.5 » → 2.5 ; texte vide ou illisible → null. */
-function lireNombre(texte: string): number | null {
-  const t = texte.trim().replace(',', '.');
-  if (!/^\d+(\.\d+)?$/.test(t)) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-}
-
-const enFrancais = (n: number): string => String(n).replace('.', ',');
 
 function messageEchec(e: unknown): string {
   if (e instanceof TraitementRefuse) return `Traitement refusé : ${e.message}`;
@@ -191,8 +139,7 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
   const produit = produits.find((p) => p.id === produitId) ?? null;
   const catalogue = etatCatalogue.sorte === 'lu' ? etatCatalogue.catalogue : null;
   const ephy = useMemo(() => usagesCultures(catalogue, produit, traitees), [catalogue, produit, traitees]);
-  /** Produit avec N° AMM, catalogue absent : l'usage de chaque culture est inconnu, rien n'est proposé. */
-  const ephyInconnu = produit !== null && produit.numeroAmm !== '' && catalogue === null;
+  const ephyInconnu = usageInconnu(produit, etatCatalogue);
   /** Produit avec N° AMM, catalogue lu, AMM absent du catalogue : DAR de la fiche, avec un avis (T79). */
   const ammInconnu = produit !== null && produit.numeroAmm !== '' && catalogue !== null && ephy === null;
   const pourCulture = lot ? 'chaque culture' : 'cette culture';
@@ -213,15 +160,9 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
   const ephyDe = (c: CultureEnPlace): UsagesCulture | null => ephy?.get(c.cibleId) ?? null;
   const darDe = (c: CultureEnPlace): string => {
     const saisi = darsSaisis[c.cibleId];
-    if (saisi !== undefined) return saisi;
-    const e = ephyDe(c);
-    // Jamais le DAR de la fiche pour un produit d'e-phy, ni celui d'une autre culture (T76, Q47).
-    return produit === null || ephyInconnu ? '' : e === null ? String(produit.delaiAvantRecolteJours) : e.dar === null ? '' : String(e.dar);
+    return saisi ?? darPropose(produit, ephyInconnu, ephyDe(c));
   };
-  const choixUsageDe = (c: CultureEnPlace): boolean => {
-    const e = ephyDe(c);
-    return e !== null && e.dar === null && e.candidats.length > 1;
-  };
+  const choixUsageDe = (c: CultureEnPlace): boolean => usageAChoisir(ephyDe(c));
 
   function basculerCulture(c: CultureEnPlace): void {
     setCochees((avant) => {
@@ -430,6 +371,11 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
         Surface traitée (m²){suffixe}
       </label>
       <input id={`${id}-surface${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" value={surfaceDe(c)} onChange={(e) => { const v = e.target.value; setSurfacesSaisies((avant) => ({ ...avant, [c.cibleId]: v })); }} />
+      {surfacesSaisies[c.cibleId] === undefined && sansSurface(emplacementsDe(c)).length > 0 && (
+        <p data-testid="surface-incomplete" role="status" className="parc-erreur">
+          Surface incomplète : largeur inconnue pour {sansSurface(emplacementsDe(c)).join(', ')}. Corrigez-la avant d’enregistrer.
+        </p>
+      )}
     </div>
   );
 
@@ -460,8 +406,7 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
           <option value="">Choisir…</option>
           {produits.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.nomCommercial}
-              {p.bio ? ' · bio' : ''}
+              {libelleProduit(p, produits)}
             </option>
           ))}
         </select>
@@ -584,29 +529,10 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
   const [etape, setEtape] = useState<Etape>({ sorte: 'culture' });
   const [occupe, setOccupe] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [etatCatalogue, setEtatCatalogue] = useState<EtatCatalogue>({ sorte: 'chargement' });
-  /** Numéro de l'essai de chargement : « Réessayer » l'incrémente, rien d'autre ne relance (T79). */
-  const [essai, setEssai] = useState(0);
-  const charge = useRef(chargerCatalogue);
   const avecAmm = lu?.produits.some((p) => p.numeroAmm !== '') === true;
 
   // Le catalogue e-phy n'est chargé que si un produit de la ferme a un N° AMM.
-  useEffect(() => {
-    if (!avecAmm) return;
-    let actif = true;
-    charge.current().then(
-      (c) => {
-        if (actif) setEtatCatalogue({ sorte: 'lu', catalogue: c });
-      },
-      (e: unknown) => {
-        console.warn('Catalogue e-phy indisponible : DAR à saisir pour les produits à N° AMM', e);
-        if (actif) setEtatCatalogue({ sorte: 'echec' });
-      },
-    );
-    return () => {
-      actif = false;
-    };
-  }, [avecAmm, essai]);
+  const { etat: etatCatalogue, reessayer } = useCatalogueEphy(avecAmm, chargerCatalogue);
 
   useEffect(() => {
     titre.current?.focus();
@@ -747,10 +673,7 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
               cultures={lu.cultures}
               produits={lu.produits}
               etatCatalogue={etatCatalogue}
-              surReessayer={() => {
-                setEtatCatalogue({ sorte: 'chargement' });
-                setEssai((n) => n + 1);
-              }}
+              surReessayer={reessayer}
               aujourdhui={aujourdhui}
               occupe={occupe}
               message={message}

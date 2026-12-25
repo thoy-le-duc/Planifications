@@ -48,7 +48,7 @@ test('poser, lire, voir dans la 3D', async ({ page }) => {
   await poser(page, 'combien de mètres libres dans le tunnel 2 ?');
   // T2-P01 vide (30 m) ; T2-P02 pris par la laitue du 5 avril, T2-P03 par les fraises.
   await expect(page.getByTestId('reponse-phrase')).toContainText(/\b30\s?m\b/);
-  expect(corps).toEqual([{ texte: 'combien de mètres libres dans le tunnel 2 ?', aujourdhui: '2027-04-07', gestes: ['arracher', 'questions'] }]);
+  expect(corps).toEqual([{ texte: 'combien de mètres libres dans le tunnel 2 ?', aujourdhui: '2027-04-07', gestes: ['arracher', 'questions', 'saisies'] }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth), 'pas de défilement horizontal').toBeLessThanOrEqual(393);
   const voir = page.getByRole('button', { name: 'Voir dans la 3D' });
   expect((await voir.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);

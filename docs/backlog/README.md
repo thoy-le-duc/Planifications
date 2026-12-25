@@ -271,7 +271,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T126](T126-vol-camera-stable.md) | « Vue d'ensemble » part tout de suite (main verte) | T113 | fait |
 | [T129](T129-semainier-rapide.md) | Les travaux de la semaine se calculent deux fois plus vite (`main` verte) | T22 | fait |
 | [T130](T130-belle-de-pres.md) | 3D : belle de près (tomates, arceaux, haies, engins, pelouse) | T122c | fait |
-| [T131](T131-finitions-3d.md) | 3D : petites finitions d'usage | T120, T122c | à faire |
+| [T131](T131-finitions-3d.md) | 3D : petites finitions d'usage | T120, T122c | à faire (suite : points 3, 6, 7, 8 ; les autres faits, PR #377) |
 | [T127](T127-serre-en-un-seul-batiment.md) | Une grande serre est un seul bâtiment : forme en L, allées intérieures — **critique** | T112b, T112c, T88 | fait |
 | [T128](T128-serres-verre-solaire.md) | 3D : des serres en verre et panneaux solaires, comme les vraies — **critique** | T122a, T122b, T127 | fait |
 | [T133](T133-route-et-chemins.md) | La route communale et les chemins de la ferme, pas pareil ; chacun roule au bon endroit — **critique** | T127, T132 | fait |
@@ -287,7 +287,9 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T155](T155-perennes-cas-rares.md) | Pérennes : cas rares après un arrachage — **critique** | T154 | à faire |
 | [T143](T143-demander-a-la-voix.md) | Demander à la voix (« combien de mètres libres en E1 ? »), boîte à outils commune à MCP — **critique** | T105, T142, T154 | fait |
 | [T143c](T143c-questions-cas-rares.md) | Questions à la voix : cas rares — **critique** | T143 | à faire |
-| [T143b](T143b-saisir-a-la-voix.md) | Tout saisir à la voix : traitement, irrigation, engrais, serre — **critique** | T143 | à faire |
+| [T143b](T143b-saisir-a-la-voix.md) | Dicter un traitement — **critique** | T143, T144 | à faire |
+| [T143d](T143d-saisies-terrain-voix.md) | Dicter irrigation, engrais, serre, observation, travail — **critique** | T143b | à faire |
+| [T143e](T143e-propositions-mcp.md) | Un assistant prépare, l'appli valide (MCP) — **critique** | T143d, T107b | à faire |
 | [T156](T156-hors-sol-finitions.md) | Hors-sol : finitions de la conversion — **critique** | T152 | à faire |
 | [T144](T144-remplir-les-planches.md) | « J'ai 300 plants » : remplir un groupe de planches, voir ce qui reste — **critique** | T142 | fait |
 | [T158](T158-remplissage-finitions.md) | Remplir les planches : finitions — **critique** | T144 | à faire |
@@ -299,9 +301,10 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T150](T150-ou-est-l-equipe.md) | Où est l'équipe, sur la 3D — **critique** | T149 | à faire |
 | [T151](T151-objectifs-de-production.md) | « Je veux produire ça » : l'appli propose le plan de culture — **critique** | T142, T144, T145 | à faire (à découper) |
 | [T153](T153-ci-sans-hasard.md) | Une CI qui ne rougit que pour de vraies raisons (documentation seule, témoin de machine) | rien | fait (règle 3 : attend l'accord de Théophane) |
-| [T141](T141-changement-semaine.md) | 3D : changer de semaine sans à-coup, même au changement de saison (rouge isolé en CI) | T130, T137 | à faire |
+| [T141](T141-changement-semaine.md) | 3D : changer de semaine sans à-coup, même au changement de saison (rouge isolé en CI) | T130, T137 | à faire (suite : cause du rouge en CI inconnue ; herbe corrigée, PR #376) |
 | [T138](T138-bassin-sec.md) | 3D et plan : un bassin sec est un creux de terre (suite de T130) — **critique** | T111, T130 | à faire |
-| [T139](T139-import-tache-longue.md) | Import d'une ferme complète sans à-coup (rouge isolé en CI) | rien | à faire |
+| [T139](T139-import-tache-longue.md) | Import d'une ferme complète sans à-coup (rouge isolé en CI) | rien | fait |
+| [T159](T159-import-valeurs-rapides.md) | Import : cent cultures inconnues, la liste entière plus vite (suite de T139) | T139 | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
 **Ordre du 2026-12-24 (demande de Théophane)** : la voix d'abord, puis le remplissage des planches, les fraises, les bâtiments, les salariés dans la 3D, l'irrigation. Donc **T142 et T146 en parallèle** (fichiers disjoints), T154, T152, T143 (avec T153 en parallèle), T144, puis T157 et T143b en parallèle (T157 d'abord sur les fichiers communs), T145, T147 dès les photos reçues, T131 puis T148, T149, T150, T106. **But final** : T151, partir des objectifs de production ; T144 et T145 en sont les fondations. T141 et T139 (vitesse) passent dès qu'une place est libre à côté d'un ticket sans fichier commun. T121 ensuite.

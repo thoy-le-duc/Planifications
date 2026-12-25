@@ -10,6 +10,8 @@
 6. **Place reprise par un autre téléphone hors ligne** : « Annuler l'arrachage » ne le voit qu'après coup, dans Planches. Le signaler à la synchro.
 7. **Lien avec l'origine** : si réunir deux parties devient utile, l'enregistrer à la séparation (colonne facultative). Jamais une déduction : la relecture de T154 a montré qu'elle réunissait deux plantations distinctes.
 
+8. **Traiter une pérenne sans campagne** (T143b) : le traitement s'écrit sans série ni campagne, rattaché à ses planches seulement ; le registre retrouve la culture par l'occupation. À revoir avec le ticket qui ouvrira les campagnes.
+
 ## Critères d'acceptation
 
 - [ ] Un test rouge par point, avec ses dates.

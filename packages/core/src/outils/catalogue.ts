@@ -4,11 +4,13 @@
  * entrées sont des MOTS : jamais d'identifiant, de ferme ni de date calculée.
  */
 export type NomQuestion = 'place_libre' | 'ce_qu_il_y_a' | 'a_faire' | 'total_recolte' | 'recolte_possible';
-export type ArgumentOutil = 'zone' | 'planche' | 'culture' | 'quand';
+/** T143b : ce que la voix prépare et que le téléphone écrit après « Valider ». Les autres saisies : T143d. */
+export type NomEcriture = 'noter_traitement';
+export type ArgumentOutil = 'zone' | 'planche' | 'culture' | 'quand' | 'produit' | 'dose' | 'unite' | 'surface' | 'cible' | 'operateur';
 export type ArgsOutil = Readonly<Partial<Record<ArgumentOutil, string>>>;
 
 export interface FicheOutil {
-  readonly nom: NomQuestion;
+  readonly nom: NomQuestion | NomEcriture;
   readonly titre: string;
   readonly description: string;
   readonly entree: {
@@ -24,6 +26,12 @@ export const DESCRIPTIONS_ARGUMENTS: Readonly<Record<ArgumentOutil, string>> = {
   planche: 'Une seule planche, par son numéro ou son code (« 3 », « P3 »).',
   culture: 'L’espèce ou la variété (« tomates », « cœur de pigeon »).',
   quand: 'Le jour ou la période tels que dits (« demain », « la semaine prochaine », « le 15 juin »). Absent : aujourd’hui.',
+  produit: 'Le nom du produit tel que dit, jamais complété ni corrigé (« bouillie bordelaise »).',
+  dose: 'La dose ou la quantité dite, un nombre.',
+  unite: 'L’unité dite (« kg/ha », « L/ha », « g/hL », « kg », « L »). Absente : elle est demandée.',
+  surface: 'La surface traitée, en m², si elle est dite.',
+  cible: 'La maladie ou le ravageur visé, tel que dit (« mildiou », « pucerons »).',
+  operateur: 'La personne qui a traité, si elle est nommée.',
 };
 
 const entree = (...noms: readonly ArgumentOutil[]): FicheOutil['entree'] => ({
@@ -38,6 +46,7 @@ export const CATALOGUE: readonly FicheOutil[] = [
   { nom: 'a_faire', titre: 'À faire', description: 'Les travaux prévus ou en retard (« qu’est-ce qu’il y a à faire aujourd’hui en serre à légumes ? »).', entree: entree('zone', 'quand'), acces: 'lecture' },
   { nom: 'total_recolte', titre: 'Total récolté', description: 'Ce qui a déjà été récolté sur une période (« combien de fraises cette semaine ? », « combien de tomates récoltées en E1 en juin ? »).', entree: entree('culture', 'zone', 'planche', 'quand'), acces: 'lecture' },
   { nom: 'recolte_possible', titre: 'Récolte possible', description: 'Le délai avant récolte des traitements (« je peux récolter les tomates de E1 ? »). Ne répond jamais « oui » : au mieux, aucun délai noté.', entree: entree('culture', 'zone', 'planche', 'quand'), acces: 'lecture' },
+  { nom: 'noter_traitement', titre: 'Noter un traitement', description: 'Préparer la saisie d’un traitement phytosanitaire déjà fait (« traité les tomates de E1 à la bouillie bordelaise, 2 kilos, contre le mildiou »). Rien n’est écrit sans la validation du maraîcher ; le délai avant récolte est calculé par l’appli.', entree: entree('culture', 'zone', 'planche', 'quand', 'produit', 'dose', 'unite', 'surface', 'cible', 'operateur'), acces: 'ecriture' },
 ];
 
 /** Deux exemples de ce qu'on peut demander, quand une question n'est pas comprise. */

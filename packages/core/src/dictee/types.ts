@@ -5,10 +5,21 @@ import type { ProblemeDate, TempsDicte } from './dates.ts';
 
 export type { TempsDicte };
 
-/** 'arracher' (T154) : une plantation pérenne ; un téléphone d'avant ne sait pas l'afficher (`DemandeDictee.gestes`). */
-export type TypeAction = 'planter' | 'semer' | 'recolter' | 'fait' | 'arracher';
+/** 'arracher' (T154) : une plantation pérenne ; 'traiter' (T143b) : un traitement phyto. Un téléphone d'avant ne sait pas les afficher (`DemandeDictee.gestes`). */
+export type TypeAction = 'planter' | 'semer' | 'recolter' | 'fait' | 'arracher' | 'traiter';
 export type SemisDicte = 'place' | 'pepiniere';
 export type UniteDictee = 'kg' | 'botte' | 'piece' | 'barquette';
+
+/** T143b — ce qui est dit d'une saisie, tel quel ; null : pas dit, jamais remplacé par une valeur par défaut. */
+export interface MotsDits {
+  readonly produit: string | null;
+  readonly dose: number | null;
+  readonly doseUnite: string | null;
+  readonly surface: number | null;
+  /** Le motif : maladie ou ravageur visé. */
+  readonly cible: string | null;
+  readonly operateur: string | null;
+}
 
 /** Une action telle que le modèle doit la rendre : des mots, jamais d'identifiant ni de date. */
 export interface ActionModele {
@@ -37,6 +48,13 @@ export interface ActionModele {
   readonly reste?: boolean | null;
   /** T144 — un nombre de plants à mettre en place : « j'ai 300 plants de tomates ». */
   readonly plants?: number | null;
+  /** T143b — 'traiter' : des mots et des nombres dits (`MotsDits`) ; jamais de délai avant récolte. */
+  readonly produit?: string | null;
+  readonly dose?: number | null;
+  readonly doseUnite?: string | null;
+  readonly surface?: number | null;
+  readonly cible?: string | null;
+  readonly operateur?: string | null;
 }
 
 export type ProblemeDictee =
@@ -107,6 +125,10 @@ export interface ActionProposee {
   readonly nombreDit?: number;
   /** T144 : les plants à placer sur `emplacementIds`, dans l'ordre ; l'écran les répartit et dit ce qui ne rentre pas. */
   readonly plants?: number;
+  /** T143b : toujours pour 'traiter' ; pour un autre geste, seulement si l'un d'eux est dit (l'écran dit qu'il ne se note pas là). */
+  readonly mots?: MotsDits;
+  /** T143b, 'traiter' : des planches ou des rangs sont nommés ; une zone entière, sinon. */
+  readonly planchesNommees?: true;
 }
 
 export interface EmplacementDictee {

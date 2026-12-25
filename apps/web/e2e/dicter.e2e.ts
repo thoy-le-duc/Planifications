@@ -61,7 +61,7 @@ test('dicter, valider, voir dans Planches, annuler', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Votre phrase' }).fill('En Tunnel 2, planche 1, batavia grenobloise');
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await expect(page.getByTestId('ligne-dictee')).toContainText('Batavia Grenobloise');
-  expect(corps).toEqual([{ texte: 'En Tunnel 2, planche 1, batavia grenobloise', aujourdhui: '2027-04-05', gestes: ['arracher', 'questions'] }]);
+  expect(corps).toEqual([{ texte: 'En Tunnel 2, planche 1, batavia grenobloise', aujourdhui: '2027-04-05', gestes: ['arracher', 'questions', 'saisies'] }]);
 
   await voirPlanches2027(page);
   await expect(barres(page), 'rien avant « Valider »').toHaveCount(0);

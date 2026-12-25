@@ -29,7 +29,7 @@ export const MESSAGES_MICRO: Readonly<Record<ErreurMicro, string>> = {
 const cite = (mot: string | null): string => (mot === null ? '' : ` « ${mot} »`);
 
 /** Ce qui bloque une ligne, et quoi faire. */
-export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string | null; readonly variete: string | null; readonly zone: string | null; readonly quand?: string | null }): string {
+export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string | null; readonly variete: string | null; readonly zone: string | null; readonly quand?: string | null; readonly produit?: string | null }): string {
   switch (p) {
     case 'espece_inconnue':
       return `Culture${cite(dit.espece)} inconnue dans votre ferme : choisissez-la.`;
@@ -78,7 +78,7 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
     case 'fait_a_preciser':
       return 'C’est fait ?';
     case 'pas_encore_fait':
-      return 'Une récolte, un travail ou un arrachage se note une fois fait : retirez la ligne, et dictez-la ce jour-là.';
+      return 'Une récolte, un travail, un traitement ou un arrachage se note une fois fait : retirez la ligne, et dictez-la ce jour-là.';
     case 'semis_a_preciser':
       return 'Semis en place ou en pépinière ?';
     case 'deja_dit':
@@ -93,6 +93,28 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
       return 'Rien de tel ne pousse sur ces planches à cette date.';
     case 'culture_a_choisir':
       return 'Plusieurs cultures sur ces planches : laquelle avez-vous récoltée ?';
+    case 'produit_manquant':
+      return 'Avec quel produit ?';
+    case 'produit_inconnu':
+      return `Produit${cite(dit.produit ?? null)} inconnu dans vos fiches : choisissez-le dans la liste, ou créez sa fiche.`;
+    case 'produit_a_choisir':
+      return `Produit${cite(dit.produit ?? null)} : lequel exactement ? Choisissez-le.`;
+    case 'dose_manquante':
+      return 'Quelle dose ?';
+    case 'repartition_a_choisir':
+      return 'Au total, ou pour chaque culture ? Répondez plus haut.';
+    case 'unite_manquante':
+      return 'Quelle unité (kg/ha, L/ha, kg…) ?';
+    case 'surface_manquante':
+      return 'Quelle surface traitée ?';
+    case 'cible_manquante':
+      return 'Contre quoi (maladie ou ravageur) ?';
+    case 'dar_manquant':
+      return 'Délai avant récolte inconnu : indiquez-le.';
+    case 'culture_a_confirmer':
+      return 'Cette culture n’est pas dite dans la phrase : est-ce la bonne ?';
+    case 'cultures_en_lecture':
+      return 'Lecture des cultures de ce jour…';
     case 'travail_introuvable':
       return 'Ce travail n’est pas dans ceux prévus ici : choisissez-le, ou retirez la ligne.';
     case 'densite_manquante':
