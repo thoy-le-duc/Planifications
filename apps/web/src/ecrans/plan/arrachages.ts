@@ -8,7 +8,7 @@
 import { occupationsReelles, type DateCalendaire, type Id, type Occupation } from '@planif/core';
 import type { OrdreEcriture, PorteDonnees } from '@planif/sync';
 import { lireSaisies } from '@planif/sync/dates-reelles';
-import { DejaFait, evenementVerifie, preparerFait, SaisiePlusEnVigueur, type ContexteEcriture } from '../aujourdhui/ecritures.ts';
+import { DejaFait, evenement, preparerFait, SaisiePlusEnVigueur, type ContexteEcriture } from '../aujourdhui/ecritures.ts';
 import type { EcritureSerie } from '../serie/ecritures.ts';
 import { annulerArrachage, cultureArrachee } from './arrachage-serie.ts';
 import { cleGesteGroupe } from './cle-instantane.ts';
@@ -256,7 +256,7 @@ async function annulerEnsemble(porte: PorteDonnees, fermeId: string, aujourdhui:
         const intactes = lignes.filter((l) => !touchees.has(l.id));
         const ordres = intactes.map(
           (l): OrdreEcriture =>
-            evenementVerifie(porte, {
+            evenement(porte, {
               type: 'realise',
               date: l.date as DateCalendaire,
               source: 'tap',

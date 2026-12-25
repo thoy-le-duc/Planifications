@@ -1,5 +1,5 @@
 /** T105 — les phrases de l'écran « Dicter ». */
-import type { RaisonEchecDictee } from '@planif/core/dictee';
+import type { RaisonEchecDictee, TypeAction } from '@planif/core/dictee';
 import type { ProblemeLigne } from './analyse.ts';
 import type { ErreurMicro } from './micro.ts';
 
@@ -29,7 +29,7 @@ export const MESSAGES_MICRO: Readonly<Record<ErreurMicro, string>> = {
 const cite = (mot: string | null): string => (mot === null ? '' : ` « ${mot} »`);
 
 /** Ce qui bloque une ligne, et quoi faire. */
-export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string | null; readonly variete: string | null; readonly zone: string | null; readonly quand?: string | null; readonly produit?: string | null }): string {
+export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string | null; readonly variete: string | null; readonly zone: string | null; readonly quand?: string | null; readonly produit?: string | null; readonly vanne?: string | null }, type?: TypeAction): string {
   switch (p) {
     case 'espece_inconnue':
       return `Culture${cite(dit.espece)} inconnue dans votre ferme : choisissez-la.`;
@@ -38,8 +38,10 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
     case 'culture_manquante':
       return 'Quelle culture ?';
     case 'zone_inconnue':
+      if (type === 'abri') return `Serre${cite(dit.zone)} inconnue : choisissez-la.`;
       return `Zone${cite(dit.zone)} inconnue : choisissez la zone et les planches.`;
     case 'zone_manquante':
+      if (type === 'abri') return 'Dans quelle serre ou quel tunnel ?';
       return 'Dans quelle zone ? Choisissez-la, puis les planches.';
     case 'planche_inconnue':
       return 'Une des planches dites n’existe pas ici : cochez les bonnes.';
@@ -78,7 +80,7 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
     case 'fait_a_preciser':
       return 'C’est fait ?';
     case 'pas_encore_fait':
-      return 'Une récolte, un travail, un traitement ou un arrachage se note une fois fait : retirez la ligne, et dictez-la ce jour-là.';
+      return 'Une récolte, un travail, un traitement, un arrosage… se note une fois fait : retirez la ligne, et dictez-la ce jour-là.';
     case 'semis_a_preciser':
       return 'Semis en place ou en pépinière ?';
     case 'deja_dit':
@@ -96,15 +98,15 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
     case 'produit_manquant':
       return 'Avec quel produit ?';
     case 'produit_inconnu':
-      return `Produit${cite(dit.produit ?? null)} inconnu dans vos fiches : choisissez-le dans la liste, ou créez sa fiche.`;
+      return `Produit${cite(dit.produit ?? null)} inconnu dans vos fiches : choisissez-le dans la liste, ou ${type === 'fertiliser' ? 'gardez ce nom, sans calcul d’unités' : 'créez sa fiche'}.`;
     case 'produit_a_choisir':
       return `Produit${cite(dit.produit ?? null)} : lequel exactement ? Choisissez-le.`;
     case 'dose_manquante':
-      return 'Quelle dose ?';
+      return type === 'fertiliser' ? 'Quelle quantité ?' : 'Quelle dose ?';
     case 'repartition_a_choisir':
-      return 'Au total, ou pour chaque culture ? Répondez plus haut.';
+      return type === 'fertiliser' ? 'Au total, ou pour chacun ? Répondez plus haut.' : 'Au total, ou pour chaque culture ? Répondez plus haut.';
     case 'unite_manquante':
-      return 'Quelle unité (kg/ha, L/ha, kg…) ?';
+      return type === 'fertiliser' ? 'Quelle unité (kg, t, L…) ?' : 'Quelle unité (kg/ha, L/ha, kg…) ?';
     case 'surface_manquante':
       return 'Quelle surface traitée ?';
     case 'cible_manquante':
@@ -117,6 +119,24 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
       return 'Lecture des cultures de ce jour…';
     case 'travail_introuvable':
       return 'Ce travail n’est pas dans ceux prévus ici : choisissez-le, ou retirez la ligne.';
+    case 'vanne_manquante':
+      return 'Quelle vanne ?';
+    case 'vanne_inconnue':
+      return `Vanne${cite(dit.vanne ?? null)} : laquelle exactement ? Choisissez-la.`;
+    case 'duree_manquante':
+      return 'Combien de minutes ?';
+    case 'recette_a_choisir':
+      return 'Avec quelle recette ? Choisissez-la, ou « Sans engrais ».';
+    case 'volume_manquant':
+      return 'Quel volume d’eau (m³) ?';
+    case 'equipement_manquant':
+      return 'Quel équipement (ouvrants, portes, chauffage, voile) ?';
+    case 'etat_manquant':
+      return 'Ouvert ou fermé, allumé ou éteint, posé ou retiré ?';
+    case 'etat_depasse':
+      return 'Cet équipement a changé d’état depuis : est-ce encore vrai ?';
+    case 'nature_manquante':
+      return 'Ravageur, maladie, stade ou autre ? Choisissez.';
     case 'densite_manquante':
       return 'L’itinéraire ne permet pas de compter les plants : donnez ce qui manque.';
     case 'plants_illisibles':

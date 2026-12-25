@@ -583,3 +583,8 @@
   flex-direction: column;
   gap: var(--espace-s);
 }
+
+/* T143d : une saisie complète n'a rien à corriger, ni trait ni vide. */
+.dicter-corrections:empty {
+  display: none;
+}

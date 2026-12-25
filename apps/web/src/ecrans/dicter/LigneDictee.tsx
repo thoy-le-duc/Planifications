@@ -10,6 +10,9 @@ import { Codes } from '../plantation/Codes.tsx';
 import { estPlantation, jourDeSemaine, planchesPossibles, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { ChampsTraitement, type GestesTraitement } from './LigneTraitement.tsx';
+import { Propositions } from './champs.tsx';
+import { proposesDe } from './traitement.ts';
+import { ChampsTerrain } from './LigneTerrain.tsx';
 import { texteProbleme } from './textes.ts';
 
 export interface ProprietesLigneDictee {
@@ -25,7 +28,7 @@ export interface ProprietesLigneDictee {
   readonly gestesTraitement: GestesTraitement;
 }
 
-const VERBES = { planter: 'Plantation', semer: 'Semis', recolter: 'Récolte', fait: 'Travail fait', arracher: 'Arrachage', traiter: 'Traitement' } as const;
+const VERBES = { planter: 'Plantation', semer: 'Semis', recolter: 'Récolte', fait: 'Travail fait', arracher: 'Arrachage', traiter: 'Traitement', irriguer: 'Irrigation', fertiliser: 'Apport', abri: 'État de serre', observer: 'Observation' } as const;
 const UNITES: readonly Choix[] = [
   { cle: 'kg', libelle: 'kg' },
   { cle: 'botte', libelle: 'bottes' },
@@ -239,10 +242,20 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
   }
   // T143b : la culture traitée est une de celles en place, avec ses planches ; pas une espèce.
   const traiter = type === 'traiter';
+  // T143d : dit juste avant, pour le geste d'avant : un bouton, et la même culture ne se confirme pas deux fois.
+  const proposes = proposesDe(ligne, analyse.problemes);
+  const redite = proposes.some((p) => p.sorte === 'lieu' && p.especeId === ligne.especeId) ? { aConfirmer: null } : {};
+  if (proposes.length > 0) corrections.push(<Propositions key="proposes" proposes={proposes} surOui={gestesTraitement.surOui} />);
   if (traiter && analyse.traitement !== undefined) {
-    corrections.push(<ChampsTraitement key="traitement" ligne={ligne} lu={analyse.traitement} ouverte={ouverte} bloqueeCulture={a(PROBLEMES_CULTURE) || a(PROBLEMES_LIEU) || pose('culture_introuvable', 'variete_inconnue', 'culture_a_confirmer')} surChange={surChange} gestes={gestesTraitement} />);
+    corrections.push(<ChampsTraitement key="traitement" ligne={ligne} lu={{ ...analyse.traitement, ...redite }} ouverte={ouverte} bloqueeCulture={a(PROBLEMES_CULTURE) || a(PROBLEMES_LIEU) || pose('culture_introuvable', 'variete_inconnue', 'culture_a_confirmer')} surChange={surChange} gestes={gestesTraitement} />);
   }
-  if (!traiter && (ouverte || a(PROBLEMES_CULTURE))) {
+  // T143d : une vanne et une serre n'ont ni culture ni planches.
+  const terrain = analyse.terrain !== undefined;
+  const sansPlanche = type === 'irriguer' || type === 'abri';
+  if (analyse.terrain !== undefined) {
+    corrections.push(<ChampsTerrain key="terrain" ligne={ligne} lu={{ ...analyse.terrain, ...redite }} ouverte={ouverte} problemes={analyse.problemes} surChange={surChange} surZone={gestesTraitement.surZone} />);
+  }
+  if (!traiter && !terrain && (ouverte || a(PROBLEMES_CULTURE))) {
     if (type !== 'fait' || ligne.especeId !== null || a(PROBLEMES_CULTURE)) {
       corrections.push(
         <Liste
@@ -257,7 +270,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
       );
     }
   }
-  if (!traiter && (varieteInconnue || (ouverte && varietes.length > 0 && type !== 'fait'))) {
+  if (!traiter && !terrain && (varieteInconnue || (ouverte && varietes.length > 0 && type !== 'fait'))) {
     corrections.push(
       <Liste
         key="variete"
@@ -346,7 +359,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
     );
   }
   // Rangs est-ouest : deux boutons répondent, la liste des planches reste sous « Corriger ».
-  if (!traiter && (ouverte || entamees.has('lieu') || (a(PROBLEMES_LIEU) && !pose('rangs_est_ouest')))) {
+  if (!traiter && !sansPlanche && (ouverte || entamees.has('lieu') || (a(PROBLEMES_LIEU) && !pose('rangs_est_ouest')))) {
     corrections.push(
       <Planches
         key="planches"
@@ -407,7 +420,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
   }
 
   const bloquee = analyse.problemes.length > 0;
-  const enAlerte = bloquee || analyse.alertes.includes('conflit') || analyse.alertes.includes('rotation') || (type === 'traiter' && analyse.alertes.length > 0);
+  const enAlerte = bloquee || analyse.alertes.includes('conflit') || analyse.alertes.includes('rotation') || ((type === 'traiter' || terrain) && analyse.alertes.length > 0);
   return (
     <li data-testid="ligne-dictee" data-cle={ligne.cle} data-type={type} data-plantation={analyse.plantation ?? undefined} data-problemes={analyse.problemes.join(' ')} data-alertes={analyse.alertes.join(' ')} className={enAlerte ? 'dicter-ligne dicter-ligne-a-corriger' : 'dicter-ligne'}>
       <span className="dicter-geste">{VERBES[type]}</span>
@@ -418,7 +431,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
       <span className="dicter-quand">{analyse.quand}</span>
       {analyse.problemes.map((p) => (
         <p key={p} className="dicter-probleme">
-          {type === 'traiter' && p === 'culture_introuvable' ? 'Pas trouvée en place ce jour-là : choisissez la culture traitée.' : texteProbleme(p, { ...dit, produit: ligne.action.mots?.produit ?? null })}
+          {(type === 'traiter' || type === 'observer') && p === 'culture_introuvable' ? type === 'traiter' ? 'Pas trouvée en place ce jour-là : choisissez la culture traitée.' : 'Pas trouvée en place là ce jour-là : choisissez la culture, ou « Sans préciser ».' : texteProbleme(p, { ...dit, produit: ligne.action.mots?.produit ?? null, vanne: ligne.terrain?.lu.vanne ?? null }, type)}
         </p>
       ))}
       {analyse.messages.map((m) => (

@@ -170,8 +170,8 @@ export function routesDictee(ctx: Contexte): Hono<{ Variables: VariablesAuthenti
       return c.json({ erreur: 'reponse_illisible' }, 502);
     }
     const lisibles = gestes.has('arracher') ? proposition.actions : sansArrachage(proposition.actions);
-    // T143b : un téléphone d'avant garde une ligne bloquée à la place d'un traitement.
-    const actions = gestes.has('saisies') ? lisibles : sansSaisies(lisibles);
+    // T143b, T143d : un téléphone d'avant garde une ligne bloquée à la place d'un geste qu'il ne sait pas afficher.
+    const actions = sansSaisies(lisibles, gestes);
     // T143 : l'outil et ses mots seulement, le téléphone calcule la réponse. Un téléphone d'avant n'en reçoit rien.
     if (!gestes.has('questions')) return c.json({ actions });
     const { questions, incompris } = proposition;

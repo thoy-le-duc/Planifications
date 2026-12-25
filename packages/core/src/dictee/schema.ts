@@ -1,9 +1,10 @@
 /** T105 — lecture STRICTE de la réponse du modèle : une seule clé ou valeur hors schéma, et tout est rejeté. */
 import { ANNEE_PLANTATION_MAX, ANNEE_PLANTATION_MIN } from '../plantation/index.ts';
 import { lireQuestion, QUESTIONS_MAX, type Question } from '../outils/catalogue.ts';
+import { EQUIPEMENTS_ABRI } from '../abris/index.ts';
 import type { ActionModele, TypeAction, UniteDictee } from './types.ts';
 
-const TYPES: readonly TypeAction[] = ['planter', 'semer', 'recolter', 'fait', 'arracher', 'traiter'];
+const TYPES: readonly TypeAction[] = ['planter', 'semer', 'recolter', 'fait', 'arracher', 'traiter', 'irriguer', 'fertiliser', 'abri', 'observer'];
 const UNITES: readonly UniteDictee[] = ['kg', 'botte', 'piece', 'barquette'];
 const ACTIONS_MAX = 20;
 const TEXTE_MAX = 80;
@@ -11,6 +12,8 @@ const LISTE_MAX = 40;
 const DECALAGE_MAX = 366;
 /** Le plafond d'une série (PLAFONDS_SERIE). */
 const PLANTS_MAX = 1_000_000;
+/** Une irrigation dure un jour au plus (PLAFONDS_SAISIES). */
+const DUREE_MAX = 1440;
 
 const texteCourt = (v: unknown): boolean => typeof v === 'string' && v.length <= TEXTE_MAX;
 const liste = (v: unknown, valide: (x: unknown) => boolean): boolean => Array.isArray(v) && v.length <= LISTE_MAX && v.every(valide);
@@ -44,6 +47,16 @@ const VALIDES: Readonly<Record<Exclude<keyof ActionModele, 'type'>, (v: unknown)
   operateur: texteCourt,
   dose: positif,
   surface: positif,
+  // T143d : irrigation, état d'un abri, observation.
+  vanne: texteCourt,
+  recette: texteCourt,
+  note: texteCourt,
+  duree: (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= DUREE_MAX,
+  volume: positif,
+  equipement: (v) => EQUIPEMENTS_ABRI.some((e) => e === v),
+  actif: (v) => typeof v === 'boolean',
+  nature: (v) => v === 'ravageur' || v === 'maladie' || v === 'stade' || v === 'autre',
+  gravite: (v) => v === 'faible' || v === 'moyenne' || v === 'forte',
   unite: (v) => UNITES.some((u) => u === v),
 };
 
