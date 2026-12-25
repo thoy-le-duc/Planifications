@@ -2011,7 +2011,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           replie={replie}
           surDeplier={() => { setReplie(false); }}
           surReplier={() => { setReplie(true); }}
-          enfantsTiroir={<Suspense>{(geometrie?.aPlacer ?? []).length > 0 && <APlacer zones={geometrie?.aPlacer ?? []} gerant={peutModifier} surOuvrir={(id) => { surModifierPlan?.(id); }} />}</Suspense>}
+          enfantsTiroir={<Suspense>{(geometrie?.aPlacer ?? []).length > 0 && <APlacer zones={geometrie?.aPlacer ?? []} gerant={peutModifier} surOuvrir={surModifierPlan} />}</Suspense>}
         />
       </div>
       {qualite.message !== null && (
@@ -2062,7 +2062,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           )}
           {porte !== undefined && fermeId !== undefined && geometrie !== null && rangement !== null && (
             <Suspense>
-              <RangementDiffere porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheRangement} cible={rangement} surEtat={surEtatRangement} {...(surFermerRangement === undefined ? {} : { surFermer: surFermerRangement })} />
+              <RangementDiffere porte={porte} fermeId={fermeId} volumes={geometrie.volumes} couche={coucheRangement} cible={rangement} surEtat={surEtatRangement} surFermer={surFermerRangement} />
             </Suspense>
           )}
         </div>

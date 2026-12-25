@@ -14,7 +14,7 @@ export interface ProprietesAPlacer {
   readonly zones: readonly ZoneAPlacerListee[];
   /** Vrai pour le gérant : chaque zone est un bouton. */
   readonly gerant: boolean;
-  readonly surOuvrir: (zoneId: string) => void;
+  readonly surOuvrir: ((zoneId: string) => void) | undefined;
 }
 
 export function APlacer({ zones, gerant, surOuvrir }: ProprietesAPlacer): ReactElement | null {
@@ -31,7 +31,7 @@ export function APlacer({ zones, gerant, surOuvrir }: ProprietesAPlacer): ReactE
           {zones.map((z) => (
             <li key={z.id}>
               {gerant ? (
-                <button type="button" data-testid="a-placer-zone" data-id={z.id} className="plan3d-bouton" onClick={() => { surOuvrir(z.id); }}>
+                <button type="button" data-testid="a-placer-zone" data-id={z.id} className="plan3d-bouton" onClick={() => { surOuvrir?.(z.id); }}>
                   {z.nom}
                 </button>
               ) : (

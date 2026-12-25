@@ -30,7 +30,7 @@ export interface ProprietesRangement3d {
   /** L'outil de la consigne et la planche de la tâche ; null : rien à montrer. */
   readonly cible: { readonly outilId: string; readonly plancheId: string | null } | null;
   readonly surEtat: (etat: EtatRangement3d) => void;
-  readonly surFermer?: () => void;
+  readonly surFermer?: (() => void) | undefined;
 }
 
 type L = Readonly<Record<string, unknown>>;
