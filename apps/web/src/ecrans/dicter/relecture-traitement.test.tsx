@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 /** T143b (relecture critique) — ce qui est dit et mal repris : mélange, unité, quantité, planche oubliée, planche sans largeur, nom approchant. */
+import { verifierProposition } from '@planif/core/dictee';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SaisieTraitement } from '../aujourdhui/traitement/SaisieTraitement.tsx';
 import { EMPLACEMENT, FERME } from '../serie/test/ferme-serie.ts';
@@ -8,7 +9,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JOUR, type BancDicter } from './test/banc.tsx';
 import { D } from './test/ferme-dictee.ts';
-import { ajouterLigne, bancSaisies, dicter, ecrits, problemes, S } from './test/ferme-saisies.ts';
+import { ajouterLigne, bancSaisies, dicter, ecrits, FERME_SERVEUR, problemes, S } from './test/ferme-saisies.ts';
 
 let b: BancDicter;
 beforeEach(async () => {
@@ -152,5 +153,58 @@ describe('T143b : un nom approchant se demande', () => {
     const libelles = [...liste('Produit', b.ligne()).options].map((o) => o.text).filter((t) => t.startsWith('Kumulus'));
     expect(libelles).toEqual(['Kumulus · bio · AMM 1111111', 'Kumulus · bio · AMM 2222222']);
     expect(aBouton('J’ai vérifié', b.conteneur)).toBe(false);
+  });
+});
+
+describe('T143b : culture, lieu et produit compris', () => {
+  const phrase = 'Success 4, 2 kilos hectare, mildiou';
+  it('culture jamais dite : proposée, à confirmer d’un tap ; rien ne se valide avant', async () => {
+    await dicter(b, phrase, { ...T, zone: null });
+    expect(problemes(b)).toEqual(['culture_a_confirmer']);
+    expect(b.bloque()).toBe(true);
+    await toucher(bouton(/^Oui, Tomate/, b.ligne()));
+    expect([problemes(b), b.bloque()]).toEqual([[], false]);
+  });
+
+  it('zone jamais dite : déduite de la seule zone où pousse la culture, et dit', async () => {
+    await dicter(b, `mes tomates, ${phrase}`, { ...T, zone: 'Tunnel 2' });
+    expect(problemes(b)).toEqual([]);
+    expect(texte(b.ligne())).toMatch(/Lieu pas dit.*E1.*seul/);
+    await b.noter();
+    expect(ecrits(b)[0]?.emplacement_ids).toEqual([D.planches[0], D.planches[1]]);
+  });
+
+  it('la culture pousse dans deux zones : laquelle ? ou partout', async () => {
+    await ajouterLigne(b, 'occupation', { id: '0192f0c1-1430-7000-8000-0000000009a3', ferme_id: FERME, emplacement_id: D.planches[2], serie_id: S.sFraise, longueur_m: 30, prevu_du: '2026-08-01', prevu_au: '2026-11-30' });
+    await dicter(b, `traité les fraises, ${phrase}`, { ...T, espece: 'fraises', zone: null });
+    expect(problemes(b)).toEqual(['zone_manquante']);
+    await toucher(bouton('E1', b.ligne()));
+    expect(problemes(b)).toEqual([]);
+    await b.noter();
+    expect(ecrits(b)[0]?.emplacement_ids).toEqual([D.planches[2]]);
+    await dicter(b, `traité toutes les fraises, ${phrase}`, { ...T, espece: 'fraises', zone: null });
+    expect(problemes(b)).toEqual([]);
+  });
+
+  it('« Dicter ici » donne le lieu, même sans le dire', async () => {
+    const r = verifierProposition({ actions: [{ ...T, zone: null }] }, FERME_SERVEUR, { aujourdhui: JOUR, ici: D.planches[1] });
+    b.reponse = r.ok ? r : { ok: true, actions: [] };
+    await b.monter({ id: D.planches[1], nom: 'E1 P2' });
+    await b.dicter(`mes tomates, ${phrase}`);
+    await attendre(() => b.lignes().length === 1, 'proposition');
+    await b.noter();
+    expect(ecrits(b)[0]?.emplacement_ids).toEqual([D.planches[1]]);
+  });
+
+  it('un nom complété est retenu et dit ; une deuxième fiche, même archivée, se demande', async () => {
+    const fiche = (id: string, nom: string, archive: string | null) => ajouterLigne(b, 'produit_phyto', { id, ferme_id: FERME, nom_commercial: nom, numero_amm: null, substance_active: 'x', delai_avant_recolte_jours: 3, utilisable_en_bio: 1, dose_maximale: null, supprime_le: archive });
+    await fiche('0192f0c1-1430-7000-8000-0000000009e1', 'Decis Protech', null);
+    const p = 'decis sur les tomates de E1, 2 kilos hectare, mildiou';
+    await dicter(b, p, { ...T, produit: 'Decis Protech' });
+    expect(problemes(b)).toEqual([]);
+    expect(texte(b.ligne())).toContain('compris : Decis Protech');
+    await fiche('0192f0c1-1430-7000-8000-0000000009e2', 'Decis Expert', '2026-01-01T00:00:00Z');
+    await dicter(b, p, { ...T, produit: 'Decis Protech' });
+    expect(problemes(b)).toEqual(['produit_a_choisir']);
   });
 });

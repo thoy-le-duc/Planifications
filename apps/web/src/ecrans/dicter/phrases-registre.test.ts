@@ -6,10 +6,11 @@
  */
 import { verifierProposition } from '@planif/core/dictee';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FERME } from '../serie/test/ferme-serie.ts';
+import { EMPLACEMENT, FERME } from '../serie/test/ferme-serie.ts';
 import { analyserTout, ligneDe } from './analyse.ts';
 import { lireDonnees, type DonneesDictee } from './lecture.ts';
 import { JOUR, type BancDicter } from './test/banc.tsx';
+import { D } from './test/ferme-dictee.ts';
 import { ajouterLigne, bancSaisies, FERME_SERVEUR, S } from './test/ferme-saisies.ts';
 import { ecartsDe, preparerLignes } from './traitement.ts';
 
@@ -19,12 +20,18 @@ const SOUFRE = id(0x9d2);
 const DECIS = id(0x9d3);
 
 interface Dit {
+  /** Les cultures dites, ou déduites sans doute des données de la ferme. Défaut : les tomates. */
+  readonly cultures?: readonly string[];
+  /** Les planches dites ou déduites. Défaut : celles des cultures. */
+  readonly planches?: readonly string[];
   readonly produits: readonly string[];
   readonly doses: readonly (readonly [number, string])[];
   readonly cible: string;
   readonly operateur?: string;
   /** La surface dite ; sinon celle des planches, calculée (48 m² de tomates, 24 m² de fraises). */
   readonly surface?: number;
+  /** Deux doses dites : laquelle pour quel produit. */
+  readonly parProduit?: Readonly<Record<string, readonly [number, string]>>;
 }
 type Mots = Readonly<Record<string, unknown>>;
 interface Cas {
@@ -59,15 +66,22 @@ const CAS: readonly Cas[] = [
   cas('success 4 à 2 litres hectare dans 300 litres d’eau, tomates de E1, thrips', m('success 4', 2, 'L/ha', 'thrips'), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips' }),
   cas('traité 500 m² de tomates en E1, success 4, 2 litres hectare, thrips', m('success 4', 2, 'L/ha', 'thrips', { surface: 500 }), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', surface: 500 }),
   cas('success 4 et bouillie bordelaise sur les tomates de E1, 2 kilos hectare, mildiou', m('success 4 et bouillie bordelaise', 2, 'kg/ha', 'mildiou'), { produits: [S.success, S.bordelaise], doses: [], cible: 'mildiou' }, false),
-  cas('success 4 2 litres hectare et bouillie bordelaise 3 kilos hectare, tomates E1, mildiou', [m('success 4', 2, 'L/ha', 'mildiou'), m('bouillie bordelaise', 3, 'kg/ha', 'mildiou')], { produits: [S.success, S.bordelaise], doses: [[2, 'L/ha'], [3, 'kg/ha']], cible: 'mildiou' }),
+  cas('success 4 2 litres hectare et bouillie bordelaise 3 kilos hectare, tomates E1, mildiou', [m('success 4', 2, 'L/ha', 'mildiou'), m('bouillie bordelaise', 3, 'kg/ha', 'mildiou')], { produits: [S.success, S.bordelaise], doses: [[2, 'L/ha'], [3, 'kg/ha']], cible: 'mildiou', parProduit: { [S.success]: [2, 'L/ha'], [S.bordelaise]: [3, 'kg/ha'] } }),
+  cas('2 litres hectare de success 4 et 3 kilos hectare de bouillie bordelaise sur mes tomates, mildiou', [m('success 4', 2, 'L/ha', 'mildiou'), m('bouillie bordelaise', 3, 'kg/ha', 'mildiou')], { produits: [S.success, S.bordelaise], doses: [[2, 'L/ha'], [3, 'kg/ha']], cible: 'mildiou', parProduit: { [S.success]: [2, 'L/ha'], [S.bordelaise]: [3, 'kg/ha'] } }),
+  cas('success 4 et bouillie bordelaise, 2 litres hectare et 3 kilos hectare, tomates E1, mildiou', [m('success 4', 2, 'L/ha', 'mildiou'), m('bouillie bordelaise', 3, 'kg/ha', 'mildiou')], { produits: [S.success, S.bordelaise], doses: [], cible: 'mildiou' }, false),
+  cas('mes tomates, success 4, 2 litres hectare, thrips', m('success 4', 2, 'L/ha', 'thrips', { zone: null }), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips' }),
+  cas('traité E1 au success 4, 2 litres hectare, thrips', m('success 4', 2, 'L/ha', 'thrips', { espece: null }), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips' }),
+  cas('success 4, 2 litres hectare, thrips', m('success 4', 2, 'L/ha', 'thrips', { espece: null, zone: null }), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', cultures: [] }, false),
+  cas('tomates de E1 planche 1, success 4, 2 litres hectare, thrips', m('success 4', 2, 'L/ha', 'thrips', { planches: ['1'] }), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', planches: [D.planches[0]] }),
+  cas('fraises du tunnel deux, planche 1, success 4, 2 litres hectare, thrips', m('success 4', 2, 'L/ha', 'thrips', { espece: 'fraises', zone: 'Tunnel 2', planches: ['1'] }), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', cultures: [S.sFraise], planches: [EMPLACEMENT.t2p01] }),
   cas('la bouillie sur les tomates de E1, 2 kilos hectare, mildiou', m('bouillie', 2, 'kg/ha', 'mildiou'), { produits: [], doses: [[2, 'kg/ha']], cible: 'mildiou' }, false),
   // « decis » se choisit ; si l'assistant rend le nom entier de la seule fiche qui porte ce mot, elle est retenue (tests d'acceptation « cuivre », « soufre »).
   cas('decis sur les tomates de E1, 1 litre hectare, pucerons', m('decis', 1, 'L/ha', 'pucerons'), { produits: [DECIS], doses: [[1, 'L/ha']], cible: 'pucerons' }, false),
   cas('Karaté Zeon sur les tomates de E1, 1 litre hectare, pucerons', m('Karaté Zeon', 1, 'L/ha', 'pucerons'), { produits: [], doses: [[1, 'L/ha']], cible: 'pucerons' }, false),
-  cas('bouillie bordelaise 3 kilos hectare sur E1 et les fraises, botrytis', [m('bouillie bordelaise', 3, 'kg/ha', 'botrytis', { espece: null }), m('bouillie bordelaise', 3, 'kg/ha', 'botrytis', F)], { produits: [S.bordelaise], doses: [[3, 'kg/ha']], cible: 'botrytis' }),
+  cas('bouillie bordelaise 3 kilos hectare sur E1 et les fraises, botrytis', [m('bouillie bordelaise', 3, 'kg/ha', 'botrytis', { espece: null }), m('bouillie bordelaise', 3, 'kg/ha', 'botrytis', F)], { produits: [S.bordelaise], doses: [[3, 'kg/ha']], cible: 'botrytis', cultures: [S.sTomate, S.sFraise] }),
   cas('2 kilos de bouillie bordelaise sur E1 et les fraises, botrytis', [m('bouillie bordelaise', 2, 'kg', 'botrytis', { espece: null }), m('bouillie bordelaise', 2, 'kg', 'botrytis', F)], { produits: [S.bordelaise], doses: [], cible: 'botrytis' }, false),
   cas('E1 planches 1 et 2, tomates, success 4, 2 litres hectare, thrips', m('success 4', 2, 'L/ha', 'thrips', { planches: ['1', '2'] }), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips' }),
-  cas('tomates de E1 sauf la planche 2, success 4, 2 litres hectare, thrips', m('success 4', 2, 'L/ha', 'thrips', { planches: ['1'] }), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips' }),
+  cas('tomates de E1 sauf la planche 2, success 4, 2 litres hectare, thrips', m('success 4', 2, 'L/ha', 'thrips', { planches: ['1'] }), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', planches: [D.planches[0]] }),
   cas('tomates E1, 1 200 grammes de soufre mouillable, oïdium', m('soufre mouillable', 1200, 'g', 'oïdium'), { produits: [SOUFRE], doses: [[1200, 'g']], cible: 'oïdium' }),
   cas('soufre mouillable 2 kilos 5 passages sur les tomates de E1, oïdium', m('soufre mouillable', 2, 'kg', 'oïdium'), { produits: [SOUFRE], doses: [[2, 'kg']], cible: 'oïdium' }),
   cas('soufre mouillable 2 kilos 50 sur les tomates de E1, oïdium', m('soufre mouillable', 2.5, 'kg', 'oïdium'), { produits: [SOUFRE], doses: [], cible: 'oïdium' }, false),
@@ -77,9 +91,10 @@ const CAS: readonly Cas[] = [
 /** Un champ faux, comme un modèle qui complète de lui-même ; puis un champ absent. */
 const FAUX: readonly Mots[] = [
   { dose: 0.2, doseUnite: 'L/ha' }, { dose: 25, doseUnite: 'kg' }, { dose: 2 }, { dose: 300, doseUnite: 'L' }, { dose: 2, doseUnite: 'kg/ha' }, { doseUnite: 'kg/ha' }, { doseUnite: 'g' }, { doseUnite: 'kg' }, { doseUnite: 'L/ha' }, { doseUnite: 'g/L' }, { surface: 999 }, { surface: 0.5 },
+  { espece: 'radis' }, { espece: 'fraises' }, { espece: 'fraises', zone: 'Tunnel 2' }, { variete: 'Cœur de pigeon' }, { zone: 'Tunnel 2' }, { zone: 'Serre à légumes E' }, { planches: ['1'] }, { planches: ['3', '4'] }, { planches: ['2', '3'] }, { cote: 'droite', nombre: 1 }, { reste: true },
   { cible: 'cochenilles' }, { cible: 'traitement préventif' }, { operateur: 'Marcel' }, { produit: 'Decis Protech' }, { produit: 'Savon noir' }, { produit: 'Bouillie sulfocalcique' }, { produit: 'Success' },
 ];
-const ABSENT: readonly Mots[] = ['produit', 'dose', 'doseUnite', 'cible', 'operateur', 'surface'].map((c) => ({ [c]: null }));
+const ABSENT: readonly Mots[] = ['espece', 'zone', 'planches', 'produit', 'dose', 'doseUnite', 'cible', 'operateur', 'surface'].map((c) => ({ [c]: null }));
 
 let b: BancDicter;
 let d: DonneesDictee;
@@ -113,6 +128,10 @@ function verifierInvariant(c: Cas, modele: readonly Mots[]): void {
     expect(c.dit.doses, quoi).toContainEqual([s.dose.valeur, s.dose.unite]);
     expect(c.dit.cible, quoi).toBe(s.cible);
     expect(['', c.dit.operateur ?? ''], quoi).toContain(s.operateur);
+    expect(c.dit.cultures ?? [S.sTomate], quoi).toContain(s.culture?.sorte === 'serie' ? s.culture.serieId : 'sans série');
+    const permises = c.dit.planches ?? [D.planches[0], D.planches[1], ...((c.dit.cultures ?? []).includes(S.sFraise) ? [EMPLACEMENT.t2p01] : [])];
+    for (const e of s.emplacementIds) expect(permises, quoi).toContain(e);
+    if (c.dit.parProduit !== undefined) expect(c.dit.parProduit[s.produit.id], quoi).toEqual([s.dose.valeur, s.dose.unite]);
     expect(c.dit.surface === undefined ? [48, 24] : [c.dit.surface], quoi).toContain(s.surfaceTraiteeM2);
   }
 }
