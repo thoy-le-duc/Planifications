@@ -86,7 +86,7 @@ const SQL_STOCK_CHAINE = `WITH RECURSIVE
  * Prépare l'événement et le vérifie par les règles du serveur. T13j : pour un « Fait », la porte
  * rend aussi la vérification « déjà fait » (`verification`), à passer à l'écriture.
  */
-function evenement(porte: PorteDonnees, saisie: SaisieEvenement): EvenementPrepare {
+export function evenement(porte: PorteDonnees, saisie: SaisieEvenement): EvenementPrepare {
   const e = porte.preparerSaisie(saisie);
   const r = validerSaisie(e.ligne);
   if (!r.ok) throw new SaisieRefusee(r.erreur.message);

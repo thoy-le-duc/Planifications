@@ -305,8 +305,8 @@ export function preparerLotTraitement(porte: PorteDonnees, saisies: readonly Sai
 /** La saisie visée n'est plus en vigueur (déjà annulée ou corrigée, ici ou ailleurs) : rien n'est écrit. */
 export class TraitementPlusEnVigueur extends Error {}
 
-const SQL_TRAITEMENT = `SELECT date, serie_id, campagne_id, emplacement_ids, note, photos, detail FROM evenement
-  WHERE id = ? AND ferme_id = ? AND type = 'traitement' AND json_valid(detail)`;
+const SQL_SAISIE = `SELECT type, date, serie_id, campagne_id, emplacement_ids, note, photos, detail FROM evenement
+  WHERE id = ? AND ferme_id = ? AND json_valid(detail)`;
 
 function textes(v: string | null): string[] {
   if (v === null) return [];
@@ -318,7 +318,8 @@ function textes(v: string | null): string[] {
   }
 }
 
-interface LigneTraitement {
+interface LigneSaisie {
+  readonly type: SaisieEvenement['type'];
   readonly date: string;
   readonly serie_id: string | null;
   readonly campagne_id: string | null;
@@ -328,10 +329,10 @@ interface LigneTraitement {
   readonly detail: string;
 }
 
-/** L'annulation du traitement `id` de la ferme : même détail, même culture, ses emplacements encore actifs le `jour`. */
-async function annulationDe(porte: PorteDonnees, fermeId: string, id: string, jour: string): Promise<SaisieEvenement> {
-  const l = (await porte.lire<LigneTraitement>(SQL_TRAITEMENT, [id, fermeId]))[0];
-  if (l === undefined) throw new TraitementPlusEnVigueur('ce traitement n’est plus sur ce téléphone');
+/** L'annulation de la saisie `id` de la ferme (un traitement ; à la dictée, T143d, toute saisie de terrain) : même détail, même culture, ses emplacements encore actifs le `jour`. */
+async function annulationDe(porte: PorteDonnees, fermeId: string, id: string, jour: string, traitementSeul: boolean): Promise<SaisieEvenement> {
+  const l = (await porte.lire<LigneSaisie>(SQL_SAISIE, [id, fermeId]))[0];
+  if (l === undefined || (traitementSeul && l.type !== 'traitement')) throw new TraitementPlusEnVigueur('ce traitement n’est plus sur ce téléphone');
   const ids = textes(l.emplacement_ids);
   const actifs =
     ids.length === 0
@@ -344,7 +345,7 @@ async function annulationDe(porte: PorteDonnees, fermeId: string, id: string, jo
   const culture: CultureConcernee | null =
     l.serie_id !== null ? { sorte: 'serie', serieId: l.serie_id as Id<'Serie'> } : l.campagne_id !== null ? { sorte: 'campagne', campagneId: l.campagne_id as Id<'Campagne'> } : null;
   return {
-    type: 'traitement',
+    type: l.type,
     date: l.date as DateCalendaire,
     source: 'tap',
     culture,
@@ -353,7 +354,7 @@ async function annulationDe(porte: PorteDonnees, fermeId: string, id: string, jo
     photos: textes(l.photos),
     remplaceEvenement: { sorte: 'annulation', evenementId: id as Id<'Evenement'> },
     detail: JSON.parse(l.detail) as DetailTraitement,
-  };
+  } as SaisieEvenement;
 }
 
 /**
@@ -379,11 +380,11 @@ export async function annulerLotTraitement(porte: PorteDonnees, fermeId: string,
   return [...lot.ids];
 }
 
-/** L'annulation de `annulerLotTraitement`, sans l'écrire (dictée, T143b). */
-export async function preparerAnnulationTraitements(porte: PorteDonnees, fermeId: string, ids: readonly string[], jour: string): Promise<LotPrepare> {
+/** L'annulation de `annulerLotTraitement`, sans l'écrire (dictée, T143b) ; `traitementSeul` faux : toute saisie, même détail, même note (T143d). */
+export async function preparerAnnulationTraitements(porte: PorteDonnees, fermeId: string, ids: readonly string[], jour: string, traitementSeul = true): Promise<LotPrepare> {
   if (new Set(ids.map((i) => i.toLowerCase())).size !== ids.length) throw new TraitementRefuse('le même traitement figure deux fois dans le lot');
   const annulations: SaisieEvenement[] = [];
-  for (const id of ids) annulations.push(await annulationDe(porte, fermeId, id, jour));
+  for (const id of ids) annulations.push(await annulationDe(porte, fermeId, id, jour, traitementSeul));
   return preparer(porte, annulations, () => async (lire) => {
     for (const id of ids) {
       const c = await chaineDe(lire, fermeId, id);
