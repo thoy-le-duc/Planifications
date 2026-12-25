@@ -952,9 +952,15 @@ async function lireOccupationsDesEmplacements(porte: PorteDonnees, fermeId: stri
 
 /** Toutes les lignes de la ferme dont le plan se sert, quelle que soit la saison. `patienter` : voir `lireJournalDeFerme`. */
 export async function lireDonneesPlan(porte: PorteDonnees, fermeId: string, patienter?: () => Promise<void>): Promise<DonneesPlan> {
-  const occupations = lireOccupations(porte, fermeId);
-  const [structure, lues, journal] = await Promise.all([lireStructure(porte, fermeId), occupations, lireEtGarder(porte, fermeId, occupations.then((o) => o.occupation), patienter)]);
-  return { ...structure, ...lues, journal };
+  const lignes = lireLignesDuPlan(porte, fermeId);
+  const [lues, journal] = await Promise.all([lignes, lireEtGarder(porte, fermeId, lignes.then((l) => l.occupation), patienter)]);
+  return { ...lues, journal };
+}
+
+/** Les mêmes lignes, sans le journal. */
+export async function lireLignesDuPlan(porte: PorteDonnees, fermeId: string): Promise<DonneesPlan> {
+  const [structure, occupations] = await Promise.all([lireStructure(porte, fermeId), lireOccupations(porte, fermeId)]);
+  return { ...structure, ...occupations };
 }
 
 /** Lit les lignes de la ferme par la porte, puis construit le plan. */

@@ -8,7 +8,7 @@
  * à la prochaine synchro.
  */
 import { cleInstantane } from '../ecrans/aujourdhui/cle-instantane.ts';
-import { cleInstantanePlan } from '../ecrans/plan/cle-instantane.ts';
+import { cleDatesPlan, cleInstantanePlan } from '../ecrans/plan/cle-instantane.ts';
 import { champPhrases, CLE_PHRASES_DICTEES, cleHistoriqueImport, cleModelesImport, cleRepliDemarrer } from './cles-par-ferme.ts';
 
 /** Le localStorage ; `key`, `length` et `removeItem` manquent aux stockages de repli, qui ne gardent rien. */
@@ -66,6 +66,7 @@ const PHRASES: Effaceur = {
 const EFFACEURS: readonly Effaceur[] = [
   parValeur(cleInstantane),
   parValeur(cleInstantanePlan),
+  parValeur(cleDatesPlan),
   parCle(cleHistoriqueImport),
   parCle(cleModelesImport),
   parCle(cleRepliDemarrer),

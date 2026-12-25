@@ -31,7 +31,7 @@ import type { EditeurPlacementCharge } from '../ferme/EcranFerme.tsx';
 import { allerVers, Bandeau as BandeauDemarrer, EtatVide, useDemarrage } from '../demarrer/BandeauDemarrer.tsx';
 import { demandeEnAttente, prendreDemande, type CibleDemarrage } from '../demarrer/etapes.ts';
 import './plan.css';
-import { obtenirDebutDePlan, obtenirPlan, obtenirSaisons, planEnCache, saisonsEnCache, surChangement, type PlanLu } from './cache.ts';
+import { obtenirDebutDePlan, obtenirPlan, obtenirPlanProvisoire, obtenirSaisons, planEnCache, saisonsEnCache, surChangement, type PlanLu } from './cache.ts';
 import {
   fenetreVisible,
   HAUTEUR_LIGNE_PX,
@@ -48,6 +48,7 @@ import {
   type SorteConflit,
 } from './calculs.ts';
 import { alerteRetard, attribuerPlaces, surtitreZone, zonesDuPlan, type AlerteRetard, type ZoneDuPlan } from './zones.ts';
+import { garderDates } from './dates-gardees.ts';
 import { debutPourInstantane, garderInstantanePlan, lireFermeMontree, lireInstantanePlan, stockageParDefaut, type StockageInstantane } from './instantane.ts';
 
 export interface ProprietesEcranPlan {
@@ -886,12 +887,22 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   }, [porte, fermeId, saison, jour, version]);
 
   // Début affiché : le plan complet se lit ensuite et le remplace.
-  const debutAffiche = lu !== null && !lu.complet && saison !== null && lu.plan.saison.id === saison.id;
+  // T157 : d'abord aux dernières dates connues, puis avec le journal.
+  const debutAffiche = lu !== null && (!lu.complet || lu.provisoire === true) && saison !== null && lu.plan.saison.id === saison.id;
   useEffect(() => {
     if (!debutAffiche || porte === null) return undefined;
     let actif = true;
+    let sur = false;
+    obtenirPlanProvisoire(porte, fermeId, saison, jour).then(
+      (p) => {
+        if (actif && !sur && p !== null) setLu(p);
+      },
+      // La même lecture échoue ci-dessous, qui le dit.
+      () => undefined,
+    );
     obtenirPlan(porte, fermeId, saison, jour).then(
       (p) => {
+        sur = true;
         if (actif) setLu(p);
       },
       (erreur: unknown) => {
@@ -911,10 +922,11 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const aGarder = useRef<(() => void) | null>(null);
   useEffect(() => {
     aGarder.current = null;
-    if (lu === null || utilisateurId === undefined || stockage === null || lu.plan.saison.id !== saisonDefaut) return undefined;
+    if (lu === null || !lu.complet || lu.provisoire === true || utilisateurId === undefined || stockage === null || lu.plan.saison.id !== saisonDefaut) return undefined;
     const garder = () => {
       aGarder.current = null;
       garderInstantanePlan(stockage, { utilisateurId, fermeId }, debutPourInstantane(lu.plan, lu.totalLignes));
+      garderDates(stockage, { utilisateurId, fermeId }, lu.plan);
     };
     aGarder.current = garder;
     const minuterie = setTimeout(garder, DELAI_INSTANTANE_MS);
@@ -1304,9 +1316,11 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
 
   // Maquette (T11e) : zones du plan, zone active, culture la plus en retard.
   const zonesPlan = useMemo(() => (plan === null ? null : zonesDuPlan(plan.lignes)), [plan]);
+  /** T157 : plan complet, journal lu : ce qui se compte ou s'annonce attend lui. */
+  const sur = lu?.complet === true && lu.provisoire !== true;
   // Plan complet seulement (comme le surtitre) : la carte ne change pas à l'arrivée de la suite.
-  const alerte = useMemo(() => (plan === null || lu?.complet !== true ? null : alerteRetard(plan.lignes, jour)), [plan, lu, jour]);
-  const planchesAVerifier = useMemo(() => (plan === null || lu?.complet !== true ? 0 : plan.lignes.filter((l) => l.sorte === 'emplacement' && (l.encore !== undefined || l.barres.some((b) => b.aVerifier === true))).length), [plan, lu]);
+  const alerte = useMemo(() => (plan === null || !sur ? null : alerteRetard(plan.lignes, jour)), [plan, sur, jour]);
+  const planchesAVerifier = useMemo(() => (plan === null || !sur ? 0 : plan.lignes.filter((l) => l.sorte === 'emplacement' && (l.encore !== undefined || l.barres.some((b) => b.aVerifier === true))).length), [plan, sur]);
   const zoneVue = Math.max(0, zonesPlan?.zoneDeLigne[vue.premiere] ?? 0);
   const indexTouchee = touchee === null ? -1 : (zonesPlan?.zones.findIndex((z) => z.id === touchee.zoneId) ?? -1);
   const zoneActive = indexTouchee >= 0 ? indexTouchee : zoneVue;

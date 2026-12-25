@@ -30,19 +30,18 @@ import {
   DECOUPE_FOND,
   SANS_DECOUPE,
   lireDebutDePlan,
-  lireDonneesPlan,
+  lireLignesDuPlan,
   relireJournal,
   saisonParDefaut,
-  type DatesConnues,
   type DecoupeDebut,
   type DonneesDebutDePlan,
   type DonneesPlan,
   type Plan,
   type SaisonPlan,
 } from './calculs.ts';
-import { lireSession } from '../../connexion/session.ts';
-import { annoncerChangements } from './journal-partage.ts';
-import { lireInstantanePlan, stockageParDefaut } from './instantane.ts';
+import { dernieresDates } from './dates-gardees.ts';
+import { annoncerChangements, lireEtGarder } from './journal-partage.ts';
+import { stockageParDefaut } from './instantane.ts';
 
 /** Tables qui font relire toute la ferme. */
 const TABLES_DE_LA_FERME = ['saison', 'zone', 'batiment', 'chemin', 'arbre', 'surface_plan', 'emplacement', 'occupation', 'serie', 'plantation', 'espece', 'variete', 'famille'] as const;
@@ -68,6 +67,8 @@ export interface PlanLu {
    * défilement ne bute pas sur la fin du début pendant que le reste se lit.
    */
   readonly totalLignes: number;
+  /** T157 : le journal se lit encore : dates du dernier plan montré, ou prévues. Le plan sûr le remplace. */
+  readonly provisoire?: true;
 }
 
 interface Entree<T> {
@@ -79,6 +80,8 @@ interface CacheFerme {
   saisons: Entree<SaisonPlan[]> | null;
   debut: Entree<DonneesDebutDePlan> | null;
   tout: Entree<DonneesPlan> | null;
+  /** T157 : les lignes de `tout`, avant son journal, et les dernières dates connues. */
+  lignes: Entree<DonneesPlan> | null;
   /** Ferme entière lue avant le dernier changement : montrée tant que la relecture n'a pas abouti. */
   ancien: DonneesPlan | null;
   /** Changement pas encore relu. */
@@ -137,6 +140,7 @@ function cacheDe(porte: PorteDonnees, fermeId: string): CacheFerme {
       saisons: null,
       debut: null,
       tout: null,
+      lignes: null,
       ancien: null,
       sale: false,
       fermeChangee: false,
@@ -215,6 +219,7 @@ function relire(porte: PorteDonnees, fermeId: string, cache: CacheFerme): void {
   cache.saisons = null;
   cache.debut = null;
   cache.tout = null;
+  cache.lignes = null;
   if (cache.abonnes.size === 0) {
     // Aucun écran ouvert : rien à relire maintenant, le prochain affichage lira.
     cache.ancien = null;
@@ -324,29 +329,13 @@ export function saisonsEnCache(porte: PorteDonnees, fermeId: string): SaisonPlan
   return cacheDe(porte, fermeId).saisons?.valeur ?? null;
 }
 
-/**
- * T157 : le début du plan s'affiche avec les dates du dernier plan montré à cet utilisateur (l'instantané), sans
- * attendre le journal ; le plan complet, qui le lit, le remplace aussitôt. Premier lancement : les dates prévues.
- */
-function dernieresDates(fermeId: string): DatesConnues {
-  const stockage = stockageParDefaut();
-  let utilisateurId: string | undefined;
-  try {
-    utilisateurId = stockage === null ? undefined : lireSession(stockage)?.utilisateurId;
-  } catch {
-    // Stockage refusé : comme sans instantané.
-  }
-  const instantane = stockage === null || utilisateurId === undefined ? null : lireInstantanePlan(stockage, { utilisateurId, fermeId });
-  return new Map(instantane?.plan.lignes.flatMap((l) => (l.sorte === 'emplacement' ? l.barres.map((b) => [b.occupationId, b] as const) : [])) ?? []);
-}
-
 function lireDebut(porte: PorteDonnees, fermeId: string, lecteur: PorteDonnees = porte, decoupe?: () => DecoupeDebut): Promise<DonneesDebutDePlan> {
   const cache = cacheDe(porte, fermeId);
   rafraichirJournal(porte, fermeId, cache);
   const e =
     cache.debut ??
     retenir(
-      async () => ({ ...(await lireDebutDePlan(lecteur, fermeId, EMPLACEMENTS_DU_DEBUT, decoupe)), connues: dernieresDates(fermeId) }),
+      async () => ({ ...(await lireDebutDePlan(lecteur, fermeId, EMPLACEMENTS_DU_DEBUT, decoupe)), connues: dernieresDates(stockageParDefaut(), fermeId) }),
       (x) => {
         if (cache.debut === x) cache.debut = null;
       },
@@ -355,13 +344,29 @@ function lireDebut(porte: PorteDonnees, fermeId: string, lecteur: PorteDonnees =
   return e.promesse;
 }
 
+function lireLignes(porte: PorteDonnees, fermeId: string, cache: CacheFerme): Promise<DonneesPlan> {
+  cache.lignes ??= retenir(
+    async () => ({ ...(await lireLignesDuPlan(porte, fermeId)), connues: dernieresDates(stockageParDefaut(), fermeId) }),
+    (x) => {
+      if (cache.lignes === x) cache.lignes = null;
+    },
+  );
+  return cache.lignes.promesse;
+}
+
 function lireTout(porte: PorteDonnees, fermeId: string): Promise<DonneesPlan> {
   const cache = cacheDe(porte, fermeId);
   rafraichirJournal(porte, fermeId, cache);
   const e =
     cache.tout ??
     retenir(
-      () => lireDonneesPlan(porte, fermeId, patience(cache)),
+      async () => {
+        const lignes = lireLignes(porte, fermeId, cache);
+        const journal = await lireEtGarder(porte, fermeId, lignes.then((l) => l.occupation), patience(cache));
+        const lues: { -readonly [K in keyof DonneesPlan]: DonneesPlan[K] } = { ...(await lignes), journal };
+        delete lues.connues;
+        return lues;
+      },
       (x) => {
         if (cache.tout === x) cache.tout = null;
       },
@@ -405,6 +410,17 @@ export async function obtenirDebutDePlan(porte: PorteDonnees, fermeId: string, s
   return debutDe(cacheDe(porte, fermeId), donnees, saison, aujourdhui);
 }
 
+/**
+ * T157 : le plan complet sans attendre le journal, aux dernières dates connues ; `obtenirPlan`, demandé ensuite, le
+ * remplace. Null si le plan sûr est déjà là.
+ */
+export async function obtenirPlanProvisoire(porte: PorteDonnees, fermeId: string, saison: SaisonPlan, aujourdhui: string): Promise<PlanLu | null> {
+  const cache = cacheDe(porte, fermeId);
+  presserTout(cache);
+  const donnees = await lireLignes(porte, fermeId, cache);
+  return cache.tout?.valeur != null ? null : { ...complet(cache, donnees, saison, aujourdhui), provisoire: true };
+}
+
 /** Plan complet de la saison. */
 export async function obtenirPlan(porte: PorteDonnees, fermeId: string, saison: SaisonPlan, aujourdhui: string): Promise<PlanLu> {
   presserTout(cacheDe(porte, fermeId));
@@ -420,6 +436,8 @@ export function planEnCache(porte: PorteDonnees, fermeId: string, saison: Saison
   const cache = cacheDe(porte, fermeId);
   const tout = cache.tout?.valeur ?? cache.ancien;
   if (tout !== null) return complet(cache, tout, saison, aujourdhui);
+  const lignes = cache.lignes?.valeur ?? null;
+  if (lignes !== null) return { ...complet(cache, lignes, saison, aujourdhui), provisoire: true };
   const debut = cache.debut?.valeur ?? null;
   return debut === null ? null : debutDe(cache, debut, saison, aujourdhui);
 }
