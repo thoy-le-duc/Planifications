@@ -43,7 +43,7 @@ import {
   type TraitementEcrit,
 } from './donnees.ts';
 import { chargerCatalogueParDefaut, useCatalogueEphy } from './catalogue-ephy.ts';
-import { darPropose, enFrancais, ephyInconnu as usageInconnu, lireJours, lireNombre, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue, type UsagesCulture } from './regles.ts';
+import { darPropose, enFrancais, ephyInconnu as usageInconnu, lireJours, lireNombre, libelleProduit, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue, type UsagesCulture } from './regles.ts';
 
 export interface ProprietesSaisieTraitement {
   readonly porte: PorteDonnees;
@@ -371,6 +371,11 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
         Surface traitée (m²){suffixe}
       </label>
       <input id={`${id}-surface${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" value={surfaceDe(c)} onChange={(e) => { const v = e.target.value; setSurfacesSaisies((avant) => ({ ...avant, [c.cibleId]: v })); }} />
+      {surfacesSaisies[c.cibleId] === undefined && sansSurface(emplacementsDe(c)).length > 0 && (
+        <p data-testid="surface-incomplete" role="status" className="parc-erreur">
+          Surface incomplète : largeur inconnue pour {sansSurface(emplacementsDe(c)).join(', ')}. Corrigez-la avant d’enregistrer.
+        </p>
+      )}
     </div>
   );
 
@@ -401,8 +406,7 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
           <option value="">Choisir…</option>
           {produits.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.nomCommercial}
-              {p.bio ? ' · bio' : ''}
+              {libelleProduit(p, produits)}
             </option>
           ))}
         </select>

@@ -30,6 +30,7 @@ import {
   type OccupationLue,
   type PlancheLue,
 } from '../serie/calculs.ts';
+import type { TraitementsDar } from '../aujourdhui/dar.ts';
 import { conflitsPlantation, lieuPlantation, nonPlacees, phraseNonPlacees, plantationAEcrire, type PlantationAEcrire } from '../plantation/calculs.ts';
 import type { PlancheAPlanter, PlantationEnTerre } from '../plantation/donnees.ts';
 import type { DemandeArrachage } from '../plantation/ecritures.ts';
@@ -37,7 +38,7 @@ import { densiteManquante, manquantsEnClair, plantsANoter, plantsEnClair, type D
 import type { TexteDensite } from '../serie/ApercuRemplissage.tsx';
 import type { SerieAEcrire } from '../serie/ecritures.ts';
 import type { DonneesDictee, SerieAuPlan } from './lecture.ts';
-import { analyserTraitement, avecTraitementsDictes, dosesDe, traitementDe, type AnalyseTraitement, type Repartitions, type TraitementLigne, type TraitementMontre } from './traitement.ts';
+import { analyserTraitement, avecTraitementsDictes, dosesDe, recoltePermise, traitementDe, type AnalyseTraitement, type Repartitions, type TraitementLigne, type TraitementMontre } from './traitement.ts';
 import type { SaisieDuTraitement } from '../aujourdhui/traitement/donnees.ts';
 import type { EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
 
@@ -767,7 +768,9 @@ function analyserArrachage({ d, aujourdhui }: ContexteAnalyse, l: Ligne): Analys
 // ── Traiter (T143b) ──────────────────────────────────────────────────────────────────────────
 
 /** Une ligne de traitement : le fond est dans ./traitement.ts ; ici, le jour et « C'est fait ? », comme les autres. */
-function traiter({ d, aujourdhui }: ContexteAnalyse, l: Ligne, t: AnalyseTraitement): Analyse {
+function traiter({ d, aujourdhui }: ContexteAnalyse, l: Ligne, t: AnalyseTraitement, connus: TraitementsDar): Analyse {
+  const permise = t.delai === null ? null : recoltePermise(connus, t.delai);
+  const permisLe = permise === null ? [] : [permise.le === l.date ? 'Aucun délai avant récolte (0 jour).' : `Récolte permise à partir du ${jourMois(permise.le)}${permise.produit === null ? '' : ` (${permise.produit}, le délai le plus long)`}.`];
   const problemes: ProblemeLigne[] = [...t.problemes];
   if (l.date > aujourdhui) problemes.push('date_future');
   const etat = etatDe(l, aujourdhui);
@@ -784,14 +787,14 @@ function traiter({ d, aujourdhui }: ContexteAnalyse, l: Ligne, t: AnalyseTraitem
     plantation: null,
     problemes: restants,
     alertes: t.alertes,
-    messages: uniques([...t.messages, ...nombreAutre(l)]),
+    messages: uniques([...t.messages, ...permisLe, ...nombreAutre(l)]),
     semaineLibre: null,
     itineraires: [],
     itineraireId: null,
     modesSemis: [],
     cibles: [],
     ecritures: restants.length > 0 || t.saisie === null ? [] : [{ sorte: 'traitement', saisie: t.saisie, jour: aujourdhui }],
-    traitement: t.traitement,
+    traitement: { ...t.traitement, recolteAutoriseeLe: permise?.le ?? null },
   };
 }
 
@@ -885,9 +888,10 @@ export function analyserTout(ctx: ContexteAnalyse, lignes: readonly Ligne[]): re
   const dits = new Map<string, number>();
   // T143b : les traitements d'abord. Une quantité se partage entre plusieurs lignes, et une récolte de la même phrase voit leur délai.
   const doses = dosesDe(ctx, lignes);
-  const traitees = new Map(lignes.flatMap((l) => (l.action.type === 'traiter' ? [[l, traiter(ctx, l, analyserTraitement(ctx, l, lignes, doses))] as const] : [])));
-  const dictes = [...traitees.values()].flatMap((a) => a.ecritures.flatMap((e) => (e.sorte === 'traitement' ? [e.saisie] : [])));
-  const suite: ContexteAnalyse = dictes.length === 0 ? ctx : { ...ctx, d: { ...ctx.d, traitements: avecTraitementsDictes(ctx.d.traitements, dictes) } };
+  const lus = lignes.flatMap((l) => (l.action.type === 'traiter' ? [[l, analyserTraitement(ctx, l, lignes, doses)] as const] : []));
+  const connus = lus.length === 0 ? ctx.d.traitements : avecTraitementsDictes(ctx.d.traitements, lus.flatMap(([, t]) => t.delai ?? []));
+  const traitees = new Map(lus.map(([l, t]) => [l, traiter(ctx, l, t, connus)]));
+  const suite: ContexteAnalyse = lus.length === 0 ? ctx : { ...ctx, d: { ...ctx.d, traitements: connus } };
   return lignes.map((l, i) => {
     const a = traitees.get(l) ?? analyser(suite, l, reservees);
     const faits = a.ecritures.flatMap(cleDuFait);

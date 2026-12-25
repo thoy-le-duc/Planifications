@@ -24,7 +24,7 @@ import { preparerReponses, repondre } from './repondre.ts';
 import { QuestionIncomprise, ReponseQuestion, type ReponseAffichee } from './ReponseQuestion.tsx';
 import { LigneDictee } from './LigneDictee.tsx';
 import { QuestionPartage } from './LigneTraitement.tsx';
-import { autreCulture, choisirCulture, eclater, joursTraites, nonRepris, type Partage, type Repartitions } from './traitement.ts';
+import { ajouterProduit, autreCulture, choisirCulture, dosesPasEntendues, ecartsDe, eclater, joursTraites, nonRepris, separerMelanges, type Partage, type Repartitions } from './traitement.ts';
 import { ecouter, microDisponible, type Ecoute } from './micro.ts';
 import { DEJA_NOTEE, MESSAGES_ECHEC, MESSAGES_MICRO, NON_GARDEE, RIEN_COMPRIS } from './textes.ts';
 import './dicter.css';
@@ -84,6 +84,8 @@ interface Proposition {
   readonly arrivee: readonly Ligne[];
   /** T143b : une quantité dite pour plusieurs cultures, au total ou pour chacune. */
   readonly repartitions: Repartitions;
+  /** T143b : écarts avec la phrase, vérifiés d'un tap. */
+  readonly verifies: ReadonlySet<string>;
 }
 
 /** T143 : ce qui répond aux questions de la dernière phrase envoyée. */
@@ -243,8 +245,9 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       }
       garder({ ...p, automatique: false });
       if (donnees !== null) {
-        const arrivee = eclater(donnees, r.actions.map((a) => ligneDe(a, ++derniereCle.current)), jour, () => ++derniereCle.current);
-        setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: arrivee, arrivee, repartitions: new Map() });
+        const cle = () => ++derniereCle.current;
+        const arrivee = separerMelanges(donnees, eclater(donnees, r.actions.map((a) => ligneDe(a, cle())), jour, cle), cle);
+        setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: arrivee, arrivee, repartitions: new Map(), verifies: new Set() });
       } else if (liste.length === 0 && !incompris) setMessage(RIEN_COMPRIS);
     } catch (erreur) {
       console.error('Dictée : proposition illisible sur ce téléphone', erreur);
@@ -351,6 +354,11 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     () => (proposition === null ? [] : nonRepris(proposition.donnees, proposition.phrase.texte, proposition.arrivee, proposition.lignes, reponses?.questions.flatMap((q) => Object.values(q.args)) ?? [], proposition.jour)),
     [proposition, reponses],
   );
+  const ecarts = useMemo(
+    () => (proposition === null ? [] : ecartsDe(proposition.donnees, proposition.phrase.texte, proposition.lignes, analyses.map((a) => a.traitement)).filter((e) => !proposition.verifies.has(e.cle))),
+    [proposition, analyses],
+  );
+  const pasEntendues = proposition === null ? [] : dosesPasEntendues(proposition.phrase.texte, proposition.lignes);
   const gestesDe = (l: Ligne) => ({
     surCulture: (cibleId: string) => {
       setProposition((p) => (p === null ? null : { ...p, lignes: p.lignes.map((x) => (x.cle === l.cle ? { ...x, ...choisirCulture(p.donnees, x, cibleId, p.jour) } : x)) }));
@@ -417,7 +425,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   }
 
   async function valider(): Promise<void> {
-    if (proposition === null || ecritureEnCours) return;
+    if (proposition === null || ecritureEnCours || ecarts.length > 0) return;
     setEcritureEnCours(true);
     setMessage(null);
     try {
@@ -656,6 +664,37 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
               <strong>Dit, mais pas repris :</strong> {nonDits.join(', ')}. Corrigez les lignes, ou redites-le dans une autre phrase.
             </p>
           )}
+          {ecarts.length > 0 && (
+            <div data-testid="a-verifier" role="status" className="dicter-partage dicter-partage-a-repondre">
+              {ecarts.map((e) => (
+                <div key={e.cle} className="dicter-ecart">
+                  <p>{e.texte}</p>
+                  <div className="dicter-choix">
+                    {e.produit !== undefined && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const { produit } = e;
+                          if (produit !== undefined) setProposition((x) => (x === null ? null : { ...x, lignes: ajouterProduit(x.donnees, x.lignes, produit.cle, () => ++derniereCle.current) }));
+                        }}
+                      >
+                        Ajouter {e.produit.libelle}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProposition((x) => (x === null ? null : { ...x, verifies: new Set([...x.verifies, e.cle]) }));
+                      }}
+                    >
+                      J’ai vérifié
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {pasEntendues.length > 0 && <p className="dicter-message">Dose à relire : {pasEntendues.join(', ')}. Elle ne se retrouve pas dans la phrase.</p>}
           {partages.map((p) => (
             <QuestionPartage
               key={p.lot}
@@ -755,6 +794,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
               </button>
             )}
             {bloquees > 0 && <p className="dicter-reste">{bloquees === 1 ? '1 ligne à corriger avant de valider' : `${String(bloquees)} lignes à corriger avant de valider`}</p>}
+            {ecarts.length > 0 && <p className="dicter-reste dicter-alerte">{ecarts.length === 1 ? '1 écart avec la phrase, à vérifier plus haut' : `${String(ecarts.length)} écarts avec la phrase, à vérifier plus haut`}</p>}
             {bloquees === 0 && nbEcritures === 0 && <p className="dicter-reste">Rien à écrire : tout est déjà noté.</p>}
             {bloquees === 0 && nbAlertes > 0 && (
               <p data-testid="a-lire" className="dicter-reste dicter-alerte">
@@ -781,7 +821,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
               >
                 Abandonner
               </button>
-              <BoutonPrincipal aria-labelledby={idValider} disabled={bloquees > 0 || nbEcritures === 0 || ecritureEnCours || envoi} onClick={() => void valider()}>
+              <BoutonPrincipal aria-labelledby={idValider} disabled={bloquees > 0 || ecarts.length > 0 || nbEcritures === 0 || ecritureEnCours || envoi} onClick={() => void valider()}>
                 <span>
                   <span id={idValider}>Valider</span>
                   {ecrites > 1 && ` les ${String(ecrites)} lignes`}

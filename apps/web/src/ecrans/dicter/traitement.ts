@@ -6,11 +6,11 @@
  * Jamais deviné : un produit approchant se choisit, une dose sans unité se demande, une quantité dite pour
  * plusieurs cultures attend « au total » ou « pour chaque culture ».
  */
-import { avertissementDose, dateRecolteAutorisee, enVigueurDesTraitements, jourMois, repartirQuantite, surfaceEmplacements, type DateCalendaire, type TraitementLu } from '@planif/core';
-import { cleNom, nomsNonRepris, quantitesNonReprises, rapprocherNom, uniteDite, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
+import { avertissementDose, dateRecolteAutorisee, enVigueurDesTraitements, interdictionRecolte, jourMois, repartirQuantite, surfaceEmplacements, type DateCalendaire, type TraitementLu } from '@planif/core';
+import { cleNom, estSurface, memeQuantite, nomsNonRepris, numeroPlanche, partiesProduit, planchesDansPhrase, produitsNonRepris, quantitesDites, quantitesNonReprises, rapprocherNom, uniteDite, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
 import type { UsageEphy } from '@planif/core/ephy';
 import type { CultureEnPlace, ProduitUtilisable, SaisieDuTraitement } from '../aujourdhui/traitement/donnees.ts';
-import { darPropose, enFrancais, ephyInconnu, lireJours, lireNombre, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
+import { darPropose, enFrancais, ephyInconnu, libelleProduit, lireJours, lireNombre, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
 import type { TraitementsDar } from '../aujourdhui/dar.ts';
 import type { Alerte, Choix, Ligne, ProblemeLigne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
@@ -35,6 +35,8 @@ export interface TraitementLigne {
   readonly horsCulture: readonly string[];
   /** Plantations pérennes de la culture dite, sans campagne : pas ajoutées d'office à côté d'une série, mais dites. */
   readonly aussi: readonly string[];
+  /** La dose dite pour un mélange (« 2 kg/ha ») : on ne sait pas de quel produit. */
+  readonly doseDuMelange: string | null;
 }
 
 /** Une quantité totale dite pour plusieurs lignes. */
@@ -85,7 +87,35 @@ const PROBLEMES_CULTURE_OU_LIEU: ReadonlySet<ProblemeDictee> = new Set<ProblemeD
 export function traitementDe(a: ActionProposee): TraitementLigne | null {
   if (a.type !== 'traiter') return null;
   const lot = JSON.stringify([cleNom(a.mots?.produit ?? ''), a.mots?.dose ?? null, uniteDite(a.mots?.doseUnite ?? ''), a.date]);
-  return { lot, produitId: null, dose: null, unite: null, surface: null, cible: null, operateur: null, dar: null, usage: null, horsCulture: [], aussi: [] };
+  return { lot, produitId: null, dose: null, unite: null, surface: null, cible: null, operateur: null, dar: null, usage: null, horsCulture: [], aussi: [], doseDuMelange: null };
+}
+
+/** Un produit de plus sur les mêmes planches : sa dose est à indiquer. */
+function avecProduit(l: Ligne, produit: string, cle: number, choisi: string | null, doseDuMelange: string | null): Ligne {
+  if (l.traitement === null || l.action.mots === undefined) return l;
+  const action: ActionProposee = { ...l.action, mots: { ...l.action.mots, produit, dose: null } };
+  const t = traitementDe(action);
+  return t === null ? l : { ...l, cle, action, traitement: { ...t, produitId: choisi, unite: l.traitement.unite, surface: l.traitement.surface, cible: l.traitement.cible, operateur: l.traitement.operateur, horsCulture: l.traitement.horsCulture, aussi: l.traitement.aussi, doseDuMelange } };
+}
+
+/** « Success 4 et bouillie bordelaise » : une ligne par produit ; une seule dose dite n'est donnée à aucun. */
+export function separerMelanges(d: DonneesDictee, lignes: readonly Ligne[], nouvelleCle: () => number): readonly Ligne[] {
+  const produits = (d.phyto?.produits ?? []).map((p) => ({ id: p.id, nom: p.nomCommercial }));
+  return lignes.flatMap((l) => {
+    const { mots } = l.action;
+    const parties = l.traitement === null || mots?.produit == null ? [] : partiesProduit(mots.produit, produits);
+    if (parties.length < 2) return [l];
+    const dite = mots?.dose == null ? null : `${enFrancais(mots.dose)} ${uniteDite(mots.doseUnite ?? '') ?? mots.doseUnite ?? ''}`.trim();
+    return parties.map((p, i) => avecProduit(l, p, i === 0 ? l.cle : nouvelleCle(), null, dite));
+  });
+}
+
+/** Le produit oublié, sur chaque culture du premier traitement. */
+export function ajouterProduit(d: DonneesDictee, lignes: readonly Ligne[], produitId: string, nouvelleCle: () => number): readonly Ligne[] {
+  const nom = d.phyto?.produits.find((p) => p.id === produitId)?.nomCommercial;
+  const lot = lignes.find((l) => l.traitement !== null)?.traitement?.lot;
+  if (nom === undefined || lot === undefined) return lignes;
+  return [...lignes, ...lignes.filter((l) => l.traitement?.lot === lot).map((l) => avecProduit(l, nom, nouvelleCle(), produitId, null))];
 }
 
 /** Le jour dont on lit les cultures : celui du traitement ; un jour à venir est refusé, aujourd'hui suffit. */
@@ -158,7 +188,10 @@ export const autreCulture = (l: Ligne, cle: number): Ligne => ({
 
 // ── Dose et surface, vues ensemble ───────────────────────────────────────────────────────────
 
-const uniteDe = (l: Ligne): string => l.traitement?.unite ?? uniteDite(l.action.mots?.doseUnite ?? '');
+/** Tapée ou dite ; une unité qui ne se lit pas avec certitude est vide : demandée. */
+const uniteDe = (l: Ligne): string => l.traitement?.unite ?? uniteDite(l.action.mots?.doseUnite ?? '') ?? '';
+/** Écrite court quand elle se lit (« kilos hectare » tapé → « kg/ha »). */
+const uniteNotee = (u: string): string => uniteDite(u) ?? u.trim();
 
 /** La surface dite, si elle ne vaut que pour cette ligne : « sur 200 m² » pour deux cultures ne dit la surface d'aucune. */
 function surfaceDite(l: Ligne, lignes: readonly Ligne[]): number | 'partagee' | null {
@@ -176,6 +209,8 @@ function surfaceDe(ctx: ContexteTraitement, l: Ligne, lignes: readonly Ligne[]):
   if (tapee !== null) return tapee;
   const dite = surfaceDite(l, lignes);
   if (dite === 'partagee') return '';
+  // Une planche sans largeur : la surface calculée serait trop petite, elle est demandée.
+  if (dite === null && sansSurface(emplacementsDe(ctx, l)).length > 0) return '';
   const s = dite ?? surfaceEmplacements(emplacementsDe(ctx, l));
   return s > 0 ? enFrancais(s) : '';
 }
@@ -195,10 +230,10 @@ export function dosesDe(ctx: ContexteTraitement, lignes: readonly Ligne[]): Read
     const { traitement: t } = l;
     if (t === null) continue;
     const dite = l.action.mots?.dose ?? null;
-    const unite = uniteDe(l).trim();
+    const unite = uniteNotee(uniteDe(l));
     const texte = t.dose ?? (dite === null ? '' : enFrancais(dite));
     const duLot = lignes.filter((x) => x.traitement?.lot === t.lot);
-    const memes = duLot.filter((x) => uniteDe(x).trim() === unite);
+    const memes = duLot.filter((x) => uniteNotee(uniteDe(x)) === unite);
     if (dite === null || unite === '' || unitePorteeParSurface(unite) || duLot.length < 2 || memes.every((x) => x.traitement?.dose != null)) {
       doses.set(l, { texte, partage: null, aChoisir: false, message: null });
       continue;
@@ -238,7 +273,6 @@ function produitDe(produits: readonly ProduitUtilisable[], l: Ligne): { readonly
 }
 
 const libelleCultureEnPlace = (c: CultureEnPlace): string => `${c.nom}${c.emplacements.length === 0 ? '' : ` (${c.emplacements.map((e) => e.code).join(', ')})`}`;
-const libelleProduit = (p: ProduitUtilisable): string => `${p.nomCommercial}${p.bio ? ' · bio' : ''}`;
 
 export interface AnalyseTraitement {
   readonly titre: string;
@@ -248,7 +282,11 @@ export interface AnalyseTraitement {
   readonly messages: readonly string[];
   readonly traitement: TraitementMontre;
   readonly saisie: SaisieDuTraitement | null;
+  /** Le délai de cette ligne, dès qu'il est connu : une récolte ou un autre produit de la phrase en dépend. */
+  readonly delai: DelaiDicte | null;
 }
+
+export type DelaiDicte = Pick<SaisieDuTraitement, 'culture' | 'emplacementIds' | 'produit' | 'date'>;
 
 /** Ce que le plan prévoit de récolter pendant le délai, ou le doute quand le délai manque. */
 function surLaRecolte(c: CultureEnPlace, date: string, autorisee: string | null): { readonly message: string; readonly bloquee: boolean } | null {
@@ -289,9 +327,14 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
   if (lue.message !== null) messages.push(lue.message);
   if (lue.aChoisir) problemes.push('repartition_a_choisir');
   else if (dose === null || dose <= 0) problemes.push('dose_manquante');
-  if (unite.trim() === '') problemes.push('unite_manquante');
+  if (unite.trim() === '') {
+    problemes.push('unite_manquante');
+    if (t?.unite == null && mots?.doseUnite != null) messages.push(`Unité dite : « ${mots.doseUnite} ». Pas reconnue à coup sûr : indiquez-la.`);
+  }
+  if (t?.doseDuMelange != null && t.dose === null) messages.push(`Dose dite pour le mélange : ${t.doseDuMelange}. Pour quel produit ? Indiquez la dose de chacun.`);
+  if (produit !== null && t?.produitId == null && mots?.produit != null && cleNom(mots.produit) !== cleNom(produit.nomCommercial)) messages.push(`« ${mots.produit} » : compris ${produit.nomCommercial}.`);
   if (dose !== null && produit !== null) {
-    const trop = avertissementDose({ valeur: dose, unite }, produit.doseMaximale);
+    const trop = avertissementDose({ valeur: dose, unite: uniteNotee(unite) }, produit.doseMaximale);
     if (trop !== null) messages.push(trop);
   }
 
@@ -301,7 +344,9 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
   if (culture !== null && (surface === null || surface <= 0)) problemes.push('surface_manquante');
   if (dite === 'partagee' && t?.surface === null) messages.push(`Vous avez dit ${enFrancais(mots?.surface ?? 0)} m² pour plusieurs cultures : indiquez la surface de chacune.`);
   const planches = surfaceEmplacements(emplacements);
-  if (typeof dite === 'number' && t?.surface === null && planches > 0 && planches !== dite) messages.push(`Surface dite : ${enFrancais(dite)} m² ; ses planches font ${enFrancais(planches)} m².`);
+  const inconnues = sansSurface(emplacements);
+  if (inconnues.length > 0 && dite === null && t?.surface === null) messages.push(`Surface incomplète : largeur inconnue pour ${inconnues.join(', ')} ; le reste fait ${enFrancais(planches)} m². Indiquez la surface traitée.`);
+  if (typeof dite === 'number' && t?.surface === null && planches > 0 && inconnues.length === 0 && planches !== dite) messages.push(`Surface dite : ${enFrancais(dite)} m² ; ses planches font ${enFrancais(planches)} m².`);
 
   const cible = t?.cible ?? mots?.cible ?? '';
   if (cible.trim() === '') problemes.push('cible_manquante');
@@ -325,7 +370,6 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
     const recolte = surLaRecolte(culture, l.date, autorisee);
     if (recolte !== null) messages.push(recolte.message);
     if (recolte?.bloquee === true) alertes.push('recolte_bloquee');
-    if (autorisee !== null) messages.push(jours === 0 ? 'Aucun délai avant récolte (0 jour).' : `Récolte permise à partir du ${jourMois(autorisee)}.`);
     if (dejaNote(d.traitements, culture.cible === null ? null : culture.cibleId, produit.id, l)) {
       alertes.push('deja_fait');
       messages.push('Déjà noté ce jour-là, même produit et mêmes planches : valider en ajouterait un deuxième.');
@@ -350,7 +394,7 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
       culture: culture === null ? null : { cibleId: culture.cibleId, emplacements: culture.emplacements.map((e) => ({ cle: e.id, libelle: e.code })) },
       cultures: choixCultures.map((c) => ({ cle: c.cibleId, libelle: libelleCultureEnPlace(c) })),
       produitId: produit?.id ?? '',
-      produits: ordonnes.map((p) => ({ cle: p.id, libelle: libelleProduit(p) })),
+      produits: ordonnes.map((p) => ({ cle: p.id, libelle: libelleProduit(p, produits) })),
       dose: lue.texte,
       unite,
       surface: texteSurface,
@@ -363,10 +407,11 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
       autreEnPlace: aussi.length > 0,
       recolteAutoriseeLe: autorisee,
     },
+    delai: produit === null || culture === null || jours === null ? null : { culture: culture.cible, emplacementIds: emplacements.map((e) => e.id), produit: { ...produit, delaiAvantRecolteJours: jours }, date: l.date },
     saisie:
       produit === null || culture === null || jours === null || dose === null || surface === null
         ? null
-        : { culture: culture.cible, emplacementIds: emplacements.map((e) => e.id), produit: { ...produit, delaiAvantRecolteJours: jours }, date: l.date, dose: { valeur: dose, unite: unite.trim() }, surfaceTraiteeM2: surface, cible, operateur },
+        : { culture: culture.cible, emplacementIds: emplacements.map((e) => e.id), produit: { ...produit, delaiAvantRecolteJours: jours }, date: l.date, dose: { valeur: dose, unite: uniteNotee(unite) }, surfaceTraiteeM2: surface, cible, operateur },
   };
 }
 
@@ -379,7 +424,7 @@ function dejaNote({ traitements }: TraitementsDar, cibleId: string | null, produ
 }
 
 /** Les traitements de la dictée, comme déjà au registre : une récolte de la même phrase voit leur délai. */
-export function avecTraitementsDictes(lus: TraitementsDar, saisies: readonly SaisieDuTraitement[]): TraitementsDar {
+export function avecTraitementsDictes(lus: TraitementsDar, saisies: readonly DelaiDicte[]): TraitementsDar {
   if (saisies.length === 0) return lus;
   const ajoutes = saisies.map((s, i): TraitementLu => {
     const { culture } = s;
@@ -424,6 +469,102 @@ export function nonRepris(d: DonneesDictee, phrase: string, arrivee: readonly Li
   });
   const varietes = new Set(enPlace.flatMap((c) => c.varieteId ?? []));
   const noms = [...d.bib.especes.map((e) => e.nom), ...d.bib.zones.values(), ...d.bib.varietes.filter((v) => varietes.has(v.id)).map((v) => v.nom)];
-  const nombres = arrivee.flatMap(({ action: { mots, quantite } }) => [mots?.dose, mots?.surface, quantite]).flatMap((n) => n ?? []);
-  return [...nomsNonRepris(phrase, [...repris, ...questions], noms), ...quantitesNonReprises(phrase, nombres)];
+  const reprises = arrivee.flatMap((l) => {
+    const { mots, quantite, unite } = l.action;
+    // Un écart sur la dose est dit à part, et bloque (`ecartsDe`).
+    const melange = quantitesDites(l.traitement?.doseDuMelange ?? '').flatMap((q) => (q.valeur === null ? [] : [{ valeur: q.valeur, unite: q.unite }]));
+    return [
+      ...(mots?.dose == null ? melange : [{ valeur: mots.dose, unite: uniteDite(mots.doseUnite ?? '') }]),
+      ...(mots?.surface == null ? [] : [{ valeur: mots.surface, unite: 'm²' }]),
+      ...(quantite === null ? [] : [{ valeur: quantite, unite: unite === 'kg' ? 'kg' : null }]),
+    ];
+  });
+  return [...nomsNonRepris(phrase, [...repris, ...questions], noms), ...quantitesNonReprises(phrase, reprises)];
+}
+
+// ── Ce que la phrase dit autrement que les lignes ────────────────────────────────────────────
+
+/** Un écart entre la phrase et les lignes : « Valider » attend qu'il soit corrigé, ou vérifié d'un tap. */
+export interface Ecart {
+  readonly cle: string;
+  readonly texte: string;
+  /** Un produit dit et oublié : sa ligne s'ajoute d'un tap. */
+  readonly produit?: Choix;
+}
+
+/** Relit la phrase, sur le téléphone : doses, surfaces, produits de la ferme et planches qu'une ligne devrait porter. */
+export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Ligne[], montres: readonly (TraitementMontre | undefined)[]): readonly Ecart[] {
+  const traitees = lignes.filter((l) => l.traitement !== null);
+  if (traitees.length === 0) return [];
+  const ecarts = new Map<string, Ecart>();
+  const ajouter = (cle: string, texte: string, produit?: Choix): void => {
+    if (!ecarts.has(cle)) ecarts.set(cle, { cle, texte, ...(produit === undefined ? {} : { produit }) });
+  };
+  const citer = (l: readonly { readonly texte: string }[]): string => l.map((q) => `« ${q.texte} »`).join(', ');
+
+  const quantites = quantitesDites(phrase);
+  const doses = quantites.filter((q) => !estSurface(q));
+  const surfaces = quantites.filter(estSurface);
+  for (const l of traitees) {
+    const { mots } = l.action;
+    const dose = l.traitement?.dose == null ? (mots?.dose ?? null) : null;
+    const unite = uniteNotee(uniteDe(l));
+    if (dose !== null && unite !== '' && doses.length > 0 && !doses.some((q) => memeQuantite({ valeur: dose, unite }, q))) {
+      ajouter(`dose:${l.traitement?.lot ?? ''}:${unite}`, `Dose comprise : ${enFrancais(dose)} ${unite}. La phrase dit ${citer(doses)} : corrigez la dose, ou confirmez.`);
+    }
+    const surface = l.traitement?.surface === null ? (mots?.surface ?? null) : null;
+    if (surface !== null && surfaces.length > 0 && !surfaces.some((q) => memeQuantite({ valeur: surface, unite: 'm²' }, q))) {
+      ajouter(`surface:${String(surface)}`, `Surface comprise : ${enFrancais(surface)} m². La phrase dit ${citer(surfaces)} : corrigez la surface, ou confirmez.`);
+    }
+  }
+
+  // Un produit encore à choisir bloque déjà la ligne ; une fois tous choisis, ceux qui restent dans la phrase se disent.
+  const retenus = lignes.flatMap((l, i) => (l.traitement === null ? [] : [montres[i]?.produitId ?? '']));
+  const produits = (d.phyto?.produits ?? []).map((p) => ({ id: p.id, nom: p.nomCommercial }));
+  if (retenus.every((id) => id !== '')) {
+    for (const id of produitsNonRepris(phrase, produits, retenus)) {
+      const p = d.phyto?.produits.find((x) => x.id === id);
+      if (p === undefined) continue;
+      const libelle = libelleProduit(p, d.phyto?.produits ?? []);
+      ajouter(`produit:${id}`, `Produit dit, et dans aucune ligne : ${libelle}. Son délai avant récolte ne compte pas.`, { cle: id, libelle });
+    }
+  }
+
+  // Une planche oubliée est une planche sans délai.
+  const zones = d.bib.hierarchie.zones;
+  const dansZone = (zoneId: string, nom: string): boolean => {
+    const vues = new Set<string>();
+    for (let z = zones.find((x) => x.id === zoneId); z !== undefined && !vues.has(z.id); z = zones.find((x) => x.id === z.zoneParenteId)) {
+      vues.add(z.id);
+      if (d.bib.zones.get(z.id) === nom) return true;
+    }
+    return d.bib.zones.get(zoneId) === nom;
+  };
+  const reprises = new Set(lignes.flatMap((l) => [...l.action.emplacementIds, ...l.emplacementIds]));
+  const codes = d.plantables.planches.filter((p) => reprises.has(p.id));
+  for (const { numero, zone } of planchesDansPhrase(phrase, [...d.bib.zones.values()])) {
+    if (codes.some((p) => numeroPlanche(p.code) === numero && (zone === null || dansZone(p.zoneId, zone)))) continue;
+    ajouter(`planche:${zone ?? ''}:${String(numero)}`, `Planche ${String(numero)}${zone === null ? '' : ` de ${zone}`} : dite, et dans aucune ligne. Ajoutez-la avec « Corriger » si elle est traitée.`);
+  }
+  return [...ecarts.values()];
+}
+
+/** La dose n'est pas entendue du tout dans la phrase : à relire. */
+export const dosesPasEntendues = (phrase: string, lignes: readonly Ligne[]): readonly string[] =>
+  quantitesDites(phrase).some((q) => !estSurface(q)) ? [] : [...new Set(lignes.flatMap((l) => (l.traitement !== null && l.traitement.dose === null && l.action.mots?.dose != null ? [`${enFrancais(l.action.mots.dose)} ${uniteDe(l)}`.trim()] : [])))];
+
+// ── Récolte permise ──────────────────────────────────────────────────────────────────────────
+
+/** Le premier jour permis sur ces planches, tous traitements comptés (registre et phrase) : le délai le plus long. */
+export function recoltePermise(connus: TraitementsDar, delai: DelaiDicte): { readonly le: string; readonly produit: string | null } {
+  const { culture } = delai;
+  const cultureId = culture?.sorte === 'serie' ? culture.serieId : culture?.sorte === 'campagne' ? culture.campagneId : null;
+  let le: string = dateRecolteAutorisee(delai.date as DateCalendaire, delai.produit.delaiAvantRecolteJours);
+  let produit: string | null = null;
+  for (;;) {
+    const i = interdictionRecolte(connus.traitements, delai.emplacementIds, le, cultureId);
+    if (i === null || i.recolteAutoriseeLe <= le) return { le, produit };
+    le = i.recolteAutoriseeLe;
+    produit = connus.noms.get(i.produitPhytoId) ?? null;
+  }
 }

@@ -4,6 +4,7 @@
  * récolte proposé. Une seule écriture de ces règles : ce qui se dicte et ce qui se tape donnent le même registre.
  */
 import { DAR_MAX_JOURS } from '@planif/core';
+import { cleNom, uniteDite } from '@planif/core/dictee';
 import { propositionsPourCultures, type CatalogueEphy, type UsageEphy } from '@planif/core/ephy';
 import type { CultureEnPlace, ProduitUtilisable } from './donnees.ts';
 
@@ -42,8 +43,17 @@ export function darPropose(produit: ProduitUtilisable | null, inconnu: boolean, 
 /** Usages de DAR différents : à choisir. */
 export const usageAChoisir = (usages: UsagesCulture | null): boolean => usages !== null && usages.dar === null && usages.candidats.length > 1;
 
-/** Unité « par » quelque chose (« L/ha », « kg/ha », « g/hL », « g/m² ») ; sinon une quantité totale. */
-export const unitePorteeParSurface = (unite: string): boolean => /[/%]|\bpar\b/i.test(unite);
+/** Unité « par » quelque chose (« L/ha », « g/L », « kilos hectare », « % ») ; sinon une quantité totale. */
+export const unitePorteeParSurface = (unite: string): boolean => /[/%]|\bpar\b/i.test(uniteDite(unite) ?? unite);
+
+/** Les planches dont la surface ne se calcule pas (largeur ou longueur inconnue) : la surface proposée est incomplète. */
+export const sansSurface = (emplacements: CultureEnPlace['emplacements']): readonly string[] => emplacements.filter((e) => e.largeurM === null || e.largeurM <= 0 || e.longueurM <= 0).map((e) => e.code);
+
+/** Le produit dans une liste ; deux fiches du même nom se distinguent par leur N° AMM. */
+export function libelleProduit(p: ProduitUtilisable, produits: readonly ProduitUtilisable[]): string {
+  const homonyme = produits.some((x) => x.id !== p.id && cleNom(x.nomCommercial) === cleNom(p.nomCommercial));
+  return `${p.nomCommercial}${p.bio ? ' · bio' : ''}${homonyme ? (p.numeroAmm === '' ? ' · sans AMM' : ` · AMM ${p.numeroAmm}`) : ''}`;
+}
 
 /** « 12 » → 12 ; vide, décimal, négatif ou au-delà d'un an → null. */
 export function lireJours(texte: string): number | null {

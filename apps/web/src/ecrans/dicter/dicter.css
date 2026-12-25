@@ -577,3 +577,9 @@
 .dicter .dicter-partage ul {
   gap: 4px;
 }
+
+.dicter-ecart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-s);
+}
