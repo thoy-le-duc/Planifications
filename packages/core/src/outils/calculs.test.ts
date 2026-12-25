@@ -56,8 +56,8 @@ describe('T143 : place libre', () => {
     expect(m.placeLibre(planche(), [occ(5, { positionM: 10 })], JOUR)).toMatchObject(cm(2500, 1500));
   });
 
-  it('tronçons qui se recouvrent : comptés une fois, jamais négatif', () => {
-    expect(m.placeLibre(planche(), [occ(10, { positionM: 0 }), occ(10, { positionM: 5 })], JOUR)).toMatchObject(cm(1500, 1500));
+  it('tronçons qui se recouvrent : chacun compte en entier (comme la fiche 3D), le trou ne dépasse pas la place, jamais négatif', () => {
+    expect(m.placeLibre(planche(), [occ(10, { positionM: 0 }), occ(10, { positionM: 5 })], JOUR)).toMatchObject(cm(1000, 1000));
     expect(m.placeLibre(planche(), [occ(30), occ(30)], JOUR)).toMatchObject({ libreCm: 0 });
   });
 
