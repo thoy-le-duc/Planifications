@@ -116,7 +116,7 @@ describe('T143b : état de serre', () => {
     await validerEtAnnuler(evt('etat_abri', { zoneId: D.serreE, equipement: 'portes', actif: false }));
   });
   it('incomplète : ni équipement ni état devinés', async () => {
-    await dicter(b, 'la serre', { type: 'abri', zone: 'Serre à légumes E' });
+    await dicter(b, 'la serre E', { type: 'abri', zone: 'Serre à légumes E' });
     expect(problemes(b)).toEqual(['equipement_manquant', 'etat_manquant']);
     expect([liste('Équipement', b.ligne()).value, liste('État', b.ligne()).value]).toEqual(['', '']);
     rien();
@@ -169,6 +169,19 @@ describe('T143b : travail non prévu', () => {
     await remplir(liste('Travail', b.ligne()), 'buttage');
     await b.noter();
     expect(ecrits(b)[0]?.detail).toMatchObject({ categorie: 'travail_sol', type: 'buttage' });
+  });
+});
+
+describe('T143d : « la serre » dans une ferme qui en a deux', () => {
+  it('laquelle ? les deux noms à toucher, jamais celle du modèle', async () => {
+    await dicter(b, 'fermé les portes de la serre', { type: 'abri', zone: 'Serre à légumes E', equipement: 'portes', actif: false });
+    expect(problemes(b)).toEqual(['zone_manquante']);
+    rien();
+    expect(bouton('Serre', b.ligne())).toBeDefined();
+    await toucher(bouton('Serre à légumes E', b.ligne()));
+    expect(problemes(b)).toEqual([]);
+    await b.noter();
+    expect(ecrits(b)[0]?.detail).toEqual({ zoneId: D.serreE, equipement: 'portes', actif: false });
   });
 });
 
