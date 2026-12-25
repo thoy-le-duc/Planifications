@@ -1,7 +1,6 @@
 /** Tests d'acceptation T143b (coupe A) — le cœur : traiter. Contrat : ../outils/test/contrat-saisies.ts. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { charger } from '../outils/test/charger.ts';
-import { NOMS_ECRITURES } from '../outils/test/contrat-saisies.ts';
 import { verifierProposition } from './index.ts';
 import { CONTEXTE, FERME_COEUR } from './test/ferme-saisies.ts';
 
@@ -98,10 +97,11 @@ describe('T143b : rien de dit ne disparaît, ancien téléphone, registre', () =
     expect(vieux[1]).toEqual(a[1]);
   });
 
-  it('six outils d’écriture dans le registre, sans paramètre de ferme ni d’identifiant', async () => {
+  // Ticket coupé le 25 décembre : ici, le traitement seul ; les cinq autres outils (NOMS_ECRITURES) viennent en T143d.
+  it('l’outil d’écriture du traitement dans le registre, sans paramètre de ferme ni d’identifiant', async () => {
     const { CATALOGUE } = await import('../outils/catalogue.ts');
     const ecritures = CATALOGUE.filter((o) => o.acces === 'ecriture');
-    expect(ecritures.map((o) => o.nom as string).sort()).toEqual([...NOMS_ECRITURES].sort());
+    expect(ecritures.map((o) => o.nom as string).sort()).toEqual(['noter_traitement']);
     for (const o of ecritures) expect(Object.keys(o.entree.properties).filter((k) => /ferme|Id$|_id$|dar|delai/i.test(k)), o.nom).toEqual([]);
   });
 });

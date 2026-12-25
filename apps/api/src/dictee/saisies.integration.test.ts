@@ -75,10 +75,11 @@ decrireAvecBase('T143b')('T143b : nouvelles saisies par la route de dictée', { 
     for (const interdit of ['Produit-secret', 'substance-secrete', '2010427', 'Vanne-secrete', ferme, moi]) expect(faux.requetes[0]?.brut, interdit).not.toContain(interdit);
   });
 
-  it('la consigne présente les nouveaux gestes au modèle', async () => {
+  // Ticket coupé le 25 décembre : "irriguer", "fertiliser", "abri" et "observer" viennent en T143d.
+  it('la consigne présente le nouveau geste au modèle', async () => {
     await dicter(['saisies']);
     const consigne = (JSON.parse(faux.requetes[0]?.brut ?? '{}') as { messages: { content: string }[] }).messages[0]?.content ?? '';
-    for (const mot of ['"traiter"', '"irriguer"', '"fertiliser"', '"abri"', '"observer"', '"produit"', '"doseUnite"']) expect(consigne, mot).toContain(mot);
+    for (const mot of ['"traiter"', '"produit"', '"doseUnite"']) expect(consigne, mot).toContain(mot);
   });
 
   it.each<[string, readonly string[] | undefined]>([['champ absent', undefined], ['sans « saisies »', ['arracher', 'questions']]])('téléphone d’avant (%s) : une ligne bloquée, rien de perdu', async (_n, gestes) => {
