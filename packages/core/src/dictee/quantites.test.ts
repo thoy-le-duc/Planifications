@@ -46,6 +46,12 @@ describe('T143b : les planches de la phrase', () => {
     ['E1 de P1 à P3', [[1, 'E1'], [2, 'E1'], [3, 'E1']]],
     ['rangs 3 et 4', [[3, null], [4, null]]],
     ['planche 1 et 2 kilos de soufre', [[1, null]]],
+    ['planches 1 et 2 de E1 et 3 de Tunnel 2', [[1, 'E1'], [2, 'E1'], [3, 'Tunnel 2']]],
+    ['planche 1 et la 2', [[1, null], [2, null]]],
+    ['planches 1 et 2, 2 kilos hectare', [[1, null], [2, null]]],
+    ['planche 1 et 2,5 kilos', [[1, null]]],
+    ['E1 planches 1-3', [[1, 'E1'], [2, 'E1'], [3, 'E1']]],
+    ['planche 1 de E1 et 2 kilos', [[1, 'E1']]],
     ['traité E1 et Tunnel 2', []],
   ])('« %s »', (phrase, attendues) => {
     expect(lues(phrase)).toEqual(attendues);

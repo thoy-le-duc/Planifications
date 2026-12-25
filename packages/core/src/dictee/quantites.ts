@@ -129,7 +129,7 @@ const LIENS_ZONE = new Set(['de', 'du', 'en', 'dans', 'sur', 'la', 'le', 'l', 'a
 
 /** « planches 1 à 4 de E1 », « P1 et P2 », « rangs 3, 5 » : chaque numéro dit, et sa zone. */
 export function planchesDansPhrase(phrase: string, zones: readonly string[]): readonly PlancheDansPhrase[] {
-  const mots = [...plate(phrase).matchAll(/[\p{L}\p{N}%²]+|[,+&/]/gu)].map((m) => m[0]);
+  const mots = [...plate(phrase).matchAll(/\d+[.,]\d+|[\p{L}\p{N}%²]+|[,+&/]|(?<=\d)-(?=\d)/gu)].map((m) => m[0]);
   // Les zones d'abord, la plus longue : « Tunnel 2 » n'est pas la planche 2.
   const lieux: { readonly nom: string; readonly debut: number; readonly fin: number }[] = [];
   const dansLieu = (i: number) => lieux.find((z) => i >= z.debut && i < z.fin);
@@ -149,14 +149,15 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[]): re
     if (code !== null) return Number(code[1]);
     const suivant = mots[i + 1] ?? '';
     if (dansLieu(i) !== undefined || UNITE_SEULE.test(suivant) || MOT_PLANCHE.test(suivant) || (!premier && /^une?$/.test(mot))) return null;
-    // « 2,5 kilos » : un nombre à virgule n'est pas une planche.
-    if (suivant === ',' && /^\d+$/.test(mots[i + 2] ?? '') && UNITE_SEULE.test(mots[i + 3] ?? '')) return null;
     return nombre(mot);
   };
   const dites: PlancheDansPhrase[] = [];
+  /** Où une liste reprend après sa zone (« 1 et 2 de E1 et 3 de E2 », « la 1 et la 2 ») ; et la zone d'avant. */
+  let reprise: { readonly ou: number; readonly zone: string | null } | null = null;
   for (let i = 0; i < mots.length; i++) {
+    const suiteDeListe = reprise?.ou === i ? reprise : null;
     const parMot = MOT_PLANCHE.test(mots[i] ?? '');
-    if (!parMot && !(/^p\d+$/.test(mots[i] ?? '') && dansLieu(i) === undefined)) continue;
+    if (suiteDeListe === null && !parMot && !(/^p\d+$/.test(mots[i] ?? '') && dansLieu(i) === undefined)) continue;
     const debut = i;
     let j = parMot ? i + 1 : i;
     if (parMot && /^(?:de|n|no|numeros?)$/.test(mots[j] ?? '')) j++;
@@ -169,8 +170,8 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[]): re
       numeros.push(n);
       j++;
       const lien = mots[j] ?? '';
-      if (!['et', 'puis', ',', 'a', 'au', '+', '&'].includes(lien)) break;
-      plage = lien === 'a' || lien === 'au';
+      if (!['et', 'puis', ',', 'a', 'au', '-', '+', '&'].includes(lien)) break;
+      plage = lien === '-' || lien === 'a' || lien === 'au';
       const k = lien === ',' && mots[j + 1] === 'et' ? j + 2 : j + 1;
       n = numeroA(k, false);
       if (n !== null) j = k;
@@ -179,9 +180,14 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[]): re
     let k = j;
     while (LIENS_ZONE.has(mots[k] ?? '') && dansLieu(k) === undefined) k++;
     const collee = k > j ? dansLieu(k) : undefined;
-    const zone = collee ?? lieux.filter((z) => z.fin <= debut).sort((a, b) => b.fin - a.fin)[0] ?? lieux.filter((z) => z.debut >= j).sort((a, b) => a.debut - b.debut)[0];
+    const zone = collee ?? lieux.find((z) => suiteDeListe !== null && z.nom === suiteDeListe.zone) ?? lieux.filter((z) => z.fin <= debut).sort((a, b) => b.fin - a.fin)[0] ?? lieux.filter((z) => z.debut >= j).sort((a, b) => a.debut - b.debut)[0];
     dites.push(...numeros.map((numero) => ({ numero, zone: zone?.nom ?? null })));
-    i = j - 1;
+    let r = collee?.fin ?? j;
+    if (['et', 'puis', ',', '+', '&'].includes(mots[r] ?? '')) {
+      r += mots[r + 1] === 'la' ? 2 : 1;
+      reprise = numeroA(r, false) === null ? null : { ou: r, zone: zone?.nom ?? null };
+    }
+    i = Math.max(j, i + 1) - 1;
   }
   return dites;
 }
