@@ -250,6 +250,16 @@ decrireAvecBase('T142')('T142 : POST /sync/upload accepte les plantations', { ti
     expect(await etat()).toBe(avant);
   });
 
+  it('fin réelle sans début : refusée, à la création comme à la modification (T157 ne l’ignore que pour une série)', async () => {
+    const p = plantation();
+    expect((await envoyer(gerant, [p, occupation(p, r.rang, { reel_du: null, reel_au: '2026-12-01' })])).refus.length).toBeGreaterThan(0);
+    expect(await ligne('plantation', p.id)).toBeUndefined();
+    const { occ } = await creer();
+    const avant = await etat();
+    expect((await envoyer(gerant, [patch(occ[0] ?? p, { reel_du: null, reel_au: '2026-12-01' })])).refus.map((x) => x.motif)).toEqual(['ecriture_invalide']);
+    expect(await etat()).toBe(avant);
+  });
+
   it('envoi en double : ni doublon ni historique en plus', async () => {
     const { p, occ } = await creer();
     const avant = await etat();
