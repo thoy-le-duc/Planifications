@@ -61,7 +61,8 @@ const MOTIF_SQLITE_ANNEXE = /@journeyapps\/wa-sqlite\/(dist\/|src\/examples\/|sr
 const ENTREE_MESURE = 'mesureSqlite';
 const ENTREE_DIAGNOSTIC = 'diagnosticSynchro';
 const ENTREE_AMORCAGE = 'diagnosticAmorcage';
-const ENTREES_DIAGNOSTIC: readonly string[] = [ENTREE_DIAGNOSTIC, ENTREE_AMORCAGE];
+const ENTREE_CULTURES = 'diagnosticCultures';
+const ENTREES_DIAGNOSTIC: readonly string[] = [ENTREE_DIAGNOSTIC, ENTREE_AMORCAGE, ENTREE_CULTURES];
 
 function nomSortie(dossier: string, extension = '[extname]'): string {
   return `assets/${dossier}/[name]-[hash]${extension}`;
@@ -429,6 +430,8 @@ function entrees(essais: boolean): Record<string, string> {
     [ENTREE_DIAGNOSTIC]: chemin('diagnostic/synchro.html'),
     // T11 : amorçage de la base locale pour les tests de bout en bout (e2e/plan.e2e.ts).
     [ENTREE_AMORCAGE]: chemin('diagnostic/amorcer.html'),
+    // T172 : tous les dessins des cultures, pour l'œil.
+    [ENTREE_CULTURES]: chemin('diagnostic/cultures.html'),
   };
 }
 
@@ -457,7 +460,8 @@ export default defineConfig(({ mode }) => {
         workbox: {
           // Polices (T16) comprises : l'appli hors ligne garde ses polices. Base locale comprise
           // (T11) : PowerSync, son worker et son WASM (assets/sqlite/), la base s'ouvre hors ligne.
-          globPatterns: ['**/*.{js,wasm,css,html,woff2}'],
+          // T172 : les dessins des cultures (public/cultures/), visibles hors ligne eux aussi.
+          globPatterns: ['**/*.{js,wasm,css,html,woff2}', 'cultures/*.svg'],
           // Le WASM de SQLite pèse 2,2 Mo (0,8 Mo compressé) : au-delà de la limite par défaut (2 Mio).
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           // Pages de mesure et de diagnostic, et variantes de SQLite dont l'appli ne se sert pas,

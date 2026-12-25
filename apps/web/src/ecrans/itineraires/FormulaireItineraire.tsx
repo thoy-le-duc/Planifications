@@ -42,6 +42,7 @@ import { lireSeriesAVenir, type SerieAVenir } from './donnees.ts';
 import { SchemaRangs } from './SchemaRangs.tsx';
 import { ecartsDensite, LARGEUR_PLANCHE_DEFAUT_CM, texteAvertissementEcart, texteAideEcart, texteEcartEquivalent, texteEcartsRangs } from './schema-rangs.ts';
 import { creerItineraire, EcritureRefusee, modifierItineraire, nouvelId, ramener, supprimerItineraire, type ContexteEcriture } from './ecritures.ts';
+import { DessinCulture } from '../../ui/DessinCulture.tsx';
 
 /** Marque de performance posée quand le formulaire est utilisable (champs et aperçu dessinés). */
 export const MARQUE_ITINERAIRE_AFFICHE = 'planif:itineraire-affiche';
@@ -693,7 +694,8 @@ export function FormulaireItineraire({ depart, especes, types, largeurPlancheCm,
 
   // ── Rendu ──────────────────────────────────────────────────────────────────────────────────
 
-  const nomEspece = especes.find((e) => e.id === (especeImposee ?? saisie.especeId))?.nom ?? 'Culture inconnue';
+  const especeChoisie = especes.find((e) => e.id === (especeImposee ?? saisie.especeId));
+  const nomEspece = especeChoisie?.nom ?? 'Culture inconnue';
   const d = calcul.dates;
   const peutEnregistrer = construite?.ok === true && !occupe;
   const aide = construite !== null && !construite.ok ? construite.message : null;
@@ -739,25 +741,29 @@ export function FormulaireItineraire({ depart, especes, types, largeurPlancheCm,
                 <label htmlFor={idCulture} className="itin-etiquette">
                   Culture
                 </label>
-                <select
-                  id={idCulture}
-                  className="itin-champ itin-liste"
-                  value={saisie.especeId}
-                  onChange={(e) => {
-                    const especeId = e.target.value;
-                    changer((s) => ({ ...s, especeId }));
-                  }}
-                >
-                  <option value="">Choisir une culture…</option>
-                  {especes.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.nom}
-                    </option>
-                  ))}
-                </select>
+                <div className="itin-culture-dessin">
+                  <DessinCulture espece={especeChoisie?.nom ?? ''} famille={especeChoisie?.famille ?? null} taille={56} />
+                  <select
+                    id={idCulture}
+                    className="itin-champ itin-liste"
+                    value={saisie.especeId}
+                    onChange={(e) => {
+                      const especeId = e.target.value;
+                      changer((s) => ({ ...s, especeId }));
+                    }}
+                  >
+                    <option value="">Choisir une culture…</option>
+                    {especes.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.nom}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             ) : (
               <p data-testid="culture-itineraire" className="itin-culture">
+                <DessinCulture espece={nomEspece} famille={especeChoisie?.famille ?? null} />
                 <span className="itin-etiquette">Culture</span>
                 <strong>{nomEspece}</strong>
               </p>

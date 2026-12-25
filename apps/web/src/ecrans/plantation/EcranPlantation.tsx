@@ -18,6 +18,7 @@ import { lirePlantables, type DonneesPlantation } from './donnees.ts';
 import { ordresPlantation, ordresSuppressionPlantation } from './ecritures.ts';
 import '../serie/serie.css';
 import './plantation.css';
+import { DessinCulture } from '../../ui/DessinCulture.tsx';
 
 export interface ProprietesEcranPlantation {
   readonly porte: PorteDonnees;
@@ -278,22 +279,25 @@ function Formulaire({ lu: { bib, plantables }, jour, depart, message, occupe, su
           <label className="serie-etiquette" htmlFor={idCulture}>
             Culture
           </label>
-          <select
-            id={idCulture}
-            className="serie-champ"
-            value={especeId}
-            onChange={(e) => {
-              setEspeceId(e.target.value);
-              setVarieteId('');
-            }}
-          >
-            <option value="">Choisir…</option>
-            {perennes.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.nom}
-              </option>
-            ))}
-          </select>
+          <div className="serie-culture">
+            <DessinCulture espece={espece?.nom ?? ''} famille={bib.familles.get(espece?.familleId ?? '')?.nom ?? null} taille={56} />
+            <select
+              id={idCulture}
+              className="serie-champ serie-culture-texte"
+              value={especeId}
+              onChange={(e) => {
+                setEspeceId(e.target.value);
+                setVarieteId('');
+              }}
+            >
+              <option value="">Choisir…</option>
+              {perennes.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.nom}
+                </option>
+              ))}
+            </select>
+          </div>
           {varietes.length > 0 && (
             <>
               <label className="serie-etiquette" htmlFor={idVariete}>

@@ -45,6 +45,7 @@ import { lirePlantsNotes, noterPlants } from '@planif/core/remplissage';
 import { densiteManquante, lirePlants, manquantsEnClair, plantsANoter, plantsEnClair } from './remplissage.ts';
 import { phraseDUnite, type Converti } from '../hors-sol/convertir.ts';
 import { annulerEntree, creerSerie, defaireSerie, modifierSerie, SerieRefusee, supprimerSerieCreee, type ContexteEcriture, type PlaceAEcrire, type SerieAEcrire } from './ecritures.ts';
+import { DessinCulture } from '../../ui/DessinCulture.tsx';
 
 /** Marque de performance posée quand le formulaire est utilisable (e2e/serie.e2e.ts). */
 export const MARQUE_SERIE_AFFICHEE = 'planif:serie-affichee';
@@ -653,7 +654,8 @@ export function FormulaireSerie({
 
   const nom = creation ? 'Nouvelle série' : 'Modifier la série';
   const annee = calcul?.dates?.miseEnPlace.slice(0, 4) ?? saisie?.semaine.slice(0, 4) ?? '';
-  const famille = saisie?.culture == null || bib === null ? null : bib.familles.get(bib.especes.find((e) => e.id === saisie.culture?.especeId)?.familleId ?? '');
+  const familleDe = (especeId: string | undefined) => bib?.familles.get(bib.especes.find((e) => e.id === especeId)?.familleId ?? '');
+  const famille = saisie?.culture == null ? null : familleDe(saisie.culture.especeId);
   const choisies = new Set(saisie?.emplacements.map((e) => e.id) ?? []);
   // T51 : un itinéraire en contenants se pose sur des gouttières ; les autres, sur des planches.
   const contenants = enContenants(objetJson(saisie?.parametresTexte ?? null));
@@ -713,6 +715,7 @@ export function FormulaireSerie({
                           choisirCulture(c);
                         }}
                       >
+                        <DessinCulture espece={c.nomEspece} famille={familleDe(c.especeId)?.nom ?? null} />
                         <strong>{c.nomEspece}</strong>
                         {c.nomVariete !== null && <span>{c.nomVariete}</span>}
                       </button>
@@ -723,6 +726,7 @@ export function FormulaireSerie({
             </>
           ) : (
             <div className="serie-culture">
+              <DessinCulture espece={saisie.culture.nomEspece} famille={famille?.nom ?? null} taille={56} />
               <div className="serie-culture-texte">
                 <span className="serie-etiquette">Culture</span>
                 <p data-testid="culture-choisie">

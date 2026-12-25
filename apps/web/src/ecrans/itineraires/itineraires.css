@@ -1248,3 +1248,23 @@ select.itin-liste {
   font-weight: 800;
   font-size: 22px;
 }
+
+/* T172 : le dessin de la culture. */
+.itin-culture-groupe h4 img {
+  align-self: center;
+}
+
+.itin-culture-dessin {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.itin-culture-dessin select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.itin-culture img {
+  align-self: flex-start;
+}

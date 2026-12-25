@@ -8,7 +8,7 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Culture } from '../ecrans/aujourdhui/calculs.ts';
+import { noterFamille, type Culture } from '../ecrans/aujourdhui/calculs.ts';
 import { Recolte } from '../ecrans/aujourdhui/Recolte.tsx';
 import { DessinCulture } from './DessinCulture.tsx';
 
@@ -43,7 +43,8 @@ describe('T172 — DessinCulture', () => {
 });
 
 describe('T172 — liste de récolte', () => {
-  const culture = (cibleId: string, espece: string, nomFamille: string | null): Culture => ({
+  const culture = (cibleId: string, espece: string, nomFamille: string | null): Culture =>
+    noterFamille({
     cible: { type: 'serie', id: cibleId } as unknown as Culture['cible'],
     cibleId,
     especeId: cibleId,
@@ -52,9 +53,8 @@ describe('T172 — liste de récolte', () => {
     variete: null,
     unite: 'kg',
     famille: null,
-    nomFamille,
     emplacements: [],
-  });
+  }, nomFamille);
 
   it('chaque culture a son dessin, ou celui de sa famille, et son nom écrit', () => {
     const hote = monter(<Recolte culture={null} recoltesEnCours={[culture('a', 'Courgette', 'Cucurbitacées'), culture('b', 'Pâtisson', 'Cucurbitacées')]} dernieres={new Map()} surValider={() => undefined} surFermer={() => undefined} />);
