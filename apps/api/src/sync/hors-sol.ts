@@ -10,6 +10,7 @@
  * emplacement, c'est la déclaration ou son annulation, réservées au gérant ; et l'occupation d'une
  * plantation pérenne ne change d'unité que là.
  */
+import { finOccupationPostgres, periodeOccupation, type DateCalendaire, type Id } from '@planif/core';
 import { sql } from 'drizzle-orm';
 import type { Refus } from './motifs.ts';
 import type { TransactionDb } from './references.ts';
@@ -58,8 +59,19 @@ export function noterEmplacement(suivi: SuiviHorsSol, l: Ligne, avant: Ligne | n
   if (active(l) && (change || avant === null || !active(avant))) suivi.emplacements.set(id, note);
 }
 
-/** L'occupation finit-elle après `jour` ? Le réel prime sur le prévu, comme dans le cœur. */
-const aCourir = (l: Ligne, jour: string): boolean => String(l.reel_au ?? l.prevu_au) > jour;
+/** L'occupation finit-elle après `jour` ? Par la règle du cœur. */
+function aCourir(l: Ligne, jour: string): boolean {
+  const date = (v: unknown): DateCalendaire | null => (typeof v === 'string' ? (v as DateCalendaire) : null);
+  const [prevuDu, prevuAu, du] = [date(l.prevu_du), date(l.prevu_au), date(l.reel_du)];
+  if (prevuDu === null || prevuAu === null) return true;
+  const { au } = periodeOccupation({
+    ...(typeof l.serie_id === 'string' ? { occupant: { sorte: 'serie' as const, serieId: l.serie_id as Id<'Serie'> } } : {}),
+    prevuDu,
+    prevuAu,
+    reel: du === null ? null : { du, au: date(l.reel_au) },
+  });
+  return au === null || au > jour;
+}
 const enMetres = (l: Ligne): boolean => l.longueur_m != null;
 
 /** Après l'écriture d'une occupation (`avant` : null à la création). */
@@ -100,7 +112,7 @@ export async function verifierHorsSolFinDeLot(tx: TransactionDb, suivi: SuiviHor
   if (changes.length > 0) {
     const r = await tx.execute<{ id: string }>(
       sql`SELECT o.emplacement_id::text AS id FROM occupation o
-          WHERE o.emplacement_id = ANY(${sql.param(changes)}::uuid[]) AND o.supprime_le IS NULL AND COALESCE(o.reel_au, o.prevu_au) > ${jour}::date
+          WHERE o.emplacement_id = ANY(${sql.param(changes)}::uuid[]) AND o.supprime_le IS NULL AND ${sql.raw(finOccupationPostgres('o'))} > ${jour}::date
           ORDER BY o.emplacement_id LIMIT 1`,
     );
     const note = suivi.emplacements.get(r.rows[0]?.id ?? '');
@@ -112,7 +124,7 @@ export async function verifierHorsSolFinDeLot(tx: TransactionDb, suivi: SuiviHor
         FROM occupation o JOIN emplacement e ON e.id = o.emplacement_id AND e.ferme_id = o.ferme_id
         WHERE (o.id = ANY(${sql.param([...suivi.occupations.keys()])}::uuid[]) OR o.emplacement_id = ANY(${sql.param([...suivi.emplacements.keys()])}::uuid[]))
           AND (e.sorte = 'gouttiere') = (o.longueur_m IS NOT NULL) AND e.supprime_le IS NULL
-          AND o.supprime_le IS NULL AND COALESCE(o.reel_au, o.prevu_au) > ${jour}::date
+          AND o.supprime_le IS NULL AND ${sql.raw(finOccupationPostgres('o'))} > ${jour}::date
         ORDER BY e.code, o.id LIMIT 1`,
   );
   const [fautive] = r.rows;
