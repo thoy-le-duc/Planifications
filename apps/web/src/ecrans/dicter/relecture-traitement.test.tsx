@@ -21,7 +21,7 @@ afterEach(() => {
 
 const T = { type: 'traiter', zone: 'E1', espece: 'tomate', produit: 'Success 4', dose: 2, doseUnite: 'kg/ha', cible: 'mildiou', decalageJours: 0, temps: 'passe' };
 const ecart = () => texte(b.un('a-verifier'));
-const verifie = () => toucher(bouton('J’ai vérifié', b.un('a-verifier') ?? b.conteneur));
+const verifie = () => toucher(bouton('J’ai relu, rien d’autre à noter', b.un('a-verifier') ?? b.conteneur));
 const detail = (i = 0) => ecrits(b)[i]?.detail as { dose: { valeur: number; unite: string }; recolteAutoriseeLe: string };
 
 describe('T143b : un mélange, un produit par ligne', () => {
@@ -152,7 +152,7 @@ describe('T143b : un nom approchant se demande', () => {
     expect([problemes(b), liste('Produit', b.ligne()).value]).toEqual([['produit_a_choisir'], '']);
     const libelles = [...liste('Produit', b.ligne()).options].map((o) => o.text).filter((t) => t.startsWith('Kumulus'));
     expect(libelles).toEqual(['Kumulus · bio · AMM 1111111', 'Kumulus · bio · AMM 2222222']);
-    expect(aBouton('J’ai vérifié', b.conteneur)).toBe(false);
+    expect(aBouton('J’ai relu, rien d’autre à noter', b.conteneur)).toBe(false);
   });
 });
 
@@ -215,7 +215,7 @@ describe('T143b : dit et repris dans aucune ligne', () => {
 
   it('la culture oubliée bloque ; « Ajouter Fraise » : sa ligne, avec ce qui est dit pour toutes', async () => {
     await dicter(b, 'Success 4 sur E1 et les fraises, 2 kilos hectare, mildiou', K);
-    expect(ecart()).toMatch(/Fraise.*dans aucune ligne/);
+    expect(ecart()).toMatch(/Pas compris : « et les fraises »/);
     expect(b.bloque()).toBe(true);
     await ajouter('Fraise');
     expect([b.lignes().length, b.un('a-verifier'), problemes(b, 1)]).toEqual([2, null, []]);
@@ -243,9 +243,9 @@ describe('T143b : dit et repris dans aucune ligne', () => {
     expect(ecrits(b).filter((e) => e.serie_id === S.sFraise).map((e) => (e.detail as { produitPhytoId: string }).produitPhytoId).sort()).toEqual([S.success, S.bordelaise].sort());
   });
 
-  it('« Ce n’est pas traité » : rien de plus', async () => {
+  it('« J’ai relu, rien d’autre à noter » : rien de plus', async () => {
     await dicter(b, 'Success 4 sur E1 à côté des fraises, 2 kilos hectare, mildiou', K);
-    await toucher(bouton('Ce n’est pas traité', b.un('a-verifier') ?? b.conteneur));
+    await toucher(bouton('J’ai relu, rien d’autre à noter', b.un('a-verifier') ?? b.conteneur));
     expect([b.lignes().length, b.bloque()]).toEqual([1, false]);
   });
 

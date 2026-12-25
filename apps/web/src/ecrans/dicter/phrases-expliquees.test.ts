@@ -121,3 +121,16 @@ it('le coût : au plus 2 phrases ordinaires sur 20 demandent plus d’un tap', (
   expect(ORDINAIRES).toHaveLength(20);
   expect(demandent.length, demandent.join('\n')).toBeLessThanOrEqual(2);
 });
+
+it('un mot inconnu glissé n’importe où dans une phrase ordinaire bloque toujours', () => {
+  for (const [phrase, ...modele] of [...ORDINAIRES, ...JUSTES.map((c) => [c.phrase, ...c.juste] as const)]) {
+    const mots = phrase.split(' ');
+    for (let i = 0; i <= mots.length; i++) {
+      const glissee = [...mots.slice(0, i), 'zorglub', ...mots.slice(i)].join(' ');
+      expect(ecrirait(glissee, modele), glissee).toBeNull();
+    }
+    for (const suite of ['et les poireaux', 'et au savon', 'et à la bouillie', 'et E1 planche 4', 'et le tunnel 2 aussi', 'sauf au bout', 'puis au cuivre', 'ou presque']) {
+      expect(ecrirait(`${phrase}, ${suite}`, modele), `${phrase}, ${suite}`).toBeNull();
+    }
+  }
+});

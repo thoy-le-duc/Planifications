@@ -150,8 +150,9 @@ describe('T143b : le délai avant récolte et la phrase entière', () => {
 
   it('ce que les lignes ne reprennent pas est dit : eau de la bouillie, délai', async () => {
     await dicter(b, 'traité E1 bouillie bordelaise 2 kilos hectare dans 300 litres, mildiou, délai 3 jours', COMPLET);
-    expect(texte(b.un('dit-non-repris'))).toMatch(/300 litres, délai avant récolte/);
-    expect(b.bloque()).toBe(false);
+    expect(texte(b.un('pas-note'))).toMatch(/300 litres/);
+    expect(texte(b.un('dit-non-repris'))).toMatch(/délai 3 jours/);
+    expect(b.bloque(), 'un délai dit se relit').toBe(true);
   });
 
   it('« Paul a traité » : l’opérateur se note ; un produit dit pour un désherbage est signalé', async () => {

@@ -9,7 +9,7 @@ import { EMPLACEMENT } from '../serie/test/ferme-serie.ts';
 import type { BancDicter } from './test/banc.tsx';
 import { D } from './test/ferme-dictee.ts';
 import { S } from './test/ferme-saisies.ts';
-import { cas, DECIS, ecrirait, F, m, preparerTable, SAVON, SOUFRE, T, verifierInvariant, type Cas, type Mots } from './test/table-phrases.ts';
+import { cas, DECIS, ecrirait, F, m, preparerTable, SAVON, SOUFRE, verifierInvariant, type Cas, type Mots } from './test/table-phrases.ts';
 
 const CAS: readonly Cas[] = [
   cas('traité les tomates de E1 au Success 4, 2 litres hectare, contre les pucerons', m('Success 4', 2, 'L/ha', 'pucerons'), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'pucerons' }),
@@ -46,7 +46,7 @@ const CAS: readonly Cas[] = [
   cas('E1 planches 1 et 2, tomates, success 4, 2 litres hectare, thrips', m('success 4', 2, 'L/ha', 'thrips', { planches: ['1', '2'] }), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips' }),
   cas('tomates de E1 sauf la planche 2, success 4, 2 litres hectare, thrips', m('success 4', 2, 'L/ha', 'thrips', { planches: ['1'] }), { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', planches: [D.planches[0]] }),
   cas('tomates E1, 1 200 grammes de soufre mouillable, oïdium', m('soufre mouillable', 1200, 'g', 'oïdium'), { produits: [SOUFRE], doses: [[1200, 'g']], cible: 'oïdium' }),
-  cas('soufre mouillable 2 kilos 5 passages sur les tomates de E1, oïdium', m('soufre mouillable', 2, 'kg', 'oïdium'), { produits: [SOUFRE], doses: [[2, 'kg']], cible: 'oïdium' }),
+  cas('soufre mouillable 2 kilos 5 passages sur les tomates de E1, oïdium', m('soufre mouillable', 2, 'kg', 'oïdium'), { produits: [SOUFRE], doses: [[2, 'kg']], cible: 'oïdium' }, false),
   cas('soufre mouillable 2 kilos 50 sur les tomates de E1, oïdium', m('soufre mouillable', 2.5, 'kg', 'oïdium'), { produits: [SOUFRE], doses: [], cible: 'oïdium' }, false),
   cas('success 4, 2 litres hectare, thrips, tomates de E1 et fraises du tunnel deux', [m('success 4', 2, 'L/ha', 'thrips'), m('success 4', 2, 'L/ha', 'thrips', { espece: 'fraises', zone: 'Tunnel 2' })], { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', cultures: [S.sTomate, S.sFraise], fraisesPerennes: true }),
   cas('success 4, 2 litres hectare, thrips, E1 et tunnel 2 planche 1', [m('success 4', 2, 'L/ha', 'thrips', { espece: null }), m('success 4', 2, 'L/ha', 'thrips', { espece: null, zone: 'Tunnel 2', planches: ['1'] })], { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', cultures: [S.sTomate, S.sFraise] }),
