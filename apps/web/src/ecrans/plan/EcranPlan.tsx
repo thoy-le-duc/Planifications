@@ -1636,7 +1636,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
               zoneId={zonesPlan?.zones[zoneActive]?.id ?? null}
               surNote={(note) => {
                 fermerFinies();
-                if (note === null) setEchecAnnulation({ titre: 'Déjà noté', texte: 'Ces arrachages l’étaient déjà : rien n’a été ajouté.' });
+                if (note === null) setEchecAnnulation({ titre: 'Déjà noté', texte: 'Ces arrachages l’étaient déjà. Une récolte notée après ? Touchez la culture pour corriger la date.' });
                 else {
                   setEchecAnnulation(null);
                   numeroAnnulable.current++;
