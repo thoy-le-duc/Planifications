@@ -3,7 +3,7 @@
  * modèle choisit l'outil et les mots ; ce code trouve les planches, lit la ferme par un `LecteurOutils`
  * (base du téléphone ou Postgres, toujours une seule ferme) et calcule. Contrat : ./test/contrat.ts.
  */
-import { ajouterJours, type DateCalendaire } from '../dates/index.ts';
+import { ajouterJours } from '../dates/index.ts';
 import { DAR_MAX_JOURS } from '../phyto/index.ts';
 import { CATALOGUE, lireQuestion, type FicheOutil, type NomQuestion } from './catalogue.ts';
 import { comprendre, incomprise, lirePlan, type ContexteOutil, type Demande, type PlanLu, type ReponseOutil } from './demande.ts';
@@ -62,7 +62,7 @@ export interface ContexteQuestion {
 export async function repondreAvec(lecteur: LecteurOutils, question: unknown, { aujourdhui, synchro, ici = null }: ContexteQuestion): Promise<ReponseOutil> {
   const lue = lireQuestion(question);
   const outil = lue === null ? undefined : OUTILS.find((o) => o.nom === lue.outil);
-  if (lue === null || outil === undefined) return incomprise('Je ne sais pas répondre à cette question.', aujourdhui as DateCalendaire);
+  if (lue === null || outil === undefined) return incomprise('Je ne sais pas répondre à cette question.', aujourdhui);
   const plan = lirePlan(await lecteur.plan());
   const contexte: ContexteOutil = { aujourdhui, donneesAJour: synchro.aJour, ici };
   const demande = comprendre(outil.nom, lue.args, plan, contexte);
