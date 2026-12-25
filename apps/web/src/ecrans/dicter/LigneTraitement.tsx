@@ -129,7 +129,7 @@ export function ChampsTraitement({ ligne, lu, ouverte, bloqueeCulture, surChange
         })}
       {saisie('Cible', lu.cible, (v) => { change({ cible: v }); }, { large: true })}
       {(ouverte || lu.operateur !== '') && saisie('Opérateur', lu.operateur, (v) => { change({ operateur: v }); }, { large: true })}
-      {(ouverte || bloqueeCulture) && lu.culture !== null && (
+      {(ouverte || lu.autreEnPlace) && lu.culture !== null && (
         <button type="button" className="dicter-bouton-fin dicter-champ-large" onClick={gestes.surAutreCulture}>
           Ajouter une culture traitée
         </button>

@@ -33,6 +33,8 @@ export interface TraitementLigne {
   readonly usage: number | null;
   /** Codes des planches dites où aucune culture dite n'est en place. */
   readonly horsCulture: readonly string[];
+  /** Plantations pérennes de la culture dite, sans campagne : pas ajoutées d'office à côté d'une série, mais dites. */
+  readonly aussi: readonly string[];
 }
 
 /** Une quantité totale dite pour plusieurs lignes. */
@@ -61,6 +63,8 @@ export interface TraitementMontre {
   /** Le produit a un N° AMM : e-phy est à lire. */
   readonly ephy: 'inutile' | EtatCatalogue['sorte'];
   readonly partage: Partage | null;
+  /** Une autre culture est peut-être traitée : le bouton pour l'ajouter est montré. */
+  readonly autreEnPlace: boolean;
   /** 'AAAA-MM-JJ' ; null tant que le délai manque. */
   readonly recolteAutoriseeLe: string | null;
 }
@@ -81,7 +85,7 @@ const PROBLEMES_CULTURE_OU_LIEU: ReadonlySet<ProblemeDictee> = new Set<ProblemeD
 export function traitementDe(a: ActionProposee): TraitementLigne | null {
   if (a.type !== 'traiter') return null;
   const lot = JSON.stringify([cleNom(a.mots?.produit ?? ''), a.mots?.dose ?? null, uniteDite(a.mots?.doseUnite ?? ''), a.date]);
-  return { lot, produitId: null, dose: null, unite: null, surface: null, cible: null, operateur: null, dar: null, usage: null, horsCulture: [] };
+  return { lot, produitId: null, dose: null, unite: null, surface: null, cible: null, operateur: null, dar: null, usage: null, horsCulture: [], aussi: [] };
 }
 
 /** Le jour dont on lit les cultures : celui du traitement ; un jour à venir est refusé, aujourd'hui suffit. */
@@ -110,15 +114,19 @@ export function eclater(d: DonneesDictee, lignes: readonly Ligne[], aujourdhui: 
     const { traitement: t } = l;
     if (t === null || l.cible !== null || l.aCorriger.some((p) => PROBLEMES_CULTURE_OU_LIEU.has(p))) return [l];
     const dites = new Set(l.emplacementIds);
-    const trouvees = (culturesDuJour(d, l.date, aujourdhui) ?? []).flatMap((c) => {
+    const toutes = (culturesDuJour(d, l.date, aujourdhui) ?? []).flatMap((c) => {
       if (!correspond(d, c, l)) return [];
       const ids = c.emplacements.map((e) => e.id).filter((id) => dites.size === 0 || dites.has(id));
       return dites.size > 0 && ids.length === 0 ? [] : [{ c, ids }];
     });
+    // « Les fraises », sans lieu : celles suivies au plan ; une vieille plantation sans campagne est signalée, à ajouter.
+    const suivies = dites.size === 0 ? toutes.filter((x) => x.c.cible !== null) : toutes;
+    const trouvees = suivies.length > 0 ? suivies : toutes;
+    const aussi = toutes.filter((x) => !trouvees.includes(x)).map((x) => libelleCultureEnPlace(x.c));
     if (trouvees.length === 0) return [l];
     const couvertes = new Set(trouvees.flatMap((x) => x.ids));
     const horsCulture = l.action.planchesNommees === true ? codesDe(d, l.emplacementIds.filter((id) => !couvertes.has(id))) : [];
-    return trouvees.map(({ c, ids }, i) => ({ ...l, cle: i === 0 ? l.cle : nouvelleCle(), cible: c.cibleId, emplacementIds: ids, traitement: { ...t, horsCulture: i === 0 ? horsCulture : [] } }));
+    return trouvees.map(({ c, ids }, i) => ({ ...l, cle: i === 0 ? l.cle : nouvelleCle(), cible: c.cibleId, emplacementIds: ids, traitement: { ...t, horsCulture: i === 0 ? horsCulture : [], aussi: i === 0 ? aussi : [] } }));
   });
 }
 
@@ -134,7 +142,7 @@ export function choisirCulture(d: DonneesDictee, l: Ligne, cibleId: string, aujo
     cible: cibleId,
     emplacementIds: dites.length > 0 ? dites : siennes,
     aCorriger: l.aCorriger.filter((p) => !PROBLEMES_CULTURE_OU_LIEU.has(p)),
-    traitement: { ...l.traitement, surface: null, dar: null, usage: null, horsCulture: [] },
+    traitement: { ...l.traitement, surface: null, dar: null, usage: null, horsCulture: [], aussi: [] },
   };
 }
 
@@ -145,7 +153,7 @@ export const autreCulture = (l: Ligne, cle: number): Ligne => ({
   cible: null,
   emplacementIds: [],
   aCorriger: [...l.aCorriger.filter((p) => !PROBLEMES_CULTURE_OU_LIEU.has(p)), 'culture_manquante'],
-  traitement: l.traitement === null ? null : { ...l.traitement, dose: null, surface: null, dar: null, usage: null, horsCulture: [] },
+  traitement: l.traitement === null ? null : { ...l.traitement, dose: null, surface: null, dar: null, usage: null, horsCulture: [], aussi: [] },
 });
 
 // ── Dose et surface, vues ensemble ───────────────────────────────────────────────────────────
@@ -268,6 +276,9 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
   if (culture !== null && culture.emplacements.length > 0 && emplacements.length === 0) problemes.push('emplacement_manquant');
   if ((t?.horsCulture ?? []).length > 0) messages.push(`Rien de cette culture sur ${(t?.horsCulture ?? []).join(', ')} ce jour-là : pas compté.`);
 
+  const aussi = (t?.aussi ?? []).filter((nom) => !lignes.some((x) => x !== l && x.cible !== null && cultures?.some((c) => c.cibleId === x.cible && libelleCultureEnPlace(c) === nom) === true));
+  if (aussi.length > 0) messages.push(`Aussi en place, pas compté : ${aussi.join(', ')}. Ajoutez-la si elle a été traitée.`);
+
   const produits = d.phyto?.produits ?? [];
   const { produit, proches, probleme } = produitDe(produits, l);
   if (probleme !== null) problemes.push(probleme);
@@ -315,7 +326,7 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
     if (recolte !== null) messages.push(recolte.message);
     if (recolte?.bloquee === true) alertes.push('recolte_bloquee');
     if (autorisee !== null) messages.push(jours === 0 ? 'Aucun délai avant récolte (0 jour).' : `Récolte permise à partir du ${jourMois(autorisee)}.`);
-    if (dejaNote(d.traitements, culture.cibleId, produit.id, l)) {
+    if (dejaNote(d.traitements, culture.cible === null ? null : culture.cibleId, produit.id, l)) {
       alertes.push('deja_fait');
       messages.push('Déjà noté ce jour-là, même produit et mêmes planches : valider en ajouterait un deuxième.');
     }
@@ -349,6 +360,7 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
       usages: usageAChoisir(usages) ? (usages?.candidats ?? []) : [],
       ephy: produit === null || produit.numeroAmm === '' ? 'inutile' : ephy.sorte,
       partage: lue.partage,
+      autreEnPlace: aussi.length > 0,
       recolteAutoriseeLe: autorisee,
     },
     saisie:
@@ -359,10 +371,10 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
 }
 
 /** Le même traitement est-il déjà au registre : même culture, même jour, même produit, une planche au moins en commun ? */
-function dejaNote({ traitements }: TraitementsDar, cibleId: string, produitId: string, l: Ligne): boolean {
+function dejaNote({ traitements }: TraitementsDar, cibleId: string | null, produitId: string, l: Ligne): boolean {
   const vus = new Set(l.emplacementIds.map((e) => e.toLowerCase()));
   return enVigueurDesTraitements(traitements.filter((x) => x.date <= l.date || x.remplaceSorte !== null)).some(
-    (x) => x.date === l.date && x.cultureId === cibleId && x.produitPhytoId === produitId.toLowerCase() && (vus.size === 0 || x.emplacementIds.length === 0 || x.emplacementIds.some((e) => vus.has(e.toLowerCase()))),
+    (x) => x.date === l.date && (x.cultureId ?? null) === cibleId && x.produitPhytoId === produitId.toLowerCase() && (vus.size === 0 || x.emplacementIds.length === 0 || x.emplacementIds.some((e) => vus.has(e.toLowerCase()))),
   );
 }
 
@@ -396,7 +408,7 @@ export function nonRepris(d: DonneesDictee, phrase: string, arrivee: readonly Li
   /** La zone d'une planche et celles qui la contiennent : « E1, dans la serre à légumes ». */
   const avecParentes = (id: string): readonly string[] => {
     const ids: string[] = [];
-    for (let z = zones.find((x) => x.id === id); z !== undefined && !ids.includes(z.id); z = zones.find((x) => x.id === z?.zoneParenteId)) ids.push(z.id);
+    for (let z = zones.find((x) => x.id === id); z !== undefined && !ids.includes(z.id); z = zones.find((x) => x.id === z.zoneParenteId)) ids.push(z.id);
     return ids.length === 0 ? [id] : ids;
   };
   const enPlace = joursTraites(toutes.map((l) => ({ type: l.action.type, date: l.date })), aujourdhui).flatMap((j) => d.phyto?.cultures.get(j) ?? []);
