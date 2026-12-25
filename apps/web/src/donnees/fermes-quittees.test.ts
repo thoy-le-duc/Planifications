@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { cleInstantane } from '../ecrans/aujourdhui/cle-instantane.ts';
 import { garderPhrase, phrasesGardees, type PhraseGardee } from '../ecrans/dicter/attente.ts';
-import { cleDatesPlan, cleInstantanePlan } from '../ecrans/plan/cle-instantane.ts';
+import { cleInstantanePlan } from '../ecrans/plan/cle-instantane.ts';
 import { CLES_CONNUES, cleHistoriqueImport, cleModelesImport, cleRepliDemarrer } from './cles-par-ferme.ts';
 import { effacerFermesQuittees, fermesRangees } from './fermes-quittees.ts';
 
@@ -20,7 +20,7 @@ const GARDEE = '0192f0c1-0000-7000-8000-0000000000f2';
 const phrase = (texte: string): PhraseGardee => ({ id: texte, texte, jour: '2026-12-23', ici: null, automatique: true });
 
 function remplir(fermeDesInstantanes: string): void {
-  for (const cle of [cleInstantane(MOI), cleInstantanePlan(MOI), cleDatesPlan(MOI)]) localStorage.setItem(cle, JSON.stringify({ version: 1, utilisateurId: MOI, fermeId: fermeDesInstantanes }));
+  for (const cle of [cleInstantane(MOI), cleInstantanePlan(MOI)]) localStorage.setItem(cle, JSON.stringify({ version: 1, utilisateurId: MOI, fermeId: fermeDesInstantanes }));
   for (const f of [QUITTEE, GARDEE]) {
     localStorage.setItem(cleHistoriqueImport(f), '[]');
     localStorage.setItem(cleModelesImport(f), '[]');

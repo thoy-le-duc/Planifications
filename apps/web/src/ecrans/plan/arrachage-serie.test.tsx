@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * T157 — « Arraché ? » sur le téléphone : ce qui s'écrit, la date corrigée, l'annulation ; la tâche
- * « Arracher » d'Aujourd'hui, planche par planche ; et le plan gardé, qui ne relit que le journal.
+ * « Arracher » d'Aujourd'hui, planche par planche ; et le plan gardé, qui suit l’occupation sans lire le journal.
  * Ferme : ../serie/test/ferme-serie.ts, la batavia posée sur T2-P01 et T2-P02.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -35,6 +35,8 @@ const barres = async (jour: string): Promise<ReadonlyMap<string, BarrePlan>> => 
   return new Map(p.lignes.flatMap((l) => (l.sorte === 'emplacement' ? l.barres.filter((x) => x.serieId === SERIE_LAITUE).map((x) => [l.id, x] as const) : [])));
 };
 const p = (plancheId: string, code: string) => ({ serieId: SERIE_LAITUE, plancheId, code, libelle: 'Batavia' });
+/** La dernière saisie d'arrachage écrite (l'original, puis ses corrections). */
+const derniereSaisie = (): string => b.base.lireDirect<{ id: string }>(`SELECT id FROM evenement WHERE json_extract(detail, '$.etape') = 'arrachage' ORDER BY rowid DESC LIMIT 1`)[0]?.id ?? '';
 const journee = async (jour: string) => calculerJournee(await lireJournee(porteAu(jour), FERME, jour, new Date(`${jour}T08:00:00Z`)), jour);
 /** Une seule étape en retard se montre par série (T06b) : plantée et récoltée, reste l'arrachage. */
 const planter = async () => {
@@ -63,12 +65,12 @@ describe('T157 : « Arraché ? » en un tap', () => {
     const jour = '2027-05-18';
     await arracherPlanche(porteAu(jour), FERME, jour, p(P2, 'T2-P02'));
     for (const [saisieLe, date] of [['2027-05-19', '2027-05-12'], ['2027-05-20', '2027-05-14']] as const) {
-      const id = (await barres(jour)).get(P2)?.arrachageId ?? '';
+      const id = derniereSaisie();
       expect(await daterArrachage(porteAu(saisieLe), FERME, saisieLe, id, date)).toBe(true);
       expect((await barres(jour)).get(P2)?.au).toBe(date);
       expect(await daterArrachage(porteAu(saisieLe), FERME, saisieLe, id, date), 'saisie dépassée : rien n’est écrit').toBe(false);
     }
-    await annulerArrachage(porteAu('2027-05-21'), FERME, '2027-05-21', (await barres(jour)).get(P2)?.arrachageId ?? '');
+    await annulerArrachage(porteAu('2027-05-21'), FERME, '2027-05-21', derniereSaisie());
     expect((await barres(jour)).get(P2)).toMatchObject({ du: '2027-04-05', au: '2027-06-07' });
   });
 });
@@ -124,7 +126,7 @@ describe('T157 : planter où c’est peut-être encore occupé', () => {
   });
 });
 
-describe('T157 : le plan gardé suit le journal sans tout relire', () => {
+describe('T157 : le plan gardé suit l’occupation sans lire le journal', () => {
   const jour = '2027-05-18';
   /** Porte qui note les tables lues. */
   function compter(porte: PorteDonnees) {
@@ -137,7 +139,7 @@ describe('T157 : le plan gardé suit le journal sans tout relire', () => {
     expect(vrai()).toBe(true);
   };
 
-  it('écran ouvert : l’arrachage arrive en ne lisant que le journal ; une récolte ordinaire ne prévient personne', async () => {
+  it('écran ouvert : l’arrachage arrive sans lire le journal ; une récolte ordinaire ne prévient personne', async () => {
     const { lues, porte } = compter(porteAu(jour));
     await obtenirPlan(porte, FERME, S2027, jour);
     let prevenu = 0;
@@ -148,14 +150,14 @@ describe('T157 : le plan gardé suit le journal sans tout relire', () => {
     await arracherPlanche(porteAu(jour), FERME, jour, p(P2, 'T2-P02'));
     await attendre(() => arracheeDansLePlan(porte));
     expect(prevenu).toBe(1);
-    expect(lues.filter((s) => !s.includes('evenement'))).toEqual([]);
+    expect(lues.filter((s) => /\bevenement\b/.test(s))).toEqual([]);
 
     const plan = planEnCache(porte, FERME, S2027, jour)?.plan;
     lues.length = 0;
     b.base.recevoir(`INSERT INTO evenement (id, ferme_id, auteur_id, date, horodatage, type, source, serie_id, emplacement_ids, detail, photos) VALUES (?, ?, ?, '2027-05-10', '2027-05-18T06:00:00.000Z', 'recolte', 'tap', ?, ?, '{"quantite":3,"unite":"piece","categorie":null}', '[]')`, ['0192f0c1-1212-7000-8000-000000001580', FERME, UTILISATEUR, 'autre-serie', '[]']);
-    await attendre(() => lues.length > 0);
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 400));
     expect(prevenu).toBe(1);
+    expect(lues).toEqual([]);
     expect(planEnCache(porte, FERME, S2027, jour)?.plan, 'le même objet').toBe(plan);
     arreter();
   });

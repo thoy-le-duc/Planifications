@@ -297,8 +297,10 @@ function journalBrut(base: BaseMemoire, fermeId: string): SaisieDeCulture[] {
     }));
 }
 
-/** T157 : les occupations de la ferme, leurs dates réelles remplies d'après le journal (cas écrits en dur plus bas). */
-function occupationsAvecJournal(base: BaseMemoire, fermeId: string): LigneLocale[] {
+/** T157 : les occupations actives et leur période d'après le journal. Une date réelle déjà rangée par le jeu est gardée. */
+function periodesDuJournal(base: BaseMemoire, fermeId: string) {
+  const journal = journalBrut(base, fermeId);
+  const notees = new Set<string | null>(journal.map((s) => s.serieId));
   const lignes = base.lireDirect<LigneLocale>('SELECT * FROM occupation WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]);
   const parId = new Map(base.lireDirect<LigneLocale>('SELECT * FROM emplacement WHERE ferme_id = ?', [fermeId]).map((e) => [e.id, versEmplacement(e)]));
   const occupations = lignes.map((o) => {
@@ -306,8 +308,20 @@ function occupationsAvecJournal(base: BaseMemoire, fermeId: string): LigneLocale
     if (e === undefined) throw new Error('emplacement absent');
     return versOccupation(o, e);
   });
-  const reelles = occupationsReelles({ occupations, journal: journalBrut(base, fermeId), aujourdhui: '2026-09-30', emplacements: parId.values() });
-  return lignes.map((o, i) => ({ ...o, reel_du: reelles[i]?.reel?.du ?? null, reel_au: reelles[i]?.reel?.au ?? null }));
+  const reelles = occupationsReelles({ occupations, journal, aujourdhui: '2026-09-30', emplacements: parId.values() });
+  return lignes.map((ligne, i) => ({ ligne, notee: notees.has(String(ligne.serie_id)), lue: reelles[i] }));
+}
+
+/** T157 : les occupations de la ferme telles qu'elles doivent se lire (cas écrits en dur plus bas). */
+function occupationsAvecJournal(base: BaseMemoire, fermeId: string): LigneLocale[] {
+  return periodesDuJournal(base, fermeId).map(({ ligne, lue }) => ({ ...ligne, reel_du: lue?.reel?.du ?? null, reel_au: lue?.reel?.au ?? null }));
+}
+
+/** T157 : range `reel_du` / `reel_au` comme la porte et le serveur : la mise en place notée, l'arrachage noté seul (le décalage se lit). */
+function rangerDatesReelles(base: BaseMemoire, fermeId: string): void {
+  for (const { ligne, notee, lue } of periodesDuJournal(base, fermeId)) {
+    if (notee) base.recevoir('UPDATE occupation SET reel_du = ?, reel_au = ? WHERE id = ?', [lue?.reel?.du ?? null, lue?.arracheeLe ?? null, ligne.id ?? null]);
+  }
 }
 
 describe('T157 : ferme de T07, dates réelles relevées à la main dans le journal du jeu', () => {
@@ -327,6 +341,7 @@ describe('T157 : ferme de T07, dates réelles relevées à la main dans le journ
       const [o] = base.lireDirect<{ emplacement_id: string }>('SELECT emplacement_id FROM occupation WHERE serie_id = ?', [serie]);
       base.recevoir(`INSERT INTO evenement (id, ferme_id, type, date, horodatage, auteur_id, source, serie_id, emplacement_ids, detail, photos) VALUES (?, ?, 'realise', ?, ?, ?, 'tap', ?, ?, ?, '[]')`, [id, f, date, `${date}T07:00:00.000Z`, jeu.utilisateurId, serie, JSON.stringify([o?.emplacement_id]), JSON.stringify({ etape, quantiteReelle: null })]);
     }
+    rangerDatesReelles(base, f);
     const porte = creerPorte(base, { utilisateurId: jeu.utilisateurId as Id<'Utilisateur'>, fermeId: f as Id<'Ferme'> });
     const saison = m.saisonParDefaut(await m.chargerSaisons(porte, f), '2026-09-30');
     if (saison === null) throw new Error('aucune saison');
@@ -384,6 +399,7 @@ describe('T11 : ferme de T07 (jeu de T15), lue par la porte', () => {
     base = creerBaseMemoire(SCHEMA_LOCAL);
     aFermer.push(base);
     jeu = await remplirJeuT07(base);
+    rangerDatesReelles(base, jeu.principale.fermeId);
     porte = creerPorte(base, { utilisateurId: jeu.utilisateurId as Id<'Utilisateur'>, fermeId: jeu.principale.fermeId as Id<'Ferme'> });
     saisons = await m.chargerSaisons(porte, jeu.principale.fermeId);
     const s = m.saisonParDefaut(saisons, '2026-09-30');
@@ -474,9 +490,7 @@ describe('T11 : ferme de T07 (jeu de T15), lue par la porte', () => {
 
   it('calcul rapide : construirePlan sur toute la ferme en moins de 80 ms (médiane de 7 après échauffement, Node)', () => {
     const f = jeu.principale.fermeId;
-    // T157 : avec le journal entier de la ferme ; la durée reste celle de T11.
-    const donnees: DonneesPlan & { readonly journal: { readonly saisies: readonly SaisieDeCulture[]; readonly cle: string } } = {
-      journal: { saisies: journalBrut(base, f), cle: '' },
+    const donnees: DonneesPlan = {
       zone: base.lireDirect('SELECT * FROM zone WHERE ferme_id = ?', [f]),
       emplacement: base.lireDirect('SELECT * FROM emplacement WHERE ferme_id = ?', [f]),
       occupation: base.lireDirect('SELECT * FROM occupation WHERE ferme_id = ?', [f]),

@@ -1,6 +1,7 @@
 /**
  * Test d'acceptation T157 — MCP dit la même chose que la voix : sur la ferme des questions, la tomate
- * d'E1 P1 (prévue jusqu'au 01/10) est arrachée le 08/06 ; les deux disent la planche libre.
+ * d'E1 P1 (prévue jusqu'au 01/10) est arrachée le 08/06 ; les deux disent la planche libre. La base est telle que le
+ * serveur la tient : l'événement au journal, et les dates réelles rangées sur l'occupation.
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -44,6 +45,7 @@ decrireAvecBase('T157')('T157 : la place réelle par MCP', { timeout: 60_000 }, 
       `INSERT INTO evenement (id, ferme_id, auteur_id, date, horodatage, type, source, serie_id, emplacement_ids, detail, photos) VALUES ($1, $2, $3, '2026-06-08', '2026-06-08T06:00:00Z', 'realise', 'tap', $4, $5, $6, '{}')`,
       ['0192f0c1-0143-7000-8000-000000001570', Q.ferme, Q.utilisateur, rows[0]?.serie_id, [Q.p1], JSON.stringify({ etape: 'arrachage', quantiteReelle: null })],
     );
+    await base.pool.query(`UPDATE occupation SET reel_du = prevu_du, reel_au = '2026-06-08' WHERE emplacement_id = $1 AND supprime_le IS NULL`, [Q.p1]);
     const jeton = await emettreJetonAcces({ cles, emetteur: EMETTEUR, audience: AUDIENCE }, Q.utilisateur, MAINTENANT);
     const [cote, coteServeur] = InMemoryTransport.createLinkedPair();
     await creerServeur({ pool: base.pool, cles, emetteur: EMETTEUR, audience: AUDIENCE, jeton, fermeId: Q.ferme, maintenant: () => MAINTENANT }).connect(coteServeur);

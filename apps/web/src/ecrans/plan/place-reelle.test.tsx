@@ -3,8 +3,8 @@
  * Tests d'acceptation T157 — le téléphone : Planches, 3D, voix, formulaire d'une série, sur la base
  * locale et SANS réseau. Ferme : ../serie/test/ferme-serie.ts, la batavia (30 m sur T2-P02, prévue
  * du 05/04 au 07/06/2027) posée aussi sur T2-P01. Règles : packages/core/src/planification/
- * occupations-reelles.test.ts. « Fait » n'écrit qu'un réalisé au journal : rien à migrer, c'est la
- * LECTURE qui change.
+ * occupations-reelles.test.ts. Les écrans ne lisent que l'occupation : la porte range `reel_du` / `reel_au` à
+ * l'écriture (./dates-rangees.test.ts), et le serveur pour les autres téléphones.
  *
  * Contrat : `BarrePlan.du`/`au` = période réelle ; `BarrePlan.aVerifier` = « peut-être encore
  * occupée ». Après un arrachage d'une seule planche, « Fait » d'arrachage doit rester possible sur
@@ -82,9 +82,11 @@ describe('T157 : planté en avance, arraché en avance', () => {
   });
 
   it('arraché le 18/05 : même résultat dans Planches, la 3D, la fiche, la voix, les conflits et « Remplir »', async () => {
-    const avant = occupationsLues();
+    const prevu = () => occupationsLues().map((o) => [o.id, o.prevu_du, o.prevu_au]);
+    const avant = prevu();
     await arracher('2027-05-18');
-    expect(occupationsLues(), 'lecture seule : le prévu reste, rien n’est récrit').toEqual(avant);
+    expect(prevu(), 'le prévu reste').toEqual(avant);
+    expect(occupationsLues().filter((o) => o.serie_id === SERIE_LAITUE).map((o) => [o.reel_du, o.reel_au])).toEqual([['2027-04-05', '2027-05-18'], ['2027-04-05', '2027-05-18']]);
     const jour = '2027-05-20';
     const p = await plan(jour);
     for (const id of [P1, P2]) expect(['2027-05-18', '2027-05-19']).toContain(barre(p, id).au);
@@ -144,7 +146,7 @@ describe('T157 : planté en avance, arraché en avance', () => {
 });
 
 describe('T157 : second téléphone, vieux téléphone, autre ferme', () => {
-  /** La ligne telle que la synchro l'apporte : un « Fait » ordinaire, sans aucune colonne nouvelle. */
+  /** La ligne du journal telle que la synchro l'apporte : un « Fait » ordinaire, sans aucune colonne nouvelle. */
   const recevoir = (ferme: string, id: string): void => {
     b.base.recevoir(
       `INSERT INTO evenement (id, ferme_id, auteur_id, date, horodatage, type, source, serie_id, emplacement_ids, detail, photos) VALUES (?, ?, ?, '2027-05-18', '2027-05-18T06:00:00.000Z', 'realise', 'tap', ?, ?, ?, '[]')`,
@@ -152,8 +154,10 @@ describe('T157 : second téléphone, vieux téléphone, autre ferme', () => {
     );
   };
 
-  it('arrachage reçu d’un autre téléphone (même ancien) : la place se libère sans rien écrire', async () => {
+  it('arrachage d’un autre téléphone (même ancien) : le serveur range les dates, la place se libère sans rien écrire ici', async () => {
     recevoir(FERME, '0192f0c1-1212-7000-8000-000000001579');
+    // Puis les occupations, recalculées par le serveur (apps/api/src/sync/dates-reelles.integration.test.ts).
+    b.base.recevoir(`UPDATE occupation SET reel_du = '2027-04-05', reel_au = '2027-05-18' WHERE serie_id = ?`, [SERIE_LAITUE]);
     expect(['2027-05-18', '2027-05-19']).toContain(barre(await plan('2027-05-20'), P2).au);
   });
 
