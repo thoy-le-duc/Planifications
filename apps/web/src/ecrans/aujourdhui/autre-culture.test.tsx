@@ -190,6 +190,11 @@ async function rendre(): Promise<void> {
 }
 
 const recolte = () => dialogueOuEchec('Récolte');
+function element(selecteur: string): HTMLElement {
+  const e = recolte().querySelector<HTMLElement>(selecteur);
+  if (e === null) throw new Error(`absent de la récolte : ${selecteur}`);
+  return e;
+}
 async function ouvrir(): Promise<HTMLElement> {
   await toucher(bouton(/^Noter une récolte/, conteneur));
   await attendre(() => dialogue('Récolte') !== undefined, 'la récolte s’ouvre');
@@ -333,7 +338,7 @@ describe('règles 2 et 3 : « Autre culture »', () => {
     avant = new Set(evenements().map((e) => e.id));
     await rendre();
     await ouvrir();
-    await toucher(recolte().querySelector<HTMLElement>(`[data-cible="${sid}"]`) as HTMLElement);
+    await toucher(element(`[data-cible="${sid}"]`));
     await peser();
     await attendre(() => nouveaux().length === 1, 'récolte écrite');
     expect(planchesDe(nouveaux()[0])).toEqual([PLANCHE(12)]);
@@ -403,7 +408,7 @@ describe('délai avant récolte : la même alerte et le même blocage que dans l
     await traitement([EMPLACEMENT.t2p07], SERIE.tomate);
     await rendre();
     await ouvrir();
-    await toucher(recolte().querySelector<HTMLElement>(`[data-testid="choix-recolte"][data-cible="${SERIE.tomate}"]`) as HTMLElement);
+    await toucher(element(`[data-testid="choix-recolte"][data-cible="${SERIE.tomate}"]`));
     await attendre(() => alerte() !== null, 'alerte par la liste normale');
     const normale = alerte();
     await toucher(bouton('Retour', recolte()));
