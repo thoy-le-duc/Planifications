@@ -521,7 +521,7 @@ function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, arrachage
           <strong>Planche peut-être encore occupée</strong>
           <span>
             {barre.arracheeLe === undefined
-              ? `La fin prévue est passée et aucun arrachage n’est noté. ${barre.serieId !== null && arrachage !== null ? 'Si la planche est vide, touchez « Arraché ? ».' : ''}`
+              ? `La fin prévue est passée et aucun arrachage n’est noté. ${barre.serieId !== null && arrachage !== null ? 'Si la planche est vide, touchez « Arraché ? ».' : ''}`
               : 'Une récolte est notée après l’arrachage : corrigez la date de l’un ou de l’autre.'}
           </span>
         </p>
@@ -615,7 +615,7 @@ const Legende = memo(function Legende({ aVerifier }: { readonly aVerifier: numbe
       {aVerifier > 0 && (
         <li data-testid="legende-a-verifier">
           <i className="plan-legende-a-verifier" />
-          Arrachage pas noté : {aVerifier > 1 ? `${String(aVerifier)} planches` : '1 planche'} peut-être encore occupée{aVerifier > 1 && 's'}
+          Peut-être encore occupée ({aVerifier})
         </li>
       )}
     </ul>

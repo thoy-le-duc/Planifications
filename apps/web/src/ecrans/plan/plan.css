@@ -557,8 +557,7 @@
 }
 
 .plan-legende .plan-legende-a-verifier {
-  border-right: 5px dotted var(--couleur-orange);
-  --bande: var(--couleur-secondaire);
+  --bande: var(--couleur-orange);
 }
 
 .plan-legende .plan-legende-prevu {

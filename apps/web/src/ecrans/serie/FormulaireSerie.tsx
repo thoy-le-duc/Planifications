@@ -1028,7 +1028,7 @@ export function FormulaireSerie({
               <span key={e.emplacementId}>{e.texte}</span>
             ))}
             {calcul.aVerifier.length > ENCORE_MONTREES && <span>Et {calcul.aVerifier.length - ENCORE_MONTREES} autres.</span>}
-            <span>À vérifier sur place. Dans Planches, touchez la culture puis « Arraché ? ».</span>
+            <span>À vérifier sur place. Dans Planches, touche la culture puis « Arraché ? ».</span>
           </div>
         )}
 
