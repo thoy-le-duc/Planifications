@@ -156,6 +156,7 @@ function verifierPlantation(a: ActionModele, c: Culture, ferme: FermeDictee, con
     temps: 'passe',
     semis: null,
     problemes,
+    ...(a.plants == null ? {} : { plants: a.plants }),
     ...nombreDiscordant(a, ids.length),
     ...(zoneId === null
       ? {}
@@ -177,7 +178,9 @@ function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, context
   const ici = groupe === null ? contexte.ici : (ferme.emplacements.find((e) => e.id === contexte.ici)?.zoneId ?? contexte.ici);
   const l = lieuDit(groupe === null ? a : { ...a, planches: null, rangs: null }, c, ferme, ici);
   const zoneId = l.emplacements[0]?.zoneId;
-  const d = dateAvecAnnee(a, contexte.aujourdhui, a.type === 'recolter' || a.type === 'fait');
+  // T144 : « j'ai 300 plants à mettre en E1 », sans aucun jour : les plants sont là, c'est pour aujourd'hui ; prévu, jamais noté fait.
+  const plantsEnMain = a.plants != null && a.temps === 'futur' && a.decalageJours == null && a.annee == null && dit(a.quand) === null;
+  const d = dateAvecAnnee(plantsEnMain ? { ...a, decalageJours: 0 } : a, contexte.aujourdhui, a.type === 'recolter' || a.type === 'fait');
   const quantite = a.quantite ?? null;
   const problemes: ProblemeDictee[] = [...c.problemes];
   if (l.probleme !== null) problemes.push(l.probleme);
@@ -201,6 +204,7 @@ function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, context
     ...nombreDiscordant(a, new Set(l.emplacements.map((e) => e.id)).size),
     ...(groupe === null || groupe === 'incomplet' || zoneId === undefined || l.probleme !== null ? {} : { groupe: { zoneId, planches: groupe } }),
     ...(d.annee === null ? {} : { annee: d.annee }),
+    ...((a.type === 'planter' || a.type === 'semer') && a.plants != null ? { plants: a.plants } : {}),
   };
 }
 
@@ -222,7 +226,7 @@ function verifierArrachage(a: ActionModele, c: Culture, ferme: FermeDictee, cont
     dit(a.zone) === null && lieuParDefaut === null && (a.planches ?? []).length === 0
       ? lieu(zones.length === 0 ? 'rien_a_arracher' : 'zone_manquante')
       : lieuDit(groupe === null ? a : { ...a, planches: null, rangs: null }, c, ferme, lieuParDefaut, true);
-  const quantite = a.quantite ?? null;
+  const quantite = a.quantite ?? a.plants ?? null;
   const problemes: ProblemeDictee[] = [...c.problemes];
   const trouvees = l.emplacements.filter((e) => porteuses.includes(e));
   // Une seule planche (« Dicter ici ») ou des planches nommées : elles ; sinon un groupe, recompté si la culture change.

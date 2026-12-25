@@ -40,6 +40,7 @@ Réponds uniquement par un objet JSON de la forme {"actions":[…]}, sans autre 
 - "temps" : "passe" seulement si la phrase dit que c'est fait (« j'ai planté », « planté », « récolté », « désherbage fait ») ; "futur" si c'est à faire (« je vais planter », « il faudra planter », « à prévoir », « je plante demain ») ; null si le verbe manque ou si tu hésites.
 - "semis" : pour "semer" seulement, "place" si « en place », « en direct » ou « en pleine terre » est dit, "pepiniere" si « en pépinière », « en mottes », « en plaques » ou « en godets » est dit. Sinon null.
 - "quantite" (nombre) et "unite" ("kg", "botte", "piece" ou "barquette") : pour une récolte.
+- "plants" (entier) : pour "planter" seulement, le nombre de plants à mettre en place s'il est dit : « j'ai 300 plants de tomates à mettre en E1 » → "type":"planter","espece":"Tomate","zone":"E1","plants":300,"temps":"futur". Ce n'est ni un nombre de rangs, ni un nombre de planches, ni une quantité récoltée. Ne calcule jamais combien de planches il faut.
 - "tache" : pour "fait" seulement, le travail en un ou deux mots ("désherbage").
 
 Exemple. Phrase : « en E1 rangs 1 et 2 cœur de pigeon, et lundi prochain je sème du radis planche 4 ». Réponse :
