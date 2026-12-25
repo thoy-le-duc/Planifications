@@ -49,7 +49,7 @@ const SQL_SERIES = `WITH voulues AS MATERIALIZED (SELECT value AS id FROM json_e
     AND id NOT IN (SELECT remplace_evenement_id FROM actes WHERE remplace_evenement_id IS NOT NULL))
   SELECT ${liste(PLANCHES)} AS saisies FROM evenement e WHERE e.id IN (
     SELECT id FROM actes
-    UNION ALL SELECT r.id FROM (SELECT serie_id, le FROM arrachees LIMIT -1) a JOIN evenement r ON r.serie_id = a.serie_id AND +r.ferme_id = ?1 AND +r.type = 'recolte' AND r.date > a.le
+    UNION ALL SELECT r.id FROM arrachees a CROSS JOIN evenement r ON r.serie_id = a.serie_id AND +r.ferme_id = ?1 AND +r.type = 'recolte' AND r.date > a.le
     UNION ALL SELECT r.id FROM evenement r WHERE r.serie_id IN (SELECT id FROM voulues WHERE id NOT IN (SELECT serie_id FROM plantees)) AND r.ferme_id = ?1 AND r.type = 'recolte'
     UNION ALL SELECT r.id FROM evenement r WHERE r.serie_id IN (SELECT id FROM voulues) AND r.ferme_id = ?1 AND r.type = 'recolte' AND r.remplace_sorte IS NOT NULL)`;
 
@@ -61,27 +61,28 @@ const SI_ARRACHEE = 1;
 const TOUT = 2;
 /**
  * Un lot de séries, en une requête : [dates lues dans l'index seul, saisies ouvertes]. Les récoltes ne comptent que
- * pour une série arrachée ou sans mise en place sûre (une correction laisse le doute). `LIMIT -1` et les `+` :
- * SQLite part de la petite liste. Paramètres : ferme, [série, quoi ouvrir][].
+ * pour une série récoltée après son arrachage, ou sans mise en place sûre (une correction laisse le doute). `CROSS JOIN` et les `+` :
+ * SQLite part de la petite liste, au lieu de parcourir tout le journal. Paramètres : ferme, [série, quoi ouvrir][].
  */
 const SQL_LOT = `WITH voulues AS MATERIALIZED (SELECT json_extract(value, '$[0]') AS id, json_extract(value, '$[1]') AS ouvrir FROM json_each(?2)),
   lues AS MATERIALIZED (SELECT e.serie_id, e.type, ${ETAPE} AS etape, e.date, e.remplace_sorte IS NOT NULL AS remplace
     FROM evenement e WHERE e.serie_id IN (SELECT id FROM voulues) AND e.ferme_id = ?1 AND e.type IN ('realise', 'recolte')),
   arrachees AS MATERIALIZED (SELECT serie_id, MIN(date) AS le FROM lues WHERE type = 'realise' AND etape = 'arrachage' GROUP BY serie_id),
   posees AS MATERIALIZED (SELECT serie_id FROM lues WHERE type = 'realise' GROUP BY serie_id HAVING MAX(remplace) = 0 AND MAX(etape IN ('plantation', 'semis_direct')) = 1),
-  recoltees AS MATERIALIZED (SELECT id FROM voulues WHERE id NOT IN (SELECT serie_id FROM posees) UNION SELECT serie_id FROM arrachees),
+  recoltees AS MATERIALIZED (SELECT id FROM voulues WHERE id NOT IN (SELECT serie_id FROM posees)
+    UNION SELECT l.serie_id FROM lues l JOIN arrachees a ON a.serie_id = l.serie_id WHERE l.type = 'recolte' AND l.date > a.le),
   ouvertes AS MATERIALIZED (SELECT id FROM voulues WHERE ouvrir = ${String(TOUT)} UNION SELECT v.id FROM voulues v JOIN arrachees a ON a.serie_id = v.id WHERE v.ouvrir = ${String(SI_ARRACHEE)}),
   corrigees AS MATERIALIZED (SELECT DISTINCT serie_id, type FROM lues WHERE remplace AND (type = 'realise' OR serie_id IN (SELECT id FROM recoltees))),
-  chaines AS MATERIALIZED (SELECT r.id, r.remplace_evenement_id FROM (SELECT serie_id, type FROM corrigees LIMIT -1) c JOIN evenement r ON r.serie_id = c.serie_id AND r.ferme_id = ?1 AND r.type = c.type WHERE r.remplace_sorte IS NOT NULL)
-  SELECT json_array(
-    json((SELECT json_group_array(json_array(serie_id, CASE type WHEN 'realise' THEN etape END, date)) FROM lues
-      WHERE NOT remplace AND serie_id NOT IN (SELECT id FROM ouvertes) AND CASE type WHEN 'realise' THEN etape <> 'semis_pepiniere' ELSE serie_id IN (SELECT id FROM recoltees) END)),
-    json((SELECT ${liste('e.emplacement_ids')} FROM evenement e WHERE e.id IN (
+  chaines AS MATERIALIZED (SELECT r.id, r.remplace_evenement_id FROM corrigees c CROSS JOIN evenement r ON r.serie_id = c.serie_id AND +r.ferme_id = ?1 AND +r.type = c.type WHERE r.remplace_sorte IS NOT NULL),
+  aouvrir AS MATERIALIZED (
       SELECT id FROM chaines UNION ALL SELECT remplace_evenement_id FROM chaines
       UNION ALL SELECT r.id FROM evenement r WHERE r.serie_id IN (SELECT id FROM ouvertes) AND r.ferme_id = ?1 AND r.type = 'realise'
       UNION ALL SELECT r.id FROM evenement r WHERE r.serie_id IN (SELECT o.id FROM ouvertes o WHERE o.id NOT IN (SELECT serie_id FROM posees)) AND r.ferme_id = ?1 AND r.type = 'recolte'
-      UNION ALL SELECT r.id FROM (SELECT serie_id, le FROM arrachees WHERE serie_id IN (SELECT id FROM ouvertes) LIMIT -1) a JOIN evenement r ON r.serie_id = a.serie_id AND +r.ferme_id = ?1 AND +r.type = 'recolte' AND r.date > a.le
-    ) AND +e.ferme_id = ?1 AND +e.type IN ('realise', 'recolte')))) AS saisies`;
+      UNION ALL SELECT r.id FROM arrachees a CROSS JOIN evenement r ON a.serie_id IN (SELECT id FROM ouvertes) AND r.serie_id = a.serie_id AND +r.ferme_id = ?1 AND +r.type = 'recolte' AND r.date > a.le)
+  SELECT json_array(
+    json((SELECT json_group_array(json_array(serie_id, CASE type WHEN 'realise' THEN etape END, date)) FROM lues
+      WHERE NOT remplace AND serie_id NOT IN (SELECT id FROM ouvertes) AND CASE type WHEN 'realise' THEN etape <> 'semis_pepiniere' ELSE serie_id IN (SELECT id FROM recoltees) END)),
+    json((SELECT ${liste('e.emplacement_ids')} FROM evenement e WHERE e.id IN (SELECT id FROM aouvrir) AND +e.ferme_id = ?1 AND +e.type IN ('realise', 'recolte')))) AS saisies`;
 
 /** Au-delà, une série finie est ancienne : ses saisies ne s'ouvrent plus. */
 const JOURS_RECENTS = 60;
