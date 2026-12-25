@@ -134,8 +134,12 @@ describe('T157 : cultures finies, arrachage pas noté', () => {
   }, 60_000);
 });
 
+/** Relecture critique, B1 : seule une culture notée en place est cochée d'avance. */
+const planter = (): Promise<unknown> => porte().saisirEvenement({ type: 'realise', date: '2027-04-05' as never, source: 'tap', culture: { sorte: 'serie', serieId: SERIE_LAITUE as Id<'Serie'> }, emplacementIds: [P1, P2] as never, note: null, photos: [], remplaceEvenement: null, detail: { etape: 'plantation', quantiteReelle: null } });
+
 describe('T157 : l’écran', () => {
   it('la ligne en tête, la liste tout cochée, une date changée, un seul tap, puis « Annuler »', async () => {
+    await planter();
     await ouvrir();
     await attendre(() => q('[data-testid="cultures-finies"]') !== null, 'ligne en tête');
     expect(q('[data-testid="cultures-finies"]')?.textContent.replace(/\s+/g, ' ')).toContain('1 culture finie, arrachage pas noté');

@@ -99,6 +99,11 @@ test('fin prévue dépassée : « peut-être encore occupée », puis « Arrach�
   const detail = page.getByRole('dialog', { name: 'Détail de la série' });
   await expect(detail).toContainText('peut-être encore occupée');
   await detail.getByRole('button', { name: 'Arraché ?' }).click();
+  // Relecture critique, B1 : jamais notée plantée, l'appli demande d'abord ce qu'il en est.
+  const choix = page.getByRole('dialog', { name: 'Plantation jamais notée' });
+  await choix.getByRole('button', { name: 'Plantée, arrachée depuis' }).click();
+  await choix.getByRole('button', { name: 'Noter l’arrachage' }).click();
+  await expect(choix).toHaveCount(0);
   await expect(barre).not.toHaveAttribute('data-a-verifier', 'oui');
   await page.getByTestId('saisie-annulable').getByRole('button', { name: 'Annuler' }).click();
   await expect(barre).toHaveAttribute('data-a-verifier', 'oui');
