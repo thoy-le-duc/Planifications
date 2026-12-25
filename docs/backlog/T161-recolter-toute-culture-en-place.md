@@ -8,7 +8,7 @@
 
 ## Règles
 
-1. La période de récolte suit le réel **au début comme à la fin** (`appliquerRealises`). Exemple : récolte prévue du 1er au 30 juin, plantation notée 21 jours en retard → du 22 juin au 21 juillet.
+1. La période de récolte suit le réel **au début comme à la fin** : le début par `appliquerRealises`, la fin par la seule règle de T157 (`periodeOccupation` : un retard de plantation la recule ; planter ou récolter tôt ne la raccourcit pas). Exemple : récolte prévue du 1er au 30 juin, plantation notée 21 jours en retard → du 22 juin au 21 juillet.
 2. Le pavé propose d'abord les récoltes en cours, comme aujourd'hui, puis un bouton **« Autre culture »** : toutes les cultures en place ce jour (série plantée ou semée en place et pas arrachée, pérenne pas arrachée), avec recherche par nom et code de planche.
 3. Une culture dont la fin de récolte est passée sans arrachage noté reste dans « Autre culture ». Une culture encore en pépinière, supprimée ou arrachée n'y est pas.
 4. Aucune récolte en cours : la liste « Autre culture » s'ouvre directement, au lieu d'un écran sans issue.

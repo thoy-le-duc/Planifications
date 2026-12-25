@@ -331,6 +331,37 @@ describe('règles 2 et 3 : « Autre culture »', () => {
     expect(relue.dernieresRecoltes.get(KIWI)).toMatchObject({ quantite: 5, unite: 'kg' });
   });
 
+  it('pérenne sans campagne : la récolte se retrouve dans l’historique et s’annule', async () => {
+    await rendre();
+    await ouvrirAutre();
+    await toucher(carte(KIWI));
+    await peser();
+    await attendre(() => nouveaux().length === 1, 'récolte écrite');
+    const [r] = nouveaux();
+    const lignes = (): HTMLElement[] => [...conteneur.querySelectorAll<HTMLElement>('[data-testid="saisie-historique"][data-type="recolte"]')].filter((l) => texte(l).includes('Kiwi'));
+    if (conteneur.querySelector('[data-testid="saisie-historique"]') === null) await toucher(bouton('Historique', conteneur));
+    await attendre(() => lignes().length === 1, 'la récolte de kiwis est dans l’historique');
+    const ligne = lignes()[0];
+    if (ligne === undefined) throw new Error('ligne absente');
+    expect(texte(ligne)).not.toContain('Culture retirée');
+    await toucher(bouton(/^Annuler/, ligne));
+    await attendre(() => nouveaux().length === 2, 'annulation écrite');
+    const annulation = nouveaux().find((e) => e.id !== r?.id);
+    expect(annulation).toMatchObject({ type: 'recolte', serie_id: null, campagne_id: null });
+    expect(validerSaisie({ ...annulation }).ok).toBe(true);
+    await attendre(() => lignes().length === 0, 'la récolte annulée quitte l’historique');
+    expect((await journee(AUJOURDHUI)).dernieresRecoltes.get(KIWI)).toBeUndefined();
+  });
+
+  it('chaque culture a son dessin, ou celui de sa famille', async () => {
+    await rendre();
+    await ouvrirAutre();
+    expect(carte(SERIE.tomate).querySelector('img')?.getAttribute('src')).toBe('/cultures/tomate.svg');
+    expect(autres().every((b) => b.querySelector('img') !== null)).toBe(true);
+    // Kiwi sans variété ni famille connue : un dessin quand même.
+    expect(carte(KIWI).querySelector('img')?.getAttribute('src')).toMatch(/^\/cultures\//);
+  });
+
   it('arrachage en partie : seules les planches qui restent se récoltent', async () => {
     const sid = id(0x10a);
     await serie({ sid, variete: 'En partie', planches: [11, 12], miseEnPlace: '2026-05-01', debut: '2026-07-01', fin: '2026-08-01', plantee: '2026-05-01' });
