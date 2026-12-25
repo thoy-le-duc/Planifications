@@ -8,14 +8,18 @@
  * REPLACE : une suppression pose `supprime_le`. Jamais d'écriture sur une occupation qui n'est pas
  * celle de la série (plantation, couverture). Identifiants : UUID v7.
  */
-import { creerGenerateurId, validerOccupation, validerSerie, type DatesSerie, type Serie, type TypeAncreSerie } from '@planif/core';
+import { creerGenerateurId, ECRITURES_MAX_PAR_LOT, validerOccupation, validerSerie, type DatesSerie, type Serie, type TypeAncreSerie } from '@planif/core';
 import type { OrdreEcriture, PorteDonnees, VerificationEcriture } from '@planif/sync';
+import { instantHorodatage } from '@planif/sync/horodatage';
 import { entreeAnnulable, lireEtatSerie, lireModificationsOccupations, type EtatSerie, type Modification } from './donnees.ts';
 import { dire, ecrireOuConvertir, type Converti } from '../hors-sol/convertir.ts';
 import { etatSerieValide } from '../../donnees/etat-serie.ts';
+import { seriesPlantees } from '../plan/preuves.ts';
 
 /** Une ligne refusée par les règles du serveur : jamais écrite. */
-export class SerieRefusee extends Error {}
+export class SerieRefusee extends Error {
+  override readonly name = 'SerieRefusee';
+}
 
 type Valeur = string | number | null;
 type Ligne = Readonly<Record<string, Valeur>>;
@@ -148,6 +152,31 @@ function traceInsertion(o: Ligne): LigneEcrite {
 function ordreTrace(t: Pick<LigneEcrite, 'table' | 'id'>, valeurs: Readonly<Record<string, Valeur>>, iso: string): OrdreEcriture {
   const cles = Object.keys(valeurs);
   return { sql: `UPDATE ${t.table} SET ${cles.map((c) => `${c} = ?`).join(', ')}, modifie_le = ? WHERE id = ?`, parametres: [...cles.map((c) => valeurs[c] ?? null), iso, t.id] };
+}
+
+// ── Plus d'un envoi (T174) ───────────────────────────────────────────────────────────────────
+
+/** Écritures par envoi d'un retour découpé : le reste des 500 est pour les dates réelles et les pains que la porte ou la conversion ajoutent. */
+const PAR_ENVOI = 250;
+
+/**
+ * Découpe en envois de `taille` ordres au plus, le premier portant le reste : le dernier, où se trouve le statut de la
+ * série, ne part jamais seul.
+ */
+export function decouper<T>(l: readonly T[], taille: number): readonly (readonly T[])[] {
+  const lots: T[][] = [];
+  for (let fin = l.length; fin > 0; fin -= taille) lots.unshift(l.slice(Math.max(0, fin - taille), fin));
+  return lots;
+}
+
+/** Écrit en un envoi tant qu'il tient, sinon en plusieurs. Rend ce qui a été converti en route. */
+async function ecrireParEnvois(porte: PorteDonnees, ordres: readonly OrdreEcriture[], unSeulJusqua: number): Promise<string | null> {
+  const convertis: string[] = [];
+  for (const lot of ordres.length <= unSeulJusqua ? [ordres] : decouper(ordres, PAR_ENVOI)) {
+    const dit = await ecrireOuConvertir(porte, lot);
+    if (dit !== null) convertis.push(dit);
+  }
+  return convertis.length === 0 ? null : convertis.join(' ; ');
 }
 
 // ── Enregistrer ──────────────────────────────────────────────────────────────────────────────
@@ -299,34 +328,87 @@ export async function modifierSerie(ctx: ContexteEcriture, serieId: string, s: S
 
 // ── Jamais plantée (T157) ────────────────────────────────────────────────────────────────────
 
-/** Une plantation, une récolte ou un arrachage vient d'être noté : elle a existé, rien n'est retiré. */
+/** Une plantation, une récolte, un traitement… vient d'être noté : elle a existé, rien n'est retiré. */
 export class SeriePlantee extends Error {}
-
-/** Aucun réalisé ni récolte en vigueur, la pépinière mise à part. Paramètres : liste JSON des séries, ferme. */
-const SQL_PLANTEES = `SELECT e.id FROM evenement e WHERE e.serie_id IN (SELECT value FROM json_each(?)) AND e.ferme_id = ? AND e.type IN ('realise', 'recolte') AND e.remplace_sorte IS NOT 'annulation'
-  AND (e.type = 'recolte' OR json_extract(e.detail, '$.etape') IS NOT 'semis_pepiniere') AND NOT EXISTS (SELECT 1 FROM evenement r WHERE r.remplace_evenement_id = e.id) LIMIT 1`;
 
 /**
  * « Jamais plantée » : la série est abandonnée, ses planches lui sont retirées (suppression douce), rien ne s'efface.
  * Prépare sans écrire : plusieurs séries tiennent dans une transaction, avec `verifier`.
+ *
+ * Les planches d'abord, le statut en dernier (T174) : coupée entre deux envois, la culture est encore au plan avec les
+ * planches qui lui restent, et la même question se repose. `debut` : ce qu'un essai coupé avait déjà retiré ; repris
+ * avec le même instant, pour que tout s'annule, ou se rétablisse, d'un bloc.
  */
-export async function preparerAbandon(ctx: ContexteEcriture, serieId: string): Promise<{ readonly ecriture: EcritureSerie; readonly ordres: readonly OrdreEcriture[] } | null> {
+export async function preparerAbandon(ctx: ContexteEcriture, serieId: string, debut?: EcritureSerie): Promise<{ readonly ecriture: EcritureSerie; readonly ordres: readonly OrdreEcriture[] } | null> {
   const avant = await lireEtatSerie(ctx.porte, serieId);
-  if (avant?.serie.supprime_le !== null) return null;
+  if (avant?.serie.supprime_le !== null || avant.serie.ferme_id !== ctx.fermeId) return null;
+  const dejaRetirees =
+    avant.serie.statut === 'abandonnee'
+      ? []
+      : (debut?.lignes ?? []).filter((l) => l.table === 'occupation' && typeof l.apres.supprime_le === 'string' && avant.occupations.some((o) => o.id === l.id && o.supprime_le === l.apres.supprime_le));
   const iso = ctx.maintenant().toISOString();
-  const lignes = [
-    trace('serie', avant.serie, { statut: 'abandonnee' }),
-    ...avant.occupations.filter((o) => o.supprime_le === null).map((o) => trace('occupation', o, { supprime_le: iso })),
-  ].filter((t) => t !== null);
-  return { ecriture: { serieId, lignes }, ordres: lignes.map((t) => ordreTrace(t, t.apres, iso)) };
+  const retireLe = dejaRetirees[0]?.apres.supprime_le ?? iso;
+  const lignes = [...avant.occupations.filter((o) => o.supprime_le === null).map((o) => trace('occupation', o, { supprime_le: retireLe })), trace('serie', avant.serie, { statut: 'abandonnee' })].filter((t) => t !== null);
+  return { ecriture: { serieId, lignes: [...dejaRetirees, ...lignes] }, ordres: lignes.map((t) => ordreTrace(t, t.apres, iso)) };
 }
 
 /** À vérifier dans la transaction : un autre onglet a pu noter une plantation entre-temps. */
 export const verifierJamaisPlantees =
   (fermeId: string, serieIds: readonly string[]): VerificationEcriture =>
   async (lire) => {
-    if ((await lire(SQL_PLANTEES, [JSON.stringify(serieIds), fermeId])).length > 0) throw new SeriePlantee('une de ces cultures vient d’être notée en terre');
+    if ((await seriesPlantees(lire, fermeId, serieIds)).size > 0) throw new SeriePlantee('une de ces cultures vient d’être notée en terre');
   };
+
+/** Ce que « Rétablir la culture » rendrait (T174), dit avant de le faire. */
+export interface Retablissement {
+  readonly serieId: string;
+  /** Emplacements que la culture retrouve. */
+  readonly reviennent: readonly string[];
+  /** Emplacements qu'elle a eus et ne retrouve pas : retirés avant, ou supprimés de la ferme depuis. */
+  readonly restent: readonly string[];
+  readonly ecriture: EcritureSerie;
+}
+
+/**
+ * Prépare le retour d'une culture retirée par « Jamais plantée », ici ou sur un autre téléphone, d'après la base seule :
+ * les planches retirées ensemble, au plus près de la dernière modification de la série (son abandon), reviennent à ses
+ * dates ; une planche retirée à un autre moment, non. Le journal n'est pas touché. Null : plus rien à rétablir dans cette ferme.
+ */
+export async function preparerRetablissement(ctx: Pick<ContexteEcriture, 'porte' | 'fermeId'>, serieId: string): Promise<Retablissement | null> {
+  const etat = await lireEtatSerie(ctx.porte, serieId);
+  if (etat?.serie.ferme_id !== ctx.fermeId || etat.serie.statut !== 'abandonnee' || (etat.serie.supprime_le ?? null) !== null) return null;
+  const siennes = etat.occupations.filter((o) => o.ferme_id === ctx.fermeId);
+  const retirees = siennes.filter((o) => o.supprime_le !== null);
+  // Au plus près, pas égal : au retour du serveur, la série porte l'heure de l'envoi, ses planches celle du geste.
+  const ecart = (o: Ligne): number => Math.abs(instantHorodatage(o.supprime_le) - instantHorodatage(etat.serie.modifie_le));
+  const abandon = retirees.reduce<Ligne | null>((pres, o) => (pres === null || ecart(o) < ecart(pres) ? o : pres), null)?.supprime_le;
+  const vivants = new Set(
+    (await ctx.porte.lire<{ readonly id: string }>('SELECT id FROM emplacement WHERE id IN (SELECT value FROM json_each(?)) AND +ferme_id = ? AND supprime_le IS NULL', [JSON.stringify(siennes.map((o) => o.emplacement_id)), ctx.fermeId])).map((l) => l.id),
+  );
+  const rendues = retirees.filter((o) => instantHorodatage(o.supprime_le) === instantHorodatage(abandon) && vivants.has(String(o.emplacement_id)));
+  // Déjà revenues : un essai coupé entre deux envois.
+  const reviennent = new Set([...siennes.filter((o) => o.supprime_le === null), ...rendues].map((o) => String(o.emplacement_id)));
+  const { serie } = etat;
+  const lignes = [
+    ...rendues.map((o) => trace('occupation', o, { supprime_le: null, prevu_du: serie.prevu_mise_en_place ?? null, prevu_au: serie.prevu_fin_recolte ?? null })),
+    // En dernier : coupé entre deux envois, elle est encore signalée, et le même geste finit.
+    trace('serie', serie, { statut: 'prevue' }),
+  ].filter((t) => t !== null);
+  return { serieId, reviennent: [...reviennent], restent: [...new Set(retirees.map((o) => String(o.emplacement_id)))].filter((id) => !reviennent.has(id)), ecriture: { serieId, lignes } };
+}
+
+/** Écrit ce retour, relu à l'instant ; rend de quoi l'annuler, et ce qui a dû être converti (T152). */
+export async function retablir(ctx: ContexteEcriture, serieId: string): Promise<Retablissement & Partial<Converti>> {
+  const r = await preparerRetablissement(ctx, serieId);
+  const avant = await lireEtatSerie(ctx.porte, serieId);
+  if (r === null || avant === null) throw new SerieRefusee('cette culture n’est plus à rétablir');
+  const apres = (l: Ligne, table: 'serie' | 'occupation'): Ligne => ({ ...l, ...r.ecriture.lignes.find((x) => x.table === table && x.id === l.id)?.apres });
+  if (!(await etatSerieValide(ctx.porte, avant, { serie: apres(avant.serie, 'serie'), occupations: avant.occupations.map((o) => apres(o, 'occupation')) }))) {
+    throw new SerieRefusee('ce que la culture utilisait (saison, espèce ou variété) a été supprimé de la ferme');
+  }
+  const iso = ctx.maintenant().toISOString();
+  return { ...r, ...dire(await ecrireParEnvois(ctx.porte, r.ecriture.lignes.map((t) => ordreTrace(t, t.apres, iso)), PAR_ENVOI)) };
+}
 
 // ── Annuler ──────────────────────────────────────────────────────────────────────────────────
 
@@ -442,7 +524,9 @@ export async function defaireSerie(ctx: ContexteEcriture, ecriture: EcritureSeri
     }
     ordres.push(ordreTrace(l, d, iso));
   });
-  const converti = ordres.length > 0 ? await ecrireOuConvertir(ctx.porte, ordres) : null;
+  // Un envoi, sauf pour une culture retirée de plus de planches qu'il n'en porte (T174) : ses planches d'abord, son statut
+  // en dernier, dans l'ordre de la trace.
+  const converti = ordres.length > 0 ? await ecrireParEnvois(ctx.porte, ordres, ECRITURES_MAX_PAR_LOT) : null;
   return laissees === 0 ? dire(converti) : messageModifieAilleurs(laissees);
 }
 

@@ -332,6 +332,27 @@
   font-size: 13px;
 }
 
+/* T174 : une phrase et un bouton, sous la phrase. */
+.plan-retiree {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 10px 12px;
+}
+
+.plan-retiree p {
+  margin: 0;
+}
+
+.plan-retiree button {
+  min-height: 48px;
+  border: 2px solid var(--couleur-foret);
+  border-radius: var(--rayon-etiquette);
+  background: transparent;
+  color: var(--couleur-foret);
+  font: inherit;
+  font-weight: 700;
+}
+
 .plan-finies-corps {
   display: flex;
   flex-direction: column;

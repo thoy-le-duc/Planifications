@@ -5,9 +5,9 @@
  */
 import { useId, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
-import { arracherEnsemble } from './arrachages.ts';
+import { arracherEnsemble, GesteCoupe } from './arrachages.ts';
 import type { ArrachageNote, PlancheDeSerie } from './arrachage-serie.ts';
-import { gesteDit, libresDites } from './CulturesFinies.tsx';
+import { gesteDit, noteDuGeste } from './CulturesFinies.tsx';
 import type { CultureFinie } from './finies.ts';
 
 export interface ProprietesPlantationJamaisNotee {
@@ -23,19 +23,19 @@ export function PlantationJamaisNotee({ porte, fermeId, aujourdhui, culture, sur
   const [plantee, setPlantee] = useState(false);
   const [date, setDate] = useState(culture.fin);
   const [occupe, setOccupe] = useState(false);
-  const [echec, setEchec] = useState(false);
+  const [echec, setEchec] = useState<string | null>(null);
   const ecrire = (jamais: boolean): void => {
     if (occupe) return;
     setOccupe(true);
-    setEchec(false);
+    setEchec(null);
     const demandes = jamais ? [] : [{ serieId: culture.serieId, libelle: culture.libelle, planches: [{ id: culture.plancheId, code: culture.code }], date }];
     arracherEnsemble(porte, fermeId, aujourdhui, demandes, jamais ? [culture.serieId] : []).then(
       (fait) => {
-        surNote(fait.notes + fait.retirees === 0 ? null : { titre: gesteDit(fait.notes, fait.retirees), texte: `${culture.libelle} · ${libresDites(fait)}`, annuler: fait.annuler });
+        surNote(noteDuGeste(fait, `${culture.libelle} · `));
       },
       (erreur: unknown) => {
         console.error('Réponse non enregistrée', erreur);
-        setEchec(true);
+        setEchec(erreur instanceof GesteCoupe ? `Coupé en route : ${gesteDit(erreur.notes, erreur.retirees, erreur.enPartie)}, pas le reste. Recommencez pour finir.` : 'Rien n’a été enregistré : réessayez.');
         setOccupe(false);
       },
     );
@@ -91,7 +91,7 @@ export function PlantationJamaisNotee({ porte, fermeId, aujourdhui, culture, sur
           Plantée, arrachée depuis
         </button>
       )}
-      {echec && <p role="alert">Rien n’a été enregistré : réessayez.</p>}
+      {echec !== null && <p role="alert">{echec}</p>}
     </div>
   );
 }

@@ -3,12 +3,13 @@
  * la liste ou de toucher « Arraché ? » : ont-elles été plantées ? récoltées jusqu'à quand ? déjà notées arrachées, avant
  * que l'appli ne range ces dates ? Et, le geste fait, quelles planches sont vraiment libres.
  */
-import { occupationsReelles, serieClose, suiviDesCultures, type DateCalendaire, type Id, type OccupationARanger, type SuiviDeCulture } from '@planif/core';
+import { ECRITURES_MAX_PAR_LOT, enVigueurDesTraitements, occupationsReelles, serieClose, suiviDesCultures, type DateCalendaire, type Id, type OccupationARanger, type SaisieDeCulture, type SuiviDeCulture } from '@planif/core';
 import { placeLibre } from '@planif/core/place-libre';
 import type { PorteDonnees } from '@planif/sync';
 import { lireSaisies, ordresDeRangement } from '@planif/sync/dates-reelles';
 import { versEmplacement, versOccupation, type LigneLocale } from './calculs.ts';
 import type { CultureFinie } from './finies.ts';
+import { seriesPlantees } from './preuves.ts';
 
 const lire = (porte: PorteDonnees) => <T,>(sql: string, parametres?: readonly unknown[]): Promise<T[]> => porte.lire<T>(sql, parametres);
 
@@ -18,15 +19,25 @@ export interface FinieDatee extends CultureFinie {
 }
 export interface FiniesTriees {
   readonly plantees: readonly FinieDatee[];
-  /** Ni plantation, ni semis en place, ni récolte notés, sur aucune planche de la série. */
+  /** Rien au journal ne prouve qu'elle a été plantée (./preuves.ts), sur aucune planche de la série. */
   readonly jamais: readonly FinieDatee[];
   /** Arrachage déjà au journal, pas encore rangé dans le plan. */
   readonly dejaNotees: readonly CultureFinie[];
+  /** Arrachage noté sans dire la planche (T174) : il ne libère rien, et la porte refuse d'en noter un second. */
+  readonly ecartees: readonly CultureFinie[];
+}
+
+/** Les séries dont un arrachage en vigueur ne dit aucune planche. `journal` : leurs arrachages au moins, corrections et annulations comprises. */
+export function arracheesSansPlanche(journal: readonly SaisieDeCulture[]): ReadonlySet<string> {
+  const sansPlanche = (s: SaisieDeCulture): boolean => s.etape === 'arrachage' && s.emplacementIds.length === 0;
+  const suspectes = new Set(journal.filter(sansPlanche).map((s) => s.serieId));
+  if (suspectes.size === 0) return suspectes;
+  return new Set(enVigueurDesTraitements(journal.filter((s) => suspectes.has(s.serieId))).filter(sansPlanche).map((s) => s.serieId));
 }
 
 const cleDe = (serieId: string, planche: string): string => `${serieId}|${planche}`;
 
-async function lireSuivi(porte: PorteDonnees, fermeId: string, cultures: readonly { readonly serieId: string; readonly planches: readonly { readonly id: string }[]; readonly du: string }[]): Promise<ReadonlyMap<string, SuiviDeCulture>> {
+async function lireSuivi(porte: PorteDonnees, fermeId: string, cultures: readonly { readonly serieId: string; readonly planches: readonly { readonly id: string }[]; readonly du: string }[]): Promise<{ readonly suivi: ReadonlyMap<string, SuiviDeCulture>; readonly sansPlanche: ReadonlySet<string> }> {
   const occupations = cultures.flatMap((c) =>
     c.planches.map(
       (p): OccupationARanger => ({
@@ -39,47 +50,60 @@ async function lireSuivi(porte: PorteDonnees, fermeId: string, cultures: readonl
       }),
     ),
   );
-  return suiviDesCultures(occupations, await lireSaisies(lire(porte), fermeId, [...new Set(cultures.map((c) => c.serieId))]));
+  const journal = await lireSaisies(lire(porte), fermeId, [...new Set(cultures.map((c) => c.serieId))]);
+  return { suivi: suiviDesCultures(occupations, journal), sansPlanche: arracheesSansPlanche(journal) };
 }
 
 export async function trierFinies(porte: PorteDonnees, fermeId: string, aujourdhui: string, finies: readonly CultureFinie[]): Promise<FiniesTriees> {
-  const suivi = await lireSuivi(porte, fermeId, finies);
+  const { suivi, sansPlanche } = await lireSuivi(porte, fermeId, finies);
+  // Mise en place, récolte ou arrachage : déjà lus. Le reste des preuves se cherche pour les seules séries sans aucun d'eux.
+  const autres = await seriesPlantees(lire(porte), fermeId, [...new Set(finies.filter((f) => f.planches.every((p) => suivi.get(cleDe(f.serieId, p.id))?.plantee !== true)).map((f) => f.serieId))]);
   const plantees: FinieDatee[] = [];
   const jamais: FinieDatee[] = [];
   const dejaNotees: CultureFinie[] = [];
+  const ecartees: CultureFinie[] = [];
   for (const f of finies) {
     const de = (p: { readonly id: string }) => suivi.get(cleDe(f.serieId, p.id));
     const notees = f.planches.filter((p) => de(p)?.arracheeLe != null);
     if (notees.length > 0) dejaNotees.push({ ...f, planches: notees });
     const reste = f.planches.filter((p) => de(p)?.arracheeLe == null);
     if (reste.length === 0) continue;
+    if (sansPlanche.has(f.serieId)) {
+      ecartees.push({ ...f, planches: reste });
+      continue;
+    }
     const date = reste.reduce((max, p) => {
       const r = de(p)?.derniereRecolte ?? '';
       return r > max && r <= aujourdhui ? r : max;
     }, f.fin);
-    (reste.some((p) => de(p)?.plantee === true) ? plantees : jamais).push({ ...f, planches: reste, date });
+    (autres.has(f.serieId) || reste.some((p) => de(p)?.plantee === true) ? plantees : jamais).push({ ...f, planches: reste, date });
   }
-  return { plantees, jamais, dejaNotees };
+  return { plantees, jamais, dejaNotees, ecartees };
 }
 
 /** Rien au journal ne dit que cette série a été mise en place. */
-export async function jamaisPlantee(porte: PorteDonnees, fermeId: string, serieId: string, plancheId: string): Promise<boolean> {
-  const suivi = await lireSuivi(porte, fermeId, [{ serieId, planches: [{ id: plancheId }], du: '1900-01-01' }]);
-  return suivi.get(cleDe(serieId, plancheId))?.plantee !== true;
-}
+export const jamaisPlantee: (porte: PorteDonnees, fermeId: string, serieId: string, plancheId: string) => Promise<boolean> = async (porte, fermeId, serieId) =>
+  // Quelle que soit la planche touchée : la preuve vaut pour toute la série.
+  !(await seriesPlantees(lire(porte), fermeId, [serieId])).has(serieId);
 
-/** Séries par envoi : chacune change ses quelques planches, et un envoi porte 500 lignes. */
-const SERIES_PAR_ENVOI = 40;
+/** Séries lues à la fois. */
+const SERIES_PAR_LECTURE = 40;
 
-/** Range dans le plan des arrachages déjà au journal : aucune saisie de plus, le serveur refait le calcul. Rend les planches rangées. */
+/**
+ * Range dans le plan des arrachages déjà au journal : aucune saisie de plus, le serveur refait le calcul. Vrai si quelque
+ * chose a changé. Autant d'envois qu'il faut, de 500 planches au plus ; coupé en route, ce qui est rangé l'est, le reste
+ * est encore proposé.
+ */
 export async function rangerDejaNotees(porte: PorteDonnees, fermeId: string, serieIds: readonly string[]): Promise<boolean> {
   const series = [...new Set(serieIds)];
   let change = false;
-  for (let i = 0; i < series.length; i += SERIES_PAR_ENVOI) {
-    const ordres = await ordresDeRangement(lire(porte), fermeId, series.slice(i, i + SERIES_PAR_ENVOI));
-    if (ordres.length === 0) continue;
-    await porte.ecrireEnsemble(ordres);
-    change = true;
+  for (let i = 0; i < series.length; i += SERIES_PAR_LECTURE) {
+    for (;;) {
+      const ordres = await ordresDeRangement(lire(porte), fermeId, series.slice(i, i + SERIES_PAR_LECTURE), ECRITURES_MAX_PAR_LOT);
+      if (ordres.length === 0) break;
+      await porte.ecrireEnsemble(ordres);
+      change = true;
+    }
   }
   return change;
 }

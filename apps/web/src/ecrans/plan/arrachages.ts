@@ -12,7 +12,7 @@ import { DejaFait, evenement, preparerFait, SaisiePlusEnVigueur, type ContexteEc
 import type { EcritureSerie } from '../serie/ecritures.ts';
 import { annulerArrachage, cultureArrachee } from './arrachage-serie.ts';
 import { cleGesteGroupe } from './cle-instantane.ts';
-import { planchesLibres } from './finies-journal.ts';
+import { arracheesSansPlanche, planchesLibres } from './finies-journal.ts';
 
 export interface ArrachageDemande {
   readonly serieId: string;
@@ -29,23 +29,37 @@ export interface ArrachagesNotes {
   /** Planches des cultures notées ou retirées, et celles où plus rien n'est, ni peut-être encore, ce jour-là. */
   readonly planches: number;
   readonly libres: number;
+  /** Pas notées : un arrachage de la série est déjà au journal, sans dire la planche (T174). */
+  readonly ecartees?: readonly { readonly serieId: string; readonly libelle: string }[];
   readonly annuler: () => Promise<string | null>;
 }
 
-/** Le geste s'est coupé et n'a pas pu être défait : `notes` arrachages et `retirees` cultures sont écrits. */
+/** Ce qu'il reste d'un geste, d'après la base. */
+export interface ResteDuGeste {
+  readonly notes: number;
+  readonly retirees: number;
+  /** Cultures encore au plan, avec une partie seulement de leurs planches : un retrait coupé entre deux envois. */
+  readonly enPartie: number;
+}
+
+/** Le geste s'est coupé et n'a pas pu être défait : `notes` arrachages et `retirees` cultures sont écrits, `enPartie` cultures ont perdu une partie de leurs planches. */
 export class GesteCoupe extends Error {
   readonly notes: number;
   readonly retirees: number;
-  constructor(notes: number, retirees: number, cause: unknown) {
+  readonly enPartie: number;
+  constructor({ notes, retirees, enPartie }: ResteDuGeste, cause: unknown) {
     super('geste groupé coupé en route', { cause });
     this.name = 'GesteCoupe';
     this.notes = notes;
     this.retirees = retirees;
+    this.enPartie = enPartie;
   }
 }
 
 /** Lignes par transaction : un envoi du téléphone au serveur, qui en refuse plus de 500. Une saisie en écrit une, et une par planche. */
 const PAR_ENVOI = 400;
+/** Planches au plus dans une saisie : au-delà, elle est refusée (@planif/core, `validerSaisie`) ; une culture plus grande en prend plusieurs. */
+const PAR_SAISIE = 200;
 interface SaisieNotee {
   readonly id: string;
   readonly planches: number;
@@ -70,8 +84,8 @@ function paquets<T>(l: readonly T[], planches: (x: T) => number): (readonly T[])
   return lots;
 }
 
-/** Planches déjà arrachées de ces séries : « série|planche ». */
-async function dejaArrachees(porte: PorteDonnees, fermeId: string, demandes: readonly ArrachageDemande[]): Promise<ReadonlySet<string>> {
+/** Planches déjà arrachées de ces séries (« série|planche »), et séries dont un arrachage ne dit pas la planche : rien ne peut s'y noter de plus. */
+async function dejaArrachees(porte: PorteDonnees, fermeId: string, demandes: readonly ArrachageDemande[]): Promise<{ readonly planches: ReadonlySet<string>; readonly sansPlanche: ReadonlySet<string> }> {
   // Les arrachages seuls : une mise en place ou une récolte ne dit pas si c'est arraché.
   const journal = await lireSaisies((sql, parametres) => porte.lire(sql, parametres), fermeId, [...new Set(demandes.map((d) => d.serieId))], 'arrachage');
   const jour = '1900-01-01' as DateCalendaire;
@@ -91,7 +105,7 @@ async function dejaArrachees(porte: PorteDonnees, fermeId: string, demandes: rea
       }),
     ),
   );
-  return new Set(occupationsReelles({ occupations, journal, aujourdhui: jour }).flatMap((o) => (o.arracheeLe === undefined ? [] : [o.id])));
+  return { planches: new Set(occupationsReelles({ occupations, journal, aujourdhui: jour }).flatMap((o) => (o.arracheeLe === undefined ? [] : [o.id]))), sansPlanche: arracheesSansPlanche(journal) };
 }
 
 async function reessayer<T>(perdue: (e: unknown) => boolean, action: () => Promise<T>): Promise<T> {
@@ -126,8 +140,30 @@ function garder(fermeId: string, geste: Geste | null): void {
   }
 }
 
-/** Les saisies de ce geste encore en vigueur, et les cultures encore retirées. */
-async function encoreLa(porte: PorteDonnees, fermeId: string, { saisies, retirees }: Pick<Geste, 'saisies' | 'retirees'>): Promise<{ readonly notes: number; readonly retirees: number }> {
+/** Le dernier geste gardé sur ce téléphone pour cette ferme. */
+function gesteLu(fermeId: string): Geste | null {
+  try {
+    const lu = JSON.parse(memoire()?.getItem(cleGesteGroupe(fermeId)) ?? 'null') as Partial<Geste> | null;
+    return lu === null || typeof lu.le !== 'string' || !Array.isArray(lu.saisies) || !Array.isArray(lu.retirees) ? null : (lu as Geste);
+  } catch {
+    return null;
+  }
+}
+
+/** Parmi ces cultures, celles encore au plan à qui ce retrait a pris une partie de leurs planches. */
+async function retireesEnPartie(porte: PorteDonnees, fermeId: string, retirees: readonly EcritureSerie[]): Promise<ReadonlySet<string>> {
+  const occupations = retirees.flatMap((r) => r.lignes.flatMap((l) => (l.table === 'occupation' && typeof l.apres.supprime_le === 'string' ? [{ id: l.id, le: l.apres.supprime_le }] : [])));
+  if (occupations.length === 0) return new Set();
+  const lignes = await porte.lire<{ readonly id: string }>(
+    `SELECT DISTINCT s.id FROM json_each(?) j JOIN occupation o ON o.id = json_extract(j.value, '$.id') JOIN serie s ON s.id = o.serie_id
+     WHERE +o.ferme_id = ? AND o.supprime_le = json_extract(j.value, '$.le') AND s.statut <> 'abandonnee' AND s.supprime_le IS NULL`,
+    [JSON.stringify(occupations), fermeId],
+  );
+  return new Set(lignes.map((l) => l.id));
+}
+
+/** Les saisies de ce geste encore en vigueur, et les cultures encore retirées, en entier ou en partie. */
+async function encoreLa(porte: PorteDonnees, fermeId: string, { saisies, retirees }: Pick<Geste, 'saisies' | 'retirees'>): Promise<ResteDuGeste> {
   const compter = async (sql: string, ids: readonly string[]): Promise<number> => (ids.length === 0 ? 0 : ((await porte.lire<{ readonly n: number }>(sql, [JSON.stringify(ids), fermeId]))[0]?.n ?? 0));
   return {
     // Corrigée depuis (sa date), une saisie compte encore ; annulée, non.
@@ -136,29 +172,22 @@ async function encoreLa(porte: PorteDonnees, fermeId: string, { saisies, retiree
       saisies.map((s) => s.id),
     ),
     retirees: await compter(`SELECT count(*) AS n FROM serie WHERE id IN (SELECT value FROM json_each(?)) AND +ferme_id = ? AND statut = 'abandonnee' AND supprime_le IS NULL`, retirees.map((r) => r.serieId)),
+    enPartie: (await retireesEnPartie(porte, fermeId, retirees)).size,
   };
 }
 
-export interface GesteGarde {
+export interface GesteGarde extends ResteDuGeste {
   /** 'AAAA-MM-JJ'. */
   readonly le: string;
-  readonly notes: number;
-  readonly retirees: number;
   readonly annuler: () => Promise<string | null>;
 }
 
 /** Le dernier geste groupé de ce téléphone dans cette ferme, s'il en reste quelque chose à annuler. */
 export async function gesteGarde(porte: PorteDonnees, fermeId: string, aujourdhui: string): Promise<GesteGarde | null> {
-  let geste: Geste;
-  try {
-    const lu = JSON.parse(memoire()?.getItem(cleGesteGroupe(fermeId)) ?? 'null') as Partial<Geste> | null;
-    if (lu === null || typeof lu.le !== 'string' || !Array.isArray(lu.saisies) || !Array.isArray(lu.retirees)) return null;
-    geste = lu as Geste;
-  } catch {
-    return null;
-  }
+  const geste = gesteLu(fermeId);
+  if (geste === null) return null;
   const reste = await encoreLa(porte, fermeId, geste);
-  if (reste.notes + reste.retirees === 0) return null;
+  if (reste.notes + reste.retirees + reste.enPartie === 0) return null;
   return { le: geste.le, ...reste, annuler: () => defaireGeste(porte, fermeId, aujourdhui, geste) };
 }
 
@@ -166,38 +195,53 @@ export async function gesteGarde(porte: PorteDonnees, fermeId: string, aujourdhu
 const series = () => import('../serie/ecritures.ts');
 const contexteSerie = (porte: PorteDonnees, fermeId: string) => ({ porte, fermeId, maintenant: () => new Date() });
 
-async function defaireGeste(porte: PorteDonnees, fermeId: string, aujourdhui: string, { saisies, retirees }: Pick<Geste, 'saisies' | 'retirees'>): Promise<string | null> {
+/** Rend le message de ce qui n'a pas pu revenir ; le geste reste alors gardé, pour ces cultures-là (T174). */
+async function defaireGeste(porte: PorteDonnees, fermeId: string, aujourdhui: string, { le, saisies, retirees }: Geste): Promise<string | null> {
   await annulerEnsemble(porte, fermeId, aujourdhui, saisies);
   let laisse: string | null = null;
+  const restent: EcritureSerie[] = [];
   const { defaireSerie } = await series();
   for (const r of retirees) {
     const dit = await defaireSerie(contexteSerie(porte, fermeId), r);
-    if (typeof dit === 'string') laisse = dit;
+    if (typeof dit !== 'string') continue;
+    laisse = dit;
+    restent.push(r);
   }
-  garder(fermeId, null);
+  garder(fermeId, restent.length === 0 ? null : { le, saisies: [], retirees: restent });
   return laisse;
 }
 
 /** Note ces arrachages et retire ces séries jamais plantées. */
 export async function arracherEnsemble(porte: PorteDonnees, fermeId: string, aujourdhui: string, demandes: readonly ArrachageDemande[], jamaisPlantees: readonly string[] = []): Promise<ArrachagesNotes> {
   const notees: SaisieNotee[] = [];
-  const retirees: EcritureSerie[] = [];
+  // Un retrait coupé la dernière fois se reprend, ou reste annulable avec ce geste-ci : ses planches ne s'oublient pas.
+  const avant = gesteLu(fermeId)?.retirees ?? [];
+  const coupes = await retireesEnPartie(porte, fermeId, avant);
+  const retraits = new Map(avant.flatMap((r) => (coupes.has(r.serieId) ? [[r.serieId, r] as const] : [])));
+  const faites: string[] = [];
   const planches = new Set<string>();
-  const annuler = (): Promise<string | null> => defaireGeste(porte, fermeId, aujourdhui, { saisies: notees, retirees });
+  const cultures = new Set<ArrachageDemande>();
+  const ecartees = new Map<string, string>();
+  const annuler = (): Promise<string | null> => defaireGeste(porte, fermeId, aujourdhui, { le: aujourdhui, saisies: notees, retirees: [...retraits.values()] });
   /** Avant d'écrire : ce qui n'aura pas été écrit ne se retrouvera pas en base, et ne s'annulera pas. */
   const annoncer = (saisies: readonly SaisieNotee[], series: readonly EcritureSerie[]): void => {
-    garder(fermeId, { le: aujourdhui, saisies: [...notees, ...saisies], retirees: [...retirees, ...series] });
+    garder(fermeId, { le: aujourdhui, saisies: [...notees, ...saisies], retirees: [...new Map([...retraits, ...series.map((r) => [r.serieId, r] as const)]).values()] });
   };
   try {
-    for (const paquet of paquets(demandes, (d) => d.planches.length)) {
+    const morceaux = demandes.flatMap((d) => (d.planches.length <= PAR_SAISIE ? [{ ...d, demande: d }] : Array.from({ length: Math.ceil(d.planches.length / PAR_SAISIE) }, (_, k) => ({ ...d, planches: d.planches.slice(k * PAR_SAISIE, (k + 1) * PAR_SAISIE), demande: d }))));
+    for (const paquet of paquets(morceaux, (d) => d.planches.length)) {
       const ecrits = await reessayer(
         (e) => e instanceof DejaFait,
         async () => {
           const deja = await dejaArrachees(porte, fermeId, paquet);
           const saisies = paquet.flatMap((d) => {
-            const siennes = d.planches.filter((p) => !deja.has(`${d.serieId}|${p.id}`));
+            const siennes = d.planches.filter((p) => !deja.planches.has(`${d.serieId}|${p.id}`));
+            if (siennes.length > 0 && deja.sansPlanche.has(d.serieId)) {
+              ecartees.set(d.serieId, d.libelle);
+              return [];
+            }
             // La date de l'arrachage est celle choisie : « Fait » écrit au jour de son contexte.
-            return siennes.length === 0 ? [] : [{ ...preparerFait({ porte, fermeId, aujourdhui: d.date }, cultureArrachee(d.serieId, d.libelle, siennes), 'arrachage'), siennes }];
+            return siennes.length === 0 ? [] : [{ demande: d.demande, ...preparerFait({ porte, fermeId, aujourdhui: d.date }, cultureArrachee(d.serieId, d.libelle, siennes), 'arrachage'), siennes }];
           });
           const lot = saisies.map(({ id, siennes }): SaisieNotee => ({ id, planches: siennes.length }));
           if (saisies.length > 0) {
@@ -205,38 +249,43 @@ export async function arracherEnsemble(porte: PorteDonnees, fermeId: string, auj
             // Une seule vérification rendue par la porte suffit : elle contrôle ensuite chaque saisie d'après ce qui est écrit.
             await porte.ecrireEnsemble(saisies.flatMap((s) => s.ordres), saisies[0]?.verification);
           }
-          for (const s of saisies) for (const p of s.siennes) planches.add(p.id);
+          for (const s of saisies) {
+            cultures.add(s.demande);
+            for (const p of s.siennes) planches.add(p.id);
+          }
           return lot;
         },
       );
       notees.push(...ecrits);
     }
-    const { preparerAbandon, verifierJamaisPlantees } = await series();
+    const { decouper, preparerAbandon, verifierJamaisPlantees } = await series();
     const abandons = [];
     for (const id of new Set(jamaisPlantees)) {
-      const a = await preparerAbandon(contexteSerie(porte, fermeId), id);
+      const a = await preparerAbandon(contexteSerie(porte, fermeId), id, retraits.get(id));
       if (a !== null) abandons.push(a);
     }
     for (const paquet of paquets(abandons, (a) => a.ordres.length)) {
       const ecritures = paquet.map((a) => a.ecriture);
       annoncer([], ecritures);
-      await porte.ecrireEnsemble(paquet.flatMap((a) => a.ordres), verifierJamaisPlantees(fermeId, ecritures.map((e) => e.serieId)));
-      retirees.push(...ecritures);
+      // Une série de plus de planches qu'un envoi n'en porte part en plusieurs ; à défaire dès le premier.
+      for (const [k, ordres] of decouper(paquet.flatMap((a) => a.ordres), PAR_ENVOI).entries()) {
+        await porte.ecrireEnsemble(ordres, verifierJamaisPlantees(fermeId, ecritures.map((e) => e.serieId)));
+        if (k === 0) for (const r of ecritures) retraits.set(r.serieId, r);
+      }
+      faites.push(...ecritures.map((r) => r.serieId));
     }
   } catch (e) {
     // Rien ne reste à moitié : ce qui était déjà parti s'annule. Impossible aussi : dit tel quel, et gardé pour plus tard.
-    try {
-      await annuler();
-    } catch {
-      throw new GesteCoupe(notees.length, retirees.length, e);
-    }
-    throw e;
+    const laisse = await annuler().catch(() => 'pas annulé');
+    if (laisse === null) throw e;
+    const reste = await encoreLa(porte, fermeId, { saisies: notees, retirees: [...retraits.values()] }).catch(() => ({ notes: notees.length, retirees: faites.length, enPartie: 0 }));
+    throw new GesteCoupe(reste, e);
   }
-  if (retirees.length > 0) {
-    const siennes = await porte.lire<{ readonly id: string }>('SELECT DISTINCT emplacement_id AS id FROM occupation WHERE serie_id IN (SELECT value FROM json_each(?)) AND ferme_id = ?', [JSON.stringify(retirees.map((r) => r.serieId)), fermeId]);
+  if (faites.length > 0) {
+    const siennes = await porte.lire<{ readonly id: string }>('SELECT DISTINCT emplacement_id AS id FROM occupation WHERE serie_id IN (SELECT value FROM json_each(?)) AND ferme_id = ?', [JSON.stringify(faites), fermeId]);
     for (const p of siennes) planches.add(p.id);
   }
-  return { notes: notees.length, retirees: retirees.length, planches: planches.size, libres: await planchesLibres(porte, fermeId, aujourdhui, [...planches]), annuler };
+  return { notes: cultures.size, retirees: faites.length, planches: planches.size, libres: await planchesLibres(porte, fermeId, aujourdhui, [...planches]), ecartees: [...ecartees].map(([serieId, libelle]) => ({ serieId, libelle })), annuler };
 }
 
 /** Annule ces saisies : en un envoi celles que rien n'a touchées depuis, une par une les autres. */
