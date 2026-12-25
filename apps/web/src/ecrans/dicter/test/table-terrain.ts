@@ -3,7 +3,7 @@
  * la phrase dit est écrit à la main dans chaque cas (`ecrit`), sans passer par le code vérifié.
  */
 import { verifierProposition } from '@planif/core/dictee';
-import { EMPLACEMENT, FERME } from '../../serie/test/ferme-serie.ts';
+import { EMPLACEMENT, FERME, ZONE } from '../../serie/test/ferme-serie.ts';
 import { analyserTout, ligneDe, type Ligne } from '../analyse.ts';
 import { lireDonnees, type DonneesDictee } from '../lecture.ts';
 import { dater, ecartsDe, preparerLignes } from '../traitement.ts';
@@ -49,7 +49,7 @@ export function attend(phrase: string, modele: readonly Mots[]): readonly string
   return [...analyses.flatMap((a) => a.problemes), ...ecarts.map((e) => e.texte)];
 }
 
-const NOMS: Readonly<Record<string, string>> = { [S.sTomate]: 'tomates', [S.sFraise]: 'fraises', [S.v12]: 'V12', [S.v13]: 'V13', [V14]: 'V14', [S.compost]: 'compost', [S.fumier]: 'fumier', [S.nitrate]: 'nitrate', [PURIN]: 'purin', [S.success]: 'Success', [S.bordelaise]: 'bordelaise', [S.recette]: 'floraison', [D.serreE]: 'serre E', [D.e1]: 'E1' };
+const NOMS: Readonly<Record<string, string>> = { [S.sTomate]: 'tomates', [S.sFraise]: 'fraises', [S.v12]: 'V12', [S.v13]: 'V13', [V14]: 'V14', [S.compost]: 'compost', [S.fumier]: 'fumier', [S.nitrate]: 'nitrate', [PURIN]: 'purin', [S.success]: 'Success', [S.bordelaise]: 'bordelaise', [S.recette]: 'floraison', [D.serreE]: 'serre E', [D.e1]: 'E1', [ZONE.tunnel2]: 'tunnel 2' };
 const nom = (x: string | null | undefined): string => (x == null ? '-' : (NOMS[x] ?? x));
 const planches = (ids: readonly string[]): string => d.plantables.planches.filter((p) => ids.includes(p.id)).map((p) => p.code).join('+') || '-';
 

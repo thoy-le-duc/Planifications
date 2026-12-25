@@ -55,6 +55,8 @@ const COMPLETES: readonly Cas[] = [
   cas('ce soir j’ai fermé les ouvrants latéraux de la serre E', abri('ouvrants_lateraux', false), ['abri serre E ouvrants_lateraux non']),
   cas('ouvert les ouvrants latéraux et les portes de la serre E', [abri('ouvrants_lateraux', true), abri('portes', true)], ['abri serre E ouvrants_lateraux oui', 'abri serre E portes oui']),
   cas('portes de la serre E ouvertes à moitié', abri('portes', true), ['abri serre E portes oui (à moitié)']),
+  cas('portes de la serre E fermées et portes du tunnel 2 ouvertes', [abri('portes', false), abri('portes', true, { zone: 'Tunnel 2' })], ['abri serre E portes non', 'abri tunnel 2 portes oui']),
+  cas('les portes de la serre E sont fermées', abri('portes', false), ['abri serre E portes non']),
   cas('allumé le chauffage de la serre E', abri('chauffage', true), ['abri serre E chauffage oui']),
   cas('chauffage éteint et voile posé dans la serre E', [abri('chauffage', false), abri('voile', true)], ['abri serre E chauffage non', 'abri serre E voile oui']),
   cas('fermé les portes de E1', abri('portes', false, { zone: 'E1' }), ['abri E1 portes non']),
@@ -70,6 +72,7 @@ const COMPLETES: readonly Cas[] = [
   cas('traité les tomates de E1 au Success 4 à 2 litres hectare contre les thrips, puis récolté 3 kilos de fraises planche 1 du tunnel 2', [traite(), { type: 'recolter', espece: 'fraise', zone: 'Tunnel 2', planches: ['1'], quantite: 3, unite: 'kg', temps: 'passe' }], [S4, 'récolte 3 kg fraises']),
   cas('traité les tomates de E1 au Success 4, 2 litres hectare, thrips, et mis 2 tonnes de compost planche 3', [traite(), apport('compost', 2, 't', { planches: ['3'] })], [S4, 'apport compost 2 t P3']),
   cas('arrosé la 12 20 minutes, fermé les portes de la serre E et vu beaucoup de pucerons sur les tomates de E1', [eau('12', 20), abri('portes', false), vu('ravageur', { gravite: 'forte' })], ['irrigation V12 20 min', 'abri serre E portes non', 'observation ravageur forte tomates P1+P2 « vu beaucoup de pucerons sur les tomates de E1 »']),
+  cas('vu des pucerons sur les tomates de E1, traité au Success 4, 2 litres hectare', [vu('ravageur'), traite({ cible: 'pucerons' })], ['observation ravageur - tomates P1+P2 « vu des pucerons sur les tomates de E1 »', 'traitement Success 2 L/ha tomates pucerons']),
   cas('hier j’ai arrosé la 12 20 minutes et fermé les portes de la serre E', [eau('12', 20), abri('portes', false)], ['irrigation V12 20 min', 'abri serre E portes non'], { date: HIER }),
 ];
 
@@ -93,6 +96,7 @@ const INCOMPLETES: readonly Cas[] = [
   cas('ouvert les ouvrants de la serre E', abri(null, true), []),
   cas('ouvert la serre E', abri(null, true), []),
   cas('les portes de la serre E', abri('portes', null), []),
+  cas('ouvert les portes de la serre E à 8 h et fermé à 18 h', abri('portes', true), []),
   cas('fermer les portes de la serre E', abri('portes', false), []),
   cas('un truc bizarre sur les tomates de E1', vu(null), ['observation autre - tomates P1+P2 « un truc bizarre sur les tomates de E1 »']),
   cas('vu des pucerons', vu('ravageur', { espece: null, zone: null }), []),

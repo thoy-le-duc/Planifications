@@ -7,7 +7,7 @@ import { BORNES_FERTIRRIGATION, detailFertirrigation, PLAFONDS_SAISIES, TYPES_IN
 import { equipementsDeZone, etatCourant, libelleEquipement, phraseEtat, type ZoneAbri } from '@planif/core/abris';
 import {
   apparier, cleNom, dateDeLaPhrase, designes, ditMotAMot, dureesDites, engraisDansLEau, entendu, equipementsDits, graviteDite, masquer, motsDe, naturesDites, nomsNonRepris, plate, proches, quantitesDites, racinesTravail, rapprocherNom, uniteDite, vannesDites, zoneEntendue, zonesEntendues,
-  type ActionProposee, type Geste, type Gravite, type Lecture, type ProblemeDictee, type QuantiteDite,
+  type ActionProposee, type EquipementDit, type Geste, type Gravite, type Lecture, type ProblemeDictee, type QuantiteDite,
 } from '@planif/core/dictee';
 import type { SaisieEvenement } from '@planif/sync';
 import { avertissementVolume } from '../ferme/fertilisation/avertissements.ts';
@@ -250,7 +250,7 @@ function abrisDeTete(d: DonneesDictee): readonly ZoneAbri[] {
 /** « Serre à légumes E » → serre. */
 const tete1 = (nom: string): string => motsDe(nom)[0] ?? '';
 
-function abris({ d, phrase, partie, nouvelleCle, ici }: ContextePhrase, lignes: readonly Ligne[]): readonly Ligne[] {
+function abris({ d, phrase, partie, lecture, nouvelleCle, ici }: ContextePhrase, lignes: readonly Ligne[]): readonly Ligne[] {
   const dits = equipementsDits(partie);
   const libres = new Set(dits);
   const noms = nomsZones(d);
@@ -259,14 +259,19 @@ function abris({ d, phrase, partie, nouvelleCle, ici }: ContextePhrase, lignes: 
   // « ouvert la serre » : l'état seul, sans l'équipement.
   const seuls = [/(?<!\p{L})ouvert/u.test(plate(partie)), /(?<!\p{L})(?:re)?ferme/u.test(plate(partie))];
   const etatSeul = seuls[0] === seuls[1] ? null : seuls[0] === true;
+  // « Portes de la serre E fermées et portes du tunnel 2 ouvertes » : à chaque équipement les serres de sa partie, et de celles qui suivent sans autre équipement.
+  const parties = lecture.clauses.map((x) => ({ ...x, zones: zonesEntendues(partie.slice(x.debut, x.fin), noms) }));
+  const partieA = (debut: number): number => parties.findLastIndex((x) => x.debut <= debut);
+  const occupees = new Set(dits.map((x) => partieA(x.debut)));
+  const serresDe = (x: EquipementDit): readonly string[] => {
+    const i = partieA(x.debut);
+    const zones = [...(parties[i]?.zones ?? [])];
+    for (let k = i + 1; k < parties.length && !occupees.has(k); k++) zones.push(...(parties[k]?.zones ?? []));
+    return zones;
+  };
+  const convient = (x: EquipementDit, zone: string | null): boolean => zone === null || !noms.some((n) => cleNom(n) === cleNom(zone)) || serresDe(x).length === 0 || serresDe(x).some((z) => cleNom(z) === cleNom(zone));
   return lignes.flatMap((l): readonly Ligne[] => {
     const { mots, dit } = l.action;
-    const possibles = dits.filter((x) => mots?.equipement == null || x.equipements.includes(mots.equipement));
-    const encore = possibles.filter((x) => libres.has(x));
-    const parmi = encore.length > 0 ? encore : possibles;
-    const mention = mots?.equipement == null && parmi.length !== 1 ? null : (parmi.find((x) => x.actif === mots?.actif) ?? parmi[0] ?? null);
-    if (mention !== null) libres.delete(mention);
-
     // Dans sa partie de phrase, sinon plus tôt. « La serre E » dit la plus précise ; « la serre » seule, quand il y en a deux, aucune.
     const texteZone = zonesEntendues(partie, noms).length > 0 ? partie : jusquA(phrase, partie);
     const [precise, ...autresDites] = zonesEntendues(texteZone, noms);
@@ -275,6 +280,12 @@ function abris({ d, phrase, partie, nouvelleCle, ici }: ContextePhrase, lignes: 
     const lue = rendue === null || !zoneEntendue(rendue, texteZone, noms) ? null : connue && precise !== undefined && autresDites.length === 0 ? precise : rendue;
     const vague = lue !== null && motsDe(lue).length === 1 && abrisDeclares(d.terrain?.abris ?? []).filter((a) => tete1(a.nom) === tete1(lue)).length > 1;
     const dite = vague ? null : lue;
+    const possibles = dits.filter((x) => convient(x, dite)).filter((x) => mots?.equipement == null || x.equipements.includes(mots.equipement));
+    const encore = possibles.filter((x) => libres.has(x));
+    const parmi = encore.length > 0 ? encore : possibles;
+    const mention = mots?.equipement == null && parmi.length !== 1 ? null : (parmi.find((x) => x.actif === mots?.actif) ?? parmi[0] ?? null);
+    if (mention !== null) libres.delete(mention);
+
     const nommees = dite === null ? [] : [...d.bib.zones].filter(([, nom]) => cleNom(nom) === cleNom(dite)).map(([id]) => id);
     const actif = mention === null ? (dits.length === 0 ? etatSeul : null) : mention.actif;
     const deductions: string[] = [];
@@ -731,6 +742,7 @@ function ecartsAbri({ d, lecture, presents }: ContexteEcarts, lignes: readonly L
     if (!lignes.some((l) => l.terrain?.lu.mention === e.debut)) ecarts.push({ cle: `equipement:${String(e.debut)}`, texte: `« ${partie.slice(e.debut, e.fin)} »${e.actif === null || e.equipements[0] === undefined ? '' : ` (${phraseEtat(e.equipements[0], e.actif)})`} : dit, et dans aucune ligne.`, ajouts: [] });
   }
   if (dits.length === 0) lecture.verbes('abri');
+  lecture.motsSeuls(['sont']);
   if (lignes.some((l) => l.terrain?.zoneChoisie === PARTOUT)) lecture.motsSeuls(['toutes', 'tous', 'partout', 'serre', 'tunnel', 'abri']);
   // « La serre », choisie d'un tap entre deux.
   for (const l of lignes) if (l.terrain?.zoneId != null && l.terrain.zonesPossibles.length > 0) lecture.motsSeuls([tete1(d.bib.zones.get(l.terrain.zoneId) ?? '')]);

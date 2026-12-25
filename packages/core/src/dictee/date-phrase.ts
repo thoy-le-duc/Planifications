@@ -39,7 +39,7 @@ const FUTUR = '(?:traiter|pulveriser|arroser|irriguer|fertiliser|epandr|apporter
 const PARTICIPE = '(?:traite|pulverise|passe|mis|fait|arrose|irrigue|fertilise|epandu|apporte|ouvert|ferme|allume|eteint|coupe|pose|retire|enleve|butte|desherbe|paille|taille|palisse|effeuille)e?s?';
 /** À venir, à faire, ou nié. « J'ai fini de traiter » est fait. */
 const PAS_FAIT = new RegExp(
-  String.raw`(?<![\p{L}\p{N}])(?:il (?:faut|faudra|faudrait)|faut|faudra|faudrait|(?:je |on |nous )?(?:dois|doit|devons|devrai|devra|devrais|devrait|vais|va|allons|compte|comptons|veux|voudrais)|(?:pense[rsz]?|penser) a|a prevoir|prevoir|prevu|a ${INFINITIF}|${FUTUR}|(?:je |on |nous )?(?:traitons|arrosons|irriguons|ouvrons|fermons|mettons|epandons)|n'(?:ai|a|avons|ont|est|sont) (?:pas|jamais|rien|plus)|(?:pas|jamais|rien|pas encore|plus) (?:ete )?${PARTICIPE}|sans ${INFINITIF}|oublie (?:de |d'))(?![\p{L}\p{N}])`,
+  String.raw`(?<![\p{L}\p{N}])(?:il (?:faut|faudra|faudrait)|faut|faudra|faudrait|(?:je |on |nous )?(?:dois|doit|devons|devrai|devra|devrais|devrait|vais|va|allons|compte|comptons|veux|voudrais)|(?:pense[rsz]?|penser) a|a prevoir|prevoir|prevu|a ${INFINITIF}|${FUTUR}|(?:je |on |nous )?(?:traitons|arrosons|irriguons|ouvrons|fermons|mettons|epandons)|n'(?:ai|a|avons|ont|est|sont) (?:pas|jamais|rien|plus)|(?:pas|jamais|rien|pas encore|plus) (?:ete )?${PARTICIPE}|sans ${INFINITIF}|oublie d(?:e|(?=')))(?![\p{L}\p{N}])`,
   'gu',
 );
 const FAIT = new RegExp(String.raw`(?:fini|termine|viens|vient|venons) (?:de |d')${INFINITIF}`, 'gu');

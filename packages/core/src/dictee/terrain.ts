@@ -90,7 +90,7 @@ export interface EquipementDit extends Etendue {
 }
 
 const EQUIPEMENTS: readonly { readonly dite: string; readonly equipements: readonly EquipementAbri[] }[] = [
-  { dite: "(?:ouvrants?|ouvertures?|aerations?) (?:lateraux|laterales?|lateral|(?:de |des |du |sur les )?cotes?)|les cotes(?! d)", equipements: ['ouvrants_lateraux'] },
+  { dite: "(?:ouvrants?|ouvertures?|aerations?) (?:lateraux|laterales?|lateral|(?:de |des |du |sur les )?cotes?)|les cotes(?! des | d')", equipements: ['ouvrants_lateraux'] },
   { dite: '(?:ouvrants?|ouvertures?|aerations?) (?:de |du |en |au )?(?:faitages?|toit|haut)|(?:le )?faitages?', equipements: ['ouvrants_faitage'] },
   { dite: 'ouvrants?|aerations?', equipements: ['ouvrants_lateraux', 'ouvrants_faitage'] },
   { dite: 'portes?', equipements: ['portes'] },

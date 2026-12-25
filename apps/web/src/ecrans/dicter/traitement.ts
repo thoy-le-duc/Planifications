@@ -158,7 +158,11 @@ export function lectureDe(phrase: string, actions: readonly ActionProposee[]): L
   }
   if (presents.has('abri')) for (const e of equipementsDits(phrase)) lecture.ancrer('abri', e.debut, true);
   if (presents.has('irriguer')) for (const m of plate(phrase).matchAll(/(?<!\p{L})(?:vannes?|electrovannes?|secteurs?|v\d+)(?!\p{L})/gu)) lecture.ancrer('irriguer', m.index, true);
-  if (presents.has('observer')) for (const m of plate(phrase).matchAll(/\p{L}+/gu)) if (naturesDites(m[0]).size > 0) lecture.ancrer('observer', m.index);
+  if (presents.has('observer')) {
+    // « Traité au Success 4, thrips » : le ravageur visé, pas une observation.
+    const vues = [...plate(phrase).matchAll(/\p{L}+/gu)].filter((m) => naturesDites(m[0]).size > 0 && lecture.gesteA(m.index, false) !== 'traiter');
+    for (const m of vues) lecture.ancrer('observer', m.index);
+  }
   return lecture;
 }
 
@@ -231,7 +235,7 @@ function produitEntendu(dit: string, phrase: string, noms: readonly string[]): {
  * Une valeur de l'assistant n'est préremplie que si elle se retrouve dans la phrase. Sinon le champ est vide, à
  * remplir, comme si elle n'avait pas été rendue : dose, unité, surface, produit, cible, opérateur.
  */
-function entendre(d: DonneesDictee, phrase: string, l: Ligne): Ligne {
+function entendre(d: DonneesDictee, phrase: string, l: Ligne, avant: string = phrase): Ligne {
   const { mots } = l.action;
   if (suiviDe(l) === null || mots === undefined) return l;
   const { actifs, archives } = fichesDe(d, l);
@@ -252,7 +256,8 @@ function entendre(d: DonneesDictee, phrase: string, l: Ligne): Ligne {
   const produitsLus = mots.produit === null ? [] : partiesProduit(mots.produit, actifs).flatMap((x) => produitEntendu(x, phrase, fiches) ?? []);
   const dits = (v: string | null): string | null => {
     if (v === null) return null;
-    const e = entendu(v, phrase);
+    // « Pucerons sur les tomates, traité au Success 4 » : le motif est dit plus tôt.
+    const e = [phrase, avant].map((t) => entendu(v, t)).find((x) => x.texte !== '') ?? { texte: '', entier: false };
     return e.entier ? v : e.texte === '' ? null : e.texte;
   };
   const lus = {
@@ -455,23 +460,23 @@ export function preparerLignes(d: DonneesDictee, phrase: string, lignes: readonl
     faites.add(type);
     const siennes = suivies.filter((x) => x.action.type === type && suiviDe(x) !== null);
     const partie = lecture.partieDe(type, presents);
-    if (type === 'traiter') return preparerTraitements(d, partie, phraseLieu(d, phrase, partie), siennes, aujourdhui, nouvelleCle, ici);
+    if (type === 'traiter') return preparerTraitements(d, phrase, partie, phraseLieu(d, phrase, partie), siennes, aujourdhui, nouvelleCle, ici);
     const lieu = phraseLieu(d, phrase, partie);
     const contexte = { d, phrase, partie, lecture, presents, aujourdhui, ici, nouvelleCle };
     // Un apport a un produit et une dose, relus comme ceux d'un traitement.
-    return preparerTerrain(contexte, type === 'fertiliser' || type === 'irriguer' || type === 'observer' || type === 'fait' ? separerMelanges(d, nommerLieux(d, lieu.zones, relire(d, partie, lieu, siennes, ici), aujourdhui).map((x) => placer(d, x, aujourdhui)), nouvelleCle) : siennes);
+    return preparerTerrain(contexte, type === 'fertiliser' || type === 'irriguer' || type === 'observer' || type === 'fait' ? separerMelanges(d, nommerLieux(d, lieu.zones, relire(d, phrase, partie, lieu, siennes, ici), aujourdhui).map((x) => placer(d, x, aujourdhui)), nouvelleCle) : siennes);
   });
 }
 
 /** Ce qui est entendu : les valeurs, le lieu, puis chaque dose à ce qu'elle touche. */
-function relire(d: DonneesDictee, partie: string, lieu: PhraseLieu, lignes: readonly Ligne[], ici: string | null): readonly Ligne[] {
+function relire(d: DonneesDictee, phrase: string, partie: string, lieu: PhraseLieu, lignes: readonly Ligne[], ici: string | null): readonly Ligne[] {
   const noms = [...lignes.flatMap((l) => fichesDe(d, l).actifs.map((p) => p.nom)), ...lignes.flatMap((l) => l.action.mots?.produit ?? [])];
-  return exclure(d, lieu.planches, restreindre(d, lieu.planches, associer(partie, lignes.map((l) => situer(d, lieu, entendre(d, partie, l), ici)), [...new Set(noms)])));
+  return exclure(d, lieu.planches, restreindre(d, lieu.planches, associer(partie, lignes.map((l) => situer(d, lieu, entendre(d, partie, l, jusquA(phrase, partie)), ici)), [...new Set(noms)])));
 }
 
 /** Une ligne par culture et par produit traités. */
-function preparerTraitements(d: DonneesDictee, phrase: string, lieu: PhraseLieu, lignes: readonly Ligne[], aujourdhui: string, nouvelleCle: () => number, ici: string | null): readonly Ligne[] {
-  const situes = relire(d, phrase, lieu, lignes, ici);
+function preparerTraitements(d: DonneesDictee, entiere: string, phrase: string, lieu: PhraseLieu, lignes: readonly Ligne[], aujourdhui: string, nouvelleCle: () => number, ici: string | null): readonly Ligne[] {
+  const situes = relire(d, entiere, phrase, lieu, lignes, ici);
   const entendues = situes.map((l) => (partoutDit(phrase) ? { ...l, ...suivre(l, { zoneChoisie: PARTOUT }) } : l));
   const perdue = quantitesDites(phrase).find((q) => estSurface(q) && !entendues.some((l) => l.action.mots?.surface != null && memeQuantite({ valeur: l.action.mots.surface, unite: 'm²' }, q)));
   // « 15 mètres de long », « la moitié » : pas toute la planche.
@@ -952,7 +957,7 @@ export interface ContexteRelecture {
 }
 
 /** L'eau de la bouillie (« dans 300 litres d'eau ») : comprise, mais le registre n'a pas de champ pour elle. */
-export const pasNote = (phrase: string, arrivee: readonly Ligne[]): readonly string[] => (arrivee.some((l) => l.traitement !== null) ? quantitesDites(phrase).filter((q) => q.dans === true).map((q) => q.texte) : []);
+export const pasNote = (phrase: string, arrivee: readonly Ligne[]): readonly string[] => (arrivee.some((l) => l.traitement !== null || l.action.type === 'fertiliser') ? quantitesDites(phrase).filter((q) => q.dans === true).map((q) => q.texte) : []);
 
 /** Un écart entre la phrase et les lignes : « Valider » attend qu'il soit corrigé, ou relu (un tap pour tous). */
 export interface Ecart {
@@ -1048,9 +1053,11 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
   // Les gestes : le verbe d'une ligne est dit, et chaque mot appartient au geste qui le précède.
   for (const l of toutes) {
     if (l.action.tache !== null) lecture.tache(l.action.tache);
-    lecture.verbes(l.action.type);
+    // « Ouvert… et fermé » : l'état se lit avec son équipement (./terrain.ts), pas partout.
+    if (l.action.type !== 'abri') lecture.verbes(l.action.type);
   }
-  const arrosees = toutes.some((l) => l.action.type === 'irriguer') ? dureesDites(phrase) : [];
+  // « Arrosé 2 heures », « taillé pendant 2 heures » : une durée, pas l'heure qu'il était.
+  const arrosees = toutes.some((l) => l.terrain !== null) ? dureesDites(phrase) : [];
   const duGeste = (l: Ligne) => (debut: number): boolean => {
     const geste: Geste | null = lecture.gesteA(debut);
     return geste === null || geste === l.action.type;
@@ -1088,8 +1095,9 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
     const reprise = estSurface(q)
       ? surfaces.some((s) => memeQuantite({ valeur: s, unite: 'm²' }, q))
       : doses.some((x) => memeQuantite(x, q) || (x.valeur === q.valeur && (q.unite.includes(' ') || x.unite === '')));
-    if (reprise || q.dans === true) lecture.etendue(q.debut, q.fin);
-    if (q.dans === true) lecture.motsSeuls(['eau']);
+    const bouillie = q.dans === true && toutes.some((l) => l.traitement !== null || l.action.type === 'fertiliser');
+    if (reprise || bouillie) lecture.etendue(q.debut, q.fin);
+    if (bouillie) lecture.motsSeuls(['eau']);
   }
   for (const x of dosesSansUnite(phrase, noms)) if (doses.some((y) => y.valeur === x.valeur)) lecture.etendue(x.debut, x.fin);
   // Une partie de la surface traitée : elle est déjà demandée sur la ligne.

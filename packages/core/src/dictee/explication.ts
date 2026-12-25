@@ -208,7 +208,7 @@ export class Lecture {
     this.mots.forEach((m, i) => {
       if (m.couvert) return;
       const entre = precedent < 0 ? '' : this.phrase.slice(this.mots[precedent]?.fin ?? 0, m.debut);
-      const suite = precedent >= 0 && !/[,.;:!?]/.test(entre) && this.mots.slice(precedent + 1, i).every((x) => VIDES.has(x.cle));
+      const suite = precedent >= 0 && (!/[,.;:!?]/.test(entre) || (/^[.,]$/.test(entre) && /\d$/.test(this.mots[precedent]?.mot ?? '') && /^\d/.test(m.mot))) && this.mots.slice(precedent + 1, i).every((x) => VIDES.has(x.cle));
       const dernier = morceaux.at(-1);
       if (suite && dernier !== undefined) dernier.fin = m.fin;
       else {
