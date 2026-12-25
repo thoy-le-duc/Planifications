@@ -33,6 +33,7 @@ import {
   type TypeAncreSerie,
   verifierDensiteSurEmplacement,
 } from '@planif/core';
+import { avecDensiteNotee, lirePlantsNotes } from '@planif/core/remplissage';
 import { metresEnCause, NOMS_CONFLITS } from '../plan/calculs.ts';
 import { calculerRemplissage, lirePlants, type DensiteSaisie, type RemplissageCalcule } from './remplissage.ts';
 
@@ -435,7 +436,8 @@ const nombreOuNul = (v: unknown): number | null => (typeof v === 'number' && Num
 export function entreeBesoins(p: Readonly<Record<string, unknown>>, variete: VarieteLue | undefined): ItineraireBesoins | null {
   const germination = variete?.germination ?? 100;
   const pmgMg = variete?.pmgG === null || variete?.pmgG === undefined ? null : Math.round(variete.pmgG * 1000);
-  const q = p as unknown as ParametresItineraire;
+  // T144 : la densité tapée pour compter les plants complète celle de l'itinéraire.
+  const q = avecDensiteNotee(p) as unknown as ParametresItineraire;
   switch (q.mode) {
     case 'plant_maison':
       return {
@@ -478,8 +480,11 @@ export function besoins(p: Readonly<Record<string, unknown>>, variete: VarieteLu
   try {
     r = besoinsSerie(entree, etendue) as unknown as Readonly<Record<string, unknown>>;
   } catch {
-    return [];
+    r = {};
   }
+  // T144 : semis à la volée, au mètre : les plants dits, que la densité de l'itinéraire ne donne pas.
+  const notes = lirePlantsNotes(p);
+  if (notes?.nombre != null && notes.nombre > notes.sansPlace && !CLES_PLANTS.some((c) => typeof r[c] === 'number')) r = { ...r, plants: notes.nombre - notes.sansPlace };
   const alveoles = nombreOuNul(p.alveolesParPlaque);
   const liste: BesoinAffiche[] = [];
   for (const [cle, v] of Object.entries(r)) {

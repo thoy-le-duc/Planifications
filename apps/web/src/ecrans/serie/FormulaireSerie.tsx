@@ -41,7 +41,8 @@ import { entreeAnnulable, lireBibliotheque, lireEtatSerie, lireVarieteDeSerie, r
 import { SelecteurSemaine } from './SelecteurSemaine.tsx';
 import { ApercuRemplissage, ChampsDensite, type TexteDensite } from './ApercuRemplissage.tsx';
 import { ChoixGroupe } from './ChoixGroupe.tsx';
-import { densiteManquante, lirePlants, manquantsEnClair, plantsEnClair } from './remplissage.ts';
+import { lirePlantsNotes, noterPlants } from '@planif/core/remplissage';
+import { densiteManquante, lirePlants, manquantsEnClair, plantsANoter, plantsEnClair } from './remplissage.ts';
 import { phraseDUnite, type Converti } from '../hors-sol/convertir.ts';
 import { annulerEntree, creerSerie, defaireSerie, modifierSerie, SerieRefusee, supprimerSerieCreee, type ContexteEcriture, type PlaceAEcrire, type SerieAEcrire } from './ecritures.ts';
 
@@ -524,6 +525,20 @@ export function FormulaireSerie({
     return rouge && famille !== undefined && objetJson(texte)?.famille === famille ? texte : null;
   }
 
+  /** T144 : série rouverte, même itinéraire et mêmes places : ses plants dits valent encore. */
+  function placesInchangees(c: Calcul): boolean {
+    if (etat === null || String(etat.serie.itineraire_id) !== saisie?.itineraireId) return false;
+    const cle = (id: unknown, q: unknown) => `${String(id)}/${String(q)}`;
+    const avant = etat.occupations.filter((o) => o.supprime_le === null).map((o) => cle(o.emplacement_id, o.longueur_m ?? o.nombre_places)).sort();
+    return JSON.stringify(avant) === JSON.stringify(c.places.map((p) => cle(p.id, p.quantite)).sort());
+  }
+  /** T144 : les plants dits, ceux sans place et la densité tapée restent avec la série. */
+  function parametresAEcrire(texte: string, c: Calcul): string {
+    if (c.remplissage !== null && complete !== null) return noterPlants(texte, plantsANoter(c.remplissage, parametres, complete.densite ?? {}));
+    const notes = lirePlantsNotes(objetJson(typeof etat?.serie.parametres === 'string' ? etat.serie.parametres : null));
+    return notes === null || placesInchangees(c) ? texte : noterPlants(texte, { ...notes, nombre: null, sansPlace: 0 });
+  }
+
   function aEcrire(rotation: string | null | undefined, calcul: Calcul | null): SerieAEcrire | null {
     if (saisie?.culture == null || calcul?.dates == null || calcul.ancreDate === null) return null;
     if (saisie.itineraireId === null || saisie.parametresTexte === null) return null;
@@ -538,7 +553,7 @@ export function FormulaireSerie({
       especeId: saisie.culture.especeId,
       varieteId: saisie.culture.varieteId,
       itineraireId: saisie.itineraireId,
-      parametresTexte: saisie.parametresTexte,
+      parametresTexte: parametresAEcrire(saisie.parametresTexte, calcul),
       ancre: saisie.ancre,
       ancreDate: calcul.ancreDate,
       dates: calcul.dates,
@@ -547,7 +562,7 @@ export function FormulaireSerie({
         return gouttiere ? { id: p.id, unite: 'pains', pains: p.quantite } : { id: p.id, unite: 'longueur', longueurM: p.quantite, positionM: p.positionM };
       }),
       // T51 : une série en contenants porte ses plants calculés, pas de longueur.
-      taille: calcul.nombrePlants === null ? { unite: 'longueur', longueurM: calcul.longueurTotale } : { unite: 'plants', nombrePlants: calcul.nombrePlants },
+      taille: calcul.nombrePlants === null ? { unite: 'longueur', longueurM: calcul.longueurTotale } : { unite: 'plants', nombrePlants: placesInchangees(calcul) && typeof etat?.serie.nombre_plants === 'number' ? etat.serie.nombre_plants : calcul.nombrePlants },
       rotationAcceptee: rotation === undefined ? decisionEnCours() : rotation,
     };
   }
@@ -646,6 +661,7 @@ export function FormulaireSerie({
   const lieu = contenants ? 'gouttière' : 'planche';
   const proposees = bib?.planches.filter((p) => p.sorte === sorteProposee && p.proposee && !choisies.has(p.id)) ?? [];
   const possibles = useMemo(() => bib?.planches.filter((p) => p.sorte === sorteProposee && p.proposee) ?? [], [bib, sorteProposee]);
+  const notesPlants = creation ? null : lirePlantsNotes(parametres);
   const rempli = creation && (calcul?.remplissage?.planches.length ?? 0) > 0 ? (calcul?.remplissage ?? null) : null;
   const manqueDensite = creation && saisie !== null && lirePlants(saisie.plants) !== null && parametres !== null ? densiteManquante(parametres, {}) : [];
   const zonesProposees = [...new Set(proposees.map((p) => p.nomZone))];
@@ -841,6 +857,11 @@ export function FormulaireSerie({
                 </button>
               )}
             </>
+          )}
+          {notesPlants?.nombre != null && (
+            <p data-testid="plants-notes" className={notesPlants.sansPlace > 0 ? 'apercu-supposees' : 'serie-aide'}>
+              {plantsEnClair(notesPlants.nombre)} dits à la plantation{notesPlants.sansPlace > 0 && ` ; ${plantsEnClair(notesPlants.sansPlace)} restés sans place`}.
+            </p>
           )}
           {saisie.emplacements.length === 0 && <p className="serie-aide">Aucune {lieu} choisie.</p>}
           {rempli !== null ? (

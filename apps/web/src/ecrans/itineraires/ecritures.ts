@@ -21,6 +21,7 @@ import {
   type ParametresDatesSerie,
   type Serie,
 } from '@planif/core';
+import { reporterPlantsNotes } from '@planif/core/remplissage';
 import type { OrdreEcriture, PorteDonnees } from '@planif/sync';
 import { typesPermis, type Ligne, type TypeLu, type Valeur } from './calculs.ts';
 import { etatSerieValide } from '../../donnees/etat-serie.ts';
@@ -178,7 +179,8 @@ export async function modifierItineraire(
         throw new EcritureRefusee('une série à venir est ancrée sur le semis, impossible dans ce mode : choisissez « Itinéraire seul »');
       }
       const nouvelles: Record<string, Valeur> = {
-        parametres: valeurs.parametres,
+        // T144 : la série garde les plants dits et la densité tapée pour elle.
+        parametres: reporterPlantsNotes(valeurs.parametres, String(s.parametres)),
         prevu_semis_pepiniere: d.semisPepiniere ?? null,
         prevu_mise_en_place: d.miseEnPlace,
         prevu_debut_recolte: d.debutRecolte,

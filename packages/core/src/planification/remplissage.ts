@@ -7,6 +7,8 @@ import { ajouterJours, dateDepuisJourAbsolu, jourAbsolu, type DateCalendaire } f
 import type { Emplacement, Id, Occupation } from '../domaine/index.ts';
 import { morceauxLibres, placeLibre, rangement, enService, type Morceau } from './place-libre.ts';
 
+export { avecDensiteNotee, lirePlantsNotes, noterPlants, reporterPlantsNotes, type PlantsNotes } from './plants-notes.ts';
+
 export type ManqueDensite = 'rangs' | 'ecartement' | 'plants_par_pain';
 export type DensiteEnPlants =
   | { readonly facon: 'rangs'; readonly rangs: number; readonly ecartementCm: number }

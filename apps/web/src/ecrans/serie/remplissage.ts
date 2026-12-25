@@ -3,7 +3,7 @@
  * la dictée. Tout le calcul est dans le cœur (`remplir`) ; ici, la densité saisie et les mots. Pur.
  */
 import type { DatesSerie } from '@planif/core';
-import { densiteEnPlants, remplir, type DensiteEnPlants, type ManqueDensite } from '@planif/core/remplissage';
+import { densiteEnPlants, remplir, type DensiteEnPlants, type ManqueDensite, type PlantsNotes } from '@planif/core/remplissage';
 import type { OccupationLue, PlancheLue } from './calculs.ts';
 
 /** Ce que l'itinéraire ne dit pas et qui a été saisi : sert au calcul, jamais écrit dans la série. */
@@ -146,6 +146,18 @@ export function calculerRemplissage(
     }),
     plants: r.placements.reduce((n, p) => n + p.plants, 0),
     manquants: r.manquants.reduce((n, m) => n + m.plants, 0),
+  };
+}
+
+/** T144 : ce que la série garde des plants dits ; la densité, seulement ce que l'itinéraire ne disait pas. */
+export function plantsANoter(r: RemplissageCalcule, parametres: unknown, saisie: DensiteSaisie): PlantsNotes {
+  const manque = densiteManquante(parametres, {});
+  return {
+    nombre: r.plants + r.manquants,
+    sansPlace: r.manquants,
+    ...(manque.includes('rangs') && saisie.rangs != null ? { rangs: saisie.rangs } : {}),
+    ...(manque.includes('ecartement') && saisie.ecartementCm != null ? { ecartementCm: saisie.ecartementCm } : {}),
+    ...(manque.includes('plants_par_pain') && saisie.plantsParPain != null ? { plantsParPain: saisie.plantsParPain } : {}),
   };
 }
 
