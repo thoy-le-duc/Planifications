@@ -360,3 +360,35 @@ test('T139 : aux étapes Colonnes et Valeurs, aucun champ sous content-visibilit
   expect(valeurs.champs, 'des champs à l’étape Valeurs').toBeGreaterThan(0);
   expect(valeurs.fautifs, 'étape Valeurs').toEqual([]);
 });
+
+/**
+ * T139 — étape Valeurs : chaque ligne porte toutes les cultures en options ; dessinées d'un coup,
+ * 100 valeurs inconnues figent l'écran (150 à 200 ms à CPU ×4). La liste se dessine par tranches,
+ * comme les colonnes. Règle vérifiée sans mesure de temps : jamais plus de 10 lignes ajoutées à
+ * la fois, et toutes finissent par être là.
+ */
+test('T139 : étape Valeurs, 100 valeurs inconnues affichées par tranches, toutes présentes à la fin', async ({ page }) => {
+  test.setTimeout(DELAI_AMORCAGE_MS + 120_000);
+  const VALEURS = 100;
+  await amorcerEtConnecter(page);
+  await ouvrirImport(page);
+  const csv = `Planche;Culture;Longueur;Semaine de plantation\n${Array.from({ length: VALEURS }, (_, i) => `P${String(i)};Légume inconnu ${String(i)};10;S14`).join('\n')}`;
+  await deposer(page, 'inconnues.csv', csv);
+  await ecran(page).getByRole('radio', { name: 'Séries', exact: true }).check();
+  await continuer(page);
+  await expect(ecran(page)).toHaveAttribute('data-etape', 'colonnes', { timeout: 30_000 });
+  await ecran(page).getByLabel('Champ pour « Semaine de plantation »').selectOption('date_plantation');
+  await ecran(page).evaluate((racine) => {
+    const paliers: number[] = [];
+    (window as unknown as { __paliers: number[] }).__paliers = paliers;
+    new MutationObserver(() => {
+      const n = racine.querySelectorAll('[data-testid="decision-valeur"]').length;
+      if (n !== (paliers.at(-1) ?? 0)) paliers.push(n);
+    }).observe(racine, { subtree: true, childList: true });
+  });
+  await continuer(page);
+  await expect(ecran(page).getByTestId('decision-valeur')).toHaveCount(VALEURS, { timeout: 60_000 });
+  const paliers = await page.evaluate(() => (window as unknown as { __paliers: number[] }).__paliers);
+  const ajouts = paliers.map((n, i) => n - (paliers[i - 1] ?? 0));
+  expect(Math.max(...ajouts), `lignes ajoutées d’un coup (paliers : ${paliers.join(', ')})`).toBeLessThanOrEqual(10);
+});
