@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-25 (jour et soir) — Tout dicter, la place réelle (T143b, T160, T143d, T157)
+
+- **Fait** : dicter un traitement (T143b), puis irrigation, engrais, serre, observation, travail, mêlés dans une phrase (T143d) ; la fiche ouverte dans Planches ne se referme plus toute seule (T160) ; la place suit les dates réelles, « Arraché ? », « Jamais plantée », et la liste des cultures finies (T157).
+- **Décidé** : à la voix, une valeur n'est gardée que si la phrase la dit, chaque mot est expliqué ou bloque, et chaque geste ne lit que son morceau. Le banc d'essai du relecteur (239 phrases, 1 686 réponses altérées) est dans le dépôt : toute évolution de la dictée le passe. Les dates réelles se rangent à l'écriture, jamais relues dans le journal par un écran. Relances permises, une fois chacune : Troisième relance : `main` becd7328 (run 51793917324), T143b ne touche que la dictée : `vue-3d-deroule.e2e.ts` 56,3 ms pour 50. T143d : vue-3d-camera.e2e.ts 110,6 ms pour 100 (témoin 55 à 250 ms), relancée une fois par le développeur, verte ensuite.
+- **Bloquant** : T157b (rattraper l'historique) attend l'accord de Théophane et une sauvegarde faite juste avant ; ses réglages manquent toujours (étape 10 de `docs/mise-en-ligne.md`). La marge de poids de la 3D est d'une dizaine d'octets : le prochain ajout devra alléger d'abord.
+
 ## 2026-12-25 (journée) — Import sans écran figé, finitions de la 3D (T139, T141, T131)
 
 - **Fait** : à l'import, rapprocher 100 cultures inconnues ne fige plus l'écran (0,09 s au lieu de 0,87 au pire, processeur ralenti ×4) (T139). Dans la 3D : « À prévoir » montre les planches marquées au-dessus du panneau, la barre de commandes n'est plus coupée sur ordinateur, la voiture du magasin ne disparaît plus (T131, points 1, 2 et 5) ; l'herbe change de saison sans calcul inutile (T141).
