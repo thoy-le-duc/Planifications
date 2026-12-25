@@ -6,13 +6,13 @@
 
 **Constat (captures de la démo, 25 décembre).** Au téléphone (390 × 844), 3 planches et demie sont visibles : l'en-tête, la légende et la carte des retards prennent le reste. À l'ordinateur (1 440 × 900), 5 planches. Deux cultures qui se chevauchent se dessinent l'une sur l'autre.
 
-**Dépend de** : T157 (mêmes fichiers). Normal : affichage seulement. **Périmètre** : `apps/web/src/ecrans/plan/`, `apps/web/src/ui/`, la coquille de navigation, `docs/design.md` (nouveau).
+**Dépend de** : T157 (mêmes fichiers), T172 (les dessins). Normal : affichage seulement. **Périmètre** : `apps/web/src/ecrans/plan/`, `apps/web/src/ui/`, la coquille de navigation, `docs/design.md` (nouveau).
 
 ## Les principes, à écrire dans `docs/design.md`
 
 1. **Une seule action principale par écran**, seul bouton plein. Au téléphone, en bas, sous le pouce.
 2. **Le résultat chiffré reste visible** pendant toute la saisie, à côté du bouton qui valide.
-3. **La couleur dit la famille botanique** (la rotation se lit d'un coup d'œil). **Le ton dit le moment** : pépinière en trait fin clair, car elle n'occupe pas la planche ; en planche ; récolte en foncé.
+3. **La couleur dit la famille botanique** (la rotation se lit d'un coup d'œil). **Le ton dit le moment** : pépinière en trait fin, car elle n'occupe pas la planche ; en planche, la couleur claire ; récolte, la couleur pleine. Le texte reste sombre sur fond clair.
 4. **L'état ne repose jamais sur la couleur seule** : coche et bord plein quand c'est fait, bord en tirets quand c'est prévu, mot écrit pour un retard ou un chevauchement.
 5. **Rien ne se cache** : deux cultures en même temps sur une planche se partagent la hauteur de la ligne.
 6. **Le contenu d'abord** : l'en-tête, la légende et les rappels laissent au moins 55 % de la hauteur au plan au téléphone.
@@ -20,6 +20,7 @@
 8. **Au doigt, avec des gants** : 48 px au moins, 56 px pour les gestes du champ. Rien d'accessible seulement au survol.
 9. **Une donnée se corrige là où elle s'affiche.**
 10. **Clair et sombre**, contraste AA (4,5:1).
+11. **Du beau, au service de la lecture** : un dessin par culture (T172), un paysage de ferme dans l'en-tête, des formes rondes, peu de traits. Une image n'est jamais seule à porter une information, et ne retarde jamais l'affichage.
 
 ## Règles pour Planches
 
@@ -32,7 +33,7 @@
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : au moins 9 planches visibles à 390 × 844 et 14 à 1 440 × 900, sur la démo.
+- [ ] Tests rouges d'abord : au moins 8 planches visibles à 390 × 844 et 14 à 1 440 × 900, sur la démo.
 - [ ] Deux cultures qui se chevauchent : deux barres lisibles et touchables. Trois aussi.
 - [ ] Contraste AA de chaque ton de chaque famille, clair et sombre (test sur les jetons).
 - [ ] Ouverture et défilement du plan : bornes inchangées. Poids de démarrage : budget inchangé.

@@ -6,7 +6,7 @@
 
 **Constat.** Le résultat du calcul est tout en bas du formulaire, et le plan disparaît pendant la saisie. Il y a trois façons de choisir une planche, l'une sous l'autre.
 
-**Dépend de** : T163 (brouillon, même écran), T164. Normal : mêmes calculs, mêmes écritures. **Périmètre** : `apps/web/src/ecrans/serie/`, `apps/web/src/ecrans/plantation/`.
+**Dépend de** : T163 (brouillon, même écran), T164, T172. Normal : mêmes calculs, mêmes écritures. **Périmètre** : `apps/web/src/ecrans/serie/`, `apps/web/src/ecrans/plantation/`.
 
 ## Règles
 
@@ -15,7 +15,8 @@
 3. **Où** : l'appli propose d'abord les planches libres sur toute la durée, remplies dans l'ordre (T144). « Choisir d'autres planches » ouvre le choix par zone, chapelle ou nombre.
 4. **Pied toujours visible** : mètres et planches, première récolte, récolte attendue (T168 ; sans T168, le nombre de plants), et le bouton. Un bouton inactif dit ce qui manque.
 5. À l'ordinateur, le plan reste à côté : planches libres en vert, la série dessinée pendant la saisie. Toucher une planche l'ajoute.
-6. Une culture pérenne passe par le même bouton ; le formulaire s'adapte.
+6. Le dessin de la culture en tête du formulaire ; avec le clavier ouvert, il se replie.
+7. Une culture pérenne passe par le même bouton ; le formulaire s'adapte.
 
 ## Critères d'acceptation
 
