@@ -85,7 +85,9 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
   useEffect(() => {
     if (departEnScene) piloteRef.current?.({ sorte: 'planche', id: depart });
   }, [depart, departEnScene, piloteRef]);
-  useFicheUnique('planche', volume !== null, () => {
+  // T143 : la planche demandée n'est pas dessinée (pas placée, T91) : sa fiche s'ouvre quand même, au lieu d'une vue muette.
+  const affichee = volume?.id ?? (choisie !== null && choisie === depart ? choisie : null);
+  useFicheUnique('planche', affichee !== null, () => {
     setChoisie(null);
   });
 
@@ -196,25 +198,29 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choisie]);
 
-  const code = volume === null ? null : plan.lignes.find((l) => l.sorte === 'emplacement' && l.id === volume.id);
+  const code = affichee === null ? null : plan.lignes.find((l) => l.sorte === 'emplacement' && l.id === affichee);
   return (
     <>
       <p role="status" className="plan3d-annonce-fiche">
         {code?.sorte === 'emplacement' ? `Fiche de la planche ${code.code} ouverte` : ''}
       </p>
       {aPied.commandes}
-      {volume !== null && (
+      {affichee !== null && (
         <FichePlanche
           porte={porte}
           plan={plan}
-          plancheId={volume.id}
+          plancheId={affichee}
           semaine={semaine}
-          occupationId={volume.occupationId}
+          occupationId={volume?.occupationId ?? null}
           stade={plants?.[rang]}
           surPlanter={surPlanter}
-          surVoirDePres={() => {
-            voirDePres('planche', volume.id);
-          }}
+          surVoirDePres={
+            volume === null
+              ? undefined
+              : () => {
+                  voirDePres('planche', volume.id);
+                }
+          }
           surDicter={surDicter}
           prendreFocus={origine !== null}
           surFermer={() => {
