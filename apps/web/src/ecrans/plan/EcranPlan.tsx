@@ -945,11 +945,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const aGarder = useRef<(() => void) | null>(null);
   useEffect(() => {
     aGarder.current = null;
-    if (lu === null || !lu.complet || lu.provisoire === true || utilisateurId === undefined || stockage === null || lu.plan.saison.id !== saisonDefaut) return undefined;
+    if (lu === null || utilisateurId === undefined || stockage === null || lu.plan.saison.id !== saisonDefaut) return undefined;
     const garder = () => {
       aGarder.current = null;
       garderInstantanePlan(stockage, { utilisateurId, fermeId }, debutPourInstantane(lu.plan, lu.totalLignes));
-      garderDates(stockage, { utilisateurId, fermeId }, lu.plan);
+      // T157 : les dates, seulement une fois le journal lu ; le début et le plan provisoire ne font que les reprendre.
+      if (lu.complet && lu.provisoire !== true) garderDates(stockage, { utilisateurId, fermeId }, lu.plan);
     };
     aGarder.current = garder;
     const minuterie = setTimeout(garder, DELAI_INSTANTANE_MS);
