@@ -229,7 +229,9 @@
     white-space: nowrap;
   }
 
+  /* T131 : au moins un tiers de la scène reste libre au-dessus, pour les planches marquées. */
   .plan3d-aprevoir {
+    max-height: 50%;
     margin-top: 0;
   }
 
