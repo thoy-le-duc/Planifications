@@ -115,4 +115,48 @@ describe('T144 dictée : la suite', () => {
     expect(lignes()[0]?.dataset.problemes).toBe('aucune_place');
     expect(desactive(bouton('Valider', conteneur))).toBe(true);
   });
+
+  it('« j’ai planté 200 plants sur P1, P2, P3 », série au plan sur P1 seulement : P2 et P3 sont nommées et la question est posée', async () => {
+    const [prevue] = [await cultiver(b.base, SAISON.s2027, ESPECE.batavia, ITINERAIRE.bataviaEte, '2026-09-28', '2026-12-01', [[P1, 40, 0]])];
+    await proposer([dite(100, [P1, P2, TUNNEL[2]], { date: '2026-09-29', temps: 'passe', varieteId: null })]);
+    expect(lignes()[0]?.dataset.problemes).toBe('plants_a_repartir');
+    expect(texte(lignes()[0])).toContain('T2-P02, T2-P03');
+    expect(desactive(bouton('Valider', conteneur))).toBe(true);
+    await toucher(bouton(/^Planter 100 plants sur T2-P02, T2-P03/, conteneur));
+    expect(desactive(bouton('Valider', conteneur))).toBe(false);
+    await valider();
+    const faits = b.base.lireDirect<Ligne>("SELECT * FROM evenement WHERE type = 'realise' AND serie_id = ?", [prevue.serie]);
+    expect(faits).toHaveLength(1);
+    const posees = b.base.lireDirect<Ligne>("SELECT * FROM occupation WHERE supprime_le IS NULL AND prevu_du = '2026-09-29' ORDER BY position_m").map((o) => [o.emplacement_id, o.longueur_m]).sort();
+    expect(posees).toEqual([[P2, 40], [TUNNEL[2], 10]].sort());
+  });
+
+  it('même question, « Seulement T2-P01 » : la série prévue est notée faite, rien d’autre', async () => {
+    const avant = await cultiver(b.base, SAISON.s2027, ESPECE.batavia, ITINERAIRE.bataviaEte, '2026-09-28', '2026-12-01', [[P1, 40, 0]]);
+    await proposer([dite(100, [P1, P2], { date: '2026-09-29', temps: 'passe', varieteId: null })]);
+    await toucher(bouton(/^Seulement T2-P01/, conteneur));
+    await valider();
+    expect(b.base.lireDirect<Ligne>("SELECT * FROM evenement WHERE type = 'realise' AND serie_id = ?", [avant.serie])).toHaveLength(1);
+    expect(b.base.lireDirect<Ligne>('SELECT * FROM occupation WHERE supprime_le IS NULL AND emplacement_id = ?', [P2])).toEqual([]);
+  });
+
+  it('« 12,5 » ou « 0 » plants tapé : bloqué, l’ancien nombre ne se valide pas', async () => {
+    await proposer([dite(20, [P1])]);
+    await toucher(bouton('Corriger', conteneur));
+    for (const faux of ['12,5', '0', 'abc']) {
+      await remplir(champ(/^Nombre de plants/, conteneur), faux);
+      expect(lignes()[0]?.dataset.problemes, faux).toContain('plants_illisibles');
+      expect(desactive(bouton('Valider', conteneur)), faux).toBe(true);
+    }
+    await remplir(champ(/^Nombre de plants/, conteneur), '30');
+    expect(desactive(bouton('Valider', conteneur))).toBe(false);
+  });
+
+  it('dictée : les plants dits, ceux restés sans place et la densité tapée sont gardés avec la série', async () => {
+    await proposer([dite(100, [P1])]);
+    await toucher(bouton('Planter quand même', conteneur));
+    await valider();
+    const [s] = b.base.lireDirect<Ligne>("SELECT * FROM serie WHERE supprime_le IS NULL AND ancre_date = '2027-07-26'");
+    expect((JSON.parse(String(s?.parametres)) as { plantsNotes?: unknown }).plantsNotes).toEqual({ nombre: 100, sansPlace: 20 });
+  });
 });

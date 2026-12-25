@@ -17,8 +17,9 @@
  *   - `[data-testid="apercu-manquants"]` : « 40 plants ne rentrent pas » ; « Planifier la série »
  *     ouvre alors une confirmation qui le redit, bouton « Planter quand même » : rien n'est écrit avant ;
  *   - écartement ou rangs absents de l'itinéraire : `[data-testid="plants-manque"]`, champs
- *     « Écartement sur le rang (cm) » et « Rangs » ; ils servent au calcul, l'instantané de
- *     l'itinéraire n'est pas réécrit ; rien ne s'enregistre tant qu'ils manquent.
+ *     « Écartement sur le rang (cm) » et « Rangs » ; ils servent au calcul et sont gardés avec la
+ *     série (clé `plantsNotes` de ses paramètres, avec le nombre de plants dit et ceux restés sans
+ *     place) ; ce que l'itinéraire dit n'est pas réécrit ; rien ne s'enregistre tant qu'ils manquent.
  * Enregistrement : UNE série, une occupation par planche et par morceau libre, `position_m`
  * renseigné, `longueur_m` de la série = la somme ; une transaction ; « Annuler » enlève tout.
  */
@@ -225,7 +226,10 @@ describe('T144 : écartement ou rangs absents', () => {
     await remplir(champ('Écartement sur le rang (cm)', conteneur), '50');
     expect(apercu(P2)).toContain('20 plants');
     const s = await enregistrer();
-    expect(JSON.parse(String(s.parametres))).toEqual(JSON.parse(volee));
+    // Relecture critique (chef) : ce qui a été tapé est gardé avec la série, sous `plantsNotes` ; l'itinéraire copié reste intact.
+    const { plantsNotes, ...copie } = JSON.parse(String(s.parametres)) as Record<string, unknown>;
+    expect(copie).toEqual(JSON.parse(volee));
+    expect(plantsNotes).toEqual({ nombre: 100, sansPlace: 0, rangs: 1, ecartementCm: 50 });
     expect(liste('Itinéraire', conteneur).value).toBeDefined();
   });
 });
