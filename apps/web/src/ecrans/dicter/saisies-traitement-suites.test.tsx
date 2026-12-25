@@ -55,7 +55,7 @@ describe('T143b : produit inconnu', () => {
 
 describe('T143b : la culture et ses planches', () => {
   it('« planches 1 à 4 » alors que la culture n’est que sur deux : les autres sont dites non comptées', async () => {
-    await dicter(b, 'tomates planches 1 à 4, bouillie bordelaise, 2 kilos hectare, mildiou', { ...COMPLET, planches: ['1', '2', '3', '4'] });
+    await dicter(b, 'tomates de E1 planches 1 à 4, bouillie bordelaise, 2 kilos hectare, mildiou', { ...COMPLET, planches: ['1', '2', '3', '4'] });
     expect(texte(b.ligne())).toMatch(/Rien de cette culture sur P3, P4/);
     expect(champ('Surface traitée (m²)', b.ligne()).value).toBe('48');
     await b.noter();

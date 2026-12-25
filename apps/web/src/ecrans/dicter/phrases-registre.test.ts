@@ -152,8 +152,8 @@ describe('T143b : rien n’entre au registre qui ne soit dit ou calculé', () =>
     }
   });
 
-  it('« sauf la planche 2 » et le modèle la compte quand même : bloqué', () => {
+  it('« sauf la planche 2 » et le modèle la compte quand même : retirée par le code', () => {
     const c = CAS.find((x) => x.phrase.includes('sauf'));
-    expect(ecrirait(c?.phrase ?? '', [m('success 4', 2, 'L/ha', 'thrips')])).toBeNull();
+    expect(ecrirait(c?.phrase ?? '', [m('success 4', 2, 'L/ha', 'thrips')])?.map((s) => s.emplacementIds)).toEqual([[D.planches[0]]]);
   });
 });

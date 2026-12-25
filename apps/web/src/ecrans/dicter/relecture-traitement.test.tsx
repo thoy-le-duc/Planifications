@@ -50,7 +50,7 @@ describe('T143b : un mélange, un produit par ligne', () => {
   });
 
   it('choisir « lequel exactement ? » ne fait pas disparaître l’autre', async () => {
-    await dicter(b, 'traité avec bouillie sulfocalcique et bouillie bordelaise, 2 kilos hectare, mildiou', { ...T, produit: 'bouillie' });
+    await dicter(b, 'traité les tomates avec bouillie sulfocalcique et bouillie bordelaise, 2 kilos hectare, mildiou', { ...T, produit: 'bouillie' });
     await remplir(liste('Produit', b.ligne()), S.sulfo);
     expect(ecart()).toContain('Bouillie bordelaise RSR');
     expect(b.bloque()).toBe(true);
@@ -59,9 +59,9 @@ describe('T143b : un mélange, un produit par ligne', () => {
   });
 
   it('le délai d’un traitement déjà au registre compte aussi', async () => {
-    await dicter(b, 'bouillie bordelaise RSR 2 kilos hectare, mildiou', { ...T, produit: 'bouillie bordelaise RSR' });
+    await dicter(b, 'tomates, bouillie bordelaise RSR 2 kilos hectare, mildiou', { ...T, produit: 'bouillie bordelaise RSR' });
     await b.noter();
-    await dicter(b, 'Success 4, 2 kilos hectare, mildiou', T);
+    await dicter(b, 'tomates, Success 4, 2 kilos hectare, mildiou', T);
     expect(texte(b.ligne())).toContain('Récolte permise à partir du 21/10');
   });
 });
@@ -92,14 +92,14 @@ describe('T143b : la quantité comprise est comparée à la phrase', () => {
   });
 
   it('remplir la dose et l’unité à la main suffit', async () => {
-    await dicter(b, 'Success 4, 2 kg 500, mildiou', { ...T, doseUnite: 'kg' });
+    await dicter(b, 'tomates, Success 4, 2 kg 500, mildiou', { ...T, doseUnite: 'kg' });
     await remplir(champ('Dose', b.ligne()), '2,5');
     await remplir(champ('Unité', b.ligne()), 'kg');
     expect([b.un('a-verifier'), b.bloque()]).toEqual([null, false]);
   });
 
   it('une unité mal lue est demandée, avec les mots dits', async () => {
-    await dicter(b, 'Success 4, dose 2 g l, mildiou', { ...T, doseUnite: 'g l' });
+    await dicter(b, 'tomates, Success 4, dose 2 g l, mildiou', { ...T, doseUnite: 'g l' });
     expect(problemes(b)).toEqual(['unite_manquante']);
     expect([champ('Unité', b.ligne()).value, texte(b.ligne())]).toEqual(['', expect.stringContaining('« g l »')]);
   });
