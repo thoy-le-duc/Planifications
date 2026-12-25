@@ -318,7 +318,8 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T169](T169-trois-niveaux-alerte.md) | Trois niveaux d'alerte : impossible, risqué, bon à savoir | T157, T162 | à faire |
 | [T170](T170-semaines-a-venir.md) | Les semaines à venir, et leurs heures | durées : Q69 | à faire |
 | [T171](T171-copier-une-saison.md) | Copier une saison, conflits et rotation annoncés — **critique** | T157, T167, T169 | à faire |
-| [T172](T172-dessins-des-cultures.md) | Un dessin par culture | — | à faire |
+| [T172](T172-dessins-des-cultures.md) | Un dessin par culture | — | fait (règles 1, 2, 5, 7 ; règles 3 et 4 : T172b ; règle 6 après T161) |
+| [T172b](T172b-dessin-par-variete.md) | Le dessin de ta variété, et de tes propres espèces — **critique** | T172 | à faire |
 | [T173](T173-photos.md) | Tes photos : une par variété, puis observations et suivi — **critique** | T143d, T172 | à préciser (Q70, à découper) |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
