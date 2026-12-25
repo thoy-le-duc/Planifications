@@ -346,6 +346,22 @@ describe('T157 : ferme de T07, dates réelles relevées à la main dans le journ
     expect(barre(plan, occ(id))).toMatchObject(attendu);
   });
 
+  it('Z04-P02, prévue du 25/03 au 29/05, une seule saisie, une récolte le 23/05 : réelle depuis la date prévue, pas depuis la récolte', () => {
+    const notees = base.lireDirect<{ type: string; date: string }>(`SELECT type, date FROM evenement WHERE serie_id = (SELECT serie_id FROM occupation WHERE id = ?) AND type IN ('realise', 'recolte')`, [occ('24a9')]);
+    expect(notees).toEqual([{ type: 'recolte', date: '2026-05-23' }]);
+    expect(barre(plan, occ('24a9'))).toMatchObject({ etat: 'reel', du: '2026-03-25', au: '2026-05-29' });
+  });
+
+  it('sans plantation ni récolte notée : quatre barres de 2026 restent prévues, à leurs dates', () => {
+    const prevues = emplacements(plan).flatMap((l) => l.barres.filter((b) => b.etat === 'prevu').map((b) => [l.code, b.du, b.au]));
+    expect(prevues).toEqual([
+      ['Z19-P07', '2026-07-18', '2026-12-01'],
+      ['Z22-P07', '2026-10-21', '2026-12-27'],
+      ['Z23-P12', '2026-06-19', '2026-11-11'],
+      ['Z29-P05', '2026-07-17', '2026-11-18'],
+    ]);
+  });
+
   it('Z13-P01 : la culture plantée le 10/08 au lieu du 08/07 dépasse la planche jusqu’au 01/11, pas jusqu’au 29/09', () => {
     const l = emplacements(plan).find((x) => x.code === 'Z13-P01');
     expect(l?.conflits.map((c) => ({ sorte: c.sorte, occupations: [...c.occupations].sort(), du: c.du, au: c.au }))).toEqual([
