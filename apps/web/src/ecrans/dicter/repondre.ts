@@ -36,7 +36,7 @@ const SQL = {
   varietes: 'SELECT id, espece_id, nom FROM variete WHERE ferme_id = ? OR ferme_id IS NULL ORDER BY ferme_id IS NULL, nom, id',
   /** `ici` : par l'index de l'emplacement, ou toute la ferme. */
   occupations: (ici: boolean) => `SELECT e.id, e.emplacement_id, e.serie_id, e.plantation_id, e.evenement_id, e.longueur_m, e.nombre_places, e.position_m,
-      e.prevu_du, e.prevu_au, e.reel_du, e.reel_au, COALESCE(s.espece_id, p.espece_id) AS espece_id, COALESCE(s.variete_id, p.variete_id) AS variete_id, p.precision_date
+      e.prevu_du, e.prevu_au, e.reel_du, e.reel_au, COALESCE(s.espece_id, p.espece_id) AS espece_id, COALESCE(s.variete_id, p.variete_id) AS variete_id, p.precision_date, s.statut AS statut_serie
     FROM occupation e
     LEFT JOIN serie s ON s.id = e.serie_id AND s.ferme_id = e.ferme_id
     LEFT JOIN plantation p ON p.id = e.plantation_id AND p.ferme_id = e.ferme_id
@@ -45,8 +45,11 @@ const SQL = {
     ORDER BY e.prevu_du, e.id`,
   campagnes: `SELECT c.id, c.plantation_id, p.espece_id, p.variete_id FROM campagne c JOIN plantation p ON p.id = c.plantation_id AND p.ferme_id = c.ferme_id
     WHERE c.ferme_id = ? AND c.supprime_le IS NULL AND p.supprime_le IS NULL ORDER BY c.id`,
+  /** Deux recherches dans l'index ferme_culture, comme SQL_OCCUPATIONS d'Aujourd'hui. */
+  culturesPlacees: `SELECT DISTINCT serie_id, plantation_id FROM occupation WHERE ferme_id = ?1 AND serie_id IN (SELECT value FROM json_each(?2)) AND supprime_le IS NULL
+    UNION ALL SELECT DISTINCT serie_id, plantation_id FROM occupation WHERE ferme_id = ?1 AND serie_id IS NULL AND plantation_id IN (SELECT value FROM json_each(?3)) AND supprime_le IS NULL`,
   realises: `SELECT e.id, e.serie_id, e.date, e.horodatage, e.remplace_sorte, e.remplace_evenement_id, ${champ('etape')} AS etape
-    FROM evenement e WHERE e.serie_id IN (${DANS}) AND e.ferme_id = ? AND e.type IN ('realise', 'recolte')`,
+    FROM evenement e WHERE e.serie_id IN (${DANS}) AND e.ferme_id = ? AND e.type IN ('realise', ?)`,
   recoltes: RECOLTES,
   /** Par l'index ferme_type : les traitements seuls. Chercher leurs corrections parmi toutes celles du journal coûtait 1,2 s à froid (grande ferme, CPU ×4). */
   traitements: `SELECT ${MAILLON}, ${CULTURE}, ${champ('produitPhytoId')} AS produit, ${champ('recolteAutoriseeLe')} AS autorisee, pr.nom_commercial AS nom_produit
@@ -66,7 +69,8 @@ function lecteurLocal(porte: PorteDonnees, fermeId: string, aujourdhui: string):
       return emplacementIds === null ? lire(SQL.occupations(false), [fermeId, ...dates]) : lire(SQL.occupations(true), [JSON.stringify(emplacementIds), fermeId, ...dates]);
     },
     campagnes: () => lire(SQL.campagnes, [fermeId]),
-    realises: (serieIds) => lire(SQL.realises, [JSON.stringify(serieIds), fermeId]),
+    culturesPlacees: ({ serieIds, plantationIds }) => lire(SQL.culturesPlacees, [fermeId, JSON.stringify(serieIds), JSON.stringify(plantationIds)]),
+    realises: (serieIds, recoltes) => lire(SQL.realises, [JSON.stringify(serieIds), fermeId, recoltes ? 'recolte' : 'realise']),
     recoltes: ({ du, au }) => lire(SQL.recoltes, [fermeId, du, au, fermeId, du, au]),
     traitements: (depuis) => lire(SQL.traitements, [fermeId, depuis]),
     // Les lignes de l'écran Aujourd'hui : mêmes requêtes, mêmes travaux.

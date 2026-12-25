@@ -20,6 +20,8 @@ export interface LibreEntier {
   readonly libre: number;
   /** Le plus grand morceau d'un seul tenant ; null si une culture présente n'a pas de position. */
   readonly plusGrandTrou: number | null;
+  /** Deux cultures se recouvrent un même jour, ou dépassent ensemble l'emplacement. */
+  readonly superposees: boolean;
 }
 
 /** Longueur couverte par des tronçons placés (les recouvrements une seule fois), et le plus grand trou entre eux. */
@@ -37,8 +39,9 @@ function couverture(places: readonly Troncon[], capacite: number): { readonly pr
 }
 
 /**
- * Libre TOUS les jours de `du` à `au` compris. Deux cultures sans position qui se suivent partagent leur
- * place (comme la surcharge de T03) ; placées, elles prennent chacune la leur.
+ * Libre TOUS les jours de `du` à `au` compris. Des cultures présentes le même jour comptent chacune en
+ * entier, même superposées. Deux cultures sans position qui se suivent partagent leur place (comme la
+ * surcharge de T03) ; placées, elles prennent chacune la leur.
  */
 export function placeLibreEntiere(troncons: readonly Troncon[], capacite: number, du: number, au: number): LibreEntier {
   // Un tronçon qui sort de l'emplacement a une position fausse : sa quantité compte, pas sa place.
@@ -46,13 +49,17 @@ export function placeLibreEntiere(troncons: readonly Troncon[], capacite: number
   const places = presents.filter((t) => t.position !== null);
   const enTout = couverture(places, capacite);
   let pris = enTout.prise;
+  let superposees = false;
   // L'ensemble des présents ne change qu'au début d'une culture : ces jours-là suffisent.
   for (const jour of new Set([du, ...presents.map((t) => t.debut).filter((d) => d > du)])) {
     const ceJour = presents.filter((t) => t.debut <= jour && t.fin > jour);
-    const sansPosition = ceJour.reduce((s, t) => s + (t.position === null ? t.quantite : 0), 0);
-    pris = Math.max(pris, sansPosition + couverture(ceJour.filter((t) => t.position !== null), capacite).prise);
+    const somme = (l: readonly Troncon[]) => l.reduce((s, t) => s + t.quantite, 0);
+    const placesCeJour = ceJour.filter((t) => t.position !== null);
+    superposees ||= somme(placesCeJour) > couverture(placesCeJour, capacite).prise || (ceJour.length > 1 && somme(ceJour) > capacite);
+    pris = Math.max(pris, somme(ceJour));
   }
-  return { libre: Math.max(0, capacite - pris), plusGrandTrou: places.length === presents.length ? enTout.trou : null };
+  const libre = Math.max(0, capacite - pris);
+  return { libre, plusGrandTrou: places.length === presents.length ? Math.min(enTout.trou, libre) : null, superposees };
 }
 
 /** Un nombre décimal qui tombe juste au centimètre, aux erreurs de calcul près (0,29 × 100 = 28,999…). */
@@ -70,8 +77,8 @@ export const centimetresOfferts = (metres: number): number => auCentimetre(metre
 export type PlaceInconnue = 'en_metres' | 'illisible';
 
 export type PlaceLibre =
-  | { readonly unite: 'cm'; readonly libreCm: number; readonly plusGrandTrouCm: number | null; readonly inconnue?: PlaceInconnue }
-  | { readonly unite: 'places'; readonly libre: number; readonly inconnue?: PlaceInconnue };
+  | { readonly unite: 'cm'; readonly libreCm: number; readonly plusGrandTrouCm: number | null; readonly inconnue?: PlaceInconnue; readonly superposees?: true }
+  | { readonly unite: 'places'; readonly libre: number; readonly inconnue?: PlaceInconnue; readonly superposees?: true };
 
 /** Null : la quantité ou les dates ne se lisent pas dans l'unité de l'emplacement. */
 function tronconDe(o: Occupation, gouttiere: boolean): Troncon | null {
@@ -100,8 +107,9 @@ export function placeLibre(emplacement: Emplacement, occupations: readonly Occup
   const rendre = (r: LibreEntier, inconnue?: PlaceInconnue): PlaceLibre => ({
     ...(gouttiere ? { unite: 'places' as const, libre: r.libre } : { unite: 'cm' as const, libreCm: r.libre, plusGrandTrouCm: r.plusGrandTrou }),
     ...(inconnue === undefined ? {} : { inconnue }),
+    ...(r.superposees ? { superposees: true as const } : {}),
   });
-  const rien: LibreEntier = { libre: 0, plusGrandTrou: 0 };
+  const rien: LibreEntier = { libre: 0, plusGrandTrou: 0, superposees: false };
   if (!enService(emplacement, periode)) return rendre(rien);
   const siennes = occupations.filter((o) => o.emplacementId === emplacement.id && o.supprimeLe === null && presente(o, periode));
   const capacite = gouttiere ? Math.floor(emplacement.nombrePains) : centimetresOfferts(emplacement.longueurM);

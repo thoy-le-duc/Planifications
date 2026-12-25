@@ -20,10 +20,13 @@ function mois(n: number): Periode {
   return { du: jour(n), au: ajouterJours(jour(n + 1), -1) };
 }
 
-/** 'passe' : une récolte est derrière nous ; sinon la plus proche d'aujourd'hui. */
+/**
+ * Une date sans année. 'passe' (récolté) : la dernière commencée ; 'futur' (prévoir) : la prochaine qui n'est
+ * pas finie ; sans sens, la plus proche d'aujourd'hui.
+ */
 function choisir(periodes: readonly Periode[], aujourdhui: DateCalendaire, temps: TempsDicte | null): Periode | null {
   const ecart = (p: Periode) => (p.du <= aujourdhui && aujourdhui <= p.au ? 0 : Math.min(Math.abs(ecartEnJours(aujourdhui, p.du)), Math.abs(ecartEnJours(aujourdhui, p.au))));
-  const possibles = temps === 'passe' ? periodes.filter((p) => p.du <= aujourdhui) : periodes;
+  const possibles = temps === 'passe' ? periodes.filter((p) => p.du <= aujourdhui) : temps === 'futur' && periodes.length > 1 ? periodes.filter((p) => p.au >= aujourdhui) : periodes;
   return [...possibles].sort((a, b) => ecart(a) - ecart(b))[0] ?? null;
 }
 
@@ -71,9 +74,9 @@ export function periodeDite(quand: string | null | undefined, aujourdhui: string
 
   const dit = quand ?? '';
   if (dateDictee({ quand: dit, decalageJours: null, temps, dejaFait: false }, jour).probleme === 'date_discordante') return null;
-  // « le 15 juin » : le plus proche ; « jeudi », « le 3 » : selon le sens de la question, sinon à redire.
+  // « le 15 juin » : le plus proche, ou le prochain ; « jeudi », « le 3 » : selon le sens de la question, sinon à redire.
   const date = /\d{1,2}(er)? (\d{1,2}|[a-z]+)/.test(phrase) && !/\bjours?\b|\bsemaines?\b/.test(phrase);
-  const lus = [...new Set(joursDits(dit, jour, date && temps === 'futur' ? null : temps))];
+  const lus = [...new Set(joursDits(dit, jour, temps))].filter((d, _, tous) => !(date && temps === 'futur' && tous.length > 1 && d < jour));
   const [premier] = lus;
   if (premier === undefined) return null;
   const retenu = lus.length === 1 || date ? premier : lus.includes(jour) ? jour : null;

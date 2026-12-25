@@ -54,12 +54,14 @@ export interface LignesTaches {
 /** Une base de la ferme. Aucune méthode ne prend de ferme : elle est fixée à la construction. */
 export interface LecteurOutils {
   plan(): Promise<LignesPlan>;
-  /** id, emplacement_id, serie_id, plantation_id, evenement_id, longueur_m, nombre_places, position_m, prevu_du, prevu_au, reel_du, reel_au, espece_id, variete_id, precision_date */
+  /** id, emplacement_id, serie_id, plantation_id, evenement_id, longueur_m, nombre_places, position_m, prevu_du, prevu_au, reel_du, reel_au, espece_id, variete_id, precision_date, statut_serie */
   occupations(f: FiltreOccupations): Promise<readonly LigneOutil[]>;
   /** id, plantation_id : campagnes non supprimées */
   campagnes(): Promise<readonly LigneOutil[]>;
-  /** Mises en place et arrachages notés de ces séries, corrections et annulations comprises : id, serie_id, date, horodatage, remplace_sorte, remplace_evenement_id, etape */
-  realises(serieIds: readonly string[]): Promise<readonly LigneOutil[]>;
+  /** Parmi ces séries et plantations, celles qui ont une planche quelque part dans la ferme : serie_id, plantation_id */
+  culturesPlacees(f: { readonly serieIds: readonly string[]; readonly plantationIds: readonly string[] }): Promise<readonly LigneOutil[]>;
+  /** Mises en place et arrachages notés de ces séries (et leurs récoltes si `recoltes`), corrections et annulations comprises : id, serie_id, date, horodatage, remplace_sorte, remplace_evenement_id, etape */
+  realises(serieIds: readonly string[], recoltes: boolean): Promise<readonly LigneOutil[]>;
   /** Récoltes de la période, et toutes les corrections et annulations de récoltes : id, date, horodatage, remplace_sorte, remplace_evenement_id, emplacement_ids, quantite, unite, espece_id, variete_id */
   recoltes(f: FiltrePeriode): Promise<readonly LigneOutil[]>;
   /** Traitements depuis `depuis`, et toutes les corrections et annulations de traitements : id, date, horodatage, remplace_sorte, remplace_evenement_id, emplacement_ids, serie_id, campagne_id, produit, autorisee, nom_produit, espece_id, variete_id */
@@ -107,6 +109,7 @@ export interface OccupationNotee {
   readonly occupation: Occupation;
   readonly especeId: string | null;
   readonly varieteId: string | null;
+  readonly statutSerie: string | null;
 }
 
 /** La place telle que notée : des mètres sur une gouttière (avant T152) restent des mètres, et rien n'y est dit libre. */
@@ -143,6 +146,7 @@ export function occupationDeLigne(l: LigneOutil, emplacement: Emplacement): Occu
     },
     especeId: texteOuNul(l.espece_id),
     varieteId: texteOuNul(l.variete_id),
+    statutSerie: texteOuNul(l.statut_serie),
   };
 }
 

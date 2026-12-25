@@ -34,9 +34,9 @@ const entree = (...noms: readonly ArgumentOutil[]): FicheOutil['entree'] => ({
 
 export const CATALOGUE: readonly FicheOutil[] = [
   { nom: 'place_libre', titre: 'Place libre', description: 'La place libre pour planter ou semer, en mètres ou en pains (« combien de mètres libres en E1 la semaine prochaine ? »).', entree: entree('zone', 'planche', 'quand'), acces: 'lecture' },
-  { nom: 'ce_qu_il_y_a', titre: 'Ce qu’il y a', description: 'Ce qui pousse aujourd’hui à un endroit, ou l’endroit où est une culture (« qu’est-ce qu’il y a en E1, planche 3 ? », « où sont mes tomates ? »).', entree: entree('zone', 'planche', 'culture'), acces: 'lecture' },
+  { nom: 'ce_qu_il_y_a', titre: 'Ce qu’il y a', description: 'Ce qui pousse à un endroit, aujourd’hui ou un autre jour, ou l’endroit où est une culture (« qu’est-ce qu’il y a en E1, planche 3 ? », « où sont mes tomates ? »).', entree: entree('zone', 'planche', 'culture', 'quand'), acces: 'lecture' },
   { nom: 'a_faire', titre: 'À faire', description: 'Les travaux prévus ou en retard (« qu’est-ce qu’il y a à faire aujourd’hui en serre à légumes ? »).', entree: entree('zone', 'quand'), acces: 'lecture' },
-  { nom: 'total_recolte', titre: 'Total récolté', description: 'Ce qui a déjà été récolté sur une période (« combien de fraises cette semaine ? »).', entree: entree('culture', 'quand'), acces: 'lecture' },
+  { nom: 'total_recolte', titre: 'Total récolté', description: 'Ce qui a déjà été récolté sur une période (« combien de fraises cette semaine ? », « combien de tomates récoltées en E1 en juin ? »).', entree: entree('culture', 'zone', 'planche', 'quand'), acces: 'lecture' },
   { nom: 'recolte_possible', titre: 'Récolte possible', description: 'Le délai avant récolte des traitements (« je peux récolter les tomates de E1 ? »). Ne répond jamais « oui » : au mieux, aucun délai noté.', entree: entree('culture', 'zone', 'planche', 'quand'), acces: 'lecture' },
 ];
 

@@ -38,7 +38,7 @@ export function lecteurPostgres(c: Client, fermeId: string, aujourdhui: string):
       lire(
         `SELECT e.id::text AS id, e.emplacement_id::text AS emplacement_id, e.serie_id::text AS serie_id, e.plantation_id::text AS plantation_id, e.evenement_id::text AS evenement_id,
                 e.longueur_m::float8 AS longueur_m, e.nombre_places::float8 AS nombre_places, e.position_m::float8 AS position_m,
-                e.prevu_du::text AS prevu_du, e.prevu_au::text AS prevu_au, e.reel_du::text AS reel_du, e.reel_au::text AS reel_au, ${CULTURE}, p.precision_date
+                e.prevu_du::text AS prevu_du, e.prevu_au::text AS prevu_au, e.reel_du::text AS reel_du, e.reel_au::text AS reel_au, ${CULTURE}, p.precision_date, s.statut AS statut_serie
            FROM occupation e
            LEFT JOIN serie s ON s.id = e.serie_id AND s.ferme_id = $1
            LEFT JOIN plantation p ON p.id = e.plantation_id AND p.ferme_id = $1
@@ -53,7 +53,9 @@ export function lecteurPostgres(c: Client, fermeId: string, aujourdhui: string):
            FROM campagne c JOIN plantation p ON p.id = c.plantation_id AND p.ferme_id = $1
           WHERE c.ferme_id = $1 AND c.supprime_le IS NULL AND p.supprime_le IS NULL ORDER BY c.id`,
       ),
-    realises: (serieIds) => lire(`SELECT ${MAILLON}, e.detail->>'etape' AS etape FROM evenement e WHERE e.ferme_id = $1 AND e.serie_id = ANY ($2::uuid[]) AND e.type IN ('realise', 'recolte')`, [serieIds]),
+    culturesPlacees: ({ serieIds, plantationIds }) =>
+      lire(`SELECT DISTINCT serie_id::text AS serie_id, plantation_id::text AS plantation_id FROM occupation WHERE ferme_id = $1 AND supprime_le IS NULL AND (serie_id = ANY ($2::uuid[]) OR plantation_id = ANY ($3::uuid[]))`, [serieIds, plantationIds]),
+    realises: (serieIds, recoltes) => lire(`SELECT ${MAILLON}, e.detail->>'etape' AS etape FROM evenement e WHERE e.ferme_id = $1 AND e.serie_id = ANY ($2::uuid[]) AND e.type IN ('realise', $3)`, [serieIds, recoltes ? 'recolte' : 'realise']),
     recoltes: ({ du, au }) =>
       lire(
         `SELECT ${MAILLON}, ${CULTURE}, CASE WHEN jsonb_typeof(e.detail->'quantite') = 'number' THEN (e.detail->>'quantite')::float8 END AS quantite, e.detail->>'unite' AS unite

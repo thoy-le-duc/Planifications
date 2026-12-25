@@ -63,7 +63,7 @@ describe('T143, récolte : jamais plus sûr que ce qui est noté', () => {
 
   it('kiwis sans planche notée : le traitement de la campagne compte', async () => {
     const l = lecteur({ campagnes: [{ id: 'c', plantation_id: 'pl', espece_id: 'tomate', variete_id: null }], traitements: [traitement({ emplacement_ids: '[]', campagne_id: 'c', espece_id: 'tomate' })] });
-    expect((await demander(l, 'recolte_possible', { culture: 'tomates' })).phrase).toMatch(/^Non, Tomate : pas avant le 20\/06/);
+    expect((await demander(l, 'recolte_possible', { culture: 'tomates' })).phrase).toMatch(/^Non, Tomate, toute la ferme, aujourd’hui : pas avant le 20\/06/);
   });
 
   it('un délai connu corrigé en délai illisible : l’ancien ne revient pas, le doute est dit', async () => {
@@ -73,7 +73,7 @@ describe('T143, récolte : jamais plus sûr que ce qui est noté', () => {
 
   it('sur une semaine : le premier jour encore devant nous', async () => {
     const r = await demander(lecteur({ occupations: [occupation('p1')], traitements: [traitement({ autorisee: '2026-06-12' })] }), 'recolte_possible', { culture: 'tomates', quand: 'cette semaine' });
-    expect([r.date, r.phrase]).toEqual([JOUR, 'Non, Tomate : pas avant le 12/06.']);
+    expect([r.date, r.phrase]).toEqual([JOUR, 'Non, Tomate, toute la ferme, aujourd’hui : pas avant le 12/06.']);
   });
 
   it('ni culture ni lieu : la question est reposée', async () => {
@@ -96,14 +96,14 @@ describe('T143, cultures et récoltes', () => {
   it('arrachage noté : plus « en place », et c’est dit ; bâche : nommée', async () => {
     const realises = [{ id: 'e', serie_id: 's-p1', date: '2026-06-05', horodatage: '2026-06-05T08:00:00.000Z', remplace_sorte: null, remplace_evenement_id: null, etape: 'arrachage' }];
     const r = await demander(lecteur({ occupations: [occupation('p1'), occupation('p2', { serie_id: null, evenement_id: 'b', espece_id: null })], realises }), 'ce_qu_il_y_a', { zone: 'E1' });
-    expect(r.phrase).toBe('E1 : Bâche ou couverture.');
+    expect(r.phrase).toBe('E1, aujourd’hui : Bâche ou couverture.');
     expect(r.detail.join(' ')).toMatch(/P1 : Tomate, arrachage noté le 05\/06/);
   });
 
   it('une récolte sans quantité lisible n’entre pas dans le total, et c’est dit ; 0,1 + 0,2 = 0,3', async () => {
     const recolte = (id: string, quantite: number | null): LigneOutil => ({ ...traitement({ id }), date: JOUR, quantite, unite: 'kg', espece_id: 'tomate' });
     const r = await demander(lecteur({ recoltes: [recolte('a', 0.1), recolte('b', 0.2), recolte('c', null)] }), 'total_recolte', { culture: 'tomates' });
-    expect(r.phrase).toBe('Tomate : 0,3 kg aujourd’hui.');
+    expect(r.phrase).toBe('Tomate, toute la ferme, aujourd’hui : 0,3 kg.');
     expect(r.detail.join(' ')).toMatch(/1 récolte n’a pas de quantité lisible/);
   });
 });
@@ -156,14 +156,19 @@ describe('T143, relecture : une culture qui dépasse sa fin prévue', () => {
     expect(r.phrase).toMatch(/^Non pour E1 P2/);
   });
 
-  it('arrachage noté : elle ne compte plus', async () => {
-    const r = await demander(lecteur({ occupations: [occupation('p1'), finie], traitements: [surP2], realises: [arrachage] }), 'recolte_possible', { culture: 'tomates' });
+  it('traitée puis arrachée : elle ne compte plus', async () => {
+    const r = await demander(lecteur({ occupations: [occupation('p1'), finie], traitements: [{ ...surP2, date: '2026-06-01' }], realises: [arrachage] }), 'recolte_possible', { culture: 'tomates' });
     expect(r.phrase).toMatch(/aucun délai/);
   });
 
   it('planche traitée où rien n’est noté : l’interdiction se dit', async () => {
     expect((await demander(lecteur({ traitements: [surP2] }), 'recolte_possible', { zone: 'E1' })).phrase).toMatch(/^Non\b/);
     expect((await demander(lecteur({ traitements: [surP2] }), 'recolte_possible', { zone: 'E1', culture: 'tomates' })).phrase).toMatch(/^Non\b/);
+  });
+
+  it('traitée après l’arrachage : autre chose y pousse, l’interdiction se dit', async () => {
+    const r = await demander(lecteur({ occupations: [finie], traitements: [{ ...surP2, date: '2026-06-08' }], realises: [arrachage] }), 'recolte_possible', { zone: 'E1' });
+    expect(r.phrase).toMatch(/^Non\b/);
   });
 
   it('traitement noté sur une série sans planche : dit même pour une zone, sauf si elle est ailleurs', async () => {
@@ -187,6 +192,13 @@ describe('T143, relecture : une culture qui dépasse sa fin prévue', () => {
     expect(r.phrase).toMatch(/Tomate, peut-être encore en place/);
     expect(r.phrase).not.toMatch(/rien/);
     expect((await demander(lecteur({ occupations: [finie] }), 'ce_qu_il_y_a', { culture: 'tomates' })).phrase).toMatch(/peut-être encore en place/);
+  });
+
+  it('plantée plus tôt que prévu : la place est prise dès la mise en place notée', async () => {
+    const o = occupation('p2', { prevu_du: '2026-06-20', prevu_au: '2026-09-01', longueur_m: 30 });
+    const plantee = { ...arrachage, etape: 'plantation', date: '2026-06-09' };
+    expect((await demander(lecteur({ occupations: [o], realises: [plantee] }), 'place_libre', { zone: 'E1', planche: '2' })).phrase).toMatch(/plus de place/);
+    expect((await demander(lecteur({ occupations: [o], realises: [plantee] }), 'ce_qu_il_y_a', { zone: 'E1', planche: '2' })).phrase).toMatch(/Tomate/);
   });
 
   it('pérenne arrachée : la place est libre le jour même, sans doute', async () => {
@@ -239,7 +251,7 @@ describe('T143, relecture : dates sans année', () => {
 
 describe('T143, relecture : rien de tu', () => {
   it('une interdiction connue et un second délai inconnu : les deux se disent', async () => {
-    const r = await demander(lecteur({ occupations: [occupation('p1')], traitements: [traitement({}), traitement({ id: 't2', autorisee: null, nom_produit: 'Soufre' })] }), 'recolte_possible', { zone: 'E1' });
+    const r = await demander(lecteur({ occupations: [occupation('p1')], traitements: [traitement({}), traitement({ id: 't2', autorisee: null, produit: 'y', nom_produit: 'Soufre' })] }), 'recolte_possible', { zone: 'E1' });
     expect(r.phrase).toMatch(/^Non\b.*20\/06.*autre délai inconnu/);
     expect(r.detail.join(' ')).toMatch(/Cuivre.*délai avant récolte inconnu \(Soufre/);
   });

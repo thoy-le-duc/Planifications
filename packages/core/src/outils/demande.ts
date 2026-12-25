@@ -3,7 +3,7 @@
  * ou se lit de deux façons n'est jamais remplacé par autre chose : la réponse le dit, avec deux exemples.
  */
 import { planchesDites } from '../dictee/index.ts';
-import { cleNom, designes } from '../dictee/noms.ts';
+import { cleNom, designes, motsDe } from '../dictee/noms.ts';
 import type { DateCalendaire } from '../dates/index.ts';
 import type { Emplacement } from '../domaine/index.ts';
 import { jourMois } from '../phyto/index.ts';
@@ -32,6 +32,10 @@ export interface ContexteOutil {
   readonly donneesAJour: boolean;
   /** « Dicter ici » : la planche ou la zone quand la phrase n'en dit pas. */
   readonly ici?: string | null;
+  /** Le jour où la phrase a été dite, si ce n'est pas aujourd'hui (gardée hors ligne) : « demain » s'y lit. */
+  readonly jourDicte?: string;
+  /** La phrase entière : elle peut parler d'un traitement qui n'est pas encore noté. */
+  readonly phrase?: string;
 }
 
 export interface PlanLu {
@@ -161,7 +165,7 @@ function cultureDite(dit: string, plan: PlanLu): CultureDite | string {
 /** Les mots d'une question, en planches, culture et jours ; ou la réponse qui dit ce qui n'est pas compris. */
 export function comprendre(outil: NomQuestion, args: ArgsOutil, plan: PlanLu, contexte: ContexteOutil): Demande | ReponseOutil {
   const aujourdhui = contexte.aujourdhui as DateCalendaire;
-  const periode = periodeDite(args.quand, aujourdhui, outil === 'total_recolte' ? 'passe' : 'futur');
+  const periode = periodeDite(args.quand, args.quand === undefined ? aujourdhui : (contexte.jourDicte ?? aujourdhui), outil === 'total_recolte' ? 'passe' : 'futur');
   if (periode === null) return incomprise(`Je n’ai pas compris la date « ${args.quand ?? ''} ».`, aujourdhui);
   // « Où sont mes tomates ? » se demande pour toute la ferme, même devant une planche.
   const ici = outil === 'total_recolte' || (outil === 'ce_qu_il_y_a' && args.culture !== undefined) ? null : (contexte.ici ?? null);
@@ -170,6 +174,13 @@ export function comprendre(outil: NomQuestion, args: ArgsOutil, plan: PlanLu, co
   const culture = args.culture === undefined ? null : cultureDite(args.culture, plan);
   if (typeof culture === 'string') return incomprise(culture, periode.du);
   return { lieu, culture, periode, aujourdhui };
+}
+
+/** Mots d'un traitement ; trop large plutôt que trop étroit : au pire, la réponse doute. */
+const MOTS_TRAITEMENT = /^(trait|pulver|bouilli|cuivr|cupr|soufr|sulf|phyto|fongi|insectic|herbic|acaric|desherbant|purin|savon|huile|spinosad|pyreth|neem|bacill|kaolin|glyphosate|produits?$)/;
+export function parleDeTraitement(phrase: string, produits: readonly string[]): boolean {
+  const noms = new Set(produits.flatMap(motsDe).filter((m) => m.length >= 4));
+  return motsDe(phrase).some((m) => MOTS_TRAITEMENT.test(m) || noms.has(m));
 }
 
 // ── Mots ─────────────────────────────────────────────────────────────────────────────────────
