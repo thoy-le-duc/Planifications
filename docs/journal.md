@@ -6,7 +6,8 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 
 - **Fait** : « J'ai 300 plants » : l'appli remplit les planches choisies, montre ce qui reste, « Planter à la suite » en 3D, et à la voix (T144). En production.
 - **Décidé** : Théophane accepte **une seule** relance d'une mesure de vitesse sans rapport avec le changement (règle dans `docs/boucle.md`, « Fusion »). Première relance : PR #373, `vue-3d-arbres.e2e.ts` (T137), 95e centile 8,6 ms pour 8 ; le changement tient en quatre lignes d'un autre essai.
-- **Bloquant** : `main` rouge depuis T144 pour un témoin de machine oublié dans `remplir.e2e.ts` ; correctif PR #373.
+  Deuxième relance : `main` 63bc8953 (run 51751348684), code identique à la branche passée au vert : `vue-3d-filtres.e2e.ts` 158 ms pour 150, `vue-3d-camera.e2e.ts` 760 ms pour 750.
+- **Bloquant** : rien. `main` était rouge depuis T144 pour un témoin de machine oublié dans `remplir.e2e.ts` (T153 et T144 croisés à la fusion) ; corrigé par la PR #373.
 
 ## 2026-12-25 (nuit) — La voix répond, l'arrachage, les fraises hors-sol (T154, T152, T143, T153)
 
