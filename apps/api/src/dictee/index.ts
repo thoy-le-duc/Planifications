@@ -9,7 +9,7 @@
  * Contrat : packages/core/src/dictee/test/contrat.ts.
  */
 import { analyserDate, type Id } from '@planif/core';
-import { sansArrachage, TEXTE_DICTE_MAX, verifierProposition, type FermeDictee } from '@planif/core/dictee';
+import { sansArrachage, sansSaisies, TEXTE_DICTE_MAX, verifierProposition, type FermeDictee } from '@planif/core/dictee';
 import { especesHomonymes, especesSansDoublon, planchesSurLePlan, porteurDeZone } from '@planif/core/plantation';
 import { batiment, emplacement, espece, itineraire, occupation, plantation, roleDansLaFerme, variete, zone } from '@planif/db';
 import { appelAssistant } from '@planif/db/securite';
@@ -169,7 +169,9 @@ export function routesDictee(ctx: Contexte): Hono<{ Variables: VariablesAuthenti
       ctx.journal('[dictee] reponse_illisible (hors schéma)');
       return c.json({ erreur: 'reponse_illisible' }, 502);
     }
-    const actions = gestes.has('arracher') ? proposition.actions : sansArrachage(proposition.actions);
+    const lisibles = gestes.has('arracher') ? proposition.actions : sansArrachage(proposition.actions);
+    // T143b : un téléphone d'avant garde une ligne bloquée à la place d'un traitement.
+    const actions = gestes.has('saisies') ? lisibles : sansSaisies(lisibles);
     // T143 : l'outil et ses mots seulement, le téléphone calcule la réponse. Un téléphone d'avant n'en reçoit rien.
     if (!gestes.has('questions')) return c.json({ actions });
     const { questions, incompris } = proposition;
