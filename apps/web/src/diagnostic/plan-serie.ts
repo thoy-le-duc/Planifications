@@ -8,7 +8,7 @@
  * Tout passe par la porte de @planif/sync ; ne dépend pas de l'écran de T12. Les dates viennent du
  * cœur (`calculerDatesSerie`, T02), jamais d'un calcul refait ici.
  */
-import { ajouterJours, calculerDatesSerie, estDateValide, type DateCalendaire, type DatesSerie, type ParametresDatesSerie } from '@planif/core';
+import { ajouterJours, calculerDatesSerie, estDateValide, type DateCalendaire, type DatesSerie, type Id, type ParametresDatesSerie } from '@planif/core';
 import type { OrdreEcriture, PorteDonnees } from '@planif/sync';
 import { cleHorodatageSql } from '@planif/sync/fait-unique';
 
@@ -107,7 +107,7 @@ export function brancherSectionPlanSerie(o: OptionsSectionPlanSerie): void {
   const listeOccupations = element('occupations', HTMLUListElement);
   porte.surveiller<LigneLocale>(
     {
-      sql: `SELECT o.id, o.serie_id, o.emplacement_id, o.longueur_m, o.prevu_du, o.prevu_au, o.supprime_le
+      sql: `SELECT o.id, o.serie_id, o.emplacement_id, o.longueur_m, o.prevu_du, o.prevu_au, o.reel_du, o.reel_au, o.supprime_le
             FROM occupation o JOIN serie s ON s.id = o.serie_id
             WHERE s.ferme_id = ? AND s.itineraire_id = ? ORDER BY o.id`,
       parametres: [fermeId, itineraireId],
@@ -125,6 +125,8 @@ export function brancherSectionPlanSerie(o: OptionsSectionPlanSerie): void {
               longueur: String(l.longueur_m),
               prevuDu: texteOuVide(l.prevu_du),
               prevuAu: texteOuVide(l.prevu_au),
+              reelDu: texteOuVide(l.reel_du),
+              reelAu: texteOuVide(l.reel_au),
               supprimee: l.supprime_le == null ? 'non' : 'oui',
             },
             `${String(l.longueur_m)} m du ${texteOuVide(l.prevu_du)} au ${texteOuVide(l.prevu_au)}`,
@@ -170,6 +172,7 @@ export function brancherSectionPlanSerie(o: OptionsSectionPlanSerie): void {
   /** Dernière série créée par la section, et les dates d'avant la dernière modification. */
   let derniere: string | null = null;
   let avant: EtatSerie | null = null;
+  brancherArrachage(o, () => derniere);
 
   const champ = element('debut-recolte-serie', HTMLInputElement);
   element('creation-serie', HTMLFormElement).addEventListener('submit', (evenement) => {
@@ -216,6 +219,40 @@ export function brancherSectionPlanSerie(o: OptionsSectionPlanSerie): void {
     void ecrire(ordresDates(etat), 'Annulation de la modification').then((ok) => {
       if (ok) avant = null;
     });
+  });
+}
+
+/** T157 — « Arraché » sur la première planche de la dernière série, puis son annulation : l'événement seul ; les dates réelles sont rangées par la porte et le serveur. */
+function brancherArrachage(o: OptionsSectionPlanSerie, serie: () => string | null): void {
+  let saisie: Id<'Evenement'> | null = null;
+  const noter = (annule: Id<'Evenement'> | null): void => {
+    const serieId = serie();
+    const planche = o.planches[0];
+    if (serieId === null || planche === undefined) return;
+    void o.porte
+      .saisirEvenement({
+        type: 'realise',
+        date: '2027-05-18' as DateCalendaire,
+        source: 'tap',
+        culture: { sorte: 'serie', serieId: serieId as Id<'Serie'> },
+        emplacementIds: [planche as Id<'Emplacement'>],
+        note: null,
+        photos: [],
+        remplaceEvenement: annule === null ? null : { sorte: 'annulation', evenementId: annule },
+        detail: { etape: 'arrachage', quantiteReelle: null },
+      })
+      .then((id) => {
+        saisie = annule === null ? id : null;
+      })
+      .catch((erreur: unknown) => {
+        o.afficherErreur(`Arrachage impossible : ${String(erreur)}`);
+      });
+  };
+  element('arracher-planche', HTMLButtonElement).addEventListener('click', () => {
+    noter(null);
+  });
+  element('annuler-arrachage-serie', HTMLButtonElement).addEventListener('click', () => {
+    if (saisie !== null) noter(saisie);
   });
 }
 
