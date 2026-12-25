@@ -15,7 +15,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { UniteRecolte } from '@planif/core';
 import { AutreCulture } from './AutreCulture.tsx';
-import { codesEmplacements, dateCourte, nomCulture, quantiteAvecUnite, type Culture, type CultureEnPlace, type CultureRecoltee, type DerniereRecolte } from './calculs.ts';
+import type { CultureEnPlace } from './en-place.ts';
+import { codesEmplacements, dateCourte, nomCulture, quantiteAvecUnite, type Culture, type CultureRecoltee, type DerniereRecolte } from './calculs.ts';
 import { useFocusDuDialogue } from './dialogue.ts';
 import { appuyer, quantiteDe, type Touche } from './pave.ts';
 

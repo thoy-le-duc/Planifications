@@ -57,7 +57,6 @@ import { changerMasques, deplierTout, estMasquee as estMasqueeDans, journeeEnCac
 import {
   capitale,
   ETAPES_FAITES,
-  lireEnPlace,
   lireTacheCiblee,
   nomCulture,
   quantiteAvecUnite,
@@ -71,6 +70,7 @@ import {
   type TacheJour,
 } from './calculs.ts';
 import { useFocusDuDialogue } from './dialogue.ts';
+import { lireEnPlace } from './en-place.ts';
 import { jourDuTelephone } from './jour.ts';
 import { BoutonIrrigation } from './BoutonIrrigation.tsx';
 import { BoutonFertilisation } from './BoutonFertilisation.tsx';

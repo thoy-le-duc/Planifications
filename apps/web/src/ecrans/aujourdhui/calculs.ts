@@ -39,7 +39,6 @@ import {
 import type { PorteDonnees } from '@planif/sync';
 import { CHAINES } from '@planif/sync/fait-unique';
 import { comparerSaisies, instantHorodatage } from '@planif/sync/horodatage';
-import { jourDit } from '../../ui/jour-dit.ts';
 import { cleFamille } from '../plan/calculs.ts';
 
 // ── Types ────────────────────────────────────────────────────────────────────────────────────
@@ -320,9 +319,9 @@ export function enVigueur<E extends MaillonChaine>(evenements: readonly E[]): E[
  */
 const FILTRE_SERIES_ACTIVES = `s.statut IN ('prevue', 'en_cours')`;
 /** Liste d'identifiants passée en UN paramètre (tableau JSON) : `x IN (${DANS})`. */
-const DANS = 'SELECT value FROM json_each(?)';
+export const DANS = 'SELECT value FROM json_each(?)';
 /** Tableau JSON d'identifiants, sans doublon ni vide, pour `DANS`. */
-const listeJson = (ids: Iterable<string>): string => JSON.stringify([...new Set(ids)].filter((x) => x !== ''));
+export const listeJson = (ids: Iterable<string>): string => JSON.stringify([...new Set(ids)].filter((x) => x !== ''));
 
 /**
  * Séries lues par leur id (`s.id IN (…)` : la liste JSON en paramètre, puis la ferme), l'instantané
@@ -926,7 +925,7 @@ export async function lireTacheCiblee(porte: PorteDonnees, fermeId: string, aujo
 
 // ── Calcul de la journée ─────────────────────────────────────────────────────────────────────
 
-const COLLATEUR = new Intl.Collator('fr', { numeric: true });
+export const COLLATEUR = new Intl.Collator('fr', { numeric: true });
 
 function trierEmplacements(l: EmplacementConcerne[]): EmplacementConcerne[] {
   return l.sort((a, b) => COLLATEUR.compare(a.zone, b.zone) || COLLATEUR.compare(a.code, b.code));
@@ -1021,7 +1020,7 @@ interface CampagneLue {
  * Ce que la journée tire des lignes qu'une saisie ne change pas (séries, campagnes, emplacements,
  * noms) : gardé tel quel d'une relecture incrémentale à l'autre (T13c).
  */
-interface Socle {
+export interface Socle {
   readonly aujourdhui: string;
   readonly jour: DateCalendaire;
   readonly semaine: ReturnType<typeof semaineIso>;
@@ -1042,7 +1041,7 @@ interface Socle {
 }
 
 /** Réalisés (premières dates) et interventions en vigueur, au format du semainier. */
-interface RealisesLus {
+export interface RealisesLus {
   readonly series: Map<Id<'Serie'>, Partial<Record<EtapeSerie, DateCalendaire>>>;
   readonly campagnes: Map<Id<'Campagne'>, DateCalendaire>;
   /** T157 : séries arrachées en partie : les planches qui restent à arracher. */
@@ -1298,7 +1297,7 @@ function cultureDe(socle: Socle, e: EvenementLu): CultureRecoltee | null {
 }
 
 /** T157 : après un arrachage en partie, seules les planches qui restent se récoltent. */
-function surLesPlanchesRestantes<C extends CultureRecoltee>(realises: RealisesLus, culture: C): C {
+export function surLesPlanchesRestantes<C extends CultureRecoltee>(realises: RealisesLus, culture: C): C {
   const reste = realises.aArracher.get(culture.cibleId as Id<'Serie'>);
   return reste === undefined ? culture : { ...culture, emplacements: culture.emplacements.filter((e) => reste.includes(e.id)) };
 }
@@ -1308,7 +1307,7 @@ function surLesPlanchesRestantes<C extends CultureRecoltee>(realises: RealisesLu
  * la dernière étape notée (`appliquerRealises`) ; la fin suit la seule règle de fin d'occupation
  * (`periodeOccupation`, T157) : plantée en retard, elle recule d'autant ; en avance, elle reste.
  */
-function periodeRecolte(s: SerieSemainier, r: Partial<Record<EtapeSerie, DateCalendaire>> | undefined): { readonly debut: DateCalendaire; readonly fin: DateCalendaire } {
+export function periodeRecolte(s: SerieSemainier, r: Partial<Record<EtapeSerie, DateCalendaire>> | undefined): { readonly debut: DateCalendaire; readonly fin: DateCalendaire } {
   const { miseEnPlace, finRecolte, debutRecolte } = s.datesPrevues;
   if (r === undefined) return { debut: debutRecolte, fin: finRecolte };
   const { semisPepiniere, ...autres } = r;
@@ -1340,61 +1339,8 @@ function enRecolte(socle: Socle, realises: RealisesLus, id: string): Culture | n
   return !c.arrachee && debut !== null && debut <= J && (fin === null || J <= fin) ? culture : null;
 }
 
-/** T161 : une culture de « Autre culture ». */
-export interface CultureEnPlace {
-  readonly culture: CultureRecoltee;
-  /** « Fin prévue le 7 juin, arrachage pas noté », « Plantation pas notée », ou null. */
-  readonly mention: string | null;
-}
-
-/** Ce que « Autre culture » reprend d'une journée calculée, lu seulement quand on l'ouvre. */
-const basesEnPlace = new WeakMap<Journee, { readonly socle: Socle; readonly realises: RealisesLus }>();
-
-/** Récoltées récemment d'abord, puis par zone, planche et nom. */
-function comparerEnPlace(dernieres: ReadonlyMap<string, DerniereRecolte>, a: CultureRecoltee, b: CultureRecoltee): number {
-  const da = dernieres.get(a.cibleId)?.date ?? '';
-  const db = dernieres.get(b.cibleId)?.date ?? '';
-  if (da !== db) return da < db ? 1 : -1;
-  const za = a.emplacements[0]?.zone ?? '';
-  const zb = b.emplacements[0]?.zone ?? '';
-  return (
-    Number(za === '') - Number(zb === '') ||
-    COLLATEUR.compare(za, zb) ||
-    COLLATEUR.compare(a.emplacements[0]?.code ?? '', b.emplacements[0]?.code ?? '') ||
-    COLLATEUR.compare(nomCulture(a), nomCulture(b))
-  );
-}
-
-/**
- * T161 : toutes les cultures en place ce jour. Les séries viennent de la journée (en terre et pas
- * arrachées ; plantation pas notée, dès que sa date prévue est arrivée : au champ on récolte souvent
- * sans avoir tout noté) ; ni abandonnée, ni terminée, ni supprimée. Les pérennes sont lues ici.
- */
-export async function lireEnPlace(porte: PorteDonnees, fermeId: string, journee: Journee): Promise<CultureEnPlace[]> {
-  const perennes = await lirePerennes(porte, fermeId, journee.aujourdhui);
-  const base = basesEnPlace.get(journee);
-  if (base === undefined) return [];
-  const { socle, realises } = base;
-  const J = socle.jour;
-  const liste = new Map<string, CultureEnPlace>();
-  for (const s of socle.actives) {
-    const r = realises.series.get(s.id);
-    const culture = socle.cultures.get(s.id);
-    if (culture === undefined || r?.finRecolte !== undefined) continue;
-    const notee = r?.miseEnPlace !== undefined || r?.debutRecolte !== undefined;
-    if (!notee && s.datesPrevues.miseEnPlace > J) continue;
-    const { fin } = periodeRecolte(s, r);
-    const mentions = [
-      ...(r?.miseEnPlace === undefined ? [s.mode === 'semis_direct' ? 'Semis pas noté' : 'Plantation pas notée'] : []),
-      ...(fin < J ? [`Fin prévue le ${jourDit(fin, J)}, arrachage pas noté`] : []),
-    ];
-    liste.set(s.id, { culture: surLesPlanchesRestantes(realises, culture), mention: mentions.length === 0 ? null : mentions.join(' · ') });
-  }
-  for (const c of perennes) liste.set(c.cibleId, { culture: c, mention: null });
-  // La même culture que dans les récoltes en cours : mêmes planches, donc même délai avant récolte.
-  for (const c of journee.recoltesEnCours) liste.set(c.cibleId, { culture: c, mention: liste.get(c.cibleId)?.mention ?? null });
-  return [...liste.values()].sort((a, b) => comparerEnPlace(journee.dernieresRecoltes, a.culture, b.culture));
-}
+/** T161 : ce que « Autre culture » (./en-place.ts) reprend d'une journée calculée. */
+export const basesEnPlace = new WeakMap<Journee, { readonly socle: Socle; readonly realises: RealisesLus }>();
 
 /** Ordre des récoltes en cours : espèce, premier emplacement, puis ordre de lecture. */
 function comparerRecoltes(socle: Socle, a: Culture, b: Culture): number {

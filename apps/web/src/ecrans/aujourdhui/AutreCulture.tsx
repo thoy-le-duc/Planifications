@@ -3,7 +3,8 @@
  * nom, variété, zone ou code de planche, sans accents ni casse.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { codesEmplacements, nomCulture, type CultureEnPlace, type CultureRecoltee } from './calculs.ts';
+import { codesEmplacements, nomCulture, type CultureRecoltee } from './calculs.ts';
+import type { CultureEnPlace } from './en-place.ts';
 
 /** Cartes dessinées d'un coup : une grande ferme en a des centaines en place. */
 const PAR_PAGE = 40;
