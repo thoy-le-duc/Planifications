@@ -94,12 +94,19 @@ decrireAvecBase('T143')('T143 : questions par la route de dictée', { timeout: 6
     const corps = envoye();
     expect(Object.keys(corps).sort()).toEqual(['max_tokens', 'messages', 'model', 'response_format', 'stream', 'temperature', 'thinking']);
     expect(corps.messages.map((m) => m.role)).toEqual(['system', 'user']);
-    expect(JSON.parse(corps.messages[1]?.content ?? '{}')).toEqual({
-      phrase: PHRASE,
-      zones: [{ nom: 'E1', planches: ['P1', 'P2'] }],
-      cultures: [{ espece: 'Tomate', varietes: [] }],
-    });
-    for (const interdit of ['987654', 'Produit-secret', '2026-06', 'Famille-secrete', 'Nom-de-ferme-secret', 'adresse-privee', 'Verger-voisin', 'CODE-VOISIN', ferme, moi]) expect(faux.requetes[0]?.brut, interdit).not.toContain(interdit);
+    // Les cultures de la ferme et de la bibliothèque commune (`ferme_id` nul, semée par les migrations) : elles partaient déjà avant T143.
+    const { rows: noms } = await base.pool.query<{ espece: string; varietes: string[] }>(
+      `SELECT e.nom AS espece, COALESCE(json_agg(v.nom) FILTER (WHERE v.id IS NOT NULL), '[]') AS varietes
+         FROM espece e LEFT JOIN variete v ON v.espece_id = e.id AND (v.ferme_id = $1 OR v.ferme_id IS NULL)
+        WHERE (e.ferme_id = $1 OR e.ferme_id IS NULL) GROUP BY e.id`,
+      [ferme],
+    );
+    const parNom = (l: readonly { espece: string; varietes: string[] }[]) => l.map((c) => ({ ...c, varietes: [...c.varietes].sort() })).sort((x, y) => (x.espece < y.espece ? -1 : 1));
+    const donnees = JSON.parse(corps.messages[1]?.content ?? '{}') as { phrase: string; zones: { nom: string; planches: string[] }[]; cultures: { espece: string; varietes: string[] }[] };
+    expect({ ...donnees, cultures: parNom(donnees.cultures) }).toStrictEqual({ phrase: PHRASE, zones: [{ nom: 'E1', planches: ['P1', 'P2'] }], cultures: parNom(noms) });
+    // Hors de la phrase et des noms de zones et de planches, pas un chiffre : ni quantité, ni date, ni identifiant.
+    expect(JSON.stringify(donnees.cultures)).not.toMatch(/\d/);
+    for (const interdit of ['987654', 'Produit-secret', '2010427', 'cuivre', 'recolteAutoriseeLe', '2026-06', '2026-01', 'Famille-secrete', 'Nom-de-ferme-secret', 'adresse-privee', 'Verger-voisin', 'CODE-VOISIN', ferme, moi]) expect(faux.requetes[0]?.brut, interdit).not.toContain(interdit);
     expect(faux.requetes[0]?.brut).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
   });
 
