@@ -9,6 +9,10 @@ import { CLE_SESSION } from '../src/connexion/session.ts';
 import { grandeFerme } from '../src/ecrans/aujourdhui/test/grande-ferme.ts';
 import { EMPLACEMENT, ESPECE, fermeSerie, ZONE } from '../src/ecrans/serie/test/ferme-serie.ts';
 import { ralentirCpu } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, actionTimeout: 15_000 });
 const JETON = ['{"alg":"RS256"}', '{"exp":4102444800}', 'x'].map((p) => Buffer.from(p).toString('base64url')).join('.');
