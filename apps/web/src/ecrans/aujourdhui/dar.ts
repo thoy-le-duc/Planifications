@@ -20,13 +20,20 @@ import type { PorteDonnees } from '@planif/sync';
 export interface TraitementsDar {
   readonly traitements: readonly TraitementLu[];
   readonly noms: ReadonlyMap<string, string>;
+  /**
+   * T161 : par traitement sans planche, sa plantation pérenne et toutes les campagnes de celle-ci : le
+   * délai d'un traitement de décembre court encore sur la campagne de janvier.
+   */
+  readonly soeurs?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 export const AUCUN_TRAITEMENT: TraitementsDar = { traitements: [], noms: new Map() };
 
 const COLONNES = `e.id, e.date, e.horodatage, e.emplacement_ids, e.remplace_sorte, e.remplace_evenement_id, e.serie_id, e.campagne_id,
   json_extract(e.detail, '$.produitPhytoId') AS produit, json_extract(e.detail, '$.recolteAutoriseeLe') AS autorisee,
-  p.nom_commercial AS nom`;
+  p.nom_commercial AS nom,
+  CASE WHEN e.campagne_id IS NOT NULL AND coalesce(e.emplacement_ids, '[]') = '[]' THEN (SELECT json_group_array(c.id) || char(10) || max(c.plantation_id) FROM campagne c
+    WHERE c.ferme_id = e.ferme_id AND c.plantation_id = (SELECT x.plantation_id FROM campagne x WHERE x.id = e.campagne_id)) END AS soeurs`;
 const JOINTURE = `LEFT JOIN produit_phyto p ON p.id = lower(json_extract(e.detail, '$.produitPhytoId'))`;
 
 /**
@@ -55,6 +62,7 @@ interface LigneDar {
   readonly produit: unknown;
   readonly autorisee: unknown;
   readonly nom: string | null;
+  readonly soeurs: string | null;
 }
 
 function emplacements(v: string | null): string[] {
@@ -70,7 +78,12 @@ function emplacements(v: string | null): string[] {
 function lus(lignes: readonly LigneDar[]): TraitementsDar {
   const traitements: TraitementLu[] = [];
   const noms = new Map<string, string>();
+  const soeurs = new Map<string, ReadonlySet<string>>();
   for (const l of lignes) {
+    if (l.soeurs !== null) {
+      const [campagnes = '[]', plantation = ''] = l.soeurs.split('\n');
+      soeurs.set(l.id, new Set([...emplacements(campagnes), plantation].map((x) => x.toLowerCase())));
+    }
     if (typeof l.produit !== 'string' || typeof l.autorisee !== 'string') continue;
     const produit = l.produit.toLowerCase();
     if (l.nom !== null) noms.set(produit, l.nom);
@@ -86,7 +99,7 @@ function lus(lignes: readonly LigneDar[]): TraitementsDar {
       cultureId: l.serie_id ?? l.campagne_id,
     });
   }
-  return { traitements, noms };
+  return { traitements, noms, soeurs };
 }
 
 /**
@@ -160,7 +173,9 @@ export function suivreTraitements(porte: PorteDonnees, fermeId: string, aujourdh
  * par leur code (« Récolte interdite sur T2-P07 jusqu’au… »).
  */
 export function alerteRecolte(t: TraitementsDar, emplacements: readonly { readonly id: string; readonly code: string }[], date: string, cultureId: string | null = null): string | null {
-  const i = interdictionRecolte(t.traitements, emplacements.map((e) => e.id), date, cultureId);
+  const culture = cultureId?.toLowerCase() ?? '';
+  const traitements = t.traitements.map((x) => (t.soeurs?.get(x.id)?.has(culture) === true ? { ...x, cultureId } : x));
+  const i = interdictionRecolte(traitements, emplacements.map((e) => e.id), date, cultureId);
   if (i === null) return null;
   const codes = new Map(emplacements.map((e) => [e.id.toLowerCase(), e.code]));
   const nommees = (i.planches ?? []).flatMap((p) => codes.get(p.toLowerCase()) ?? []);

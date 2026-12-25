@@ -55,7 +55,6 @@ function bandeFamille(nomFamille: string | null): BandeFamille | null {
 }
 
 /**
-/**
  * T172 : nom de la famille botanique d'une culture, pour le dessin d'une espèce qui n'en a pas.
  * À côté de la journée et non dedans : ce n'est qu'un habillage, la journée lue reste la même
  * (référence figée de T13b, grande-ferme.test.ts).
@@ -1051,7 +1050,7 @@ export interface Socle {
    */
   readonly rangs: ReadonlyMap<string, number>;
   /** T161 : culture d'une pérenne sans campagne, par planche (historique). */
-  readonly parPlanche: ReadonlyMap<string, CultureRecoltee>;
+  readonly parPlanche: ReadonlyMap<string, readonly CultureRecoltee[]>;
 }
 
 /** Réalisés (premières dates) et interventions en vigueur, au format du semainier. */
@@ -1187,8 +1186,8 @@ function socleDe(lignes: LignesJournee, aujourdhui: string): Socle {
   const rangs = new Map<string, number>();
   for (const [i, s] of actives.entries()) if (!rangs.has(s.id)) rangs.set(s.id, i);
   for (const [i, c] of listeCampagnes.entries()) if (!rangs.has(c.semainier.id)) rangs.set(c.semainier.id, actives.length + i);
-  const parPlanche = new Map<string, CultureRecoltee>();
-  for (const c of lignes.perennes ?? []) for (const e of c.emplacements) parPlanche.set(e.id.toLowerCase(), c);
+  const parPlanche = new Map<string, CultureRecoltee[]>();
+  for (const c of lignes.perennes ?? []) for (const e of c.emplacements) ajouterA(parPlanche, e.id.toLowerCase(), c);
   return { aujourdhui, jour: J, semaine: semaineIso(J), cultures, series, campagnes, actives, listeCampagnes, rangs, parPlanche };
 }
 
@@ -1304,11 +1303,8 @@ function inserer<T>(liste: T[], x: T, avant: (a: T, b: T) => boolean): void {
 function cultureDe(socle: Socle, e: EvenementLu): CultureRecoltee | null {
   const id = e.serieId ?? e.campagneId;
   if (id !== null) return socle.cultures.get(id) ?? null;
-  for (const p of e.planches ?? []) {
-    const c = socle.parPlanche.get(p.toLowerCase());
-    if (c !== undefined) return c;
-  }
-  return null;
+  const trouvees = (e.planches ?? []).flatMap((p) => socle.parPlanche.get(p.toLowerCase()) ?? []);
+  return new Set(trouvees.map((c) => c.especeId)).size === 1 ? (trouvees[0] ?? null) : null;
 }
 
 /** T157 : après un arrachage en partie, seules les planches qui restent se récoltent. */

@@ -9,6 +9,8 @@
  * Les événements lus sont ceux en vigueur (vue `evenements_en_vigueur`) : une récolte ou un
  * traitement annulé, ou sa chaîne, n'y est jamais.
  */
+import { completerRecoltes, sansCulture } from '@planif/core/outils';
+import { lecteurPostgres } from './lecteur-outils.ts';
 import { datesTravailPrevu, validerTravauxPrevus, type DateCalendaire, type DatesSerie, type ModeItineraire } from '@planif/core';
 import type pg from 'pg';
 import { listeCandidats, pageDeCandidats, trierEmplacements, type EmplacementCandidat, type ListeCandidats, type ZoneCandidate } from './candidats.ts';
@@ -190,7 +192,24 @@ export async function lireRecoltes(c: Client, fermeId: string, du: string, au: s
       LIMIT $4 OFFSET $5`,
     [fermeId, du, au, LIMITE, decalage],
   );
-  return rows.map(sansNuls);
+  return (await nommerSansCulture(c, fermeId, rows)).map(sansNuls);
+}
+
+/**
+ * T161 : une récolte sans série ni campagne (pérenne sans campagne) : l'espèce de la pérenne de ses
+ * planches, par la règle du cœur (la même qu'à la voix) ; sinon c'est dit, jamais deviné.
+ */
+async function nommerSansCulture(c: Client, fermeId: string, lignes: readonly Ligne[]): Promise<Ligne[]> {
+  const aNommer = lignes.filter((l) => sansCulture({ serie_id: l.serie_id as string | null, campagne_id: l.campagne_id as string | null }));
+  if (aNommer.length === 0) return [...lignes];
+  const completees = await completerRecoltes(
+    aNommer.map((l) => ({ id: l.id as string, date: l.date as string, emplacement_ids: JSON.stringify(l.emplacement_ids ?? []) })),
+    lecteurPostgres(c, fermeId, ''),
+  );
+  const { rows } = await c.query<{ id: string; nom: string }>(`SELECT id::text AS id, nom FROM espece WHERE ferme_id = $1 OR ferme_id IS NULL`, [fermeId]);
+  const noms = new Map(rows.map((e) => [e.id, e.nom]));
+  const par = new Map(completees.map((l) => [l.id, noms.get(String(l.espece_id ?? ''))]));
+  return lignes.map((l) => (par.has(l.id as string) ? { ...l, espece: par.get(l.id as string) ?? 'sans culture reconnue' } : l));
 }
 
 // ── traitements_en_cours ────────────────────────────────────────────────────────────────────

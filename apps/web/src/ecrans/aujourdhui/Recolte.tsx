@@ -37,7 +37,7 @@ export interface ProprietesRecolte {
   readonly recoltesEnCours: readonly Culture[];
   readonly dernieres: ReadonlyMap<string, DerniereRecolte>;
   /** T161 : toutes les cultures en place, pour « Autre culture ». */
-  readonly enPlace?: () => Promise<readonly CultureEnPlace[]>;
+  readonly enPlace: () => Promise<readonly CultureEnPlace[]>;
   /** `note` : l'avertissement d'une récolte confirmée sous délai avant récolte (T52), sinon null. */
   readonly surValider: (culture: CultureRecoltee, quantite: number, unite: UniteRecolte, note: string | null) => void;
   /** T52 : alerte de délai avant récolte de la culture (« Récolte interdite jusqu’au… »), ou null. */
@@ -112,7 +112,7 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
   const [texte, setTexte] = useState('');
   /** T161 : « Autre culture » demandée ; sans récolte en cours, la liste s'ouvre directement. */
   const [autre, setAutre] = useState(false);
-  const autres = enPlace !== undefined && culture === null && !enAttente && (autre || recoltesEnCours.length === 0);
+  const autres = culture === null && !enAttente && (autre || recoltesEnCours.length === 0);
   const retour = useRef<HTMLButtonElement>(null);
   const garderFocus = useFocusDuDialogue();
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
@@ -274,11 +274,9 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
                 </li>
               ))}
             </ul>
-            {enPlace !== undefined && (
-              <button type="button" className="auj-autre" onClick={() => { setAutre(true); }}>
-                Autre culture
-              </button>
-            )}
+            <button type="button" className="auj-autre" onClick={() => { setAutre(true); }}>
+              Autre culture
+            </button>
             </>
           )
         ) : (

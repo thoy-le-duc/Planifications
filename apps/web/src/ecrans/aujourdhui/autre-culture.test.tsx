@@ -248,8 +248,8 @@ describe('règles 2 et 3 : « Autre culture »', () => {
     await rendre();
     await ouvrirAutre();
     const vus = autresIds();
-    for (const c of [S.retard, S.avance, S.finie, S.pasNotee, SERIE.tomate, SERIE.batavia, CAMPAGNE.fraise, CAMPAGNE.asperge, KIWI]) expect(vus).toContain(c);
-    for (const c of [S.pepiniere, S.arrachee, S.abandonnee, S.supprimee, KIWI_ARRACHE, SERIE.courgette, SERIE.poireau, SERIE.radis]) expect(vus).not.toContain(c);
+    for (const c of [S.retard, S.avance, S.finie, S.pasNotee, SERIE.tomate, CAMPAGNE.fraise, CAMPAGNE.asperge, KIWI]) expect(vus).toContain(c);
+    for (const c of [S.pepiniere, S.arrachee, S.abandonnee, S.supprimee, KIWI_ARRACHE, SERIE.courgette, SERIE.poireau, SERIE.radis, SERIE.batavia]) expect(vus).not.toContain(c);
     expect(new Set(vus).size).toBe(vus.length);
   });
 
