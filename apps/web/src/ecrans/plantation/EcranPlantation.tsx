@@ -11,7 +11,7 @@ import type { PorteDonnees } from '@planif/sync';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
 import { comparerNoms, libelleCulture, type Bibliotheque } from '../serie/calculs.ts';
 import { lireBibliotheque } from '../serie/donnees.ts';
-import { conflitsPlantation, ERREURS_CHOIX, lieuPlantation, nonPlacees, phraseNonPlacees, plantationAEcrire } from './calculs.ts';
+import { conflitsPlantation, ERREURS_CHOIX, lieuPlantation, nonPlacees, peutEtreEncore, phraseNonPlacees, plantationAEcrire } from './calculs.ts';
 import { ChampDate } from './ChampDate.tsx';
 import { Codes } from './Codes.tsx';
 import { lirePlantables, type DonneesPlantation } from './donnees.ts';
@@ -243,6 +243,7 @@ function Formulaire({ lu: { bib, plantables }, jour, depart, message, occupe, su
   const ids = choix?.ok === true ? (choix.groupes[0] ?? []) : [];
   const retenues = ids.flatMap((id) => siennes.find((p) => p.id === id) ?? []);
   const enCause = choix?.ok === false ? choix.planches.flatMap((id) => siennes.find((p) => p.id === id)?.code ?? []) : [];
+  const encore = date === null ? [] : peutEtreEncore(retenues, date.datePlantation, jour);
   const conflits = date === null ? [] : conflitsPlantation(retenues, date.datePlantation, date.precisionDate, jour);
   const pasPlacees = nonPlacees(retenues);
 
@@ -423,6 +424,12 @@ function Formulaire({ lu: { bib, plantables }, jour, depart, message, occupe, su
           <p data-testid="planches-retenues" className="plantation-lieu">
             {retenues.length === 0 ? 'Aucune planche choisie.' : <Codes texte={lieu} />}
           </p>
+          {encore.length > 0 && (
+            <p data-testid="encore-occupee" className="serie-aide">
+              {encore.slice(0, 4).join(' ; ')}
+              {encore.length > 4 && ` ; et ${String(encore.length - 4)} autres`}. À vérifier sur place.
+            </p>
+          )}
           {conflits.length > 0 && (
             <p data-testid="conflits-plantation" className="serie-erreur">
               {conflits.join(' ')}

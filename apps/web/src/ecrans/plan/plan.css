@@ -300,6 +300,21 @@
   box-shadow: inset 0 0 0 1px var(--couleur-surface);
 }
 
+/* T157 : « peut-être encore occupée » : la fin n'est pas sûre, le bord droit est ouvert et porte un point d'interrogation. */
+.barre-a-verifier {
+  border-right: 6px dotted var(--couleur-orange);
+}
+
+.barre-a-verifier:not(.barre-etroite)::after {
+  content: '?';
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--couleur-surface);
+  color: var(--couleur-texte-orange);
+  font-size: 15px;
+}
+
 /* Barre étroite (quelques jours) : sans marge intérieure ni texte, la largeur dessinée reste
    celle de ses dates (bordure comprise). */
 .barre-etroite {
@@ -430,6 +445,52 @@
   font-size: 15px;
 }
 
+/* T157 : arrachage noté (date, annulation), et ce qui n'est pas sûr. */
+.plan-arrachage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-s);
+}
+
+.plan-arrachage label {
+  font-size: 14px;
+  color: var(--couleur-secondaire);
+}
+
+.plan-arrachage input {
+  min-height: 52px;
+  padding: 0 14px;
+  border: 2px solid var(--couleur-foret);
+  border-radius: var(--rayon-etiquette);
+  background: var(--couleur-surface);
+  color: var(--couleur-encre);
+  font: inherit;
+  font-size: 18px;
+}
+
+.plan-arrachage p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.plan-detail .plan-arrache {
+  background: var(--couleur-foret);
+  color: var(--couleur-surface);
+}
+
+.plan-encore {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 6px solid var(--couleur-orange);
+}
+
+.plan-encore strong {
+  color: var(--couleur-texte-orange);
+}
+
 /* T142 : confirmer la suppression d'une plantation, planches nommées. */
 /* T154 : « Corriger » et « Arracher » côte à côte. */
 .plan-gerer {
@@ -493,6 +554,11 @@
   height: 12px;
   border-radius: 3px;
   background: var(--bande);
+}
+
+.plan-legende .plan-legende-a-verifier {
+  border-right: 5px dotted var(--couleur-orange);
+  --bande: var(--couleur-secondaire);
 }
 
 .plan-legende .plan-legende-prevu {

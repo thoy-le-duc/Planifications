@@ -6,7 +6,7 @@
 import { ajouterJours, estDateValide, lundiDeSemaine, semaineIso, type DateCalendaire } from '../dates/index.ts';
 import type { CategorieIntervention, DatesPrevuesSerie, Id, ModeItineraire, TailleSerie } from '../domaine/index.ts';
 import type { EtapeSerie } from '../planification/dates-serie.ts';
-import { resteAArracher } from '../planification/occupations-reelles.ts';
+import { listesArrachees, resteAArracher } from '../planification/occupations-reelles.ts';
 import { semainier, type CampagneSemainier, type EmplacementConcerne, type InterventionRealisee, type SerieSemainier, type TacheSemainier } from '../planification/semainier.ts';
 import { validerTravauxPrevus } from '../saisies/travaux.ts';
 import { nombreOuNul, texte, texteOuNul, type LigneOutil, type LignesTaches } from './donnees.ts';
@@ -47,26 +47,6 @@ function emplacementsPar(occupations: readonly LigneOutil[], cle: 'serie_id' | '
     par.set(id, siens);
   }
   return (id) => [...(par.get(id)?.values() ?? [])];
-}
-
-/**
- * T157 : les planches de chaque arrachage en vigueur d'une série, telles que la base les agrège : un tableau
- * JSON de listes (en texte JSON, ou déjà lues) et de nuls. Absent ou illisible : une saisie sans planche.
- */
-export function listesArrachees(v: unknown): readonly (readonly string[])[] {
-  const lire = (x: unknown): unknown => {
-    try {
-      return typeof x === 'string' ? (JSON.parse(x) as unknown) : x;
-    } catch {
-      return null;
-    }
-  };
-  const listes = lire(v);
-  if (!Array.isArray(listes)) return [[]];
-  return listes.map((x: unknown) => {
-    const l = lire(x);
-    return Array.isArray(l) ? l.filter((id): id is string => typeof id === 'string') : [];
-  });
 }
 
 /** Les tâches de la période, et celles en retard si aujourd'hui en fait partie, dans l'ordre du semainier. */

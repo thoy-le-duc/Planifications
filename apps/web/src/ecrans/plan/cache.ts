@@ -17,6 +17,11 @@
  * relectures commencent à au moins ESPACEMENT_RELECTURES_MS d'écart, une seule à la fois, et un
  * changement arrivé pendant l'une en relance une après elle (la dernière voit le dernier
  * changement).
+ *
+ * T157 : le plan dépend aussi du journal (plantée, arrachée : `occupationsReelles`), qui change à chaque
+ * saisie. Quand lui seul a changé, lui seul est relu, et si rien de ce que le plan y regarde n'a bougé (une
+ * récolte ordinaire), le plan reste le même objet et personne n'est prévenu. Aucun écran ouvert : rien n'est
+ * relu après la saisie ; le plan gardé est montré à la prochaine ouverture, et le journal relu aussitôt.
  */
 import type { PorteDonnees } from '@planif/sync';
 import {
@@ -26,6 +31,7 @@ import {
   SANS_DECOUPE,
   lireDebutDePlan,
   lireDonneesPlan,
+  relireJournal,
   saisonParDefaut,
   type DecoupeDebut,
   type DonneesDebutDePlan,
@@ -34,8 +40,10 @@ import {
   type SaisonPlan,
 } from './calculs.ts';
 
+/** Tables qui font relire toute la ferme. */
+const TABLES_DE_LA_FERME = ['saison', 'zone', 'batiment', 'chemin', 'arbre', 'surface_plan', 'emplacement', 'occupation', 'serie', 'plantation', 'espece', 'variete', 'famille'] as const;
 /** Tables dont le plan dépend : toutes celles que ./calculs.ts lit (tables-du-plan.test.ts le vérifie). */
-const TABLES_DU_PLAN = ['saison', 'zone', 'batiment', 'chemin', 'arbre', 'surface_plan', 'emplacement', 'occupation', 'serie', 'plantation', 'espece', 'variete', 'famille'] as const;
+const TABLES_DU_PLAN = [...TABLES_DE_LA_FERME, 'evenement'] as const;
 
 /** Emplacements lus pour le début du plan : de quoi remplir la vue d'un téléphone. */
 export const EMPLACEMENTS_DU_DEBUT = 12;
@@ -71,6 +79,10 @@ interface CacheFerme {
   ancien: DonneesPlan | null;
   /** Changement pas encore relu. */
   sale: boolean;
+  /** T157 : ce changement (ou l'un d'eux) touche autre chose que le journal. */
+  fermeChangee: boolean;
+  /** T157 : le journal a changé depuis la lecture de `debut` et `tout`. */
+  journalPerime: boolean;
   /** Premier et dernier changement pas encore relus (performance.now). */
   premierChangement: number;
   dernierChangement: number;
@@ -121,6 +133,8 @@ function cacheDe(porte: PorteDonnees, fermeId: string): CacheFerme {
       tout: null,
       ancien: null,
       sale: false,
+      fermeChangee: false,
+      journalPerime: false,
       premierChangement: 0,
       dernierChangement: 0,
       enRelecture: false,
@@ -133,19 +147,27 @@ function cacheDe(porte: PorteDonnees, fermeId: string): CacheFerme {
     cache = neuf;
     parFerme.set(fermeId, neuf);
     // Premier appel tout de suite (rien n'a changé) : ignoré ; ensuite, chaque changement fait
-    // relire la ferme (regroupé, voir planifierRelecture).
-    let premier = true;
-    porte.surveiller({ sql: 'SELECT 1 AS temoin', tables: TABLES_DU_PLAN }, () => {
-      if (premier) {
-        premier = false;
-        return;
-      }
-      const maintenant = performance.now();
-      if (!neuf.sale) neuf.premierChangement = maintenant;
-      neuf.sale = true;
-      neuf.dernierChangement = maintenant;
-      planifierRelecture(porte, fermeId, neuf);
+    // relire (regroupé, voir planifierRelecture). Deux surveillances : la première dit que plus que le
+    // journal a changé ; arrivée après l'autre, elle relance une relecture entière.
+    const suivre = (tables: readonly string[], noter: () => void) => {
+      let premier = true;
+      porte.surveiller({ sql: 'SELECT 1 AS temoin', tables }, () => {
+        if (premier) {
+          premier = false;
+          return;
+        }
+        noter();
+        const maintenant = performance.now();
+        if (!neuf.sale) neuf.premierChangement = maintenant;
+        neuf.sale = true;
+        neuf.dernierChangement = maintenant;
+        planifierRelecture(porte, fermeId, neuf);
+      });
+    };
+    suivre(TABLES_DE_LA_FERME, () => {
+      neuf.fermeChangee = true;
     });
+    suivre(TABLES_DU_PLAN, () => undefined);
   }
   return cache;
 }
@@ -172,6 +194,13 @@ function planifierRelecture(porte: PorteDonnees, fermeId: string, cache: CacheFe
 function relire(porte: PorteDonnees, fermeId: string, cache: CacheFerme): void {
   cache.sale = false;
   cache.derniere = performance.now();
+  if (!cache.fermeChangee) {
+    cache.journalPerime = true;
+    if (cache.abonnes.size > 0) void relireLeJournal(porte, fermeId, cache);
+    return;
+  }
+  cache.fermeChangee = false;
+  cache.journalPerime = false;
   // Ce qui était lu est périmé ; la ferme entière déjà lue reste montrable jusqu'à la relecture.
   cache.ancien = cache.tout?.valeur ?? cache.ancien;
   cache.saisons = null;
@@ -193,6 +222,50 @@ function relire(porte: PorteDonnees, fermeId: string, cache: CacheFerme): void {
       cache.enRelecture = false;
       planifierRelecture(porte, fermeId, cache);
     });
+}
+
+/** La même lecture, avec le journal d'aujourd'hui ; le même objet s'il n'a rien changé. L'ancienne valeur reste montrable d'ici là. */
+function rafraichir<T extends DonneesPlan>(porte: PorteDonnees, fermeId: string, avant: Entree<T>, toute: boolean, oublier: (e: Entree<T>) => void): Entree<T> {
+  const e = retenir(async () => {
+    const donnees = await avant.promesse;
+    const journal = await relireJournal(porte, fermeId, donnees, toute);
+    return journal.cle === donnees.journal?.cle ? donnees : { ...donnees, journal };
+  }, oublier);
+  e.valeur = avant.valeur;
+  return e;
+}
+
+/** T157 : met à jour le journal de ce qui est déjà lu, s'il a changé depuis. */
+function rafraichirJournal(porte: PorteDonnees, fermeId: string, cache: CacheFerme): void {
+  if (!cache.journalPerime) return;
+  cache.journalPerime = false;
+  // Le début ne sert plus une fois la ferme entière lue : relu avec elle, il coûterait pour rien.
+  if (cache.tout !== null) {
+    cache.debut = null;
+    cache.tout = rafraichir(porte, fermeId, cache.tout, true, (x) => {
+      if (cache.tout === x) cache.tout = null;
+    });
+  } else if (cache.debut !== null) {
+    cache.debut = rafraichir(porte, fermeId, cache.debut, false, (x) => {
+      if (cache.debut === x) cache.debut = null;
+    });
+  }
+}
+
+/** Un écran est ouvert : le journal seul est relu ; les abonnés ne sont prévenus que si le plan change. */
+async function relireLeJournal(porte: PorteDonnees, fermeId: string, cache: CacheFerme): Promise<void> {
+  const avant = cache.tout?.valeur ?? cache.debut?.valeur ?? cache.ancien;
+  cache.enRelecture = true;
+  try {
+    rafraichirJournal(porte, fermeId, cache);
+    const apres = await (cache.tout ?? cache.debut)?.promesse;
+    if (apres !== undefined && apres !== avant) for (const rappel of [...cache.abonnes]) rappel();
+  } catch (erreur) {
+    console.error('Plan illisible après une saisie', erreur);
+  } finally {
+    cache.enRelecture = false;
+    planifierRelecture(porte, fermeId, cache);
+  }
 }
 
 /**
@@ -217,6 +290,7 @@ export function saisonsEnCache(porte: PorteDonnees, fermeId: string): SaisonPlan
 
 function lireDebut(porte: PorteDonnees, fermeId: string, lecteur: PorteDonnees = porte, decoupe?: () => DecoupeDebut): Promise<DonneesDebutDePlan> {
   const cache = cacheDe(porte, fermeId);
+  rafraichirJournal(porte, fermeId, cache);
   const e =
     cache.debut ??
     retenir(
@@ -231,6 +305,7 @@ function lireDebut(porte: PorteDonnees, fermeId: string, lecteur: PorteDonnees =
 
 function lireTout(porte: PorteDonnees, fermeId: string): Promise<DonneesPlan> {
   const cache = cacheDe(porte, fermeId);
+  rafraichirJournal(porte, fermeId, cache);
   const e =
     cache.tout ??
     retenir(
@@ -304,6 +379,8 @@ export function planEnCache(porte: PorteDonnees, fermeId: string, saison: Saison
 export function surChangement(porte: PorteDonnees, fermeId: string, rappel: () => void): () => void {
   const cache = cacheDe(porte, fermeId);
   cache.abonnes.add(rappel);
+  // T157 : une saisie depuis la dernière fois : le plan gardé se montre, le journal se relit.
+  if (cache.journalPerime && !cache.enRelecture) void relireLeJournal(porte, fermeId, cache);
   return () => {
     cache.abonnes.delete(rappel);
   };

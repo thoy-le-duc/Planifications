@@ -97,6 +97,8 @@ const chargerFormulaire = () => import('../serie/index.ts');
 const FormulaireSerie = lazy(chargerFormulaire);
 /** T142 : saisie d'une culture pérenne, chargée à la demande. */
 const EcranPlantation = lazy(() => import('../plantation/index.ts'));
+/** T157 : dater ou annuler un arrachage noté. */
+const ArrachageNote = lazy(() => import('./ArrachageNote.tsx').then((m) => ({ default: m.ArrachageNote })));
 const SupprimerPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.SupprimerPlantation })));
 const GererPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.GererPlantation })));
 type ActionPlantation = 'corriger' | 'arracher' | 'annuler-arrachage' | 'dater-arrachage';
@@ -244,9 +246,10 @@ function Barre({ ligne, barre, surBarre }: { readonly ligne: LigneEmplacementPla
       data-etat={barre.etat}
       data-famille={barre.cleFamille ?? ''}
       data-conflit={barre.enConflit ? 'oui' : undefined}
-      className={`barre barre-${barre.etat} famille-${barre.cleFamille ?? 'neutre'}${barre.enConflit ? ' barre-conflit' : ''}${etroite ? ' barre-etroite' : ''}`}
+      data-a-verifier={barre.aVerifier === true ? 'oui' : undefined}
+      className={`barre barre-${barre.etat} famille-${barre.cleFamille ?? 'neutre'}${barre.enConflit ? ' barre-conflit' : ''}${barre.aVerifier === true ? ' barre-a-verifier' : ''}${etroite ? ' barre-etroite' : ''}`}
       style={style}
-      aria-label={`${barre.libelle}, ${etat}${barre.enConflit ? ', en conflit' : ''}`}
+      aria-label={`${barre.libelle}, ${etat}${barre.enConflit ? ', en conflit' : ''}${barre.aVerifier === true ? ', peut-être encore en place' : ''}`}
       onClick={() => {
         surBarre(ligne, barre);
       }}
@@ -379,6 +382,8 @@ interface ProprietesDetailSerie {
   readonly surModifier: ((serieId: string) => void) | null;
   /** T154 : corriger ou arracher une plantation, défaire ou redater son arrachage ; null en lecture seule. */
   readonly surGerer: ((barre: BarrePlan, action: ActionPlantation) => void) | null;
+  /** T157 : « Arraché ? », et la correction d'un arrachage noté ; null en lecture seule. */
+  readonly arrachage: { readonly aujourdhui: string; readonly surArracher: (ligne: LigneEmplacementPlan, barre: BarrePlan) => void; readonly note: (ligne: LigneEmplacementPlan, barre: BarrePlan) => ReactNode } | null;
   /** T142 : confirmer « Supprimer cette plantation » ; null en lecture seule. */
   readonly confirmerSuppression: ((barre: BarrePlan, surGarder: () => void) => ReactNode) | null;
 }
@@ -387,7 +392,7 @@ interface ProprietesDetailSerie {
  * Détail d'une barre. Une série se modifie (T12, « Modifier la série ») ; une plantation (T142 : saisie
  * par « Culture pérenne ») se corrige, s'arrache (T154) ou se supprime ; une couverture reste en lecture seule.
  */
-function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, confirmerSuppression }: ProprietesDetailSerie) {
+function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, arrachage, confirmerSuppression }: ProprietesDetailSerie) {
   const conflits = ligne.conflits.filter((c) => c.occupations.includes(barre.occupationId));
   const nature = barre.serieId !== null ? 'Série' : barre.plantationId !== null ? 'Plantation' : 'Couverture';
   const serieId = barre.serieId;
@@ -457,15 +462,29 @@ function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, confirmer
     );
   const actions =
     serieId === null || surModifier === null ? suppression : (
-      <button
-        type="button"
-        className="plan-modifier"
-        onClick={() => {
-          surModifier(serieId);
-        }}
-      >
-        Modifier la série
-      </button>
+      <>
+        {arrachage !== null && barre.arracheeLe === undefined && barre.du <= arrachage.aujourdhui && (
+          <button
+            type="button"
+            className="plan-modifier plan-arrache"
+            onClick={() => {
+              arrachage.surArracher(ligne, barre);
+            }}
+          >
+            Arraché ?
+          </button>
+        )}
+        {arrachage !== null && barre.arrachageId !== undefined && arrachage.note(ligne, barre)}
+        <button
+          type="button"
+          className="plan-modifier"
+          onClick={() => {
+            surModifier(serieId);
+          }}
+        >
+          Modifier la série
+        </button>
+      </>
     );
   return (
     <Feuille titre={barre.plantationId === null ? 'Détail de la série' : 'Détail de la plantation'} surFermer={surFermer} actions={actions}>
@@ -480,6 +499,7 @@ function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, confirmer
           <dd>
             du {dateLisible(barre.du)}
             {barre.au === null ? ', sans fin' : ` au ${dateLisible(barre.au)}`}
+            {barre.arracheeLe !== undefined && ', jour de l’arrachage'}
           </dd>
         ) : (
           <dd>
@@ -487,7 +507,25 @@ function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, confirmer
             {barre.au !== null && `, arrachée le ${dateLisible(barre.au)}`}
           </dd>
         )}
+        {barre.prevu !== undefined && (
+          <>
+            <dt>Prévu</dt>
+            <dd>
+              du {dateLisible(barre.prevu.du)} au {dateLisible(barre.prevu.au)}
+            </dd>
+          </>
+        )}
       </dl>
+      {barre.aVerifier === true && (
+        <p data-testid="encore-occupee" className="plan-encore">
+          <strong>Planche peut-être encore occupée</strong>
+          <span>
+            {barre.arracheeLe === undefined
+              ? `La fin prévue est passée et aucun arrachage n’est noté. ${barre.serieId !== null && arrachage !== null ? 'Si la planche est vide, touchez « Arraché ? ».' : ''}`
+              : 'Une récolte est notée après l’arrachage : corrigez la date de l’un ou de l’autre.'}
+          </span>
+        </p>
+      )}
       {conflits.length > 0 && (
         <ul className="plan-detail-conflits">
           {conflits.map((c) => (
@@ -560,7 +598,8 @@ const EnteteSemaines = memo(function EnteteSemaines({
   );
 });
 
-const Legende = memo(function Legende() {
+/** `aVerifier` : planches de la saison qu'une culture finie occupe peut-être encore (T157). */
+const Legende = memo(function Legende({ aVerifier }: { readonly aVerifier: number }) {
   return (
     <ul className="plan-legende" aria-label="Légende">
       {LEGENDE.map(([cle, nom]) => (
@@ -573,6 +612,12 @@ const Legende = memo(function Legende() {
         <i className="plan-legende-prevu" />
         Prévu
       </li>
+      {aVerifier > 0 && (
+        <li data-testid="legende-a-verifier">
+          <i className="plan-legende-a-verifier" />
+          Arrachage pas noté : {aVerifier > 1 ? `${String(aVerifier)} planches` : '1 planche'} peut-être encore occupée{aVerifier > 1 && 's'}
+        </li>
+      )}
     </ul>
   );
 });
@@ -1067,6 +1112,29 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const ouvrirPlantation = useCallback(() => {
     setPlantation(true);
   }, []);
+  /** T157 : « Arraché ? » : un tap, daté du jour, dix secondes pour annuler ; la date se corrige ensuite dans le détail. */
+  const arracher = useCallback(
+    (p: { readonly serieId: string; readonly plancheId: string; readonly code: string; readonly libelle: string }) => {
+      if (porte === null) return;
+      setEchecAnnulation(null);
+      import('./arrachage-serie.ts')
+        .then((m) => m.arracherPlanche(porte, fermeId, aujourdhui(), p))
+        .then(
+          (note) => {
+            if (note === null) setEchecAnnulation({ titre: 'Déjà noté', texte: `${p.libelle} · ${p.code} : l’arrachage était déjà noté.` });
+            else {
+              numeroAnnulable.current++;
+              setAnnulable({ ...note, numero: numeroAnnulable.current });
+            }
+          },
+          (erreur: unknown) => {
+            console.error('Arrachage non noté', erreur);
+            setEchecAnnulation({ titre: 'Rien n’a été noté', texte: `${p.libelle} · ${p.code} : réessayez.` });
+          },
+        );
+    },
+    [porte, fermeId, aujourdhui],
+  );
   const nouvelleSerie = useCallback(() => {
     setFormulaire({ sorte: 'creation', ...(saisonId === null ? {} : { saisonId }) });
   }, [saisonId]);
@@ -1106,7 +1174,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
         setEchecAnnulation({
           titre: 'Annulation impossible',
           // Avec un titre à elle : une plantation, sans historique à l'écran.
-          texte: phraseDUnite(erreur) ?? (a.titre === undefined ? `${a.texte} reste enregistrée telle quelle. Réessaie depuis l’historique de la série.` : `${a.texte} : rien n’a été défait, la plantation a pu changer depuis. Touchez-la dans Planches pour la corriger.`),
+          texte: phraseDUnite(erreur) ?? (a.titre === undefined ? `${a.texte} reste enregistrée telle quelle. Réessaie depuis l’historique de la série.` : `${a.texte} : rien n’a été défait. Touchez la culture dans Planches pour la corriger.`),
         });
       },
     );
@@ -1217,6 +1285,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const zonesPlan = useMemo(() => (plan === null ? null : zonesDuPlan(plan.lignes)), [plan]);
   // Plan complet seulement (comme le surtitre) : la carte ne change pas à l'arrivée de la suite.
   const alerte = useMemo(() => (plan === null || lu?.complet !== true ? null : alerteRetard(plan.lignes, jour)), [plan, lu, jour]);
+  const planchesAVerifier = useMemo(() => (plan === null || lu?.complet !== true ? 0 : plan.lignes.filter((l) => l.sorte === 'emplacement' && (l.encore !== undefined || l.barres.some((b) => b.aVerifier === true))).length), [plan, lu]);
   const zoneVue = Math.max(0, zonesPlan?.zoneDeLigne[vue.premiere] ?? 0);
   const indexTouchee = touchee === null ? -1 : (zonesPlan?.zones.findIndex((z) => z.id === touchee.zoneId) ?? -1);
   const zoneActive = indexTouchee >= 0 ? indexTouchee : zoneVue;
@@ -1239,6 +1308,24 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const gerer = (barre: BarrePlan, action: ActionPlantation): void => {
     if (barre.plantationId !== null) setAGerer({ plantationId: barre.plantationId, action });
   };
+  const arrachage: ProprietesDetailSerie['arrachage'] =
+    porte === null || lectureSeule
+      ? null
+      : {
+          aujourdhui: aujourdhui(),
+          surArracher: (ligne, barre) => {
+            if (barre.serieId === null) return;
+            fermerDetail();
+            arracher({ serieId: barre.serieId, plancheId: ligne.id, code: ligne.code, libelle: barre.libelle });
+          },
+          note: (ligne, barre) =>
+            barre.arrachageId !== undefined &&
+            barre.arracheeLe !== undefined && (
+              <Suspense fallback={null}>
+                <ArrachageNote key={barre.arrachageId} porte={porte} fermeId={fermeId} aujourdhui={aujourdhui()} plancheId={ligne.id} arrachageId={barre.arrachageId} date={barre.arracheeLe} depuis={barre.du} surFait={fermerDetail} />
+              </Suspense>
+            ),
+        };
   /** T142 : la confirmation nomme les planches (chargée à la demande) ; null en lecture seule. */
   const confirmerSuppression =
     porte === null || lectureSeule
@@ -1370,7 +1457,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           {repli3d}
         </p>
       )}
-      {en3d && porte !== null && <vue3d.Vue plan={plan} surRetour={fermer3d} surEchec={echec3d} gerant={gerant} surModifierPlan={modifierPlan} porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} rangement={rangement} surPlanter={gerant && !lectureSeule ? planterIci : undefined} surDicter={surDicter === undefined ? undefined : dicterIci} aMontrer={aMontrer} temps={temps3d} {...(surFermerRangement === undefined ? {} : { surFermerRangement })} />}
+      {en3d && porte !== null && <vue3d.Vue plan={plan} surRetour={fermer3d} surEchec={echec3d} gerant={gerant} surModifierPlan={modifierPlan} porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} rangement={rangement} surPlanter={gerant && !lectureSeule ? planterIci : undefined} surArracher={lectureSeule ? undefined : arracher} surDicter={surDicter === undefined ? undefined : dicterIci} aMontrer={aMontrer} temps={temps3d} {...(surFermerRangement === undefined ? {} : { surFermerRangement })} />}
       {EditeurPlacement !== null && utilisateurId !== undefined && porte !== null && (
         <EditeurPlacement
           key={fermeId}
@@ -1423,7 +1510,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       </div>
       {!en3d && (
         <div className="plan-bas">
-          <Legende />
+          <Legende aVerifier={planchesAVerifier} />
           {/* T142 : hors de la barre d'outils, qui tient sur une ligne au téléphone (T50) ; dedans sous 380 px, où elle en prend deux. */}
           <button
             type="button"
@@ -1436,7 +1523,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
         </div>
       )}
       {!en3d && alerte !== null && <CarteAlerte alerte={alerte} aujourdhui={jour} surOuvrir={surAlerte} />}
-      {detailSerie !== null && <DetailSerie ligne={detailSerie.ligne} barre={detailSerie.barre} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} surGerer={lectureSeule ? null : gerer} confirmerSuppression={confirmerSuppression} />}
+      {detailSerie !== null && <DetailSerie ligne={detailSerie.ligne} barre={detailSerie.barre} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} surGerer={lectureSeule ? null : gerer} arrachage={arrachage} confirmerSuppression={confirmerSuppression} />}
       {detail?.sorte === 'conflits' && <DetailConflits ligne={detail.ligne} surFermer={fermerDetail} />}
       {formulaire !== null && porte !== null && (
         <Suspense fallback={null}>

@@ -7,7 +7,7 @@ import { ajouterJours } from '../dates/index.ts';
 import { DAR_MAX_JOURS } from '../phyto/index.ts';
 import { CATALOGUE, lireQuestion, type FicheOutil, type NomQuestion } from './catalogue.ts';
 import { comprendre, incomprise, lirePlan, type ContexteOutil, type Demande, type PlanLu, type ReponseOutil } from './demande.ts';
-import { listeTextes, texte, texteOuNul, type LecteurOutils, type LigneOutil } from './donnees.ts';
+import { listeTextes, texte, type LecteurOutils, type LigneOutil } from './donnees.ts';
 import { aFaire, ceQuIlYA, placeLibreDite, recolteDite, totalRecolte, type DonneesOutils } from './reponses.ts';
 
 export { placeLibre, type PlaceLibre } from '../planification/place-libre.ts';

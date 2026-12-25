@@ -35,6 +35,7 @@ import {
 } from '@planif/core';
 import { avecDensiteNotee, lirePlantsNotes } from '@planif/core/remplissage';
 import { metresEnCause, NOMS_CONFLITS } from '../plan/calculs.ts';
+import { encoreSur } from './encore.ts';
 import { calculerRemplissage, lirePlants, type DensiteSaisie, type RemplissageCalcule } from './remplissage.ts';
 
 // ── Bibliothèque lue (./donnees.ts) ──────────────────────────────────────────────────────────
@@ -377,6 +378,12 @@ export interface ConflitAffiche {
   readonly texte: string;
 }
 
+/** T157 : une planche choisie où une culture finie est peut-être encore ; un avertissement, pas un conflit. */
+export interface EncoreAffiche {
+  readonly emplacementId: string;
+  readonly texte: string;
+}
+
 export interface AlerteAffichee {
   readonly niveau: 'rouge' | 'orange';
   readonly emplacementId: string;
@@ -399,6 +406,7 @@ export interface Calcul {
   readonly besoins: readonly BesoinAffiche[];
   readonly conflits: readonly ConflitAffiche[];
   readonly alertes: readonly AlerteAffichee[];
+  readonly aVerifier: readonly EncoreAffiche[];
   /** Saison qui contient la mise en place, ou null. */
   readonly saisonId: string | null;
   /** Ce qui manque pour enregistrer, ou null si tout est là. */
@@ -645,6 +653,7 @@ export function calculer(ctx: ContexteCalcul, s: Saisie): Calcul {
 
   const conflits: ConflitAffiche[] = [];
   const alertes: AlerteAffichee[] = [];
+  const aVerifier: EncoreAffiche[] = [];
   const positions = choisis.map(({ e }) => e.positionM ?? null);
   if (d !== null) {
     const annee = Number(d.miseEnPlace.slice(0, 4));
@@ -666,6 +675,10 @@ export function calculer(ctx: ContexteCalcul, s: Saisie): Calcul {
         // Nouvelle place déjà prise : le conflit se dit, la position ne s'écrit pas : jamais un tronçon posé sur un autre.
         if (ctx.exclure.size === 0 && siens.some((c) => c.sorte === 'chevauchement')) positions[i] = null;
         conflits.push(...siens.filter((c) => !conflits.some((x) => x.texte === c.texte)));
+      }
+      if (!vues.has(planche.id)) {
+        const texte = encoreSur(planche.code, occupantsDe(ctx, planche.id), { du: d.miseEnPlace, au: d.finRecolte }, d.miseEnPlace);
+        if (texte !== null) aVerifier.push({ emplacementId: planche.id, texte });
       }
       if (s.culture !== null && !vues.has(planche.id)) alertes.push(...alertesSur(ctx, s.culture, planche, annee));
       vues.add(planche.id);
@@ -710,6 +723,7 @@ export function calculer(ctx: ContexteCalcul, s: Saisie): Calcul {
     besoins: listeBesoins,
     conflits,
     alertes,
+    aVerifier,
     saisonId: saison?.id ?? null,
     manque,
     places: choisis.map(({ e }, i) => ({ id: e.id, quantite: quantites[i] ?? 0, positionM: positions[i] ?? null })),

@@ -7,6 +7,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
 import type { Plan } from '../plan/calculs.ts';
+import { pourquoiEncore } from '../serie/encore.ts';
 import { lireBesoinsSerie, type BesoinsDeSerie } from '../serie/besoins-serie.ts';
 import { dateCourte, nombreLisible, semaineDe } from '../serie/calculs.ts';
 import { contenuFiche, premierCreneau, type CultureFiche } from './fiche-planche.ts';
@@ -38,6 +39,8 @@ export interface ProprietesFichePlanche {
   readonly occupationId: string | null;
   readonly stade?: StadeAffiche | null | undefined;
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
+  /** T157 : « Arraché ? » en un tap, sur cette planche seule. */
+  readonly surArracher?: ((p: { readonly serieId: string; readonly plancheId: string; readonly code: string; readonly libelle: string }) => void) | undefined;
   /** T105 : « Dicter ici » : l'onglet Dicter, avec cette planche. */
   readonly surDicter?: ((emplacementId: string) => void) | undefined;
   /** T152 : déclarer la planche hors-sol ; donné au gérant seul. */
@@ -134,7 +137,7 @@ async function lireGouttiere(porte: PorteDonnees, plan: Plan, plancheId: string)
   return l === undefined ? null : { plancheId, declaree: l.sorte === 'gouttiere', malComptee: l.mal_comptee === 1, fraises: l.fraises === 1 };
 }
 
-export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surDicter, surDeclarerHorsSol, surFermer, surVoirDePres, prendreFocus = false }: ProprietesFichePlanche) {
+export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surArracher, surDicter, surDeclarerHorsSol, surFermer, surVoirDePres, prendreFocus = false }: ProprietesFichePlanche) {
   const contenu = contenuFiche(plan, plancheId, semaine, occupationId);
   // Les cultures à prévoir : toutes celles encore prévues sur la planche, une fois par série.
   const aPrevoir = new Map<string, string>();
@@ -199,7 +202,10 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
   }, [prendreFocus, plancheId]);
 
   if (contenu === null) return null;
-  const { actuelle, suivante, aussi } = contenu;
+  const { actuelle, suivante, aussi, encore } = contenu;
+  // T157 : ce qui pousse là, ou y est peut-être encore : arraché aujourd'hui ?
+  const jour = jourDuTelephone();
+  const arrachables = [...new Map([encore, actuelle, ...aussi].flatMap((c) => (c?.serieId != null && c.arracheeLe === undefined && c.du <= jour ? [[c.serieId, { serieId: c.serieId, libelle: c.libelle }] as const] : []))).values()];
   const plantation = actuelle?.plantationId;
   const etat = stade == null || actuelle?.occupationId !== occupationId ? null : ((stade.recolte.apresCueillette === true ? 'Cueillies, ça rougit' : RECOLTES[stade.recolte.phase]) ?? STADES[stade.stade] ?? null);
   const lundi = plan.semaines[semaine]?.lundi;
@@ -259,8 +265,13 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
       <div className="fiche-corps">
         {actuelle === null ? (
           <p data-testid="fiche-libre" className="fiche-libre">
-            <strong>Libre</strong>
-            <span>{suivante === null ? 'Rien de prévu jusqu’à la fin de la saison' : `jusqu’au ${quand(suivante.du, annee)}`}</span>
+            <strong>{encore === undefined ? 'Libre' : 'Peut-être encore occupée'}</strong>
+            {encore !== undefined && (
+              <span data-testid="fiche-encore">
+                {encore.libelle} : {pourquoiEncore(encore, jour)}
+              </span>
+            )}
+            <span>{suivante === null ? 'Rien de prévu jusqu’à la fin de la saison' : `${encore === undefined ? 'jusqu’au' : 'Rien de prévu jusqu’au'} ${quand(suivante.du, annee)}`}</span>
           </p>
         ) : (
           <p data-testid="fiche-culture" className="fiche-culture">
@@ -276,6 +287,23 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
           </p>
         )}
         <SuitePlanche porte={porte} plan={plan} plancheId={plancheId} semaine={semaine} surPlanter={surPlanter} />
+        {surArracher !== undefined && arrachables.length > 0 && (
+          <div className="fiche-actions fiche-plantation">
+            {arrachables.map((c) => (
+              <button
+                key={c.serieId}
+                type="button"
+                data-testid="fiche-arracher"
+                className="fiche-dicter"
+                onClick={() => {
+                  surArracher({ ...c, plancheId, code: contenu.code });
+                }}
+              >
+                {arrachables.length > 1 ? `${c.libelle} : arraché ?` : 'Arraché ?'}
+              </button>
+            ))}
+          </div>
+        )}
         {plantation !== undefined && (
           <div className="fiche-actions fiche-plantation">
             {(['corriger', 'arracher'] as const).map((action) =>

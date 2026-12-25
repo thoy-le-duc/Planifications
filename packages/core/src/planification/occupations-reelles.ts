@@ -42,6 +42,7 @@ export interface DemandeOccupationsReelles {
 }
 
 interface Note {
+  readonly id: string;
   readonly date: DateCalendaire;
   readonly planches: readonly string[];
 }
@@ -66,7 +67,7 @@ function notesParSerie(journal: readonly SaisieDeCulture[]): ReadonlyMap<string,
       const cle = `${fermeId}|${s.serieId}`;
       const n = notes.get(cle) ?? { poses: [], arrachages: [], recoltes: [] };
       notes.set(cle, n);
-      (s.type === 'recolte' ? n.recoltes : s.etape === 'arrachage' ? n.arrachages : n.poses).push({ date: s.date, planches: s.emplacementIds });
+      (s.type === 'recolte' ? n.recoltes : s.etape === 'arrachage' ? n.arrachages : n.poses).push({ id: s.id, date: s.date, planches: s.emplacementIds });
     }
   }
   return notes;
@@ -75,11 +76,12 @@ function notesParSerie(journal: readonly SaisieDeCulture[]): ReadonlyMap<string,
 const vise = (n: Note, planche: string): boolean => n.planches.includes(planche) || n.planches.some((p) => p.toLowerCase() === planche.toLowerCase());
 const viseOuToutes = (n: Note, planche: string): boolean => n.planches.length === 0 || vise(n, planche);
 
-function premiere(notes: readonly Note[], garder: (n: Note) => boolean): DateCalendaire | null {
-  let date: DateCalendaire | null = null;
-  for (const n of notes) if ((date === null || n.date < date) && garder(n)) date = n.date;
-  return date;
+function premiereNote(notes: readonly Note[], garder: (n: Note) => boolean): Note | null {
+  let premiere: Note | null = null;
+  for (const n of notes) if ((premiere === null || n.date < premiere.date || (n.date === premiere.date && n.id < premiere.id)) && garder(n)) premiere = n;
+  return premiere;
 }
+const premiere = (notes: readonly Note[], garder: (n: Note) => boolean): DateCalendaire | null => premiereNote(notes, garder)?.date ?? null;
 
 /**
  * Une récolte datée d'après l'arrachage de `planche` contredit-elle cet arrachage ? Non, si elle a pu venir
@@ -105,17 +107,19 @@ function lireOccupation(o: Occupation, notes: NotesDeSerie | undefined, aujourdh
   const debut = pose ?? plusTot(premiere(poses, () => true)) ?? (recolte === null ? null : (plusTot(recolte) ?? o.prevuDu));
   const enTerre = pose !== null || recolte !== null;
 
-  const arracheeLe = premiere(arrachages, (n) => vise(n, planche) && (pose === null || n.date >= pose));
-  if (arracheeLe !== null) {
+  const arrachage = premiereNote(arrachages, (n) => vise(n, planche) && (pose === null || n.date >= pose));
+  if (arrachage !== null) {
+    const arracheeLe = arrachage.date;
     const du = debut !== null && debut <= arracheeLe ? debut : o.prevuDu < arracheeLe ? o.prevuDu : arracheeLe;
     const doute = !close && notes !== undefined && recoltes.some((r) => contredit(r, planche, arracheeLe, notes));
-    return { occupation: { ...o, reel: { du, au: arracheeLe }, arracheeLe, ...(doute ? { aVerifier: true as const } : {}) }, enTerre: true };
+    return { occupation: { ...o, reel: { du, au: arracheeLe }, arracheeLe, arrachageId: arrachage.id, ...(doute ? { aVerifier: true as const } : {}) }, enTerre: true };
   }
-  const retard = debut !== null && estDateValide(o.prevuDu) && estDateValide(o.prevuAu) ? ecartEnJours(o.prevuDu, debut) : 0;
+  // Une date réelle déjà portée par l'occupation (import) ne déplace pas la fin prévue, elle non plus réécrite.
+  const retard = o.reel === null && debut !== null && estDateValide(o.prevuDu) && estDateValide(o.prevuAu) ? ecartEnJours(o.prevuDu, debut) : 0;
   const fin = retard > 0 ? ajouterJours(o.prevuAu, retard) : o.prevuAu;
   const doute = !close && (fin <= aujourdhui || arrachages.some((n) => viseOuToutes(n, planche)));
   if (debut === null && !doute) return { occupation: o, enTerre };
-  return { occupation: { ...o, reel: debut === null ? o.reel : { du: debut, au: retard > 0 ? fin : null }, ...(doute ? { aVerifier: true as const } : {}) }, enTerre };
+  return { occupation: { ...o, reel: debut === null || o.reel !== null ? o.reel : { du: debut, au: retard > 0 ? fin : null }, ...(doute ? { aVerifier: true as const } : {}) }, enTerre };
 }
 
 /** Ce que prend une occupation, en centimètres ou en pains. */
@@ -182,4 +186,24 @@ export function resteAArracher(planches: readonly string[], listes: readonly (re
   if (listes.some((l) => l.length === 0)) return [];
   const faites = new Set(listes.flat().map((id) => id.toLowerCase()));
   return planches.filter((id) => !faites.has(id.toLowerCase()));
+}
+
+/**
+ * T157 : les planches de chaque arrachage en vigueur d'une série, telles que la base les agrège : un tableau
+ * JSON de listes (en texte JSON, ou déjà lues) et de nuls. Absent ou illisible : une saisie sans planche.
+ */
+export function listesArrachees(v: unknown): readonly (readonly string[])[] {
+  const lire = (x: unknown): unknown => {
+    try {
+      return typeof x === 'string' ? (JSON.parse(x) as unknown) : x;
+    } catch {
+      return null;
+    }
+  };
+  const listes = lire(v);
+  if (!Array.isArray(listes)) return [[]];
+  return listes.map((x: unknown) => {
+    const l = lire(x);
+    return Array.isArray(l) ? l.filter((id): id is string => typeof id === 'string') : [];
+  });
 }

@@ -1,0 +1,84 @@
+/**
+ * T157 — « Arraché ? » depuis Planches et la fiche 3D : l'arrachage d'UNE planche d'une série, par les
+ * écritures d'Aujourd'hui (T13), mêmes règles, même journal, même annulation. Chargé au tap.
+ */
+import type { Id } from '@planif/core';
+import type { PorteDonnees } from '@planif/sync';
+import type { Culture } from '../aujourdhui/calculs.ts';
+import { annulerSaisie, changerDate, DejaFait, evenementDuJournal, marquerFait, SaisiePlusEnVigueur, type ContexteEcriture } from '../aujourdhui/ecritures.ts';
+
+export interface PlancheDeSerie {
+  readonly serieId: string;
+  readonly plancheId: string;
+  readonly code: string;
+  readonly libelle: string;
+}
+/** Ce que le bandeau d'annulation montre et défait. */
+export interface ArrachageNote {
+  readonly titre: string;
+  readonly texte: string;
+  readonly annuler: () => Promise<string | null>;
+}
+
+const contexte = (porte: PorteDonnees, fermeId: string, aujourdhui: string): ContexteEcriture => ({ porte, fermeId, aujourdhui });
+
+/** L'écriture d'un réalisé ne regarde que la série et la planche. */
+const cultureDe = ({ serieId, plancheId, code, libelle }: PlancheDeSerie): Culture => ({
+  cible: { sorte: 'serie', serieId: serieId as Id<'Serie'> },
+  cibleId: serieId,
+  especeId: '',
+  varieteId: null,
+  espece: libelle,
+  variete: null,
+  unite: 'kg',
+  famille: null,
+  emplacements: [{ id: plancheId as Id<'Emplacement'>, code, zone: '' }],
+});
+
+async function defaire(ctx: ContexteEcriture, id: string): Promise<string | null> {
+  const ev = await evenementDuJournal(ctx, id);
+  try {
+    if (ev !== null) await annulerSaisie(ctx, ev);
+  } catch (e) {
+    // Déjà annulé, ici ou sur un autre téléphone : c'est ce qui était demandé.
+    if (!(e instanceof SaisiePlusEnVigueur)) throw e;
+  }
+  return null;
+}
+
+/** Un tap : arrachée aujourd'hui. Null : c'était déjà noté (autre téléphone, autre onglet), rien n'est écrit. */
+export async function arracherPlanche(porte: PorteDonnees, fermeId: string, aujourdhui: string, p: PlancheDeSerie): Promise<ArrachageNote | null> {
+  const ctx = contexte(porte, fermeId, aujourdhui);
+  try {
+    const id = await marquerFait(ctx, cultureDe(p), 'arrachage');
+    return { titre: 'Arrachage noté', texte: `${p.libelle} · ${p.code} · aujourd’hui`, annuler: () => defaire(ctx, id) };
+  } catch (e) {
+    if (e instanceof DejaFait) return null;
+    throw e;
+  }
+}
+
+/** Les autres planches que la même saisie note arrachées : la corriger ou l'annuler les touche aussi. */
+export async function autresPlanches(porte: PorteDonnees, fermeId: string, arrachageId: string, plancheId: string): Promise<readonly string[]> {
+  const lignes = await porte.lire<{ readonly code: string }>(
+    'SELECT code FROM emplacement WHERE ferme_id = ?1 AND id <> ?3 AND id IN (SELECT value FROM json_each((SELECT emplacement_ids FROM evenement WHERE id = ?2 AND ferme_id = ?1))) ORDER BY code',
+    [fermeId, arrachageId, plancheId],
+  );
+  return lignes.map((l) => l.code);
+}
+
+export const annulerArrachage = (porte: PorteDonnees, fermeId: string, aujourdhui: string, arrachageId: string): Promise<string | null> => defaire(contexte(porte, fermeId, aujourdhui), arrachageId);
+
+/** Une correction de la même saisie, à une autre date ; faux : elle a changé entre-temps, rien n'est écrit. */
+export async function daterArrachage(porte: PorteDonnees, fermeId: string, aujourdhui: string, arrachageId: string, date: string): Promise<boolean> {
+  const ctx = contexte(porte, fermeId, aujourdhui);
+  const ev = await evenementDuJournal(ctx, arrachageId);
+  if (ev === null) return false;
+  try {
+    await changerDate(ctx, ev, date);
+    return true;
+  } catch (e) {
+    if (e instanceof SaisiePlusEnVigueur) return false;
+    throw e;
+  }
+}

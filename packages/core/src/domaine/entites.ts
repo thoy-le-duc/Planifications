@@ -530,6 +530,8 @@ export interface Occupation extends LigneDeFerme<'Occupation'> {
   readonly saisieLe?: DateCalendaire;
   /** T157, posé par `occupationsReelles`, jamais écrit : arrachage noté au journal pour cette planche. */
   readonly arracheeLe?: DateCalendaire;
+  /** T157 : la saisie qui le dit, pour la corriger ou l'annuler. */
+  readonly arrachageId?: string;
   /** T157, de même : « peut-être encore occupée » ; sa fin n'est pas sûre. */
   readonly aVerifier?: true;
 }

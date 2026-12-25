@@ -5,6 +5,7 @@
 import { DATE_SANS_FIN, detecterConflits, periodeOccupation, type DateCalendaire, type Id, type Occupation } from '@planif/core';
 import { dateEnClair, type DatePlantation, type DemandePlantation, type ErreurChoix, type PlaceDePlantation, type PrecisionDatePlantation } from '@planif/core/plantation';
 import { NOMS_CONFLITS } from '../plan/calculs.ts';
+import { encoreSur } from '../serie/encore.ts';
 import type { PlancheAPlanter } from './donnees.ts';
 
 /** Pourquoi « les 3 à droite » ne se compte pas. */
@@ -73,6 +74,10 @@ export function placeReprise(planches: readonly PlancheAPlanter[], plantationId:
     return reprises.length === 0 ? [] : [`${p.code} : ${reprises.map((o) => `${o.libelle}, dès le ${dateEnClair(periodeOccupation(o.occupation).du, 'jour')}`).join(' ; ')}`];
   });
 }
+
+/** T157 : les planches retenues où une culture finie est peut-être encore. Un avertissement, pas un conflit. */
+export const peutEtreEncore = (planches: readonly PlancheAPlanter[], date: string, aujourdhui: string): string[] =>
+  planches.flatMap((p) => encoreSur(p.code, p.occupations, { du: date, au: DATE_SANS_FIN }, aujourdhui) ?? []);
 
 export const nonPlacees = (planches: readonly PlancheAPlanter[]): readonly string[] => planches.filter((p) => p.surPlan === null).map((p) => p.code);
 
