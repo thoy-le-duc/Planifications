@@ -55,7 +55,7 @@ describe('T143b : produit inconnu', () => {
 
 describe('T143b : la culture et ses planches', () => {
   it('« planches 1 à 4 » alors que la culture n’est que sur deux : les autres sont dites non comptées', async () => {
-    await dicter(b, 'tomates planches 1 à 4', { ...COMPLET, planches: ['1', '2', '3', '4'] });
+    await dicter(b, 'tomates planches 1 à 4, bouillie bordelaise, 2 kilos hectare, mildiou', { ...COMPLET, planches: ['1', '2', '3', '4'] });
     expect(texte(b.ligne())).toMatch(/Rien de cette culture sur P3, P4/);
     expect(champ('Surface traitée (m²)', b.ligne()).value).toBe('48');
     await b.noter();
@@ -77,20 +77,20 @@ describe('T143b : la culture et ses planches', () => {
 
   it('une surface dite pour deux cultures n’est attribuée à aucune', async () => {
     const commun = { ...COMPLET, espece: null, zone: null, surface: 500 };
-    await dicter(b, '500 m² de bouillie sur E1 et fraises', { ...commun, zone: 'E1' }, { ...commun, espece: 'fraises' });
+    await dicter(b, '500 m² sur E1 et fraises, bouillie bordelaise, 2 kilos hectare, mildiou', { ...commun, zone: 'E1' }, { ...commun, espece: 'fraises' });
     expect([problemes(b, 0), problemes(b, 1)]).toEqual([['surface_manquante'], ['surface_manquante']]);
     expect(texte(b.ligne())).toContain('500 m² pour plusieurs cultures');
   });
 
   it('zone inconnue : la culture se choisit parmi celles en place, rien n’est retenu seul', async () => {
-    await dicter(b, 'tomates en E9', { ...COMPLET, zone: 'E9' });
+    await dicter(b, 'tomates en E9, bouillie bordelaise, 2 kilos hectare, mildiou', { ...COMPLET, zone: 'E9' });
     expect(problemes(b)).toEqual(['zone_inconnue']);
     await remplir(liste('Culture traitée', b.ligne()), S.sTomate);
     expect([problemes(b), champ('Surface traitée (m²)', b.ligne()).value]).toEqual([[], '48']);
   });
 
   it('un autre jour : les cultures de ce jour-là, relues ; avant la plantation, il n’y en a pas', async () => {
-    await dicter(b, 'tomates', COMPLET);
+    await dicter(b, 'tomates de E1, bouillie bordelaise, 2 kilos hectare, mildiou', COMPLET);
     await toucher(bouton('Corriger', b.ligne()));
     await remplir(champ('Jour', b.ligne()), '2026-09-28');
     await attendre(() => problemes(b).length === 0, 'cultures du 28 lues');
@@ -105,7 +105,10 @@ describe('T143b : la culture et ses planches', () => {
 
 describe('T143b : une plantation pérenne sans campagne', () => {
   it('traitée sur ses planches : le registre nomme la culture, la récolte de ses planches est arrêtée', async () => {
-    await b.proposer(action({ type: 'traiter', especeId: ESPECE.fraise, varieteId: null, emplacementIds: [EMPLACEMENT.t2p03], mots: { produit: 'bouillie bordelaise', dose: 2, doseUnite: 'kg/ha', surface: null, cible: 'oïdium', operateur: null } }));
+    b.reponse = { ok: true, actions: [action({ type: 'traiter', especeId: ESPECE.fraise, varieteId: null, emplacementIds: [EMPLACEMENT.t2p03], mots: { produit: 'bouillie bordelaise', dose: 2, doseUnite: 'kg/ha', surface: null, cible: 'oïdium', operateur: null } })] };
+    await b.monter();
+    await b.dicter('bouillie bordelaise sur les fraises T2-P03, 2 kilos hectare, oïdium');
+    await attendre(() => b.lignes().length === 1, 'proposition');
     expect(problemes(b)).toEqual([]);
     await b.noter();
     expect(ecrits(b)[0]).toMatchObject({ serie_id: null, campagne_id: null, emplacement_ids: [EMPLACEMENT.t2p03] });
@@ -115,7 +118,7 @@ describe('T143b : une plantation pérenne sans campagne', () => {
   });
 
   it('« les fraises », sans lieu : la série suivie, et la vieille plantation dite, à ajouter', async () => {
-    await dicter(b, 'traité les fraises', { ...COMPLET, zone: null, espece: 'fraises' });
+    await dicter(b, 'traité les fraises, bouillie bordelaise, 2 kilos hectare, mildiou', { ...COMPLET, zone: null, espece: 'fraises' });
     expect(b.lignes()).toHaveLength(1);
     expect(texte(b.ligne())).toMatch(/Aussi en place, pas compté : Fraise \(T2-P03\)/);
     await toucher(bouton('Ajouter une culture traitée', b.ligne()));
@@ -130,13 +133,13 @@ describe('T143b : une plantation pérenne sans campagne', () => {
 
 describe('T143b : le délai avant récolte et la phrase entière', () => {
   it('une récolte dictée avec le traitement est arrêtée par son délai', async () => {
-    await dicter(b, 'traité puis récolté 5 kg', COMPLET, { type: 'recolter', espece: 'tomate', zone: 'E1', planches: ['1'], quantite: 5, unite: 'kg', decalageJours: 0, temps: 'passe' });
+    await dicter(b, 'traité les tomates de E1 planche 1, bouillie bordelaise, 2 kilos hectare, mildiou, puis récolté 5 kg', COMPLET, { type: 'recolter', espece: 'tomate', zone: 'E1', planches: ['1'], quantite: 5, unite: 'kg', decalageJours: 0, temps: 'passe' });
     expect(problemes(b, 1)).toEqual(['recolte_interdite']);
     expect(b.bloque()).toBe(true);
   });
 
   it('sans délai, le doute sur la récolte prévue est dit ; à zéro jour aussi', async () => {
-    await dicter(b, 'tomates', COMPLET);
+    await dicter(b, 'tomates de E1, bouillie bordelaise, 2 kilos hectare, mildiou', COMPLET);
     await remplir(champ('Délai avant récolte (jours)', b.ligne()), '');
     expect(problemes(b)).toEqual(['dar_manquant']);
     expect(texte(b.ligne())).toContain('impossible de dire si elle reste permise');
@@ -152,7 +155,7 @@ describe('T143b : le délai avant récolte et la phrase entière', () => {
   });
 
   it('« Paul a traité » : l’opérateur se note ; un produit dit pour un désherbage est signalé', async () => {
-    await dicter(b, 'Paul a traité', { ...COMPLET, operateur: 'Paul' }, { type: 'fait', zone: 'E1', tache: 'désherbage', produit: 'vinaigre', temps: 'passe' });
+    await dicter(b, 'Paul a traité les tomates de E1, bouillie bordelaise, 2 kilos hectare, mildiou, et désherbé au vinaigre', { ...COMPLET, operateur: 'Paul' }, { type: 'fait', zone: 'E1', tache: 'désherbage', produit: 'vinaigre', temps: 'passe' });
     expect(champ('Opérateur', b.ligne()).value).toBe('Paul');
     expect(texte(b.ligne(1))).toContain('pas noté avec ce geste : vinaigre');
     await toucher(bouton('Retirer', b.ligne(1)));
@@ -164,7 +167,7 @@ describe('T143b : le délai avant récolte et la phrase entière', () => {
 describe('T143b : annuler', () => {
   it('un des deux traitements a été annulé au registre entre-temps : seul l’autre l’est', async () => {
     const kilos = { ...COMPLET, espece: null };
-    await dicter(b, 'E1 et fraises', kilos, { ...kilos, zone: null, espece: 'fraises' });
+    await dicter(b, 'E1 et fraises, bouillie bordelaise, 2 kilos hectare, mildiou', kilos, { ...kilos, zone: null, espece: 'fraises' });
     await b.noter();
     const [premier] = b.evenements();
     await act(async () => {

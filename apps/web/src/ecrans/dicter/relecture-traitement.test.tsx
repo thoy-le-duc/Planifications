@@ -49,7 +49,7 @@ describe('T143b : un mélange, un produit par ligne', () => {
   });
 
   it('choisir « lequel exactement ? » ne fait pas disparaître l’autre', async () => {
-    await dicter(b, 'traité avec bouillie sulfocalcique et bouillie bordelaise, 2 kilos hectare', { ...T, produit: 'bouillie' });
+    await dicter(b, 'traité avec bouillie sulfocalcique et bouillie bordelaise, 2 kilos hectare, mildiou', { ...T, produit: 'bouillie' });
     await remplir(liste('Produit', b.ligne()), S.sulfo);
     expect(ecart()).toContain('Bouillie bordelaise RSR');
     expect(b.bloque()).toBe(true);
@@ -58,9 +58,9 @@ describe('T143b : un mélange, un produit par ligne', () => {
   });
 
   it('le délai d’un traitement déjà au registre compte aussi', async () => {
-    await dicter(b, 'bouillie bordelaise 2 kilos hectare', { ...T, produit: 'bouillie bordelaise RSR' });
+    await dicter(b, 'bouillie bordelaise RSR 2 kilos hectare, mildiou', { ...T, produit: 'bouillie bordelaise RSR' });
     await b.noter();
-    await dicter(b, 'Success 4, 2 kilos hectare', T);
+    await dicter(b, 'Success 4, 2 kilos hectare, mildiou', T);
     expect(texte(b.ligne())).toContain('Récolte permise à partir du 21/10');
   });
 });
@@ -72,13 +72,14 @@ describe('T143b : la quantité comprise est comparée à la phrase', () => {
     ['Success 4, 2 kilos et demi, mildiou', { dose: 2, doseUnite: 'kg' }],
     ['Success 4, 2 kilos 5, mildiou', { dose: 2, doseUnite: 'kg' }],
     ['Success 4, 200 grammes, mildiou', { dose: 200, doseUnite: 'kg' }],
-    ['Success 4, 2 kilos sur un demi-hectare de 0,5 hectare', { dose: 2, doseUnite: 'kg', surface: 0.5 }],
-  ])('« %s » rendu %o : bloqué jusqu’à confirmation', async (phrase, p) => {
+    ['Success 4, 2 kilos sur 0,5 hectare, mildiou', { dose: 2, doseUnite: 'kg', surface: 0.5 }],
+  ])('« %s » rendu %o : ce qui n’est pas dit est vide, à remplir', async (phrase, p) => {
+    // Décision du chef : une valeur qui ne se retrouve pas dans la phrase n'est pas préremplie ; plus d'avis à confirmer.
     await dicter(b, phrase, { ...T, ...p });
-    expect(b.un('a-verifier')).not.toBeNull();
+    expect(problemes(b).some((x) => ['dose_manquante', 'unite_manquante', 'surface_manquante'].includes(x))).toBe(true);
+    expect([champ('Dose', b.ligne()).value, champ('Unité', b.ligne()).value, champ('Surface traitée (m²)', b.ligne()).value]).toContain('');
+    expect(texte(b.ligne())).toContain('Pas entendu dans la phrase, à remplir');
     expect(b.bloque()).toBe(true);
-    await verifie();
-    expect([b.un('a-verifier'), b.bloque()]).toEqual([null, false]);
   });
 
   it('« 30 g/L » bien rendu : gardé tel quel, jamais réparti entre deux cultures', async () => {
@@ -89,14 +90,15 @@ describe('T143b : la quantité comprise est comparée à la phrase', () => {
     expect(detail().dose).toEqual({ valeur: 30, unite: 'g/L' });
   });
 
-  it('corriger la dose à la main suffit', async () => {
+  it('remplir la dose et l’unité à la main suffit', async () => {
     await dicter(b, 'Success 4, 2 kg 500, mildiou', { ...T, doseUnite: 'kg' });
     await remplir(champ('Dose', b.ligne()), '2,5');
+    await remplir(champ('Unité', b.ligne()), 'kg');
     expect([b.un('a-verifier'), b.bloque()]).toEqual([null, false]);
   });
 
   it('une unité mal lue est demandée, avec les mots dits', async () => {
-    await dicter(b, 'Success 4, mildiou', { ...T, doseUnite: 'g l' });
+    await dicter(b, 'Success 4, dose 2 g l, mildiou', { ...T, doseUnite: 'g l' });
     expect(problemes(b)).toEqual(['unite_manquante']);
     expect([champ('Unité', b.ligne()).value, texte(b.ligne())]).toEqual(['', expect.stringContaining('« g l »')]);
   });
@@ -145,7 +147,7 @@ describe('T143b : un nom approchant se demande', () => {
     const fiche = (id: string, amm: string) => ajouterLigne(b, 'produit_phyto', { id, ferme_id: FERME, nom_commercial: 'Kumulus', numero_amm: amm, substance_active: 'x', delai_avant_recolte_jours: 3, utilisable_en_bio: 1, dose_maximale: null });
     await fiche('0192f0c1-1430-7000-8000-0000000009c1', '1111111');
     await fiche('0192f0c1-1430-7000-8000-0000000009c2', '2222222');
-    await dicter(b, 'Success', { ...T, produit: 'Success' });
+    await dicter(b, 'Success 2 kilos hectare sur les tomates, mildiou', { ...T, produit: 'Success' });
     expect([problemes(b), liste('Produit', b.ligne()).value]).toEqual([['produit_a_choisir'], '']);
     const libelles = [...liste('Produit', b.ligne()).options].map((o) => o.text).filter((t) => t.startsWith('Kumulus'));
     expect(libelles).toEqual(['Kumulus · bio · AMM 1111111', 'Kumulus · bio · AMM 2222222']);

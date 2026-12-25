@@ -191,7 +191,7 @@ describe('T143b : plusieurs cultures, rien ne disparaît', () => {
   });
 
   it('une dose par hectare vaut pour chaque culture : pas de question', async () => {
-    await dicter(b, 'bouillie 2 kilos hectare sur E1 et les fraises, botrytis', { ...kilos, doseUnite: 'kilos hectare', zone: 'E1' }, { ...kilos, doseUnite: 'kilos hectare', espece: 'fraises' });
+    await dicter(b, 'bouillie bordelaise 2 kilos hectare sur E1 et les fraises, botrytis', { ...kilos, doseUnite: 'kilos hectare', zone: 'E1' }, { ...kilos, doseUnite: 'kilos hectare', espece: 'fraises' });
     expect(b.un('partage-quantite')).toBeNull();
     expect([valeur('Unité', 0), valeur('Unité', 1), b.bloque()]).toEqual(['kg/ha', 'kg/ha', false]);
   });
