@@ -86,6 +86,38 @@
   font-weight: 700;
 }
 
+.hors-sol-apercu em {
+  display: block;
+  font-style: normal;
+  color: var(--couleur-conflit);
+  font-weight: 600;
+}
+
+.hors-sol-culture,
+.hors-sol-culture label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hors-sol-culture .serie-champ {
+  letter-spacing: normal;
+}
+
+.hors-sol-sans-retour {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hors-sol-sans-retour p {
+  margin: 0;
+}
+
+.hors-sol-sans-retour button {
+  flex: 0 0 auto;
+}
+
 .hors-sol-bandeau {
   position: fixed;
   z-index: 40;

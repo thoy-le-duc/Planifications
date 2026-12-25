@@ -19,12 +19,13 @@ import {
   creerSaison,
   creerZone,
   CultiveeEnMetres,
+  CultiveeEnPains,
   EcritureRefusee,
   modifierEmplacement,
   modifierSaison,
   modifierEquipements,
   modifierZone,
-  SQL_SANS_PLACES,
+  SQL_MAL_COMPTES,
   supprimerEmplacement,
   supprimerSaison,
   supprimerZone,
@@ -48,6 +49,10 @@ import type { ProprietesEcranVannes } from './vannes/EcranVannes.tsx';
 
 /** T152 : « Fraises hors-sol ? Le déclarer », chargé à la demande. */
 const DeclarerHorsSol = lazy(() => import('../hors-sol/index.ts'));
+const RevenirEnPlanche = lazy(() => import('../hors-sol/index.ts').then((m) => ({ default: m.RevenirEnPlanche })));
+/** Le geste proposé, et la planche d'où il part. */
+type Geste = 'hors-sol' | 'planche';
+const GESTES: Readonly<Record<Geste, string>> = { 'hors-sol': 'Fraises hors-sol ? Le déclarer', planche: 'Compter en mètres et revenir en planche' };
 
 /** Durée du bandeau « Annuler » (comme T12, T13, T24). */
 export const DELAI_ANNULATION_MS = 10_000;
@@ -422,10 +427,10 @@ function FormulairePlanche({
   codesPris,
   surFermer,
   surEnregistre,
-  surDeclarerHorsSol,
-}: ProprietesFormulaire & { readonly planche: PlancheLue; readonly codesPris: readonly string[]; readonly surDeclarerHorsSol: (() => void) | undefined }) {
-  /** T152 : refusée parce que cultivée en mètres : la déclaration hors-sol est proposée sur place. */
-  const [cultivee, setCultivee] = useState(false);
+  surConvertir,
+}: ProprietesFormulaire & { readonly planche: PlancheLue; readonly codesPris: readonly string[]; readonly surConvertir: ((geste: Geste) => void) | undefined }) {
+  /** T152 : refusée parce que cultivée dans l'autre unité : le geste qui convertit est proposé sur place. */
+  const [geste, setGeste] = useState<Geste | null>(null);
   const [code, setCode] = useState(planche.code);
   const [sorte, setSorte] = useState(planche.sorte);
   const [longueur, setLongueur] = useState(nombreFr(planche.longueurM));
@@ -446,7 +451,7 @@ function FormulairePlanche({
     } catch (e) {
       console.error('Planche non enregistrée', e);
       setMessage(messageEchec(e));
-      setCultivee(e instanceof CultiveeEnMetres);
+      setGeste(e instanceof CultiveeEnMetres ? 'hors-sol' : e instanceof CultiveeEnPains ? 'planche' : null);
       setOccupe(false);
     }
   }
@@ -507,9 +512,15 @@ function FormulairePlanche({
         )}
       </div>
       {sorte === 'gouttiere' && <p className="parc-aide">1 pain ≈ 1 m (pains, sacs ou pots posés sur la gouttière).</p>}
-      {cultivee && message !== null && surDeclarerHorsSol !== undefined && (
-        <button type="button" className="parc-bouton-secondaire" onClick={surDeclarerHorsSol}>
-          Fraises hors-sol ? Le déclarer
+      {geste !== null && message !== null && surConvertir !== undefined && (
+        <button
+          type="button"
+          className="parc-bouton-secondaire"
+          onClick={() => {
+            surConvertir(geste);
+          }}
+        >
+          {GESTES[geste]}
         </button>
       )}
       {!enService && <p className="parc-aide">Hors service depuis le {dateCourte(planche.actifAu)} : elle n’est plus proposée pour les nouvelles séries.</p>}
@@ -645,6 +656,23 @@ function SectionEquipements({ ctx, zone, surEnregistre }: { readonly ctx: Contex
   );
 }
 
+/** T152 : le gérant corrige d'un tap ; un équipier sait à qui le demander. */
+function Correction({ gestes, plancheId, surConvertir }: { readonly gestes: readonly Geste[]; readonly plancheId: string; readonly surConvertir: ((geste: Geste, plancheId: string) => void) | undefined }) {
+  if (surConvertir === undefined) return <p className="parc-aide">Demandez au gérant de la corriger, dans « Ma ferme ».</p>;
+  return gestes.map((g) => (
+    <button
+      key={g}
+      type="button"
+      className="parc-bouton-secondaire"
+      onClick={() => {
+        surConvertir(g, plancheId);
+      }}
+    >
+      {GESTES[g]}
+    </button>
+  ));
+}
+
 // ── Dialogue d'une zone : ses planches, en ajouter en lot ────────────────────────────────────
 
 function DialogueZone({
@@ -655,12 +683,12 @@ function DialogueZone({
   surModifierZone,
   surModifierPlanche,
   surEnregistre,
-  sansPlaces,
-  surDeclarerHorsSol,
+  malComptes,
+  surConvertir,
 }: {
-  /** T152 : gouttières cultivées sans places. */
-  readonly sansPlaces: ReadonlySet<string>;
-  readonly surDeclarerHorsSol: ((plancheId: string) => void) | undefined;
+  /** T152 : gouttières cultivées sans places, planches cultivées en pains. */
+  readonly malComptes: ReadonlySet<string>;
+  readonly surConvertir: ((geste: Geste, plancheId: string) => void) | undefined;
   readonly ctx: ContexteParcellaire;
   readonly zone: ZoneLue;
   readonly planches: readonly PlancheLue[];
@@ -709,7 +737,8 @@ function DialogueZone({
     setMessage(null);
   };
   const enService = planches.filter((p) => p.actifAu === null).length;
-  const enDefaut = planches.filter((p) => sansPlaces.has(p.id));
+  const enDefaut = planches.filter((p) => malComptes.has(p.id) && p.sorte === 'gouttiere');
+  const enPains = planches.filter((p) => malComptes.has(p.id) && p.sorte !== 'gouttiere');
   return (
     <div className="parc-voile parc-voile-zone">
       <div
@@ -746,19 +775,15 @@ function DialogueZone({
               <p className="parc-erreur">
                 {enDefaut.map((p) => p.code).join(', ')} : {enDefaut.length > 1 ? 'gouttières cultivées' : 'gouttière cultivée'} sans places. La place libre et les conflits y sont faux tant que les cultures ne sont pas comptées en pains.
               </p>
-              {surDeclarerHorsSol === undefined ? (
-                <p className="parc-aide">Le gérant peut la corriger en la déclarant hors-sol.</p>
-              ) : (
-                <button
-                  type="button"
-                  className="parc-bouton-secondaire"
-                  onClick={() => {
-                    if (enDefaut[0] !== undefined) surDeclarerHorsSol(enDefaut[0].id);
-                  }}
-                >
-                  Fraises hors-sol ? Le déclarer
-                </button>
-              )}
+              <Correction gestes={['hors-sol']} plancheId={enDefaut[0].id} surConvertir={surConvertir} />
+            </section>
+          )}
+          {enPains[0] !== undefined && (
+            <section className="parc-carte" aria-label="Planches comptées en pains">
+              <p className="parc-erreur">
+                {enPains.map((p) => p.code).join(', ')} : {enPains.length > 1 ? 'planches cultivées' : 'planche cultivée'} en pains, lue comme si elle n’occupait rien. Est-ce une gouttière, ou faut-il compter en mètres ?
+              </p>
+              <Correction gestes={['hors-sol', 'planche']} plancheId={enPains[0].id} surConvertir={surConvertir} />
             </section>
           )}
           <SectionEquipements ctx={ctx} zone={zone} surEnregistre={surEnregistre} />
@@ -797,7 +822,7 @@ function DialogueZone({
                         {libelleSorte(p.sorte)} · {nombreFr(p.longueurM)} m{p.largeurM === null ? '' : ` × ${nombreFr(p.largeurM)} m`}
                         {p.nombrePains === null ? '' : ` · ${String(p.nombrePains)} pains`}
                         {p.actifAu === null ? '' : ' · hors service'}
-                        {sansPlaces.has(p.id) && ' · sans places'}
+                        {malComptes.has(p.id) && (p.sorte === 'gouttiere' ? ' · sans places' : ' · culture en pains')}
                       </span>
                     </span>
                     <span aria-hidden="true" className="parc-chevron">
@@ -909,16 +934,18 @@ export function EcranParcellaire({ porte, fermeId, section, surFermer, surImport
     [porte, fermeId],
   );
 
-  // T152 : les gouttières cultivées sans places, signalées dans leur zone.
-  const [sansPlaces, setSansPlaces] = useState<ReadonlySet<string>>(() => new Set());
+  // T152 : les emplacements cultivés dans la mauvaise unité, signalés dans leur zone.
+  const [malComptes, setMalComptes] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(
     () =>
-      porte.surveiller<string>({ sql: SQL_SANS_PLACES, parametres: [fermeId, jour], tables: ['occupation', 'emplacement'], convertir: (l: L) => txt(l.id) }, (ids) => {
-        setSansPlaces(new Set(ids));
+      porte.surveiller<string>({ sql: SQL_MAL_COMPTES, parametres: [fermeId, jour], tables: ['occupation', 'emplacement'], convertir: (l: L) => txt(l.id) }, (ids) => {
+        setMalComptes(new Set(ids));
       }),
     [porte, fermeId, jour],
   );
-  const [horsSol, setHorsSol] = useState<string | null>(null);
+  const [conversion, setConversion] = useState<{ readonly geste: Geste; readonly plancheId: string } | null>(null);
+
+  const Conversion = conversion?.geste === 'planche' ? RevenirEnPlanche : DeclarerHorsSol;
 
   const pret = saisons !== null && zones !== null && planches !== null;
 
@@ -1177,8 +1204,14 @@ export function EcranParcellaire({ porte, fermeId, section, surFermer, surImport
             ouvrir({ sorte: 'planche', planche: p });
           }}
           surEnregistre={enregistre}
-          sansPlaces={sansPlaces}
-          surDeclarerHorsSol={gerant ? setHorsSol : undefined}
+          malComptes={malComptes}
+          surConvertir={
+            gerant
+              ? (geste, plancheId) => {
+                  setConversion({ geste, plancheId });
+                }
+              : undefined
+          }
         />
       )}
 
@@ -1221,10 +1254,10 @@ export function EcranParcellaire({ porte, fermeId, section, surFermer, surImport
             setFormulaire(null);
           }}
           surEnregistre={enregistre}
-          surDeclarerHorsSol={
+          surConvertir={
             gerant
-              ? () => {
-                  setHorsSol(formulaire.planche.id);
+              ? (geste) => {
+                  setConversion({ geste, plancheId: formulaire.planche.id });
                   setFormulaire(null);
                 }
               : undefined
@@ -1232,17 +1265,17 @@ export function EcranParcellaire({ porte, fermeId, section, surFermer, surImport
         />
       )}
 
-      {horsSol !== null && (
+      {conversion !== null && (
         <Suspense fallback={null}>
-          <DeclarerHorsSol
-            key={horsSol}
+          <Conversion
+            key={conversion.geste + conversion.plancheId}
             porte={porte}
             fermeId={fermeId}
-            plancheId={horsSol}
+            plancheId={conversion.plancheId}
             aujourdhui={() => jour}
             maintenant={maintenant}
             surFermer={() => {
-              setHorsSol(null);
+              setConversion(null);
             }}
           />
         </Suspense>

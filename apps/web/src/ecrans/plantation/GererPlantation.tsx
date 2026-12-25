@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom';
 import { arracherPlantation, corrigerDateArrachage, corrigerPlantation, dateEnClair, libellePlantee, type DatePlantation, type ResultatCorrection, type SuiteDePlantation } from '@planif/core/plantation';
 import type { PorteDonnees } from '@planif/sync';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
+import { dire, ecrireOuConvertir, phraseDUnite, type Converti } from '../hors-sol/convertir.ts';
 import { comparerNoms, libelleCulture } from '../serie/calculs.ts';
 import { lireBibliotheque } from '../serie/donnees.ts';
 import { conflitsPlantation, lieuPlantation, placeReprise } from './calculs.ts';
@@ -42,7 +43,8 @@ const TITRES: Readonly<Record<ActionPlantation, string>> = {
 export interface PlantationFaite {
   readonly titre: string;
   readonly texte: string;
-  readonly annuler: () => Promise<null>;
+  /** Null : tout est comme avant. */
+  readonly annuler: () => Promise<Converti | null>;
 }
 
 export interface ProprietesGererPlantation {
@@ -209,19 +211,17 @@ export function GererPlantation({ porte, plantationId, action, aujourdhui, surFe
     setMessage(null);
     try {
       const { ordres, retablir } = await preparer();
-      await porte.ecrireEnsemble(ordres);
+      const converti = await ecrireOuConvertir(porte, ordres);
       const f: PlantationFaite = {
         ...dit,
-        annuler: async () => {
-          await porte.ecrireEnsemble(await retablir());
-          return null;
-        },
+        texte: converti === null ? dit.texte : `${dit.texte}. ${converti}`,
+        annuler: async () => dire(await ecrireOuConvertir(porte, await retablir())),
       };
       if (surFait !== undefined) surFait(f);
       else setFait({ ...f, annulable: true });
     } catch (erreur) {
       console.error('Plantation non modifiée', erreur);
-      setMessage(`Rien n’a été enregistré. ${erreur instanceof PlantationChangee ? MESSAGES[erreur.raison] : 'Ce téléphone a refusé l’écriture : relisez et réessayez.'}`);
+      setMessage(`Rien n’a été enregistré. ${erreur instanceof PlantationChangee ? MESSAGES[erreur.raison] : (phraseDUnite(erreur) ?? 'Ce téléphone a refusé l’écriture : relisez et réessayez.')}`);
     } finally {
       setOccupe(false);
     }
@@ -230,11 +230,11 @@ export function GererPlantation({ porte, plantationId, action, aujourdhui, surFe
     setOccupe(true);
     setMessage(null);
     try {
-      await f.annuler();
-      setFait({ ...f, titre: 'Annulé', texte: 'tout est comme avant.', annulable: false });
+      const autre = await f.annuler();
+      setFait({ ...f, titre: 'Annulé', texte: autre === null ? 'tout est comme avant.' : autre.converti, annulable: false });
     } catch (erreur) {
       console.error('Plantation : annulation impossible', erreur);
-      setMessage(erreur instanceof PlantationChangee ? 'Annulation impossible : la plantation a changé depuis. Rien n’a été défait.' : 'Annulation impossible pour l’instant : c’est encore noté. Réessayez.');
+      setMessage(erreur instanceof PlantationChangee ? 'Annulation impossible : la plantation a changé depuis. Rien n’a été défait.' : (phraseDUnite(erreur) ?? 'Annulation impossible pour l’instant : c’est encore noté. Réessayez.'));
     } finally {
       setOccupe(false);
     }
@@ -516,6 +516,9 @@ function AnnulerArrachage({ lu, occupe, alerte, surFermer, surValider }: Proprie
   const { plantation: p } = lu;
   const reprises = empechements(lu, null);
   const lieu = lieuPlantation(lu.planches);
+  // T152 : la planche a changé d'unité depuis l'arrachage ; la culture prend la nouvelle, à l'enregistrement.
+  const convertis = (gouttiere: boolean): string => lu.planches.filter((x) => (x.sorte === 'gouttiere') === gouttiere && lu.occupations.some((o) => o.emplacement_id === x.id && (o.longueur_m !== null) === gouttiere)).map((x) => x.code).join(', ');
+  const [enPains, enMetres] = [convertis(true), convertis(false)];
   return (
     <div data-testid="annuler-arrachage" className="plantation-formulaire">
       <div className="serie-corps">
@@ -527,6 +530,13 @@ function AnnulerArrachage({ lu, occupe, alerte, surFermer, surValider }: Proprie
             <Codes texte={lieu} />
           </p>
           <p className="serie-aide">Comme si l’arrachage du {dateEnClair(String(p.date_arrachage), 'jour')} n’avait pas eu lieu. Le reste ne change pas.</p>
+          {(enPains !== '' || enMetres !== '') && (
+            <p data-testid="unite-changee" className="plantation-notee">
+              {enPains !== '' && `${enPains} se compte maintenant en pains (gouttière) : la culture y reviendra en pains. `}
+              {enMetres !== '' && `${enMetres} se compte maintenant en mètres (planche) : la culture y reviendra en mètres. `}
+              Seul le gérant peut le faire.
+            </p>
+          )}
         </section>
       </div>
       <Pied

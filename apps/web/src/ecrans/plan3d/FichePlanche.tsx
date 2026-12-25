@@ -102,11 +102,11 @@ async function lirePlace(porte: PorteDonnees, plan: Plan, plancheId: string): Pr
   };
 }
 
-/** T152 : gouttière déjà déclarée, et cultivée sans places (une culture en cours ou à venir encore en mètres). */
+/** T152 : gouttière déjà déclarée ; `malComptee` : une culture en cours ou à venir n'est pas dans son unité (gouttière en mètres, planche en pains). */
 interface Gouttiere {
   readonly plancheId: string;
   readonly declaree: boolean;
-  readonly sansPlaces: boolean;
+  readonly malComptee: boolean;
 }
 
 /** Le jour du téléphone ; quand le plan a été lu un autre jour, le lundi de sa semaine courante. */
@@ -117,12 +117,12 @@ function jourDuPlan(plan: Plan): string {
 }
 
 async function lireGouttiere(porte: PorteDonnees, plan: Plan, plancheId: string): Promise<Gouttiere | null> {
-  const [l] = await porte.lire<{ readonly sorte: string; readonly en_metres: number }>(
-    `SELECT e.sorte, EXISTS (SELECT 1 FROM occupation o WHERE o.emplacement_id = e.id AND o.supprime_le IS NULL AND o.longueur_m IS NOT NULL AND COALESCE(o.reel_au, o.prevu_au) > ?) AS en_metres
+  const [l] = await porte.lire<{ readonly sorte: string; readonly mal_comptee: number }>(
+    `SELECT e.sorte, EXISTS (SELECT 1 FROM occupation o WHERE o.emplacement_id = e.id AND o.supprime_le IS NULL AND (o.longueur_m IS NOT NULL) = (e.sorte = 'gouttiere') AND COALESCE(o.reel_au, o.prevu_au) > ?) AS mal_comptee
      FROM emplacement e WHERE e.id = ?`,
     [jourDuPlan(plan), plancheId],
   );
-  return l === undefined ? null : { plancheId, declaree: l.sorte === 'gouttiere', sansPlaces: l.sorte === 'gouttiere' && l.en_metres === 1 };
+  return l === undefined ? null : { plancheId, declaree: l.sorte === 'gouttiere', malComptee: l.mal_comptee === 1 };
 }
 
 export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surDicter, surDeclarerHorsSol, surFermer, surVoirDePres, prendreFocus = false }: ProprietesFichePlanche) {
@@ -316,13 +316,15 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
           );
         })}
       </div>
-      {gouttiere?.sansPlaces === true && (
-        <p data-testid="fiche-sans-places" className="fiche-manque">
-          Gouttière cultivée sans places : la place libre et les conflits y sont faux tant que ses cultures ne sont pas comptées en pains.
-          {surDeclarerHorsSol === undefined && ' Le gérant peut la corriger.'}
+      {gouttiere?.malComptee === true && (
+        <p data-testid={gouttiere.declaree ? 'fiche-sans-places' : 'fiche-en-pains'} className="fiche-manque">
+          {gouttiere.declaree
+            ? 'Gouttière cultivée sans places : la place libre et les conflits y sont faux tant que ses cultures ne sont pas comptées en pains.'
+            : 'Planche dont une culture est comptée en pains : déclarez-la hors-sol, ou comptez en mètres dans « Ma ferme ».'}
+          {surDeclarerHorsSol === undefined && ' Demandez au gérant de la corriger.'}
         </p>
       )}
-      {surDeclarerHorsSol !== undefined && (gouttiere?.declaree !== true || gouttiere.sansPlaces) && (
+      {surDeclarerHorsSol !== undefined && (gouttiere?.declaree !== true || gouttiere.malComptee) && (
         <button
           type="button"
           data-testid="fiche-hors-sol"

@@ -4,19 +4,35 @@
  * d'un itinéraire, jamais d'ici.
  */
 import { BORNES_CONTENANTS, ECRITURES_MAX_PAR_LOT, painsParDefaut, plantsParTrouDe, validerSerie, type DensiteContenants } from '@planif/core';
-import { gouttieresSansPlaces, occupationACourir, preparerDeclarationHorsSol } from '@planif/core/hors-sol';
+import { gouttieresSansPlaces, planchesEnPains, occupationACourir, preparerDeclarationHorsSol } from '@planif/core/hors-sol';
 import { modeDe, normaliser, objetJson } from '../serie/calculs.ts';
 import type { LigneLocale } from '../plan/calculs.ts';
-import { densiteEnPains, type Densite, type DonneesHorsSol, type OccupationLue, type PlancheLue } from './donnees.ts';
+import { densiteEnPains, estEnPains, type Densite, type DonneesHorsSol, type OccupationLue, type PlancheLue } from './donnees.ts';
 
 export interface Choix {
   /** Emplacements cochés. */
   readonly ids: readonly string[];
   readonly pains: Readonly<Record<string, number>>;
-  /** Null : pas saisi. */
-  readonly plantsParPain: number | null;
+  /** Par culture (`CultureASaisir.cle`). */
+  readonly saisies: Readonly<Record<string, SaisieCulture | undefined>>;
+}
+
+/** Null : pas saisi. */
+export interface SaisieCulture {
+  readonly plants: number | null;
   /** Demandé seulement pour une série semée en place. */
-  readonly grainesParTrou: number | null;
+  readonly graines: number | null;
+}
+
+/** Une culture des planches cochées, ce qu'il faut en savoir et ce qui peut se proposer (null : rien de sûr). */
+export interface CultureASaisir {
+  readonly cle: string;
+  readonly libelle: string;
+  /** Une série déjà en pains (gouttière en défaut) : sa valeur à elle, gardée si on n'y touche pas. */
+  readonly dejaEnPains: boolean;
+  readonly plantsProposes: number | null;
+  readonly semee: boolean;
+  readonly grainesProposees: number | null;
 }
 
 export interface Ecriture {
@@ -41,17 +57,20 @@ export interface LigneApercu {
   readonly libelle: string;
   /** Null : planche sans culture en cours ni à venir. */
   readonly places: number | null;
+  readonly plants: number | null;
+  /** La série était déjà en pains, à une autre valeur : « 8 plants par pain deviennent 10 ». */
+  readonly change: string | null;
 }
 
 export type Preparation = { readonly ok: true; readonly lignes: readonly LigneApercu[]; readonly ecritures: readonly Ecriture[] } | { readonly ok: false; readonly message: string };
 
-const trouver = (d: DonneesHorsSol, id: string): PlancheLue[] => {
+export const trouver = (d: DonneesHorsSol, id: string): PlancheLue[] => {
   const p = d.planches.get(id);
   return p === undefined ? [] : [p];
 };
-const parCode = (a: PlancheLue, b: PlancheLue): number => a.emplacement.code.localeCompare(b.emplacement.code, 'fr', { numeric: true });
+export const parCode = (a: PlancheLue, b: PlancheLue): number => a.emplacement.code.localeCompare(b.emplacement.code, 'fr', { numeric: true });
 
-const occupationsDe = (d: DonneesHorsSol, ids: readonly string[]): readonly OccupationLue[] => d.occupations.filter((o) => ids.includes(o.occupation.emplacementId));
+export const occupationsDe = (d: DonneesHorsSol, ids: readonly string[]): readonly OccupationLue[] => d.occupations.filter((o) => ids.includes(o.occupation.emplacementId));
 /** Celles qui passeront de mètres en pains. */
 const aConvertir = (d: DonneesHorsSol, ids: readonly string[], jour: string): readonly OccupationLue[] =>
   occupationsDe(d, ids).filter((o) => o.occupation.place.unite === 'longueur' && o.occupation.occupant.sorte !== 'couverture' && occupationACourir(o.occupation, jour));
@@ -59,6 +78,11 @@ const aConvertir = (d: DonneesHorsSol, ids: readonly string[], jour: string): re
 /** Gouttières déjà cultivées sans places. */
 export function sansPlaces(d: DonneesHorsSol, jour: string): ReadonlySet<string> {
   return new Set(gouttieresSansPlaces([...d.planches.values()].filter((p) => !p.supprimee).map((p) => p.emplacement), d.occupations.map((o) => o.occupation), jour));
+}
+
+/** Planches et rangs cultivés en pains : leurs cultures s'y liraient « 0 m ». */
+export function enPainsSurPlanche(d: DonneesHorsSol, jour: string): ReadonlySet<string> {
+  return new Set(planchesEnPains([...d.planches.values()].filter((p) => !p.supprimee).map((p) => p.emplacement), d.occupations.map((o) => o.occupation), jour));
 }
 
 /** Les planches de la zone qui peuvent se déclarer, et celles ajoutées d'ailleurs, par code. */
@@ -77,19 +101,19 @@ export function planchesProposees(d: DonneesHorsSol, depart: string, ajoutees: r
 /** Pains proposés : ceux de la gouttière, sinon 1 par mètre. */
 export const painsProposes = ({ emplacement: e }: PlancheLue): number => (e.sorte === 'gouttiere' ? e.nombrePains : painsParDefaut(e.longueurM));
 
-const parametresDe = (d: DonneesHorsSol, o: OccupationLue): Readonly<Record<string, unknown>> | null => {
+export const parametresDe = (d: DonneesHorsSol, o: OccupationLue): Readonly<Record<string, unknown>> | null => {
   const { occupant } = o.occupation;
   return occupant.sorte === 'serie' ? objetJson(d.series.get(occupant.serieId)?.parametres as string | null) : null;
 };
 
-const plantsDe = (densite: Densite): number => Number(densite.trousParContenant) * plantsParTrouDe(densite as unknown as DensiteContenants);
-const grainesDe = (densite: Densite): number => Number(densite.grainesParTrou);
+export const plantsDe = (densite: Densite): number => Number(densite.trousParContenant) * plantsParTrouDe(densite as unknown as DensiteContenants);
+export const grainesDe = (densite: Densite): number => Number(densite.grainesParTrou);
 
 /** La valeur sur laquelle toute la série, sinon tous les itinéraires les plus précis de la culture, sont d'accord ; sinon null. */
-function valeurConnue(d: DonneesHorsSol, o: OccupationLue, lire: (densite: Densite) => number): number | null {
+export function valeurConnue(d: DonneesHorsSol, o: OccupationLue, lire: (densite: Densite) => number): number | null {
   const sienne = densiteEnPains(parametresDe(d, o));
   const nom = normaliser(o.nomEspece);
-  const memeCulture = d.itineraires.filter((i) => i.especeId === o.especeId || normaliser(i.nomEspece) === nom);
+  const memeCulture = d.itineraires.filter((i) => estEnPains(i.densite) && (i.especeId === o.especeId || normaliser(i.nomEspece) === nom));
   const groupes = [
     sienne === null ? [] : [sienne],
     ...[true, false].flatMap((ferme) => [
@@ -104,21 +128,21 @@ function valeurConnue(d: DonneesHorsSol, o: OccupationLue, lire: (densite: Densi
   return null;
 }
 
-function accord(valeurs: readonly (number | null)[]): number | null {
-  const uniques = new Set(valeurs);
-  return uniques.size === 1 ? ([...uniques][0] ?? null) : null;
+/** Même espèce, même variété ; une série déjà en pains est à part, avec sa valeur. */
+function cleCulture(d: DonneesHorsSol, o: OccupationLue): string {
+  const sienne = densiteEnPains(parametresDe(d, o));
+  return [o.especeId, o.varieteId ?? '', sienne === null ? '' : JSON.stringify([plantsDe(sienne), sienne.grainesParTrou ?? null]), estSemee(d, o) ? 'semee' : ''].join('|');
 }
+const estSemee = (d: DonneesHorsSol, o: OccupationLue): boolean => modeDe(parametresDe(d, o)) === 'semis_direct';
 
-/** Ce que l'écran doit demander pour ces planches, et ce qu'il peut proposer (null : rien de sûr, à saisir). */
-export function besoinsDeSaisie(d: DonneesHorsSol, ids: readonly string[], jour: string): { readonly plants: boolean; readonly plantsProposes: number | null; readonly graines: boolean; readonly grainesProposees: number | null } {
-  const cultures = aConvertir(d, ids, jour);
-  const semees = cultures.filter((o) => modeDe(parametresDe(d, o)) === 'semis_direct');
-  return {
-    plants: cultures.length > 0,
-    plantsProposes: accord(cultures.map((o) => valeurConnue(d, o, plantsDe))),
-    graines: semees.length > 0,
-    grainesProposees: accord(semees.map((o) => valeurConnue(d, o, grainesDe))),
-  };
+/** Un champ par culture présente sur ces planches. */
+export function culturesASaisir(d: DonneesHorsSol, ids: readonly string[], jour: string): readonly CultureASaisir[] {
+  const cultures = new Map<string, CultureASaisir>();
+  for (const o of aConvertir(d, ids, jour)) {
+    const [cle, semee] = [cleCulture(d, o), estSemee(d, o)];
+    if (!cultures.has(cle)) cultures.set(cle, { cle, libelle: o.libelle, dejaEnPains: densiteEnPains(parametresDe(d, o)) !== null, plantsProposes: valeurConnue(d, o, plantsDe), semee, grainesProposees: semee ? valeurConnue(d, o, grainesDe) : null });
+  }
+  return [...cultures.values()].sort((a, b) => a.libelle.localeCompare(b.libelle, 'fr'));
 }
 
 /** Une série se compte en pains partout ou nulle part : les planches qu'il lui manque, une fois chacune. */
@@ -136,14 +160,12 @@ export function blocages(d: DonneesHorsSol, ids: readonly string[], jour: string
 }
 
 /** La série comptée en pains ; ou pourquoi elle ne le peut pas. */
-function serieEnPains(serie: LigneLocale, libelle: string, pains: number, choix: Choix): Ecriture | string {
-  const n = choix.plantsParPain;
-  if (n === null || !Number.isSafeInteger(n) || n < 1 || n > BORNES_CONTENANTS.trousParContenantMax) return `Donnez les plants par pain : un nombre entier, de 1 à ${String(BORNES_CONTENANTS.trousParContenantMax)}.`;
+export function serieEnPains(serie: LigneLocale, libelle: string, pains: number, { plants: n, graines: g }: SaisieCulture): Ecriture | string {
+  if (n === null || !Number.isSafeInteger(n) || n < 1 || n > BORNES_CONTENANTS.trousParContenantMax) return `Donnez les plants par pain (${libelle}) : un nombre entier, de 1 à ${String(BORNES_CONTENANTS.trousParContenantMax)}.`;
   const texteAvant = typeof serie.parametres === 'string' ? serie.parametres : null;
   const parametres = objetJson(texteAvant);
   if (parametres === null) return `La série ${libelle} est illisible sur ce téléphone.`;
   const semee = modeDe(parametres) === 'semis_direct';
-  const g = choix.grainesParTrou;
   if (semee && (g === null || !Number.isSafeInteger(g) || g < 1 || g > BORNES_CONTENANTS.grainesParTrouMax)) {
     return `${libelle} se sème en place : donnez les graines par trou, un nombre entier de 1 à ${String(BORNES_CONTENANTS.grainesParTrouMax)}.`;
   }
@@ -172,24 +194,41 @@ export function preparer(d: DonneesHorsSol, choix: Choix, jour: string): Prepara
     return p.avant.sorte === 'gouttiere' && p.avant.nombre_pains === nombre_pains ? [] : [{ table: 'emplacement' as const, id: p.emplacement.id, avant: p.avant, apres: { sorte: 'gouttiere', nombre_pains } }];
   });
 
-  const libelles = new Map(converties.flatMap((o) => (o.occupation.occupant.sorte === 'serie' ? [[o.occupation.occupant.serieId as string, o.libelle] as const] : [])));
-  for (const [serieId, libelle] of libelles) {
+  const saisieDe = (o: OccupationLue): SaisieCulture => choix.saisies[cleCulture(d, o)] ?? { plants: null, graines: null };
+  const series = new Map(converties.flatMap((o) => (o.occupation.occupant.sorte === 'serie' ? [[o.occupation.occupant.serieId as string, o] as const] : [])));
+  for (const [serieId, premiere] of series) {
+    const { libelle } = premiere;
     const serie = d.series.get(serieId);
     if (serie === undefined) return { ok: false, message: `La série ${libelle} est introuvable sur ce téléphone.` };
     // Tous ses pains : ceux d'ici, et ceux des gouttières où elle est déjà.
     const pains = d.occupations.reduce((t, { occupation: o }) => (o.occupant.sorte === 'serie' && o.occupant.serieId === serieId ? t + (places.get(o.id) ?? (o.place.unite === 'places' ? o.place.nombrePlaces : 0)) : t), 0);
-    const e = serieEnPains(serie, libelle, pains, choix);
+    const e = serieEnPains(serie, libelle, pains, saisieDe(premiere));
     if (typeof e === 'string') return { ok: false, message: e };
     ecritures.push(e);
   }
   for (const o of converties) ecritures.push({ table: 'occupation', id: o.occupation.id, avant: o.avant, apres: { longueur_m: null, nombre_places: places.get(o.occupation.id) ?? null, position_m: null } });
   if (ecritures.length > ECRITURES_MAX_PAR_LOT) return { ok: false, message: 'Trop de planches d’un coup : déclarez-les en plusieurs fois.' };
 
+  const change = (o: OccupationLue): string | null => {
+    const [avant, { plants, graines }] = [densiteEnPains(parametresDe(d, o)), saisieDe(o)];
+    if (avant === null) return null;
+    const dits = [
+      ...(plantsDe(avant) === plants ? [] : [`${String(plantsDe(avant))} plants par pain deviennent ${String(plants)}`]),
+      ...(estSemee(d, o) && grainesDe(avant) !== graines ? [`${String(grainesDe(avant))} graines par trou deviennent ${String(graines)}`] : []),
+    ];
+    return dits.length === 0 ? null : dits.join(', ');
+  };
   const lignes = planches.flatMap((p): LigneApercu[] => {
-    const siennes = converties.filter((o) => o.occupation.emplacementId === p.emplacement.id);
+    // Une planche déjà cultivée en pains garde ses pains : elle seule change de sorte.
+    const siennes = occupations.filter((o) => o.occupation.emplacementId === p.emplacement.id && occupationACourir(o.occupation, jour));
     const { id, code } = p.emplacement;
-    if (siennes.length === 0) return [{ id, code, libelle: 'aucune culture en cours ni à venir', places: null }];
-    return siennes.map((o) => ({ id: o.occupation.id, code, libelle: o.libelle, places: places.get(o.occupation.id) ?? null }));
+    if (siennes.length === 0) return [{ id, code, libelle: 'aucune culture en cours ni à venir', places: null, plants: null, change: null }];
+    return siennes.map((o) => {
+      const converti = places.get(o.occupation.id);
+      const nombre = converti ?? (o.occupation.place.unite === 'places' ? o.occupation.place.nombrePlaces : null);
+      const { plants } = saisieDe(o);
+      return { id: o.occupation.id, code, libelle: o.libelle, places: nombre, plants: converti === undefined || plants === null ? null : converti * plants, change: converti === undefined ? null : change(o) };
+    });
   });
   return { ok: true, lignes, ecritures };
 }
