@@ -158,7 +158,12 @@ describe('T153 : décision sur une branche', () => {
   });
 
   it.each([
-    ['lien symbolique', (depot: string) => symlinkSync('../apps/web/src/a.ts', join(depot, 'docs/lien.md'))],
+    [
+      'lien symbolique',
+      (depot: string) => {
+        symlinkSync('../apps/web/src/a.ts', join(depot, 'docs/lien.md'));
+      },
+    ],
     [
       'fichier exécutable',
       (depot: string) => {
