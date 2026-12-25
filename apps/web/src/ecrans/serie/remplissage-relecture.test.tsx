@@ -113,7 +113,7 @@ describe('T144 : rouvrir une série remplie', () => {
     expect(besoins.find((x) => x.cle === 'plants')?.valeur).toBe(60);
     // L'itinéraire modifié puis appliqué à la série à venir : ses plants restent.
     const autre = JSON.stringify({ ...(JSON.parse(volee) as object), margeSecurite: 12 });
-    await modifierItineraire({ porte: b.porte, fermeId: FERME, maintenant: () => MAINTENANT } as Parameters<typeof modifierItineraire>[0], String(s.itineraire_id), { nom: 'Batavia', mode: 'semis_direct', parametres: autre }, [String(s.id)], [], AUJOURDHUI);
+    await modifierItineraire({ porte: b.porte, fermeId: FERME, maintenant: () => MAINTENANT }, String(s.itineraire_id), { nom: 'Batavia', mode: 'semis_direct', parametres: autre }, [String(s.id)], [], AUJOURDHUI);
     const apres = series(b).at(-1);
     expect(JSON.parse(String(apres?.parametres))).toMatchObject({ margeSecurite: 12 });
     expect(notes(apres)).toEqual(notes(s));

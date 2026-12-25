@@ -38,7 +38,7 @@ export function noterPlants(parametresTexte: string, notes: PlantsNotes | null):
     return parametresTexte;
   }
   if (lus === null || (notes === null && lus.plantsNotes === undefined)) return parametresTexte;
-  const { plantsNotes: _, ...reste } = lus;
+  const reste = Object.fromEntries(Object.entries(lus).filter(([cle]) => cle !== 'plantsNotes'));
   return JSON.stringify(notes === null ? reste : { ...reste, plantsNotes: notes });
 }
 
