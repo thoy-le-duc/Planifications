@@ -353,6 +353,34 @@ describe('règles 2 et 3 : « Autre culture »', () => {
     expect((await journee(AUJOURDHUI)).dernieresRecoltes.get(KIWI)).toBeUndefined();
   });
 
+  it('semée en pépinière, plantation pas notée : pas listée, même la date passée', async () => {
+    const sid = id(0x10c);
+    await serie({ sid, variete: 'Restée en pépinière', planches: [15], miseEnPlace: '2026-06-01', debut: '2026-09-01', fin: '2026-10-01', statut: 'prevue' });
+    await base.writeTransaction(async (tx) => {
+      await tx.execute('UPDATE serie SET parametres = (SELECT parametres FROM serie WHERE id = ?), prevu_semis_pepiniere = ? WHERE id = ?', [SERIE.batavia, '2026-05-01', sid]);
+    });
+    await evenement(sid, 'realise', '2026-05-01', [PLANCHE(15)], { etape: 'semis_pepiniere', quantiteReelle: null });
+    await rendre();
+    await ouvrirAutre();
+    expect(autresIds()).not.toContain(sid);
+    expect(autresIds()).toContain(S.pasNotee);
+  });
+
+  it('deux séries de même variété sur la même planche : la date de plantation les distingue', async () => {
+    const [a, b] = [id(0x10d), id(0x10e)];
+    await serie({ sid: a, variete: 'Jumelle', planches: [16], miseEnPlace: '2026-04-01', debut: '2026-09-01', fin: '2026-10-01', plantee: '2026-04-03' });
+    await serie({ sid: b, variete: 'Jumelle bis', planches: [], miseEnPlace: '2026-05-01', debut: '2026-09-01', fin: '2026-10-01', plantee: '2026-05-04' });
+    await base.writeTransaction(async (tx) => {
+      await tx.execute('UPDATE serie SET variete_id = (SELECT variete_id FROM serie WHERE id = ?) WHERE id = ?', [a, b]);
+      await tx.execute('INSERT INTO occupation (id, ferme_id, emplacement_id, serie_id, longueur_m, prevu_du, prevu_au) VALUES (?, ?, ?, ?, 10, ?, ?)', [id(0x70e), FERME, PLANCHE(16), b, '2026-05-01', '2026-10-01']);
+    });
+    await rendre();
+    await ouvrirAutre();
+    expect(texte(carte(a))).toContain('Plantée le 3 avr.');
+    expect(texte(carte(b))).toContain('Plantée le 4 mai');
+    expect(texte(carte(SERIE.tomate))).not.toContain('Plantée le');
+  });
+
   it('chaque culture a son dessin, ou celui de sa famille', async () => {
     await rendre();
     await ouvrirAutre();
