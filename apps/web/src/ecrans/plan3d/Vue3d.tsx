@@ -1376,7 +1376,8 @@ const TravauxDifferes = parRelais<ProprietesPanneauTravaux3d>((m) => m.chargerTr
 // T120 : le temps en mois et « À prévoir ».
 const TempsDiffere = parRelais<ProprietesTemps3d>((m) => m.chargerTemps3d());
 
-export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, surPlanter, surArracher, surDicter, aMontrer, temps }: ProprietesVue3d) {
+// `actions` : surPlanter, surArracher, surDicter, passées telles quelles à la fiche (octets comptés, T71).
+export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = false, porte, fermeId, utilisateurId, rangement = null, surFermerRangement, aMontrer, temps, ...actions }: ProprietesVue3d) {
   // T28k (Q36) : le gérant place la ferme aussi au téléphone, à tout écran.
   const peutModifier = gerant && surModifierPlan !== undefined;
   const sansPlacement = useMemo(() => fermeSansPlacement(plan), [plan]);
@@ -2051,7 +2052,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           </Suspense>
           {porte !== undefined && filtree !== null && (
             <Suspense>
-              <ChoixDiffere porte={porte} fermeId={fermeId} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} surPlanter={surPlanter} surArracher={surArracher} surDicter={surDicter} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
+              <ChoixDiffere porte={porte} fermeId={fermeId} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} {...actions} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
             </Suspense>
           )}
           {temps !== undefined && porte !== undefined && fermeId !== undefined && filtree !== null && premiereImage && (
