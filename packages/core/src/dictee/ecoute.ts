@@ -3,11 +3,12 @@
  * retenue que si elle est dite ; deux doses vont chacune au nom qu'elles touchent. Pur ; au doute, rien.
  */
 import { nombre } from './dates.ts';
+import { lemme } from './explication.ts';
 import { motsDe } from './noms.ts';
 import { estSurface, plate, quantitesDites, type QuantiteDite } from './quantites.ts';
 
 /** Mots sans pluriel, nombres en chiffres : « Tunnel deux » → tunnel, 2. */
-const motsLus = (t: string): readonly string[] => motsDe(t).map((m) => (/^une?$/.test(m) ? m : String(nombre(m) ?? (m.length > 3 ? m.replace(/[sx]$/, '') : m))));
+const motsLus = (t: string): readonly string[] => motsDe(t).map((m) => (/^une?$/.test(m) ? m : String(nombre(m) ?? lemme(m))));
 const colle = (t: string): string => motsLus(t).join('');
 const LIAISONS = new Set(['a', 'au', 'aux', 'la', 'le', 'les', 'l', 'de', 'du', 'des', 'd', 'en', 'dans', 'sur', 'et']);
 
@@ -46,7 +47,7 @@ export function associerDoses(phrase: string, noms: readonly string[], produits:
     .filter((q) => !estSurface(q) && q.dans !== true)
     .map((dose) => ({ ou: dose.debut, dose }));
   for (const [nom, texte] of noms.entries()) {
-    const motif = motsDe(texte).map((m) => (m.length > 3 ? `${m.replace(/[sx]$/, '')}[sx]?` : m)).join('[^\\p{L}\\p{N}]*');
+    const motif = motsDe(texte).map((m) => (m.length > 3 ? `${m.replace(/e?[sx]?$/, '')}(?:e?[sx]?|iers?)` : m)).join('[^\\p{L}\\p{N}]*');
     const ou = motif === '' ? -1 : dite.search(new RegExp(`(?<![\\p{L}\\p{N}])${motif}(?![\\p{L}\\p{N}])`, 'u'));
     if (ou < 0) return noms.map(() => null);
     reperes.push({ ou, nom });
@@ -70,4 +71,35 @@ export function associerDoses(phrase: string, noms: readonly string[], produits:
   // « 2 kilos de success 4 et bouillie » : une dose en tête et un nom de trop, elle vaut peut-être pour les deux.
   const doses = reperes.filter((r) => r.dose !== undefined).length;
   return suites.some((s) => s.reperes.length > 1) || (suites[0]?.sorte === 'dose' && doses !== noms.length) ? noms.map(() => null) : resultat;
+}
+
+/** Une mention d'un produit, ou d'un lieu (culture, zone, planches), à sa place dans la phrase. */
+export interface Mention {
+  readonly debut: number;
+  readonly sorte: 'produit' | 'lieu';
+  readonly cle: string;
+}
+
+/**
+ * « planche 1 au Success 4 et planche 2 à la bouillie » : les lieux de chaque produit, quand la phrase alterne. Une
+ * suite de lieux touche le produit d'à côté ; rien (absent du résultat) quand tous les produits valent pour tous les lieux.
+ */
+export function lieuxParProduit(mentions: readonly Mention[]): ReadonlyMap<string, readonly string[]> {
+  const suites: { readonly sorte: Mention['sorte']; readonly cles: string[] }[] = [];
+  for (const m of [...mentions].sort((a, b) => a.debut - b.debut)) {
+    const derniere = suites.at(-1);
+    if (derniere?.sorte === m.sorte) derniere.cles.push(m.cle);
+    else suites.push({ sorte: m.sorte, cles: [m.cle] });
+  }
+  const produits = suites.filter((s) => s.sorte === 'produit');
+  const lieux = suites.filter((s) => s.sorte === 'lieu');
+  if (produits.length < 2 || lieux.length < 2) return new Map();
+  const resultat = new Map<string, readonly string[]>();
+  suites.forEach((s, i) => {
+    if (s.sorte !== 'produit') return;
+    // Autant de lieux que de produits : par paires, dans l'ordre dit ; sinon ceux d'à côté.
+    const voisins = produits.length === lieux.length ? [suites[suites[0]?.sorte === 'produit' ? i + 1 : i - 1]] : [suites[i - 1], suites[i + 1]];
+    for (const p of s.cles) resultat.set(p, [...(resultat.get(p) ?? []), ...voisins.flatMap((v) => v?.cles ?? [])]);
+  });
+  return resultat;
 }

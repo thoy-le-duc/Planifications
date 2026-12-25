@@ -15,6 +15,7 @@ export interface QuantiteDite {
   readonly dans?: true;
   /** Où la phrase la dit. */
   readonly debut: number;
+  readonly fin: number;
 }
 
 /** La phrase sans accents ni majuscules, lettre pour lettre : les positions restent celles de l'original. */
@@ -52,10 +53,17 @@ export function uniteDite(dit: string): string | null {
 }
 
 const MOTS_NOMBRES: Readonly<Record<string, number>> = { onze: 11, douze: 12, treize: 13, quatorze: 14, seize: 16, trente: 30, quarante: 40, cinquante: 50, soixante: 60 };
-const MOT_NOMBRE = `(?:un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze|vingt|cents?|mille|${Object.keys(MOTS_NOMBRES).join('|')})`;
+const MOT_NOMBRE = `(?:zero|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze|vingt|cents?|mille|${Object.keys(MOTS_NOMBRES).join('|')})`;
 
 /** « 1 200 », « 2,5 », « deux cents », « un demi ». */
 function lireNombre(t: string): number {
+  // « zéro virgule deux », « deux virgule vingt-cinq », « zéro virgule zéro cinq ».
+  const [entiere, decimales] = t.split(/ virgule | point /);
+  if (entiere !== undefined && decimales !== undefined) {
+    const zeros = /^(?:(?:zero|0) )*/.exec(decimales)?.[0].trim().split(' ').filter((m) => m !== '').length ?? 0;
+    const suite = decimales.replace(/^(?:(?:zero|0) )*/, '');
+    return Number(`${String(lireNombre(entiere))}.${'0'.repeat(zeros)}${/^\d+$/.test(suite) ? suite : String(lireNombre(suite))}`);
+  }
   if (/^(?:une? )?demie?$/.test(t)) return 0.5;
   if (/^\d/.test(t)) return Number(t.replace(/ /g, '').replace(',', '.'));
   let total = 0;
@@ -71,7 +79,8 @@ function lireNombre(t: string): number {
   return total + courant;
 }
 
-const NOMBRE = String.raw`(?:une?[ -]demie?|demie?|\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)`;
+const SIMPLE = String.raw`(?:\d+|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)`;
+const NOMBRE = String.raw`(?:${SIMPLE} (?:virgule|point) ${SIMPLE}|une?[ -]demie?|demie?|\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)`;
 /** Ce qui se compte : « 2 kilos 5 planches », « 2 kilos 8 heures ». Le nombre qui précède n'est pas la suite de la quantité. */
 const COMPTE = String.raw`(?:planches?|rangs?|gouttieres?|passages?|fois|pieds?|plants?|tunnels?|serres?|cultures?|parcelles?|pulverisateurs?|buses?|cuves?|sacs?|sachets?|bidons?|doses?|personnes?|ouvriers?|metres?|jours?|semaines?|mois|heures?|h|minutes?|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)${FIN}`;
 /** Ce qui peut suivre « 2 kilos 5 » sans rien changer au nombre ; tout autre mot : on ne sait pas. */
@@ -111,6 +120,7 @@ export function quantitesDites(phrase: string, noms: readonly string[] = []): re
     const fin = debut + (parDit || den === undefined || g.pour !== undefined ? m[0].length : m[0].length - den.length);
     return [{
       debut,
+      fin,
       texte: phrase.slice(debut, fin).trim(),
       valeur: suite === null || douteux ? null : Number((entier + suite).toFixed(9)),
       // « 20 grammes pour 10 litres » : ni 20 g, ni 20 g/L ; l'unité est demandée.
@@ -132,9 +142,17 @@ function suiteDe(g: Readonly<Record<string, string | undefined>>, unite: string,
   return suite.length === 3 ? Number(suite) / 1000 : Number(suite) / 10;
 }
 
-/** « dose 2 » : un nombre dit comme une dose, sans unité. */
-export const dosesSansUnite = (phrase: string, noms: readonly string[] = []): readonly number[] =>
-  [...sansNoms(plate(phrase), noms).matchAll(new RegExp(String.raw`(?<![\p{L}])doses? (?:de |a )?(${NOMBRE})(?![\p{L}\p{N}])(?! ?(?:${TOUTES}|${COMPTE})${FIN})`, 'gu'))].map((m) => lireNombre(m[1] ?? ''));
+/** « dose 2 », « j'ai mis 2 » : un nombre dit comme une dose, sans unité. */
+export function dosesSansUnite(phrase: string, noms: readonly string[] = []): readonly { readonly valeur: number; readonly debut: number; readonly fin: number }[] {
+  const motif = new RegExp(String.raw`(?<![\p{L}])(?:doses?|mis|met|mets) (?:de |a )?(${NOMBRE})(?![\p{L}\p{N}])(?! ?(?:${TOUTES}|${COMPTE})${FIN})`, 'gu');
+  return [...sansNoms(plate(phrase), noms).matchAll(motif)].map((m) => ({ valeur: lireNombre(m[1] ?? ''), debut: m.index, fin: m.index + m[0].length }));
+}
+
+/** « 15 mètres de long », « la moitié » : une partie de la surface, à indiquer. */
+export function partiesDites(phrase: string): readonly { readonly texte: string; readonly debut: number; readonly fin: number }[] {
+  const motif = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?:sur )?${NOMBRE} ?(?:metres?|m)(?: lineaires?| de long(?:ueur)?)?|(?:sur )?(?:la |une )?moitie|(?:sur )?(?:le |un |les |${MOT_NOMBRE} )(?:tiers|quarts?)|(?:sur )?une partie)(?![\p{L}\p{N}²]| carres?)`, 'gu');
+  return [...plate(phrase).matchAll(motif)].map((m) => ({ texte: phrase.slice(m.index, m.index + m[0].length), debut: m.index, fin: m.index + m[0].length }));
+}
 
 /** Valeur ramenée aux unités de base, et ses grandeurs ; null si l'unité n'est pas connue. */
 function enBase(valeur: number, unite: string): { readonly n: number; readonly grandeur: string } | null {
@@ -160,6 +178,9 @@ export interface PlancheDansPhrase {
   readonly zone: string | null;
   /** « sauf la planche 2 » : dite pour ne pas être comptée. */
   readonly exclue?: true;
+  /** Où la liste est dite, « planches » compris. */
+  readonly debut: number;
+  readonly fin: number;
 }
 
 const MOT_PLANCHE = /^(?:planches?|rangs?|gouttieres?)$/;
@@ -169,7 +190,9 @@ const LIENS_ZONE = new Set(['de', 'du', 'en', 'dans', 'sur', 'la', 'le', 'l', 'a
 
 /** « planches 1 à 4 de E1 », « P1 et P2 », « rangs 3, 5 » : chaque numéro dit, et sa zone. */
 export function planchesDansPhrase(phrase: string, zones: readonly string[]): readonly PlancheDansPhrase[] {
-  const mots = [...plate(phrase).matchAll(/\d+[.,]\d+|[\p{L}\p{N}%²]+|[,+&/]|(?<=\d)-(?=\d)/gu)].map((m) => m[0]);
+  const lus = [...plate(phrase).matchAll(/\d+[.,]\d+|[\p{L}\p{N}%²]+|[,+&/]|(?<=\d)-(?=\d)/gu)];
+  const mots = lus.map((m) => m[0]);
+  const finDe = (i: number): number => (lus[i]?.index ?? 0) + (mots[i]?.length ?? 0);
   // Les zones d'abord, la plus longue : « Tunnel 2 » n'est pas la planche 2.
   const lieux: { readonly nom: string; readonly debut: number; readonly fin: number }[] = [];
   const dansLieu = (i: number) => lieux.find((z) => i >= z.debut && i < z.fin);
@@ -225,7 +248,12 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[]): re
     const collee = k > j ? dansLieu(k) : undefined;
     const zone: { readonly nom: string } | undefined = collee ?? lieux.find((z) => suiteDeListe !== null && z.nom === suiteDeListe.zone) ?? lieux.filter((z) => z.fin <= debut).sort((a, b) => b.fin - a.fin)[0] ?? lieux.filter((z) => z.debut >= j).sort((a, b) => a.debut - b.debut)[0];
     const exclue = mots.slice(Math.max(0, debut - 3), debut).some((m, x, t) => SAUF.test(m) && t.slice(x + 1).every((y) => LIENS_ZONE.has(y) || y === 'les'));
-    dites.push(...numeros.map((numero) => ({ numero, zone: zone?.nom ?? null, ...(exclue ? { exclue: true as const } : {}) })));
+    // « sauf la planche 2 » : l'exclusion en fait partie.
+    let debutListe = debut;
+    const saufAvant = mots.slice(Math.max(0, debut - 3), debut).findIndex((m) => SAUF.test(m));
+    if (exclue && saufAvant >= 0) debutListe = Math.max(0, debut - 3) + saufAvant;
+    if (exclue && mots[debutListe] === 'pas' && mots[debutListe - 1] === 'mais') debutListe--;
+    dites.push(...numeros.map((numero) => ({ numero, zone: zone?.nom ?? null, debut: lus[debutListe]?.index ?? 0, fin: finDe(j - 1), ...(exclue ? { exclue: true as const } : {}) })));
     let r = collee?.fin ?? j;
     if (['et', 'puis', ',', '+', '&'].includes(mots[r] ?? '')) {
       r += mots[r + 1] === 'la' ? 2 : 1;

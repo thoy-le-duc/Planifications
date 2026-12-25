@@ -1,6 +1,6 @@
 /** T143b — ce que le téléphone rapproche ou signale : unités dites, mots non repris, quantités perdues, produits presque pareils. */
 import { describe, expect, it } from 'vitest';
-import { nomsNonRepris, quantitesNonReprises, rapprocherNom, verifierProposition } from './index.ts';
+import { nomsNonRepris, rapprocherNom, verifierProposition } from './index.ts';
 import { CONTEXTE, FERME_COEUR } from './test/ferme-saisies.ts';
 
 describe('T143b : produits presque pareils', () => {
@@ -23,12 +23,6 @@ describe('T143b : rien ne disparaît', () => {
   it('une zone dite en entier couvre le nom plus court qu’elle contient', () => {
     expect(nomsNonRepris('traité la serre à légumes E', ['Serre à légumes E'], ['Serre', 'Serre à légumes E'])).toEqual([]);
     expect(nomsNonRepris('traité la serre et E 1', ['Serre'], ['Serre', 'E1'])).toEqual(['E1']);
-  });
-  it('les quantités sans ligne et le délai dit sont signalés', () => {
-    const phrase = '2 kilos dans 300 litres d’eau sur 500 m², délai 3 jours';
-    expect(quantitesNonReprises(phrase, [{ valeur: 2, unite: 'kg' }, { valeur: 500, unite: 'm²' }])).toEqual(['300 litres', 'délai avant récolte']);
-    expect(quantitesNonReprises('2,5 kg/ha de soufre planches 1 à 4', [{ valeur: 2.5, unite: 'kg/ha' }])).toEqual([]);
-    expect(quantitesNonReprises('200 grammes', [{ valeur: 200, unite: 'kg' }])).toEqual(['200 grammes']);
   });
 });
 
