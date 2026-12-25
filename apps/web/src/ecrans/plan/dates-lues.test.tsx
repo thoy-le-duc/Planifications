@@ -115,6 +115,12 @@ describe('T157 : aucun écran ne lit le journal pour ses dates', () => {
       } as PorteDonnees,
     };
   };
+  /**
+   * T143d : Dicter lit aussi l'état des serres, sans rapport avec les dates. Admis : une seule table, un seul `type`,
+   * exactement 'etat_abri', et rien qui l'élargisse (OR, UNION, NOT, sous-requête).
+   */
+  const estEtatDesSerres = (sql: string): boolean =>
+    /\bWHERE\b.*\btype = 'etat_abri'(?= AND |\s*$)/s.test(sql) && (sql.match(/\btype\b/g) ?? []).length === 1 && (sql.match(/\bSELECT\b/gi) ?? []).length === 1 && !/\b(OR|UNION|NOT|JOIN)\b/i.test(sql);
   /** Une ferme qui a un journal : mise en place et arrachage notés, et reçus. */
   beforeEach(async () => {
     await marquerFait({ porte: porteAu('2027-05-18'), fermeId: FERME, aujourdhui: '2027-05-18' }, { cible: { sorte: 'serie', serieId: SERIE_LAITUE as Id<'Serie'> }, cibleId: SERIE_LAITUE, especeId: ESPECE.batavia, varieteId: VARIETE.grenobloise, espece: 'Batavia', variete: 'Grenobloise', unite: 'piece', famille: null, emplacements: [{ id: P2 as Id<'Emplacement'>, code: 'T2-P02', zone: 'Tunnel 2' }] }, 'arrachage');
@@ -157,7 +163,22 @@ describe('T157 : aucun écran ne lit le journal pour ses dates', () => {
     await lireTraitements(attendu.porte, FERME, '2027-05-20');
     const dicter = espion();
     await lireDonnees(dicter.porte, FERME, '2027-05-20');
-    expect(dicter.lues.filter((sql) => !attendu.lues.includes(sql))).toEqual([]);
+    expect(dicter.lues.filter((sql) => !attendu.lues.includes(sql) && !estEtatDesSerres(sql))).toEqual([]);
+  });
+
+  it('… et l’état des serres seul : une lecture du journal non filtrée, ou filtrée autrement, reste refusée', () => {
+    expect(estEtatDesSerres(`SELECT id FROM evenement WHERE ferme_id = ? AND type = 'etat_abri' AND json_valid(detail)`)).toBe(true);
+    for (const sql of [
+      'SELECT id, date FROM evenement',
+      'SELECT id, date FROM evenement WHERE ferme_id = ?',
+      `SELECT id FROM evenement WHERE ferme_id = ? AND type = 'realise'`,
+      `SELECT id FROM evenement WHERE ferme_id = ? AND type IN ('etat_abri', 'realise')`,
+      `SELECT id FROM evenement WHERE ferme_id = ? AND type <> 'etat_abri'`,
+      `SELECT id FROM evenement WHERE type = 'etat_abri' OR ferme_id = ?`,
+      `SELECT id, type = 'etat_abri' AS abri FROM evenement WHERE ferme_id = ?`,
+      `SELECT id FROM evenement WHERE type = 'etat_abri' UNION SELECT id FROM evenement`,
+    ])
+      expect(estEtatDesSerres(sql), sql).toBe(false);
   });
 
   it('import de 200 séries, dont une occupation d’une série déjà notée : quelques lectures, pas une par série', async () => {
