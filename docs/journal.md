@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-25 (soir) — Un dessin par culture (T172)
+
+- **Fait** : 64 dessins originaux, 46 Kio en tout, disponibles hors ligne ; visibles dans la série, la plantation, les itinéraires et la récolte. Sans dessin propre : la fleur de la famille, puis une pousse. Une dizaine repris parce qu'ils se confondaient à 20 px (concombre et courgette surtout).
+- **Décidé** : choisir un dessin par variété, ou pour une espèce créée par la ferme, demande une colonne en base : ticket critique à part (T172b). En attendant, une « Noire de Crimée » montre la tomate rouge. La grille en images de la récolte vient après T161.
+- **Bloquant** : rien. À l'œil de Théophane : la planche des dessins (`docs/suivi/T172-*.png`) ; coriandre et persil restent proches en petit.
+
 ## 2026-12-25 (journée) — Import sans écran figé, finitions de la 3D (T139, T141, T131)
 
 - **Fait** : à l'import, rapprocher 100 cultures inconnues ne fige plus l'écran (0,09 s au lieu de 0,87 au pire, processeur ralenti ×4) (T139). Dans la 3D : « À prévoir » montre les planches marquées au-dessus du panneau, la barre de commandes n'est plus coupée sur ordinateur, la voiture du magasin ne disparaît plus (T131, points 1, 2 et 5) ; l'herbe change de saison sans calcul inutile (T141).

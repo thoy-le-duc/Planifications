@@ -52,6 +52,18 @@ function bandeFamille(nomFamille: string | null): BandeFamille | null {
   return cle === 'salades' || cle === 'solanacees' || cle === 'cruciferes' || cle === 'racines' ? cle : null;
 }
 
+/**
+ * T172 : nom de la famille botanique d'une culture, pour le dessin d'une espèce qui n'en a pas.
+ * À côté de la journée et non dedans : ce n'est qu'un habillage, la journée lue reste la même
+ * (référence figée de T13b, grande-ferme.test.ts).
+ */
+const FAMILLES_DES_CULTURES = new WeakMap<Culture, string>();
+export const nomFamilleDe = (culture: Culture): string | null => FAMILLES_DES_CULTURES.get(culture) ?? null;
+export function noterFamille(culture: Culture, nom: string | null): Culture {
+  if (nom !== null) FAMILLES_DES_CULTURES.set(culture, nom);
+  return culture;
+}
+
 /** Série ou campagne, telle que l'écran la montre et l'écrit. */
 export interface Culture {
   readonly cible: CultureConcernee;
@@ -1000,7 +1012,7 @@ function socleDe(lignes: LignesJournee, aujourdhui: string): Socle {
     const nomEspece = texte(espece?.nom) || 'Culture';
     const variete = texteOuNul(varietes.get(texte(s.variete_id))?.nom);
     const emplacements = trierEmplacements(parSerie.get(id) ?? []);
-    cultures.set(id, {
+    const cultureLue: Culture = {
       cible: { sorte: 'serie', serieId: id as Id<'Serie'> },
       cibleId: id,
       especeId: texte(s.espece_id),
@@ -1010,7 +1022,8 @@ function socleDe(lignes: LignesJournee, aujourdhui: string): Socle {
       unite: unite(espece?.unite_recolte),
       famille: bandeFamille(texteOuNul(espece?.famille)),
       emplacements,
-    });
+    };
+    cultures.set(id, noterFamille(cultureLue, texteOuNul(espece?.famille)));
     const statut = texte(s.statut) as StatutSerie;
     const active = statut === 'prevue' || statut === 'en_cours';
     const { mode, travaux: travauxPrevus } = parametresDe(id, s.parametres);
@@ -1059,7 +1072,7 @@ function socleDe(lignes: LignesJournee, aujourdhui: string): Socle {
       famille: bandeFamille(texteOuNul(c.famille)),
       emplacements,
     };
-    cultures.set(id, culture);
+    cultures.set(id, noterFamille(culture, texteOuNul(c.famille)));
     const arrachage = texteOuNul(c.date_arrachage);
     const lue: CampagneLue = {
       arrachee: arrachage !== null && arrachage <= aujourdhui,

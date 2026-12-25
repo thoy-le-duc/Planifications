@@ -703,6 +703,11 @@
   align-self: center;
 }
 
+/* T172 : le dessin de la culture, au milieu de la ligne. */
+.auj-choix-bouton img {
+  align-self: center;
+}
+
 .auj-choix-corps {
   flex: 1 1 auto;
   min-width: 0;
