@@ -119,7 +119,7 @@ describe('T143, périodes : selon le sens de la question', () => {
     ['ce week-end', 'futur', '2026-06-13', '2026-06-14'],
     ['ce matin', 'passe', '2026-06-10', '2026-06-10'],
     ['mercredi', 'futur', '2026-06-10', '2026-06-10'],
-    ['le 1er juin', 'futur', '2026-06-01', '2026-06-01'],
+    ['le 1er juin', 'futur', '2027-06-01', '2027-06-01'],
     ['dans deux semaines', 'futur', '2026-06-24', '2026-06-24'],
     ['jeudi 9 avril 2027', 'futur', null, null],
     ['depuis lundi', 'passe', null, null],
