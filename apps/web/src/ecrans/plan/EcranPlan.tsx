@@ -405,16 +405,36 @@ function Feuille({ titre, surFermer, actions, children }: { readonly titre: stri
   );
 }
 
+/**
+ * Une action du détail. `surTap` null (instantané, lecture seule) : sa place reste vide, sans bouton. Quand le plan
+ * relu arrive, le bouton y paraît sans rien déplacer sous le doigt (T157).
+ */
+function Action({ surTap, genre = '', children }: { readonly surTap: (() => void) | null; readonly genre?: string; readonly children: string }) {
+  const classe = `plan-modifier${genre}`;
+  if (surTap === null)
+    return (
+      <span aria-hidden="true" className={classe} style={{ visibility: 'hidden' }}>
+        {children}
+      </span>
+    );
+  return (
+    <button type="button" className={classe} onClick={surTap}>
+      {children}
+    </button>
+  );
+}
+
 interface ProprietesDetailSerie {
   readonly ligne: LigneEmplacementPlan;
   readonly barre: BarrePlan;
+  readonly aujourdhui: string;
   readonly surFermer: () => void;
   /** T11g/T11h : null tant que l'instantané est affiché : pas de « Modifier ». */
   readonly surModifier: ((serieId: string) => void) | null;
   /** T154 : corriger ou arracher une plantation, défaire ou redater son arrachage ; null en lecture seule. */
   readonly surGerer: ((barre: BarrePlan, action: ActionPlantation) => void) | null;
   /** T157 : « Arraché ? », et la correction d'un arrachage noté ; null en lecture seule. */
-  readonly arrachage: { readonly aujourdhui: string; readonly surArracher: (ligne: LigneEmplacementPlan, barre: BarrePlan) => void; readonly note: (ligne: LigneEmplacementPlan, barre: BarrePlan) => ReactNode } | null;
+  readonly arrachage: { readonly surArracher: (ligne: LigneEmplacementPlan, barre: BarrePlan) => void; readonly note: (ligne: LigneEmplacementPlan, barre: BarrePlan) => ReactNode } | null;
   /** T142 : confirmer « Supprimer cette plantation » ; null en lecture seule. */
   readonly confirmerSuppression: ((barre: BarrePlan, surGarder: () => void) => ReactNode) | null;
 }
@@ -423,98 +443,74 @@ interface ProprietesDetailSerie {
  * Détail d'une barre. Une série se modifie (T12, « Modifier la série ») ; une plantation (T142 : saisie
  * par « Culture pérenne ») se corrige, s'arrache (T154) ou se supprime ; une couverture reste en lecture seule.
  */
-function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, arrachage, confirmerSuppression }: ProprietesDetailSerie) {
+function DetailSerie({ ligne, barre, aujourdhui, surFermer, surModifier, surGerer, arrachage, confirmerSuppression }: ProprietesDetailSerie) {
   const conflits = ligne.conflits.filter((c) => c.occupations.includes(barre.occupationId));
   const nature = barre.serieId !== null ? 'Série' : barre.plantationId !== null ? 'Plantation' : 'Couverture';
   const serieId = barre.serieId;
   const [aSupprimer, setASupprimer] = useState(false);
-  const suppression =
-    barre.plantationId === null || confirmerSuppression === null ? undefined : aSupprimer ? (
+  const gerer = (action: ActionPlantation) =>
+    surGerer === null
+      ? null
+      : () => {
+          surGerer(barre, action);
+        };
+  const actions =
+    serieId !== null ? (
+      <>
+        {barre.arracheeLe === undefined && barre.du <= aujourdhui && (
+          <Action
+            genre=" plan-arrache"
+            surTap={
+              arrachage === null
+                ? null
+                : () => {
+                    arrachage.surArracher(ligne, barre);
+                  }
+            }
+          >
+            Arraché ?
+          </Action>
+        )}
+        {arrachage !== null && barre.arrachageId !== undefined && arrachage.note(ligne, barre)}
+        <Action
+          surTap={
+            surModifier === null
+              ? null
+              : () => {
+                  surModifier(serieId);
+                }
+          }
+        >
+          Modifier la série
+        </Action>
+      </>
+    ) : barre.plantationId === null ? undefined : aSupprimer && confirmerSuppression !== null ? (
       confirmerSuppression(barre, () => {
         setASupprimer(false);
       })
     ) : (
       <>
-        {surGerer !== null && (
+        <div className="plan-gerer">
+          <Action surTap={gerer('corriger')}>Corriger</Action>
+          {barre.etat === 'reel' && barre.au === null && <Action surTap={gerer('arracher')}>Arracher</Action>}
+        </div>
+        {barre.au !== null && (
           <div className="plan-gerer">
-            <button
-              type="button"
-              className="plan-modifier"
-              onClick={() => {
-                surGerer(barre, 'corriger');
-              }}
-            >
-              Corriger
-            </button>
-            {barre.etat === 'reel' && barre.au === null && (
-              <button
-                type="button"
-                className="plan-modifier"
-                onClick={() => {
-                  surGerer(barre, 'arracher');
-                }}
-              >
-                Arracher
-              </button>
-            )}
+            <Action surTap={gerer('annuler-arrachage')}>Annuler l’arrachage</Action>
+            <Action surTap={gerer('dater-arrachage')}>Corriger la date d’arrachage</Action>
           </div>
         )}
-        {surGerer !== null && barre.au !== null && (
-          <div className="plan-gerer">
-            {(
-              [
-                ['annuler-arrachage', 'Annuler l’arrachage'],
-                ['dater-arrachage', 'Corriger la date d’arrachage'],
-              ] as const
-            ).map(([action, libelle]) => (
-              <button
-                key={action}
-                type="button"
-                className="plan-modifier"
-                onClick={() => {
-                  surGerer(barre, action);
-                }}
-              >
-                {libelle}
-              </button>
-            ))}
-          </div>
-        )}
-        <button
-          type="button"
-          className="plan-modifier"
-          onClick={() => {
-            setASupprimer(true);
-          }}
+        <Action
+          surTap={
+            confirmerSuppression === null
+              ? null
+              : () => {
+                  setASupprimer(true);
+                }
+          }
         >
           Supprimer cette plantation
-        </button>
-      </>
-    );
-  const actions =
-    serieId === null || surModifier === null ? suppression : (
-      <>
-        {arrachage !== null && barre.arracheeLe === undefined && barre.du <= arrachage.aujourdhui && (
-          <button
-            type="button"
-            className="plan-modifier plan-arrache"
-            onClick={() => {
-              arrachage.surArracher(ligne, barre);
-            }}
-          >
-            Arraché ?
-          </button>
-        )}
-        {arrachage !== null && barre.arrachageId !== undefined && arrachage.note(ligne, barre)}
-        <button
-          type="button"
-          className="plan-modifier"
-          onClick={() => {
-            surModifier(serieId);
-          }}
-        >
-          Modifier la série
-        </button>
+        </Action>
       </>
     );
   return (
@@ -807,12 +803,6 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const plan = montre?.plan ?? null;
   const [echec, setEchec] = useState(false);
   const [detail, setDetail] = useState<Detail | null>(null);
-  // T11h : un détail ouvert sur l'instantané se ferme quand le plan relu le remplace.
-  const etaitSurInstantane = useRef(surInstantane);
-  useEffect(() => {
-    if (etaitSurInstantane.current && !surInstantane) setDetail(null);
-    etaitSurInstantane.current = surInstantane;
-  }, [surInstantane]);
   // T49 : « Planifier une première série » depuis Aujourd'hui : le formulaire s'ouvre à l'arrivée.
   const [formulaire, setFormulaire] = useState<DepartSerie | null>(() => (serieAuDepart && porte !== null ? { sorte: 'creation' } : null));
   const [plantation, setPlantation] = useState(false);
@@ -1330,12 +1320,21 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   }, [zonesPlan]);
 
   // T154 : le détail ouvert suit le plan relu (une correction à l'instant, une synchro), jamais une barre d'avant.
-  const detailSerie = useMemo(() => {
-    if (detail?.sorte !== 'serie') return null;
-    const ligne = plan?.lignes.find((l): l is LigneEmplacementPlan => l.sorte === 'emplacement' && l.id === detail.ligne.id);
-    const barre = ligne?.barres.find((x) => x.occupationId === detail.barre.occupationId);
-    return ligne === undefined || barre === undefined ? detail : { ligne, barre };
+  const detailRelu = useMemo((): Detail | null => {
+    const ligne = detail === null ? undefined : plan?.lignes.find((l): l is LigneEmplacementPlan => l.sorte === 'emplacement' && l.id === detail.ligne.id);
+    if (detail === null || ligne === undefined) return null;
+    if (detail.sorte === 'conflits') return ligne.conflits.length === 0 ? null : { sorte: 'conflits', ligne };
+    const barre = ligne.barres.find((x) => x.occupationId === detail.barre.occupationId);
+    return barre === undefined ? null : { sorte: 'serie', ligne, barre };
   }, [detail, plan]);
+  const detailMontre = detailRelu ?? detail;
+  // T11h, T157 : ouvert sur l'instantané, le détail reste ouvert quand le plan relu arrive, et le suit ; il ne se
+  // ferme que si la culture (ou le conflit) n'y est plus.
+  const etaitSurInstantane = useRef(surInstantane);
+  useLayoutEffect(() => {
+    if (etaitSurInstantane.current && !surInstantane && detailRelu === null) setDetail(null);
+    etaitSurInstantane.current = surInstantane;
+  }, [surInstantane, detailRelu]);
   const gerer = (barre: BarrePlan, action: ActionPlantation): void => {
     if (barre.plantationId !== null) setAGerer({ plantationId: barre.plantationId, action });
   };
@@ -1343,7 +1342,6 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     porte === null || lectureSeule
       ? null
       : {
-          aujourdhui: aujourdhui(),
           surArracher: (ligne, barre) => {
             if (barre.serieId === null) return;
             fermerDetail();
@@ -1555,8 +1553,8 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
         </div>
       )}
       {!en3d && alerte !== null && <CarteAlerte alerte={alerte} aujourdhui={jour} surOuvrir={surAlerte} />}
-      {detailSerie !== null && <DetailSerie ligne={detailSerie.ligne} barre={detailSerie.barre} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} surGerer={lectureSeule ? null : gerer} arrachage={arrachage} confirmerSuppression={confirmerSuppression} />}
-      {detail?.sorte === 'conflits' && <DetailConflits ligne={detail.ligne} surFermer={fermerDetail} />}
+      {detailMontre?.sorte === 'serie' && <DetailSerie ligne={detailMontre.ligne} barre={detailMontre.barre} aujourdhui={jour} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} surGerer={lectureSeule ? null : gerer} arrachage={arrachage} confirmerSuppression={confirmerSuppression} />}
+      {detailMontre?.sorte === 'conflits' && <DetailConflits ligne={detailMontre.ligne} surFermer={fermerDetail} />}
       {formulaire !== null && porte !== null && (
         <Suspense fallback={null}>
           <FormulaireSerie porte={porte} fermeId={fermeId} depart={formulaire} aujourdhui={() => jour} surFermer={fermerFormulaire} surEnregistree={surEnregistree} />
