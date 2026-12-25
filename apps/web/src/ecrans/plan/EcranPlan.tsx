@@ -1204,10 +1204,10 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     (p: { readonly serieId: string; readonly plancheId: string; readonly code: string; readonly libelle: string }) => {
       if (porte === null) return;
       setEchecAnnulation(null);
-      // Finie d'après le plan, et rien de rangé qui la dise plantée : le journal tranche, sinon la question se pose.
+      // Finie d'après le plan : le journal seul dit si elle a été plantée, comme pour la liste ; sinon la question se pose.
       const ligne = plan?.lignes.find((l) => l.id === p.plancheId);
       const barre = ligne?.sorte !== 'emplacement' ? undefined : [...ligne.barres, ligne.encore, ...(ligne.encoreAussi ?? [])].find((b) => b?.serieId === p.serieId);
-      const douteuse = barre?.aVerifier === true && barre.etat === 'prevu' && barre.au !== null ? { ...p, du: barre.du, fin: barre.au } : null;
+      const douteuse = barre?.aVerifier === true && barre.au !== null ? { ...p, du: barre.du, fin: barre.au } : null;
       const agir = async (): Promise<void> => {
         if (douteuse !== null && (await (await import('./finies-journal.ts')).jamaisPlantee(porte, fermeId, p.serieId, p.plancheId))) setJamaisNotee(douteuse);
         else direNote(await (await import('./arrachage-serie.ts')).arracherPlanche(porte, fermeId, aujourdhui(), p), `${p.libelle} · ${p.code} : l’arrachage était déjà noté.`);

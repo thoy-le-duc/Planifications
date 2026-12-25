@@ -158,6 +158,15 @@ describe('T157 B1 : jamais plantée', () => {
     await attendre(() => serie(SALADE)?.statut === 'abandonnee', 'retirée');
     await attendre(() => q('[data-testid="saisie-annulable"]') !== null, 'annulable');
   }, 30_000);
+
+  it('dans la fiche, même avec une date réelle rangée dans le plan : c’est le journal qui dit si elle a été plantée', async () => {
+    b.base.recevoir('UPDATE occupation SET reel_du = prevu_du WHERE id = ?', [OCC_SALADE]);
+    await ouvrir();
+    toucher(q(`[data-occupation="${OCC_SALADE}"]`));
+    toucher(bouton('Arraché ?'));
+    await attendre(() => bouton('Jamais plantée') !== undefined, 'choix');
+    expect(arrachages()).toEqual([]);
+  }, 30_000);
 });
 
 describe('T157 B2 : récolte après la fin prévue', () => {
