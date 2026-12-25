@@ -1,0 +1,39 @@
+# T164 — Principes de design, et l'écran Planches refait
+
+**Demande de Théophane (25 décembre).** Notre style, en plus clair : une seule action principale par écran, le résumé chiffré toujours visible, trois tons par culture.
+
+**Maquettes** : https://claude.ai/artifact/97f5q34GEgTXxZ2NkoJJiL (« Planches », téléphone et ordinateur), dessinées avec nos jetons (`apps/web/src/ui/jetons.ts`). **À préciser : l'accord de Théophane sur ces maquettes. Ne pas commencer avant.**
+
+**Constat (captures de la démo, 25 décembre).** Au téléphone (390 × 844), 3 planches et demie sont visibles : l'en-tête, la légende et la carte des retards prennent le reste. À l'ordinateur (1 440 × 900), 5 planches. Deux cultures qui se chevauchent se dessinent l'une sur l'autre.
+
+**Dépend de** : T157 (mêmes fichiers). Normal : affichage seulement. **Périmètre** : `apps/web/src/ecrans/plan/`, `apps/web/src/ui/`, la coquille de navigation, `docs/design.md` (nouveau).
+
+## Les principes, à écrire dans `docs/design.md`
+
+1. **Une seule action principale par écran**, seul bouton plein. Au téléphone, en bas, sous le pouce.
+2. **Le résultat chiffré reste visible** pendant toute la saisie, à côté du bouton qui valide.
+3. **La couleur dit la famille botanique** (la rotation se lit d'un coup d'œil). **Le ton dit le moment** : pépinière en trait fin clair, car elle n'occupe pas la planche ; en planche ; récolte en foncé.
+4. **L'état ne repose jamais sur la couleur seule** : coche et bord plein quand c'est fait, bord en tirets quand c'est prévu, mot écrit pour un retard ou un chevauchement.
+5. **Rien ne se cache** : deux cultures en même temps sur une planche se partagent la hauteur de la ligne.
+6. **Le contenu d'abord** : l'en-tête, la légende et les rappels laissent au moins 55 % de la hauteur au plan au téléphone.
+7. **Un refus dit pourquoi, et propose une suite.** Un écran vide dit quoi faire. Un chargement ne montre jamais un faux zéro.
+8. **Au doigt, avec des gants** : 48 px au moins, 56 px pour les gestes du champ. Rien d'accessible seulement au survol.
+9. **Une donnée se corrige là où elle s'affiche.**
+10. **Clair et sombre**, contraste AA (4,5:1).
+
+## Règles pour Planches
+
+1. En-tête sur deux rangées : titre, saison, recherche, 3D ; puis les zones.
+2. **Recherche** par culture, variété ou code : le plan va à la planche et la montre ; plusieurs résultats se parcourent ; aucun résultat est dit en toutes lettres.
+3. Les retards deviennent un bouton « 5 en retard », qui ouvre leur liste.
+4. À l'ordinateur : navigation à gauche, fiche de la série touchée à droite, sans quitter le plan.
+5. « Culture pérenne » entre dans « Nouvelle série » (T165). Tant que T165 n'est pas fait, le bouton reste accessible.
+6. Mètres libres de la semaine écrits à côté du nom de chaque zone, calculés par le cœur (T143).
+
+## Critères d'acceptation
+
+- [ ] Tests rouges d'abord : au moins 9 planches visibles à 390 × 844 et 14 à 1 440 × 900, sur la démo.
+- [ ] Deux cultures qui se chevauchent : deux barres lisibles et touchables. Trois aussi.
+- [ ] Contraste AA de chaque ton de chaque famille, clair et sombre (test sur les jetons).
+- [ ] Ouverture et défilement du plan : bornes inchangées. Poids de démarrage : budget inchangé.
+- [ ] Captures avant et après, dans la PR.
