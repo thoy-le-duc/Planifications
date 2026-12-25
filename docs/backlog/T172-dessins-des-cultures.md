@@ -4,9 +4,9 @@
 
 **Constat.** Aucun écran ne montre d'image d'une culture ; rien n'était prévu.
 
-**Dépend de** : rien. Normal. **Périmètre** : `apps/web/public/cultures/` (nouveau), `apps/web/src/ui/`, listes de cultures, puis Planches et la série (T164, T165).
+**Dépend de** : rien ; T161 pour la règle 6. Normal. **Périmètre** : `apps/web/public/cultures/` (nouveau), `apps/web/src/ui/`, listes de cultures, puis Planches et la série (T164, T165).
 
-**Style de référence** : les maquettes https://claude.ai/artifact/97f5q34GEgTXxZ2NkoJJiL (17 premiers dessins, faits pour l'appli). **Dessins originaux seulement** : ni image, ni dessin pris à un autre logiciel ou sur le web.
+**Style de référence** : les maquettes https://claude.ai/artifact/97f5q34GEgTXxZ2NkoJJiL (23 premiers dessins, faits pour l'appli, dont cinq tomates différentes). **Dessins originaux seulement** : ni image, ni dessin pris à un autre logiciel ou sur le web.
 
 ## Règles
 
@@ -15,7 +15,8 @@
 3. Une espèce créée par la ferme : on choisit un dessin dans la liste, ou sa photo (T173).
 4. **Variétés** : le dessin peut prendre la couleur de la variété (tomate rouge, noire, jaune, verte ; aubergine violette ou blanche), choisie dans une courte liste et enregistrée avec elle. Sans choix : la couleur de l'espèce. Si cela demande une colonne, elle est additive et le ticket devient **critique**.
 5. Hors ligne dès la première ouverture, sans retarder l'affichage : hors du JavaScript de démarrage, 150 Kio en tout au plus une fois compressés.
-6. Le nom reste toujours écrit. Le dessin est ignoré par le lecteur d'écran.
+6. **Récolter en images** (maquette « Récolter ») : le choix de la culture devient une grille de grandes cartes, dessin, variété, espèce et planche. On touche, puis « Peser » ouvre le pavé actuel. Après T161, dont il garde les règles et l'ordre.
+7. Le nom reste toujours écrit. Le dessin est ignoré par le lecteur d'écran.
 
 ## Critères d'acceptation
 

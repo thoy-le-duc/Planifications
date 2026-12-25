@@ -2,7 +2,7 @@
 
 **Demande de Théophane (25 décembre).** Notre style, en plus clair : une seule action principale par écran, le résumé chiffré toujours visible, trois tons par culture.
 
-**Maquettes** : https://claude.ai/artifact/97f5q34GEgTXxZ2NkoJJiL (« Planches », téléphone et ordinateur), dessinées avec nos jetons (`apps/web/src/ui/jetons.ts`). **À préciser : l'accord de Théophane sur ces maquettes. Ne pas commencer avant.**
+**Maquettes** : https://claude.ai/artifact/97f5q34GEgTXxZ2NkoJJiL (« Planches », téléphone, ordinateur et nuit), dessinées avec nos jetons (`apps/web/src/ui/jetons.ts`). **À préciser : l'accord de Théophane sur ces maquettes. Ne pas commencer avant.**
 
 **Constat (captures de la démo, 25 décembre).** Au téléphone (390 × 844), 3 planches et demie sont visibles : l'en-tête, la légende et la carte des retards prennent le reste. À l'ordinateur (1 440 × 900), 5 planches. Deux cultures qui se chevauchent se dessinent l'une sur l'autre.
 
@@ -22,6 +22,14 @@
 10. **Clair et sombre**, contraste AA (4,5:1).
 11. **Du beau, au service de la lecture** : un dessin par culture (T172), un paysage de ferme dans l'en-tête, des formes rondes, peu de traits. Une image n'est jamais seule à porter une information, et ne retarde jamais l'affichage.
 
+## Les barres qui poussent
+
+Chaque planche est une ligne de terre. La culture y **pousse** : trait pointillé au ras du sol en pépinière, puis une forme qui monte de la plantation à la première récolte, puis un plateau de couleur pleine pendant la récolte, avec le dessin de la culture (T172) à son début. Prévu : contour en tirets. Fait : coche.
+
+- **La forme illustre, elle ne mesure rien** : ni taille, ni rendement. Les bords gauche et droit restent les dates exactes, au jour près.
+- Le nom tient toujours dans la partie basse. « En retard » et « Chevauche » s'écrivent sous le code de la planche.
+- Dessin en CSS ou en une seule forme par barre : le défilement de la grande ferme garde ses bornes. Sinon, revenir à des barres droites, et le dire.
+
 ## Règles pour Planches
 
 1. En-tête sur deux rangées : titre, saison, recherche, 3D ; puis les zones.
@@ -37,4 +45,6 @@
 - [ ] Deux cultures qui se chevauchent : deux barres lisibles et touchables. Trois aussi.
 - [ ] Contraste AA de chaque ton de chaque famille, clair et sombre (test sur les jetons).
 - [ ] Ouverture et défilement du plan : bornes inchangées. Poids de démarrage : budget inchangé.
+- [ ] Mode sombre refait avec le même soin (maquette « Planches, la nuit »).
+- [ ] Couleurs de famille : si elles s'adoucissent comme sur les maquettes, les essais de contraste et de distinction des jetons passent toujours, vision des couleurs réduite comprise.
 - [ ] Captures avant et après, dans la PR.
