@@ -318,3 +318,45 @@ test('critère 3 : ferme complète (T07 exportée par T15) en moins de 60 s, CPU
   const pire = jugerSerie(series.pire, TACHE_MAX_MS);
   expect(pire.raisons, 'tâche longue sur le fil principal pendant l’import').toEqual([]);
 });
+
+/**
+ * T139 — la tâche la plus longue de l'import était celle du remplissage automatique de Chrome
+ * (`FormControlDidChange`), pas du code de l'appli : à chaque champ ajouté, Chrome vérifie qu'il
+ * est visible ; sous `content-visibility: auto`, chaque ligne hors de l'écran est alors mise en
+ * page une à une (6 à 7 mises en page de tout le document par tâche, 35 à 90 ms à CPU ×4).
+ * Règle vérifiée ici, sans mesure de temps : aucun champ de formulaire de l'import n'est placé
+ * sous `content-visibility`.
+ */
+async function champsSousContentVisibility(page: Page): Promise<{ champs: number; fautifs: string[] }> {
+  return ecran(page).evaluate((racine) => {
+    const champs = [...racine.querySelectorAll('select, input, textarea')];
+    const fautifs = new Set<string>();
+    for (const champ of champs) {
+      for (let e: Element | null = champ; e !== null; e = e.parentElement) {
+        const v = getComputedStyle(e).getPropertyValue('content-visibility');
+        if (v !== '' && v !== 'visible') fautifs.add(`${e.tagName.toLowerCase()}.${e.className} (${v})`);
+      }
+    }
+    return { champs: champs.length, fautifs: [...fautifs] };
+  });
+}
+
+test('T139 : aux étapes Colonnes et Valeurs, aucun champ sous content-visibility (Chrome mettrait la page en page champ par champ)', async ({ page }) => {
+  test.setTimeout(DELAI_AMORCAGE_MS + 120_000);
+  await amorcerEtConnecter(page);
+  await ouvrirImport(page);
+  await deposer(page, 'modele-a.csv', fixture('modele-a.csv'));
+  await ecran(page).getByRole('radio', { name: 'Séries', exact: true }).check();
+  await continuer(page);
+  await expect(ecran(page)).toHaveAttribute('data-etape', 'colonnes', { timeout: 30_000 });
+  await ecran(page).getByLabel('Champ pour « Semaine de plantation »').selectOption('date_plantation');
+  await ecran(page).getByLabel('Champ pour « Mètres »').selectOption('longueur_m');
+  const colonnes = await champsSousContentVisibility(page);
+  expect(colonnes.champs, 'des champs à l’étape Colonnes').toBeGreaterThan(0);
+  expect(colonnes.fautifs, 'étape Colonnes').toEqual([]);
+  await continuer(page);
+  await expect(ecran(page)).toHaveAttribute('data-etape', 'valeurs', { timeout: 60_000 });
+  const valeurs = await champsSousContentVisibility(page);
+  expect(valeurs.champs, 'des champs à l’étape Valeurs').toBeGreaterThan(0);
+  expect(valeurs.fautifs, 'étape Valeurs').toEqual([]);
+});
