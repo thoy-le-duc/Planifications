@@ -103,6 +103,21 @@ test('dicter le terrain : quatre saisies en une phrase, hors ligne, puis annuler
   await expect(page.locator(`[data-testid="equipement-abri"][data-zone="${ZONE.serre}"][data-equipement="ouvrants_lateraux"]`)).toHaveAttribute('data-etat', 'actif');
   // Annulé plus haut : les portes du tunnel n'ont pas d'état.
   await expect(page.locator(`[data-testid="equipement-abri"][data-zone="${ZONE.tunnel2}"][data-equipement="portes"]`)).toHaveAttribute('data-etat', 'inconnu');
+
+  // « …, vu du botrytis » : la culture vient d'être dite, elle se propose d'un bouton, et rien ne se valide sans lui.
+  const fraises = { dit: { espece: 'fraises', variete: null, zone: 'Tunnel 2' }, especeId: ESPECE.fraise, emplacementIds: [EMPLACEMENT.t2p01, EMPLACEMENT.t2p03] };
+  actions.splice(0, 2, action('fait', {}, { ...fraises, tache: 'désherbage', mots: undefined }), action('observer', { nature: 'maladie' }, fraises));
+  while ((await page.getByRole('dialog').count()) > 0) await page.getByRole('dialog').last().getByRole('button', { name: 'Fermer' }).first().click();
+  await onglet('Dicter').click();
+  await page.getByRole('textbox', { name: 'Votre phrase' }).fill('Désherbé les fraises du tunnel 2, vu du botrytis');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  const oui = page.getByRole('button', { name: 'Fraise en Tunnel 2 ? Oui' });
+  await expect(page.getByRole('button', { name: 'Valider' })).toBeDisabled();
+  expect((await oui.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await oui.scrollIntoViewIfNeeded();
+  await capturer(page, 'T143d-propose');
+  await oui.click();
+  await expect(page.getByRole('button', { name: 'Valider' })).toBeEnabled();
 });
 
 /**
