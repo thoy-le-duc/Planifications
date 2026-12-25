@@ -629,3 +629,15 @@ L'appli sait maintenant importer les arbres, les bassins et les cours (T111). Le
 3. **Position de l'équipe (T150)** : d'accord pour un point en direct pendant le travail seulement, que le salarié peut couper, sans trajet gardé, et après les avoir informés ? Une appli web ne connaît la position que lorsqu'elle est ouverte.
 
 **Réponse au point 3 (2026-12-24)** : oui ; l'équipe, c'est aussi Théophane, son frère et son père, et chacun le saura en utilisant l'application. Points 1 et 2 ouverts (il cherche la photo).
+
+### Q69 — Combien de temps prennent tes travaux ? (posée le 2026-12-25, T170)
+
+Pour voir les heures des semaines à venir, il faut des durées. Des ordres de grandeur suffisent, par planche de 30 m ou par 100 m : préparer une planche, poser un paillage, planter, semer, désherber ou biner, palisser et ébourgeonner, récolter une caisse, arracher. Sans réponse, l'appli montrera le nombre de travaux, jamais un total d'heures inventé.
+
+### Q70 — Tes photos dans l'appli (posée le 2026-12-25, T173)
+
+1. À quoi serviraient-elles d'abord : suivre une culture de semaine en semaine, noter un problème (maladie, ravageur), ou montrer un travail aux salariés ?
+2. Qui les voit : toute l'équipe, ou seulement toi pour certaines ?
+3. Il faudra un espace de stockage en Europe, peut-être payant selon le volume. Je chiffrerai avant de commencer ; d'accord sur le principe ?
+
+**Réponse au point 1 (2026-12-25)** : d'abord pour distinguer les variétés d'un coup d'œil. Points 2 et 3 ouverts.
