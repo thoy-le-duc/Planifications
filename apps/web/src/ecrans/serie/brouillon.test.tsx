@@ -227,6 +227,69 @@ describe('T163 : la nouvelle série ne se perd plus', () => {
   });
 });
 
+describe('T163, relecture : ce qui ne doit pas écraser ni faire revenir un brouillon', () => {
+  const cle = `${PREFIXE}${UTILISATEUR}.${FERME}`;
+
+  it('proposé depuis une planche : changer la semaine ou la planche n’écrit rien', async () => {
+    await monter();
+    await saisir();
+    const avant = localStorage.getItem(cle);
+    await monter({ sorte: 'creation', emplacementId: P2, semaine: '2027-W20' });
+    await toucher(bouton('Semaine suivante', conteneur));
+    await remplir(liste('Ajouter une planche', conteneur), P1);
+    await toucher(bouton('Fermer', conteneur));
+    expect(localStorage.getItem(cle)).toBe(avant);
+  });
+
+  it('proposé depuis une planche : dès qu’on tape une culture, c’est la nouvelle saisie qui compte', async () => {
+    await monter();
+    await saisir();
+    await monter({ sorte: 'creation', emplacementId: P2 });
+    await remplir(champ('Culture', conteneur), 'chou');
+    expect(localStorage.getItem(cle)).toContain('"recherche":"chou"');
+  });
+
+  it('stockage plein : l’ancien brouillon est retiré, il ne reviendra pas périmé', async () => {
+    await monter();
+    await saisir();
+    expect(brouillons()).toEqual([cle]);
+    await monter(
+      { sorte: 'creation' },
+      {
+        stockage: {
+          getItem: (c) => localStorage.getItem(c),
+          setItem: () => {
+            throw new Error('plein');
+          },
+          removeItem: (c) => {
+            localStorage.removeItem(c);
+          },
+        },
+      },
+    );
+    await toucher(bouton('Semaine suivante', conteneur));
+    expect(brouillons()).toEqual([]);
+  });
+
+  it('planifié ou effacé dans un autre onglet : une frappe ici ne le recrée pas', async () => {
+    await monter();
+    await saisir();
+    // L'autre onglet a planifié : la clé est partie.
+    localStorage.removeItem(cle);
+    await toucher(bouton('Semaine suivante', conteneur));
+    expect(brouillons()).toEqual([]);
+  });
+
+  it('remplacé dans un autre onglet par une autre saisie : la sienne reste', async () => {
+    await monter();
+    await saisir();
+    const autre = String(localStorage.getItem(cle)).replace(/"id":"[^"]*"/, '"id":"autre-onglet"');
+    localStorage.setItem(cle, autre);
+    await toucher(bouton('Semaine suivante', conteneur));
+    expect(localStorage.getItem(cle)).toBe(autre);
+  });
+});
+
 describe('T163 : vie privée', () => {
   const cle = (u: string, f: string) => `${PREFIXE}${u}.${f}`;
   const remplirCles = () => {
@@ -317,5 +380,53 @@ describe('T163 : modification d’une série', () => {
     await toucher(dans('Enregistrer'));
     await attendre(() => fermetures === 1, 'enregistrée');
     expect(ancre(id)).toBe('2027-04-12');
+  });
+});
+
+describe('T163, relecture : « Annuler » dans l’historique avec des changements non enregistrés', () => {
+  /** Une série et sa ligne d'historique, ouverte en modification. */
+  async function ouvrirAvecHistorique(): Promise<HTMLElement> {
+    await monter({ sorte: 'creation' }, { utilisateurId: undefined });
+    await saisir();
+    await toucher(bouton('Planifier la série', conteneur));
+    await attendre(() => fermetures === 1, 'créée');
+    const l = series(b).find((s) => s.ancre_date === '2027-04-05');
+    if (l === undefined) throw new Error('série absente');
+    const ligne = JSON.stringify({ ...l, parametres: JSON.parse(String(l.parametres)) as unknown });
+    const le = '2026-09-30T09:00:00.000Z';
+    b.base.recevoir(
+      `INSERT INTO modification (id, ferme_id, nom_table, ligne_id, auteur_id, horodatage, operation, avant, apres, proposition_id, cree_le, modifie_le, supprime_le)
+       VALUES (?, ?, 'Serie', ?, ?, ?, 'modification', ?, ?, NULL, ?, ?, NULL)`,
+      ['0192f0c1-1212-7000-8000-000000000901', FERME, l.id ?? null, UTILISATEUR, le, ligne, ligne, le, le],
+    );
+    fermetures = 0;
+    await monter({ sorte: 'modification', serieId: String(l.id) });
+    await attendre(() => conteneur.querySelector('[data-testid="modification-historique"]') !== null, 'historique lu');
+    const entree = conteneur.querySelector<HTMLElement>('[data-testid="modification-historique"]');
+    if (entree === null) throw new Error('entrée absente');
+    return entree;
+  }
+
+  it('la première ligne demande confirmation et le dit ; « Revenir » garde la saisie', async () => {
+    const entree = await ouvrirAvecHistorique();
+    await toucher(bouton('Semaine suivante', conteneur));
+    await toucher(bouton(/^Annuler :/, entree));
+    const d = document.querySelector<HTMLElement>('[role="alertdialog"]');
+    expect(texte(d)).toContain('changements non enregistrés seront abandonnés');
+    expect(fermetures).toBe(0);
+    if (d === null) return;
+    await toucher(bouton('Revenir', d));
+    expect(valeurSemaine(conteneur)).toBe('2027-W15');
+    await toucher(bouton(/^Annuler :/, entree));
+    const encore = document.querySelector<HTMLElement>('[role="alertdialog"]');
+    if (encore === null) throw new Error('confirmation absente');
+    await toucher(bouton('Abandonner et annuler', encore));
+    await attendre(() => fermetures === 1, 'annulé puis fermé');
+  });
+
+  it('sans changement : la première ligne s’annule directement, comme avant', async () => {
+    const entree = await ouvrirAvecHistorique();
+    await toucher(bouton(/^Annuler :/, entree));
+    await attendre(() => fermetures === 1, 'annulé');
   });
 });
