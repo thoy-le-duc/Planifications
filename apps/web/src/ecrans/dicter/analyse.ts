@@ -7,7 +7,7 @@
  * l'utilisateur réponde « C'est fait ». À venir : la série entre au plan, c'est tout.
  */
 import { debutCertain, ecartEnJours, periodeOccupation, type DateCalendaire, type EtapeRealisee, type Id, type Occupation, type UniteRecolte } from '@planif/core';
-import type { ManqueDensite } from '@planif/core/remplissage';
+import { noterPlants, type ManqueDensite } from '@planif/core/remplissage';
 import { cleNom, designes, lundiApres, motsDe, porte, repartir, sorteGroupe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
 import { dateEnClair, libellePlantee, type GroupePlanches, type PrecisionDatePlantation } from '@planif/core/plantation';
 import { capitale, ETAPES_FAITES, nomCulture, quantiteAvecUnite, type Culture, type TacheJour } from '../aujourdhui/calculs.ts';
@@ -33,12 +33,12 @@ import {
 import { conflitsPlantation, lieuPlantation, nonPlacees, phraseNonPlacees, plantationAEcrire, type PlantationAEcrire } from '../plantation/calculs.ts';
 import type { PlancheAPlanter, PlantationEnTerre } from '../plantation/donnees.ts';
 import type { DemandeArrachage } from '../plantation/ecritures.ts';
-import { densiteManquante, manquantsEnClair, plantsEnClair, type DensiteSaisie, type RemplissageCalcule } from '../serie/remplissage.ts';
+import { densiteManquante, manquantsEnClair, plantsANoter, plantsEnClair, type DensiteSaisie, type RemplissageCalcule } from '../serie/remplissage.ts';
 import type { TexteDensite } from '../serie/ApercuRemplissage.tsx';
 import type { SerieAEcrire } from '../serie/ecritures.ts';
 import type { DonneesDictee, SerieAuPlan } from './lecture.ts';
 
-export type ProblemeLigne = ProblemeDictee | 'avant_plantation' | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit' | 'densite_manquante' | 'plants_sans_place' | 'aucune_place';
+export type ProblemeLigne = ProblemeDictee | 'avant_plantation' | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit' | 'densite_manquante' | 'plants_a_repartir' | 'plants_illisibles' | 'plants_sans_place' | 'aucune_place';
 export type ModeSemis = 'semis_direct' | 'plant_maison';
 export type Alerte = 'conflit' | 'rotation' | 'deja_fait' | 'deja_prevu';
 
@@ -78,6 +78,8 @@ export interface Ligne {
   readonly densite: TexteDensite;
   /** T144 : « Planter quand même », pour ce nombre de plants sans place ; un autre nombre se redemande. */
   readonly manquantsAcceptes: number | null;
+  /** T144 : une partie des planches dites a déjà sa série : les plants vont-ils sur les autres ? null : à dire. */
+  readonly plantsAilleurs: boolean | null;
 }
 
 export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
@@ -104,6 +106,7 @@ export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
   plants: action.plants ?? null,
   densite: {},
   manquantsAcceptes: null,
+  plantsAilleurs: null,
 });
 
 /** T142 : une espèce pérenne plantée est une plantation, pas une série. */
@@ -211,6 +214,15 @@ export interface Analyse {
   readonly remplissage?: RemplissageCalcule | undefined;
   /** T144 : ce que l'itinéraire ne dit pas pour les compter. */
   readonly manqueDensite?: readonly ManqueDensite[] | undefined;
+  /** T144 : la question « où vont les plants ? ». */
+  readonly aRepartir?: ARepartir | undefined;
+}
+
+/** Planches dites qui ont déjà leur série, et les autres ; codes en clair. */
+export interface ARepartir {
+  readonly couvertes: string;
+  readonly autres: string;
+  readonly plants: string;
 }
 
 const ecart = (a: string, b: string): number => ecartEnJours(a as DateCalendaire, b as DateCalendaire);
@@ -329,6 +341,7 @@ interface Partie {
   readonly modesSemis?: readonly ModeSemis[];
   readonly remplissage?: RemplissageCalcule | undefined;
   readonly manqueDensite?: readonly ManqueDensite[] | undefined;
+  readonly aRepartir?: ARepartir | undefined;
 }
 
 function choixCulture({ bib }: DonneesDictee, l: Ligne): ChoixCulture | null {
@@ -416,10 +429,17 @@ function mettreEnPlace({ d }: ContexteAnalyse, l: Ligne, planches: readonly Plan
   const semisPrevu: ModeSemis | true | null = semis !== null && (modePrevu === 'semis_direct' || modePrevu === 'plant_maison') ? modePrevu : semis;
   const base = { alertes, messages, semis: semisPrevu };
   const reste = enPlus ? planches : planches.filter((p) => !couvertes.has(p.id));
-  if (l.plants !== null && !enPlus && retenues.length > 0) {
+  let repartir: ARepartir | undefined;
+  if (l.plants !== null && !enPlus && retenues.length > 0 && reste.length > 0) {
+    // Répartir le nombre dit sur les autres planches, ou pas : cela ne se devine pas, et rien de dit ne disparaît.
+    repartir = { couvertes: planches.filter((p) => couvertes.has(p.id)).map((p) => p.code).join(', '), autres: reste.map((p) => p.code).join(', '), plants: plantsEnClair(l.plants) };
+    if (l.plantsAilleurs === null) return { ...base, aRepartir: repartir, problemes: ['plants_a_repartir'], messages: [...messages, `${repartir.plants} dits pour ${repartir.couvertes} et ${repartir.autres} ; la série existe déjà sur ${repartir.couvertes}.`], ecritures };
+  }
+  if (l.plants !== null && !enPlus && retenues.length > 0 && l.plantsAilleurs !== true) {
     // Planté : la série du plan est notée faite ; répartir en plus le même nombre compterait les plants deux fois.
+    if (repartir !== undefined) messages.push(`Rien n’est noté sur ${repartir.autres}.`);
     messages.push(`Les ${plantsEnClair(l.plants)} dits ne changent pas la longueur de cette série : corrigez-la dans Planches si besoin.`);
-    return { ...base, problemes: [], ecritures };
+    return { ...base, aRepartir: repartir, problemes: [], ecritures };
   }
   if (reste.length === 0) return { ...base, problemes: [], ecritures };
 
@@ -460,7 +480,7 @@ function mettreEnPlace({ d }: ContexteAnalyse, l: Ligne, planches: readonly Plan
   const commun = { ...base, itineraires, itineraireId: itineraire.id, modesSemis, semis: ancre !== 'semis' ? null : mode === 'plant_maison' ? mode : ('semis_direct' as const) };
   const { remplissage } = calcul;
   const manqueDensite = l.plants === null ? [] : densiteManquante(objetJson(itineraire.parametresTexte), {});
-  const rempli = { ...commun, ...(remplissage === null ? {} : { remplissage }), ...(manqueDensite.length === 0 ? {} : { manqueDensite }) };
+  const rempli = { ...commun, aRepartir: repartir, ...(remplissage === null ? {} : { remplissage }), ...(manqueDensite.length === 0 ? {} : { manqueDensite }) };
   if (remplissage !== null && remplissage.manque.length > 0) return { ...rempli, remplissage: undefined, problemes: ['densite_manquante'], ecritures };
   if (remplissage !== null && remplissage.places.length === 0) return { ...rempli, problemes: ['aucune_place'], ecritures };
   if (calcul.manque !== null || calcul.dates === null || calcul.ancreDate === null) {
@@ -509,7 +529,7 @@ function mettreEnPlace({ d }: ContexteAnalyse, l: Ligne, planches: readonly Plan
       especeId: culture.especeId,
       varieteId: culture.varieteId,
       itineraireId: itineraire.id,
-      parametresTexte: itineraire.parametresTexte,
+      parametresTexte: remplissage === null ? itineraire.parametresTexte : noterPlants(itineraire.parametresTexte, plantsANoter(remplissage, objetJson(itineraire.parametresTexte), densiteDite)),
       ancre,
       ancreDate: calcul.ancreDate,
       dates,
@@ -728,6 +748,15 @@ function analyserArrachage({ d, aujourdhui }: ContexteAnalyse, l: Ligne): Analys
 }
 
 function analyser(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Reservation[]): Analyse {
+  // T144 : un nombre de plants illisible bloque ; ni l'ancien nombre ni des planches entières à sa place.
+  if (l.plants !== null && Number.isNaN(l.plants)) {
+    const a = analyserLisible(ctx, { ...l, plants: null }, reservees);
+    return { ...a, problemes: [...a.problemes, 'plants_illisibles'], ecritures: [] };
+  }
+  return analyserLisible(ctx, l, reservees);
+}
+
+function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Reservation[]): Analyse {
   if (l.action.type === 'arracher') return analyserArrachage(ctx, l);
   if (estPlantation(ctx.d, l)) return analyserPlantation(ctx, l, reservees);
   const { bib } = ctx.d;
@@ -768,6 +797,7 @@ function analyser(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Reservatio
     cibles: partie.cibles ?? [],
     remplissage: partie.remplissage,
     manqueDensite: partie.manqueDensite,
+    aRepartir: partie.aRepartir,
     ecritures: restants.length > 0 ? [] : partie.ecritures,
   };
 }

@@ -274,8 +274,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
           value={saisiePlants}
           onChange={(e) => {
             setSaisiePlants(e.target.value);
-            const n = lirePlants(e.target.value);
-            if (n === null || !Number.isNaN(n)) surChange({ plants: n });
+            surChange({ plants: lirePlants(e.target.value) });
           }}
         />
       </div>,
@@ -447,6 +446,18 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
         >
           Première semaine libre : {libelleDate(analyse.semaineLibre)} {analyse.semaineLibre.slice(0, 4)}
         </button>
+      )}
+      {analyse.aRepartir !== undefined && (
+        <Question
+          choix={[
+            { cle: 'oui', libelle: `Planter ${analyse.aRepartir.plants} sur ${analyse.aRepartir.autres}` },
+            { cle: 'non', libelle: `Seulement ${analyse.aRepartir.couvertes}, déjà au plan` },
+          ]}
+          actif={ligne.plantsAilleurs === null ? null : ligne.plantsAilleurs ? 'oui' : 'non'}
+          surChoix={(r) => {
+            surChange({ plantsAilleurs: r === 'oui' });
+          }}
+        />
       )}
       {analyse.manqueDensite !== undefined && (
         <ChampsDensite
