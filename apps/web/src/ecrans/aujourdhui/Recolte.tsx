@@ -16,7 +16,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import type { UniteRecolte } from '@planif/core';
 import { codesEmplacements, dateCourte, nomCulture, nomFamilleDe, quantiteAvecUnite, type Culture, type DerniereRecolte } from './calculs.ts';
 import { useFocusDuDialogue } from './dialogue.ts';
-import { DessinCulture } from '../../ui/DessinCulture.tsx';
+import { imageDeCulture } from '../../ui/cultures.ts';
 import { appuyer, quantiteDe, type Touche } from './pave.ts';
 
 /** Unités proposées, dans l'ordre du sélecteur, et leur libellé. */
@@ -253,7 +253,7 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, surVali
                 <li key={c.cibleId}>
                   <button type="button" data-testid="choix-recolte" data-cible={c.cibleId} className="auj-choix-bouton" onClick={() => { choisir(c); }}>
                     <span aria-hidden="true" className={`auj-bande auj-bande-${c.famille ?? 'neutre'}`} />
-                    <DessinCulture espece={c.espece} famille={nomFamilleDe(c)} />
+                    <img {...imageDeCulture(c.espece, nomFamilleDe(c))} />
                     <span className="auj-choix-corps">
                       <span className="auj-choix-nom">{c.espece}</span>
                       {c.variete !== null && <span className="auj-choix-variete">{c.variete}</span>}

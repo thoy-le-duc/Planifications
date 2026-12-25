@@ -90,3 +90,11 @@ const PAR_FAMILLE = parCle(FAMILLES_DESSINEES);
 export function dessinDeCulture(espece: string, famille: string | null = null): string {
   return PAR_ESPECE.get(cleNom(espece)) ?? (famille === null ? undefined : PAR_FAMILLE.get(cleNom(famille))) ?? POUSSE;
 }
+
+/**
+ * Les attributs de l'image d'une culture : muette pour le lecteur d'écran, place réservée. Une
+ * fonction sans React : la liste de récolte d'Aujourd'hui s'en sert directement, pour que la vue 3D
+ * (qui charge cet écran) n'ait pas un morceau de plus dans sa table des dépendances.
+ */
+export const imageDeCulture = (espece: string, famille: string | null = null, taille = 40) =>
+  ({ src: `/cultures/${dessinDeCulture(espece, famille)}.svg`, alt: '', 'aria-hidden': true, width: taille, height: taille, decoding: 'async', style: { flex: 'none' } }) as const;

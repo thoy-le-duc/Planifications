@@ -89,10 +89,6 @@ function nomMorceau(morceau: MorceauNomme): string {
   }
   if (morceau.moduleIds.some((id) => MOTIF_SQLITE_ANNEXE.test(id))) return nomSortie('sqlite-annexe', '.js');
   if (morceau.moduleIds.some((id) => MOTIF_SQLITE.test(id))) return nomSortie('sqlite', '.js');
-  // T172 : le morceau des dessins des cultures garde un nom court. Écrit en entier dans la table
-  // des dépendances de la vue 3D (qui charge Aujourd'hui), « DessinCulture » dépassait sa marge.
-  // Seul le nom change : un morceau manuel emporterait aussi react/jsx-runtime.
-  if (morceau.name === 'DessinCulture') return 'assets/d-[hash].js';
   return 'assets/[name]-[hash].js';
 }
 
@@ -185,10 +181,17 @@ const placementDuCoeur = (noms: readonly string[]): string[] => noms.map((f) => 
 const MODULES_EMPRISE = placementDuCoeur(['grille-detail.ts', 'grille-emprise.ts']);
 const MODULES_CASES = placementDuCoeur(['cases.ts']);
 
+/**
+ * T172 : la table des dessins des cultures (et cleNom, qu'elle emporte) rejoint `h`, déjà chargé par
+ * Aujourd'hui : un morceau à elle ajoutait une ligne à la table des dépendances de la vue 3D et
+ * dépassait sa marge. Jamais un composant React ici : react/jsx-runtime suivrait, jusqu'au démarrage.
+ */
+const MODULE_DESSINS = fileURLToPath(new URL('src/ui/cultures.ts', import.meta.url));
+
 function morceauManuel(id: string): string | undefined {
   if (MODULES_IDENTIFIANTS.includes(id)) return MORCEAU_IDENTIFIANTS;
   if (id === MODULE_FAIT_UNIQUE) return MORCEAU_FAIT;
-  if (id === MODULE_HORODATAGE) return MORCEAU_HORODATAGE;
+  if (id === MODULE_HORODATAGE || id === MODULE_DESSINS) return MORCEAU_HORODATAGE;
   if (MODULES_CASES.includes(id)) return MORCEAU_CASES;
   if (MODULES_EMPRISE.includes(id)) return MORCEAU_EMPRISE;
   return id.startsWith(DOSSIER_CROISSANCE) && !id.endsWith('.test.ts') ? MORCEAU_CROISSANCE : undefined;
