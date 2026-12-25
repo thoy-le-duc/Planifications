@@ -14,6 +14,10 @@ export const cleRepliDemarrer = (fermeId: string): string => `planif.demarrer.re
 export const CLE_PHRASES_DICTEES = 'planif.dictee.attente';
 export const champPhrases = (utilisateurId: string, fermeId: string): string => `${utilisateurId}/${fermeId}`;
 
+/** T163 : la nouvelle série pas encore planifiée, une par compte et par ferme. */
+export const prefixeBrouillonSerie = (utilisateurId: string): string => `planif.brouillon.serie.${utilisateurId}.`;
+export const cleBrouillonSerie = (utilisateurId: string, fermeId: string): string => `${prefixeBrouillonSerie(utilisateurId)}${fermeId}`;
+
 /** Préfixes de toutes les clés de l'appli : gardent-elles quelque chose d'une ferme ? */
 export const CLES_CONNUES: Readonly<Record<string, 'ferme' | 'compte' | 'appareil'>> = {
   'planif.aujourdhui.': 'ferme',
@@ -22,6 +26,7 @@ export const CLES_CONNUES: Readonly<Record<string, 'ferme' | 'compte' | 'apparei
   'planif.demarrer.replie.': 'ferme',
   'planif.dictee.attente': 'ferme',
   'planif.arrachages.': 'ferme',
+  'planif.brouillon.serie.': 'ferme',
   // Un identifiant de ferme au plus, jamais une donnée ; le choix revient avec l'adhésion (T11).
   'planif.ferme-active.': 'compte',
   'planif.ferme-montree.': 'compte',

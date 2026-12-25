@@ -853,3 +853,21 @@ select.serie-champ {
   font-family: var(--police-titre);
   font-weight: 800;
 }
+
+/* T163 : la saisie gardée, et la question avant de jeter une modification. */
+.serie-brouillon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.serie-confirmation-choix {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.serie-confirmation-choix > button {
+  flex: none;
+}

@@ -4,6 +4,7 @@
  * l'effacement de la base locale est injecté (src/donnees, chargé à la demande).
  */
 import { cleChoix, cleFermeCreee, cleFermeEnCours, cleMontree } from '../donnees/ferme-memorisee.ts';
+import { prefixeBrouillonSerie } from '../donnees/cles-par-ferme.ts';
 import { cleFermeEue } from '../donnees/ferme-eue.ts';
 import { cleRefusVus } from '../donnees/refus-vus.ts';
 import { cleInstantane } from '../ecrans/aujourdhui/cle-instantane.ts';
@@ -173,13 +174,13 @@ export async function deconnecter(session: SessionConnexion, options: OptionsDec
     // Celles d'un autre compte ne sont pas touchées.
     const id = session.utilisateurId;
     // T14b : modèles et imports récents (planif:import:*), de toutes les fermes du téléphone.
-    // T105 : accord et phrases dictées en attente (planif.dictee.*).
+    // T105 : accord et phrases dictées en attente (planif.dictee.*). T163 : ses brouillons de série.
     const s = options.stockage as Partial<Storage>;
     const cles = [cleRefusVus(id), cleInstantane(id), cleInstantanePlan(id), cleChoix(id), cleMontree(id), cleFermeCreee(id), cleFermeEnCours(id), cleFermeEue(id)];
     try {
       for (let i = 0; i < (s.length ?? 0); i++) {
         const c = s.key?.(i);
-        if (c != null && /^planif(:import:|\.dictee\.)/.test(c)) cles.push(c);
+        if (c != null && (/^planif(:import:|\.dictee\.)/.test(c) || c.startsWith(prefixeBrouillonSerie(id)))) cles.push(c);
       }
     } catch {
       // Stockage illisible : rien à lister.
