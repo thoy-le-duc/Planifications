@@ -8,18 +8,27 @@ import type { Page } from '@playwright/test';
 interface Releve {
   longues: { debut: number; duree: number }[];
   images: { debut: number; script: number }[];
+  /** Range les tâches longues observées mais pas encore livrées à l'observateur. */
+  vider: () => void;
 }
 type Fenetre = Window & { __journalImages?: Releve };
 
 /** À appeler avant le premier `goto`. */
 export async function journaliserImages(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const releve: Releve = { longues: [], images: [] };
+    const releve: Releve = { longues: [], images: [], vider: () => undefined };
     (window as Fenetre).__journalImages = releve;
+    const ranger = (entrees: PerformanceEntryList): void => {
+      for (const e of entrees) releve.longues.push({ debut: e.startTime, duree: e.duration });
+    };
     try {
-      new PerformanceObserver((liste) => {
-        for (const e of liste.getEntries()) releve.longues.push({ debut: e.startTime, duree: e.duration });
-      }).observe({ type: 'longtask' });
+      const observateur = new PerformanceObserver((liste) => {
+        ranger(liste.getEntries());
+      });
+      observateur.observe({ type: 'longtask' });
+      releve.vider = () => {
+        ranger(observateur.takeRecords());
+      };
     } catch {
       // navigateur sans tâches longues : seules les images sont relevées
     }
@@ -43,12 +52,14 @@ export async function lireJournalImages(page: Page, depart: number, duree: numbe
     ([debut, fin]) => {
       const releve = (window as Fenetre).__journalImages;
       if (releve === undefined) return 'page non instrumentée';
+      // Les tâches longues arrivent en différé : on vide la file avant de lire.
+      releve.vider();
       const dans = (d: number, long: number): boolean => d + long >= debut && d <= fin;
       const taches = releve.longues.filter((t) => dans(t.debut, t.duree)).map((t) => `${(t.debut - debut).toFixed(0)}+${t.duree.toFixed(0)}`);
       const images = releve.images.filter((i) => dans(i.debut, i.script)).map((i) => `${(i.debut - debut).toFixed(0)}+${i.script.toFixed(1)}`);
       return `tâches longues (début+durée, ms) : ${taches.join(', ') || 'aucune'} ; images (début+script, ms) : ${images.join(', ') || 'aucune'}`;
     },
-    // Les tâches longues arrivent en différé : on regarde un peu après la marque.
+    // La tâche qui pose la marque finit après elle : on regarde un peu au-delà.
     [depart, depart + duree + 100] as const,
   );
 }
