@@ -76,3 +76,38 @@ describe('T141 : repeindreHerbe', () => {
     expect(repeinte / recalcul, `repeinte ${(repeinte / 16).toFixed(3)} ms, recalcul ${(recalcul / 16).toFixed(3)} ms par saison`).toBeLessThan(0.2);
   });
 });
+
+/**
+ * Couleurs (linéaires) relevées avec le terrain-3d.ts de main avant T141 (85d1ce82), sur le terrain ci-dessus : herbeA partage désormais
+ * le code de la repeinte, la comparer à elle ne figerait pas le rendu. Chaque ligne : le sommet, sa hauteur, puis sa couleur à chaque saison.
+ */
+const Y_BORD = -0.012;
+const REFERENCES: readonly (readonly [sommet: number, y: number, couleurs: Readonly<Record<Saison, readonly [number, number, number]>>])[] = [
+  [30, Y_PRAIRIE, { printemps: [0.15896, 0.25415, 0.08022], ete: [0.21223, 0.27468, 0.08022], automne: [0.16203, 0.22323, 0.06848], hiver: [0.13843, 0.19462, 0.09306] }],
+  [131, Y_PRAIRIE, { printemps: [0.19819, 0.29841, 0.10302], ete: [0.25463, 0.31209, 0.09699], automne: [0.20567, 0.26252, 0.08597], hiver: [0.16759, 0.22511, 0.11099] }],
+  [530, Y_PRAIRIE, { printemps: [0.34067, 0.41011, 0.16904], ete: [0.39944, 0.41892, 0.16339], automne: [0.3492, 0.36626, 0.14528], hiver: [0.27795, 0.31781, 0.17308] }],
+  [1007, Y_PRAIRIE, { printemps: [0.35686, 0.44126, 0.17922], ete: [0.42085, 0.44846, 0.1732], automne: [0.37154, 0.39766, 0.16142], hiver: [0.29203, 0.34607, 0.19184] }],
+  [1530, Y_PRAIRIE, { printemps: [0.3332, 0.42231, 0.17116], ete: [0.3997, 0.43291, 0.16465], automne: [0.35212, 0.38417, 0.1535], hiver: [0.27783, 0.3341, 0.18232] }],
+  [1865, Y_PRAIRIE, { printemps: [0.27365, 0.35156, 0.15218], ete: [0.34012, 0.37236, 0.15016], automne: [0.2987, 0.32815, 0.1314], hiver: [0.2516, 0.29449, 0.15207] }],
+  [1868, Y_BORD, { printemps: [0.42327, 0.41254, 0.19462], ete: [0.46778, 0.43415, 0.20156], automne: [0.41254, 0.37124, 0.16203], hiver: [0.34191, 0.33245, 0.18782] }],
+  [1870, Y_BORD, { printemps: [0.42327, 0.41254, 0.19462], ete: [0.46778, 0.43415, 0.20156], automne: [0.41254, 0.37124, 0.16203], hiver: [0.34191, 0.33245, 0.18782] }],
+  [1882, Y_BORD, { printemps: [0.22528, 0.32761, 0.11691], ete: [0.28594, 0.33819, 0.10834], automne: [0.2368, 0.28877, 0.09729], hiver: [0.18783, 0.24466, 0.12311] }],
+  [1889, Y_BORD, { printemps: [0.22528, 0.32761, 0.11691], ete: [0.28594, 0.33819, 0.10834], automne: [0.2368, 0.28877, 0.09729], hiver: [0.18783, 0.24466, 0.12311] }],
+];
+
+describe('T141 : le rendu de main est gardé', () => {
+  it('à la pose puis à chaque saison, les sommets de la prairie et du bord des zones ont les couleurs d’avant', () => {
+    const g = terrain();
+    const positions = g.getAttribute('position');
+    const couleurs = g.getAttribute('color');
+    for (const saison of [...SAISONS, 'printemps' as const]) {
+      repeindreHerbe(g, saison);
+      for (const [i, y, attendues] of REFERENCES) {
+        expect(positions.getY(i), `sommet ${String(i)}`).toBeCloseTo(y, 6);
+        [couleurs.getX(i), couleurs.getY(i), couleurs.getZ(i)].forEach((v, k) => {
+          expect(v, `sommet ${String(i)}, ${saison}`).toBeCloseTo(attendues[saison][k] ?? Number.NaN, 4);
+        });
+      }
+    }
+  });
+});
