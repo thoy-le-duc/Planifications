@@ -203,9 +203,9 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
 
   if (contenu === null) return null;
   const { actuelle, suivante, aussi, encore } = contenu;
-  // T157 : ce qui pousse là, ou y est peut-être encore : arraché aujourd'hui ?
+  // T157 : ce qui a été noté en terre, ou est peut-être encore là : arraché aujourd'hui ? Pas une série seulement prévue.
   const jour = jourDuTelephone();
-  const arrachables = [...new Map([encore, actuelle, ...aussi].flatMap((c) => (c?.serieId != null && c.arracheeLe === undefined && c.du <= jour ? [[c.serieId, { serieId: c.serieId, libelle: c.libelle }] as const] : []))).values()];
+  const arrachables = [...new Map([encore, actuelle, ...aussi].flatMap((c) => (c?.serieId != null && c.arracheeLe === undefined && c.du <= jour && (c.etat === 'reel' || c.aVerifier === true) ? [[c.serieId, { serieId: c.serieId, libelle: c.libelle }] as const] : []))).values()];
   const plantation = actuelle?.plantationId;
   const etat = stade == null || actuelle?.occupationId !== occupationId ? null : ((stade.recolte.apresCueillette === true ? 'Cueillies, ça rougit' : RECOLTES[stade.recolte.phase]) ?? STADES[stade.stade] ?? null);
   const lundi = plan.semaines[semaine]?.lundi;
