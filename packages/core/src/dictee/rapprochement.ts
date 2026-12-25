@@ -39,7 +39,7 @@ function distance(a: string, b: string): number {
 const proches = (a: string, b: string): boolean => {
   if (a === b) return true;
   const court = Math.min(a.length, b.length);
-  return court >= 4 && !/\d/.test(a + b) && distance(a, b) <= (court >= 8 ? 2 : 1);
+  return court >= 5 && !/\d/.test(a + b) && distance(a, b) <= (court >= 8 ? 2 : 1);
 };
 
 /**
@@ -75,12 +75,25 @@ export function partiesProduit(dit: string, produits: readonly { readonly id: st
 }
 
 /**
+ * Un seul de ces mots ne nomme pas un produit : « dans la bouillie », « pucerons noirs » pour « Savon noir ».
+ * Avec un autre mot du nom, si.
+ */
+/** Exporté pour le téléphone : un mot générique seul ne désigne aucune fiche. */
+export const estGenerique = (mot: string): boolean => GENERIQUES.has(singulier(mot));
+const GENERIQUES = new Set(['bouillie', 'savon', 'huile', 'purin', 'extrait', 'decoction', 'poudre', 'solution', 'melange', 'noir', 'noire', 'vert', 'verte', 'jaune', 'rouge', 'blanc', 'blanche', 'brun', 'brune', 'gri', 'bleu', 'bleue', 'plante', 'mouillable'].map(singulier));
+
+/**
  * Les produits de la ferme dits dans la phrase et retenus par aucune ligne. Un produit retenu ne couvre que les mots
  * où il est dit : dans « Success 4 et bouillie bordelaise », retenir le premier laisse le second.
  */
-export function produitsNonRepris(phrase: string, produits: readonly { readonly id: string; readonly nom: string }[], retenus: readonly string[]): readonly string[] {
+export function produitsNonRepris(phrase: string, produits: readonly { readonly id: string; readonly nom: string }[], retenus: readonly string[], cibles: readonly string[] = []): readonly string[] {
   const mots = motsDe(phrase).map(singulier);
+  // Les mots de la cible (« pucerons noirs ») ne désignent pas un produit.
   const couverts = mots.map(() => false);
+  for (const c of cibles) {
+    const siens = motsDe(c).map(singulier);
+    for (let i = 0; siens.length > 0 && i + siens.length <= mots.length; i++) if (siens.every((m, k) => proches(m, mots[i + k] ?? ''))) couverts.fill(true, i, i + siens.length);
+  }
   /** La plus longue suite de mots de la phrase qui sont dans ce nom, hors de ce qui est déjà couvert. */
   const suiteDe = (nom: string): readonly number[] => {
     const siens = motsDe(nom).map(singulier);
@@ -95,7 +108,8 @@ export function produitsNonRepris(phrase: string, produits: readonly { readonly 
       }
     }
     // Il faut un vrai mot du nom : ni « 4 », ni « de ».
-    return meilleure.some((i) => /\p{L}{4}/u.test(mots[i] ?? '')) ? meilleure : [];
+    const vrais = meilleure.filter((i) => /\p{L}{4}/u.test(mots[i] ?? ''));
+    return vrais.length === 0 || (vrais.length === 1 && siens.length > 1 && siens.some((x) => GENERIQUES.has(x) && proches(x, mots[vrais[0] ?? 0] ?? ''))) ? [] : meilleure;
   };
   for (const p of produits.filter((x) => retenus.includes(x.id)).sort((a, b) => suiteDe(b.nom).length - suiteDe(a.nom).length)) for (const i of suiteDe(p.nom)) couverts[i] = true;
   const dits = produits.filter((p) => !retenus.includes(p.id)).map((p) => ({ id: p.id, ou: suiteDe(p.nom) })).filter((p) => p.ou.length > 0);
@@ -136,7 +150,24 @@ export function nomsNonRepris(phrase: string, repris: readonly string[], noms: r
 const DELAI = /(?<![\p{L}])(?:d[ée]lai|dar)(?![\p{L}])|avant (?:la |de )?r[ée]colt/iu;
 
 /** Quantités dites (« 300 litres ») qu'aucune ligne ne porte, unité comprise, et un délai avant récolte dit. */
-export function quantitesNonReprises(phrase: string, reprises: readonly { readonly valeur: number; readonly unite: string | null }[]): string[] {
-  const dites = quantitesDites(phrase).filter((q) => !reprises.some((r) => (r.unite === null ? r.valeur === q.valeur : memeQuantite({ valeur: r.valeur, unite: r.unite }, q))));
+export function quantitesNonReprises(phrase: string, reprises: readonly { readonly valeur: number; readonly unite: string | null }[], noms: readonly string[] = []): string[] {
+  const dites = quantitesDites(phrase, noms).filter((q) => !reprises.some((r) => (r.unite === null ? r.valeur === q.valeur : memeQuantite({ valeur: r.valeur, unite: r.unite }, q))));
   return [...new Set(dites.map((q) => q.texte)), ...(DELAI.test(phrase) ? ['délai avant récolte'] : [])];
+}
+
+/**
+ * Ce que la phrase dit vraiment d'un texte rendu par le modèle : ses mots, tels qu'entendus. `entier` : tous s'y
+ * trouvent à la lettre (pluriel toléré). '' : rien. Un mot approchant est rendu comme il est dit.
+ */
+export function entendu(dit: string, phrase: string): { readonly texte: string; readonly entier: boolean } {
+  const connus = motsDe(phrase);
+  let entier = true;
+  const mots = motsDe(dit).flatMap((m): string[] => {
+    if (connus.some((x) => singulier(x) === singulier(m))) return [m];
+    entier = false;
+    const proche = connus.find((x) => proches(singulier(x), singulier(m)));
+    return proche === undefined ? [] : [proche];
+  });
+  while (mots.length > 0 && MOTS_VIDES.has(mots.at(-1) ?? '') && mots.at(-1)?.length !== 1) mots.pop();
+  return { texte: mots.some((m) => !MOTS_VIDES.has(m)) ? mots.join(' ') : '', entier };
 }

@@ -1,6 +1,6 @@
 /** T143b (relecture critique) — unités, quantités et planches relues dans la phrase ; mélanges et produits presque pareils. */
 import { describe, expect, it } from 'vitest';
-import { memeQuantite, partiesProduit, planchesDansPhrase, produitsNonRepris, quantitesDites, rapprocherNom, uniteDite } from './index.ts';
+import { dosesSansUnite, memeQuantite, partiesProduit, planchesDansPhrase, produitsNonRepris, quantitesDites, rapprocherNom, uniteDite } from './index.ts';
 
 describe('T143b : une unité se lit en entier, ou se demande', () => {
   it.each([
@@ -21,6 +21,16 @@ describe('T143b : les quantités de la phrase, avec leur suite', () => {
     ['2,5 kg/ha', 2.5, 'kg/ha'], ['2 kilos hectare', 2, 'kg/ha'], ['30 grammes par litre', 30, 'g/L'], ['30 g/L', 30, 'g/L'], ['2 kilos et demi à l’hectare', 2.5, 'kg/ha'], ['2 kilos 50', null, 'kg'], ['1 200 g', 1200, 'g'], ['0,3 %', 0.3, '%'],
   ])('« %s »', (phrase, valeur, unite) => {
     expect(quantitesDites(phrase).map((q) => [q.valeur, q.unite])).toEqual([[valeur, unite]]);
+  });
+  it.each<[string, number | null, string]>([
+    ['2 kg 500 ce matin', 2.5, 'kg'], ['2 kilos 5 hier soir', 2.5, 'kg'], ['2 kilos 5 à l’hectare', 2.5, 'kg/ha'], ['2 kilos 5 bidule', null, 'kg'], ['2 kg 500 contre le mildiou', 2.5, 'kg'], ['2 kilos 500 l’après-midi', 2.5, 'kg'],
+    ['2 kilos 5 passages', 2, 'kg'], ['2 kilos 8 heures', 2, 'kg'], ['2 kilos 12 avril', 2, 'kg'], ['200 grammes hecto', 200, 'g/hL'], ['20 grammes pour 10 litres', 20, 'g pour 10 litres'], ['1 litre 5', 1.5, 'L'], ['planche 2 200 grammes', null, 'g'], ['3 g/are', 3, 'g/are'],
+  ])('suite et liaison : « %s »', (phrase, valeur, unite) => {
+    expect(quantitesDites(phrase).map((q) => [q.valeur, q.unite])).toEqual([[valeur, unite]]);
+  });
+  it('le chiffre d’un nom de produit n’est pas dans la quantité ; « dose 2 » se lit sans unité', () => {
+    expect(quantitesDites('success 4 200 grammes', ['Success 4']).map((q) => [q.valeur, q.unite])).toEqual([[200, 'g']]);
+    expect([dosesSansUnite('success 4 dose 2 mildiou', ['Success 4']), dosesSansUnite('success 4 contre les pucerons', ['Success 4']), dosesSansUnite('dose 2 kilos')]).toEqual([[2], [], []]);
   });
   it('une planche, une zone ou une date ne sont pas des quantités', () => {
     expect(quantitesDites('traité E1 planches 1 à 4 le 12 avril, 3 rangs')).toEqual([]);
@@ -61,6 +71,24 @@ describe('T143b : les planches de la phrase', () => {
 const P = [
   { id: 'su', nom: 'Success 4' }, { id: 'bb', nom: 'Bouillie bordelaise RSR' }, { id: 'bs', nom: 'Bouillie sulfocalcique' }, { id: 'ta', nom: 'Topas A' }, { id: 'tb', nom: 'Topas B' }, { id: 'dp', nom: 'Decis Protech' },
 ];
+
+describe('T143b : « sauf la planche 2 »', () => {
+  it.each(['E1 sauf la planche 2', 'E1 sauf la 2', 'E1 excepté la planche 2', 'E1 mais pas la planche 2'])('« %s » : exclue', (phrase) => {
+    expect(planchesDansPhrase(phrase, ['E1'])).toEqual([{ numero: 2, zone: 'E1', exclue: true }]);
+  });
+  it('« planches 1 à 3 sauf la 2 »', () => {
+    expect(planchesDansPhrase('E1 planches 1 à 3 sauf la 2', ['E1']).map((p) => [p.numero, p.exclue === true])).toEqual([[1, false], [2, false], [3, false], [2, true]]);
+  });
+});
+
+describe('T143b : la cible et les mots génériques ne désignent pas un produit', () => {
+  const N = [{ id: 'sn', nom: 'Savon noir' }, { id: 'su', nom: 'Success 4' }, { id: 'bb', nom: 'Bouillie bordelaise RSR' }];
+  it.each<[string, string[], string[]]>([
+    ['success 4 contre les pucerons noirs', ['pucerons noirs'], []], ['success 4 contre les pucerons noirs', [], []], ['success 4 dans la bouillie', [], []], ['success 4 et savon noir', [], ['sn']], ['success 4 et la bordelaise', [], ['bb']],
+  ])('« %s »', (phrase, cibles, attendus) => {
+    expect(produitsNonRepris(phrase, N, ['su'], cibles)).toEqual(attendus);
+  });
+});
 
 describe('T143b : un produit de la ferme dit et pas repris', () => {
   it.each<[string, string[], string[]]>([
