@@ -94,7 +94,7 @@ export function quantitesDites(phrase: string): readonly QuantiteDite[] {
     return [{
       texte: phrase.slice(debut, fin).trim(),
       valeur: suite === null ? null : Number((entier + suite).toFixed(9)),
-      unite: parDit ? `${num.nom}/${parConnu?.nom ?? den ?? ''}` : num.nom,
+      unite: parDit ? `${num.nom}/${parConnu?.nom ?? den}` : num.nom,
     }];
   });
 }
@@ -153,7 +153,7 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[]): re
   };
   const dites: PlancheDansPhrase[] = [];
   /** Où une liste reprend après sa zone (« 1 et 2 de E1 et 3 de E2 », « la 1 et la 2 ») ; et la zone d'avant. */
-  let reprise: { readonly ou: number; readonly zone: string | null } | null = null;
+  let reprise = null as { readonly ou: number; readonly zone: string | null } | null;
   for (let i = 0; i < mots.length; i++) {
     const suiteDeListe = reprise?.ou === i ? reprise : null;
     const parMot = MOT_PLANCHE.test(mots[i] ?? '');
@@ -180,7 +180,7 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[]): re
     let k = j;
     while (LIENS_ZONE.has(mots[k] ?? '') && dansLieu(k) === undefined) k++;
     const collee = k > j ? dansLieu(k) : undefined;
-    const zone = collee ?? lieux.find((z) => suiteDeListe !== null && z.nom === suiteDeListe.zone) ?? lieux.filter((z) => z.fin <= debut).sort((a, b) => b.fin - a.fin)[0] ?? lieux.filter((z) => z.debut >= j).sort((a, b) => a.debut - b.debut)[0];
+    const zone: { readonly nom: string } | undefined = collee ?? lieux.find((z) => suiteDeListe !== null && z.nom === suiteDeListe.zone) ?? lieux.filter((z) => z.fin <= debut).sort((a, b) => b.fin - a.fin)[0] ?? lieux.filter((z) => z.debut >= j).sort((a, b) => a.debut - b.debut)[0];
     dites.push(...numeros.map((numero) => ({ numero, zone: zone?.nom ?? null })));
     let r = collee?.fin ?? j;
     if (['et', 'puis', ',', '+', '&'].includes(mots[r] ?? '')) {
