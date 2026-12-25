@@ -22,7 +22,7 @@
 import { estDateValide, type DateCalendaire } from '../dates/index.ts';
 import type { Emplacement, EtapeRealisee, Occupation } from '../domaine/index.ts';
 import { enVigueurDesTraitements } from '../phyto/index.ts';
-import { centimetres, periodeOccupation } from './occupations.ts';
+import { centimetres, periodeOccupation, type PeriodeOccupation } from './occupations.ts';
 
 /** Un réalisé ou une récolte du journal, brut : corrections et annulations comprises. */
 export interface SaisieDeCulture {
@@ -181,22 +181,23 @@ export function arrachageDePlanche(o: OccupationARanger, journal: readonly Saisi
   return { id: r?.arrachage?.id ?? null, date: r?.arrachage?.date ?? null, doute: r?.doute === true };
 }
 
-interface Lue {
+/** Une occupation d'après ses colonnes : sa période, et le doute qui reste avant de regarder ce qui l'a suivie. */
+interface Lue extends PeriodeOccupation {
   readonly occupation: Occupation;
   /** Une mise en place ou une récolte dit qu'elle a vraiment poussé là. */
   readonly enTerre: boolean;
+  readonly doute: boolean;
 }
 
-/** Une occupation de série, d'après ses colonnes ; `rangee` : ce que le journal vient d'en dire. */
+/** `rangee` : ce que le journal vient de dire d'une occupation de série. */
 function lireOccupation(o: Occupation, rangee: Rangee | undefined, aujourdhui: string, close: boolean): Lue {
   const lue: Occupation = rangee === undefined ? o : { ...o, reel: rangee.du === null ? null : { du: rangee.du, au: rangee.au }, ...(rangee.arrachage === null || rangee.doute ? {} : { arrachageId: rangee.arrachage.id }) };
   const { reel } = lue;
-  if (reel?.au != null) return { occupation: { ...lue, arracheeLe: reel.au }, enTerre: true };
-  const { au } = periodeOccupation(lue);
-  const doute = !close && (rangee?.doute === true || (au !== null && au <= aujourdhui));
+  const { du, au } = periodeOccupation(lue);
+  if (reel?.au != null) return { occupation: { ...lue, arracheeLe: reel.au }, enTerre: true, doute: false, du, au };
   // La fin reculée se lit dans `reel`, comme les autres : qui lit l'occupation n'a pas à refaire le calcul.
-  const reculee: Occupation = reel !== null && au !== null && au !== lue.prevuAu ? { ...lue, reel: { du: reel.du, au } } : lue;
-  return { occupation: doute ? { ...reculee, aVerifier: true } : reculee, enTerre: reel !== null };
+  const occupation: Occupation = reel !== null && au !== null && au !== lue.prevuAu ? { ...lue, reel: { du: reel.du, au } } : lue;
+  return { occupation, enTerre: reel !== null, doute: !close && (rangee?.doute === true || (au !== null && au <= aujourdhui)), du, au };
 }
 
 /** Ce que prend une occupation, en centimètres ou en pains. */
@@ -214,14 +215,12 @@ function incompatibles(a: Occupation, b: Occupation, emplacement: Emplacement | 
   return prise(a) + prise(b) > (emplacement.sorte === 'gouttiere' ? emplacement.nombrePains : centimetres(emplacement.longueurM));
 }
 
-/** `suivante` a-t-elle pris la suite de `o` sur la planche ? Notée en place après elle ; ou, d'après le plan, venue après sa fin et finie à son tour. */
-function succede({ occupation: suivante, enTerre }: Lue, o: Occupation, aujourdhui: string, emplacement: Emplacement | undefined): boolean {
-  if (suivante === o || suivante.supprimeLe !== null) return false;
-  const [s, p] = [periodeOccupation(suivante), periodeOccupation(o)];
-  if (s.du > aujourdhui) return false;
-  const certaine = suivante.occupant.sorte !== 'serie' || enTerre;
+/** `s` a-t-elle pris la suite de `p` sur la planche ? Notée en place après elle ; ou, d'après le plan, venue après sa fin et finie à son tour. */
+function succede(s: Lue, p: Lue, aujourdhui: string, emplacement: Emplacement | undefined): boolean {
+  if (s === p || s.du > aujourdhui || s.occupation.supprimeLe !== null) return false;
+  const certaine = s.enTerre || s.occupation.occupant.sorte !== 'serie';
   const apres = certaine ? s.du > p.du : s.au !== null && s.au <= aujourdhui && p.au !== null && s.du >= p.au;
-  return apres && incompatibles(suivante, o, emplacement);
+  return apres && incompatibles(s.occupation, p.occupation, emplacement);
 }
 
 export function occupationsReelles({ occupations, journal = [], aujourdhui, closes, emplacements }: DemandeOccupationsReelles): readonly Occupation[] {
@@ -231,27 +230,29 @@ export function occupationsReelles({ occupations, journal = [], aujourdhui, clos
     journal,
     (o) => o.reel?.du ?? null,
   );
-  const lues = occupations.map((o): Lue => (o.occupant.sorte === 'serie' ? lireOccupation(o, rangees.get(o.id), aujourdhui, closes?.has(o.occupant.serieId) === true) : { occupation: o, enTerre: true }));
-  if (!lues.some((l) => l.occupation.aVerifier === true)) return lues.map((l) => l.occupation);
-
   const parPlanche = new Map<string, Lue[]>();
-  for (const l of lues) {
-    const siennes = parPlanche.get(l.occupation.emplacementId);
-    if (siennes === undefined) parPlanche.set(l.occupation.emplacementId, [l]);
+  const lues = occupations.map((o): Lue => {
+    const l: Lue = o.occupant.sorte === 'serie' ? lireOccupation(o, rangees.get(o.id), aujourdhui, closes?.has(o.occupant.serieId) === true) : { occupation: o, enTerre: true, doute: false, ...periodeOccupation(o) };
+    const siennes = parPlanche.get(o.emplacementId);
+    if (siennes === undefined) parPlanche.set(o.emplacementId, [l]);
     else siennes.push(l);
-  }
+    return l;
+  });
   const parId = new Map<string, Emplacement>();
   for (const e of emplacements ?? []) parId.set(e.id, e);
-  return lues.map(({ occupation: o }) => {
-    if (o.aVerifier !== true) return o;
-    const suites = parPlanche.get(o.emplacementId)?.filter((l) => succede(l, o, aujourdhui, parId.get(o.emplacementId))) ?? [];
-    if (suites.length === 0) return o;
-    const sure = { ...o };
-    delete (sure as { aVerifier?: true }).aVerifier;
+  return lues.map((l) => {
+    const { occupation: o, du, au } = l;
+    if (!l.doute) return o;
     // La première suite notée en place donne la date, si elle vient avant la fin.
-    const { du, au } = periodeOccupation(o);
-    const suite = suites.reduce<DateCalendaire | null>((min, { occupation: { occupant, reel } }) => (occupant.sorte === 'serie' && reel !== null && (min === null || reel.du < min) ? reel.du : min), null);
-    return suite === null || au === null || suite >= au ? sure : { ...sure, reel: { du, au: suite } };
+    let suivie = false;
+    let suite: DateCalendaire | null = null;
+    for (const s of parPlanche.get(o.emplacementId) ?? []) {
+      if (!succede(s, l, aujourdhui, parId.get(o.emplacementId))) continue;
+      suivie = true;
+      if (s.enTerre && s.occupation.occupant.sorte === 'serie' && (suite === null || s.du < suite)) suite = s.du;
+    }
+    if (!suivie) return { ...o, aVerifier: true };
+    return suite === null || au === null || suite >= au ? o : { ...o, reel: { du, au: suite } };
   });
 }
 

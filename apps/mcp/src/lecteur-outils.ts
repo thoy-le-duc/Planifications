@@ -56,11 +56,11 @@ export function lecteurPostgres(c: Client, fermeId: string, aujourdhui: string):
       ),
     culturesPlacees: ({ serieIds, plantationIds }) =>
       lire(`SELECT DISTINCT serie_id::text AS serie_id, plantation_id::text AS plantation_id FROM occupation WHERE ferme_id = $1 AND supprime_le IS NULL AND (serie_id = ANY ($2::uuid[]) OR plantation_id = ANY ($3::uuid[]))`, [serieIds, plantationIds]),
-    realises: (serieIds) =>
+    realises: (serieIds, recoltes) =>
       lire(
         `SELECT ${MAILLON}, e.type, e.detail->>'etape' AS etape
-           FROM evenement e WHERE e.ferme_id = $1 AND e.serie_id = ANY ($2::uuid[]) AND e.type IN ('realise', 'recolte')`,
-        [serieIds],
+           FROM evenement e WHERE e.ferme_id = $1 AND e.serie_id = ANY ($2::uuid[]) AND e.type IN ('realise', $3)`,
+        [serieIds, recoltes ? 'recolte' : 'realise'],
       ),
     recoltes: ({ du, au }) =>
       lire(

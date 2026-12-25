@@ -24,6 +24,7 @@ import {
   type Instant,
   type Occupation,
   type OccupantEmplacement,
+  type PeriodeOccupation,
   type PlaceOccupee,
   type SorteConflit,
   type TypeBatiment,
@@ -103,7 +104,7 @@ export interface BarrePlan {
   readonly debutJour: number;
   readonly finJour: number;
   readonly enConflit: boolean;
-  /** T157 : « peut-être encore occupée » : fin prévue atteinte sans arrachage noté, ou récolte notée après. */
+  /** T157 : « peut-être encore occupée » : fin atteinte sans arrachage noté. */
   readonly aVerifier?: true;
   /** T157 : arrachage noté pour cette planche. */
   readonly arracheeLe?: string;
@@ -524,6 +525,24 @@ function recoupe(du: string, au: string | null, saison: SaisonPlan): boolean {
   return du <= saison.fin && (au === null || au > saison.debut);
 }
 
+/**
+ * Les occupations d'une planche qui peuvent peser sur un conflit de la saison : celles qui la touchent, et celles qui
+ * les croisent (elles en découpent les dates). Les autres années n'ont rien à y dire : cinq fois moins à comparer.
+ */
+function autourDeLaSaison(occupations: readonly Occupation[], periodes: readonly PeriodeOccupation[], saison: SaisonPlan): readonly Occupation[] {
+  let debut = saison.debut;
+  let fin: string | null = saison.fin;
+  for (const { du, au } of periodes) {
+    if (!recoupe(du, au, saison)) continue;
+    if (du < debut) debut = du;
+    if (au === null || (fin !== null && au > fin)) fin = au;
+  }
+  return occupations.filter((_, i) => {
+    const p = periodes[i];
+    return p === undefined || ((fin === null || p.du <= fin) && (p.au === null || p.au >= debut));
+  });
+}
+
 interface Culture {
   readonly libelle: string;
   readonly famille: string | null;
@@ -674,7 +693,8 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
     // Dans l'ordre de `siennes`.
     const occupations = reellesPar.get(emplacement.id) ?? [];
 
-    const trouves = detecterConflits(emplacement, occupations).filter((c) => recoupe(c.du, c.au, saison));
+    const periodes = occupations.map(periodeOccupation);
+    const trouves = detecterConflits(emplacement, autourDeLaSaison(occupations, periodes, saison)).filter((c) => recoupe(c.du, c.au, saison));
     let conflits: ConflitPlan[] = [];
     if (trouves.length > 0) {
       const lignesParId = new Map(siennes.map((o) => [texte(o.id), o]));
@@ -699,8 +719,9 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
     for (let i = 0; i < occupations.length; i++) {
       const o = occupations[i];
       const ligne = siennes[i];
-      if (o === undefined || ligne === undefined) continue;
-      const { du, au } = periodeOccupation(o);
+      const periode = periodes[i];
+      if (o === undefined || ligne === undefined || periode === undefined) continue;
+      const { du, au } = periode;
       // Période vide ou inversée : pas de barre (T03 la signale en « période invalide »).
       if (au !== null && au <= du) continue;
       const dansLaSaison = recoupe(du, au, saison);

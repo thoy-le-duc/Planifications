@@ -62,10 +62,10 @@ export interface LecteurOutils {
   /** Parmi ces séries et plantations, celles qui ont une planche quelque part dans la ferme : serie_id, plantation_id */
   culturesPlacees(f: { readonly serieIds: readonly string[]; readonly plantationIds: readonly string[] }): Promise<readonly LigneOutil[]>;
   /**
-   * Tous les réalisés et récoltes de ces séries, corrections et annulations comprises : id, serie_id, type, etape,
+   * Les réalisés de ces séries (et leurs récoltes si `recoltes`), corrections et annulations comprises : id, serie_id, type, etape,
    * date, horodatage, emplacement_ids, remplace_sorte, remplace_evenement_id (T157 : la règle est `datesARanger`)
    */
-  realises(serieIds: readonly string[]): Promise<readonly LigneOutil[]>;
+  realises(serieIds: readonly string[], recoltes: boolean): Promise<readonly LigneOutil[]>;
   /** Récoltes de la période, et toutes les corrections et annulations de récoltes : id, date, horodatage, remplace_sorte, remplace_evenement_id, emplacement_ids, quantite, unite, espece_id, variete_id */
   recoltes(f: FiltrePeriode): Promise<readonly LigneOutil[]>;
   /** Traitements depuis `depuis`, et toutes les corrections et annulations de traitements : id, date, horodatage, remplace_sorte, remplace_evenement_id, emplacement_ids, serie_id, campagne_id, produit, autorisee, nom_produit, espece_id, variete_id */

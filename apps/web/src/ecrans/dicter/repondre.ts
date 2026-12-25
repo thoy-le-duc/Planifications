@@ -49,7 +49,7 @@ const SQL = {
   culturesPlacees: `SELECT DISTINCT serie_id, plantation_id FROM occupation WHERE ferme_id = ?1 AND serie_id IN (SELECT value FROM json_each(?2)) AND supprime_le IS NULL
     UNION ALL SELECT DISTINCT serie_id, plantation_id FROM occupation WHERE ferme_id = ?1 AND serie_id IS NULL AND plantation_id IN (SELECT value FROM json_each(?3)) AND supprime_le IS NULL`,
   realises: `SELECT e.id, e.serie_id, e.date, e.horodatage, e.remplace_sorte, e.remplace_evenement_id, e.type, e.emplacement_ids, ${champ('etape')} AS etape
-    FROM evenement e WHERE e.serie_id IN (${DANS}) AND e.ferme_id = ? AND e.type IN ('realise', 'recolte')`,
+    FROM evenement e WHERE e.serie_id IN (${DANS}) AND e.ferme_id = ? AND e.type IN ('realise', ?)`,
   recoltes: RECOLTES,
   /** Par l'index ferme_type : les traitements seuls. Chercher leurs corrections parmi toutes celles du journal coûtait 1,2 s à froid (grande ferme, CPU ×4). */
   traitements: `SELECT ${MAILLON}, ${CULTURE}, ${champ('produitPhytoId')} AS produit, ${champ('recolteAutoriseeLe')} AS autorisee, pr.nom_commercial AS nom_produit
@@ -91,7 +91,7 @@ function lecteurLocal(porte: PorteDonnees, fermeId: string, aujourdhui: string):
     },
     campagnes: () => lire(SQL.campagnes, [fermeId]),
     culturesPlacees: ({ serieIds, plantationIds }) => lire(SQL.culturesPlacees, [fermeId, JSON.stringify(serieIds), JSON.stringify(plantationIds)]),
-    realises: (serieIds) => lire(SQL.realises, [JSON.stringify(serieIds), fermeId]),
+    realises: (serieIds, recoltes) => lire(SQL.realises, [JSON.stringify(serieIds), fermeId, recoltes ? 'recolte' : 'realise']),
     recoltes: ({ du, au }) => lire(SQL.recoltes, [fermeId, du, au, fermeId, du, au]),
     traitements: (depuis) => lire(SQL.traitements, [fermeId, depuis]),
     // Les lignes de l'écran Aujourd'hui : mêmes requêtes, mêmes travaux.
@@ -129,7 +129,7 @@ export function preparerReponses(porte: PorteDonnees, fermeId: string, aujourdhu
     for (const z of zones) {
       if (plans.get(porte) !== prepare || prepare.interroge) return;
       const lues = await l.occupations({ emplacementIds: emplacements.flatMap((e) => (e.zone_id === z.id && typeof e.id === 'string' ? [e.id] : [])), du: depuis, au: null });
-      await l.realises(lues.flatMap((o) => (typeof o.serie_id === 'string' && o.reel_du === null ? [o.serie_id] : [])));
+      await l.realises(lues.flatMap((o) => (typeof o.serie_id === 'string' && o.reel_du === null ? [o.serie_id] : [])), false);
     }
   };
   // Base occupée ou fermée : la réponse lira elle-même.
