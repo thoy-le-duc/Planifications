@@ -85,7 +85,7 @@ const CAS: readonly Cas[] = [
   cas('tomates E1, 1 200 grammes de soufre mouillable, oïdium', m('soufre mouillable', 1200, 'g', 'oïdium'), { produits: [SOUFRE], doses: [[1200, 'g']], cible: 'oïdium' }),
   cas('soufre mouillable 2 kilos 5 passages sur les tomates de E1, oïdium', m('soufre mouillable', 2, 'kg', 'oïdium'), { produits: [SOUFRE], doses: [[2, 'kg']], cible: 'oïdium' }),
   cas('soufre mouillable 2 kilos 50 sur les tomates de E1, oïdium', m('soufre mouillable', 2.5, 'kg', 'oïdium'), { produits: [SOUFRE], doses: [], cible: 'oïdium' }, false),
-  cas('success 4, 2 litres hectare, thrips, tomates de E1 et fraises du tunnel deux', [m('success 4', 2, 'L/ha', 'thrips'), m('success 4', 2, 'L/ha', 'thrips', { espece: 'fraises', zone: 'Tunnel 2' })], { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', cultures: [S.sTomate, S.sFraise] }, false),
+  cas('success 4, 2 litres hectare, thrips, tomates de E1 et fraises du tunnel deux', [m('success 4', 2, 'L/ha', 'thrips'), m('success 4', 2, 'L/ha', 'thrips', { espece: 'fraises', zone: 'Tunnel 2' })], { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', cultures: [S.sTomate, S.sFraise] }),
   cas('success 4, 2 litres hectare, thrips, E1 et tunnel 2 planche 1', [m('success 4', 2, 'L/ha', 'thrips', { espece: null }), m('success 4', 2, 'L/ha', 'thrips', { espece: null, zone: 'Tunnel 2', planches: ['1'] })], { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', cultures: [S.sTomate, S.sFraise] }),
   cas('traité les tomates de E1', m(null, null, null, null), { produits: [], doses: [], cible: '' }, false),
 ];
@@ -119,7 +119,7 @@ function ecrirait(phrase: string, modele: readonly Mots[]) {
   let cle = 0;
   const lignes = preparerLignes(d, phrase, r.actions.map((a) => ligneDe(a, ++cle)), JOUR, () => ++cle);
   const analyses = analyserTout({ d, aujourdhui: JOUR }, lignes);
-  const bloque = analyses.some((a) => a.problemes.length > 0) || ecartsDe(d, phrase, lignes, analyses.map((a) => a.traitement)).length > 0;
+  const bloque = analyses.some((a) => a.problemes.length > 0) || ecartsDe(d, phrase, lignes, analyses.map((a) => a.traitement), { arrivee: lignes, questions: [], aujourdhui: JOUR }).length > 0;
   return bloque ? null : analyses.flatMap((a) => a.ecritures.flatMap((e) => (e.sorte === 'traitement' ? [e.saisie] : [])));
 }
 
