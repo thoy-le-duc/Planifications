@@ -60,3 +60,37 @@ test.describe('au téléphone', () => {
     await capture(page, 'T131-a-prevoir-telephone');
   });
 });
+
+test.describe('sur ordinateur', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
+
+  test('T131 point 2 : de 1 024 à 1 920 px, toute la barre de la 3D tient à l’écran', async ({ page }) => {
+    test.setTimeout(240_000);
+    await ouvrirLa3d(page);
+    for (const largeur of [1024, 1180, 1280, 1440, 1600, 1920]) {
+      await page.setViewportSize({ width: largeur, height: 800 });
+      await expect(page.getByTestId('vue-ensemble-3d')).toBeVisible();
+      const releve = await page.evaluate(() => {
+        const tete = document.querySelector('.plan3d-tete');
+        const vue = document.querySelector('.plan3d');
+        if (tete === null || vue === null) return null;
+        const bord = Math.min(vue.getBoundingClientRect().right, window.innerWidth);
+        const commandes = [...tete.querySelectorAll('button, input, select, output, label')].flatMap((e) => {
+          const r = e.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) return [];
+          return [{ nom: e.getAttribute('data-testid') ?? e.textContent.trim().slice(0, 20), gauche: r.left, droite: r.right }];
+        });
+        return { bord, commandes, scene: document.querySelector('.plan3d-scene')?.getBoundingClientRect().height ?? 0 };
+      });
+      expect(releve, `${String(largeur)} px`).not.toBeNull();
+      expect(releve?.commandes.length ?? 0).toBeGreaterThan(8);
+      const coupees = (releve?.commandes ?? []).filter((c) => c.gauche < 0 || c.droite > (releve?.bord ?? 0) + 0.5).map((c) => c.nom);
+      expect(coupees, `${String(largeur)} px : commandes coupées`).toEqual([]);
+      expect(releve?.scene ?? 0, `${String(largeur)} px : la scène garde de la place`).toBeGreaterThan(300);
+      if (largeur === 1280) {
+        await page.waitForTimeout(1500);
+        await capture(page, 'T131-barre-ordinateur');
+      }
+    }
+  });
+});
