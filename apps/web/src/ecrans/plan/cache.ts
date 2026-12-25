@@ -230,6 +230,9 @@ function relire(porte: PorteDonnees, fermeId: string, cache: CacheFerme): void {
 /** T157 : écran Planches quitté pendant la lecture de la ferme : chaque requête du journal attend au plus ce délai (une dizaine en tout), l'écran ouvert à sa place lit d'abord. */
 export const PAUSE_ECRAN_FERME_MS = 5_000;
 
+/** Écran rouvert depuis au moins ce délai : on y reste, le journal reprend. */
+const CALME_REOUVERTURE_MS = 300;
+
 /** Avant chaque requête du journal de la ferme : une saisie en cours passe d'abord ; l'écran quitté, celui qui l'a remplacé aussi. */
 function patience(cache: CacheFerme): () => Promise<void> {
   // Lue sans écran dès le départ : quelqu'un attend la réponse, pas de pause.
@@ -237,16 +240,23 @@ function patience(cache: CacheFerme): () => Promise<void> {
   return async () => {
     await cederAuxSaisies();
     if (cache.abonnes.size > 0) return;
+    // Rouvert juste le temps de passer à un autre écran : le journal ne reprend pas pour si peu.
+    const reprise = performance.now() + PAUSE_ECRAN_FERME_MS;
+    do await attendreEcran(reprise - performance.now());
+    while (cache.abonnes.size === 0 && performance.now() < reprise);
+  };
+  async function attendreEcran(delai: number): Promise<void> {
     await new Promise<void>((reprendre) => {
       const fin = () => {
         clearTimeout(minuterie);
         cache.reveils.delete(fin);
         reprendre();
       };
-      const minuterie = setTimeout(fin, PAUSE_ECRAN_FERME_MS);
+      const minuterie = setTimeout(fin, Math.max(0, delai));
       cache.reveils.add(fin);
     });
-  };
+    await new Promise((calme) => setTimeout(calme, CALME_REOUVERTURE_MS));
+  }
 }
 
 /** La même lecture, avec le journal d'aujourd'hui ; le même objet s'il n'a rien changé. L'ancienne valeur reste montrable d'ici là. */
