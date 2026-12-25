@@ -237,9 +237,10 @@ function verifierTraitement(a: ActionModele, c: Culture, ferme: FermeDictee, con
   const temps = a.temps ?? (a.decalageJours != null && a.decalageJours <= 0 ? 'passe' : null);
   const action = verifierAction({ ...a, temps }, c, ferme, contexte, perenne);
   const mots = motsDits(a);
-  const sansLieu = action.problemes.includes('emplacement_manquant');
-  const problemes = action.problemes.filter((p) => p !== 'emplacement_manquant');
-  const nommees = (a.planches ?? []).some((p) => p.trim() !== '') || (a.rangs ?? []).length > 0 || action.groupe !== undefined;
+  const nommees = (a.planches ?? []).some((p) => p.trim() !== '') || (a.rangs ?? []).length > 0 || groupeDit(a) !== null;
+  // Une zone dite et vide reste un lieu à corriger : jamais « partout où pousse la culture ».
+  const sansLieu = dit(a.zone) === null && !nommees && contexte.ici === null;
+  const problemes = action.problemes.filter((p) => !(sansLieu && p === 'emplacement_manquant'));
   return {
     ...action,
     // La quantité lue comme dose ne se dit pas deux fois.

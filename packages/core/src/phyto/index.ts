@@ -129,6 +129,8 @@ export function avertissementDose(dose: Quantite, doseMaximale: Quantite | null)
   return `Dose au-dessus de la dose maximale déclarée pour ce produit (${nombre(doseMaximale.valeur)} ${doseMaximale.unite.trim()}). Vérifiez avant de traiter.`;
 }
 
+export { repartirQuantite } from './repartition.ts';
+
 // ── Surface ──────────────────────────────────────────────────────────────────────────────────
 
 /** Somme des longueur × largeur (m²), au centième ; un emplacement sans largeur ne compte pas. */
