@@ -24,7 +24,7 @@ import { preparerReponses, repondre } from './repondre.ts';
 import { QuestionIncomprise, ReponseQuestion, type ReponseAffichee } from './ReponseQuestion.tsx';
 import { LigneDictee } from './LigneDictee.tsx';
 import { QuestionPartage } from './LigneTraitement.tsx';
-import { ajouterProduit, autreCulture, choisirCulture, dosesPasEntendues, ecartsDe, eclater, joursTraites, nonRepris, separerMelanges, type Partage, type Repartitions } from './traitement.ts';
+import { ajouterProduit, autreCulture, choisirCulture, ecartsDe, eclater, joursTraites, lieuxPasEntendus, nonRepris, preparerLignes, type Partage, type Repartitions } from './traitement.ts';
 import { ecouter, microDisponible, type Ecoute } from './micro.ts';
 import { DEJA_NOTEE, MESSAGES_ECHEC, MESSAGES_MICRO, NON_GARDEE, RIEN_COMPRIS } from './textes.ts';
 import './dicter.css';
@@ -246,7 +246,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       garder({ ...p, automatique: false });
       if (donnees !== null) {
         const cle = () => ++derniereCle.current;
-        const arrivee = separerMelanges(donnees, eclater(donnees, r.actions.map((a) => ligneDe(a, cle())), jour, cle), cle);
+        const arrivee = preparerLignes(donnees, p.texte, r.actions.map((a) => ligneDe(a, cle())), jour, cle);
         setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: arrivee, arrivee, repartitions: new Map(), verifies: new Set() });
       } else if (liste.length === 0 && !incompris) setMessage(RIEN_COMPRIS);
     } catch (erreur) {
@@ -358,7 +358,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     () => (proposition === null ? [] : ecartsDe(proposition.donnees, proposition.phrase.texte, proposition.lignes, analyses.map((a) => a.traitement)).filter((e) => !proposition.verifies.has(e.cle))),
     [proposition, analyses],
   );
-  const pasEntendues = proposition === null ? [] : dosesPasEntendues(proposition.phrase.texte, proposition.lignes);
+  const pasEntendues = proposition === null ? [] : lieuxPasEntendus(proposition.phrase.texte, proposition.arrivee);
   const gestesDe = (l: Ligne) => ({
     surCulture: (cibleId: string) => {
       setProposition((p) => (p === null ? null : { ...p, lignes: p.lignes.map((x) => (x.cle === l.cle ? { ...x, ...choisirCulture(p.donnees, x, cibleId, p.jour) } : x)) }));
@@ -694,7 +694,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
               ))}
             </div>
           )}
-          {pasEntendues.length > 0 && <p className="dicter-message">Dose à relire : {pasEntendues.join(', ')}. Elle ne se retrouve pas dans la phrase.</p>}
+          {pasEntendues.length > 0 && <p className="dicter-message">À relire, pas entendu dans la phrase : {pasEntendues.join(', ')}.</p>}
           {partages.map((p) => (
             <QuestionPartage
               key={p.lot}
@@ -727,6 +727,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
               );
             })}
           </ul>
+          {lignes.some((l) => l.traitement !== null) && <p className="dicter-info">Un second produit qui n’a pas encore de fiche peut être oublié sans avertissement : relisez votre phrase avant de valider.</p>}
         </section>
       )}
       {fait !== null && (

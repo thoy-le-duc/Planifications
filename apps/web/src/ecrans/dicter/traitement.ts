@@ -7,7 +7,7 @@
  * plusieurs cultures attend « au total » ou « pour chaque culture ».
  */
 import { avertissementDose, dateRecolteAutorisee, enVigueurDesTraitements, interdictionRecolte, jourMois, repartirQuantite, surfaceEmplacements, type DateCalendaire, type TraitementLu } from '@planif/core';
-import { cleNom, estSurface, memeQuantite, nomsNonRepris, numeroPlanche, partiesProduit, planchesDansPhrase, produitsNonRepris, quantitesDites, quantitesNonReprises, rapprocherNom, uniteDite, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
+import { cleNom, dosesSansUnite, entendu, estGenerique, estSurface, memeQuantite, motsDe, nomsNonRepris, numeroPlanche, partiesProduit, planchesDansPhrase, produitsNonRepris, quantitesDites, quantitesNonReprises, rapprocherNom, uniteDite, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
 import type { UsageEphy } from '@planif/core/ephy';
 import type { CultureEnPlace, ProduitUtilisable, SaisieDuTraitement } from '../aujourdhui/traitement/donnees.ts';
 import { darPropose, enFrancais, ephyInconnu, libelleProduit, lireJours, lireNombre, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
@@ -37,6 +37,12 @@ export interface TraitementLigne {
   readonly aussi: readonly string[];
   /** La dose dite pour un mélange (« 2 kg/ha ») : on ne sait pas de quel produit. */
   readonly doseDuMelange: string | null;
+  /** Ce que l'assistant a rendu et qui ne se retrouve pas dans la phrase : vidé, à remplir. */
+  readonly nonEntendus: readonly string[];
+  /** Ce que la phrase dit à la place (« 2 kg 500 »). */
+  readonly phraseDit: string | null;
+  /** Une surface est dite, et aucune ligne ne la porte : elle ne se remplace pas par celle des planches. */
+  readonly surfaceDite: string | null;
 }
 
 /** Une quantité totale dite pour plusieurs lignes. */
@@ -87,7 +93,7 @@ const PROBLEMES_CULTURE_OU_LIEU: ReadonlySet<ProblemeDictee> = new Set<ProblemeD
 export function traitementDe(a: ActionProposee): TraitementLigne | null {
   if (a.type !== 'traiter') return null;
   const lot = JSON.stringify([cleNom(a.mots?.produit ?? ''), a.mots?.dose ?? null, uniteDite(a.mots?.doseUnite ?? ''), a.date]);
-  return { lot, produitId: null, dose: null, unite: null, surface: null, cible: null, operateur: null, dar: null, usage: null, horsCulture: [], aussi: [], doseDuMelange: null };
+  return { lot, produitId: null, dose: null, unite: null, surface: null, cible: null, operateur: null, dar: null, usage: null, horsCulture: [], aussi: [], doseDuMelange: null, nonEntendus: [], phraseDit: null, surfaceDite: null };
 }
 
 /** Un produit de plus sur les mêmes planches : sa dose est à indiquer. */
@@ -95,11 +101,82 @@ function avecProduit(l: Ligne, produit: string, cle: number, choisi: string | nu
   if (l.traitement === null || l.action.mots === undefined) return l;
   const action: ActionProposee = { ...l.action, mots: { ...l.action.mots, produit, dose: null } };
   const t = traitementDe(action);
-  return t === null ? l : { ...l, cle, action, traitement: { ...t, produitId: choisi, unite: l.traitement.unite, surface: l.traitement.surface, cible: l.traitement.cible, operateur: l.traitement.operateur, horsCulture: l.traitement.horsCulture, aussi: l.traitement.aussi, doseDuMelange } };
+  return t === null ? l : { ...l, cle, action, traitement: { ...t, produitId: choisi, unite: l.traitement.unite, surface: l.traitement.surface, cible: l.traitement.cible, operateur: l.traitement.operateur, horsCulture: l.traitement.horsCulture, aussi: l.traitement.aussi, surfaceDite: l.traitement.surfaceDite, doseDuMelange } };
+}
+
+// ── N'est gardé que ce qui est entendu ───────────────────────────────────────────────────────
+
+/** Le nom de produit tel que dit. Un nom que l'assistant complète n'est gardé que si le reste dit ne désigne qu'une fiche, celle-là. */
+function produitEntendu(dit: string, phrase: string, produits: readonly ProduitUtilisable[]): string | null {
+  const e = entendu(dit, phrase);
+  if (e.entier) return dit;
+  if (e.texte === '') return null;
+  const mots = (t: string): readonly string[] => motsDe(t);
+  const dits = mots(e.texte);
+  const portent = produits.filter((p) => dits.every((m) => mots(p.nomCommercial).includes(m)));
+  const [seule] = portent;
+  const complete = seule !== undefined && portent.length === 1 && cleNom(seule.nomCommercial) === cleNom(dit) && dits.some((m) => m.length > 3 && !estGenerique(m)) && mots(dit).every((m) => dits.includes(m) || (m.length > 1 && !/\d/.test(m)));
+  return complete ? dit : e.texte;
+}
+
+/**
+ * Une valeur de l'assistant n'est préremplie que si elle se retrouve dans la phrase. Sinon le champ est vide, à
+ * remplir, comme si elle n'avait pas été rendue : dose, unité, surface, produit, cible, opérateur.
+ */
+function entendre(d: DonneesDictee, phrase: string, l: Ligne): Ligne {
+  const { mots } = l.action;
+  if (l.traitement === null || mots === undefined) return l;
+  const produits = d.phyto?.produits ?? [];
+  const noms = [...produits.map((p) => p.nomCommercial), ...(mots.produit === null ? [] : [mots.produit])];
+  const quantites = quantitesDites(phrase, noms);
+  const doses = quantites.filter((q) => !estSurface(q) && q.dans !== true);
+
+  const unite = uniteDite(mots.doseUnite ?? '');
+  const { dose } = mots;
+  const entiere = dose !== null && unite !== null && doses.some((q) => memeQuantite({ valeur: dose, unite }, q));
+  // Le nombre est dit, l'unité non (« dose 2 »), ou elle ne se lit pas (« 20 grammes pour 10 litres »).
+  const nombreSeul = dose !== null && !entiere && (dosesSansUnite(phrase, noms).includes(dose) || doses.some((q) => q.valeur === dose && (unite === null || q.unite.includes(' '))));
+  const uniteSeule = dose === null && unite !== null && doses.some((q) => q.unite === unite);
+  const uniteDitee = unite === null && mots.doseUnite !== null && entendu(mots.doseUnite, phrase).entier;
+
+  const surface = mots.surface !== null && quantites.some((q) => estSurface(q) && memeQuantite({ valeur: mots.surface ?? 0, unite: 'm²' }, q)) ? mots.surface : null;
+  const dits = (v: string | null): string | null => {
+    if (v === null) return null;
+    const e = entendu(v, phrase);
+    return e.entier ? v : e.texte === '' ? null : e.texte;
+  };
+  const lus = {
+    produit: mots.produit === null ? null : (partiesProduit(mots.produit, produits.map((p) => ({ id: p.id, nom: p.nomCommercial }))).flatMap((x) => produitEntendu(x, phrase, produits) ?? []).join(' et ') || null),
+    dose: entiere || nombreSeul ? dose : null,
+    doseUnite: entiere || uniteSeule || uniteDitee ? mots.doseUnite : null,
+    surface,
+    cible: dits(mots.cible),
+    operateur: mots.operateur !== null && entendu(mots.operateur, phrase).entier ? mots.operateur : null,
+  };
+  const nonEntendus = [
+    ...(mots.produit !== null && lus.produit === null ? ['produit'] : []),
+    ...(dose !== null && lus.dose === null ? ['dose'] : []),
+    ...(mots.doseUnite !== null && lus.doseUnite === null ? ['unité'] : []),
+    ...(mots.surface !== null && surface === null ? ['surface'] : []),
+    ...(mots.cible !== null && lus.cible === null ? ['cible'] : []),
+    ...(mots.operateur !== null && lus.operateur === null ? ['opérateur'] : []),
+  ];
+  const action: ActionProposee = { ...l.action, mots: lus };
+  const t = traitementDe(action);
+  const autre = (dose !== null && lus.dose === null) || (mots.doseUnite !== null && lus.doseUnite === null) ? [...new Set(doses.map((q) => `« ${q.texte} »`))].join(', ') : '';
+  return t === null ? l : { ...l, action, traitement: { ...t, nonEntendus, phraseDit: autre === '' ? null : autre } };
+}
+
+/** Les lignes d'une réponse, prêtes à montrer : ce qui est entendu, puis une ligne par culture et par produit. */
+export function preparerLignes(d: DonneesDictee, phrase: string, lignes: readonly Ligne[], aujourdhui: string, nouvelleCle: () => number): readonly Ligne[] {
+  const entendues = lignes.map((l) => entendre(d, phrase, l));
+  const perdue = quantitesDites(phrase).find((q) => estSurface(q) && !entendues.some((l) => l.action.mots?.surface != null && memeQuantite({ valeur: l.action.mots.surface, unite: 'm²' }, q)));
+  const avecSurface = perdue === undefined ? entendues : entendues.map((l) => (l.traitement === null || l.action.mots?.surface != null ? l : { ...l, traitement: { ...l.traitement, surfaceDite: perdue.texte } }));
+  return separerMelanges(d, eclater(d, avecSurface, aujourdhui, nouvelleCle), nouvelleCle);
 }
 
 /** « Success 4 et bouillie bordelaise » : une ligne par produit ; une seule dose dite n'est donnée à aucun. */
-export function separerMelanges(d: DonneesDictee, lignes: readonly Ligne[], nouvelleCle: () => number): readonly Ligne[] {
+function separerMelanges(d: DonneesDictee, lignes: readonly Ligne[], nouvelleCle: () => number): readonly Ligne[] {
   const produits = (d.phyto?.produits ?? []).map((p) => ({ id: p.id, nom: p.nomCommercial }));
   return lignes.flatMap((l) => {
     const { mots } = l.action;
@@ -208,7 +285,7 @@ function surfaceDe(ctx: ContexteTraitement, l: Ligne, lignes: readonly Ligne[]):
   const tapee = l.traitement?.surface ?? null;
   if (tapee !== null) return tapee;
   const dite = surfaceDite(l, lignes);
-  if (dite === 'partagee') return '';
+  if (dite === 'partagee' || (dite === null && l.traitement?.surfaceDite != null)) return '';
   // Une planche sans largeur : la surface calculée serait trop petite, elle est demandée.
   if (dite === null && sansSurface(emplacementsDe(ctx, l)).length > 0) return '';
   const s = dite ?? surfaceEmplacements(emplacementsDe(ctx, l));
@@ -320,15 +397,22 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
   const produits = d.phyto?.produits ?? [];
   const { produit, proches, probleme } = produitDe(produits, l);
   if (probleme !== null) problemes.push(probleme);
+  // Un produit à choisir d'abord : ce qui n'a pas été entendu avec lui se demande ensuite. Les champs sont déjà vides, la ligne bloquée.
+  const ensuite = probleme === 'produit_a_choisir' || probleme === 'produit_inconnu' ? (t?.nonEntendus ?? []) : [];
+  const manque = (p: ProblemeLigne, champ: string): void => {
+    if (!ensuite.includes(champ)) problemes.push(p);
+  };
+  if ((t?.nonEntendus ?? []).length > 0) messages.push(`Pas entendu dans la phrase, à remplir : ${(t?.nonEntendus ?? []).join(', ')}.${t?.phraseDit == null ? '' : ` La phrase dit ${t.phraseDit}.`}`);
+  if (t?.surfaceDite != null && t.surface === null) messages.push(`La phrase dit « ${t.surfaceDite} » : indiquez la surface traitée.`);
 
   const lue = doses.get(l) ?? { texte: '', partage: null, aChoisir: false, message: null };
   const unite = uniteDe(l);
   const dose = lireNombre(lue.texte);
   if (lue.message !== null) messages.push(lue.message);
   if (lue.aChoisir) problemes.push('repartition_a_choisir');
-  else if (dose === null || dose <= 0) problemes.push('dose_manquante');
+  else if (dose === null || dose <= 0) manque('dose_manquante', 'dose');
   if (unite.trim() === '') {
-    problemes.push('unite_manquante');
+    manque('unite_manquante', 'unité');
     if (t?.unite == null && mots?.doseUnite != null) messages.push(`Unité dite : « ${mots.doseUnite} ». Pas reconnue à coup sûr : indiquez-la.`);
   }
   if (t?.doseDuMelange != null && t.dose === null) messages.push(`Dose dite pour le mélange : ${t.doseDuMelange}. Pour quel produit ? Indiquez la dose de chacun.`);
@@ -341,15 +425,15 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
   const texteSurface = surfaceDe(ctx, l, lignes);
   const surface = lireNombre(texteSurface);
   const dite = surfaceDite(l, lignes);
-  if (culture !== null && (surface === null || surface <= 0)) problemes.push('surface_manquante');
+  if (culture !== null && (surface === null || surface <= 0)) manque('surface_manquante', 'surface');
   if (dite === 'partagee' && t?.surface === null) messages.push(`Vous avez dit ${enFrancais(mots?.surface ?? 0)} m² pour plusieurs cultures : indiquez la surface de chacune.`);
   const planches = surfaceEmplacements(emplacements);
   const inconnues = sansSurface(emplacements);
-  if (inconnues.length > 0 && dite === null && t?.surface === null) messages.push(`Surface incomplète : largeur inconnue pour ${inconnues.join(', ')} ; le reste fait ${enFrancais(planches)} m². Indiquez la surface traitée.`);
+  if (inconnues.length > 0 && dite === null && t?.surfaceDite == null && t?.surface === null) messages.push(`Surface incomplète : largeur inconnue pour ${inconnues.join(', ')} ; le reste fait ${enFrancais(planches)} m². Indiquez la surface traitée.`);
   if (typeof dite === 'number' && t?.surface === null && planches > 0 && inconnues.length === 0 && planches !== dite) messages.push(`Surface dite : ${enFrancais(dite)} m² ; ses planches font ${enFrancais(planches)} m².`);
 
   const cible = t?.cible ?? mots?.cible ?? '';
-  if (cible.trim() === '') problemes.push('cible_manquante');
+  if (cible.trim() === '') manque('cible_manquante', 'cible');
 
   // Délai avant récolte : e-phy pour CETTE culture, ou la fiche ; un doute se dit toujours.
   const catalogue = ephy.sorte === 'lu' ? ephy.catalogue : null;
@@ -471,7 +555,6 @@ export function nonRepris(d: DonneesDictee, phrase: string, arrivee: readonly Li
   const noms = [...d.bib.especes.map((e) => e.nom), ...d.bib.zones.values(), ...d.bib.varietes.filter((v) => varietes.has(v.id)).map((v) => v.nom)];
   const reprises = arrivee.flatMap((l) => {
     const { mots, quantite, unite } = l.action;
-    // Un écart sur la dose est dit à part, et bloque (`ecartsDe`).
     const melange = quantitesDites(l.traitement?.doseDuMelange ?? '').flatMap((q) => (q.valeur === null ? [] : [{ valeur: q.valeur, unite: q.unite }]));
     return [
       ...(mots?.dose == null ? melange : [{ valeur: mots.dose, unite: uniteDite(mots.doseUnite ?? '') }]),
@@ -479,7 +562,7 @@ export function nonRepris(d: DonneesDictee, phrase: string, arrivee: readonly Li
       ...(quantite === null ? [] : [{ valeur: quantite, unite: unite === 'kg' ? 'kg' : null }]),
     ];
   });
-  return [...nomsNonRepris(phrase, [...repris, ...questions], noms), ...quantitesNonReprises(phrase, reprises)];
+  return [...nomsNonRepris(phrase, [...repris, ...questions], noms), ...quantitesNonReprises(phrase, reprises, [...(d.phyto?.produits ?? []).map((p) => p.nomCommercial), ...arrivee.flatMap((l) => l.action.mots?.produit ?? [])])];
 }
 
 // ── Ce que la phrase dit autrement que les lignes ────────────────────────────────────────────
@@ -492,7 +575,7 @@ export interface Ecart {
   readonly produit?: Choix;
 }
 
-/** Relit la phrase, sur le téléphone : doses, surfaces, produits de la ferme et planches qu'une ligne devrait porter. */
+/** Relit la phrase, sur le téléphone : produits de la ferme et planches qu'une ligne devrait porter, ou pas. */
 export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Ligne[], montres: readonly (TraitementMontre | undefined)[]): readonly Ecart[] {
   const traitees = lignes.filter((l) => l.traitement !== null);
   if (traitees.length === 0) return [];
@@ -500,29 +583,11 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
   const ajouter = (cle: string, texte: string, produit?: Choix): void => {
     if (!ecarts.has(cle)) ecarts.set(cle, { cle, texte, ...(produit === undefined ? {} : { produit }) });
   };
-  const citer = (l: readonly { readonly texte: string }[]): string => l.map((q) => `« ${q.texte} »`).join(', ');
-
-  const quantites = quantitesDites(phrase);
-  const doses = quantites.filter((q) => !estSurface(q));
-  const surfaces = quantites.filter(estSurface);
-  for (const l of traitees) {
-    const { mots } = l.action;
-    const dose = l.traitement?.dose == null ? (mots?.dose ?? null) : null;
-    const unite = uniteNotee(uniteDe(l));
-    if (dose !== null && unite !== '' && doses.length > 0 && !doses.some((q) => memeQuantite({ valeur: dose, unite }, q))) {
-      ajouter(`dose:${l.traitement?.lot ?? ''}:${unite}`, `Dose comprise : ${enFrancais(dose)} ${unite}. La phrase dit ${citer(doses)} : corrigez la dose, ou confirmez.`);
-    }
-    const surface = l.traitement?.surface === null ? (mots?.surface ?? null) : null;
-    if (surface !== null && surfaces.length > 0 && !surfaces.some((q) => memeQuantite({ valeur: surface, unite: 'm²' }, q))) {
-      ajouter(`surface:${String(surface)}`, `Surface comprise : ${enFrancais(surface)} m². La phrase dit ${citer(surfaces)} : corrigez la surface, ou confirmez.`);
-    }
-  }
-
   // Un produit encore à choisir bloque déjà la ligne ; une fois tous choisis, ceux qui restent dans la phrase se disent.
   const retenus = lignes.flatMap((l, i) => (l.traitement === null ? [] : [montres[i]?.produitId ?? '']));
   const produits = (d.phyto?.produits ?? []).map((p) => ({ id: p.id, nom: p.nomCommercial }));
   if (retenus.every((id) => id !== '')) {
-    for (const id of produitsNonRepris(phrase, produits, retenus)) {
+    for (const id of produitsNonRepris(phrase, produits, retenus, traitees.flatMap((l) => l.action.mots?.cible ?? []))) {
       const p = d.phyto?.produits.find((x) => x.id === id);
       if (p === undefined) continue;
       const libelle = libelleProduit(p, d.phyto?.produits ?? []);
@@ -540,18 +605,34 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
     }
     return d.bib.zones.get(zoneId) === nom;
   };
-  const reprises = new Set(lignes.flatMap((l) => [...l.action.emplacementIds, ...l.emplacementIds]));
-  const codes = d.plantables.planches.filter((p) => reprises.has(p.id));
-  for (const { numero, zone } of planchesDansPhrase(phrase, [...d.bib.zones.values()])) {
-    if (codes.some((p) => numeroPlanche(p.code) === numero && (zone === null || dansZone(p.zoneId, zone)))) continue;
-    ajouter(`planche:${zone ?? ''}:${String(numero)}`, `Planche ${String(numero)}${zone === null ? '' : ` de ${zone}`} : dite, et dans aucune ligne. Ajoutez-la avec « Corriger » si elle est traitée.`);
+  const codesDes = (ids: readonly string[]) => d.plantables.planches.filter((p) => ids.includes(p.id));
+  const reprises = codesDes(lignes.flatMap((l) => [...l.action.emplacementIds, ...l.emplacementIds]));
+  const cochees = codesDes(traitees.flatMap((l) => l.emplacementIds));
+  const dites = planchesDansPhrase(phrase, [...d.bib.zones.values()]);
+  const exclues = dites.filter((p) => p.exclue === true);
+  for (const { numero, zone, exclue } of dites) {
+    const ici = (p: (typeof cochees)[number]): boolean => numeroPlanche(p.code) === numero && (zone === null || dansZone(p.zoneId, zone));
+    const ou = `Planche ${String(numero)}${zone === null ? '' : ` de ${zone}`}`;
+    if (exclue === true) {
+      if (cochees.some(ici)) ajouter(`sauf:${zone ?? ''}:${String(numero)}`, `${ou} : dite « sauf », mais comptée. Décochez-la avec « Corriger » si elle n’est pas traitée.`);
+    } else if (!reprises.some(ici) && !exclues.some((x) => x.numero === numero)) {
+      ajouter(`planche:${zone ?? ''}:${String(numero)}`, `${ou} : dite, et dans aucune ligne. Ajoutez-la avec « Corriger » si elle est traitée.`);
+    }
   }
   return [...ecarts.values()];
 }
 
-/** La dose n'est pas entendue du tout dans la phrase : à relire. */
-export const dosesPasEntendues = (phrase: string, lignes: readonly Ligne[]): readonly string[] =>
-  quantitesDites(phrase).some((q) => !estSurface(q)) ? [] : [...new Set(lignes.flatMap((l) => (l.traitement !== null && l.traitement.dose === null && l.action.mots?.dose != null ? [`${enFrancais(l.action.mots.dose)} ${uniteDe(l)}`.trim()] : [])))];
+/** Culture ou zone comprises et jamais dites : à relire (elles se corrigent sur la ligne). */
+export const lieuxPasEntendus = (phrase: string, arrivee: readonly Ligne[]): readonly string[] => [
+  ...new Set(
+    arrivee.flatMap((l) => {
+      const { espece, variete, zone } = l.action.dit;
+      if (l.traitement === null) return [];
+      const cultures = [espece, variete].flatMap((x) => x ?? []);
+      return [...(cultures.length > 0 && cultures.every((x) => entendu(x, phrase).texte === '') ? cultures : []), ...(zone !== null && nomsNonRepris(phrase, [], [zone]).length === 0 && !entendu(zone, phrase).entier ? [zone] : [])];
+    }),
+  ),
+];
 
 // ── Récolte permise ──────────────────────────────────────────────────────────────────────────
 
