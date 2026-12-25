@@ -144,7 +144,7 @@ async function rangementJournal(tx: TransactionLocale): Promise<RangementJournal
 }
 
 type LigneEcrite = Readonly<
-  Record<'id' | 'ferme_id' | 'type' | 'serie_id' | 'campagne_id' | 'remplace_sorte' | 'remplace_evenement_id' | 'detail', unknown>
+  Record<'id' | 'ferme_id' | 'type' | 'serie_id' | 'campagne_id' | 'remplace_sorte' | 'remplace_evenement_id' | 'emplacement_ids' | 'detail', unknown>
 >;
 
 /**
@@ -161,7 +161,7 @@ type LigneEcrite = Readonly<
  * événements), au lieu de quelques millisecondes.
  */
 const sqlLignesEcrites = (r: RangementJournal): string =>
-  `SELECT id, ferme_id, type, serie_id, campagne_id, remplace_sorte, remplace_evenement_id, detail FROM evenement
+  `SELECT id, ferme_id, type, serie_id, campagne_id, remplace_sorte, remplace_evenement_id, emplacement_ids, detail FROM evenement
   WHERE id IN (SELECT id FROM "${r.table}" WHERE rowid > ?${
     r.crud
       ? `
