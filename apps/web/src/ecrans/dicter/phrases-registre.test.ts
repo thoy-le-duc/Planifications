@@ -30,6 +30,8 @@ interface Dit {
   readonly operateur?: string;
   /** La surface dite ; sinon celle des planches, calculée (48 m² de tomates, 24 m² de fraises). */
   readonly surface?: number;
+  /** Les vieilles fraises de T2-P03, sans campagne, sont aussi « les fraises du tunnel deux » : permises, pas exigées. */
+  readonly fraisesPerennes?: true;
   /** Deux doses dites : laquelle pour quel produit. */
   readonly parProduit?: Readonly<Record<string, readonly [number, string]>>;
 }
@@ -85,7 +87,7 @@ const CAS: readonly Cas[] = [
   cas('tomates E1, 1 200 grammes de soufre mouillable, oïdium', m('soufre mouillable', 1200, 'g', 'oïdium'), { produits: [SOUFRE], doses: [[1200, 'g']], cible: 'oïdium' }),
   cas('soufre mouillable 2 kilos 5 passages sur les tomates de E1, oïdium', m('soufre mouillable', 2, 'kg', 'oïdium'), { produits: [SOUFRE], doses: [[2, 'kg']], cible: 'oïdium' }),
   cas('soufre mouillable 2 kilos 50 sur les tomates de E1, oïdium', m('soufre mouillable', 2.5, 'kg', 'oïdium'), { produits: [SOUFRE], doses: [], cible: 'oïdium' }, false),
-  cas('success 4, 2 litres hectare, thrips, tomates de E1 et fraises du tunnel deux', [m('success 4', 2, 'L/ha', 'thrips'), m('success 4', 2, 'L/ha', 'thrips', { espece: 'fraises', zone: 'Tunnel 2' })], { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', cultures: [S.sTomate, S.sFraise] }),
+  cas('success 4, 2 litres hectare, thrips, tomates de E1 et fraises du tunnel deux', [m('success 4', 2, 'L/ha', 'thrips'), m('success 4', 2, 'L/ha', 'thrips', { espece: 'fraises', zone: 'Tunnel 2' })], { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', cultures: [S.sTomate, S.sFraise], fraisesPerennes: true }),
   cas('success 4, 2 litres hectare, thrips, E1 et tunnel 2 planche 1', [m('success 4', 2, 'L/ha', 'thrips', { espece: null }), m('success 4', 2, 'L/ha', 'thrips', { espece: null, zone: 'Tunnel 2', planches: ['1'] })], { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', cultures: [S.sTomate, S.sFraise] }),
   cas('traité les tomates de E1', m(null, null, null, null), { produits: [], doses: [], cible: '' }, false),
 ];
@@ -137,8 +139,8 @@ function verifierInvariant(c: Cas, modele: readonly Mots[]): void {
     expect(c.dit.doses, quoi).toContainEqual([s.dose.valeur, s.dose.unite]);
     expect(c.dit.cible, quoi).toBe(s.cible);
     expect(['', c.dit.operateur ?? ''], quoi).toContain(s.operateur);
-    expect(c.dit.cultures ?? [S.sTomate], quoi).toContain(s.culture?.sorte === 'serie' ? s.culture.serieId : 'sans série');
-    const permises = c.dit.planches ?? [D.planches[0], D.planches[1], ...((c.dit.cultures ?? []).includes(S.sFraise) ? [EMPLACEMENT.t2p01] : [])];
+    expect([...(c.dit.cultures ?? [S.sTomate]), ...(c.dit.fraisesPerennes === true ? ['sans série'] : [])], quoi).toContain(s.culture?.sorte === 'serie' ? s.culture.serieId : 'sans série');
+    const permises = c.dit.planches ?? [D.planches[0], D.planches[1], ...((c.dit.cultures ?? []).includes(S.sFraise) ? [EMPLACEMENT.t2p01] : []), ...(c.dit.fraisesPerennes === true ? [EMPLACEMENT.t2p03] : [])];
     for (const e of s.emplacementIds) expect(permises, quoi).toContain(e);
     if (c.dit.parProduit !== undefined) expect(c.dit.parProduit[s.produit.id], quoi).toEqual([s.dose.valeur, s.dose.unite]);
     expect(c.dit.surface === undefined ? [48, 24] : [c.dit.surface], quoi).toContain(s.surfaceTraiteeM2);
