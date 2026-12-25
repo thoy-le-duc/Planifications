@@ -28,7 +28,7 @@ interface Cas {
   readonly unTap: boolean;
 }
 const cas = (phrase: string, juste: Mots | readonly Mots[], dit: readonly string[], o: { readonly date?: string; readonly unTap?: boolean } = {}): Cas => ({ phrase, juste: Array.isArray(juste) ? (juste as readonly Mots[]) : [juste as Mots], dit, date: o.date ?? AUJ, unTap: o.unTap ?? true });
-const S4 = 'traitement Success 2 L/ha tomates thrips';
+const S4 = 'traitement Success 2 L/ha tomates P1+P2 thrips';
 
 /** Phrases complètes, comme on les dit au champ. */
 const COMPLETES: readonly Cas[] = [
@@ -69,11 +69,16 @@ const COMPLETES: readonly Cas[] = [
   cas('palissage des tomates de E1 planche 1', fait('palissage', { planches: ['1'] }), ['travail palissage tomates P1']),
   // Plusieurs gestes, traitement compris.
   cas('traité les tomates de E1 au Success 4, 2 litres hectare, thrips, puis arrosé la 12 20 minutes', [traite(), eau('12', 20)], [S4, 'irrigation V12 20 min']),
-  cas('traité les tomates de E1 au Success 4 à 2 litres hectare contre les thrips, puis récolté 3 kilos de fraises planche 1 du tunnel 2', [traite(), { type: 'recolter', espece: 'fraise', zone: 'Tunnel 2', planches: ['1'], quantite: 3, unite: 'kg', temps: 'passe' }], [S4, 'récolte 3 kg fraises']),
-  cas('traité les tomates de E1 au Success 4, 2 litres hectare, thrips, et mis 2 tonnes de compost planche 3', [traite(), apport('compost', 2, 't', { planches: ['3'] })], [S4, 'apport compost 2 t P3']),
+  cas('traité les tomates de E1 au Success 4 à 2 litres hectare contre les thrips, puis récolté 3 kilos de fraises planche 1 du tunnel 2', [traite(), { type: 'recolter', espece: 'fraise', zone: 'Tunnel 2', planches: ['1'], quantite: 3, unite: 'kg', temps: 'passe' }], [S4, 'récolte 3 kg fraises T2-P01']),
+  cas('traité les tomates de E1 au Success 4, 2 litres hectare, thrips, et mis 2 tonnes de compost en E1 planche 3', [traite(), apport('compost', 2, 't', { planches: ['3'] })], [S4, 'apport compost 2 t P3']),
   cas('arrosé la 12 20 minutes, fermé les portes de la serre E et vu beaucoup de pucerons sur les tomates de E1', [eau('12', 20), abri('portes', false), vu('ravageur', { gravite: 'forte' })], ['irrigation V12 20 min', 'abri serre E portes non', 'observation ravageur forte tomates P1+P2 « vu beaucoup de pucerons sur les tomates de E1 »']),
-  cas('vu des pucerons sur les tomates de E1, traité au Success 4, 2 litres hectare', [vu('ravageur'), traite({ cible: 'pucerons' })], ['observation ravageur - tomates P1+P2 « vu des pucerons sur les tomates de E1 »', 'traitement Success 2 L/ha tomates pucerons']),
   cas('20 minutes sur la 12 et fermé les portes de la serre E', [eau('12', 20), abri('portes', false)], ['irrigation V12 20 min', 'abri serre E portes non']),
+  cas('arrosé la 12 et la 14 chacune 20 minutes', [eau('12', 20), eau('14', 20)], ['irrigation V12 20 min', 'irrigation V14 20 min']),
+  cas('arrosé la 12 deux fois vingt minutes', eau('12', 20), ['irrigation V12 40 min']),
+  cas('la 12 a tourné 20 minutes', eau('12', 20), ['irrigation V12 20 min']),
+  cas('désherbé à la main les tomates de E1', fait('désherbage'), ['travail désherbage tomates P1+P2 (à la main)']),
+  cas('tomates de E1 pleines de pucerons', vu('ravageur', { espece: null }), ['observation ravageur forte tomates P1+P2 « tomates de E1 pleines de pucerons »']),
+  cas('hier en E1, j’ai traité les tomates au Success 4, 2 litres hectare, thrips, et mis 2 tonnes de compost planche 3', [traite(), apport('compost', 2, 't', { planches: ['3'] })], [S4, 'apport compost 2 t P3'], { date: HIER }),
   cas('hier j’ai arrosé la 12 20 minutes et fermé les portes de la serre E', [eau('12', 20), abri('portes', false)], ['irrigation V12 20 min', 'abri serre E portes non'], { date: HIER }),
 ];
 
@@ -102,6 +107,14 @@ const INCOMPLETES: readonly Cas[] = [
   cas('un truc bizarre sur les tomates de E1', vu(null), ['observation autre - tomates P1+P2 « un truc bizarre sur les tomates de E1 »']),
   cas('vu des pucerons', vu('ravageur', { espece: null, zone: null }), []),
   cas('vu des pucerons sur les tomates de E1, traité au Success 4, 2 litres hectare', vu('ravageur'), []),
+  // La partie d'un autre geste ne se lit pas : ni sa culture, ni sa planche, ni son jour.
+  cas('vu des pucerons sur les tomates de E1, traité au Success 4, 2 litres hectare, pucerons', [vu('ravageur'), traite({ cible: 'pucerons' })], []),
+  cas('traité les tomates de E1 au Success 4, 2 litres hectare, thrips, et mis 2 tonnes de compost planche 1', [traite(), apport('compost', 2, 't', { planches: ['1'] })], []),
+  cas('récolté 3 kilos de tomates en E1 et je les ai traitées au Success 4, 2 litres hectare, thrips', [{ type: 'recolter', espece: 'tomate', zone: 'E1', quantite: 3, unite: 'kg', temps: 'passe' }, traite()], []),
+  cas('pucerons sur les tomates de E1, Success 4 à 2 litres hectare', vu('ravageur'), []),
+  cas('pucerons sur les tomates de E1, la 12 20 minutes', vu('ravageur'), []),
+  cas('allumé le chauffage à 0 dans la serre E', abri('chauffage', true), []),
+  cas('récolté 3 kilos de tomates en E1, mis 2 kilos de bouillie sur les tomates', { type: 'recolter', espece: 'tomate', zone: 'E1', quantite: 3, unite: 'kg', temps: 'passe' }, []),
   cas('j’ai passé la fraise dans E1', fait('fraise', { espece: null }), []),
 ];
 const CAS = [...COMPLETES, ...INCOMPLETES];
@@ -149,8 +162,7 @@ describe('T143d : rien n’est noté qui ne soit dit, rien de dit n’est oubli�
     verifier(c, c.juste);
     c.juste.forEach((m, i) => {
       if (c.juste.length > 1) verifier(c, c.juste.filter((_x, k) => k !== i));
-      // Une récolte rendue deux fois est celle de T105 : deux lignes, montrées telles quelles.
-      if (m.type !== 'recolter') verifier(c, [...c.juste, m]);
+      verifier(c, [...c.juste, m]);
       for (const p of [...(FAUX[String(m.type)] ?? []), ...COMMUN, ...absents(m)]) verifier(c, c.juste.map((x, k) => (k === i ? { ...x, ...p } : x)));
     });
     // Deux lignes échangées : la durée de la 12 sur la 13, l'état du chauffage sur le voile.

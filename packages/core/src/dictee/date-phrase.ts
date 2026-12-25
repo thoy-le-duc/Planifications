@@ -48,6 +48,9 @@ const PRESENT = /(?<!\p{L})(?:(?:je|on) |j['’])(?:traite|arrose|irrigue|fertil
 const ORDRE = new RegExp(String.raw`(?<!(?:la|ma|a la|en|de|d') )(?<!\p{L})(?:${INFINITIF}|traite|arrose|irrigue|ferme|allume|ouvre|eteins|epands)(?!\p{L})`, 'gu');
 const ACCENTUE = /é(?:e?s?)$/iu;
 
+/** Où un jour est dit. */
+export const datesDites = (phrase: string): readonly { readonly debut: number; readonly fin: number }[] => [...plate(phrase).matchAll(DATE)].map((m) => ({ debut: m.index, fin: m.index + m[0].length }));
+
 export function dateDeLaPhrase(phrase: string, aujourdhui: DateCalendaire): DateDePhrase {
   const dite = plate(phrase);
   const etendue = (m: RegExpMatchArray) => ({ debut: m.index ?? 0, fin: (m.index ?? 0) + m[0].length });

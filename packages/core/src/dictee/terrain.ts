@@ -22,12 +22,14 @@ export interface DureeDite extends Etendue {
   readonly texte: string;
   /** Entières ; null : hors de 1 min à 24 h, ou pas entières. */
   readonly minutes: number | null;
+  /** « deux fois 20 minutes » : comptées dans `minutes`. */
+  readonly fois?: number;
 }
 
 const N = String.raw`(?:\d{1,4}|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)`;
 const MIN = '(?:minutes?|min|mn)';
 const DUREE = new RegExp(
-  String.raw`(?<![\p{L}\p{N}.,/])(?:(?<trois>trois quarts d'heure)|(?<quart>(?:un |1 )?quart d'heure)|(?<demie>(?:une? |1 )?demi[- ]?heure)|(?<h>${N}) ?(?:heures?|h)(?: et (?<plus>demie?|quart)| ?(?<m>\d{2}|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)(?: ?${MIN})?(?![ ]?(?:heures?|h|${MIN})(?!\p{L}))(?![\p{L}\p{N}]))?|(?<seules>${N}) ?${MIN})(?![\p{L}\p{N}])`,
+  String.raw`(?<![\p{L}\p{N}.,/])(?:(?<fois>\d|deux|trois|quatre) fois )?(?:(?<trois>trois quarts d'heure)|(?<quart>(?:un |1 )?quart d'heure)|(?<demie>(?:une? |1 )?demi[- ]?heure)|(?<h>${N}) ?(?:heures?|h)(?: et (?<plus>demie?|quart)| ?(?<m>\d{2}|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)(?: ?${MIN})?(?![ ]?(?:heures?|h|${MIN})(?!\p{L}))(?![\p{L}\p{N}]))?|(?<seules>${N}) ?${MIN})(?![\p{L}\p{N}])`,
   'gu',
 );
 /** « à 8 heures », « ce matin 8 h », « de 8 h à 10 h », « il y a 2 heures » : l'heure qu'il était, pas une durée. */
@@ -41,7 +43,9 @@ export function dureesDites(phrase: string): readonly DureeDite[] {
     if (g.h !== undefined && (HEURE_AVANT.test(dite.slice(0, debut)) || /^ ?(?:a|et|-) ?\d{1,2} ?h/.test(dite.slice(fin)))) return [];
     const minutes =
       g.trois !== undefined ? 45 : g.quart !== undefined ? 15 : g.demie !== undefined ? 30 : g.seules !== undefined ? lireNombre(g.seules) : lireNombre(g.h ?? '') * 60 + (g.plus === undefined ? (g.m === undefined ? 0 : lireNombre(g.m)) : g.plus === 'quart' ? 15 : 30);
-    return [{ debut, fin, texte: phrase.slice(debut, fin), minutes: Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440 ? minutes : null }];
+    const fois = g.fois === undefined ? 1 : lireNombre(g.fois);
+    const total = minutes * fois;
+    return [{ debut, fin, texte: phrase.slice(debut, fin), minutes: Number.isInteger(total) && total >= 1 && total <= 1440 ? total : null, ...(g.fois === undefined ? {} : { fois }) }];
   });
 }
 
@@ -54,7 +58,7 @@ export interface VanneDite extends Etendue {
 }
 
 /** Après « la 12 » : rien, un nombre, ou un mot qui n'en fait pas « les 2 serres ». */
-const SUITE_NUE = /^(?:\s*$|\s*[,.;:!?]|\s*(?:\d|ø|et |puis |pendant |durant |ce |cet |cette |hier|avant|aujourd|pour |en |avec |de |du |sur |dans |a |au |cinq|dix|quinze|vingt|trente|quarante|une? (?:heure|demi|quart)|trois quarts|deux heures))/;
+const SUITE_NUE = /^(?:\s*$|\s*[,.;:!?]|\s*(?:\d|ø|et |puis |pendant |durant |chacune|(?:deux|trois|quatre) fois |ce |cet |cette |hier|avant|aujourd|pour |en |avec |de |du |sur |dans |a |au |cinq|dix|quinze|vingt|trente|quarante|une? (?:heure|demi|quart)|trois quarts|deux heures))/;
 
 /** « vannes 12 et 13 », « V12 », et « la 12 » : chaque numéro dit. Les planches et les zones n'en sont pas. */
 export function vannesDites(phrase: string, zones: readonly string[]): readonly VanneDite[] {
@@ -145,7 +149,9 @@ export function equipementsDits(phrase: string): readonly EquipementDit[] {
     for (let c = ici + 1; trouve === null && c < clauses.length; c++) trouve = etatDans(c, famille);
     const lu = trouve === null || trouve === 'ailleurs' ? { actif: null, etats: [] } : trouve;
     const precises = precisions.filter((p) => clauseDe(p) === ici);
-    return { debut: m.debut, fin: m.fin, equipements: m.equipements, actif: lu.actif, precision: precises.length === 0 ? null : precises.map((p) => phrase.slice(p.debut, p.fin)).join(', '), etats: [...lu.etats, ...precises] };
+    // « Le chauffage à 0 » : allumé à zéro, ou coupé ? Demandé.
+    const nul = famille === 'chauffage' && clauses[ici] !== undefined && /(?<![\p{L}\p{N}.,])(?:0|zero)(?![\p{L}\p{N}.,]\d|[\p{L}\p{N}])/u.test(dite.slice(clauses[ici].debut, clauses[ici].fin));
+    return { debut: m.debut, fin: m.fin, equipements: m.equipements, actif: nul ? null : lu.actif, precision: precises.length === 0 ? null : precises.map((p) => phrase.slice(p.debut, p.fin)).join(', '), etats: [...lu.etats, ...precises] };
   });
 }
 

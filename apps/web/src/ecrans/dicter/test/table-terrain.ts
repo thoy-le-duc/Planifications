@@ -55,13 +55,14 @@ const planches = (ids: readonly string[]): string => d.plantables.planches.filte
 
 /** Ce que « Valider » écrirait, en clair ; null : bloqué. « irrigation V12 20 min », « apport compost 2 t P1+P2 »… */
 export function ecrit(phrase: string, modele: readonly Mots[]): readonly Ecrit[] | null {
-  const { analyses, ecarts } = preparer(phrase, modele);
+  const { lignes, analyses, ecarts } = preparer(phrase, modele);
+  const jourDe = (i: number): string => lignes[i]?.date ?? '';
   if (ecarts.length > 0 || analyses.some((a) => a.problemes.length > 0)) return null;
-  return analyses.flatMap((a) =>
+  return analyses.flatMap((a, i) =>
     a.ecritures.flatMap((e): readonly Ecrit[] => {
-      if (e.sorte === 'traitement') return [{ quoi: `traitement ${nom(e.saisie.produit.id)} ${String(e.saisie.dose.valeur)} ${e.saisie.dose.unite} ${nom(e.saisie.culture?.sorte === 'serie' ? e.saisie.culture.serieId : null)} ${e.saisie.cible}`, date: e.saisie.date }];
-      if (e.sorte === 'recolte') return [{ quoi: `récolte ${String(e.quantite)} ${e.unite} ${nom(e.culture.cibleId)}`, date: JOUR }];
-      if (e.sorte !== 'terrain') return [{ quoi: e.sorte, date: JOUR }];
+      if (e.sorte === 'traitement') return [{ quoi: `traitement ${nom(e.saisie.produit.id)} ${String(e.saisie.dose.valeur)} ${e.saisie.dose.unite} ${nom(e.saisie.culture?.sorte === 'serie' ? e.saisie.culture.serieId : null)} ${planches(e.saisie.emplacementIds)} ${e.saisie.cible}`, date: e.saisie.date }];
+      if (e.sorte === 'recolte') return [{ quoi: `récolte ${String(e.quantite)} ${e.unite} ${nom(e.culture.cibleId)} ${planches(e.culture.emplacements.map((x) => x.id))}`, date: jourDe(i) }];
+      if (e.sorte !== 'terrain') return [{ quoi: `${e.sorte}${e.sorte === 'serie' ? ` ${planches(e.culture.emplacements.map((x) => x.id))}` : ''}`, date: jourDe(i) }];
       const s = e.saisie;
       const culture = nom(s.culture?.sorte === 'serie' ? s.culture.serieId : null);
       const quoi = ((): string => {
@@ -73,7 +74,7 @@ export function ecrit(phrase: string, modele: readonly Mots[]): readonly Ecrit[]
           case 'observation':
             return `observation ${s.detail.nature} ${s.detail.gravite ?? '-'} ${culture} ${planches(s.emplacementIds)} « ${s.note ?? ''} »`;
           case 'intervention':
-            return s.detail.categorie === 'fertilisation' || s.detail.categorie === 'amendement' ? `apport ${s.detail.produitFertilisantId == null ? s.detail.produit : nom(s.detail.produitFertilisantId)} ${String(s.detail.quantite.valeur)} ${s.detail.quantite.unite} ${planches(s.emplacementIds)}` : `travail ${s.detail.type} ${culture} ${planches(s.emplacementIds)}`;
+            return s.detail.categorie === 'fertilisation' || s.detail.categorie === 'amendement' ? `apport ${s.detail.produitFertilisantId == null ? s.detail.produit : nom(s.detail.produitFertilisantId)} ${String(s.detail.quantite.valeur)} ${s.detail.quantite.unite} ${planches(s.emplacementIds)}` : `travail ${s.detail.type} ${culture} ${planches(s.emplacementIds)}${s.note === null ? '' : ` (${s.note})`}`;
           default:
             return s.type;
         }

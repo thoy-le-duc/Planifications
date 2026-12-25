@@ -905,7 +905,7 @@ export const PROBLEMES_CULTURE: ReadonlySet<ProblemeLigne> = new Set<ProblemeLig
 export const PROBLEMES_DATE: ReadonlySet<ProblemeLigne> = new Set<ProblemeLigne>(['avant_plantation', 'date_ambigue', 'date_passee', 'date_future', 'date_incomprise', 'date_discordante']);
 
 /** Ce qu'une écriture note fait sur une culture du plan ; deux fois la même clé serait refusé par la base. */
-function cleDuFait(e: Ecriture): string[] {
+function cleDuFait(e: Ecriture, date: string): string[] {
   if (e.sorte === 'arrachage') return e.arrachages.flatMap((a) => a.emplacementIds.map((id) => `${a.plantationId}:arrachee:${id}`));
   if (e.sorte === 'fait') return [`${e.culture.cibleId}:${e.etape}`];
   if (e.sorte === 'traitement') {
@@ -917,6 +917,10 @@ function cleDuFait(e: Ecriture): string[] {
     const { type, date, culture, emplacementIds, detail, note } = e.saisie;
     return [JSON.stringify([type, date, culture, emplacementIds, detail, note])];
   }
+  // Une récolte ou une plantation rendue deux fois par le modèle : le stock ou le plan la compterait deux fois.
+  if (e.sorte === 'recolte') return [JSON.stringify(['recolte', date, e.culture.cibleId, e.culture.emplacements.map((x) => x.id), e.quantite, e.unite])];
+  if (e.sorte === 'serie') return [JSON.stringify(['serie', e.serie.especeId, e.serie.varieteId, e.serie.ancre, e.serie.ancreDate, e.culture.emplacements.map((x) => x.id)])];
+  if (e.sorte === 'plantation') return [JSON.stringify(['plantation', e.plantation])];
   if (e.sorte !== 'travail') return [];
   const { tache, culture } = e.tache;
   return [tache.etape === 'travail' ? e.tache.cle : `${culture.cibleId}:${tache.etape}`];
@@ -935,7 +939,7 @@ export function analyserTout(ctx: ContexteAnalyse, lignes: readonly Ligne[]): re
   const suite: ContexteAnalyse = lus.length === 0 ? ctx : { ...ctx, d: { ...ctx.d, traitements: connus } };
   return lignes.map((l, i) => {
     const a = traitees.get(l) ?? (l.terrain !== null ? saisir(suite, l, l.terrain, doses) : null) ?? analyser(suite, l, reservees);
-    const faits = a.ecritures.flatMap(cleDuFait);
+    const faits = a.ecritures.flatMap((e) => cleDuFait(e, l.date));
     const premiere = faits.map((f) => dits.get(f)).find((n) => n !== undefined);
     if (premiere !== undefined) return { ...a, problemes: ['deja_dit'], messages: [`Déjà dit à la ligne ${String(premiere)} : retirez l’une des deux.`], ecritures: [] };
     for (const f of faits) dits.set(f, i + 1);

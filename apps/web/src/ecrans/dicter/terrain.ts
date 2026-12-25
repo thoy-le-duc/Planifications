@@ -19,7 +19,7 @@ import { ETAPES_FAITES, type TacheJour } from '../aujourdhui/calculs.ts';
 import type { Alerte, Choix, Ligne, ProblemeLigne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
 import type { VanneDictee } from './terrain-donnees.ts';
-import { codesDe, correspond, culturesDuJour, dansLaZone, fichesDe, jusquA, PARTOUT, suiviDe, suiviNeuf, suivre, surfaceDesPlanches, uniteDe, uniteNotee, type DoseLue, type Ecart, type Partage, type SuiviLigne } from './traitement.ts';
+import { codesDe, correspond, culturesDuJour, dansLaZone, fichesDe, gestesTus, PARTOUT, suiviDe, suiviNeuf, suivre, surfaceDesPlanches, uniteDe, uniteNotee, type DoseLue, type Ecart, type Partage, type SuiviLigne } from './traitement.ts';
 
 /** Ce que l'utilisateur a tapé ou choisi (null : ce qui est lu, ou proposé), et ce que le code a lu dans la phrase. */
 export interface TerrainLigne extends SuiviLigne {
@@ -63,15 +63,15 @@ interface LuTerrain {
   readonly note: string | null;
   /** Le travail rendu est dit dans la phrase. */
   readonly travail: boolean;
+  /** « À la main » : gardé en note. */
+  readonly maniere: string | null;
 }
 
-const RIEN_LU: LuTerrain = { vanne: null, numero: null, vanneId: null, vannesProches: [], minutes: null, volumeM3: null, recette: null, recetteId: null, avecRecette: false, zoneId: null, equipement: null, actif: null, precision: null, mention: null, nature: null, gravite: null, note: null, travail: false };
+const RIEN_LU: LuTerrain = { vanne: null, numero: null, vanneId: null, vannesProches: [], minutes: null, volumeM3: null, recette: null, recetteId: null, avecRecette: false, zoneId: null, equipement: null, actif: null, precision: null, mention: null, nature: null, gravite: null, note: null, travail: false, maniere: null };
 const neuf = (a: ActionProposee): TerrainLigne => ({ ...suiviNeuf(a), vanneId: null, duree: null, recetteId: null, volume: null, zoneId: null, equipement: null, etat: null, nature: null, gravite: null, note: null, etatAccepte: false, lu: RIEN_LU });
 
 const TYPES_TERRAIN: ReadonlySet<ActionProposee['type']> = new Set<ActionProposee['type']>(['irriguer', 'fertiliser', 'abri', 'observer']);
 export const terrainDe = (a: ActionProposee): TerrainLigne | null => (TYPES_TERRAIN.has(a.type) ? neuf(a) : null);
-/** Ce qu'il faut lire en plus pour ces gestes. */
-export const terrainALire = (actions: readonly { readonly type: ActionProposee['type'] }[]): boolean => actions.some((a) => TYPES_TERRAIN.has(a.type));
 
 const lire = (l: Ligne, lu: Partial<LuTerrain>, change: Partial<SuiviLigne> = {}): Ligne => (l.terrain === null ? l : { ...l, terrain: { ...l.terrain, ...change, lu: { ...l.terrain.lu, ...lu } } });
 const PROBLEMES_DATE: readonly ProblemeDictee[] = ['date_ambigue', 'date_passee', 'date_future', 'date_incomprise', 'date_discordante'];
@@ -79,8 +79,9 @@ const PROBLEMES_DATE: readonly ProblemeDictee[] = ['date_ambigue', 'date_passee'
 export interface ContextePhrase {
   readonly d: DonneesDictee;
   readonly phrase: string;
-  /** La phrase réduite à ce geste. */
+  /** La phrase réduite à ce geste, en-tête compris ; `propre` : sans l'en-tête. */
   readonly partie: string;
+  readonly propre: string;
   readonly lecture: Lecture;
   readonly presents: ReadonlySet<Geste>;
   readonly aujourdhui: string;
@@ -162,6 +163,7 @@ function irrigations({ d, partie, nouvelleCle }: ContextePhrase, lignes: readonl
       } else vannesProches = la.map((v) => v.id);
     }
     const duree = pourVanne(dites, durees, numero);
+    if (duree?.fois !== undefined) deductions.push(`« ${duree.texte} » : ${String(duree.minutes ?? 0)} min en tout.`);
     if (duree === null && durees.length > 0) deductions.push(`Durées dites : ${durees.map((x) => `« ${x.texte} »`).join(', ')}. Indiquez celle de cette vanne.`);
     const partage = eaux.length === 1 && lues.length > 1 && !chacun(partie);
     const eau = partage ? null : eaux.length === 1 ? (eaux[0] ?? null) : pourVanne(dites, eaux, numero);
@@ -250,7 +252,7 @@ function abrisDeTete(d: DonneesDictee): readonly ZoneAbri[] {
 /** « Serre à légumes E » → serre. */
 const tete1 = (nom: string): string => motsDe(nom)[0] ?? '';
 
-function abris({ d, phrase, partie, lecture, nouvelleCle, ici }: ContextePhrase, lignes: readonly Ligne[]): readonly Ligne[] {
+function abris({ d, partie, propre, lecture, nouvelleCle, ici }: ContextePhrase, lignes: readonly Ligne[]): readonly Ligne[] {
   const dits = equipementsDits(partie);
   const libres = new Set(dits);
   const noms = nomsZones(d);
@@ -270,10 +272,10 @@ function abris({ d, phrase, partie, lecture, nouvelleCle, ici }: ContextePhrase,
     return zones;
   };
   const convient = (x: EquipementDit, zone: string | null): boolean => zone === null || !noms.some((n) => cleNom(n) === cleNom(zone)) || serresDe(x).length === 0 || serresDe(x).some((z) => cleNom(z) === cleNom(zone));
-  return lignes.flatMap((l): readonly Ligne[] => {
+  const faites = lignes.flatMap((l): readonly Ligne[] => {
     const { mots, dit } = l.action;
     // Dans sa partie de phrase, sinon plus tôt. « La serre E » dit la plus précise ; « la serre » seule, quand il y en a deux, aucune.
-    const texteZone = zonesEntendues(partie, noms).length > 0 ? partie : jusquA(phrase, partie);
+    const texteZone = zonesEntendues(propre, noms).length > 0 ? propre : partie;
     const [precise, ...autresDites] = zonesEntendues(texteZone, noms);
     const rendue = dit.zone;
     const connue = rendue !== null && noms.some((n) => cleNom(n) === cleNom(rendue));
@@ -323,6 +325,8 @@ function abris({ d, phrase, partie, lecture, nouvelleCle, ici }: ContextePhrase,
       );
     });
   });
+  // « Ouvert ce matin, fermé ce soir » : le dernier écrit est l'état courant, l'ordre est celui de la phrase.
+  return faites.map((l, i) => ({ l, i, ou: l.terrain?.lu.mention ?? Infinity })).sort((a, b) => (a.ou === b.ou ? a.i - b.i : a.ou - b.ou)).map((x) => x.l);
 }
 
 // ── Observer ─────────────────────────────────────────────────────────────────────────────────
@@ -376,7 +380,7 @@ export function travailNonPrevu(d: DonneesDictee, phrase: string, l: Ligne): Lig
   // Un mot que l'appli ne connaît pas, là où le plan prévoit des travaux : c'est peut-être l'un d'eux.
   if (ici.some((t) => t.tache.etape === 'travail') && l.emplacementIds.length > 0 && designes(dit, TYPES_TRAVAIL).length !== 1) return l;
   const prevu = ici.some((t) => (designes(dit, [{ nom: libelleTache(t) }]).length > 0 || ressemble(dit, libelleTache(t))));
-  return prevu ? l : { ...l, terrain: { ...neuf(l.action), lu: { ...RIEN_LU, travail: travailDit(dit, phrase) } } };
+  return prevu ? l : { ...l, terrain: { ...neuf(l.action), lu: { ...RIEN_LU, travail: travailDit(dit, phrase), maniere: /(?:à|a) la main/iu.exec(phrase)?.[0] ?? null } } };
 }
 
 export function detailTravail(nom: string): DetailIntervention | null {
@@ -667,10 +671,10 @@ const analyserTravail: Analyseur = (d, aujourdhui, l, t) => {
     lieu: null,
     problemes,
     alertes: [],
-    messages: detail === null ? [] : ['Pas prévu au plan : noté en plus.'],
+    messages: [...(detail === null ? [] : ['Pas prévu au plan : noté en plus.']), ...(t.lu.maniere === null ? [] : [`« ${t.lu.maniere} » : gardé en note.`])],
     cibles: connus.length === 1 && t.lu.travail ? [] : uniques([...proche, ...TRAVAUX_CONNUS]).map((x) => ({ cle: x, libelle: `${x.slice(0, 1).toUpperCase()}${x.slice(1)}` })),
     terrain: montre,
-    saisies: detail === null ? [] : siennes.map((s): SaisieEvenement => ({ type: 'intervention', date: l.date as DateCalendaire, source: 'voix', culture: s.cible, emplacementIds: s.emplacementIds as Id<'Emplacement'>[], note: null, photos: [], remplaceEvenement: null, detail })),
+    saisies: detail === null ? [] : siennes.map((s): SaisieEvenement => ({ type: 'intervention', date: l.date as DateCalendaire, source: 'voix', culture: s.cible, emplacementIds: s.emplacementIds as Id<'Emplacement'>[], note: t.lu.maniere, photos: [], remplaceEvenement: null, detail })),
   };
 };
 
@@ -717,7 +721,7 @@ function ecartsIrrigation({ d, lecture, presents }: ContexteEcarts, lignes: read
   const lues = lignes.map((l) => lireIrrigation(d, l.terrain ?? neuf(l.action)));
   for (const x of dureesDites(texte)) if (x.minutes !== null && lues.some((i) => i.minutes === x.minutes)) lecture.etendue(x.debut, x.fin);
   for (const x of volumes(texte)) if (lues.some((i) => i.volumeM3 !== null && Math.abs(i.volumeM3 - x.m3) < 1e-6)) lecture.etendue(x.debut, x.fin);
-  lecture.motsSeuls(['eau', 'pendant', 'durant', 'duree', 'vanne', 'electrovanne', 'secteur', 'goutte']);
+  lecture.motsSeuls(['eau', 'pendant', 'durant', 'duree', 'vanne', 'electrovanne', 'secteur', 'goutte', 'tourne', 'coule']);
   for (const [i, l] of lignes.entries()) {
     if (l.terrain?.lu.numero === null && l.terrain.lu.vanne !== null) lecture.meilleure(l.terrain.lu.vanne, proches);
     const id = lues[i]?.recetteId ?? '';
@@ -759,7 +763,7 @@ function ecartsApport({ lecture, presents }: ContexteEcarts, lignes: readonly Li
 }
 
 /** L'observation garde toute la phrase : rien n'y est « pas compris », sauf un autre geste dit comme fait, et ce que la ferme connaît. */
-function ecartsObservation({ d, phrase, lecture, presents, lignes }: ContexteEcarts): readonly Ecart[] {
+function ecartsObservation({ d, phrase, lecture, presents, lignes, toutes }: ContexteEcarts): readonly Ecart[] {
   const jour = '2000-01-05' as DateCalendaire;
   const partie = lecture.partieDe('observer', presents);
   // Cultures et zones nommées et reprises par aucune ligne : peut-être une autre observation.
@@ -780,7 +784,11 @@ function ecartsObservation({ d, phrase, lecture, presents, lignes }: ContexteEca
     const nomme = geste !== 'abri' || equipements.some((e) => clause !== undefined && e.debut >= clause.debut && e.debut < clause.fin);
     if (geste === null || geste === 'observer' || (autre && (!nomme || dateDeLaPhrase(texte, jour).pasFait))) lecture.etendue(m.debut, m.fin);
   }
-  return lignes.some((l) => l.action.type === 'observer') ? ecarts : [];
+  if (!lignes.some((l) => l.action.type === 'observer')) return [];
+  // La note garde tout ; mais un traitement, un arrosage ou un travail fait n'existe pas s'il n'est que là.
+  const tus = gestesTus(d, partie, toutes, '2000-01-05').filter((x) => !x.cle.startsWith('geste:'));
+  const travaux = presents.has('fait') ? [] : gestesTus(d, partie, toutes, '2000-01-05').filter((x) => x.cle.startsWith('geste:') && !lecture.reste().some((m) => x.texte.includes(m.texte) || m.texte.includes(x.texte.slice(2, x.texte.indexOf(' »')))));
+  return [...ecarts, ...tus, ...travaux];
 }
 
 /** Ce qui est dit et oublié, ajouté d'un tap : une ligne de plus, comme la dernière de ce geste. */

@@ -3,6 +3,7 @@
  * (liste courte et fermée). Le reste est montré et bloque. Pur ; dans le doute, un mot est inexpliqué.
  */
 import { nombre } from './dates.ts';
+import { datesDites } from './date-phrase.ts';
 import { motsDe } from './noms.ts';
 import { plate } from './quantites.ts';
 
@@ -81,11 +82,13 @@ export class Lecture {
   private readonly phrase: string;
   private readonly taches: string[] = [];
   private readonly ancres: Repere[] = [];
+  private readonly gestes: ReadonlySet<Geste> | null;
   /** Les parties de la phrase, dans l'ordre : « 0,2 » ne coupe rien. */
   readonly clauses: readonly Clause[];
   /** `gestes` : ceux que porte une ligne ; le verbe d'un autre n'est pas vide de sens (T143d). Absent : « traité » l'est. */
   constructor(phrase: string, gestes?: ReadonlySet<Geste>) {
     this.phrase = phrase;
+    this.gestes = gestes ?? null;
     const coupes = [...plate(phrase).matchAll(/(?<!\d)[,.;:!?]|[,.;:!?](?!\d)|(?<!\p{L})(?:et|puis|ensuite)(?!\p{L})/gu)].map((m) => m.index);
     this.clauses = [0, ...coupes].map((debut, i) => ({ debut, fin: coupes[i] ?? phrase.length }));
     this.mots = [...plate(phrase).matchAll(/[\p{L}\p{N}%²]+/gu)].map((m) => ({ mot: m[0], cle: cle(m[0]), debut: m.index, fin: m.index + m[0].length, couvert: VIDES.has(cle(m[0])) && (gestes === undefined || !VERBES.some((v) => !gestes.has(v.geste) && v.motif.test(m[0]))) }));
@@ -140,7 +143,7 @@ export class Lecture {
     if (!this.ancres.some((a) => a.geste === geste && a.debut === debut)) this.ancres.push({ geste, debut, faible: !sur });
   }
 
-  /** Les gestes dits dans chaque partie : un verbe l'emporte sur un mot faible. */
+  /** Les gestes dits dans chaque partie : un verbe l'emporte sur un mot faible, un geste qu'une ligne porte sur un autre. */
   private reperes(): readonly Repere[] {
     const dits = [
       ...this.ancres,
@@ -150,7 +153,8 @@ export class Lecture {
         return this.taches.some((t) => m.mot.startsWith(t) && (t.length >= 6 || FORMES.test(m.mot.slice(t.length)))) ? [{ geste: 'fait', debut: m.debut, faible: false }] : [];
       }),
     ].sort((a, b) => a.debut - b.debut);
-    return dits.filter((r) => !r.faible || !dits.some((x) => !x.faible && this.clauseA(x.debut) === this.clauseA(r.debut)));
+    const portes = dits.filter((r) => this.gestes === null || this.gestes.has(r.geste) || !dits.some((x) => this.gestes?.has(x.geste) === true && this.clauseA(x.debut) === this.clauseA(r.debut)));
+    return portes.filter((r) => !r.faible || !portes.some((x) => !x.faible && this.clauseA(x.debut) === this.clauseA(r.debut)));
   }
   private clauseA(position: number): Clause | undefined {
     return this.clauses.findLast((c) => c.debut <= position);
@@ -163,15 +167,41 @@ export class Lecture {
     return (ici.findLast((v) => v.debut <= position) ?? ici[0] ?? dits.findLast((v) => v.debut <= position) ?? (apres ? dits[0] : undefined))?.geste ?? null;
   }
 
-  /** La phrase réduite à ce qui parle de `geste`, lettre pour lettre : le reste est masqué. Un seul geste présent : toute la phrase. */
-  partieDe(geste: Geste, presents: ReadonlySet<Geste>): string {
-    if (presents.size < 2) return this.phrase;
+  /**
+   * L'en-tête : ce qui est dit avant le premier geste, et vaut pour tous (« hier en E1, j'ai… et… »). Il finit à la
+   * virgule, ou à « j'ai » ; un jour en tête de phrase en est un (« hier récolté… »). 0 : aucun.
+   */
+  finEnTete(): number {
+    const [premier] = this.reperes();
+    const clause = premier === undefined ? undefined : this.clauseA(premier.debut);
+    if (premier === undefined || clause === undefined) return 0;
+    if (clause.debut > 0) return clause.debut;
+    const dite = plate(this.phrase);
+    const sujet = /(?<!\p{L})(?:j'ai|j'|je |on |nous )/u.exec(dite.slice(0, premier.debut));
+    if (sujet !== null) return sujet.index;
+    const jour = /^\s*(?:avant[- ]hier|hier|ce|aujourd'hui|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|le \d)/.test(dite) ? datesDites(this.phrase)[0] : undefined;
+    return jour !== undefined && jour.fin <= premier.debut && dite.slice(0, jour.debut).trim() === '' ? jour.fin : 0;
+  }
+
+  /**
+   * La phrase réduite à ce qui parle de `geste`, lettre pour lettre : chaque mot appartient à un seul geste, le reste est
+   * masqué. L'en-tête s'y ajoute, sauf `enTete` faux. Une observation garde aussi ce dont aucune ligne ne parle.
+   */
+  partieDe(geste: Geste, presents: ReadonlySet<Geste>, enTete = true): string {
+    const reperes = this.reperes();
+    if (!reperes.some((r) => r.geste !== geste && (geste !== 'observer' || presents.has(r.geste)))) return this.phrase;
+    const fin = this.finEnTete();
     let texte = this.phrase;
     for (const m of this.mots) {
       const g = this.gesteA(m.debut);
-      if (g !== null && g !== geste && presents.has(g)) texte = texte.slice(0, m.debut) + 'ø'.repeat(m.fin - m.debut) + texte.slice(m.fin);
+      const sien = m.debut < fin ? enTete : g === null || g === geste || (geste === 'observer' && !presents.has(g));
+      if (!sien) texte = texte.slice(0, m.debut) + 'ø'.repeat(m.fin - m.debut) + texte.slice(m.fin);
     }
     return texte;
+  }
+  /** Combien de gestes différents la phrase dit. */
+  nombreDeGestes(): number {
+    return new Set(this.reperes().map((r) => r.geste)).size;
   }
 
   /** Un autre travail (« désherbage ») : son mot et ses formes (« désherbé ») sont dits, et ouvrent leur partie de phrase. */
@@ -192,8 +222,21 @@ export class Lecture {
   }
 
   /** Les verbes sûrs de ces gestes, là où ils sont dits. */
-  verbesDits(gestes: ReadonlySet<Geste>): readonly { readonly geste: Geste; readonly texte: string; readonly debut: number }[] {
-    return this.mots.flatMap((m) => VERBES.filter((v) => v.faible !== true && gestes.has(v.geste) && v.motif.test(m.mot)).map((v) => ({ geste: v.geste, texte: this.phrase.slice(m.debut, m.fin), debut: m.debut })));
+  verbesDits(gestes: ReadonlySet<Geste>): readonly { readonly geste: Geste; readonly texte: string; readonly debut: number; readonly principal: boolean }[] {
+    return this.mots.flatMap((m, i) => VERBES.filter((v) => v.faible !== true && gestes.has(v.geste) && v.motif.test(m.mot)).map((v) => ({ geste: v.geste, texte: this.phrase.slice(m.debut, m.fin), debut: m.debut, principal: this.principal(i) })));
+  }
+  /** « …, puis récolté », « j'ai planté » : le verbe d'un geste, pas « les asperges plantées en 2019 ». */
+  private principal(i: number): boolean {
+    const m = this.mots[i];
+    const avant = this.mots[i - 1];
+    if (m === undefined) return false;
+    if (avant === undefined || /^(?:et|puis|ensuite|ai|a|avons|on|aussi|apres)$/.test(avant.mot)) return true;
+    return /[,.;:!?]/.test(this.phrase.slice(avant.fin, m.debut));
+  }
+  /** Un travail connu dit comme un verbe (« et désherbé ») : ces mots, par leur racine. */
+  travauxDits(noms: readonly string[]): readonly { readonly texte: string; readonly debut: number }[] {
+    const racines = noms.flatMap(racinesTravail);
+    return this.mots.flatMap((m, i) => (this.principal(i) && racines.some((x) => m.mot.startsWith(x) && FORMES.test(m.mot.slice(x.length))) ? [{ texte: this.phrase.slice(m.debut, m.fin), debut: m.debut }] : []));
   }
 
   /** Coche les verbes de ce geste : une ligne le porte. */

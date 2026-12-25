@@ -25,7 +25,6 @@ import { QuestionIncomprise, ReponseQuestion, type ReponseAffichee } from './Rep
 import { LigneDictee } from './LigneDictee.tsx';
 import { QuestionPartage } from './LigneTraitement.tsx';
 import { ajouterOubli, autreCulture, choisirCulture, choisirZone, dater, ecartsDe, eclater, joursTraites, pasNote, placer, preparerLignes, type Partage, type Repartitions } from './traitement.ts';
-import { terrainALire } from './terrain.ts';
 import { ecouter, microDisponible, type Ecoute } from './micro.ts';
 import { DEJA_NOTEE, MESSAGES_ECHEC, MESSAGES_MICRO, NON_GARDEE, RIEN_COMPRIS } from './textes.ts';
 import './dicter.css';
@@ -240,7 +239,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       const liste = await repondreA(questions, p);
       // T143b : le jour d'un traitement se lit dans la phrase, depuis le jour où elle a été dite.
       const actions = dater(r.actions, p.texte, p.jour);
-      const donnees = actions.length > 0 ? await lireDonnees(porte, fermeId, jour, joursTraites(actions, jour), terrainALire(actions)) : null;
+      const donnees = actions.length > 0 ? await lireDonnees(porte, fermeId, jour, joursTraites(actions, jour)) : null;
       // Écran quitté pendant la réponse : la phrase repart à sa réouverture.
       if (!monte.current) return;
       if (liste.length > 0 || incompris) setReponses({ phrase: p, questions, liste, incompris });
@@ -362,7 +361,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     [proposition],
   );
   const ecarts = useMemo(
-    () => (proposition === null ? [] : ecartsDe(proposition.donnees, proposition.phrase.texte, proposition.lignes, analyses.map((a) => a.traitement), { arrivee: proposition.arrivee, questions: reponses?.questions.flatMap((q) => Object.values(q.args)) ?? [], aujourdhui: proposition.jour, ici: proposition.phrase.ici !== null }).filter((e) => !proposition.verifies.has(e.cle))),
+    () => (proposition === null ? [] : ecartsDe(proposition.donnees, proposition.phrase.texte, proposition.lignes, analyses.map((a) => a.traitement), { arrivee: proposition.arrivee, questions: reponses?.questions.flatMap((q) => Object.values(q.args)) ?? [], aujourdhui: proposition.jour, jourDicte: proposition.phrase.jour, ici: proposition.phrase.ici !== null }).filter((e) => !proposition.verifies.has(e.cle))),
     [proposition, analyses, reponses],
   );
   const gestesDe = (l: Ligne) => ({
@@ -389,7 +388,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     const phyto = await lirePhyto(porte, fermeId, jours.split(' ').filter((j) => j !== ''));
     if (!monte.current) return;
     setProposition((p) => {
-      if (p === null || phyto === null) return p;
+      if (p === null) return p;
       const donnees = { ...p.donnees, phyto: { ...phyto, cultures: new Map([...(p.donnees.phyto?.cultures ?? []), ...phyto.cultures]) } };
       return { ...p, donnees, lignes: eclater(donnees, p.lignes.map((l) => (l.terrain !== null && l.emplacementIds.length === 0 ? placer(donnees, l, p.jour) : l)), p.jour, () => ++derniereCle.current) };
     });
@@ -467,7 +466,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       }
     }
     // Le plan a pu changer depuis la proposition (synchro, autre onglet) : on n'écrit que ce qui a été lu à l'écran.
-    const donnees = await lireDonnees(porte, fermeId, jour, joursTraites(aNoter.map((l) => ({ type: l.action.type, date: l.date })), jour), terrainALire(aNoter.map((l) => l.action)));
+    const donnees = await lireDonnees(porte, fermeId, jour, joursTraites(aNoter.map((l) => ({ type: l.action.type, date: l.date })), jour));
     const lire = (d: DonneesDictee): string => JSON.stringify(analyserTout({ d, aujourdhui: jour, ephy, repartitions: reste.repartitions }, aNoter));
     if (lire(donnees) !== lire(lues)) {
       setProposition({ phrase: p, gardee, lignes: aNoter, jour, donnees, ...reste });
