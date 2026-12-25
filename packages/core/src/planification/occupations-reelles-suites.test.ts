@@ -65,7 +65,7 @@ describe('T157 : le journal tel qu’il arrive', () => {
   it('arrachage daté d’avant la plantation notée : rien de libéré, et c’est dit', () => {
     const [o] = reelles([occ('a')], [saisie('1', 'a', 'plantation', '2027-04-10'), saisie('2', 'a', 'arrachage', '2027-04-02')], '2027-05-01');
     expect(o).toMatchObject({ aVerifier: true, reel: { du: '2027-04-10' } });
-    expect(placeLibre(planche(), [o as Occupation], jour('2027-05-02'))).toMatchObject({ libreCm: 0 });
+    expect(placeLibre(planche(), o === undefined ? [] : [o], jour('2027-05-02'))).toMatchObject({ libreCm: 0 });
   });
 
   it('récolte notée sur toute la série après l’arrachage d’une planche : elle vient de l’autre, aucune réserve', () => {

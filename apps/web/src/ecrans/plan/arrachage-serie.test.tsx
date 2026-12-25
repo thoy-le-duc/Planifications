@@ -129,7 +129,7 @@ describe('T157 : le plan gardé suit le journal sans tout relire', () => {
   /** Porte qui note les tables lues. */
   function compter(porte: PorteDonnees) {
     const lues: string[] = [];
-    return { lues, porte: { ...porte, lire: <T,>(sql: string, x?: readonly unknown[]) => { lues.push(sql); return porte.lire<T>(sql, x); } } as PorteDonnees };
+    return { lues, porte: { ...porte, lire: <T,>(sql: string, x?: readonly unknown[]) => { lues.push(sql); return porte.lire<T>(sql, x); } } };
   }
   const arracheeDansLePlan = (porte: PorteDonnees) => planEnCache(porte, FERME, S2027, jour)?.plan.lignes.some((l) => l.sorte === 'emplacement' && l.id === P2 && l.barres.some((x) => x.arracheeLe === jour));
   const attendre = async (vrai: () => boolean | undefined) => {
