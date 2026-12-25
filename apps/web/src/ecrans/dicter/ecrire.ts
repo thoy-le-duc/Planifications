@@ -13,6 +13,7 @@ import {
   type ContexteEcriture,
   type SaisiePreparee,
 } from '../aujourdhui/ecritures.ts';
+import { ecrireOuConvertir } from '../hors-sol/convertir.ts';
 import type { Culture } from '../aujourdhui/calculs.ts';
 import { ordresSuppression, preparerCreation } from '../serie/ecritures.ts';
 import { ordresPlantation, ordresSuppressionPlantation, preparerArrachages, type Changement, type DemandeArrachage } from '../plantation/ecritures.ts';
@@ -44,8 +45,9 @@ class Lot {
     if (s.verification !== undefined) this.verifications.push(s.verification);
     this.saisies.push({ id: s.id, ctx });
   }
-  ecrire(porte: PorteDonnees): Promise<void> {
-    return porte.ecrireEnsemble(this.ordres, async (lire) => {
+  /** Rend ce qui a dû être converti (T152), null si rien. */
+  ecrire(porte: PorteDonnees): Promise<string | null> {
+    return ecrireOuConvertir(porte, this.ordres, async (lire) => {
       for (const verifier of this.verifications) await verifier(lire);
     });
   }
@@ -110,7 +112,7 @@ async function preparer(porte: PorteDonnees, fermeId: string, lignes: readonly E
 }
 
 /** Défait tout le lot, en une transaction ; ce qui est déjà défait (ici ou ailleurs) est laissé. */
-async function defaire(porte: PorteDonnees, fermeId: string, fait: Lot): Promise<void> {
+async function defaire(porte: PorteDonnees, fermeId: string, fait: Lot): Promise<string | null> {
   const lot = new Lot();
   for (const { id, ctx } of fait.saisies) {
     const ev = await evenementDuJournal(ctx, id);
@@ -124,7 +126,7 @@ async function defaire(porte: PorteDonnees, fermeId: string, fait: Lot): Promise
   for (const id of fait.series) lot.ajouterOrdres(await ordresSuppression({ porte, fermeId, maintenant: () => new Date() }, id));
   for (const id of fait.plantations) lot.ajouterOrdres(await ordresSuppressionPlantation(porte, id));
   if (fait.arrachage !== null) lot.ajouterOrdres(await fait.arrachage.retablir());
-  await lot.ecrire(porte);
+  return lot.ecrire(porte);
 }
 
 /**
@@ -132,7 +134,7 @@ async function defaire(porte: PorteDonnees, fermeId: string, fait: Lot): Promise
  * une erreur, la base est relue (l'écriture a pu passer malgré elle) ; si elle ne répond pas,
  * EcritureIncertaine. `avant` reçoit la preuve du lot juste avant de l'écrire.
  */
-export async function ecrireDictee(porte: PorteDonnees, fermeId: string, lignes: readonly EcrituresLigne[], avant: (preuve: Preuve) => void): Promise<() => Promise<void>> {
+export async function ecrireDictee(porte: PorteDonnees, fermeId: string, lignes: readonly EcrituresLigne[], avant: (preuve: Preuve) => void): Promise<() => Promise<string | null>> {
   const lot = await preparer(porte, fermeId, lignes);
   const preuve = ((): Preuve => {
     if (lot.series[0] !== undefined) return { table: 'serie', id: lot.series[0] };

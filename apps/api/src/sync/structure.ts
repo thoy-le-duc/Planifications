@@ -102,6 +102,7 @@ import {
   refusDuProfil,
 } from './messages.ts';
 import type { Refus } from './motifs.ts';
+import { noterEmplacement, type SuiviHorsSol } from './hors-sol.ts';
 import { verifierRangementVide } from './plan-chemins.ts';
 import { visibleParLaFerme, type TransactionDb } from './references.ts';
 import {
@@ -504,6 +505,8 @@ export type ZonesNotees = Map<string, { readonly index: number; readonly fermeId
 export interface FinDeLotStructure {
   readonly zones: ZonesNotees;
   readonly modules: ZonesNotees;
+  /** T152 : gouttières à revoir en fin de lot (hors-sol.ts). */
+  readonly horsSol: SuiviHorsSol;
 }
 
 /** Ce qu'une écriture de structure note pour la fin du lot, et son index dans le lot. */
@@ -534,6 +537,7 @@ function modulesTouches(table: TableEcrite, l: Ligne, avant: Ligne | null): stri
 /** Note dans `suivi` ce que l'écriture de `l` (après `avant`) demande de vérifier en fin de lot. */
 function noter(suivi: SuiviDuLot, table: TableEcrite, l: Ligne, avant: Ligne | null, fermeId: string): void {
   const note = { index: suivi.index, fermeId };
+  if (table === 'emplacement') noterEmplacement(suivi.horsSol, l, avant, note);
   if (zonePlacee(table, l, avant)) suivi.zones.set(String(l.id), note);
   for (const z of modulesTouches(table, l, avant)) suivi.modules.set(z, note);
 }

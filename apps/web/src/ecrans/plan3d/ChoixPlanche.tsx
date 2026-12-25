@@ -8,7 +8,7 @@
  * quand rien ne change. Aucun import de three à l'exécution (il découperait le morceau 3D en deux,
  * plus lourd) : la forme des planches est donnée par la vue.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { BufferGeometry, Camera } from 'three';
 import type { PorteDonnees } from '@planif/sync';
 import type { Plan } from '../plan/calculs.ts';
@@ -40,6 +40,8 @@ export interface ProprietesChoixPlanche {
   readonly toucherRef: RefObject<Toucher | null>;
   readonly piloteRef: RefObject<PiloteVue | null>;
   readonly marcheRef: RefObject<Marcheur | null>;
+  readonly fermeId?: string | undefined;
+  /** Donné au gérant qui peut écrire ; c'est aussi lui qui déclare une planche hors-sol (T152). */
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
   readonly surDicter?: ((emplacementId: string) => void) | undefined;
   /** T105 : planche choisie dès l'ouverture (« Voir dans la 3D » après une dictée). */
@@ -48,6 +50,9 @@ export interface ProprietesChoixPlanche {
   readonly forme: () => BufferGeometry;
   readonly surSurbrillance: (dessin: ReactNode) => void;
 }
+
+/** T152 : « Fraises hors-sol ? Le déclarer », chargé à la demande. */
+const DeclarerHorsSol = lazy(() => import('../hors-sol/index.ts'));
 
 /** La planche telle qu'on la voit : à plat si elle est vide, surélevée pour une gouttière hors-sol. */
 const vue = (v: VolumeFiltre, surelevation: number): VolumeTouchable => ({ id: v.id, x: v.x, z: v.z, longueur: v.longueur, largeur: v.largeur, angle: v.angle, hauteur: v.hauteurRendue + surelevation });
@@ -71,7 +76,7 @@ function degagement(camera: Camera, point: Point3): { readonly x: number; readon
   return t > 0 ? { x: point.x - (camera.position.x + rayon.x * t), z: point.z - (camera.position.z + rayon.z * t) } : null;
 }
 
-export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cameraRef, toileRef, toucherRef, piloteRef, marcheRef, surPlanter, surDicter, depart = null, forme, surSurbrillance }: ProprietesChoixPlanche) {
+export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cameraRef, toileRef, toucherRef, piloteRef, marcheRef, fermeId, surPlanter, surDicter, depart = null, forme, surSurbrillance }: ProprietesChoixPlanche) {
   const [choisie, setChoisie] = useState<string | null>(depart);
   const rang = choisie === null ? -1 : volumes.findIndex((v) => v.id === choisie);
   const volume = volumes[rang] ?? null;
@@ -196,6 +201,12 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choisie]);
 
+  // T152 : à part de la fiche ; le bandeau « Annuler » lui survit.
+  const [horsSol, setHorsSol] = useState<{ readonly plancheId: string; readonly numero: number } | null>(null);
+  const declarerHorsSol = (plancheId: string): void => {
+    setHorsSol((h) => ({ plancheId, numero: (h?.numero ?? 0) + 1 }));
+  };
+
   const code = volume === null ? null : plan.lignes.find((l) => l.sorte === 'emplacement' && l.id === volume.id);
   return (
     <>
@@ -216,12 +227,26 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
             voirDePres('planche', volume.id);
           }}
           surDicter={surDicter}
+          surDeclarerHorsSol={surPlanter === undefined || fermeId === undefined ? undefined : declarerHorsSol}
           prendreFocus={origine !== null}
           surFermer={() => {
             setChoisie(null);
             origine?.focus();
           }}
         />
+      )}
+      {horsSol !== null && fermeId !== undefined && (
+        <Suspense fallback={null}>
+          <DeclarerHorsSol
+            key={horsSol.numero}
+            porte={porte}
+            fermeId={fermeId}
+            plancheId={horsSol.plancheId}
+            surFermer={() => {
+              setHorsSol(null);
+            }}
+          />
+        </Suspense>
       )}
     </>
   );

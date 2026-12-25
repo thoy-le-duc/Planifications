@@ -5,6 +5,7 @@
  */
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
+import { jourDuTelephone } from '../aujourdhui/jour.ts';
 import type { Plan } from '../plan/calculs.ts';
 import { lireBesoinsSerie, type BesoinsDeSerie } from '../serie/besoins-serie.ts';
 import { dateCourte, nombreLisible, semaineDe } from '../serie/calculs.ts';
@@ -36,6 +37,8 @@ export interface ProprietesFichePlanche {
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
   /** T105 : « Dicter ici » : l'onglet Dicter, avec cette planche. */
   readonly surDicter?: ((emplacementId: string) => void) | undefined;
+  /** T152 : déclarer la planche hors-sol ; donné au gérant seul. */
+  readonly surDeclarerHorsSol?: ((plancheId: string) => void) | undefined;
   readonly surFermer: () => void;
   /** T122c : descendre dans l'allée, devant la planche. */
   readonly surVoirDePres?: (() => void) | undefined;
@@ -99,7 +102,30 @@ async function lirePlace(porte: PorteDonnees, plan: Plan, plancheId: string): Pr
   };
 }
 
-export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surDicter, surFermer, surVoirDePres, prendreFocus = false }: ProprietesFichePlanche) {
+/** T152 : gouttière déjà déclarée ; `malComptee` : une culture en cours ou à venir n'est pas dans son unité (gouttière en mètres, planche en pains). */
+interface Gouttiere {
+  readonly plancheId: string;
+  readonly declaree: boolean;
+  readonly malComptee: boolean;
+}
+
+/** Le jour du téléphone ; quand le plan a été lu un autre jour, le lundi de sa semaine courante. */
+function jourDuPlan(plan: Plan): string {
+  const jour = jourDuTelephone();
+  const lundi = plan.semaineCourante === null ? undefined : plan.semaines[plan.semaineCourante]?.lundi;
+  return lundi === undefined || semaineDe(lundi) === semaineDe(jour) ? jour : lundi;
+}
+
+async function lireGouttiere(porte: PorteDonnees, plan: Plan, plancheId: string): Promise<Gouttiere | null> {
+  const [l] = await porte.lire<{ readonly sorte: string; readonly mal_comptee: number }>(
+    `SELECT e.sorte, EXISTS (SELECT 1 FROM occupation o WHERE o.emplacement_id = e.id AND o.supprime_le IS NULL AND (o.longueur_m IS NOT NULL) = (e.sorte = 'gouttiere') AND COALESCE(o.reel_au, o.prevu_au) > ?) AS mal_comptee
+     FROM emplacement e WHERE e.id = ?`,
+    [jourDuPlan(plan), plancheId],
+  );
+  return l === undefined ? null : { plancheId, declaree: l.sorte === 'gouttiere', malComptee: l.mal_comptee === 1 };
+}
+
+export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surDicter, surDeclarerHorsSol, surFermer, surVoirDePres, prendreFocus = false }: ProprietesFichePlanche) {
   const contenu = contenuFiche(plan, plancheId, semaine, occupationId);
   // Les cultures à prévoir : toutes celles encore prévues sur la planche, une fois par série.
   const aPrevoir = new Map<string, string>();
@@ -138,6 +164,22 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
       actif = false;
     };
   }, [porte, plan, plancheId, occupee]);
+  const [gouttiereLue, setGouttiere] = useState<Gouttiere | null>(null);
+  useEffect(() => {
+    let actif = true;
+    lireGouttiere(porte, plan, plancheId).then(
+      (g) => {
+        if (actif) setGouttiere(g);
+      },
+      (erreur: unknown) => {
+        console.error('Fiche de planche : gouttière illisible', erreur);
+      },
+    );
+    return () => {
+      actif = false;
+    };
+  }, [porte, plan, plancheId]);
+  const gouttiere = gouttiereLue?.plancheId === plancheId ? gouttiereLue : null;
   /** T142 : la ferme de la planche, le temps de saisir une culture pérenne. */
   const [perenneDans, setPerenneDans] = useState<string | null>(null);
   /** T154 : la plantation à corriger ou à arracher. */
@@ -274,6 +316,26 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
           );
         })}
       </div>
+      {gouttiere?.malComptee === true && (
+        <p data-testid={gouttiere.declaree ? 'fiche-sans-places' : 'fiche-en-pains'} className="fiche-manque">
+          {gouttiere.declaree
+            ? 'Gouttière cultivée sans places : la place libre et les conflits y sont faux tant que ses cultures ne sont pas comptées en pains.'
+            : 'Planche dont une culture est comptée en pains : déclarez-la hors-sol, ou comptez en mètres dans « Ma ferme ».'}
+          {surDeclarerHorsSol === undefined && ' Demandez au gérant de la corriger.'}
+        </p>
+      )}
+      {surDeclarerHorsSol !== undefined && (gouttiere?.declaree !== true || gouttiere.malComptee) && (
+        <button
+          type="button"
+          data-testid="fiche-hors-sol"
+          className="fiche-hors-sol"
+          onClick={() => {
+            surDeclarerHorsSol(plancheId);
+          }}
+        >
+          Fraises hors-sol ? Le déclarer
+        </button>
+      )}
       <div className="fiche-actions">
         {surDicter !== undefined && (
           <button

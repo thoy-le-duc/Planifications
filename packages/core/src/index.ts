@@ -24,6 +24,8 @@ export * from './import/index.ts';
 export * from './placement/index.ts';
 // Croissance des cultures (T32a) : profils par espèce, hauteur et stade à une date (jumeau numérique).
 export * from './croissance/index.ts';
+// Planches déclarées hors-sol (T152) : mètres → pains, gouttières cultivées sans places.
+export * from './hors-sol/index.ts';
 // Vannes d'irrigation (T57) : lot, liens datés vanne ↔ emplacements, dernière irrigation.
 export * from './irrigation/index.ts';
 // État des serres (T58) : équipements d'un abri, état courant d'après le journal, rappel du soir.

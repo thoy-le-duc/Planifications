@@ -11,6 +11,7 @@
 import { creerGenerateurId, validerOccupation, validerSerie, type DatesSerie, type Serie, type TypeAncreSerie } from '@planif/core';
 import type { OrdreEcriture, PorteDonnees } from '@planif/sync';
 import { entreeAnnulable, lireEtatSerie, lireModificationsOccupations, type EtatSerie, type Modification } from './donnees.ts';
+import { dire, ecrireOuConvertir, type Converti } from '../hors-sol/convertir.ts';
 import { etatSerieValide } from '../../donnees/etat-serie.ts';
 
 /** Une ligne refusée par les règles du serveur : jamais écrite. */
@@ -325,7 +326,7 @@ export async function ordresSuppression(ctx: ContexteEcriture, serieId: string):
  * Ramène la série à `cible`, en une transaction. Une occupation absente de `cible` est supprimée
  * doucement. Rend ce qui a été écrit (pour « Annuler » l'annulation).
  */
-export async function ramenerSerie(ctx: ContexteEcriture, serieId: string, cible: EtatSerie): Promise<EcritureSerie> {
+export async function ramenerSerie(ctx: ContexteEcriture, serieId: string, cible: EtatSerie): Promise<EcritureSerie & Partial<Converti>> {
   const courant = await lireEtatSerie(ctx.porte, serieId);
   if (courant === null) return { serieId, lignes: [] };
   const iso = ctx.maintenant().toISOString();
@@ -346,8 +347,8 @@ export async function ramenerSerie(ctx: ContexteEcriture, serieId: string, cible
     const t = trace('occupation', occ, valeurs);
     if (t !== null) lignes.push(t);
   }
-  if (lignes.length > 0) await ctx.porte.ecrireEnsemble(lignes.map((t) => ordreTrace(t, t.apres, iso)));
-  return { serieId, lignes };
+  const converti = lignes.length > 0 ? await ecrireOuConvertir(ctx.porte, lignes.map((t) => ordreTrace(t, t.apres, iso))) : null;
+  return { serieId, lignes, ...dire(converti) };
 }
 
 /** Message d'une annulation incomplète (N5, règle de T24) : contient « modifié entre-temps ». */
@@ -366,7 +367,7 @@ export function messageModifieAilleurs(n: number): string {
  *     reste telle quelle, et ses occupations aussi (décisions 3, 7 et 10).
  * Rend le message à montrer si des lignes ont été laissées, sinon null.
  */
-export async function defaireSerie(ctx: ContexteEcriture, ecriture: EcritureSerie): Promise<string | null> {
+export async function defaireSerie(ctx: ContexteEcriture, ecriture: EcritureSerie): Promise<string | Converti | null> {
   if (ecriture.lignes.length === 0) return null;
   const courant = await lireEtatSerie(ctx.porte, ecriture.serieId);
   if (courant === null) return messageModifieAilleurs(ecriture.lignes.length);
@@ -408,8 +409,8 @@ export async function defaireSerie(ctx: ContexteEcriture, ecriture: EcritureSeri
     }
     ordres.push(ordreTrace(l, d, iso));
   });
-  if (ordres.length > 0) await ctx.porte.ecrireEnsemble(ordres);
-  return laissees === 0 ? null : messageModifieAilleurs(laissees);
+  const converti = ordres.length > 0 ? await ecrireOuConvertir(ctx.porte, ordres) : null;
+  return laissees === 0 ? dire(converti) : messageModifieAilleurs(laissees);
 }
 
 /** Valeur d'un `avant` de Postgres (to_jsonb) au format local : jsonb en texte, instants en toISOString. */
@@ -439,7 +440,7 @@ function depuisPostgres(avant: Readonly<Record<string, unknown>>, colonnes: read
  * juste avant son horodatage (ce qui défait aussi les entrées plus récentes), en une transaction.
  * Rend ce qui a été écrit (pour annuler l'annulation).
  */
-export async function annulerEntree(ctx: ContexteEcriture, serieId: string, entree: Modification): Promise<EcritureSerie> {
+export async function annulerEntree(ctx: ContexteEcriture, serieId: string, entree: Modification): Promise<EcritureSerie & Partial<Converti>> {
   // Seule une création mène à la suppression douce ; un `avant` illisible ne s'annule pas.
   if (!entreeAnnulable(entree)) throw new SerieRefusee('cette ligne de l’historique est illisible');
   const courant = await lireEtatSerie(ctx.porte, serieId);

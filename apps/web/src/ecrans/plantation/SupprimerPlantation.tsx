@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
+import { dire, ecrireOuConvertir, type Converti } from '../hors-sol/convertir.ts';
 import { lireBibliotheque } from '../serie/donnees.ts';
 import { lieuPlantation } from './calculs.ts';
 import { lirePlantables } from './donnees.ts';
@@ -17,7 +18,7 @@ export interface ProprietesSupprimerPlantation {
   /** « Asperge, plantée en 2019 ». */
   readonly nom: string;
   readonly aujourdhui: string;
-  readonly surSupprimee: (annuler: () => Promise<null>) => void;
+  readonly surSupprimee: (annuler: () => Promise<Converti | null>) => void;
   readonly surGarder: () => void;
 }
 
@@ -65,10 +66,7 @@ export function SupprimerPlantation({ porte, fermeId, plantationId, nom, aujourd
       setOccupe(false);
       return;
     }
-    surSupprimee(async () => {
-      await porte.ecrireEnsemble(retablir());
-      return null;
-    });
+    surSupprimee(async () => dire(await ecrireOuConvertir(porte, retablir())));
   };
   return (
     <>
