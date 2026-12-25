@@ -20,7 +20,7 @@ import type {
   TransactionLocale,
   VerificationEcriture,
 } from './types.ts';
-import { cleFait, DejaFait, faitDeLigne, faitUnique, pasDejaFait, type FaitVise } from './fait-unique.ts';
+import { aControler, cleFait, DejaFait, faitDeLigne, faitUnique, pasDejaFait, type FaitVise } from './fait-unique.ts';
 
 const COLONNES_EVENEMENT = [
   'id',
@@ -326,7 +326,7 @@ export function creerPorte(base: BaseLocale, options: OptionsPorte): PorteDonnee
       if (faits.has(cle)) throw new DejaFait('déjà fait');
       faits.set(cle, { fait, id: String(ligne.id) });
     }
-    for (const { fait, id } of faits.values()) await faitUnique(fait, chaineEcrite(id, lignes))(lire);
+    for (const { fait, id } of await aControler(lire, [...faits.values()])) await faitUnique(fait, chaineEcrite(id, lignes))(lire);
     if (exigerVerificateur && verifier === undefined && faits.size > 0) {
       throw new Error('« Fait » écrit sans vérification « déjà fait » : passer la vérification rendue par preparerSaisie');
     }

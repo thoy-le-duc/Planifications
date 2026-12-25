@@ -185,6 +185,31 @@ export function faitUnique(fait: FaitVise, ecrits: readonly string[]): Verificat
   return dejaFaitHors(fait, ecrits);
 }
 
+/** En deçà, chaque « Fait » se contrôle directement. */
+const LOT = 10;
+
+/**
+ * T157 : parmi des « Fait » écrits ensemble (`ecrits` : leurs ids), ceux qu'il faut contrôler un par un : un autre
+ * réalisé de la même étape existe pour la série, en vigueur ou non, déjà là ou écrit avec lui. Sans aucun autre, il n'y a pas de candidat, donc
+ * pas de doublon (`sqlDejaFait`) : une recherche pour le lot, au lieu d'une par « Fait » (17 s pour 690 arrachages).
+ * Tout autre « Fait » que le réalisé d'une série est toujours contrôlé.
+ */
+export async function aControler<F extends { readonly fait: FaitVise; readonly id: string }>(lire: Lire, faits: readonly F[]): Promise<readonly F[]> {
+  const enLot = (f: FaitVise): boolean => f.colonne === 'serie_id' && f.type === 'realise' && Object.keys(f.detail).join() === 'etape';
+  const groupes = faits.filter((f) => enLot(f.fait));
+  if (groupes.length <= LOT) return faits;
+  const autres = await lire<{ readonly serie: string; readonly etape: string | null }>(
+    `SELECT DISTINCT e.serie_id AS serie, json_extract(e.detail, '$.etape') AS etape FROM evenement e
+     WHERE e.serie_id IN (SELECT value FROM json_each(?)) AND e.type = 'realise' AND json_valid(e.detail) AND e.id NOT IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify([...new Set(groupes.map((f) => f.fait.cibleId))]), JSON.stringify(groupes.map((f) => f.id))],
+  );
+  const cle = (f: FaitVise): string => `${f.cibleId}|${f.detail.etape ?? ''}`;
+  const suspects = new Set(autres.map((a) => `${a.serie}|${a.etape ?? ''}`));
+  const vus = new Set<string>();
+  for (const { fait } of groupes) (vus.has(cle(fait)) ? suspects : vus).add(cle(fait));
+  return faits.filter((f) => !enLot(f.fait) || suspects.has(cle(f.fait)));
+}
+
 /** Clé d'un « Fait » : deux « Fait » de même clé sont le même travail sur la même culture. */
 export const cleFait = (f: FaitVise): string =>
   JSON.stringify([f.fermeId, f.colonne, f.cibleId, f.type, Object.entries(f.detail).sort(([a], [b]) => (a < b ? -1 : 1)), ...(f.emplacementIds === undefined ? [] : [[...f.emplacementIds].sort()])]);

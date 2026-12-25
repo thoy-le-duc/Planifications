@@ -86,3 +86,44 @@ describe('T157 : deux saisies ensemble, deux téléphones', () => {
     for (const emplacement_ids of [undefined, null, 'x', '[]']) expect(faitDeLigne({ ...ligne, emplacement_ids })).not.toHaveProperty('emplacementIds');
   });
 });
+
+describe('T157 : un lot d’arrachages (« cultures finies »), contrôlé en une recherche', () => {
+  const autre = (k: number) => uuid(1000 + k);
+  const pour = (serie: string, planches: readonly string[]): SaisieEvenement => ({ ...fait(planches), culture: { sorte: 'serie', serieId: serie as Id<'Serie'> } });
+  const ecrire = (saisies: readonly SaisieEvenement[]) => {
+    const e = saisies.map((s) => porte.preparerSaisie(s));
+    return porte.ecrireEnsemble(e.map((x) => x.ordre), e[0]?.verification);
+  };
+  const lot = Array.from({ length: 40 }, (_, k) => pour(autre(k), [P1]));
+
+  it('quarante séries : tout s’écrit, en quelques lectures', async () => {
+    const lues: string[] = [];
+    const espion = creerPorte({ ...base, getAll: (sql, p) => base.getAll(sql, p), execute: (sql, p) => base.execute(sql, p), onChange: (g, o) => base.onChange(g, o), writeTransaction: (fn) => base.writeTransaction((tx) => fn({ ...tx, execute: (sql, p) => tx.execute(sql, p), getAll: (sql, p) => { lues.push(sql); return tx.getAll(sql, p); } })) }, { utilisateurId: uuid(3) as Id<'Utilisateur'>, fermeId: FERME as Id<'Ferme'> });
+    const e = lot.map((s) => espion.preparerSaisie(s));
+    await espion.ecrireEnsemble(e.map((x) => x.ordre), e[0]?.verification);
+    expect(n()).toBe(40);
+    expect(lues.length).toBeLessThan(10);
+  });
+
+  it.each([
+    ['déjà noté', async () => { await ecran(pour(autre(7), [P1])); }, false],
+    ['déjà noté sur toute la série', async () => { await ecran(pour(autre(7), [])); }, false],
+    ['déjà noté sur une autre planche', async () => { await ecran(pour(autre(7), [P2])); }, true],
+    ['une correction y mène', async () => { const id = await ecran(pour(autre(7), [P2])); await ecran({ ...pour(autre(7), [P1]), remplaceEvenement: { sorte: 'correction', evenementId: id } }); }, false],
+    ['noté puis annulé', async () => { const id = await ecran(pour(autre(7), [P1])); await ecran({ ...pour(autre(7), [P1]), remplaceEvenement: { sorte: 'annulation', evenementId: id } }); }, true],
+    ['une plantation notée', async () => { await ecran({ ...fait([P1], 'plantation'), culture: { sorte: 'serie', serieId: autre(7) as Id<'Serie'> } }); }, true],
+  ] as const)('un seul du lot : %s', async (_nom, avant, passe) => {
+    await avant();
+    const deja = n() ?? 0;
+    if (passe) await ecrire(lot);
+    else await expect(ecrire(lot)).rejects.toBeInstanceOf(DejaFait);
+    expect(n(), 'tout ou rien').toBe(passe ? deja + 40 : deja);
+  });
+
+  it('deux saisies du lot sur la même série : refusé si elles partagent une planche, écrit sinon', async () => {
+    await expect(ecrire([...lot, pour(autre(3), [P1, P2])])).rejects.toBeInstanceOf(DejaFait);
+    expect(n()).toBe(0);
+    await ecrire([...lot, pour(autre(3), [P2])]);
+    expect(n()).toBe(41);
+  });
+});
