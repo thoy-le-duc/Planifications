@@ -1,5 +1,7 @@
 # T131 — 3D : petites finitions d'usage
 
+**Fait le 25 décembre (PR #377)** : points 1, 2 et 5. Point 4 : déjà couvert depuis T133 (three compté même séparé, 223,0 Kio pour 227). Le scintillement de la voirie (point 5) est à confirmer à l'œil sur un vrai téléphone. **Restent** : le point 3, après T157 (mêmes fichiers) ; les points 6, 7 et 8, qui écrivent dans le plan enregistré, donc **critiques**.
+
 ## Critères d'acceptation
 
 1. Au téléphone, ouvrir « À prévoir » cadre les planches marquées dans la partie visible, au-dessus du panneau.
