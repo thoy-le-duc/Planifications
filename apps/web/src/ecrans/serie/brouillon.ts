@@ -14,6 +14,8 @@ export type StockageBrouillon = Pick<Storage, 'getItem' | 'setItem' | 'removeIte
 const DUREE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface Brouillon {
+  /** La saisie dont il vient : un autre onglet qui l'a planifiée ou remplacée ne se fait pas écraser. */
+  readonly id: string;
   /** Instant de la dernière frappe (ms). */
   readonly le: number;
   readonly culture: ChoixCulture | null;
@@ -46,11 +48,25 @@ export function effacerBrouillon(s: StockageBrouillon | null, utilisateurId: str
   }
 }
 
-export function garderBrouillon(s: StockageBrouillon | null, utilisateurId: string, fermeId: string, b: Brouillon): void {
+/** Faux quand rien n'a pu être gardé : l'ancien brouillon est alors retiré, il reviendrait périmé. */
+export function garderBrouillon(s: StockageBrouillon | null, utilisateurId: string, fermeId: string, b: Brouillon): boolean {
   try {
     s?.setItem(cleBrouillonSerie(utilisateurId, fermeId), JSON.stringify({ version: 1, ...b }));
+    return true;
   } catch {
     // Plein ou refusé : le formulaire marche sans.
+    effacerBrouillon(s, utilisateurId, fermeId);
+    return false;
+  }
+}
+
+/** La saisie rangée en ce moment, ou null. */
+export function idRange(s: StockageBrouillon | null, utilisateurId: string, fermeId: string): string | null {
+  try {
+    const lu: unknown = JSON.parse(s?.getItem(cleBrouillonSerie(utilisateurId, fermeId)) ?? 'null');
+    return estObjet(lu) && typeof lu.id === 'string' ? lu.id : null;
+  } catch {
+    return null;
   }
 }
 
@@ -69,6 +85,7 @@ function estBrouillon(v: unknown): v is Brouillon {
   return (
     estObjet(v) &&
     v.version === 1 &&
+    typeof v.id === 'string' &&
     typeof v.le === 'number' &&
     estCulture(v.culture) &&
     texteOuNul(v.itineraireId) &&

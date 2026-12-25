@@ -43,7 +43,7 @@ import { ApercuRemplissage, ChampsDensite, type TexteDensite } from './ApercuRem
 import { ChoixGroupe } from './ChoixGroupe.tsx';
 import { lirePlantsNotes, noterPlants } from '@planif/core/remplissage';
 import { densiteManquante, lirePlants, manquantsEnClair, plantsANoter, plantsEnClair } from './remplissage.ts';
-import { effacerBrouillon, garderBrouillon, lireBrouillon, reprendre, stockageDuTelephone, type Brouillon, type StockageBrouillon } from './brouillon.ts';
+import { effacerBrouillon, garderBrouillon, idRange, lireBrouillon, reprendre, stockageDuTelephone, type Brouillon, type StockageBrouillon } from './brouillon.ts';
 import { phraseDUnite, type Converti } from '../hors-sol/convertir.ts';
 import { annulerEntree, creerSerie, defaireSerie, modifierSerie, SerieRefusee, supprimerSerieCreee, type ContexteEcriture, type PlaceAEcrire, type SerieAEcrire } from './ecritures.ts';
 import { DessinCulture } from '../../ui/DessinCulture.tsx';
@@ -369,7 +369,7 @@ type Confirmer =
   | { readonly sorte: 'fermer' }
   | { readonly sorte: 'manquants'; readonly manquants: number; readonly plantes: number }
   | { readonly sorte: 'rotation'; readonly alerte: AlerteAffichee }
-  | { readonly sorte: 'historique'; readonly entree: Modification; readonly plusRecentes: number };
+  | { readonly sorte: 'historique'; readonly entree: Modification; readonly plusRecentes: number; readonly changee: boolean };
 
 export function FormulaireSerie({
   porte,
@@ -409,8 +409,8 @@ export function FormulaireSerie({
   const [proposee, setProposee] = useState<Brouillon | null>(null);
   /** Rien ne s'écrit tant que le maraîcher n'a rien touché. */
   const touchee = useRef(false);
-  /** Le brouillon rangé est celui de ce formulaire : vidé à la main, il s'efface. */
-  const aMoi = useRef(false);
+  /** La saisie que ce formulaire range : reprise, ou commencée ici. Null tant qu'il n'a rien à lui. */
+  const idSaisie = useRef<string | null>(null);
   const initiale = useRef<string | null>(null);
 
   const idTitre = useId();
@@ -453,7 +453,7 @@ export function FormulaireSerie({
         const garde = compte === undefined ? null : lireBrouillon(stockage, compte, fermeId, maintenant());
         if (garde !== null && depart.sorte === 'creation' && depart.emplacementId === undefined) {
           const r = reprendre(b, garde, neuve, false, false);
-          aMoi.current = true;
+          idSaisie.current = garde.id;
           setSaisie(r.saisie);
           setTexteDensite(r.densite);
           setRecherche(r.recherche);
@@ -479,14 +479,19 @@ export function FormulaireSerie({
   useEffect(() => {
     if (!touchee.current || compte === undefined || bib === null || saisie === null) return;
     const planches = planchesParId(bib);
-    const rien = saisie.culture === null && recherche === '' && (saisie.plants ?? '') === '' && saisie.emplacements.length === 0;
-    if (rien) {
-      if (aMoi.current) effacerBrouillon(stockage, compte, fermeId);
-      aMoi.current = false;
+    // Planifiée, effacée ou remplacée ailleurs (autre onglet) : elle ne se recrée pas ici.
+    if (idSaisie.current !== null && idRange(stockage, compte, fermeId) !== idSaisie.current) return;
+    const sansCulture = saisie.culture === null && recherche === '' && (saisie.plants ?? '') === '' && Object.values(texteDensite).every((v) => v === '');
+    // Brouillon seulement proposé : une semaine ou une planche touchées ne le remplacent pas.
+    if (sansCulture && proposee !== null && idSaisie.current === null) return;
+    if (sansCulture && saisie.emplacements.length === 0) {
+      if (idSaisie.current !== null) effacerBrouillon(stockage, compte, fermeId);
+      idSaisie.current = null;
       return;
     }
-    aMoi.current = true;
-    garderBrouillon(stockage, compte, fermeId, {
+    const id = idSaisie.current ?? `${String(maintenant().getTime())}-${Math.random().toString(36).slice(2)}`;
+    const garde = garderBrouillon(stockage, compte, fermeId, {
+      id,
       le: maintenant().getTime(),
       culture: saisie.culture,
       itineraireId: saisie.itineraireId,
@@ -498,6 +503,7 @@ export function FormulaireSerie({
       densite: texteDensite,
       recherche,
     });
+    idSaisie.current = garde ? id : null;
     // Une frappe écrit ; une relecture de la bibliothèque seule n'a rien à garder.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saisie, texteDensite, recherche]);
@@ -544,6 +550,7 @@ export function FormulaireSerie({
   function reprendreProposee(): void {
     if (bib === null || saisie === null || proposee === null || depart.sorte !== 'creation') return;
     const r = reprendre(bib, proposee, saisie, true, depart.semaine !== undefined);
+    idSaisie.current ??= proposee.id;
     changer(() => r.saisie);
     setTexteDensite(r.densite);
     setRecherche(r.recherche);
@@ -555,7 +562,7 @@ export function FormulaireSerie({
     if (bib === null || compte === undefined) return;
     effacerBrouillon(stockage, compte, fermeId);
     touchee.current = false;
-    aMoi.current = false;
+    idSaisie.current = null;
     setSaisie(saisieInitiale(bib, depart, null, jour));
     setTexteDensite({});
     setRecherche('');
@@ -564,10 +571,12 @@ export function FormulaireSerie({
     setReprise(null);
   }
 
+  /** T163 : une modification pas enregistrée. */
+  const estChangee = (): boolean => !creation && saisie !== null && initiale.current !== null && empreinte(saisie, texteDensite) !== initiale.current;
+
   /** T163 : la nouvelle série est déjà gardée ; la modification demande avant de jeter. */
   function fermer(): void {
-    const changee = !creation && saisie !== null && initiale.current !== null && empreinte(saisie, texteDensite) !== initiale.current;
-    if (changee) setConfirmer({ sorte: 'fermer' });
+    if (estChangee()) setConfirmer({ sorte: 'fermer' });
     else surFermer();
   }
 
@@ -794,8 +803,9 @@ export function FormulaireSerie({
   }
 
   function demanderAnnulation(entree: Modification, index: number): void {
-    if (index === 0) void annulerHistorique(entree);
-    else setConfirmer({ sorte: 'historique', entree, plusRecentes: index });
+    const changee = estChangee();
+    if (index === 0 && !changee) void annulerHistorique(entree);
+    else setConfirmer({ sorte: 'historique', entree, plusRecentes: index, changee });
   }
 
   // ── Rendu ──────────────────────────────────────────────────────────────────────────────────
@@ -1374,8 +1384,8 @@ export function FormulaireSerie({
       )}
       {confirmer?.sorte === 'historique' && (
         <Confirmation
-          titre="Annuler aussi les changements plus récents ?"
-          libelleConfirmer="Tout annuler jusqu’ici"
+          titre={confirmer.plusRecentes > 0 ? 'Annuler aussi les changements plus récents ?' : 'Annuler ce changement ?'}
+          libelleConfirmer={confirmer.plusRecentes > 0 ? 'Tout annuler jusqu’ici' : 'Abandonner et annuler'}
           occupe={occupe}
           surRevenir={() => {
             setConfirmer(null);
@@ -1384,10 +1394,13 @@ export function FormulaireSerie({
             void annulerHistorique(confirmer.entree);
           }}
         >
-          <p>
-            La série reviendra à son état d’avant le {jourLocal(confirmer.entree)} : les {String(confirmer.plusRecentes)}{' '}
-            {confirmer.plusRecentes > 1 ? 'changements plus récents seront défaits' : 'changement plus récent sera défait'} aussi.
-          </p>
+          {confirmer.plusRecentes > 0 && (
+            <p>
+              La série reviendra à son état d’avant le {jourLocal(confirmer.entree)} : les {String(confirmer.plusRecentes)}{' '}
+              {confirmer.plusRecentes > 1 ? 'changements plus récents seront défaits' : 'changement plus récent sera défait'} aussi.
+            </p>
+          )}
+          {confirmer.changee && <p>Tes changements non enregistrés seront abandonnés.</p>}
         </Confirmation>
       )}
     </div>
