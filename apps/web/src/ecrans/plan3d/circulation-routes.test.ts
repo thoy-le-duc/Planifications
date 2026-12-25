@@ -366,3 +366,23 @@ describe('T133 : sans nature, sans chemin (critère 8) ; mêmes trajets (critèr
     expect(cleCirculation(autre, 'ferme-1')).not.toBe(cleCirculation(e, 'ferme-1'));
   });
 });
+
+describe('T131 : la route finit au pied du magasin', () => {
+  // La route part du pied de la façade du magasin et file à 200 m vers l'est ; un chemin la rejoint.
+  const RUE = ligne([P(0, 0), P(200, 0)], 6);
+  const DESSERTE = ligne([P(100, 0), P(100, 60)], 4);
+  const c = (): EntreeCirculation => ferme([trace(RUE, 'rue', 'route'), trace(DESSERTE, 'd', 'chemin')], [bat('magasin', 'magasin', 0, 10, 10, 8)]);
+
+  it('la voiture du magasin vient de l’autre bout : on la voit rouler, pour toutes les graines', () => {
+    for (const graine of GRAINES) {
+      const circulation = genererCirculation(c(), graine);
+      const v = auMagasin(circulation)[0];
+      expect(v, graine).toBeDefined();
+      if (v === undefined) continue;
+      const trajet = circulation.trajets.find((t) => t.id === v.trajet);
+      expect(trajet?.aller.longueur ?? 0, `${graine} : longueur du trajet`).toBeGreaterThan(150);
+      const loin = suivre(circulation, v).filter((p) => p.visible && Math.hypot(p.x, p.z - 3) > 50);
+      expect(loin.length, `${graine} : vue loin du magasin`).toBeGreaterThan(0);
+    }
+  });
+});
