@@ -7,7 +7,7 @@
  * plusieurs cultures attend « au total » ou « pour chaque culture ».
  */
 import { avertissementDose, dateRecolteAutorisee, enVigueurDesTraitements, interdictionRecolte, jourMois, repartirQuantite, surfaceEmplacements, type DateCalendaire, type TraitementLu } from '@planif/core';
-import { associerDoses, cleNom, dosesSansUnite, entendu, estGenerique, estSurface, memeQuantite, motsDe, nomsNonRepris, numeroPlanche, partiesProduit, partoutDit, planchesDansPhrase, produitsNonRepris, quantitesDites, quantitesNonReprises, rapprocherNom, uniteDite, zoneEntendue, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
+import { associerDoses, cleNom, dateDeLaPhrase, dosesSansUnite, entendu, estSurface, Lecture, lemme, lieuxParProduit, memeQuantite, motsDe, nomsNonRepris, numeroPlanche, partiesDites, partiesProduit, partoutDit, planchesDansPhrase, proches, quantitesDites, rapprocherNom, uniteDite, zoneEntendue, type ActionProposee, type Geste, type Mention, type ProblemeDictee } from '@planif/core/dictee';
 import type { UsageEphy } from '@planif/core/ephy';
 import type { CultureEnPlace, ProduitUtilisable, SaisieDuTraitement } from '../aujourdhui/traitement/donnees.ts';
 import { darPropose, enFrancais, ephyInconnu, libelleProduit, lireJours, lireNombre, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
@@ -120,6 +120,27 @@ function avecProduit(l: Ligne, produit: string, cle: number, choisi: string | nu
   return t === null ? l : { ...l, cle, action, traitement: { ...t, produitId: choisi, unite: l.traitement.unite, surface: l.traitement.surface, cible: l.traitement.cible, operateur: l.traitement.operateur, horsCulture: l.traitement.horsCulture, aussi: l.traitement.aussi, surfaceDite: l.traitement.surfaceDite, cultureAConfirmer: l.traitement.cultureAConfirmer, deductions: l.traitement.deductions, doseDuMelange } };
 }
 
+const PROBLEMES_DATE: ReadonlySet<ProblemeDictee> = new Set<ProblemeDictee>(['date_ambigue', 'date_passee', 'date_future', 'date_incomprise', 'date_discordante']);
+
+/** Le jour de chaque traitement, lu dans la phrase par le code (`jourDicte` : le jour où elle a été dite). « Il faut traiter » n'est pas fait. */
+export function dater(actions: readonly ActionProposee[], phrase: string, jourDicte: string): readonly ActionProposee[] {
+  if (!actions.some((a) => a.type === 'traiter')) return actions;
+  const lu = dateDeLaPhrase(phrase, jourDicte as DateCalendaire);
+  return actions.map((a): ActionProposee => {
+    if (a.type !== 'traiter') return a;
+    // L'année et les dates du modèle ne servent plus.
+    const reste = Object.fromEntries(Object.entries(a).filter(([k]) => k !== 'annee' && k !== 'datesPossibles')) as unknown as ActionProposee;
+    return {
+      ...reste,
+      date: lu.date,
+      temps: lu.pasFait || a.temps === 'futur' ? 'futur' : 'passe',
+      dit: { ...a.dit, quand: lu.quand },
+      problemes: [...a.problemes.filter((p) => !PROBLEMES_DATE.has(p)), ...(lu.probleme === null ? [] : [lu.probleme])],
+      ...(lu.possibles.length === 0 ? {} : { datesPossibles: lu.possibles }),
+    };
+  });
+}
+
 // ── N'est gardé que ce qui est entendu ───────────────────────────────────────────────────────
 
 /** Le nom de produit tel que dit. Un nom que l'assistant complète n'est gardé que si le reste dit ne désigne qu'une fiche, celle-là. */
@@ -132,7 +153,7 @@ function produitEntendu(dit: string, phrase: string, noms: readonly string[]): {
   // Les fiches archivées comptent : « decis » peut parler de l'ancienne.
   const portent = noms.filter((n) => dits.every((m) => mots(n).includes(m)));
   const [seule] = portent;
-  const complete = seule !== undefined && portent.length === 1 && cleNom(seule) === cleNom(dit) && dits.some((m) => m.length > 3 && !estGenerique(m)) && mots(dit).every((m) => dits.includes(m) || (m.length > 1 && !/\d/.test(m)));
+  const complete = seule !== undefined && portent.length === 1 && cleNom(seule) === cleNom(dit) && dits.some((m) => m.length > 3) && mots(dit).every((m) => dits.includes(m) || (m.length > 1 && !/\d/.test(m)));
   return complete ? { nom: dit, dit: e.texte } : { nom: e.texte, dit: null };
 }
 
@@ -152,7 +173,7 @@ function entendre(d: DonneesDictee, phrase: string, l: Ligne): Ligne {
   const { dose } = mots;
   const entiere = dose !== null && unite !== null && doses.some((q) => memeQuantite({ valeur: dose, unite }, q));
   // Le nombre est dit, l'unité non (« dose 2 »), ou elle ne se lit pas (« 20 grammes pour 10 litres »).
-  const nombreSeul = dose !== null && !entiere && (dosesSansUnite(phrase, noms).includes(dose) || doses.some((q) => q.valeur === dose && (unite === null || q.unite.includes(' '))));
+  const nombreSeul = dose !== null && !entiere && (dosesSansUnite(phrase, noms).some((x) => x.valeur === dose) || doses.some((q) => q.valeur === dose && (unite === null || q.unite.includes(' '))));
   const uniteSeule = dose === null && unite !== null && doses.some((q) => q.unite === unite);
   const uniteDitee = unite === null && mots.doseUnite !== null && entendu(mots.doseUnite, phrase).entier;
 
@@ -191,6 +212,13 @@ function associer(phrase: string, lignes: readonly Ligne[], noms: readonly strin
   const traitees = lignes.filter((l) => l.traitement !== null);
   const produits = [...new Set(traitees.map((l) => l.action.mots?.produit ?? ''))];
   const doses = quantitesDites(phrase, noms).filter((q) => !estSurface(q) && q.dans !== true);
+  const nues = dosesSansUnite(phrase, noms).filter((x) => !doses.some((q) => q.valeur === x.valeur));
+  // « Dose max 3, j'ai mis 2 » : un seul produit, une seule culture, deux doses ; on ne sait pas laquelle.
+  const cultures = new Set(traitees.map((l) => l.action.dit.espece ?? l.especeId ?? l.action.dit.zone));
+  if (produits.length === 1 && cultures.size === 1 && new Set(doses.map((q) => `${String(q.valeur)} ${q.unite}`)).size + nues.length > 1) {
+    const dites = [...doses.map((q) => q.texte), ...nues.map((x) => phrase.slice(x.debut, x.fin))].map((x) => `« ${x} »`).join(', ');
+    return lignes.map((l) => (l.traitement === null || l.action.mots === undefined ? l : { ...l, action: { ...l.action, mots: { ...l.action.mots, dose: null } }, traitement: { ...l.traitement, deductions: [...l.traitement.deductions, `Plusieurs doses dites : ${dites}. Indiquez la bonne.`] } }));
+  }
   if (traitees.length < 2 || doses.length === 0 || (produits.length === 1 && new Set(doses.map((q) => `${String(q.valeur)} ${q.unite}`)).size < 2)) return lignes;
   const ancre = (l: Ligne): string => (produits.length > 1 ? (l.traitement?.produitDit ?? l.action.mots?.produit) : (l.action.dit.espece ?? l.action.dit.variete ?? l.action.dit.zone)) ?? '';
   const ancres = [...new Set(traitees.map(ancre))];
@@ -304,7 +332,9 @@ export function preparerLignes(d: DonneesDictee, phrase: string, lignes: readonl
   const situees = exclure(d, phrase, restreindre(d, phrase, associer(phrase, lignes.map((l) => situer(d, phrase, entendre(d, phrase, l), ici)), noms)));
   const entendues = situees.map((l) => (l.traitement !== null && partoutDit(phrase) ? { ...l, traitement: { ...l.traitement, zoneChoisie: PARTOUT } } : l));
   const perdue = quantitesDites(phrase).find((q) => estSurface(q) && !entendues.some((l) => l.action.mots?.surface != null && memeQuantite({ valeur: l.action.mots.surface, unite: 'm²' }, q)));
-  const avecSurface = perdue === undefined ? entendues : entendues.map((l) => (l.traitement === null || l.action.mots?.surface != null ? l : { ...l, traitement: { ...l.traitement, surfaceDite: perdue.texte } }));
+  // « 15 mètres de long », « la moitié » : pas toute la planche.
+  const partie = perdue ?? partiesDites(phrase)[0];
+  const avecSurface = partie === undefined ? entendues : entendues.map((l) => (l.traitement === null || l.action.mots?.surface != null ? l : { ...l, traitement: { ...l.traitement, surfaceDite: partie.texte } }));
   return separerMelanges(d, eclater(d, nommerLieux(d, phrase, avecSurface, aujourdhui), aujourdhui, nouvelleCle), nouvelleCle);
 }
 
@@ -735,72 +765,19 @@ export interface ContexteRelecture {
   readonly arrivee: readonly Ligne[];
   readonly questions: readonly string[];
   readonly aujourdhui: string;
+  /** « Dicter ici » : le mot « ici » a un sens. */
+  readonly ici?: boolean;
 }
 
-/** Cultures et zones dites que ni les lignes (d'arrivée ou corrigées) ni les questions ne reprennent. */
-function nomsOublies(d: DonneesDictee, phrase: string, lignes: readonly Ligne[], { arrivee, questions, aujourdhui }: ContexteRelecture): readonly { readonly nom: string; readonly ajout: Ajout }[] {
-  const toutes = [...arrivee, ...lignes];
-  const zones = d.bib.hierarchie.zones;
-  /** La zone d'une planche et celles qui la contiennent : « E1, dans la serre à légumes ». */
-  const avecParentes = (id: string): readonly string[] => {
-    const ids: string[] = [];
-    for (let z = zones.find((x) => x.id === id); z !== undefined && !ids.includes(z.id); z = zones.find((x) => x.id === z.zoneParenteId)) ids.push(z.id);
-    return ids.length === 0 ? [id] : ids;
-  };
-  const enPlace = joursTraites(toutes.map((l) => ({ type: l.action.type, date: l.date })), aujourdhui).flatMap((j) => d.phyto?.cultures.get(j) ?? []);
-  const repris = toutes.flatMap((l) => {
-    const { dit, mots, tache } = l.action;
-    const c = enPlace.find((x) => x.cibleId === l.cible);
-    const variete = (id: string | null | undefined) => d.bib.varietes.find((v) => v.id === id)?.nom;
-    return [
-      dit.espece, dit.variete, dit.zone, tache, mots?.produit, mots?.cible, mots?.operateur,
-      d.bib.especes.find((e) => e.id === l.especeId)?.nom, variete(l.varieteId), c?.espece, variete(c?.varieteId),
-      ...d.plantables.planches.filter((p) => l.emplacementIds.includes(p.id)).flatMap((p) => avecParentes(p.zoneId).map((z) => d.bib.zones.get(z))),
-    ].flatMap((x) => (x == null || x === '' ? [] : [x]));
-  });
-  const varietes = new Set(enPlace.flatMap((c) => c.varieteId ?? []));
-  const lesVarietes = d.bib.varietes.filter((v) => varietes.has(v.id));
-  const lesZones = [...d.bib.zones.values()];
-  const connus = [...repris, ...questions];
-  const dits = nomsNonRepris(phrase, connus, [...d.bib.especes.map((e) => e.nom), ...lesZones, ...lesVarietes.map((v) => v.nom)]);
-  // « La serre à légumes » pour « Serre à légumes E » : la seule zone que ces mots désignent.
-  const reprisesParNom = new Set(connus.map(cleNom));
-  const enPartie = lesZones.filter((z) => !dits.includes(z) && !reprisesParNom.has(cleNom(z)) && zoneEntendue(z, phrase, lesZones));
-  return [...dits, ...enPartie].flatMap((nom): readonly { readonly nom: string; readonly ajout: Ajout }[] => {
-    const zone = [...d.bib.zones].find(([, n]) => n === nom)?.[0];
-    if (zone !== undefined) return [{ nom, ajout: { sorte: 'zone', id: zone } }];
-    const v = lesVarietes.find((x) => x.nom === nom);
-    // Entre homonymes de la ferme et de la bibliothèque : l'espèce en place.
-    const especeId = v?.especeId ?? enPlace.find((c) => cleNom(c.espece) === cleNom(nom))?.especeId ?? d.bib.especes.find((e) => e.nom === nom)?.id;
-    return especeId === undefined ? [] : [{ nom, ajout: { sorte: 'culture', id: especeId, varieteId: v?.id ?? null } }];
-  });
-}
+/** L'eau de la bouillie (« dans 300 litres d'eau ») : comprise, mais le registre n'a pas de champ pour elle. */
+export const pasNote = (phrase: string, arrivee: readonly Ligne[]): readonly string[] => (arrivee.some((l) => l.traitement !== null) ? quantitesDites(phrase).filter((q) => q.dans === true).map((q) => q.texte) : []);
 
-/** Les quantités dites qu'aucune ligne d'arrivée ne reprend, et un délai avant récolte dit : signalés, sans bloquer. */
-export function nonRepris(d: DonneesDictee, phrase: string, arrivee: readonly Ligne[]): readonly string[] {
-  if (!arrivee.some((l) => l.traitement !== null)) return [];
-  const reprises = arrivee.flatMap((l) => {
-    const { mots, quantite, unite } = l.action;
-    const melange = quantitesDites(l.traitement?.doseDuMelange ?? '').flatMap((q) => (q.valeur === null ? [] : [{ valeur: q.valeur, unite: q.unite }]));
-    return [
-      ...(mots?.dose == null ? melange : [{ valeur: mots.dose, unite: uniteDite(mots.doseUnite ?? '') }]),
-      ...(mots?.surface == null ? [] : [{ valeur: mots.surface, unite: 'm²' }]),
-      ...(quantite === null ? [] : [{ valeur: quantite, unite: unite === 'kg' ? 'kg' : null }]),
-    ];
-  });
-  return quantitesNonReprises(phrase, reprises, [...(d.phyto?.produits ?? []).map((p) => p.nomCommercial), ...arrivee.flatMap((l) => l.action.mots?.produit ?? [])]);
-}
-
-// ── Ce que la phrase dit autrement que les lignes ────────────────────────────────────────────
-
-/** Un écart entre la phrase et les lignes : « Valider » attend qu'il soit corrigé, ou vérifié d'un tap. */
+/** Un écart entre la phrase et les lignes : « Valider » attend qu'il soit corrigé, ou relu (un tap pour tous). */
 export interface Ecart {
   readonly cle: string;
   readonly texte: string;
-  /** Ce qui est dit et oublié s'ajoute d'un tap. */
-  readonly ajout?: Ajout & { readonly libelle: string };
-  /** Culture, zone ou planche : l'autre réponse est « Ce n'est pas traité ». */
-  readonly lieuOuCulture?: true;
+  /** Ce qui est reconnu et oublié s'ajoute d'un tap. */
+  readonly ajouts: readonly (Ajout & { readonly libelle: string })[];
 }
 
 export type Ajout = { readonly sorte: 'produit' | 'zone' | 'planche'; readonly id: string } | { readonly sorte: 'culture'; readonly id: string; readonly varieteId: string | null };
@@ -847,57 +824,184 @@ export function ajouterOubli(d: DonneesDictee, phrase: string, lignes: readonly 
   return [...lignes, ...eclater(d, ajoutees, aujourdhui, nouvelleCle)];
 }
 
-/** Relit la phrase, sur le téléphone : produits de la ferme et planches qu'une ligne devrait porter, ou pas. */
+/** La zone et celles qui la contiennent : « E1, dans la serre à légumes ». */
+function avecParentes(d: DonneesDictee, id: string): readonly string[] {
+  const zones = d.bib.hierarchie.zones;
+  const ids: string[] = [];
+  for (let z = zones.find((x) => x.id === id); z !== undefined && !ids.includes(z.id); z = zones.find((x) => x.id === z.zoneParenteId)) ids.push(z.id);
+  return ids.length === 0 ? [id] : ids;
+}
+
+/**
+ * Relit la phrase, sur le téléphone, mot à mot : chacun est utilisé par une ligne, ou vide de sens. Ce qui reste est
+ * montré et bloque. Seulement quand la phrase contient un traitement : un oubli y laisse une récolte sans délai.
+ */
 export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Ligne[], montres: readonly (TraitementMontre | undefined)[], contexte: ContexteRelecture): readonly Ecart[] {
-  const traitees = lignes.filter((l) => l.traitement !== null);
+  const traitees = lignes.flatMap((l, i) => (l.traitement === null ? [] : [{ l, montre: montres[i] }]));
   if (traitees.length === 0) return [];
-  const ecarts = new Map<string, Ecart>();
-  const ajouter = (cle: string, texte: string, plus: Pick<Ecart, 'ajout' | 'lieuOuCulture'> = {}): void => {
-    if (!ecarts.has(cle)) ecarts.set(cle, { cle, texte, ...plus });
+  const { arrivee, questions, aujourdhui } = contexte;
+  const toutes = [...arrivee, ...lignes];
+  const produits = d.phyto?.produits ?? [];
+  const nomsZones = [...d.bib.zones.values()];
+  const lecture = new Lecture(phrase);
+  const mentions: Mention[] = [];
+  const mention = (sorte: Mention['sorte'], cle: string, ou: readonly number[]): void => {
+    for (const debut of ou) if (!mentions.some((m) => m.debut === debut && m.cle === cle)) mentions.push({ sorte, cle, debut });
   };
-  // Un produit encore à choisir bloque déjà la ligne ; une fois tous choisis, ceux qui restent dans la phrase se disent.
-  const retenus = lignes.flatMap((l, i) => (l.traitement === null ? [] : [montres[i]?.produitId ?? '']));
-  const produits = (d.phyto?.produits ?? []).map((p) => ({ id: p.id, nom: p.nomCommercial }));
-  if (retenus.every((id) => id !== '')) {
-    for (const id of produitsNonRepris(phrase, produits, retenus, traitees.flatMap((l) => l.action.mots?.cible ?? []))) {
-      const p = d.phyto?.produits.find((x) => x.id === id);
-      if (p === undefined) continue;
-      const libelle = libelleProduit(p, d.phyto?.produits ?? []);
-      ajouter(`produit:${id}`, `Produit dit, et dans aucune ligne : ${libelle}. Son délai avant récolte ne compte pas.`, { ajout: { sorte: 'produit', id, libelle } });
+
+  // Les gestes : le verbe d'une ligne est dit, et chaque mot appartient au geste qui le précède.
+  for (const l of toutes) {
+    if (l.action.tache !== null) lecture.tache(l.action.tache);
+    lecture.verbes(l.action.type);
+  }
+  const duGeste = (l: Ligne) => (debut: number): boolean => {
+    const geste: Geste | null = lecture.gesteA(debut);
+    return geste === null || geste === l.action.type;
+  };
+
+  // Le jour.
+  const jour = dateDeLaPhrase(phrase, aujourdhui as DateCalendaire);
+  for (const { debut, fin } of [...jour.dits, ...jour.pasFaitDits]) lecture.etendue(debut, fin);
+
+  // Le produit : une seule fois par ligne, là où il est le mieux dit. « La bouillie et le Success 4 » en demande deux.
+  for (const { l, montre } of [...traitees, ...arrivee.filter((x) => x.traitement !== null).map((l) => ({ l, montre: undefined }))]) {
+    const fiche = produits.find((p) => p.id === montre?.produitId)?.nomCommercial;
+    for (const nom of new Set([l.action.mots?.produit, l.traitement?.produitDit, fiche])) {
+      if (nom == null) continue;
+      // Le nom entier se répète sans dire autre chose ; un seul mot (« bouillie ») ne vaut qu'une fois.
+      const entier = nom === fiche || motsDe(nom).length > 1 ? lecture.nom(nom) : [];
+      const ou = entier.length > 0 ? entier : [lecture.meilleure(nom, proches)].flatMap((x) => x ?? []);
+      if (montre !== undefined && montre.produitId !== '') mention('produit', montre.produitId, ou);
     }
   }
 
-  // Une culture, une zone ou une planche oubliée reste sans délai avant récolte.
-  for (const { nom, ajout } of nomsOublies(d, phrase, lignes, contexte)) ajouter(`nom:${nom}`, `${nom} : dit, et dans aucune ligne.`, { ajout: { ...ajout, libelle: nom }, lieuOuCulture: true });
-  const zones = d.bib.hierarchie.zones;
-  const dansZone = (zoneId: string, nom: string): boolean => {
-    const vues = new Set<string>();
-    for (let z = zones.find((x) => x.id === zoneId); z !== undefined && !vues.has(z.id); z = zones.find((x) => x.id === z.zoneParenteId)) {
-      vues.add(z.id);
-      if (d.bib.zones.get(z.id) === nom) return true;
+  // Quantités et surfaces, unité comprise.
+  const noms = [...produits.map((p) => p.nomCommercial), ...toutes.flatMap((l) => l.action.mots?.produit ?? [])];
+  const doses = toutes.flatMap((l) => {
+    const { mots, quantite, unite } = l.action;
+    const dose = l.traitement?.dose == null ? (mots?.dose ?? null) : lireNombre(l.traitement.dose);
+    const melange = quantitesDites(l.traitement?.doseDuMelange ?? '').flatMap((q) => (q.valeur === null ? [] : [{ valeur: q.valeur, unite: q.unite }]));
+    return [...(dose === null ? [] : [{ valeur: dose, unite: uniteNotee(uniteDe(l)) }]), ...melange, ...(quantite === null ? [] : [{ valeur: quantite, unite: unite ?? '' }])];
+  });
+  const surfaces = toutes.flatMap((l) => (l.traitement?.surface == null ? (l.action.mots?.surface ?? []) : (lireNombre(l.traitement.surface) ?? [])));
+  for (const q of quantitesDites(phrase, noms)) {
+    const reprise = estSurface(q)
+      ? surfaces.some((s) => memeQuantite({ valeur: s, unite: 'm²' }, q))
+      : doses.some((x) => memeQuantite(x, q) || (x.valeur === q.valeur && (q.unite.includes(' ') || x.unite === '')));
+    if (reprise || q.dans === true) lecture.etendue(q.debut, q.fin);
+    if (q.dans === true) lecture.motsSeuls(['eau']);
+  }
+  for (const x of dosesSansUnite(phrase, noms)) if (doses.some((y) => y.valeur === x.valeur)) lecture.etendue(x.debut, x.fin);
+  // Une partie de la surface : elle est déjà demandée sur la ligne.
+  for (const x of partiesDites(phrase)) lecture.etendue(x.debut, x.fin);
+
+  // Motif et opérateur.
+  for (const l of toutes) {
+    for (const texte of [l.traitement?.cible, l.action.mots?.cible, l.traitement?.operateur, l.action.mots?.operateur, l.traitement === null ? l.action.mots?.produit : null]) {
+      if (texte != null && lecture.nom(texte).length === 0) lecture.meilleure(texte, proches);
     }
-    return d.bib.zones.get(zoneId) === nom;
+    if (l.action.type !== 'traiter') autreGeste(lecture, l);
+  }
+
+  // Culture et lieu, dans la partie de phrase de leur geste.
+  const enPlace = joursTraites(toutes.map((l) => ({ type: l.action.type, date: l.date })), aujourdhui).flatMap((j) => d.phyto?.cultures.get(j) ?? []);
+  const nomVariete = (id: string | null | undefined): string | undefined => d.bib.varietes.find((v) => v.id === id)?.nom;
+  const cultureDe = (l: Ligne): readonly string[] => {
+    const c = enPlace.find((x) => x.cibleId === l.cible);
+    return [l.action.dit.espece, l.action.dit.variete, d.bib.especes.find((e) => e.id === l.especeId)?.nom, nomVariete(l.varieteId), c?.espece, nomVariete(c?.varieteId)].flatMap((x) => (x == null || x === '' ? [] : [x]));
   };
+  const zonesLignes = (l: Ligne): readonly string[] => [...new Set([...(l.action.dit.zone === null ? [] : [l.action.dit.zone]), ...zonesDe(d, l.emplacementIds).flatMap((z) => avecParentes(d, z)).flatMap((z) => d.bib.zones.get(z) ?? [])])];
+  for (const l of toutes) {
+    for (const nom of cultureDe(l)) mention('lieu', `culture:${cleNom(nom)}`, lecture.nom(nom, duGeste(l)));
+    for (const nom of zonesLignes(l)) {
+      const ou = lecture.nom(nom, duGeste(l));
+      mention('lieu', `zone:${nom}`, ou);
+      if (ou.length === 0 && zoneEntendue(nom, phrase, nomsZones)) lecture.meilleure(nom);
+    }
+    for (const code of codesDe(d, l.emplacementIds)) lecture.nom(code);
+    if (l.traitement?.zoneChoisie === PARTOUT) lecture.motsSeuls(['partout', 'toutes', 'tous', 'toute']);
+    const { groupe } = l.action;
+    if (groupe?.planches.sorte === 'cote') lecture.motsSeuls([groupe.planches.cote, String(groupe.planches.nombre), 'cote', 'planche', 'rang']);
+    if (groupe?.planches.sorte === 'reste') lecture.motsSeuls(['reste', 'restant', 'restante', 'autre', 'planche', 'rang']);
+  }
+  if (contexte.ici === true) lecture.motsSeuls(['ici']);
+  for (const q of questions) lecture.nom(q);
+
+  const ecarts = new Map<string, Ecart>();
+  const ajouter = (cle: string, texte: string, ajouts: Ecart['ajouts'] = []): void => {
+    if (!ecarts.has(cle)) ecarts.set(cle, { cle, texte, ajouts });
+  };
+
+  // Les planches nommées : une planche oubliée est une planche sans délai.
   const codesDes = (ids: readonly string[]) => d.plantables.planches.filter((p) => ids.includes(p.id));
-  const reprises = codesDes([...contexte.arrivee, ...lignes].flatMap((l) => [...l.action.emplacementIds, ...l.emplacementIds]));
-  const cochees = codesDes(traitees.flatMap((l) => l.emplacementIds));
-  const dites = planchesDansPhrase(phrase, [...d.bib.zones.values()]);
+  const reprises = codesDes(toutes.flatMap((l) => [...l.action.emplacementIds, ...l.emplacementIds]));
+  const cochees = codesDes(traitees.flatMap(({ l }) => l.emplacementIds));
+  const dites = planchesDansPhrase(phrase, nomsZones);
   const exclues = dites.filter((p) => p.exclue === true);
-  for (const { numero, zone, exclue } of dites) {
-    const ici = (p: (typeof cochees)[number]): boolean => numeroPlanche(p.code) === numero && (zone === null || dansZone(p.zoneId, zone));
+  const estLa = (p: (typeof cochees)[number], numero: number, zone: string | null): boolean => numeroPlanche(p.code) === numero && (zone === null || avecParentes(d, p.zoneId).some((z) => d.bib.zones.get(z) === zone));
+  for (const { numero, zone, exclue, debut, fin } of dites) {
+    lecture.etendue(debut, fin);
+    if (exclue !== true) mention('lieu', `planche:${String(numero)}`, [debut]);
     const ou = `Planche ${String(numero)}${zone === null ? '' : ` de ${zone}`}`;
     if (exclue === true) {
-      if (cochees.some(ici)) ajouter(`sauf:${zone ?? ''}:${String(numero)}`, `${ou} : dite « sauf », mais comptée. Décochez-la avec « Corriger » si elle n’est pas traitée.`);
-    } else if (!reprises.some(ici) && !exclues.some((x) => x.numero === numero)) {
+      if (cochees.some((p) => estLa(p, numero, zone))) ajouter(`sauf:${zone ?? ''}:${String(numero)}`, `${ou} : dite « sauf », mais comptée. Décochez-la avec « Corriger ».`);
+    } else if (!reprises.some((p) => estLa(p, numero, zone)) && !exclues.some((x) => x.numero === numero)) {
       // Sans zone dite, celle des lignes ; plusieurs planches possibles : elle s'ajoute avec « Corriger ».
-      const zonesLignes = new Set(cochees.map((p) => p.zoneId));
-      const candidates = d.plantables.planches.filter((p) => ici(p) && (zone !== null || zonesLignes.has(p.zoneId)));
+      const zonesCochees = new Set(cochees.map((p) => p.zoneId));
+      const candidates = d.plantables.planches.filter((p) => estLa(p, numero, zone) && (zone !== null || zonesCochees.has(p.zoneId)));
       const [seule] = candidates;
-      const ajout = candidates.length === 1 && seule !== undefined ? { ajout: { sorte: 'planche' as const, id: seule.id, libelle: seule.code } } : {};
-      ajouter(`planche:${zone ?? ''}:${String(numero)}`, `${ou} : dite, et dans aucune ligne.${candidates.length === 1 ? '' : ' Ajoutez-la avec « Corriger » si elle est traitée.'}`, { ...ajout, lieuOuCulture: true });
+      ajouter(`planche:${zone ?? ''}:${String(numero)}`, `${ou} : dite, et dans aucune ligne.`, candidates.length === 1 && seule !== undefined ? [{ sorte: 'planche', id: seule.id, libelle: seule.code }] : []);
     }
   }
+
+  // « Planche 1 au Success 4 et planche 2 à la bouillie » : chaque produit avec ce qu'il touche.
+  const parProduit = lieuxParProduit(mentions);
+  for (const { l, montre } of traitees) {
+    const voisins = parProduit.get(montre?.produitId ?? '');
+    if (voisins === undefined) continue;
+    const siens = [...cultureDe(l).map((x) => `culture:${cleNom(x)}`), ...zonesLignes(l).map((x) => `zone:${x}`), ...codesDes(l.emplacementIds).map((p) => `planche:${String(numeroPlanche(p.code))}`)];
+    for (const sorte of ['culture:', 'zone:', 'planche:']) {
+      const permis = voisins.filter((v) => v.startsWith(sorte));
+      const en_trop = siens.filter((x) => x.startsWith(sorte) && mentions.some((m) => m.cle === x) && !permis.includes(x));
+      if (permis.length === 0 || en_trop.length === 0 || (sorte !== 'planche:' && siens.some((x) => permis.includes(x)))) continue;
+      const nom = produits.find((p) => p.id === montre?.produitId)?.nomCommercial ?? '';
+      const lieu = permis.map((x) => x.replace(':', ' ').replace(/^(?:zone|culture) /, '')).join(', ');
+      ajouter(`paire:${String(l.cle)}:${sorte}`, `${nom} : la phrase le dit pour ${lieu}, la ligne pour ${en_trop.map((x) => x.replace(':', ' ').replace(/^(?:zone|culture) /, '')).join(', ')}. Corrigez la ligne.`);
+    }
+  }
+
+  const retenus = new Set(traitees.map(({ montre }) => montre?.produitId));
+  for (const { texte, debut } of lecture.reste()) ajouter(`mot:${String(debut)}:${texte}`, `Pas compris : « ${texte} ».`, ajoutsPour(d, texte, enPlace, retenus));
   return [...ecarts.values()];
+}
+
+/** Ce qu'une ligne d'un autre geste explique : sa quantité, son compte de plants, le lieu du semis. */
+function autreGeste(lecture: Lecture, l: Ligne): void {
+  const { quantite, unite, plants, semis } = l.action;
+  const formes = { kg: [], botte: ['botte'], piece: ['piece'], barquette: ['barquette'] } as const;
+  if (quantite !== null && unite !== null && unite !== 'kg') lecture.motsSeuls([String(quantite), ...formes[unite]]);
+  if (plants !== undefined) lecture.motsSeuls([String(plants), 'plant']);
+  if (semis != null) lecture.motsSeuls(['place', 'direct', 'pepiniere', 'motte', 'plaque', 'godet', 'pleine', 'terre']);
+}
+
+/** Dans un morceau inexpliqué, ce que la ferme reconnaît : produit, culture ou zone, à ajouter d'un tap. */
+function ajoutsPour(d: DonneesDictee, texte: string, enPlace: readonly CultureEnPlace[], retenus: ReadonlySet<string | undefined>): Ecart['ajouts'] {
+  const mots = motsDe(texte).map(lemme);
+  const produits = (d.phyto?.produits ?? []).flatMap((p): Ecart['ajouts'] => {
+    const siens = motsDe(p.nomCommercial).map(lemme);
+    const dits = siens.filter((m) => m.length > 3 && mots.includes(m));
+    return !retenus.has(p.id) && dits.length > 0 && (dits.length > 1 || dits[0] === siens[0]) ? [{ sorte: 'produit', id: p.id, libelle: libelleProduit(p, d.phyto?.produits ?? []) }] : [];
+  });
+  const nomsZones = [...d.bib.zones.values()];
+  const zones = [...d.bib.zones].flatMap(([id, nom]): Ecart['ajouts'] => (zoneEntendue(nom, texte, nomsZones) ? [{ sorte: 'zone', id, libelle: nom }] : []));
+  // Entre homonymes de la ferme et de la bibliothèque : l'espèce en place.
+  const varietes = new Set(enPlace.flatMap((c) => c.varieteId ?? []));
+  const cultures = [...new Set(nomsNonRepris(texte, [], [...d.bib.especes.map((e) => e.nom), ...d.bib.varietes.filter((v) => varietes.has(v.id)).map((v) => v.nom)]))].flatMap((nom): Ecart['ajouts'] => {
+    const v = d.bib.varietes.find((x) => x.nom === nom && varietes.has(x.id));
+    const especeId = v?.especeId ?? enPlace.find((c) => cleNom(c.espece) === cleNom(nom))?.especeId ?? d.bib.especes.find((e) => e.nom === nom)?.id;
+    return especeId === undefined ? [] : [{ sorte: 'culture', id: especeId, varieteId: v?.id ?? null, libelle: nom }];
+  });
+  return [...produits, ...zones, ...cultures];
 }
 
 // ── Récolte permise ──────────────────────────────────────────────────────────────────────────

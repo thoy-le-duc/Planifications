@@ -24,7 +24,7 @@ import { preparerReponses, repondre } from './repondre.ts';
 import { QuestionIncomprise, ReponseQuestion, type ReponseAffichee } from './ReponseQuestion.tsx';
 import { LigneDictee } from './LigneDictee.tsx';
 import { QuestionPartage } from './LigneTraitement.tsx';
-import { ajouterOubli, autreCulture, choisirCulture, choisirZone, ecartsDe, eclater, joursTraites, nonRepris, preparerLignes, type Partage, type Repartitions } from './traitement.ts';
+import { ajouterOubli, autreCulture, choisirCulture, choisirZone, dater, ecartsDe, eclater, joursTraites, pasNote, preparerLignes, type Partage, type Repartitions } from './traitement.ts';
 import { ecouter, microDisponible, type Ecoute } from './micro.ts';
 import { DEJA_NOTEE, MESSAGES_ECHEC, MESSAGES_MICRO, NON_GARDEE, RIEN_COMPRIS } from './textes.ts';
 import './dicter.css';
@@ -233,7 +233,9 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       const jour = aujourdhui();
       const { questions = [], incompris = false } = r;
       const liste = await repondreA(questions, p);
-      const donnees = r.actions.length > 0 ? await lireDonnees(porte, fermeId, jour, joursTraites(r.actions, jour)) : null;
+      // T143b : le jour d'un traitement se lit dans la phrase, depuis le jour où elle a été dite.
+      const actions = dater(r.actions, p.texte, p.jour);
+      const donnees = actions.length > 0 ? await lireDonnees(porte, fermeId, jour, joursTraites(actions, jour)) : null;
       // Écran quitté pendant la réponse : la phrase repart à sa réouverture.
       if (!monte.current) return;
       if (liste.length > 0 || incompris) setReponses({ phrase: p, questions, liste, incompris });
@@ -246,7 +248,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       garder({ ...p, automatique: false });
       if (donnees !== null) {
         const cle = () => ++derniereCle.current;
-        const arrivee = preparerLignes(donnees, p.texte, r.actions.map((a) => ligneDe(a, cle())), jour, cle, p.ici?.id ?? null);
+        const arrivee = preparerLignes(donnees, p.texte, actions.map((a) => ligneDe(a, cle())), jour, cle, p.ici?.id ?? null);
         setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: arrivee, arrivee, repartitions: new Map(), verifies: new Set() });
       } else if (liste.length === 0 && !incompris) setMessage(RIEN_COMPRIS);
     } catch (erreur) {
@@ -351,11 +353,11 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   const partages = [...new Map(analyses.flatMap((a) => (a.traitement?.partage == null ? [] : [[a.traitement.partage.lot, a.traitement.partage] as const]))).values()];
   const partsDe = (p: Partage) => analyses.flatMap(({ traitement: t }) => (t?.partage?.lot === p.lot ? [{ nom: t.cultures.find((c) => c.cle === t.culture?.cibleId)?.libelle ?? 'Culture à choisir', dose: t.dose === '' ? '?' : `${t.dose} ${t.unite}` }] : []));
   const nonDits = useMemo(
-    () => (proposition === null ? [] : nonRepris(proposition.donnees, proposition.phrase.texte, proposition.arrivee)),
+    () => (proposition === null ? [] : pasNote(proposition.phrase.texte, proposition.arrivee)),
     [proposition],
   );
   const ecarts = useMemo(
-    () => (proposition === null ? [] : ecartsDe(proposition.donnees, proposition.phrase.texte, proposition.lignes, analyses.map((a) => a.traitement), { arrivee: proposition.arrivee, questions: reponses?.questions.flatMap((q) => Object.values(q.args)) ?? [], aujourdhui: proposition.jour }).filter((e) => !proposition.verifies.has(e.cle))),
+    () => (proposition === null ? [] : ecartsDe(proposition.donnees, proposition.phrase.texte, proposition.lignes, analyses.map((a) => a.traitement), { arrivee: proposition.arrivee, questions: reponses?.questions.flatMap((q) => Object.values(q.args)) ?? [], aujourdhui: proposition.jour, ici: proposition.phrase.ici !== null }).filter((e) => !proposition.verifies.has(e.cle))),
     [proposition, analyses, reponses],
   );
   const gestesDe = (l: Ligne) => ({
@@ -662,38 +664,42 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
         <section ref={section} data-testid="proposition" aria-label="Ce que j’ai compris" className="dicter-proposition">
           <h2>Ce que j’ai compris</h2>
           {nonDits.length > 0 && (
-            <p data-testid="dit-non-repris" role="status" className="dicter-message">
-              <strong>Dit, mais pas repris :</strong> {nonDits.join(', ')}. Corrigez les lignes, ou redites-le dans une autre phrase.
+            <p data-testid="pas-note" role="status" className="dicter-message">
+              <strong>Compris, mais pas noté :</strong> {nonDits.join(', ')}. Le registre n’a pas de champ pour l’eau de la bouillie.
             </p>
           )}
           {ecarts.length > 0 && (
             <div data-testid="a-verifier" role="status" className="dicter-partage dicter-partage-a-repondre">
               {ecarts.map((e) => (
                 <div key={e.cle} className="dicter-ecart">
-                  <p data-testid={e.lieuOuCulture === true ? 'dit-non-repris' : undefined}>{e.texte}</p>
-                  <div className="dicter-choix">
-                    {e.ajout !== undefined && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const { ajout } = e;
-                          if (ajout !== undefined) setProposition((x) => (x === null ? null : { ...x, lignes: ajouterOubli(x.donnees, x.phrase.texte, x.lignes, ajout, x.jour, () => ++derniereCle.current) }));
-                        }}
-                      >
-                        Ajouter {e.ajout.libelle}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProposition((x) => (x === null ? null : { ...x, verifies: new Set([...x.verifies, e.cle]) }));
-                      }}
-                    >
-                      {e.lieuOuCulture === true ? 'Ce n’est pas traité' : 'J’ai vérifié'}
-                    </button>
-                  </div>
+                  <p data-testid="dit-non-repris">{e.texte}</p>
+                  {e.ajouts.length > 0 && (
+                    <div className="dicter-choix">
+                      {e.ajouts.map((ajout) => (
+                        <button
+                          key={`${ajout.sorte} ${ajout.id}`}
+                          type="button"
+                          onClick={() => {
+                            setProposition((x) => (x === null ? null : { ...x, lignes: ajouterOubli(x.donnees, x.phrase.texte, x.lignes, ajout, x.jour, () => ++derniereCle.current) }));
+                          }}
+                        >
+                          Ajouter {ajout.libelle}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
+              {/* Un seul geste, quel que soit le nombre de morceaux. */}
+              <button
+                type="button"
+                className="dicter-bouton-fin"
+                onClick={() => {
+                  setProposition((x) => (x === null ? null : { ...x, verifies: new Set([...x.verifies, ...ecarts.map((e) => e.cle)]) }));
+                }}
+              >
+                J’ai relu, rien d’autre à noter
+              </button>
             </div>
           )}
           {partages.map((p) => (
@@ -796,7 +802,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
               </button>
             )}
             {bloquees > 0 && <p className="dicter-reste">{bloquees === 1 ? '1 ligne à corriger avant de valider' : `${String(bloquees)} lignes à corriger avant de valider`}</p>}
-            {ecarts.length > 0 && <p className="dicter-reste dicter-alerte">{ecarts.length === 1 ? '1 écart avec la phrase, à vérifier plus haut' : `${String(ecarts.length)} écarts avec la phrase, à vérifier plus haut`}</p>}
+            {ecarts.length > 0 && <p className="dicter-reste dicter-alerte">{'Une partie de la phrase est à relire, plus haut'}</p>}
             {bloquees === 0 && nbEcritures === 0 && <p className="dicter-reste">Rien à écrire : tout est déjà noté.</p>}
             {bloquees === 0 && nbAlertes > 0 && (
               <p data-testid="a-lire" className="dicter-reste dicter-alerte">
