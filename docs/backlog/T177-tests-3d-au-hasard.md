@@ -16,6 +16,6 @@
 
 ## Critères d'acceptation
 
-- [ ] Raccords : temps avant et après, mesurés en alternance ; même dessin.
-- [ ] Caméra : la panne est reproduite, ou sa cause prouvée ; un test rouge la montre, puis passe.
-- [ ] Aucune borne relevée, aucun test désactivé, morceau 3D sous son plafond.
+- [x] Raccords : temps avant et après, mesurés en alternance ; même dessin. (Sous Vitest : 19 à 21 ms avant, 11 à 12 ms après ; hors Vitest : environ 12 puis 8,5 ms ; 4 000 réseaux tirés au hasard, résultat identique.)
+- [x] Caméra : la panne est reproduite, ou sa cause prouvée ; un test rouge la montre, puis passe. (Reproduite 3 fois sur 3 sur la démo, processeur ralenti : même caméra immobile que dans la CI. Cause : un effet en retard, passé après le tap, effaçait la demande de recadrage.)
+- [x] Aucune borne relevée, aucun test désactivé, morceau 3D sous son plafond.
