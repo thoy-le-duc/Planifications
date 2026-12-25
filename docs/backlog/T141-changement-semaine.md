@@ -5,7 +5,11 @@
 - Écarté pour cet essai : l'herbe repeinte (S52 et S53 sont toutes deux en hiver).
 - **Surcoût réel de T130**, trouvé en cherchant : aux changements de saison, processeur ralenti ×4, 70 à 100 ms contre 30 à 55 avant (un seul passage). Herbe et plants pas encore séparés ; `repeindreHerbe` seul coûte 7,5 ms en médiane, 16 au pire.
 
-**Dépend de** : T130, T137. La branche `ticket/T141-changement-semaine`, sans commit, sert d'essai du 24 décembre : la reprendre.
+**Fait le 25 décembre (PR #376).** Critère 1 : l'essai écrit tâches longues et images quand il échoue. Critère 2 : l'herbe se repeint en 0,2 ms au lieu de 7,5. Sur la semaine entière, l'écart avec le code d'avant T130 ne se retrouve pas (64,5 et 64,4 ms en médiane, 96 mesures chacun, bruit de 40 à 90 ms).
+
+**Reste** : le critère 3. Le rouge est revenu le 25 décembre sur `main` 63bc8953 (run 51751348684, 158 ms pour 150), avant cette correction. Cause toujours inconnue : au prochain rouge, lire le relevé d'abord. Rien à coder avant.
+
+**Dépend de** : T130, T137.
 
 ## Critères d'acceptation
 

@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-25 (journée) — Import sans écran figé, finitions de la 3D (T139, T141, T131)
+
+- **Fait** : à l'import, rapprocher 100 cultures inconnues ne fige plus l'écran (0,09 s au lieu de 0,87 au pire, processeur ralenti ×4) (T139). Dans la 3D : « À prévoir » montre les planches marquées au-dessus du panneau, la barre de commandes n'est plus coupée sur ordinateur, la voiture du magasin ne disparaît plus (T131, points 1, 2 et 5) ; l'herbe change de saison sans calcul inutile (T141).
+- **Décidé** : T141 reste ouvert, la cause du rouge « changer de semaine » n'est pas connue ; l'essai écrit désormais ce qu'il faut pour la chercher. T131 garde ses points 3 (après T157), 6, 7 et 8 (critiques). Nouveau : T159, la liste complète des valeurs à l'import arrive plus tard qu'avant (1,5 à 1,7 s pour 100). Pour la boucle : un sous-dossier de travail par ticket, deux agents ont écrit dans le même fichier de journal.
+- **Bloquant** : aucune sauvegarde de production ne se fait, les réglages `SAUVEGARDE_*` manquent (étape 10 de `docs/mise-en-ligne.md`). T143b et T157 sont menés par une autre session.
+
 ## 2026-12-25 (matin) — Remplir les planches (T144), une relance permise
 
 - **Fait** : « J'ai 300 plants » : l'appli remplit les planches choisies, montre ce qui reste, « Planter à la suite » en 3D, et à la voix (T144). En production.
