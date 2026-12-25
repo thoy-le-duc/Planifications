@@ -67,7 +67,7 @@ export function contenuFiche(plan: Plan, plancheId: string, semaine: number, occ
 /**
  * La première semaine, à partir de `depuis`, où il reste de la place sur la planche, tous les jours
  * de la semaine, et combien (mètres ou pains) ; `null` : aucune dans la saison. `quantites` : ce que
- * chaque occupation prend (inconnu : toute la planche).
+ * chaque occupation prend (inconnu : toute la planche) ; `positions` : où, si c'est noté.
  */
 export function premierCreneau(
   plan: Plan,
@@ -75,12 +75,16 @@ export function premierCreneau(
   depuis: number,
   quantites: ReadonlyMap<string, number | null>,
   capacite: number,
+  positions: ReadonlyMap<string, number | null> = new Map(),
 ): { readonly semaine: number; readonly libre: number } | null {
   const ligne = lignePlanche(plan, plancheId);
   if (ligne === null) return null;
-  // T143 : la règle du cœur, la même qu'à la voix ; en centièmes (de mètre ou de pain). Le plan ne lit pas les positions.
+  // T143 : la règle du cœur, la même qu'à la voix ; en centièmes (de mètre ou de pain).
   const offert = centimetresOfferts(capacite);
-  const troncons = ligne.barres.map((b) => ({ debut: b.debutJour, fin: b.finJour, quantite: centimetresPris(quantites.get(b.occupationId) ?? capacite), position: null }));
+  const troncons = ligne.barres.map((b) => {
+    const position = positions.get(b.occupationId) ?? null;
+    return { debut: b.debutJour, fin: b.finJour, quantite: centimetresPris(quantites.get(b.occupationId) ?? capacite), position: position === null ? null : centimetresOfferts(position) };
+  });
   for (let semaine = depuis; semaine < plan.semaines.length; semaine += 1) {
     const { libre } = placeLibreEntiere(troncons, offert, 7 * semaine, 7 * semaine + 6);
     if (libre > 0) return { semaine, libre: libre / 100 };
