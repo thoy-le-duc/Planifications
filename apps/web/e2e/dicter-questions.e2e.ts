@@ -94,6 +94,8 @@ test(`grande ferme, CPU ×4 : réponse affichée en moins de ${String(BUDGET_REP
     await expect(page.getByTestId('reponse-phrase')).toBeVisible();
     temps.push(await page.evaluate(() => (window as unknown as { __reponseMs?: number }).__reponseMs ?? Number.NaN));
   }
+  // La première, posée dès l'ouverture pendant que l'appli prépare ses écrans : mesurée à part, dite, sans borne.
+  console.log(`T143, première réponse dès l’ouverture : ${(temps[0] ?? Number.NaN).toFixed(0)} ms (visé : ${String(BUDGET_REPONSE_MS)})`);
   console.log(`T143, réponses sur la grande ferme (ms) : ${temps.map((t) => t.toFixed(0)).join(', ')}`);
   expect([...temps].sort((a, b) => a - b)[2]).toBeLessThan(BUDGET_REPONSE_MS);
 });
