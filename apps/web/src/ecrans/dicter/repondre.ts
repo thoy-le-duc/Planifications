@@ -21,14 +21,13 @@ const MAILLON = 'e.id, e.date, e.horodatage, e.remplace_sorte, e.remplace_evenem
 const champ = (nom: string) => `CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.${nom}') END`;
 
 /**
- * Les saisies d'un type à des dates, et toutes les corrections et annulations de ce type (une chaîne peut
- * sortir de la période). Deux recherches indexées, comme dans ../aujourdhui/dar.ts ; paramètres : ferme, dates, deux fois.
+ * Les récoltes de la période, et toutes les corrections et annulations de récoltes (une chaîne peut en sortir).
+ * Deux recherches indexées, comme dans ../aujourdhui/dar.ts ; paramètres : ferme, dates, deux fois.
  */
-const duJournal = (type: 'recolte' | 'traitement', dates: string, colonnes: string, jointure = '') => `SELECT ${MAILLON}, ${colonnes} FROM evenement e ${JOINTURE_CULTURE} ${jointure}
-  WHERE e.ferme_id = ? AND e.type = '${type}' AND ${dates.replaceAll('DATE', 'e.date')}
-  UNION ALL
-  SELECT ${MAILLON}, ${colonnes} FROM evenement e ${JOINTURE_CULTURE} ${jointure}
-  WHERE e.remplace_evenement_id >= '' AND +e.ferme_id = ? AND +e.type = '${type}' AND NOT (${dates.replaceAll('DATE', '+e.date')})`;
+const RECOLTES = ['e.ferme_id = ? AND e.date', "e.remplace_evenement_id >= '' AND +e.ferme_id = ? AND +e.date NOT"]
+  .map((ou) => `SELECT ${MAILLON}, ${CULTURE}, ${champ('quantite')} AS quantite, ${champ('unite')} AS unite FROM evenement e ${JOINTURE_CULTURE}
+  WHERE ${ou} BETWEEN ? AND ? AND ${ou.startsWith('e.ferme') ? '' : '+'}e.type = 'recolte'`)
+  .join(' UNION ALL ');
 
 const SQL = {
   zones: 'SELECT id, nom, zone_parente_id FROM zone WHERE ferme_id = ? AND supprime_le IS NULL',
@@ -48,8 +47,11 @@ const SQL = {
     WHERE c.ferme_id = ? AND c.supprime_le IS NULL AND p.supprime_le IS NULL ORDER BY c.id`,
   realises: `SELECT e.id, e.serie_id, e.date, e.horodatage, e.remplace_sorte, e.remplace_evenement_id, ${champ('etape')} AS etape
     FROM evenement e WHERE e.serie_id IN (${DANS}) AND e.ferme_id = ? AND e.type IN ('realise', 'recolte')`,
-  recoltes: duJournal('recolte', 'DATE BETWEEN ? AND ?', `${CULTURE}, ${champ('quantite')} AS quantite, ${champ('unite')} AS unite`),
-  traitements: duJournal('traitement', 'DATE >= ?', `${CULTURE}, ${champ('produitPhytoId')} AS produit, ${champ('recolteAutoriseeLe')} AS autorisee, pr.nom_commercial AS nom_produit`, `LEFT JOIN produit_phyto pr ON pr.id = lower(${champ('produitPhytoId')}) AND ${DE_LA_FERME('pr')}`),
+  recoltes: RECOLTES,
+  /** Par l'index ferme_type : les traitements seuls. Chercher leurs corrections parmi toutes celles du journal coûtait 1,2 s à froid (grande ferme, CPU ×4). */
+  traitements: `SELECT ${MAILLON}, ${CULTURE}, ${champ('produitPhytoId')} AS produit, ${champ('recolteAutoriseeLe')} AS autorisee, pr.nom_commercial AS nom_produit
+    FROM evenement e ${JOINTURE_CULTURE} LEFT JOIN produit_phyto pr ON pr.id = lower(${champ('produitPhytoId')}) AND ${DE_LA_FERME('pr')}
+    WHERE e.ferme_id = ? AND e.type = 'traitement' AND (e.date >= ? OR e.remplace_evenement_id IS NOT NULL)`,
 } as const;
 
 function lecteurLocal(porte: PorteDonnees, fermeId: string, aujourdhui: string): LecteurOutils {
@@ -66,7 +68,7 @@ function lecteurLocal(porte: PorteDonnees, fermeId: string, aujourdhui: string):
     campagnes: () => lire(SQL.campagnes, [fermeId]),
     realises: (serieIds) => lire(SQL.realises, [JSON.stringify(serieIds), fermeId]),
     recoltes: ({ du, au }) => lire(SQL.recoltes, [fermeId, du, au, fermeId, du, au]),
-    traitements: (depuis) => lire(SQL.traitements, [fermeId, depuis, fermeId, depuis]),
+    traitements: (depuis) => lire(SQL.traitements, [fermeId, depuis]),
     // Les lignes de l'écran Aujourd'hui : mêmes requêtes, mêmes travaux.
     taches: () => lireJournee(porte, fermeId, aujourdhui, new Date()),
   };
@@ -75,7 +77,7 @@ function lecteurLocal(porte: PorteDonnees, fermeId: string, aujourdhui: string):
 export const repondre = (porte: PorteDonnees, fermeId: string, question: unknown, contexte: ContexteQuestion): Promise<ReponseOutil> => repondreAvec(lecteurLocal(porte, fermeId, contexte.aujourdhui), question, contexte);
 
 /**
- * Lit d'avance ce que les questions lisent (le plan, les occupations du jour, les traitements), pendant que la
+ * Lit d'avance ce que les questions lisent (le plan, les campagnes, les traitements ; pas les occupations, trop longues pour toute la ferme), pendant que la
  * phrase se dit : sur une grande ferme, la première réponse attendait 1,2 s que la base sorte du disque (CPU ×4). Rien
  * n'est gardé ici, la réponse relit tout : seule la base s'en souvient.
  */
@@ -83,7 +85,6 @@ export async function preparerReponses(porte: PorteDonnees, fermeId: string, auj
   const l = lecteurLocal(porte, fermeId, aujourdhui);
   try {
     await l.plan();
-    await l.occupations({ emplacementIds: null, du: aujourdhui, au: aujourdhui });
     await l.campagnes();
     await l.traitements(ajouterJours(aujourdhui as DateCalendaire, -(DAR_MAX_JOURS + 1)));
   } catch {
