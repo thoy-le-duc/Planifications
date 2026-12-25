@@ -47,6 +47,7 @@ import {
   type SemainePlan,
   type SorteConflit,
 } from './calculs.ts';
+import { barreAMarquer, culturesFinies, type CultureFinie } from './finies.ts';
 import { alerteRetard, attribuerPlaces, surtitreZone, zonesDuPlan, type AlerteRetard, type ZoneDuPlan } from './zones.ts';
 import { garderDates } from './dates-gardees.ts';
 import { debutPourInstantane, garderInstantanePlan, lireFermeMontree, lireInstantanePlan, stockageParDefaut, type StockageInstantane } from './instantane.ts';
@@ -100,6 +101,8 @@ const FormulaireSerie = lazy(chargerFormulaire);
 const EcranPlantation = lazy(() => import('../plantation/index.ts'));
 /** T157 : dater ou annuler un arrachage noté. */
 const ArrachageNote = lazy(() => import('./ArrachageNote.tsx').then((m) => ({ default: m.ArrachageNote })));
+/** T157 : la liste des cultures finies dont l'arrachage n'est pas noté. */
+const CulturesFinies = lazy(() => import('./CulturesFinies.tsx').then((m) => ({ default: m.CulturesFinies })));
 const SupprimerPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.SupprimerPlantation })));
 const GererPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.GererPlantation })));
 type ActionPlantation = 'corriger' | 'arracher' | 'annuler-arrachage' | 'dater-arrachage';
@@ -262,7 +265,7 @@ export function decoupe(barre: Pick<BarrePlan, 'debutJour' | 'finJour'>, dessous
   return `polygon(0 -2px, ${fenetres.map(({ de, a }) => `${px(de)} -2px, ${px(de)} ${bas}, ${px(a)} ${bas}, ${px(a)} -2px`).join(', ')}, 100% -2px, 100% ${bas}, 0 ${bas})`;
 }
 
-function Barre({ ligne, barre, dessous, surBarre }: { readonly ligne: LigneEmplacementPlan; readonly barre: BarrePlan; readonly dessous: readonly BarrePlan[]; readonly surBarre: ProprietesLigne['surBarre'] }) {
+function Barre({ ligne, barre, marquee, dessous, surBarre }: { readonly ligne: LigneEmplacementPlan; readonly barre: BarrePlan; readonly marquee: boolean; readonly dessous: readonly BarrePlan[]; readonly surBarre: ProprietesLigne['surBarre'] }) {
   const largeur = Math.max(PX_PAR_JOUR, (barre.finJour - barre.debutJour) * PX_PAR_JOUR);
   const fenetres = dessous.length === 0 ? null : decoupe(barre, dessous);
   const style: CSSProperties = { left: LARGEUR_ETIQUETTE + barre.debutJour * PX_PAR_JOUR, width: largeur, ...(fenetres === null ? {} : { clipPath: fenetres }) };
@@ -277,8 +280,8 @@ function Barre({ ligne, barre, dessous, surBarre }: { readonly ligne: LigneEmpla
       data-etat={barre.etat}
       data-famille={barre.cleFamille ?? ''}
       data-conflit={barre.enConflit ? 'oui' : undefined}
-      data-a-verifier={barre.aVerifier === true ? 'oui' : undefined}
-      className={`barre barre-${barre.etat} famille-${barre.cleFamille ?? 'neutre'}${barre.enConflit ? ' barre-conflit' : ''}${barre.aVerifier === true ? ' barre-a-verifier' : ''}${etroite ? ' barre-etroite' : ''}`}
+      data-a-verifier={marquee ? 'oui' : undefined}
+      className={`barre barre-${barre.etat} famille-${barre.cleFamille ?? 'neutre'}${barre.enConflit ? ' barre-conflit' : ''}${marquee ? ' barre-a-verifier' : ''}${etroite ? ' barre-etroite' : ''}`}
       style={style}
       aria-label={`${barre.libelle}, ${etat}${barre.enConflit ? ', en conflit' : ''}${barre.aVerifier === true ? ', peut-être encore en place' : ''}`}
       onClick={() => {
@@ -286,7 +289,7 @@ function Barre({ ligne, barre, dessous, surBarre }: { readonly ligne: LigneEmpla
       }}
     >
       {/* Un seul texte, sans nœud de plus : le défilement en dessine des centaines. */}
-      <span>{barre.aVerifier === true ? `${barre.libelle} ?` : barre.libelle}</span>
+      <span>{marquee ? `${barre.libelle} ?` : barre.libelle}</span>
     </button>
   );
 }
@@ -300,6 +303,7 @@ const Ligne = memo(function Ligne({ ligne, index, surBarre, surConflits }: Propr
       </div>
     );
   }
+  const marquee = barreAMarquer(ligne);
   const sortes = sortesDe(ligne.conflits);
   const enConflit = sortes.length > 0;
   const classe = `plan-ligne${enConflit ? ' plan-ligne-conflit' : ''}`;
@@ -337,7 +341,7 @@ const Ligne = memo(function Ligne({ ligne, index, surBarre, surConflits }: Propr
       )}
       {ligne.barres.map((b, i) => (
         // T11e : clé par position, le bouton d'une ligne réutilisée au défilement est mis à jour, pas recréé.
-        <Barre key={i} ligne={ligne} barre={b} dessous={i === 0 ? AUCUNE_BARRE : ligne.barres.slice(0, i)} surBarre={surBarre} />
+        <Barre key={i} ligne={ligne} barre={b} marquee={b === marquee} dessous={i === 0 ? AUCUNE_BARRE : ligne.barres.slice(0, i)} surBarre={surBarre} />
       ))}
     </div>
   );
@@ -594,6 +598,7 @@ function DetailConflits({ ligne, surFermer }: { readonly ligne: LigneEmplacement
 /** T28i : build de la démo en ligne (constante du build, éliminée en production) : l'éditeur et la 3D y invitent à essayer. */
 const DEMO = import.meta.env.MODE === 'demo';
 
+const AUCUNE_FINIE: readonly CultureFinie[] = [];
 const AUCUNE_SEMAINE: readonly SemainePlan[] = [];
 
 const LEGENDE: readonly (readonly [string, string])[] = [
@@ -627,7 +632,7 @@ const EnteteSemaines = memo(function EnteteSemaines({
 });
 
 /** `aVerifier` : planches de la saison qu'une culture finie occupe peut-être encore (T157). */
-const Legende = memo(function Legende({ aVerifier }: { readonly aVerifier: number }) {
+const Legende = memo(function Legende({ aVerifier }: { readonly aVerifier: boolean }) {
   return (
     <ul className="plan-legende" aria-label="Légende">
       {LEGENDE.map(([cle, nom]) => (
@@ -640,10 +645,10 @@ const Legende = memo(function Legende({ aVerifier }: { readonly aVerifier: numbe
         <i className="plan-legende-prevu" />
         Prévu
       </li>
-      {aVerifier > 0 && (
+      {aVerifier && (
         <li data-testid="legende-a-verifier">
           <i className="plan-legende-a-verifier" />
-          Peut-être encore occupée ({aVerifier})
+          Peut-être encore occupée
         </li>
       )}
     </ul>
@@ -711,6 +716,23 @@ const BandeZones = memo(function BandeZones({
         ))}
       </div>
     </div>
+  );
+});
+
+/**
+ * T157 : une seule ligne en tête de Planches, au lieu d'une alerte par planche : les cultures finies dont l'arrachage
+ * n'est pas noté, de la zone affichée s'il y en a, et de la ferme. Toucher ouvre la liste à cocher.
+ */
+const LigneFinies = memo(function LigneFinies({ finies, zone, compte, surOuvrir }: { readonly finies: readonly CultureFinie[]; readonly zone: string | null; readonly compte: boolean; readonly surOuvrir: () => void }) {
+  const ici = finies.filter((f) => f.zoneId === zone).length;
+  const n = ici > 0 ? ici : finies.length;
+  const s = n > 1 ? 's' : '';
+  const nom = ici > 0 && ici < finies.length ? finies.find((f) => f.zoneId === zone)?.zone : undefined;
+  return (
+    <button type="button" data-testid="cultures-finies" className="plan-finies" disabled={!compte} onClick={surOuvrir}>
+      <span>{compte ? `${nom === undefined ? '' : `${nom} : `}${String(n)} culture${s} finie${s}, arrachage pas noté` : 'Cultures finies, arrachage pas noté'}</span>
+      {compte && nom !== undefined && <small>{String(finies.length)} sur la ferme</small>}
+    </button>
   );
 });
 
@@ -807,6 +829,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   // T49 : « Planifier une première série » depuis Aujourd'hui : le formulaire s'ouvre à l'arrivée.
   const [formulaire, setFormulaire] = useState<DepartSerie | null>(() => (serieAuDepart && porte !== null ? { sorte: 'creation' } : null));
   const [plantation, setPlantation] = useState(false);
+  const [listeFinies, setListeFinies] = useState(false);
   const [aGerer, setAGerer] = useState<{ readonly plantationId: string; readonly action: ActionPlantation } | null>(null);
   const [annulable, setAnnulable] = useState<(SaisieSerieAnnulable & { readonly titre?: string; readonly numero: number }) | null>(null);
   const numeroAnnulable = useRef(0);
@@ -1168,6 +1191,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     },
     [porte, fermeId, aujourdhui],
   );
+  const ouvrirFinies = useCallback(() => {
+    setListeFinies(true);
+  }, []);
+  const fermerFinies = useCallback(() => {
+    setListeFinies(false);
+  }, []);
   const nouvelleSerie = useCallback(() => {
     setFormulaire({ sorte: 'creation', ...(saisonId === null ? {} : { saisonId }) });
   }, [saisonId]);
@@ -1320,7 +1349,8 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const sur = lu?.complet === true && lu.provisoire !== true;
   // Plan complet seulement (comme le surtitre) : la carte ne change pas à l'arrivée de la suite.
   const alerte = useMemo(() => (plan === null || !sur ? null : alerteRetard(plan.lignes, jour)), [plan, sur, jour]);
-  const planchesAVerifier = useMemo(() => (plan === null || !sur ? 0 : plan.lignes.filter((l) => l.sorte === 'emplacement' && (l.encore !== undefined || l.barres.some((b) => b.aVerifier === true))).length), [plan, sur]);
+  // Montrée dès l'instantané ou les dernières dates connues (elle ne pousse pas le plan sous le doigt) ; comptée une fois le journal lu.
+  const finies = useMemo(() => (plan === null ? AUCUNE_FINIE : culturesFinies(plan.lignes)), [plan]);
   const zoneVue = Math.max(0, zonesPlan?.zoneDeLigne[vue.premiere] ?? 0);
   const indexTouchee = touchee === null ? -1 : (zonesPlan?.zones.findIndex((z) => z.id === touchee.zoneId) ?? -1);
   const zoneActive = indexTouchee >= 0 ? indexTouchee : zoneVue;
@@ -1448,6 +1478,14 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       {!en3d && zonesPlan !== null && zonesPlan.zones.length > 0 && (
         <BandeZones zones={zonesPlan.zones} actif={Math.min(zoneActive, zonesPlan.zones.length - 1)} complet={lu?.complet === true} surPuce={allerAZone} />
       )}
+      {!en3d && finies.length > 0 && (
+        <LigneFinies
+          finies={finies}
+          zone={zonesPlan?.zones[Math.min(zoneActive, zonesPlan.zones.length - 1)]?.id ?? null}
+          compte={sur && !lectureSeule}
+          surOuvrir={ouvrirFinies}
+        />
+      )}
       <div className="plan-outils">
         <label htmlFor={idSaison}>Saison</label>
         <select
@@ -1554,7 +1592,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       </div>
       {!en3d && (
         <div className="plan-bas">
-          <Legende aVerifier={planchesAVerifier} />
+          <Legende aVerifier={finies.length > 0} />
           {/* T142 : hors de la barre d'outils, qui tient sur une ligne au téléphone (T50) ; dedans sous 380 px, où elle en prend deux. */}
           <button
             type="button"
@@ -1569,6 +1607,28 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       {!en3d && alerte !== null && <CarteAlerte alerte={alerte} aujourdhui={jour} surOuvrir={surAlerte} />}
       {detailMontre?.sorte === 'serie' && <DetailSerie ligne={detailMontre.ligne} barre={detailMontre.barre} aujourdhui={jour} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} surGerer={lectureSeule ? null : gerer} arrachage={arrachage} confirmerSuppression={confirmerSuppression} />}
       {detailMontre?.sorte === 'conflits' && <DetailConflits ligne={detailMontre.ligne} surFermer={fermerDetail} />}
+      {listeFinies && porte !== null && !lectureSeule && (
+        <Feuille titre="Cultures finies, arrachage pas noté" surFermer={fermerFinies}>
+          <Suspense fallback={null}>
+            <CulturesFinies
+              porte={porte}
+              fermeId={fermeId}
+              aujourdhui={aujourdhui()}
+              finies={finies}
+              zoneId={zonesPlan?.zones[zoneActive]?.id ?? null}
+              surNote={(note) => {
+                fermerFinies();
+                if (note === null) setEchecAnnulation({ titre: 'Déjà noté', texte: 'Ces arrachages l’étaient déjà : rien n’a été ajouté.' });
+                else {
+                  setEchecAnnulation(null);
+                  numeroAnnulable.current++;
+                  setAnnulable({ ...note, numero: numeroAnnulable.current });
+                }
+              }}
+            />
+          </Suspense>
+        </Feuille>
+      )}
       {formulaire !== null && porte !== null && (
         <Suspense fallback={null}>
           <FormulaireSerie porte={porte} fermeId={fermeId} depart={formulaire} aujourdhui={() => jour} surFermer={fermerFormulaire} surEnregistree={surEnregistree} />

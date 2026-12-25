@@ -24,7 +24,7 @@ export interface ArrachageNote {
 const contexte = (porte: PorteDonnees, fermeId: string, aujourdhui: string): ContexteEcriture => ({ porte, fermeId, aujourdhui });
 
 /** L'écriture d'un réalisé ne regarde que la série et la planche. */
-const cultureDe = ({ serieId, plancheId, code, libelle }: PlancheDeSerie): Culture => ({
+export const cultureArrachee = (serieId: string, libelle: string, planches: readonly { readonly id: string; readonly code: string }[]): Culture => ({
   cible: { sorte: 'serie', serieId: serieId as Id<'Serie'> },
   cibleId: serieId,
   especeId: '',
@@ -33,7 +33,7 @@ const cultureDe = ({ serieId, plancheId, code, libelle }: PlancheDeSerie): Cultu
   variete: null,
   unite: 'kg',
   famille: null,
-  emplacements: [{ id: plancheId as Id<'Emplacement'>, code, zone: '' }],
+  emplacements: planches.map(({ id, code }) => ({ id: id as Id<'Emplacement'>, code, zone: '' })),
 });
 
 async function defaire(ctx: ContexteEcriture, id: string): Promise<string | null> {
@@ -51,7 +51,7 @@ async function defaire(ctx: ContexteEcriture, id: string): Promise<string | null
 export async function arracherPlanche(porte: PorteDonnees, fermeId: string, aujourdhui: string, p: PlancheDeSerie): Promise<ArrachageNote | null> {
   const ctx = contexte(porte, fermeId, aujourdhui);
   try {
-    const id = await marquerFait(ctx, cultureDe(p), 'arrachage');
+    const id = await marquerFait(ctx, cultureArrachee(p.serieId, p.libelle, [{ id: p.plancheId, code: p.code }]), 'arrachage');
     return { titre: 'Arrachage noté', texte: `${p.libelle} · ${p.code} · aujourd’hui`, annuler: () => defaire(ctx, id) };
   } catch (e) {
     if (e instanceof DejaFait) return null;

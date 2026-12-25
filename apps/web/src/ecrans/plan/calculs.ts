@@ -216,6 +216,8 @@ export interface LigneEmplacementPlan {
   readonly conflits: readonly ConflitPlan[];
   /** T157 : une culture finie avant la saison affichée (donc sans barre), et peut-être encore là. */
   readonly encore?: BarrePlan;
+  /** T157 : les autres dans ce cas, plus anciennes : à noter avec elle, dans la liste des cultures finies. */
+  readonly encoreAussi?: readonly BarrePlan[];
 }
 
 export type LignePlan = LigneZonePlan | LigneEmplacementPlan;
@@ -716,6 +718,7 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
 
     const barres: BarrePlan[] = [];
     let encore: BarrePlan | undefined;
+    const encoreAussi: BarrePlan[] = [];
     for (let i = 0; i < occupations.length; i++) {
       const o = occupations[i];
       const ligne = siennes[i];
@@ -747,7 +750,10 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
         ...(o.occupant.sorte === 'serie' && (du !== o.prevuDu || au !== o.prevuAu) ? { prevu: { du: o.prevuDu, au: o.prevuAu } } : {}),
       };
       if (dansLaSaison) barres.push(barre);
-      else if (encore === undefined || (encore.au ?? '') < (barre.au ?? '')) encore = barre;
+      else if (encore === undefined || (encore.au ?? '') < (barre.au ?? '')) {
+        if (encore !== undefined) encoreAussi.push(encore);
+        encore = barre;
+      } else encoreAussi.push(barre);
     }
     barres.sort((a, b) => a.debutJour - b.debutJour || (a.occupationId < b.occupationId ? -1 : a.occupationId > b.occupationId ? 1 : 0));
     return {
@@ -763,6 +769,7 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
       barres,
       conflits,
       ...(encore === undefined ? {} : { encore }),
+      ...(encoreAussi.length === 0 ? {} : { encoreAussi }),
     };
   }
 

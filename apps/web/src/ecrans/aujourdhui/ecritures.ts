@@ -86,7 +86,7 @@ const SQL_STOCK_CHAINE = `WITH RECURSIVE
  * Prépare l'événement et le vérifie par les règles du serveur. T13j : pour un « Fait », la porte
  * rend aussi la vérification « déjà fait » (`verification`), à passer à l'écriture.
  */
-function evenement(porte: PorteDonnees, saisie: SaisieEvenement): EvenementPrepare {
+export function evenementVerifie(porte: PorteDonnees, saisie: SaisieEvenement): EvenementPrepare {
   const e = porte.preparerSaisie(saisie);
   const r = validerSaisie(e.ligne);
   if (!r.ok) throw new SaisieRefusee(r.erreur.message);
@@ -172,7 +172,7 @@ export function marquerFait(ctx: ContexteEcriture, culture: Culture, etape: Etap
 
 export function preparerFait(ctx: ContexteEcriture, culture: Culture, etape: EtapeRealisee): SaisiePreparee {
   const detail: DetailRealise = { etape, quantiteReelle: null };
-  const e = evenement(ctx.porte, {
+  const e = evenementVerifie(ctx.porte, {
     type: 'realise',
     date: ctx.aujourdhui as DateCalendaire,
     source: ctx.source ?? 'tap',
@@ -220,7 +220,7 @@ export function marquerTravailFait(ctx: ContexteEcriture, culture: Culture, trav
 }
 
 export function preparerTravailFait(ctx: ContexteEcriture, culture: Culture, travail: TravailPrevu, datePrevue: DateCalendaire): SaisiePreparee {
-  const e = evenement(ctx.porte, {
+  const e = evenementVerifie(ctx.porte, {
     type: 'intervention',
     date: ctx.aujourdhui as DateCalendaire,
     source: ctx.source ?? 'tap',
@@ -246,7 +246,7 @@ export async function noterRecolte(ctx: ContexteEcriture, culture: Culture, quan
 /** `crees` : articles déjà créés par le même lot (deux récoltes d'une même culture nouvelle en stock n'en font qu'un). */
 export async function preparerRecolte(ctx: ContexteEcriture, culture: Culture, quantite: number, unite: UniteRecolte, note: string | null, crees = new Map<string, string>()): Promise<SaisiePreparee> {
   const detail: DetailRecolte = { quantite, unite, categorie: null };
-  const e = evenement(ctx.porte, {
+  const e = evenementVerifie(ctx.porte, {
     type: 'recolte',
     date: ctx.aujourdhui as DateCalendaire,
     source: ctx.source ?? 'tap',
@@ -391,7 +391,7 @@ export async function preparerAnnulation(ctx: ContexteEcriture, ev: EvenementLu)
   const vise = tete === ev.id ? ev : tete === null ? null : await evenementDuJournal(ctx, tete);
   if (vise === null) throw new SaisiePlusEnVigueur('cette saisie n’est plus en vigueur sur ce téléphone');
   const saisie = await remplacement(ctx, vise, 'annulation', vise.date);
-  const e = evenement(ctx.porte, saisie);
+  const e = evenementVerifie(ctx.porte, saisie);
   const stock = await mouvementDuRemplacement(ctx, vise, 'annulation', e.id);
   return { id: e.id, culture: saisie.culture, remplace: true, ordres: [...stock.articles, e.ordre, ...stock.mouvements], verification: encoreEnVigueur(ctx, vise) };
 }
@@ -402,7 +402,7 @@ export async function preparerAnnulation(ctx: ContexteEcriture, ev: EvenementLu)
  */
 export async function changerDate(ctx: ContexteEcriture, ev: EvenementLu, date: string): Promise<Id<'Evenement'>> {
   const saisie = await remplacement(ctx, ev, 'correction', date);
-  const e = evenement(ctx.porte, saisie);
+  const e = evenementVerifie(ctx.porte, saisie);
   const stock = await mouvementDuRemplacement(ctx, ev, 'correction', e.id);
   await ecrireSaisie(ctx, saisie.culture, true, [...stock.articles, e.ordre, ...stock.mouvements], encoreEnVigueur(ctx, ev));
   return e.id;
