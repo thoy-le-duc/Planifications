@@ -8,7 +8,7 @@
  *   ('lecture' | 'ecriture'), `executer` (fonction pure : ni réseau, ni base, ni horloge).
  *   Cette livraison : les cinq questions de NOMS_QUESTIONS, toutes en lecture. Entrées, toutes
  *   facultatives sauf mention : place_libre {zone, planche, quand} ; ce_qu_il_y_a {zone, planche,
- *   culture} ; a_faire {zone, quand} ; total_recolte {culture, quand} ; recolte_possible {culture,
+ *   culture, quand} ; a_faire {zone, quand} ; total_recolte {culture, zone, planche, quand} ; recolte_possible {culture,
  *   zone, planche, quand}. Des MOTS seulement : jamais d'identifiant, de ferme ni de date calculée.
  *
  * periodeDite(quand, aujourdhui) → {du, au} (bornes comprises) | null si la phrase ne se lit pas.

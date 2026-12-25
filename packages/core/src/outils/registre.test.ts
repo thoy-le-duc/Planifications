@@ -38,9 +38,9 @@ describe('T143 : registre unique', () => {
     const entrees = Object.fromEntries(m.OUTILS.map((o) => [o.nom, Object.keys(o.entree.properties).sort()]));
     expect(entrees).toMatchObject({
       place_libre: ['planche', 'quand', 'zone'],
-      ce_qu_il_y_a: ['culture', 'planche', 'zone'],
+      ce_qu_il_y_a: ['culture', 'planche', 'quand', 'zone'],
       a_faire: ['quand', 'zone'],
-      total_recolte: ['culture', 'quand'],
+      total_recolte: ['culture', 'planche', 'quand', 'zone'],
       recolte_possible: ['culture', 'planche', 'quand', 'zone'],
     });
   });
