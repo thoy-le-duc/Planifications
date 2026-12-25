@@ -20,13 +20,20 @@ export { tachesDeLaPeriode } from './taches.ts';
 export type { DonneesOutils } from './reponses.ts';
 
 export interface Outil extends FicheOutil {
+  readonly nom: NomQuestion;
   /** Pure : ni réseau, ni base, ni horloge. */
   readonly executer: (demande: Demande, donnees: DonneesOutils, contexte: ContexteOutil) => ReponseOutil;
 }
 
 const CALCULS: Readonly<Record<NomQuestion, Outil['executer']>> = { place_libre: placeLibreDite, ce_qu_il_y_a: ceQuIlYA, a_faire: aFaire, total_recolte: totalRecolte, recolte_possible: recolteDite };
 
-export const OUTILS: readonly Outil[] = CATALOGUE.map((f) => ({ ...f, executer: CALCULS[f.nom] }));
+const estQuestion = (nom: FicheOutil['nom']): nom is NomQuestion => Object.hasOwn(CALCULS, nom);
+
+/** Les outils de lecture, avec leur calcul. Ceux qui écrivent (T143b) n'en ont pas : ils passent par l'écran « Dicter ». */
+export const OUTILS: readonly Outil[] = CATALOGUE.flatMap((f) => {
+  const { nom } = f;
+  return estQuestion(nom) ? [{ ...f, nom, executer: CALCULS[nom] }] : [];
+});
 
 const ids = (lignes: readonly LigneOutil[], colonne: string): readonly string[] => [...new Set(lignes.map((l) => texte(l[colonne])).filter((id) => id !== ''))];
 

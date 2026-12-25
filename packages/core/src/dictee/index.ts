@@ -7,10 +7,11 @@
 import { designes, motsDe } from './noms.ts';
 import { dateAvecAnnee, datePlantee, groupeDit, nombreDiscordant, porte, repartirActions } from './plantations.ts';
 import { lireReponse } from './schema.ts';
-import type { ActionModele, ActionProposee, ContexteDictee, FermeDictee, ProblemeDictee, ResultatProposition } from './types.ts';
+import type { ActionModele, ActionProposee, ContexteDictee, FermeDictee, MotsDits, ProblemeDictee, ResultatProposition } from './types.ts';
 
 export { cleNom, designes, motsDe } from './noms.ts';
 export { lundiApres } from './dates.ts';
+export { nomsNonRepris, quantitesNonReprises, rapprocherNom, uniteDite, type Rapprochement } from './rapprochement.ts';
 export { PROBLEMES_CHOIX, porte, repartir, sorteGroupe, type CultureArrachee, type SorteGroupe } from './plantations.ts';
 export * from './types.ts';
 
@@ -61,7 +62,7 @@ function varieteDe(varietes: FermeDictee['varietes'], ferme: FermeDictee): Cultu
 function culture(a: ActionModele, ferme: FermeDictee): Culture {
   const espece = dit(a.espece);
   const variete = dit(a.variete);
-  if (espece === null && variete === null) return { especeId: null, varieteId: null, problemes: a.type === 'fait' ? [] : ['culture_manquante'] };
+  if (espece === null && variete === null) return { especeId: null, varieteId: null, problemes: a.type === 'fait' || a.type === 'traiter' ? [] : ['culture_manquante'] };
   if (espece !== null) {
     const especes = designes(espece, ferme.especes);
     const e = homonyme(especes.map((x) => x.id), ferme);
@@ -82,6 +83,26 @@ function culture(a: ActionModele, ferme: FermeDictee): Culture {
 function unRangParPlanche(c: Culture, ferme: FermeDictee): boolean {
   const applicables = ferme.itineraires.filter((i) => i.especeId === c.especeId && (i.varieteId === null || i.varieteId === c.varieteId));
   return applicables.length > 0 && applicables.every((i) => i.rangsParPlanche === 1);
+}
+
+/** T143b : les mots d'une saisie, tels que dits. */
+function motsDits(a: ActionModele): MotsDits {
+  // « 2 kilos » rendu comme une quantité récoltée : c'est la dose dite.
+  const enQuantite = a.type === 'traiter' && a.dose == null && a.quantite != null;
+  return {
+    produit: dit(a.produit),
+    dose: enQuantite ? (a.quantite ?? null) : (a.dose ?? null),
+    doseUnite: dit(a.doseUnite) ?? (enQuantite ? (a.unite ?? null) : null),
+    surface: a.surface ?? null,
+    cible: dit(a.cible),
+    operateur: dit(a.operateur),
+  };
+}
+
+/** Un autre geste avec un produit ou une dose dits (« désherbé au vinaigre ») : gardés, pour que l'écran le dise. */
+function motsEnPlus(a: ActionModele): { readonly mots?: MotsDits } {
+  const mots = motsDits(a);
+  return Object.values(mots).some((v) => v !== null) ? { mots } : {};
 }
 
 interface Lieu {
@@ -171,13 +192,13 @@ function verifierPlantation(a: ActionModele, c: Culture, ferme: FermeDictee, con
   return { action, aRepartir: lieuSur };
 }
 
-function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, contexte: ContexteDictee): ActionProposee {
+function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, contexte: ContexteDictee, perenne = false): ActionProposee {
   // T142 : « les 3 à droite », « le reste » : la zone d'abord ; les planches se comptent sur toute la phrase (`repartirActions`).
   const groupe = groupeDit(a);
   const ici = groupe === null ? contexte.ici : (ferme.emplacements.find((e) => e.id === contexte.ici)?.zoneId ?? contexte.ici);
-  const l = lieuDit(groupe === null ? a : { ...a, planches: null, rangs: null }, c, ferme, ici);
+  const l = lieuDit(groupe === null ? a : { ...a, planches: null, rangs: null }, c, ferme, ici, perenne);
   const zoneId = l.emplacements[0]?.zoneId;
-  const d = dateAvecAnnee(a, contexte.aujourdhui, a.type === 'recolter' || a.type === 'fait');
+  const d = dateAvecAnnee(a, contexte.aujourdhui, a.type === 'recolter' || a.type === 'fait' || a.type === 'traiter');
   const quantite = a.quantite ?? null;
   const problemes: ProblemeDictee[] = [...c.problemes];
   if (l.probleme !== null) problemes.push(l.probleme);
@@ -201,6 +222,31 @@ function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, context
     ...nombreDiscordant(a, new Set(l.emplacements.map((e) => e.id)).size),
     ...(groupe === null || groupe === 'incomplet' || zoneId === undefined || l.probleme !== null ? {} : { groupe: { zoneId, planches: groupe } }),
     ...(d.annee === null ? {} : { annee: d.annee }),
+    ...(a.type === 'traiter' ? {} : motsEnPlus(a)),
+  };
+}
+
+/**
+ * T143b — un traitement phyto. Sans lieu dit, la culture suffit : l'écran trouve où elle est en place. Sans
+ * culture dite, toutes celles du lieu. Produit, dose, unité et motif restent des mots : le téléphone les
+ * rapproche de ses fiches, le délai avant récolte n'est jamais lu ici.
+ */
+function verifierTraitement(a: ActionModele, c: Culture, ferme: FermeDictee, contexte: ContexteDictee): ActionProposee {
+  const perenne = ferme.especes.find((e) => e.id === c.especeId)?.perenne === true;
+  // Un jour déjà là, dit sans verbe (« soufre sur les fraises ce matin ») : c'est fait ; aucun jour, aucun verbe : à demander.
+  const temps = a.temps ?? (a.decalageJours != null && a.decalageJours <= 0 ? 'passe' : null);
+  const action = verifierAction({ ...a, temps }, c, ferme, contexte, perenne);
+  const mots = motsDits(a);
+  const sansLieu = action.problemes.includes('emplacement_manquant');
+  const problemes = action.problemes.filter((p) => p !== 'emplacement_manquant');
+  const nommees = (a.planches ?? []).some((p) => p.trim() !== '') || (a.rangs ?? []).length > 0 || action.groupe !== undefined;
+  return {
+    ...action,
+    // La quantité lue comme dose ne se dit pas deux fois.
+    ...(a.dose == null ? { quantite: null, unite: null } : {}),
+    problemes: sansLieu && c.especeId === null && c.problemes.length === 0 ? ['culture_manquante', ...problemes] : problemes,
+    mots,
+    ...(nommees ? { planchesNommees: true } : {}),
   };
 }
 
@@ -264,11 +310,22 @@ function verifierArrachage(a: ActionModele, c: Culture, ferme: FermeDictee, cont
  * planche, avec des problèmes qu'il connaît : la ligne se lit, et ne se valide pas telle quelle.
  */
 export function sansArrachage(actions: readonly ActionProposee[]): readonly ActionProposee[] {
-  return actions.map((a) =>
-    a.type !== 'arracher'
-      ? a
-      : { type: 'fait', dit: a.dit, especeId: null, varieteId: null, emplacementIds: [], date: a.date, quantite: null, unite: null, tache: 'arrachage', temps: a.temps ?? null, semis: null, problemes: ['culture_manquante', 'emplacement_manquant'] },
-  );
+  return actions.map((a) => (a.type !== 'arracher' ? a : enTravailBloque(a, 'arrachage')));
+}
+
+const enTravailBloque = (a: ActionProposee, tache: string): ActionProposee => ({
+  type: 'fait', dit: a.dit, especeId: null, varieteId: null, emplacementIds: [], date: a.date, quantite: null, unite: null, tache, temps: a.temps ?? null, semis: null, problemes: ['culture_manquante', 'emplacement_manquant'],
+});
+
+/** Les nouveaux gestes de T143b, et le travail dont un téléphone d'avant lit le nom. */
+const TACHES_SAISIES: Readonly<Partial<Record<ActionProposee['type'], string>>> = { traiter: 'traitement' };
+
+/** T143b : comme `sansArrachage`, pour un téléphone qui n'annonce pas 'saisies' : une ligne lisible et bloquée, jamais retirée. */
+export function sansSaisies(actions: readonly ActionProposee[]): readonly ActionProposee[] {
+  return actions.map((a) => {
+    const tache = TACHES_SAISIES[a.type];
+    return tache === undefined ? a : enTravailBloque(a, tache);
+  });
 }
 
 /** `brut` : le JSON du modèle, déjà analysé. Hors schéma : rejeté en entier. */
@@ -285,6 +342,8 @@ export function verifierProposition(brut: unknown, ferme: FermeDictee, contexte:
       if (!aRepartir) ignorees.add(action);
       return action;
     }
+    // Une pérenne se traite aussi sur ses rangs.
+    if (a.type === 'traiter') return verifierTraitement(a, c, c.especeId === null || ferme.especes.find((e) => e.id === c.especeId)?.perenne === true ? ferme : sansRangs, contexte);
     if (a.type !== 'planter' || ferme.especes.find((e) => e.id === c.especeId)?.perenne !== true) {
       return verifierAction(a, c, a.type === 'planter' && c.especeId === null ? ferme : sansRangs, contexte);
     }
