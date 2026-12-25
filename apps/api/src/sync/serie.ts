@@ -46,6 +46,7 @@ import {
   refusDuCoeur,
 } from './messages.ts';
 import type { Refus } from './motifs.ts';
+import { aucunesPositions, noterPosition, verifierPositionsFinDeLot, type SuiviPositions } from './position.ts';
 import { aucunHorsSol, changeDUnite, noterOccupation, PRECISION_PLACE_DE_PLANTATION, type SuiviHorsSol } from './hors-sol.ts';
 import { visibleParLaFerme, type TransactionDb } from './references.ts';
 import { TABLES_STRUCTURE } from './structure-lignes.ts';
@@ -119,8 +120,10 @@ export interface SeriesTouchees {
   readonly separees: Map<string, number>;
   /** T152 : gouttières et occupations à revoir (hors-sol.ts). */
   readonly horsSol: SuiviHorsSol;
+  /** T144 : occupations écrites avec leur position sur la planche, à revoir (position.ts). */
+  readonly positions: SuiviPositions;
 }
-export const aucuneTouchee = (): SeriesTouchees => ({ series: new Map(), plantations: new Map(), planchesRetirees: new Map(), separees: new Map(), horsSol: aucunHorsSol() });
+export const aucuneTouchee = (): SeriesTouchees => ({ series: new Map(), plantations: new Map(), planchesRetirees: new Map(), separees: new Map(), horsSol: aucunHorsSol(), positions: aucunesPositions() });
 
 type Ligne = Readonly<Record<string, unknown>>;
 
@@ -445,7 +448,10 @@ async function creer(
   }
   await historiser(tx, ctx, e.table, valeur.id, fermeId, auteurId, maintenant, 'creation', null);
   touchees[touchee.sorte].set(touchee.id, index);
-  if (e.table === 'occupation') noterOccupation(touchees.horsSol, ligne, null, ctx.jourServeur(), { index, fermeId });
+  if (e.table === 'occupation') {
+    noterOccupation(touchees.horsSol, ligne, null, ctx.jourServeur(), { index, fermeId });
+    noterPosition(touchees.positions, valeur.id, e.donnees, { index, fermeId });
+  }
   return null;
 }
 
@@ -595,7 +601,10 @@ async function modifier(
   const suppression = avant.supprime_le === null && valeur.supprimeLe !== null;
   await historiser(tx, ctx, e.table, valeur.id, fermeId, auteurId, maintenant, suppression ? 'suppression' : 'modification', existante.texte);
   touchees[touchee.sorte].set(touchee.id, index);
-  if (e.table === 'occupation') noterOccupation(touchees.horsSol, ligne, avant, ctx.jourServeur(), { index, fermeId });
+  if (e.table === 'occupation') {
+    noterOccupation(touchees.horsSol, ligne, avant, ctx.jourServeur(), { index, fermeId });
+    noterPosition(touchees.positions, valeur.id, e.donnees, { index, fermeId });
+  }
   if (suppression && e.table === 'occupation' && touchee.sorte === 'plantations') touchees.planchesRetirees.set(touchee.id, index);
   // Une occupation déplacée vers une autre série laisse l'ancienne à revérifier aussi.
   if (e.table === 'occupation' && typeof avant.serie_id === 'string') touchees.series.set(avant.serie_id, index);
@@ -729,7 +738,7 @@ export async function verifierFinDeLot(
       }
     }
   }
-  return verifierPlantationsFinDeLot(tx, touchees, fermes);
+  return (await verifierPlantationsFinDeLot(tx, touchees, fermes)) ?? verifierPositionsFinDeLot(tx, touchees.positions);
 }
 
 /**

@@ -4,7 +4,7 @@
  * contre celui qui demande : jamais plus de place qu'il n'y en a. Pur.
  */
 import { estDateValide, jourAbsolu, type DateCalendaire } from '../dates/index.ts';
-import type { Emplacement, Occupation } from '../domaine/index.ts';
+import type { Emplacement, Id, Occupation } from '../domaine/index.ts';
 import { periodeOccupation } from './occupations.ts';
 
 /** Ce qui occupe l'emplacement, du jour `debut` au jour `fin` non compris. */
@@ -101,24 +101,126 @@ export function presente(o: Occupation, periode: { readonly du: string; readonly
 export const enService = (e: Pick<Emplacement, 'supprimeLe' | 'actifDu' | 'actifAu'>, periode: { readonly du: string; readonly au: string }): boolean =>
   e.supprimeLe === null && e.actifDu <= periode.du && (e.actifAu === null || e.actifAu > periode.au);
 
+/** Ce qu'on lit d'un emplacement pour une période : sa capacité et les tronçons présents, ou pourquoi rien n'est sûr. */
+type PlaceLue = { readonly capacite: number; readonly troncons: readonly { readonly id: Id<'Occupation'>; readonly troncon: Troncon }[] } | { readonly inconnue: PlaceInconnue };
+
+const deLaPlanche = (emplacement: Emplacement, o: Occupation): boolean => o.emplacementId === emplacement.id && o.supprimeLe === null;
+
+function lirePlace(emplacement: Emplacement, occupations: readonly Occupation[], periode: { readonly du: string; readonly au: string }): PlaceLue {
+  const gouttiere = emplacement.sorte === 'gouttiere';
+  const capacite = gouttiere ? Math.floor(emplacement.nombrePains) : centimetresOfferts(emplacement.longueurM);
+  const troncons: { id: Id<'Occupation'>; troncon: Troncon }[] = [];
+  for (const o of occupations) {
+    if (!deLaPlanche(emplacement, o) || !presente(o, periode)) continue;
+    const troncon = tronconDe(o, gouttiere);
+    if (troncon === null) return { inconnue: gouttiere && o.place.unite === 'longueur' ? 'en_metres' : 'illisible' };
+    troncons.push({ id: o.id, troncon });
+  }
+  return !Number.isFinite(capacite) || capacite < 0 ? { inconnue: 'illisible' } : { capacite, troncons };
+}
+
+const libreDe = ({ capacite, troncons }: Exclude<PlaceLue, { readonly inconnue: unknown }>, periode: { readonly du: string; readonly au: string }): LibreEntier =>
+  placeLibreEntiere(troncons.map((t) => t.troncon), capacite, jourAbsolu(periode.du as DateCalendaire), jourAbsolu(periode.au as DateCalendaire));
+
 /** La place libre d'un emplacement tous les jours de la période (bornes comprises). Une quantité illisible : rien n'est dit libre. */
 export function placeLibre(emplacement: Emplacement, occupations: readonly Occupation[], periode: { readonly du: string; readonly au: string }): PlaceLibre {
-  const gouttiere = emplacement.sorte === 'gouttiere';
   const rendre = (r: LibreEntier, inconnue?: PlaceInconnue): PlaceLibre => ({
-    ...(gouttiere ? { unite: 'places' as const, libre: r.libre } : { unite: 'cm' as const, libreCm: r.libre, plusGrandTrouCm: r.plusGrandTrou }),
+    ...(emplacement.sorte === 'gouttiere' ? { unite: 'places' as const, libre: r.libre } : { unite: 'cm' as const, libreCm: r.libre, plusGrandTrouCm: r.plusGrandTrou }),
     ...(inconnue === undefined ? {} : { inconnue }),
     ...(r.superposees ? { superposees: true as const } : {}),
   });
   const rien: LibreEntier = { libre: 0, plusGrandTrou: 0, superposees: false };
   if (!enService(emplacement, periode)) return rendre(rien);
-  const siennes = occupations.filter((o) => o.emplacementId === emplacement.id && o.supprimeLe === null && presente(o, periode));
-  const capacite = gouttiere ? Math.floor(emplacement.nombrePains) : centimetresOfferts(emplacement.longueurM);
-  const troncons: Troncon[] = [];
-  for (const o of siennes) {
-    const t = tronconDe(o, gouttiere);
-    if (t === null) return rendre(rien, gouttiere && o.place.unite === 'longueur' ? 'en_metres' : 'illisible');
-    troncons.push(t);
+  const lue = lirePlace(emplacement, occupations, periode);
+  return 'inconnue' in lue ? rendre(rien, lue.inconnue) : rendre(libreDe(lue, periode));
+}
+
+// ── Où, sur la planche (T144) ────────────────────────────────────────────────────────────────
+
+/** Un morceau de planche, en centimètres depuis son début ; de pains sur une gouttière. */
+export interface Morceau {
+  readonly de: number;
+  readonly a: number;
+}
+
+/** Une culture et les morceaux qu'elle prend : un seul, sauf sans position quand aucun trou ne la contient. */
+export interface Rangee {
+  readonly id: Id<'Occupation'>;
+  readonly debut: number;
+  readonly fin: number;
+  /** Position notée ; sinon elle est supposée. */
+  readonly notee: boolean;
+  readonly morceaux: readonly Morceau[];
+}
+
+/** Ce qui reste entre des morceaux pris, dans l'ordre. */
+function entre(pris: readonly Morceau[], capacite: number): Morceau[] {
+  const libres: Morceau[] = [];
+  let bord = 0;
+  for (const m of [...pris].sort((x, y) => x.de - y.de)) {
+    if (m.de > bord) libres.push({ de: bord, a: m.de });
+    bord = Math.max(bord, m.a);
   }
-  if (!Number.isFinite(capacite) || capacite < 0) return rendre(rien, 'illisible');
-  return rendre(placeLibreEntiere(troncons, capacite, jourAbsolu(periode.du as DateCalendaire), jourAbsolu(periode.au as DateCalendaire)));
+  if (bord < capacite) libres.push({ de: bord, a: capacite });
+  return libres;
+}
+
+/** Les `n` premières unités de ces morceaux. */
+function premiers(libres: readonly Morceau[], n: number): Morceau[] {
+  let reste = n;
+  return libres.flatMap(({ de, a }) => {
+    const pris = Math.min(a - de, reste);
+    reste -= pris;
+    return pris > 0 ? [{ de, a: de + pris }] : [];
+  });
+}
+
+/**
+ * Où est chaque culture, comme la 3D les range : les places notées d'abord ; les autres de la plus ancienne à
+ * la plus récente, chacune dans le premier trou libre pendant tout son séjour (faute de trou, dans les restes).
+ */
+function ranger(troncons: readonly { readonly id: Id<'Occupation'>; readonly troncon: Troncon }[], capacite: number): readonly Rangee[] {
+  const notees: Rangee[] = [];
+  const autres: { readonly id: Id<'Occupation'>; readonly troncon: Troncon }[] = [];
+  for (const { id, troncon: t } of troncons) {
+    if (t.position !== null && t.position >= 0 && t.position + t.quantite <= capacite) notees.push({ id, debut: t.debut, fin: t.fin, notee: true, morceaux: [{ de: t.position, a: t.position + t.quantite }] });
+    else autres.push({ id, troncon: t });
+  }
+  const rangees = notees;
+  for (const { id, troncon: t } of autres.sort((x, y) => x.troncon.debut - y.troncon.debut || (x.id < y.id ? -1 : 1))) {
+    const libres = entre(rangees.filter((r) => r.debut < t.fin && t.debut < r.fin).flatMap((r) => r.morceaux), capacite);
+    const trou = libres.find((m) => m.a - m.de >= t.quantite);
+    rangees.push({ id, debut: t.debut, fin: t.fin, notee: false, morceaux: trou === undefined ? premiers(libres, t.quantite) : [{ de: trou.de, a: trou.de + t.quantite }] });
+  }
+  return rangees;
+}
+
+/** Toutes les cultures de l'emplacement, rangées ; celles qui ne se lisent pas n'y sont pas (`placeLibre` dit alors « rien »). */
+export function rangement(emplacement: Emplacement, occupations: readonly Occupation[]): readonly Rangee[] {
+  const gouttiere = emplacement.sorte === 'gouttiere';
+  const lus = occupations.flatMap((o) => {
+    const troncon = deLaPlanche(emplacement, o) ? tronconDe(o, gouttiere) : null;
+    return troncon === null ? [] : [{ id: o.id, troncon }];
+  });
+  return ranger(lus, gouttiere ? Math.floor(emplacement.nombrePains) : centimetresOfferts(emplacement.longueurM));
+}
+
+export interface MorceauxLibres {
+  readonly capacite: number;
+  readonly libres: readonly Morceau[];
+  /** Une culture présente n'a pas sa place notée : elle est supposée rangée depuis le début. */
+  readonly supposee: boolean;
+}
+
+/**
+ * Où est la place libre, tous les jours de la période (bornes comprises). Jamais plus que `placeLibre` : des
+ * cultures superposées comptent chacune en entier, les derniers morceaux ne sont alors pas offerts.
+ */
+export function morceauxLibres(emplacement: Emplacement, occupations: readonly Occupation[], periode: { readonly du: string; readonly au: string }): MorceauxLibres {
+  const lue = enService(emplacement, periode) ? lirePlace(emplacement, occupations, periode) : { inconnue: 'illisible' as const };
+  if ('inconnue' in lue) return { capacite: 0, libres: [], supposee: false };
+  const presentes = new Set(lue.troncons.map((t) => t.id));
+  const rangees = rangement(emplacement, occupations).filter((r) => presentes.has(r.id));
+  const libres = entre(rangees.flatMap((r) => r.morceaux), lue.capacite);
+  return { capacite: lue.capacite, libres: premiers(libres, libreDe(lue, periode).libre), supposee: rangees.some((r) => !r.notee) };
 }

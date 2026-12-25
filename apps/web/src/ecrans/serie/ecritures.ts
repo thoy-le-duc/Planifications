@@ -154,12 +154,13 @@ function ordreTrace(t: Pick<LigneEcrite, 'table' | 'id'>, valeurs: Readonly<Reco
 
 /** Place d'une occupation : des mètres sur une planche, des pains sur une gouttière (T51). */
 export type PlaceAEcrire =
-  | { readonly id: string; readonly unite: 'longueur'; readonly longueurM: number }
+  /** `positionM` (T144) : où elle commence sur la planche ; null : pas noté. */
+  | { readonly id: string; readonly unite: 'longueur'; readonly longueurM: number; readonly positionM?: number | null }
   | { readonly id: string; readonly unite: 'pains'; readonly pains: number };
 
 /** Colonnes de la place d'une occupation. */
-function colonnesPlace(e: PlaceAEcrire): { readonly longueur_m: number | null; readonly nombre_places: number | null } {
-  return e.unite === 'longueur' ? { longueur_m: e.longueurM, nombre_places: null } : { longueur_m: null, nombre_places: e.pains };
+function colonnesPlace(e: PlaceAEcrire): { readonly longueur_m: number | null; readonly nombre_places: number | null; readonly position_m: number | null } {
+  return e.unite === 'longueur' ? { longueur_m: e.longueurM, nombre_places: null, position_m: e.positionM ?? null } : { longueur_m: null, nombre_places: e.pains, position_m: null };
 }
 
 export interface SerieAEcrire {
@@ -207,7 +208,6 @@ function nouvelleOccupation(ctx: ContexteEcriture, id: string, serieId: string, 
     plantation_id: null,
     evenement_id: null,
     ...colonnesPlace(e),
-    position_m: null,
     prevu_du: d.miseEnPlace,
     prevu_au: d.finRecolte,
     reel_du: null,
@@ -274,7 +274,9 @@ export async function modifierSerie(ctx: ContexteEcriture, serieId: string, s: S
   const actives = avant.occupations.filter((o) => o.supprime_le === null);
   const gardees = new Set<string>();
   for (const e of s.emplacements) {
-    const existante = actives.find((o) => o.emplacement_id === e.id && !gardees.has(String(o.id)));
+    // Deux morceaux d'une même planche (T144) : chacun retrouve le sien, à sa place.
+    const libres = actives.filter((o) => o.emplacement_id === e.id && !gardees.has(String(o.id)));
+    const existante = libres.find((o) => (o.position_m ?? null) === colonnesPlace(e).position_m) ?? libres[0];
     if (existante === undefined) {
       const o = nouvelleOccupation(ctx, nouvelId(), serieId, e, s.dates, iso);
       occupationValide(o, lue, true);

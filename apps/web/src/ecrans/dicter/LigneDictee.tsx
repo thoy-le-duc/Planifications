@@ -3,6 +3,8 @@ import { useId, useState, type ReactNode } from 'react';
 import type { UniteRecolte } from '@planif/core';
 import { designes } from '@planif/core/dictee';
 import { comparerNoms, libelleDate } from '../serie/calculs.ts';
+import { ApercuRemplissage, ChampsDensite } from '../serie/ApercuRemplissage.tsx';
+import { lirePlants } from '../serie/remplissage.ts';
 import { ChampDate } from '../plantation/ChampDate.tsx';
 import { Codes } from '../plantation/Codes.tsx';
 import { estPlantation, jourDeSemaine, planchesPossibles, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
@@ -179,6 +181,8 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
   const enCorrection = ouverte || entamees.size > 0;
   const [saisie, setSaisie] = useState(ligne.quantite === null ? '' : String(ligne.quantite).replace('.', ','));
   const idQuantite = useId();
+  const [saisiePlants, setSaisiePlants] = useState(ligne.plants === null ? '' : String(ligne.plants));
+  const idPlants = useId();
   const a = (p: ReadonlySet<string>): boolean => analyse.problemes.some((x) => p.has(x));
   const plantation = estPlantation(donnees, ligne);
   const enPlace = type === 'planter' || type === 'semer';
@@ -256,6 +260,24 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
           if (id !== '') surChange({ varieteId: id === SANS_VARIETE ? null : id, aCorriger: sans('variete_inconnue') });
         }}
       />,
+    );
+  }
+  if (enPlace && ouverte) {
+    corrections.push(
+      <div key="plants" className="dicter-champ">
+        <label htmlFor={idPlants}>Nombre de plants (vide : planches entières)</label>
+        <input
+          id={idPlants}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          value={saisiePlants}
+          onChange={(e) => {
+            setSaisiePlants(e.target.value);
+            surChange({ plants: lirePlants(e.target.value) });
+          }}
+        />
+      </div>,
     );
   }
   if (enPlace && analyse.itineraires.length > 1 && ouverte) {
@@ -423,6 +445,39 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
           }}
         >
           Première semaine libre : {libelleDate(analyse.semaineLibre)} {analyse.semaineLibre.slice(0, 4)}
+        </button>
+      )}
+      {analyse.aRepartir !== undefined && (
+        <Question
+          choix={[
+            { cle: 'oui', libelle: `Planter ${analyse.aRepartir.plants} sur ${analyse.aRepartir.autres}` },
+            { cle: 'non', libelle: `Seulement ${analyse.aRepartir.couvertes}, déjà au plan` },
+          ]}
+          actif={ligne.plantsAilleurs === null ? null : ligne.plantsAilleurs ? 'oui' : 'non'}
+          surChoix={(r) => {
+            surChange({ plantsAilleurs: r === 'oui' });
+          }}
+        />
+      )}
+      {analyse.manqueDensite !== undefined && (
+        <ChampsDensite
+          manque={analyse.manqueDensite}
+          valeurs={ligne.densite}
+          surChange={(densite) => {
+            surChange({ densite });
+          }}
+        />
+      )}
+      {analyse.remplissage !== undefined && <ApercuRemplissage remplissage={analyse.remplissage} />}
+      {analyse.problemes.includes('plants_sans_place') && (
+        <button
+          type="button"
+          className="dicter-bouton-fin"
+          onClick={() => {
+            surChange({ manquantsAcceptes: analyse.remplissage?.manquants ?? null });
+          }}
+        >
+          Planter quand même
         </button>
       )}
       {analyse.problemes.includes('recolte_interdite') && (

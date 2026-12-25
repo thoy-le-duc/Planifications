@@ -9,6 +9,8 @@ const ACTIONS_MAX = 20;
 const TEXTE_MAX = 80;
 const LISTE_MAX = 40;
 const DECALAGE_MAX = 366;
+/** Le plafond d'une série (PLAFONDS_SERIE). */
+const PLANTS_MAX = 1_000_000;
 
 const texteCourt = (v: unknown): boolean => typeof v === 'string' && v.length <= TEXTE_MAX;
 const liste = (v: unknown, valide: (x: unknown) => boolean): boolean => Array.isArray(v) && v.length <= LISTE_MAX && v.every(valide);
@@ -31,6 +33,8 @@ const VALIDES: Readonly<Record<Exclude<keyof ActionModele, 'type'>, (v: unknown)
   cote: (v) => v === 'droite' || v === 'gauche',
   nombre: (v) => Number.isSafeInteger(v) && (v as number) >= 1,
   reste: (v) => typeof v === 'boolean',
+  // T144 : « j'ai 300 plants de tomates à mettre en E1 ».
+  plants: (v) => Number.isSafeInteger(v) && (v as number) >= 1 && (v as number) <= PLANTS_MAX,
   unite: (v) => UNITES.some((u) => u === v),
 };
 

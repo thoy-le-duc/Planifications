@@ -80,7 +80,7 @@ export const parametresAVenir = (fermeId: string, aujourdhui: string): string[] 
 /** Séries À VENIR d'un itinéraire, par mise en place. */
 const SQL_A_VENIR = `SELECT s.id, s.prevu_mise_en_place, e.nom AS nom_espece,
     (SELECT group_concat(code, ', ') FROM (
-      SELECT em.code AS code FROM occupation o JOIN emplacement em ON em.id = o.emplacement_id
+      SELECT DISTINCT em.code AS code FROM occupation o JOIN emplacement em ON em.id = o.emplacement_id
       WHERE o.serie_id = s.id AND o.supprime_le IS NULL ORDER BY em.code)) AS codes,
     (SELECT COUNT(*) FROM occupation o2 WHERE o2.serie_id = s.id AND o2.supprime_le IS NULL) AS nb_occupations
   FROM serie s

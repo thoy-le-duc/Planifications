@@ -24,20 +24,25 @@ import {
   libelleCulture,
   libelleDate,
   lireLongueur,
-  lirePains,
   lundiDe,
   modeDe,
   nombreLisible,
   objetJson,
+  planchesParId,
   semaineDe,
   type AlerteAffichee,
   type Bibliotheque,
+  type Calcul,
   type ChoixCulture,
   type PlancheLue,
   type Saisie,
 } from './calculs.ts';
 import { entreeAnnulable, lireBibliotheque, lireEtatSerie, lireVarieteDeSerie, requeteHistorique, type EtatSerie, type Modification } from './donnees.ts';
 import { SelecteurSemaine } from './SelecteurSemaine.tsx';
+import { ApercuRemplissage, ChampsDensite, type TexteDensite } from './ApercuRemplissage.tsx';
+import { ChoixGroupe } from './ChoixGroupe.tsx';
+import { lirePlantsNotes, noterPlants } from '@planif/core/remplissage';
+import { densiteManquante, lirePlants, manquantsEnClair, plantsANoter, plantsEnClair } from './remplissage.ts';
 import { phraseDUnite, type Converti } from '../hors-sol/convertir.ts';
 import { annulerEntree, creerSerie, defaireSerie, modifierSerie, SerieRefusee, supprimerSerieCreee, type ContexteEcriture, type PlaceAEcrire, type SerieAEcrire } from './ecritures.ts';
 
@@ -53,6 +58,8 @@ export type DepartSerie =
       readonly saisonId?: string;
       /** T119 : ce qui reste libre sur la planche (mètres ou pains), quand elle ne l'est qu'en partie. */
       readonly quantite?: number;
+      /** T144 : « Planter à la suite » : où commence ce qui reste (m). */
+      readonly positionM?: number;
     }
   | { readonly sorte: 'modification'; readonly serieId: string };
 
@@ -101,6 +108,16 @@ const ANCRES: readonly { readonly valeur: TypeAncreSerie; readonly libelle: stri
 ];
 
 const OPERATIONS: Readonly<Record<Modification['operation'], string>> = { creation: 'Création', modification: 'Modification', suppression: 'Suppression' };
+
+/** Une saisie de la densité manquante : un nombre positif, ou rien. */
+const nombreDit = (v: string | undefined): number | null => {
+  const n = lireLongueur(v ?? '');
+  return n !== null && n > 0 ? n : null;
+};
+const entierDit = (v: string | undefined): number | null => {
+  const n = nombreDit(v);
+  return n !== null && Number.isInteger(n) ? n : null;
+};
 
 const FOCALISABLES = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
@@ -156,7 +173,7 @@ function saisieInitiale(bib: Bibliotheque, depart: DepartSerie, etat: EtatSerie 
       semaine: semaineDe(String(s.ancre_date)),
       ancreGardee: ancreHorsLundi(s.ancre_date),
       // Mètres sur une planche ; pains sur une gouttière (T51).
-      emplacements: etat.occupations.filter((o) => o.supprime_le === null).map((o) => ({ id: String(o.emplacement_id), longueur: String(o.longueur_m ?? o.nombre_places ?? '') })),
+      emplacements: etat.occupations.filter((o) => o.supprime_le === null).map((o) => ({ id: String(o.emplacement_id), longueur: String(o.longueur_m ?? o.nombre_places ?? ''), positionM: typeof o.position_m === 'number' ? o.position_m : null })),
     };
   }
   const creation: Extract<DepartSerie, { sorte: 'creation' }> = depart.sorte === 'creation' ? depart : { sorte: 'creation' };
@@ -168,7 +185,7 @@ function saisieInitiale(bib: Bibliotheque, depart: DepartSerie, etat: EtatSerie 
     ancre: 'plantation',
     semaine: creation.semaine ?? semaineParDefaut(bib, jour, creation.saisonId),
     ancreGardee: null,
-    emplacements: planche === undefined ? [] : [{ id: planche.id, longueur: creation.quantite === undefined ? quantiteProposee(planche) : String(creation.quantite) }],
+    emplacements: planche === undefined ? [] : [{ id: planche.id, longueur: creation.quantite === undefined ? quantiteProposee(planche) : String(creation.quantite), positionM: creation.positionM ?? null }],
   };
 }
 
@@ -218,6 +235,7 @@ function Icone({ chemin, taille = 24 }: { readonly chemin: string; readonly tail
   );
 }
 
+const HAUT = 'M12 19V6M6 12l6-6 6 6';
 const CROIX = 'M6 6l12 12M18 6L6 18';
 const ALERTE = 'M12 9v4m0 4h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z';
 
@@ -285,6 +303,8 @@ function Confirmation({ titre, children, libelleConfirmer, surConfirmer, surReve
 // ── Formulaire ───────────────────────────────────────────────────────────────────────────────
 
 type Confirmer =
+  /** T144 : des plants qui ne rentrent pas. */
+  | { readonly sorte: 'manquants'; readonly manquants: number; readonly plantes: number }
   | { readonly sorte: 'rotation'; readonly alerte: AlerteAffichee }
   | { readonly sorte: 'historique'; readonly entree: Modification; readonly plusRecentes: number };
 
@@ -312,6 +332,9 @@ export function FormulaireSerie({
   const [historique, setHistorique] = useState<Modification[]>([]);
   const [varieteGardee, setVarieteGardee] = useState<string | null>(null);
   const [varieteRetiree, setVarieteRetiree] = useState<string | null>(null);
+  const [texteDensite, setTexteDensite] = useState<TexteDensite>({});
+  /** T144 : les groupes de planches, d'emblée sauf quand on vient d'une planche. */
+  const [groupes, setGroupes] = useState(depart.sorte === 'creation' && depart.emplacementId === undefined);
 
   const idTitre = useId();
   const idCulture = useId();
@@ -319,6 +342,7 @@ export function FormulaireSerie({
   const idAncre = useId();
   const idSemaine = useId();
   const idAjouter = useId();
+  const idPlants = useId();
   const idPlanches = useId();
   const idHistorique = useId();
   const champCulture = useRef<HTMLInputElement>(null);
@@ -381,7 +405,11 @@ export function FormulaireSerie({
   }, [pret]);
 
   const exclure = useMemo(() => new Set((etat?.occupations ?? []).map((o) => String(o.id))), [etat]);
-  const calcul = useMemo(() => (bib === null || saisie === null ? null : calculer({ bib, exclure }, saisie)), [bib, saisie, exclure]);
+  const complete = useMemo(
+    (): Saisie | null => (saisie === null ? null : { ...saisie, densite: { rangs: entierDit(texteDensite.rangs), ecartementCm: nombreDit(texteDensite.ecartement), plantsParPain: entierDit(texteDensite.plants_par_pain) } }),
+    [saisie, texteDensite],
+  );
+  const calcul = useMemo(() => (bib === null || complete === null ? null : calculer({ bib, exclure }, complete)), [bib, complete, exclure]);
   const cultures = useMemo(() => (bib === null ? [] : culturesDe(bib).filter((c) => varieteGardee === null || c.varieteId !== varieteGardee)), [bib, varieteGardee]);
   const trouvees = useMemo(() => chercherCultures(cultures, recherche), [cultures, recherche]);
   const cultureChoisie = saisie?.culture ?? null;
@@ -451,6 +479,35 @@ export function FormulaireSerie({
     changer((s) => (s.emplacements.some((e) => e.id === id) ? s : { ...s, emplacements: [...s.emplacements, { id, longueur: quantiteProposee(planche) }] }));
   }
 
+  /** T144 : un groupe s'ajoute dans l'ordre des codes ; un ordre changé à la main reste, le groupe vient à la suite. */
+  function ajouterGroupe(ids: readonly string[]): void {
+    if (bib === null) return;
+    const planches = planchesParId(bib);
+    const rangs = new Map(bib.planches.map((p, i) => [p.id, i]));
+    const rang = (id: string) => rangs.get(id) ?? Infinity;
+    const parCode = (a: { readonly id: string }, b: { readonly id: string }) => rang(a.id) - rang(b.id);
+    changer((s) => {
+      const deja = new Set(s.emplacements.map((e) => e.id));
+      const nouvelles = ids.flatMap((id) => {
+        const p = deja.has(id) ? undefined : planches.get(id);
+        return p === undefined ? [] : [{ id, longueur: quantiteProposee(p) }];
+      });
+      const enOrdre = s.emplacements.every((e, i) => i === 0 || rang(s.emplacements[i - 1]?.id ?? '') <= rang(e.id));
+      return { ...s, emplacements: enOrdre ? [...s.emplacements, ...nouvelles].sort(parCode) : [...s.emplacements, ...nouvelles.sort(parCode)] };
+    });
+  }
+  const retirerPlanche = (rang: number): void => {
+    changer((s) => ({ ...s, emplacements: s.emplacements.filter((_, i) => i !== rang) }));
+  };
+  const monter = (rang: number): void => {
+    changer((s) => {
+      const suite = [...s.emplacements];
+      const [montee] = suite.splice(rang, 1);
+      if (montee !== undefined) suite.splice(rang - 1, 0, montee);
+      return { ...s, emplacements: suite };
+    });
+  };
+
   // ── Écrire ─────────────────────────────────────────────────────────────────────────────────
 
   const ctx: ContexteEcriture = { porte, fermeId, maintenant };
@@ -468,7 +525,21 @@ export function FormulaireSerie({
     return rouge && famille !== undefined && objetJson(texte)?.famille === famille ? texte : null;
   }
 
-  function aEcrire(rotation: string | null | undefined): SerieAEcrire | null {
+  /** T144 : série rouverte, même itinéraire et mêmes places : ses plants dits valent encore. */
+  function placesInchangees(c: Calcul): boolean {
+    if (etat === null || String(etat.serie.itineraire_id) !== saisie?.itineraireId) return false;
+    const cle = (id: unknown, q: unknown) => `${String(id)}/${String(q)}`;
+    const avant = etat.occupations.filter((o) => o.supprime_le === null).map((o) => cle(o.emplacement_id, o.longueur_m ?? o.nombre_places)).sort();
+    return JSON.stringify(avant) === JSON.stringify(c.places.map((p) => cle(p.id, p.quantite)).sort());
+  }
+  /** T144 : les plants dits, ceux sans place et la densité tapée restent avec la série. */
+  function parametresAEcrire(texte: string, c: Calcul): string {
+    if (c.remplissage !== null && complete !== null) return noterPlants(texte, plantsANoter(c.remplissage, parametres, complete.densite ?? {}));
+    const notes = lirePlantsNotes(objetJson(typeof etat?.serie.parametres === 'string' ? etat.serie.parametres : null));
+    return notes === null || placesInchangees(c) ? texte : noterPlants(texte, { ...notes, nombre: null, sansPlace: 0 });
+  }
+
+  function aEcrire(rotation: string | null | undefined, calcul: Calcul | null): SerieAEcrire | null {
     if (saisie?.culture == null || calcul?.dates == null || calcul.ancreDate === null) return null;
     if (saisie.itineraireId === null || saisie.parametresTexte === null) return null;
     const existante = etat === null ? null : typeof etat.serie.saison_id === 'string' ? etat.serie.saison_id : null;
@@ -482,26 +553,37 @@ export function FormulaireSerie({
       especeId: saisie.culture.especeId,
       varieteId: saisie.culture.varieteId,
       itineraireId: saisie.itineraireId,
-      parametresTexte: saisie.parametresTexte,
+      parametresTexte: parametresAEcrire(saisie.parametresTexte, calcul),
       ancre: saisie.ancre,
       ancreDate: calcul.ancreDate,
       dates: calcul.dates,
-      emplacements: saisie.emplacements.map((e): PlaceAEcrire => {
-        const gouttiere = bib?.planches.find((p) => p.id === e.id)?.sorte === 'gouttiere';
-        return gouttiere ? { id: e.id, unite: 'pains', pains: lirePains(e.longueur) ?? 0 } : { id: e.id, unite: 'longueur', longueurM: lireLongueur(e.longueur) ?? 0 };
+      emplacements: calcul.places.map((p): PlaceAEcrire => {
+        const gouttiere = bib !== null && planchesParId(bib).get(p.id)?.sorte === 'gouttiere';
+        return gouttiere ? { id: p.id, unite: 'pains', pains: p.quantite } : { id: p.id, unite: 'longueur', longueurM: p.quantite, positionM: p.positionM };
       }),
       // T51 : une série en contenants porte ses plants calculés, pas de longueur.
-      taille: calcul.nombrePlants === null ? { unite: 'longueur', longueurM: calcul.longueurTotale } : { unite: 'plants', nombrePlants: calcul.nombrePlants },
+      taille: calcul.nombrePlants === null ? { unite: 'longueur', longueurM: calcul.longueurTotale } : { unite: 'plants', nombrePlants: placesInchangees(calcul) && typeof etat?.serie.nombre_plants === 'number' ? etat.serie.nombre_plants : calcul.nombrePlants },
       rotationAcceptee: rotation === undefined ? decisionEnCours() : rotation,
     };
   }
 
   async function ecrire(rotation: string | null | undefined): Promise<void> {
-    const s = aEcrire(rotation);
+    const s = aEcrire(rotation, calcul);
     if (s === null || saisie?.culture == null) return;
     const texte = libelleCulture(saisie.culture);
     setOccupe(true);
     try {
+      // T144 : une position s'écrit sur le plan d'aujourd'hui, pas sur celui de l'ouverture (synchro, autre onglet).
+      if (serieId === null && complete !== null && s.emplacements.some((e) => e.unite === 'longueur' && e.positionM != null)) {
+        const relue = await lireBibliotheque(porte, fermeId, jour);
+        const places = JSON.stringify(calculer({ bib: relue, exclure }, complete).places);
+        if (places !== JSON.stringify(calcul?.places)) {
+          setBib(relue);
+          setConfirmer(null);
+          setErreur('Le plan vient de changer sur ces planches : relis ce qui est prévu, puis enregistre.');
+          return;
+        }
+      }
       if (serieId === null) {
         const id = await creerSerie(ctx, s);
         surEnregistree?.({ texte, annuler: () => supprimerSerieCreee(ctx, id) });
@@ -519,8 +601,14 @@ export function FormulaireSerie({
     }
   }
 
-  function enregistrer(): void {
+  function enregistrer(manquantsAcceptes = false): void {
     if (calcul?.manque !== null || occupe) return;
+    const r = calcul.remplissage;
+    if (r !== null && r.manquants > 0 && !manquantsAcceptes) {
+      setConfirmer({ sorte: 'manquants', manquants: r.manquants, plantes: r.plants });
+      return;
+    }
+    setConfirmer(null);
     const rouge = calcul.alertes.find((a) => a.niveau === 'rouge');
     if (rouge === undefined) {
       void ecrire(undefined);
@@ -572,6 +660,10 @@ export function FormulaireSerie({
   const sorteProposee = contenants ? 'gouttiere' : 'planche';
   const lieu = contenants ? 'gouttière' : 'planche';
   const proposees = bib?.planches.filter((p) => p.sorte === sorteProposee && p.proposee && !choisies.has(p.id)) ?? [];
+  const possibles = useMemo(() => bib?.planches.filter((p) => p.sorte === sorteProposee && p.proposee) ?? [], [bib, sorteProposee]);
+  const notesPlants = creation ? null : lirePlantsNotes(parametres);
+  const rempli = creation && (calcul?.remplissage?.planches.length ?? 0) > 0 ? (calcul?.remplissage ?? null) : null;
+  const manqueDensite = creation && saisie !== null && lirePlants(saisie.plants) !== null && parametres !== null ? densiteManquante(parametres, {}) : [];
   const zonesProposees = [...new Set(proposees.map((p) => p.nomZone))];
 
   let corps: ReactNode;
@@ -721,48 +813,146 @@ export function FormulaireSerie({
           <span id={idPlanches} className="serie-etiquette">
             {contenants ? 'Gouttières' : 'Planches'}
           </span>
+          {creation && saisie.culture !== null && (
+            <>
+              <Etiquette htmlFor={idPlants}>Nombre de plants</Etiquette>
+              <input
+                id={idPlants}
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                enterKeyHint="done"
+                placeholder="Facultatif : 300"
+                className="serie-champ serie-plants"
+                value={saisie.plants ?? ''}
+                onChange={(e) => {
+                  const plants = e.target.value;
+                  changer((s) => ({ ...s, plants }));
+                }}
+              />
+              {manqueDensite.length > 0 && <ChampsDensite manque={manqueDensite} valeurs={texteDensite} surChange={setTexteDensite} />}
+              {groupes ? (
+                <ChoixGroupe
+                  porte={porte}
+                  fermeId={fermeId}
+                  jour={jour}
+                  bib={bib}
+                  possibles={possibles}
+                  choisies={[...choisies]}
+                  surChoisir={ajouterGroupe}
+                  surCocher={(id, coche) => {
+                    if (coche) ajouterGroupe([id]);
+                    else changer((s) => ({ ...s, emplacements: s.emplacements.filter((e) => e.id !== id) }));
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="serie-bouton-leger"
+                  onClick={() => {
+                    setGroupes(true);
+                  }}
+                >
+                  Prendre un groupe de {lieu}s
+                </button>
+              )}
+            </>
+          )}
+          {notesPlants?.nombre != null && (
+            <p data-testid="plants-notes" className={notesPlants.sansPlace > 0 ? 'apercu-supposees' : 'serie-aide'}>
+              {plantsEnClair(notesPlants.nombre)} dits à la plantation{notesPlants.sansPlace > 0 && ` ; ${plantsEnClair(notesPlants.sansPlace)} restés sans place`}.
+            </p>
+          )}
           {saisie.emplacements.length === 0 && <p className="serie-aide">Aucune {lieu} choisie.</p>}
-          <ul className="serie-planches">
-            {saisie.emplacements.map((e) => {
-              const planche = bib.planches.find((p) => p.id === e.id);
-              const code = planche?.code ?? '?';
-              const gouttiere = planche?.sorte === 'gouttiere';
-              return (
-                <li key={e.id} data-testid="emplacement-serie" data-emplacement={e.id} className="serie-planche">
-                  <span className="serie-planche-nom">
-                    <strong className="serie-code">{code}</strong>
-                    <span>{planche?.nomZone ?? ''}</span>
-                  </span>
-                  <span className="serie-longueur">
-                    <input
-                      type="number"
-                      inputMode={gouttiere ? 'numeric' : 'decimal'}
-                      min={gouttiere ? '1' : '0'}
-                      step={gouttiere ? '1' : 'any'}
-                      aria-label={gouttiere ? `Pains ${code}` : `Longueur ${code}`}
-                      className="serie-champ serie-champ-longueur"
-                      value={e.longueur}
-                      onChange={(x) => {
-                        const longueur = x.target.value;
-                        changer((s) => ({ ...s, emplacements: s.emplacements.map((y) => (y.id === e.id ? { ...y, longueur } : y)) }));
+          {rempli !== null ? (
+            <ApercuRemplissage
+              remplissage={rempli}
+              ligne={(p, rang, apercu) => (
+                <li key={p.id} data-testid="emplacement-serie" data-emplacement={p.id} className="serie-planche serie-planche-remplie">
+                  {apercu}
+                  <span className="serie-ordre">
+                    {rang > 0 && (
+                      <button
+                        type="button"
+                        aria-label={`Monter ${p.code}`}
+                        className="serie-retirer"
+                        onClick={() => {
+                          monter(rang);
+                        }}
+                      >
+                        <Icone chemin={HAUT} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Retirer ${p.code}`}
+                      className="serie-retirer"
+                      onClick={() => {
+                        retirerPlanche(rang);
                       }}
-                    />
-                    <span aria-hidden="true">{gouttiere ? 'pains' : 'm'}</span>
+                    >
+                      <Icone chemin={CROIX} />
+                    </button>
                   </span>
-                  <button
-                    type="button"
-                    aria-label={`Retirer ${code}`}
-                    className="serie-retirer"
-                    onClick={() => {
-                      changer((s) => ({ ...s, emplacements: s.emplacements.filter((y) => y.id !== e.id) }));
-                    }}
-                  >
-                    <Icone chemin={CROIX} />
-                  </button>
                 </li>
-              );
-            })}
-          </ul>
+              )}
+            />
+          ) : (
+            <ul className="serie-planches">
+              {saisie.emplacements.map((e, rang) => {
+                const planche = planchesParId(bib).get(e.id);
+                const gouttiere = planche?.sorte === 'gouttiere';
+                // Deux morceaux de la même planche (T144) : chacun dit où il commence.
+                const partagee = e.positionM != null && saisie.emplacements.some((x, i) => i !== rang && x.id === e.id);
+                const code = `${planche?.code ?? '?'}${partagee ? ` à ${nombreLisible(e.positionM ?? 0)} m` : ''}`;
+                return (
+                  <li key={`${e.id}/${String(saisie.emplacements.slice(0, rang).filter((x) => x.id === e.id).length)}`} data-testid="emplacement-serie" data-emplacement={e.id} className="serie-planche">
+                    <span className="serie-planche-nom">
+                      <strong className="serie-code">{code}</strong>
+                      <span>{planche?.nomZone ?? ''}</span>
+                    </span>
+                    <span className="serie-longueur">
+                      <input
+                        type="number"
+                        inputMode={gouttiere ? 'numeric' : 'decimal'}
+                        min={gouttiere ? '1' : '0'}
+                        step={gouttiere ? '1' : 'any'}
+                        aria-label={gouttiere ? `Pains ${code}` : `Longueur ${code}`}
+                        className="serie-champ serie-champ-longueur"
+                        value={e.longueur}
+                        onChange={(x) => {
+                          const longueur = x.target.value;
+                          changer((s) => ({ ...s, emplacements: s.emplacements.map((y, i) => (i === rang ? { ...y, longueur } : y)) }));
+                        }}
+                      />
+                      <span aria-hidden="true">{gouttiere ? 'pains' : 'm'}</span>
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Retirer ${code}`}
+                      className="serie-retirer"
+                      onClick={() => {
+                        retirerPlanche(rang);
+                      }}
+                    >
+                      <Icone chemin={CROIX} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {saisie.emplacements.length > 1 && creation && (
+            <button
+              type="button"
+              className="serie-bouton-leger"
+              onClick={() => {
+                changer((s) => ({ ...s, emplacements: [] }));
+              }}
+            >
+              Retirer les {saisie.emplacements.length} {lieu}s
+            </button>
+          )}
           <Etiquette htmlFor={idAjouter}>Ajouter une {lieu}</Etiquette>
           <select
             id={idAjouter}
@@ -817,7 +1007,7 @@ export function FormulaireSerie({
               ))}
             </ul>
           )}
-          {calcul.longueurTotale > 0 && saisie.emplacements.length > 1 && <p className="serie-aide">{nombreLisible(calcul.longueurTotale)} m de planche en tout.</p>}
+          {calcul.longueurTotale > 0 && calcul.places.length > 1 && <p className="serie-aide">{nombreLisible(calcul.longueurTotale)} m de planche en tout.</p>}
           {calcul.painsTotal > 0 && saisie.emplacements.length > 1 && <p className="serie-aide">{nombreLisible(calcul.painsTotal)} pains en tout.</p>}
         </section>
 
@@ -917,17 +1107,46 @@ export function FormulaireSerie({
             </p>
           )}
           {erreur === null && calcul?.manque != null && calcul.dates !== null && <p className="serie-aide">{calcul.manque}</p>}
+          {/* Toujours en vue pendant la frappe : l'aperçu, planche par planche, peut être plus bas. */}
+          {erreur === null && rempli !== null && rempli.plants > 0 && (
+            <p data-testid="resume-plants" className="serie-resume">
+              {plantsEnClair(rempli.plants)} sur {rempli.planches.filter((p) => p.plants > 0).length} {lieu}
+              {rempli.planches.filter((p) => p.plants > 0).length > 1 ? 's' : ''}
+              {rempli.manquants > 0 && <strong> · {manquantsEnClair(rempli.manquants)}</strong>}
+            </p>
+          )}
           <div className="serie-actions">
             <button type="button" className="serie-bouton-secondaire" onClick={surFermer}>
               Fermer
             </button>
-            <button type="button" className="serie-bouton-principal" disabled={!peutEnregistrer} onClick={enregistrer}>
+            <button type="button" className="serie-bouton-principal" disabled={!peutEnregistrer}
+              onClick={() => {
+                enregistrer();
+              }}
+            >
               {creation ? 'Planifier la série' : 'Enregistrer'}
             </button>
           </div>
         </footer>
       </div>
 
+      {confirmer?.sorte === 'manquants' && (
+        <Confirmation
+          titre={manquantsEnClair(confirmer.manquants)}
+          libelleConfirmer="Planter quand même"
+          occupe={occupe}
+          surRevenir={() => {
+            setConfirmer(null);
+          }}
+          surConfirmer={() => {
+            enregistrer(true);
+          }}
+        >
+          <p>
+            {nombreLisible(confirmer.plantes)} plants seront au plan. Il en restera {nombreLisible(confirmer.manquants)} sans place : ajoute une planche, ou plante-les ailleurs.
+          </p>
+        </Confirmation>
+      )}
       {confirmer?.sorte === 'rotation' && (
         <Confirmation
           titre={`Alerte de rotation : ${confirmer.alerte.nomFamille}`}
