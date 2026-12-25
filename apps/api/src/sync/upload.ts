@@ -96,7 +96,7 @@ import { garde, type VariablesAuthentifiees } from '../auth/garde.ts';
 import { estUuid } from '../auth/jetons.ts';
 import type { Contexte } from '../dependances.ts';
 import { ligneDeJournal } from '../journal.ts';
-import { sansDatesDuTelephone } from './dates-reelles.ts';
+import { sansDatesDuTelephone, touchePlace } from './dates-reelles.ts';
 import { enregistrerEnvoiSynchro } from './debit.ts';
 import { verifierEtatAbri } from './etat-abri.ts';
 import { validerEvenement } from './evenement.ts';
@@ -310,11 +310,6 @@ function fermeDesDonnees(e: EcritureRecue): string | null {
  */
 function remplacement(e: EcritureRecue): boolean {
   return e.op === 'PUT' && e.table === 'evenement' && typeof e.donnees?.remplace_evenement_id === 'string';
-}
-
-/** T157 : PUT d'un réalisé ou d'une récolte d'une série : ses dates réelles se recalculent sous le verrou de ferme. */
-function touchePlace(e: EcritureRecue): boolean {
-  return e.op === 'PUT' && e.table === 'evenement' && typeof e.donnees?.serie_id === 'string' && (e.donnees.type === 'realise' || e.donnees.type === 'recolte');
 }
 
 /** Levée dans la transaction d'un lot pour l'annuler : l'écriture `index` est refusée. */

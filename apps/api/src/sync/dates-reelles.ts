@@ -28,10 +28,14 @@ interface Ecriture {
   readonly donnees: Donnees | null;
 }
 
+/** Création d'un réalisé ou d'une récolte d'une série : ses dates réelles se recalculent, sous le verrou de ferme. */
+export const touchePlace = (e: Ecriture): boolean => e.op === 'PUT' && e.table === 'evenement' && typeof e.donnees?.serie_id === 'string' && (e.donnees.type === 'realise' || e.donnees.type === 'recolte');
+
 /**
  * Le lot sans les modifications d'occupations de série qui ne portent que des dates réelles : elles n'apprennent rien au
  * serveur. Écartées avant tout, elles ne peuvent pas entraîner dans un refus la saisie partie avec elles, quand
- * l'occupation a été supprimée, ou refusée, entre-temps. Celles d'une plantation de l'utilisateur restent.
+ * l'occupation a été supprimée entre-temps, ou n'est jamais arrivée ici (création refusée). Sans réalisé ni récolte
+ * dans le lot, une occupation introuvable garde son refus. Celles d'une plantation restent.
  */
 export async function sansDatesDuTelephone<E extends Ecriture>(tx: Pick<TransactionDb, 'execute'>, ecritures: readonly E[], fermes: ReadonlySet<string>): Promise<readonly E[]> {
   const seules = ecritures.filter((e) => {
@@ -39,12 +43,13 @@ export async function sansDatesDuTelephone<E extends Ecriture>(tx: Pick<Transact
     return e.op === 'PATCH' && e.table === 'occupation' && estUuid(e.id) && colonnes.length > 0 && colonnes.every((c) => DATES_REELLES.has(c));
   });
   if (seules.length === 0) return ecritures;
-  const r = await tx.execute<{ id: string }>(
-    sql`SELECT id::text AS id FROM occupation
-        WHERE id = ANY(${sql.param([...new Set(seules.map((e) => e.id.toLowerCase()))])}::uuid[]) AND ferme_id = ANY(${sql.param([...fermes])}::uuid[]) AND serie_id IS NULL`,
+  const r = await tx.execute<{ id: string; de_serie: boolean }>(
+    sql`SELECT id::text AS id, serie_id IS NOT NULL AS de_serie FROM occupation
+        WHERE id = ANY(${sql.param([...new Set(seules.map((e) => e.id.toLowerCase()))])}::uuid[]) AND ferme_id = ANY(${sql.param([...fermes])}::uuid[])`,
   );
-  const gardees = new Set(r.rows.map((l) => l.id));
-  const ecartees = new Set<E>(seules.filter((e) => !gardees.has(e.id.toLowerCase())));
+  const deSerie = new Map(r.rows.map((l) => [l.id, l.de_serie]));
+  const avecSaisie = ecritures.some(touchePlace);
+  const ecartees = new Set<E>(seules.filter((e) => deSerie.get(e.id.toLowerCase()) ?? avecSaisie));
   return ecritures.filter((e) => !ecartees.has(e));
 }
 
