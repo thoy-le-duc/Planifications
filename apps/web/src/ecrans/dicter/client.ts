@@ -1,5 +1,6 @@
 /** T105 — client de POST /fermes/:id/dictee. Ne rejette jamais : une raison dit ce qui n'a pas marché. */
-import type { ActionProposee, DemandeDictee, RaisonEchecDictee, ResultatDictee } from '@planif/core/dictee';
+import type { ActionProposee, DemandeDictee, QuestionsDites, RaisonEchecDictee, ResultatDictee } from '@planif/core/dictee';
+import type { Question } from '@planif/core/outils';
 
 export interface ClientDictee {
   /** `gestes` (T154) : ce que l'écran sait afficher en plus des gestes de T105. */
@@ -31,6 +32,18 @@ function estAction(v: unknown): v is ActionProposee {
   return typeof a.type === 'string' && typeof a.date === 'string' && typeof a.dit === 'object' && a.dit !== null && Array.isArray(a.emplacementIds) && Array.isArray(a.problemes);
 }
 
+function estQuestion(v: unknown): v is Question {
+  const q = objet(v);
+  return typeof q.outil === 'string' && typeof q.args === 'object' && q.args !== null && Object.values(q.args).every((x) => typeof x === 'string');
+}
+
+/** T143 : les questions du serveur ; `repondre` relit chacune (outil et mots connus), rien d'autre ne passe. */
+function questionsDe(corps: Readonly<Record<string, unknown>>): QuestionsDites | null {
+  const { questions, incompris } = corps;
+  if (questions !== undefined && !(Array.isArray(questions) && questions.every(estQuestion))) return null;
+  return { ...(questions === undefined ? {} : { questions }), ...(incompris === true ? { incompris } : {}) };
+}
+
 export function creerClientDictee({ baseUrl, fetch: demander, jeton }: OptionsClientDictee): ClientDictee {
   return {
     async envoyer(fermeId, demande, gestes = []) {
@@ -53,7 +66,8 @@ export function creerClientDictee({ baseUrl, fetch: demander, jeton }: OptionsCl
       }
       if (reponse.status === 200) {
         const actions: unknown = corps.actions;
-        return Array.isArray(actions) && actions.every(estAction) ? { ok: true, actions } : { ok: false, raison: 'illisible' };
+        const questions = questionsDe(corps);
+        return Array.isArray(actions) && actions.every(estAction) && questions !== null ? { ok: true, actions, ...questions } : { ok: false, raison: 'illisible' };
       }
       // Compte retiré de la ferme ; sinon un serveur d'avant la mise à jour, sans la route.
       if (reponse.status === 404) return { ok: false, raison: corps.erreur === 'ferme_introuvable' ? 'sans_acces' : 'non_disponible' };

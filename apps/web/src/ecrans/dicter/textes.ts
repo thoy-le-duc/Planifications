@@ -17,7 +17,7 @@ export const MESSAGES_ECHEC: Readonly<Record<RaisonEchecDictee, string>> = {
 };
 export const DEJA_NOTEE = 'Cette phrase a déjà été notée ou abandonnée (autre onglet, ou appli fermée juste après) : rien de plus n’est écrit.';
 export const NON_GARDEE = 'Pas de réseau, et ce téléphone n’a pas pu garder la phrase : ne quittez pas cet écran, et renvoyez-la quand le réseau revient.';
-export const RIEN_COMPRIS = 'Aucune action reconnue dans cette phrase. Dites le geste, la culture et la planche : « semé du radis en E1, planche 3 ».';
+export const RIEN_COMPRIS = 'Aucune action reconnue dans cette phrase. Dites le geste, la culture et la planche : « semé du radis en E1, planche 3 ». Ou posez une question : « où sont mes tomates ? ».';
 
 export const MESSAGES_MICRO: Readonly<Record<ErreurMicro, string>> = {
   refuse: 'Le micro est refusé sur ce téléphone. Autorisez-le dans les réglages, ou touchez le champ et dictez avec le micro du clavier.',
