@@ -9,6 +9,7 @@ import { ChampDate } from '../plantation/ChampDate.tsx';
 import { Codes } from '../plantation/Codes.tsx';
 import { estPlantation, jourDeSemaine, planchesPossibles, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
+import { ChampsTraitement, type GestesTraitement } from './LigneTraitement.tsx';
 import { texteProbleme } from './textes.ts';
 
 export interface ProprietesLigneDictee {
@@ -20,9 +21,11 @@ export interface ProprietesLigneDictee {
   readonly surRetirer: () => void;
   /** T142 : première plantation de sa zone comptée « à droite » ou « à gauche » : ce qui se règle pour toute la zone. */
   readonly cotes?: { readonly droiteVers: 'nord' | 'sud' | null; readonly surInverser: () => void; readonly surDroiteVers: (v: 'nord' | 'sud') => void } | undefined;
+  /** T143b : ce qu'un traitement demande à l'écran (autre culture, fiche produit, e-phy). */
+  readonly gestesTraitement: GestesTraitement;
 }
 
-const VERBES = { planter: 'Plantation', semer: 'Semis', recolter: 'Récolte', fait: 'Travail fait', arracher: 'Arrachage' } as const;
+const VERBES = { planter: 'Plantation', semer: 'Semis', recolter: 'Récolte', fait: 'Travail fait', arracher: 'Arrachage', traiter: 'Traitement' } as const;
 const UNITES: readonly Choix[] = [
   { cle: 'kg', libelle: 'kg' },
   { cle: 'botte', libelle: 'bottes' },
@@ -169,7 +172,7 @@ function Dates({ ligne, surChange, surSaisie, max }: Pick<ProprietesLigneDictee,
   );
 }
 
-export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, surRetirer, cotes }: ProprietesLigneDictee) {
+export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, surRetirer, cotes, gestesTraitement }: ProprietesLigneDictee) {
   const { bib } = donnees;
   const { type, dit } = ligne.action;
   const [ouverte, setOuverte] = useState(false);
@@ -234,7 +237,12 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
       />,
     );
   }
-  if (ouverte || a(PROBLEMES_CULTURE)) {
+  // T143b : la culture traitée est une de celles en place, avec ses planches ; pas une espèce.
+  const traiter = type === 'traiter';
+  if (traiter && analyse.traitement !== undefined) {
+    corrections.push(<ChampsTraitement key="traitement" ligne={ligne} lu={analyse.traitement} ouverte={ouverte} bloqueeCulture={a(PROBLEMES_CULTURE) || a(PROBLEMES_LIEU) || pose('culture_introuvable', 'variete_inconnue', 'culture_a_confirmer')} surChange={surChange} gestes={gestesTraitement} />);
+  }
+  if (!traiter && (ouverte || a(PROBLEMES_CULTURE))) {
     if (type !== 'fait' || ligne.especeId !== null || a(PROBLEMES_CULTURE)) {
       corrections.push(
         <Liste
@@ -249,7 +257,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
       );
     }
   }
-  if (varieteInconnue || (ouverte && varietes.length > 0 && type !== 'fait')) {
+  if (!traiter && (varieteInconnue || (ouverte && varietes.length > 0 && type !== 'fait'))) {
     corrections.push(
       <Liste
         key="variete"
@@ -338,7 +346,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
     );
   }
   // Rangs est-ouest : deux boutons répondent, la liste des planches reste sous « Corriger ».
-  if (ouverte || entamees.has('lieu') || (a(PROBLEMES_LIEU) && !pose('rangs_est_ouest'))) {
+  if (!traiter && (ouverte || entamees.has('lieu') || (a(PROBLEMES_LIEU) && !pose('rangs_est_ouest')))) {
     corrections.push(
       <Planches
         key="planches"
@@ -399,7 +407,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
   }
 
   const bloquee = analyse.problemes.length > 0;
-  const enAlerte = bloquee || analyse.alertes.includes('conflit') || analyse.alertes.includes('rotation');
+  const enAlerte = bloquee || analyse.alertes.includes('conflit') || analyse.alertes.includes('rotation') || (type === 'traiter' && analyse.alertes.length > 0);
   return (
     <li data-testid="ligne-dictee" data-cle={ligne.cle} data-type={type} data-plantation={analyse.plantation ?? undefined} data-problemes={analyse.problemes.join(' ')} data-alertes={analyse.alertes.join(' ')} className={enAlerte ? 'dicter-ligne dicter-ligne-a-corriger' : 'dicter-ligne'}>
       <span className="dicter-geste">{VERBES[type]}</span>
@@ -410,7 +418,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
       <span className="dicter-quand">{analyse.quand}</span>
       {analyse.problemes.map((p) => (
         <p key={p} className="dicter-probleme">
-          {texteProbleme(p, dit)}
+          {type === 'traiter' && p === 'culture_introuvable' ? 'Pas trouvée en place ce jour-là : choisissez la culture traitée.' : texteProbleme(p, { ...dit, produit: ligne.action.mots?.produit ?? null })}
         </p>
       ))}
       {analyse.messages.map((m) => (

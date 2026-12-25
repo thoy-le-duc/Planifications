@@ -129,6 +129,8 @@ export function avertissementDose(dose: Quantite, doseMaximale: Quantite | null)
   return `Dose au-dessus de la dose maximale déclarée pour ce produit (${nombre(doseMaximale.valeur)} ${doseMaximale.unite.trim()}). Vérifiez avant de traiter.`;
 }
 
+export { repartirQuantite } from './repartition.ts';
+
 // ── Surface ──────────────────────────────────────────────────────────────────────────────────
 
 /** Somme des longueur × largeur (m²), au centième ; un emplacement sans largeur ne compte pas. */
@@ -489,7 +491,7 @@ export const COLONNES_REGISTRE_PHYTO = [
 ] as const;
 
 /** Tables lues par le registre. */
-export const TABLES_REGISTRE_PHYTO = ['evenement', 'produit_phyto', 'emplacement', 'serie', 'campagne', 'plantation', 'espece', 'variete'] as const;
+export const TABLES_REGISTRE_PHYTO = ['evenement', 'produit_phyto', 'emplacement', 'serie', 'campagne', 'plantation', 'occupation', 'espece', 'variete'] as const;
 
 const chaine = (v: ValeurRegistre | undefined): string => (typeof v === 'string' ? v : '');
 const chaineOuNul = (v: ValeurRegistre | undefined): string | null => (typeof v === 'string' && v !== '' ? v.toLowerCase() : null);
@@ -617,6 +619,14 @@ export function* lignesRegistrePhytoParPaquets(tables: Tables, fermeId: string):
   const plantations = yield* parId(tables, 'plantation', fermeId, false);
   const especes = yield* parId(tables, 'espece', fermeId, true);
   const varietes = yield* parId(tables, 'variete', fermeId, true);
+  /** T143b : planche → plantations pérennes qui y sont ou y ont été ; pour un traitement sans série ni campagne. */
+  const plantees = new Map<string, LigneLocaleRegistre[]>();
+  if (traitements.some((t) => t.serieId === null && t.campagneId === null)) {
+    for (const o of (yield* parId(tables, 'occupation', fermeId, false)).values()) {
+      const planche = chaineOuNul(o.emplacement_id);
+      if (planche !== null && chaineOuNul(o.plantation_id) !== null && chaineOuNul(o.supprime_le) === null) plantees.set(planche, [...(plantees.get(planche) ?? []), o]);
+    }
+  }
   const nomCulture = (especeId: ValeurRegistre | undefined, varieteId: ValeurRegistre | undefined): string => {
     const espece = chaine(especes.get(chaine(especeId).toLowerCase())?.nom);
     const variete = typeof varieteId === 'string' ? chaine(varietes.get(varieteId.toLowerCase())?.nom) : '';
@@ -632,7 +642,13 @@ export function* lignesRegistrePhytoParPaquets(tables: Tables, fermeId: string):
       const p = c === undefined ? undefined : plantations.get(chaine(c.plantation_id).toLowerCase());
       return p === undefined ? '' : nomCulture(p.espece_id, p.variete_id);
     }
-    return '';
+    const noms = t.emplacementIds.flatMap((e) => plantees.get(e.toLowerCase()) ?? []).flatMap((o) => {
+      const du = chaine(o.reel_du) || chaine(o.prevu_du);
+      const au = chaine(o.reel_au) || chaine(o.prevu_au);
+      const p = du <= t.date && (au === '' || au >= t.date) ? plantations.get(chaine(o.plantation_id).toLowerCase()) : undefined;
+      return p === undefined ? [] : [nomCulture(p.espece_id, p.variete_id)];
+    });
+    return [...new Set(noms)].join(', ');
   };
   const tries = [...traitements].sort((a, b) => (a.date !== b.date ? (a.date < b.date ? -1 : 1) : a.horodatage !== b.horodatage ? (a.horodatage < b.horodatage ? -1 : 1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const lignes: LigneRegistre[] = [];

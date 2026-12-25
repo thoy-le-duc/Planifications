@@ -3,7 +3,7 @@ import { ANNEE_PLANTATION_MAX, ANNEE_PLANTATION_MIN } from '../plantation/index.
 import { lireQuestion, QUESTIONS_MAX, type Question } from '../outils/catalogue.ts';
 import type { ActionModele, TypeAction, UniteDictee } from './types.ts';
 
-const TYPES: readonly TypeAction[] = ['planter', 'semer', 'recolter', 'fait', 'arracher'];
+const TYPES: readonly TypeAction[] = ['planter', 'semer', 'recolter', 'fait', 'arracher', 'traiter'];
 const UNITES: readonly UniteDictee[] = ['kg', 'botte', 'piece', 'barquette'];
 const ACTIONS_MAX = 20;
 const TEXTE_MAX = 80;
@@ -14,6 +14,8 @@ const PLANTS_MAX = 1_000_000;
 
 const texteCourt = (v: unknown): boolean => typeof v === 'string' && v.length <= TEXTE_MAX;
 const liste = (v: unknown, valide: (x: unknown) => boolean): boolean => Array.isArray(v) && v.length <= LISTE_MAX && v.every(valide);
+
+const positif = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
 /** Clés facultatives (absente ou nulle : non dit). */
 const VALIDES: Readonly<Record<Exclude<keyof ActionModele, 'type'>, (v: unknown) => boolean>> = {
@@ -27,7 +29,7 @@ const VALIDES: Readonly<Record<Exclude<keyof ActionModele, 'type'>, (v: unknown)
   decalageJours: (v) => Number.isInteger(v) && Math.abs(v as number) <= DECALAGE_MAX,
   temps: (v) => v === 'passe' || v === 'futur',
   semis: (v) => v === 'place' || v === 'pepiniere',
-  quantite: (v) => typeof v === 'number' && Number.isFinite(v) && v > 0,
+  quantite: positif,
   // T142 : une plantation pérenne, « les 13 rangs à droite en 2019, le reste en 2022 ».
   annee: (v) => Number.isInteger(v) && (v as number) >= ANNEE_PLANTATION_MIN && (v as number) <= ANNEE_PLANTATION_MAX,
   cote: (v) => v === 'droite' || v === 'gauche',
@@ -35,6 +37,13 @@ const VALIDES: Readonly<Record<Exclude<keyof ActionModele, 'type'>, (v: unknown)
   reste: (v) => typeof v === 'boolean',
   // T144 : « j'ai 300 plants de tomates à mettre en E1 ».
   plants: (v) => Number.isSafeInteger(v) && (v as number) >= 1 && (v as number) <= PLANTS_MAX,
+  // T143b : ce qui est dit d'un traitement. Un délai, une date de récolte ou un identifiant : hors schéma.
+  produit: texteCourt,
+  doseUnite: texteCourt,
+  cible: texteCourt,
+  operateur: texteCourt,
+  dose: positif,
+  surface: positif,
   unite: (v) => UNITES.some((u) => u === v),
 };
 

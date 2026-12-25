@@ -6,24 +6,31 @@
  * T143 : une question posée dans la phrase a sa réponse, calculée ici sur la base du téléphone (./repondre.ts).
  * Contrats : packages/core/src/dictee/test/contrat.ts, packages/core/src/outils/test/contrat.ts.
  */
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { TEXTE_DICTE_MAX, type DemandeDictee, type ResultatDictee } from '@planif/core/dictee';
 import type { ContexteQuestion, Question } from '@planif/core/outils';
+import type { CatalogueEphy } from '@planif/core/ephy';
 import type { PorteDonnees } from '@planif/sync';
 import { BoutonPrincipal } from '../../ui/elements.tsx';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
+import { chargerCatalogueParDefaut, useCatalogueEphy } from '../aujourdhui/traitement/catalogue-ephy.ts';
 import { generateur } from '../serie/ecritures.ts';
-import { analyserTout, cocher, inverserCotes, jourDeSemaine, lieuCourt, ligneDe, recompter, type Analyse, type DroiteVers, type Ligne } from './analyse.ts';
+import { analyserTout, cocher, inverserCotes, jourDeSemaine, jourMois, lieuCourt, ligneDe, recompter, type Analyse, type DroiteVers, type Ligne } from './analyse.ts';
 import { accordDonne, chacunSonTour, demandeDe, donnerAccord, garderPhrase, oublierPhrase, phrasesGardees, retirerAccord, type PhraseGardee, type StockageDictee } from './attente.ts';
 import { phraseDUnite } from '../hors-sol/convertir.ts';
 import { ecrireDictee, EcritureIncertaine, estEcrit } from './ecrire.ts';
-import { lireDonnees, type DonneesDictee } from './lecture.ts';
+import { lireDonnees, lirePhyto, type DonneesDictee } from './lecture.ts';
 import { preparerReponses, repondre } from './repondre.ts';
 import { QuestionIncomprise, ReponseQuestion, type ReponseAffichee } from './ReponseQuestion.tsx';
 import { LigneDictee } from './LigneDictee.tsx';
+import { QuestionPartage } from './LigneTraitement.tsx';
+import { ajouterOubli, autreCulture, choisirCulture, choisirZone, dater, ecartsDe, eclater, joursTraites, pasNote, preparerLignes, type Partage, type Repartitions } from './traitement.ts';
 import { ecouter, microDisponible, type Ecoute } from './micro.ts';
 import { DEJA_NOTEE, MESSAGES_ECHEC, MESSAGES_MICRO, NON_GARDEE, RIEN_COMPRIS } from './textes.ts';
 import './dicter.css';
+
+/** T143b : la fiche d'un produit inconnu, celle de l'onglet Ferme, par-dessus la dictée : la phrase et les lignes restent. */
+const FicheProduit = lazy(async () => ({ default: (await import('../ferme/phyto/index.ts')).EcranProduitsPhyto }));
 
 /** La planche à montrer dans la 3D, et le jour dont il s'agit. */
 export interface PlancheAVoir {
@@ -47,11 +54,13 @@ export interface ProprietesEcranDicter {
   readonly synchro?: ContexteQuestion['synchro'] | (() => ContexteQuestion['synchro']) | undefined;
   /** Démo : une phrase d'exemple, annoncée comme telle ; ni accord, ni micro, ni réseau. */
   readonly exemple?: string | undefined;
+  /** T143b : catalogue e-phy, comme au formulaire de traitement ; défaut : celui de l'appli, chargé à la demande. */
+  readonly chargerCatalogue?: () => Promise<CatalogueEphy>;
 }
 
 const DUREE_ANNULER_MS = 10_000;
 /** T154 : ce que cet écran sait afficher en plus ; annoncé à chaque envoi, une phrase gardée avant la mise à jour comprise. */
-const GESTES: readonly string[] = ['arracher', 'questions'];
+const GESTES: readonly string[] = ['arracher', 'questions', 'saisies'];
 const PAS_A_JOUR: ContexteQuestion['synchro'] = { aJour: false, le: null };
 const nouvelId = generateur(() => new Date());
 
@@ -71,6 +80,12 @@ interface Proposition {
   readonly jour: string;
   /** T142 : zones aux rangs est-ouest dont la droite est dite. */
   readonly droiteVers: DroiteVers;
+  /** T143b : les lignes telles qu'arrivées, pour dire ce que la phrase dit et qu'aucune ne reprend. */
+  readonly arrivee: readonly Ligne[];
+  /** T143b : une quantité dite pour plusieurs cultures, au total ou pour chacune. */
+  readonly repartitions: Repartitions;
+  /** T143b : écarts avec la phrase, vérifiés d'un tap. */
+  readonly verifies: ReadonlySet<string>;
 }
 
 /** T143 : ce qui répond aux questions de la dernière phrase envoyée. */
@@ -100,7 +115,7 @@ function Micro() {
   );
 }
 
-export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null, aujourdhui = jourDuTelephone, stockage = localStorage, surVoir3d, synchro = PAS_A_JOUR, exemple }: ProprietesEcranDicter) {
+export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null, aujourdhui = jourDuTelephone, stockage = localStorage, surVoir3d, synchro = PAS_A_JOUR, exemple, chargerCatalogue = chargerCatalogueParDefaut }: ProprietesEcranDicter) {
   const [accord, setAccord] = useState(() => exemple !== undefined || accordDonne(stockage));
   const [phrase, setPhrase] = useState(exemple ?? '');
   /** La phrase du champ, envoyée ou reprise : intacte, elle garde son jour ; retouchée, son envoi remplace celle qui est gardée. */
@@ -115,6 +130,8 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   const [proposition, setProposition] = useState<Proposition | null>(null);
   const [reponses, setReponses] = useState<Reponses | null>(null);
   const [fait, setFait] = useState<Fait | null>(null);
+  /** T143b : la ligne dont on crée la fiche produit. */
+  const [fiche, setFiche] = useState<{ readonly cle: number; readonly nom: string } | null>(null);
   const idPhrase = useId();
   const idValider = useId();
   const micro = exemple === undefined && microDisponible();
@@ -216,7 +233,9 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       const jour = aujourdhui();
       const { questions = [], incompris = false } = r;
       const liste = await repondreA(questions, p);
-      const donnees = r.actions.length > 0 ? await lireDonnees(porte, fermeId, jour) : null;
+      // T143b : le jour d'un traitement se lit dans la phrase, depuis le jour où elle a été dite.
+      const actions = dater(r.actions, p.texte, p.jour);
+      const donnees = actions.length > 0 ? await lireDonnees(porte, fermeId, jour, joursTraites(actions, jour)) : null;
       // Écran quitté pendant la réponse : la phrase repart à sa réouverture.
       if (!monte.current) return;
       if (liste.length > 0 || incompris) setReponses({ phrase: p, questions, liste, incompris });
@@ -227,8 +246,11 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
         return;
       }
       garder({ ...p, automatique: false });
-      if (donnees !== null) setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: r.actions.map((a) => ligneDe(a, ++derniereCle.current)) });
-      else if (liste.length === 0 && !incompris) setMessage(RIEN_COMPRIS);
+      if (donnees !== null) {
+        const cle = () => ++derniereCle.current;
+        const arrivee = preparerLignes(donnees, p.texte, actions.map((a) => ligneDe(a, cle())), jour, cle, p.ici?.id ?? null);
+        setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: arrivee, arrivee, repartitions: new Map(), verifies: new Set() });
+      } else if (liste.length === 0 && !incompris) setMessage(RIEN_COMPRIS);
     } catch (erreur) {
       console.error('Dictée : proposition illisible sur ce téléphone', erreur);
       garder({ ...p, automatique: false });
@@ -312,16 +334,73 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
 
   // ── Proposition ────────────────────────────────────────────────────────────────────────────
 
-  const analyses = useMemo(() => (proposition === null ? [] : analyserTout({ d: proposition.donnees, aujourdhui: proposition.jour }, proposition.lignes)), [proposition]);
+  // T143b : e-phy n'est lu que si un produit de la proposition a un N° AMM.
+  const [besoinEphy, setBesoinEphy] = useState(false);
+  const { etat: ephy, reessayer } = useCatalogueEphy(besoinEphy, chargerCatalogue);
+  const analyses = useMemo(() => (proposition === null ? [] : analyserTout({ d: proposition.donnees, aujourdhui: proposition.jour, ephy, repartitions: proposition.repartitions }, proposition.lignes)), [proposition, ephy]);
+  if (!besoinEphy && analyses.some((a) => a.traitement !== undefined && a.traitement.ephy !== 'inutile')) setBesoinEphy(true);
   const lignes = proposition?.lignes ?? [];
   const bloquees = analyses.filter((a) => a.problemes.length > 0).length;
   const aConfirmer = lignes.flatMap((l, i) => (analyses[i]?.problemes.includes('fait_a_preciser') === true ? [l.cle] : []));
-  const nbAlertes = analyses.filter((a) => a.alertes.includes('conflit') || a.alertes.includes('rotation')).length;
+  const nbAlertes = analyses.filter((a) => a.alertes.includes('conflit') || a.alertes.includes('rotation') || (a.traitement !== undefined && a.alertes.length > 0)).length;
   const nbEcritures = analyses.reduce((n, a) => n + a.ecritures.length, 0);
 
   function changer(cle: number, change: Partial<Ligne>): void {
     setProposition((p) => (p === null ? null : { ...p, lignes: cocher(p.donnees, p.lignes, cle, change, p.droiteVers) }));
   }
+  // ── Traitements (T143b) ────────────────────────────────────────────────────────────────────
+
+  const partages = [...new Map(analyses.flatMap((a) => (a.traitement?.partage == null ? [] : [[a.traitement.partage.lot, a.traitement.partage] as const]))).values()];
+  const partsDe = (p: Partage) => analyses.flatMap(({ traitement: t }) => (t?.partage?.lot === p.lot ? [{ nom: t.cultures.find((c) => c.cle === t.culture?.cibleId)?.libelle ?? 'Culture à choisir', dose: t.dose === '' ? '?' : `${t.dose} ${t.unite}` }] : []));
+  const nonDits = useMemo(
+    () => (proposition === null ? [] : pasNote(proposition.phrase.texte, proposition.arrivee)),
+    [proposition],
+  );
+  const ecarts = useMemo(
+    () => (proposition === null ? [] : ecartsDe(proposition.donnees, proposition.phrase.texte, proposition.lignes, analyses.map((a) => a.traitement), { arrivee: proposition.arrivee, questions: reponses?.questions.flatMap((q) => Object.values(q.args)) ?? [], aujourdhui: proposition.jour, ici: proposition.phrase.ici !== null }).filter((e) => !proposition.verifies.has(e.cle))),
+    [proposition, analyses, reponses],
+  );
+  const gestesDe = (l: Ligne) => ({
+    surCulture: (cibleId: string) => {
+      setProposition((p) => (p === null ? null : { ...p, lignes: p.lignes.map((x) => (x.cle === l.cle ? { ...x, ...choisirCulture(p.donnees, x, cibleId, p.jour) } : x)) }));
+    },
+    surZone: (zoneId: string) => {
+      setProposition((p) => (p === null ? null : { ...p, lignes: choisirZone(p.donnees, p.lignes, l.cle, zoneId, p.jour, () => ++derniereCle.current) }));
+    },
+    surAutreCulture: () => {
+      const cle = ++derniereCle.current;
+      setProposition((p) => (p === null ? null : { ...p, lignes: p.lignes.flatMap((x) => (x.cle === l.cle ? [x, autreCulture(x, cle)] : [x])) }));
+    },
+    surFiche: () => {
+      setFiche({ cle: l.cle, nom: l.action.mots?.produit ?? '' });
+    },
+    surReessayerEphy: reessayer,
+  });
+
+  /** Relit les produits, et les cultures en place des jours de la proposition ; les lignes restent. */
+  const jours = proposition === null ? '' : joursTraites(proposition.lignes.map((l) => ({ type: l.action.type, date: l.date })), proposition.jour).join(' ');
+  const manquants = proposition?.donnees.phyto != null && jours.split(' ').some((j) => j !== '' && proposition.donnees.phyto?.cultures.has(j) !== true);
+  async function relirePhyto(): Promise<void> {
+    const phyto = await lirePhyto(porte, fermeId, jours.split(' ').filter((j) => j !== ''));
+    if (!monte.current) return;
+    setProposition((p) => {
+      if (p === null || phyto === null) return p;
+      const donnees = { ...p.donnees, phyto: { ...phyto, cultures: new Map([...(p.donnees.phyto?.cultures ?? []), ...phyto.cultures]) } };
+      return { ...p, donnees, lignes: eclater(donnees, p.lignes, p.jour, () => ++derniereCle.current) };
+    });
+  }
+  const derniereRelecture = useRef(relirePhyto);
+  useEffect(() => {
+    derniereRelecture.current = relirePhyto;
+  });
+  useEffect(() => {
+    if (!manquants) return;
+    derniereRelecture.current().catch((erreur: unknown) => {
+      console.error('Dictée : cultures du jour illisibles', erreur);
+      if (monte.current) setMessage('Les cultures de ce jour n’ont pas pu se lire sur ce téléphone. Choisissez le jour à nouveau.');
+    });
+  }, [manquants, jours]);
+
   /** T142 : la première ligne de chaque zone comptée « à droite » ou « à gauche » porte les réglages de la zone. */
   function cotesDe(l: Ligne) {
     const zoneId = l.groupe?.planches.sorte === 'cote' ? l.groupe.zoneId : null;
@@ -350,7 +429,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   }
 
   async function valider(): Promise<void> {
-    if (proposition === null || ecritureEnCours) return;
+    if (proposition === null || ecritureEnCours || ecarts.length > 0) return;
     setEcritureEnCours(true);
     setMessage(null);
     try {
@@ -369,7 +448,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     }
   }
 
-  async function noter({ phrase: p, gardee, lignes: aNoter, donnees: lues, jour, droiteVers }: Proposition): Promise<void> {
+  async function noter({ phrase: p, gardee, lignes: aNoter, donnees: lues, jour, ...reste }: Proposition): Promise<void> {
     if (gardee) {
       const rangee = phrasesGardees(stockage, utilisateurId, fermeId).find((x) => x.id === p.id);
       if (rangee === undefined || (rangee.preuve !== undefined && (await estEcrit(porte, rangee.preuve)))) {
@@ -381,9 +460,10 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       }
     }
     // Le plan a pu changer depuis la proposition (synchro, autre onglet) : on n'écrit que ce qui a été lu à l'écran.
-    const donnees = await lireDonnees(porte, fermeId, jour);
-    if (JSON.stringify(analyserTout({ d: donnees, aujourdhui: jour }, aNoter)) !== JSON.stringify(analyserTout({ d: lues, aujourdhui: jour }, aNoter))) {
-      setProposition({ phrase: p, gardee, lignes: aNoter, jour, donnees, droiteVers });
+    const donnees = await lireDonnees(porte, fermeId, jour, joursTraites(aNoter.map((l) => ({ type: l.action.type, date: l.date })), jour));
+    const lire = (d: DonneesDictee): string => JSON.stringify(analyserTout({ d, aujourdhui: jour, ephy, repartitions: reste.repartitions }, aNoter));
+    if (lire(donnees) !== lire(lues)) {
+      setProposition({ phrase: p, gardee, lignes: aNoter, jour, donnees, ...reste });
       setMessage('Le plan vient de changer : relisez les lignes, puis validez.');
       return;
     }
@@ -397,7 +477,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     );
     oublier(p);
     const ecrites = analyses.filter((x) => x.ecritures.length > 0);
-    setFait({ texte: ecrites.map((x) => `${x.titre}, ${x.quand}`).join(' · '), voir: aVoir(aNoter, analyses, jour), defaire });
+    setFait({ texte: ecrites.map((x) => `${x.titre}, ${x.quand}${x.traitement?.recolteAutoriseeLe == null ? '' : `, récolte permise à partir du ${jourMois(x.traitement.recolteAutoriseeLe)}`}`).join(' · '), voir: aVoir(aNoter, analyses, jour), defaire });
     setProposition(null);
     viderChamp();
     await recalculerReponses();
@@ -583,6 +663,55 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       {enProposition && (
         <section ref={section} data-testid="proposition" aria-label="Ce que j’ai compris" className="dicter-proposition">
           <h2>Ce que j’ai compris</h2>
+          {nonDits.length > 0 && (
+            <p data-testid="pas-note" role="status" className="dicter-message">
+              <strong>Compris, mais pas noté :</strong> {nonDits.join(', ')}. Le registre n’a pas de champ pour l’eau de la bouillie.
+            </p>
+          )}
+          {ecarts.length > 0 && (
+            <div data-testid="a-verifier" role="status" className="dicter-partage dicter-partage-a-repondre">
+              {ecarts.map((e) => (
+                <div key={e.cle} className="dicter-ecart">
+                  <p data-testid="dit-non-repris">{e.texte}</p>
+                  {e.ajouts.length > 0 && (
+                    <div className="dicter-choix">
+                      {e.ajouts.map((ajout) => (
+                        <button
+                          key={`${ajout.sorte} ${ajout.id}`}
+                          type="button"
+                          onClick={() => {
+                            setProposition((x) => (x === null ? null : { ...x, lignes: ajouterOubli(x.donnees, x.phrase.texte, x.lignes, ajout, x.jour, () => ++derniereCle.current) }));
+                          }}
+                        >
+                          Ajouter {ajout.libelle}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {/* Un seul geste, quel que soit le nombre de morceaux. */}
+              <button
+                type="button"
+                className="dicter-bouton-fin"
+                onClick={() => {
+                  setProposition((x) => (x === null ? null : { ...x, verifies: new Set([...x.verifies, ...ecarts.map((e) => e.cle)]) }));
+                }}
+              >
+                J’ai relu, rien d’autre à noter
+              </button>
+            </div>
+          )}
+          {partages.map((p) => (
+            <QuestionPartage
+              key={p.lot}
+              partage={p}
+              parts={partsDe(p)}
+              surChoix={(r) => {
+                setProposition((x) => (x === null ? null : { ...x, repartitions: new Map(x.repartitions).set(p.lot, r) }));
+              }}
+            />
+          ))}
           <ul>
             {lignes.map((l, i) => {
               const analyse = analyses[i];
@@ -600,10 +729,12 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
                     retirer(l.cle);
                   }}
                   cotes={cotesDe(l)}
+                  gestesTraitement={gestesDe(l)}
                 />
               );
             })}
           </ul>
+          {lignes.some((l) => l.traitement !== null) && <p className="dicter-info">Un second produit qui n’a pas encore de fiche peut être oublié sans avertissement : relisez votre phrase avant de valider.</p>}
         </section>
       )}
       {fait !== null && (
@@ -630,6 +761,26 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
           </div>
         </div>
       )}
+      {fiche !== null && (
+        <Suspense>
+          <FicheProduit
+            porte={porte}
+            fermeId={fermeId}
+            nouveau={fiche.nom}
+            chargerCatalogue={chargerCatalogue}
+            surCree={(id) => {
+              // Créée depuis cette ligne : c'est elle qu'on voulait.
+              setProposition((p) => (p === null ? null : { ...p, lignes: p.lignes.map((l) => (l.cle === fiche.cle && l.traitement !== null ? { ...l, traitement: { ...l.traitement, produitId: id, dar: null, usage: null } } : l)) }));
+            }}
+            surFermer={() => {
+              setFiche(null);
+              relirePhyto().catch((erreur: unknown) => {
+                console.error('Dictée : produits illisibles', erreur);
+              });
+            }}
+          />
+        </Suspense>
+      )}
       {/* Zone du pouce : l'action du moment, toujours en bas. */}
       <div ref={bas} className="dicter-bas">
         {enProposition ? (
@@ -651,6 +802,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
               </button>
             )}
             {bloquees > 0 && <p className="dicter-reste">{bloquees === 1 ? '1 ligne à corriger avant de valider' : `${String(bloquees)} lignes à corriger avant de valider`}</p>}
+            {ecarts.length > 0 && <p className="dicter-reste dicter-alerte">{'Une partie de la phrase est à relire, plus haut'}</p>}
             {bloquees === 0 && nbEcritures === 0 && <p className="dicter-reste">Rien à écrire : tout est déjà noté.</p>}
             {bloquees === 0 && nbAlertes > 0 && (
               <p data-testid="a-lire" className="dicter-reste dicter-alerte">
@@ -677,7 +829,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
               >
                 Abandonner
               </button>
-              <BoutonPrincipal aria-labelledby={idValider} disabled={bloquees > 0 || nbEcritures === 0 || ecritureEnCours || envoi} onClick={() => void valider()}>
+              <BoutonPrincipal aria-labelledby={idValider} disabled={bloquees > 0 || ecarts.length > 0 || nbEcritures === 0 || ecritureEnCours || envoi} onClick={() => void valider()}>
                 <span>
                   <span id={idValider}>Valider</span>
                   {ecrites > 1 && ` les ${String(ecrites)} lignes`}

@@ -199,6 +199,7 @@ const COLONNES_GARDEES: Readonly<Record<string, readonly string[]>> = {
   serie: ['id', 'ferme_id', 'espece_id', 'variete_id'],
   campagne: ['id', 'ferme_id', 'plantation_id'],
   plantation: ['id', 'ferme_id', 'espece_id', 'variete_id'],
+  occupation: ['id', 'ferme_id', 'emplacement_id', 'plantation_id', 'prevu_du', 'prevu_au', 'reel_du', 'reel_au', 'supprime_le'],
   espece: ['id', 'ferme_id', 'nom'],
   variete: ['id', 'ferme_id', 'nom'],
 };

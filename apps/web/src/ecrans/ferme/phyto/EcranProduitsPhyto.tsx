@@ -106,9 +106,9 @@ interface ChoixEphy {
   readonly parEspece: ReturnType<typeof usagesParEspece>;
 }
 
-function Formulaire({ ctx, produit, chargerCatalogue, surFermer }: { readonly ctx: ContextePhyto; readonly produit: Produit | null; readonly chargerCatalogue: ChargerCatalogue; readonly surFermer: () => void }): ReactElement {
+function Formulaire({ ctx, produit, nomDicte = '', chargerCatalogue, surCree, surFermer }: { readonly ctx: ContextePhyto; readonly produit: Produit | null; readonly nomDicte?: string | undefined; readonly chargerCatalogue: ChargerCatalogue; readonly surCree?: ((id: string) => void) | undefined; readonly surFermer: () => void }): ReactElement {
   const id = useId();
-  const [nom, setNom] = useState(produit?.nomCommercial ?? '');
+  const [nom, setNom] = useState(produit?.nomCommercial ?? nomDicte);
   const [amm, setAmm] = useState(produit?.numeroAmm ?? '');
   const [substance, setSubstance] = useState(produit?.substanceActive ?? '');
   const [dar, setDar] = useState(produit === null ? '' : String(produit.dar));
@@ -190,7 +190,14 @@ function Formulaire({ ctx, produit, chargerCatalogue, surFermer }: { readonly ct
       dose = { valeur, unite };
     }
     const v: ValeursProduit = { nomCommercial: nom, numeroAmm: amm, substanceActive: substance, delaiAvantRecolteJours: Number(jours), utilisableEnBio: bio, doseMaximale: dose };
-    void faire(() => (produit === null ? creerProduit(ctx, v) : modifierProduit(ctx, produit.id, v)));
+    void faire(async () => {
+      if (produit !== null) {
+        await modifierProduit(ctx, produit.id, v);
+        return;
+      }
+      const cree = await creerProduit(ctx, v);
+      surCree?.(cree);
+    });
   }
 
   const texte = (libelle: string, valeur: string, changer: (v: string) => void, o: { readonly mode?: 'decimal' | 'numeric'; readonly large?: boolean } = {}) => {
@@ -264,9 +271,15 @@ function detailProduit(p: Produit): string {
     .join(' · ');
 }
 
-export function EcranProduitsPhyto({ porte, fermeId, surFermer, maintenant = () => new Date(), chargerCatalogue = chargerCatalogueEphy }: ProprietesEcranPhyto): ReactElement {
+export interface ProprietesProduitsPhyto extends ProprietesEcranPhyto {
+  /** T143b : ouvre tout de suite « Nouveau produit », avec ce nom (dicté) ; le fermer rend la main à l'appelant. */
+  readonly nouveau?: string;
+  readonly surCree?: (id: string) => void;
+}
+
+export function EcranProduitsPhyto({ porte, fermeId, surFermer, maintenant = () => new Date(), chargerCatalogue = chargerCatalogueEphy, nouveau, surCree }: ProprietesProduitsPhyto): ReactElement {
   const [produits, setProduits] = useState<readonly Produit[] | null>(null);
-  const [edition, setEdition] = useState<{ readonly produit: Produit | null } | null>(null);
+  const [edition, setEdition] = useState<{ readonly produit: Produit | null } | null>(nouveau === undefined ? null : { produit: null });
   const [erreur, setErreur] = useState<string | null>(null);
   const ctx: ContextePhyto = { porte, fermeId, maintenant };
 
@@ -362,8 +375,11 @@ export function EcranProduitsPhyto({ porte, fermeId, surFermer, maintenant = () 
           ctx={ctx}
           produit={edition.produit}
           chargerCatalogue={chargerCatalogue}
+          nomDicte={edition.produit === null ? nouveau : undefined}
+          surCree={surCree}
           surFermer={() => {
-            setEdition(null);
+            if (nouveau === undefined) setEdition(null);
+            else surFermer();
           }}
         />
       )}

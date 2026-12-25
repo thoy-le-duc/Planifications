@@ -118,14 +118,15 @@ export async function periodeDuRegistre(porte: PorteDonnees, fermeId: string, jo
 export async function lireRegistre(porte: PorteDonnees, fermeId: string, traitements: readonly LigneLocaleRegistre[]): Promise<LigneRegistre[]> {
   if (traitements.length === 0) return [];
   const f = [fermeId];
-  const [produit_phyto, emplacement, serie, campagne, plantation, espece, variete] = await Promise.all([
+  const [produit_phyto, emplacement, serie, campagne, plantation, occupation, espece, variete] = await Promise.all([
     porte.lire<LigneLocaleRegistre>('SELECT id, ferme_id, nom_commercial, numero_amm, substance_active, utilisable_en_bio FROM produit_phyto WHERE ferme_id = ? OR ferme_id IS NULL', f),
     porte.lire<LigneLocaleRegistre>('SELECT id, ferme_id, code FROM emplacement WHERE ferme_id = ?', f),
     porte.lire<LigneLocaleRegistre>('SELECT id, ferme_id, espece_id, variete_id FROM serie WHERE ferme_id = ?', f),
     porte.lire<LigneLocaleRegistre>('SELECT id, ferme_id, plantation_id FROM campagne WHERE ferme_id = ?', f),
     porte.lire<LigneLocaleRegistre>('SELECT id, ferme_id, espece_id, variete_id FROM plantation WHERE ferme_id = ?', f),
+    porte.lire<LigneLocaleRegistre>('SELECT id, ferme_id, emplacement_id, plantation_id, prevu_du, prevu_au, reel_du, reel_au, supprime_le FROM occupation WHERE ferme_id = ? AND plantation_id IS NOT NULL', f),
     porte.lire<LigneLocaleRegistre>('SELECT id, ferme_id, nom FROM espece WHERE ferme_id = ? OR ferme_id IS NULL', f),
     porte.lire<LigneLocaleRegistre>('SELECT id, ferme_id, nom FROM variete WHERE ferme_id = ? OR ferme_id IS NULL', f),
   ]);
-  return lignesRegistrePhyto({ evenement: traitements, produit_phyto, emplacement, serie, campagne, plantation, espece, variete }, fermeId);
+  return lignesRegistrePhyto({ evenement: traitements, produit_phyto, emplacement, serie, campagne, plantation, occupation, espece, variete }, fermeId);
 }

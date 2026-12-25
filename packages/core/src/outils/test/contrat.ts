@@ -49,7 +49,7 @@
  *
  * ── Écran (EcranDicter) ─────────────────────────────────────────────────────────────────────────
  *
- * Nouvelle propriété `synchro?` (absente : pas à jour). `gestes` = ['arracher', 'questions'].
+ * Nouvelle propriété `synchro?` (absente : pas à jour). `gestes` = ['arracher', 'questions'], puis 'saisies' (T143b).
  * `[data-testid="reponse-question"][data-outil]` contient `reponse-phrase`, `reponse-detail`,
  * `reponse-date-donnees` (seulement si pas à jour), les boutons « Voir dans la 3D » (s'il y a des
  * planches ; `surVoir3d`) et « Lire à voix haute » (si le téléphone sait parler ; jamais seul).
