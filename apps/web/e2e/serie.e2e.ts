@@ -404,6 +404,8 @@ test('plan de culture hors ligne : la batavia de T02 en moins de 8 gestes, 300 m
     console.log(decrireSerie('recalcul du formulaire (semaine changée)', serie, BUDGET_RECALCUL_MS));
     expect(jugerSerie(serie, BUDGET_RECALCUL_MS).raisons).toEqual([]);
     await m.getByRole('button', { name: 'Fermer' }).click();
+    // T163 : la semaine a changé, la question se pose avant de jeter.
+    await page.getByRole('alertdialog', { name: 'Garder mes changements ?' }).getByRole('button', { name: 'Abandonner' }).click();
     await expect(m).toHaveCount(0);
     await expect(etatSynchro(page), 'fermer sans enregistrer n’écrit rien').toHaveText('Hors ligne · 1 saisie en attente');
   });
@@ -417,4 +419,55 @@ test('plan de culture hors ligne : la batavia de T02 en moins de 8 gestes, 300 m
   });
 
   expect(await violations()).toEqual([]);
+});
+
+test('T163 : au téléphone, hors ligne, une saisie à moitié faite survit au rechargement', async ({ page, context }) => {
+  test.setTimeout(DELAI_AMORCAGE_MS + 120_000);
+  const ferme = fermeSerie();
+  await page.goto('/diagnostic/amorcer.html?jeu=serie');
+  await page.waitForFunction(() => (window as unknown as { __amorcage?: unknown }).__amorcage, undefined, { timeout: DELAI_AMORCAGE_MS });
+  await page.goto('/');
+  await page.evaluate(
+    ([cle, valeur]) => {
+      localStorage.setItem(cle, valeur);
+    },
+    [CLE_SESSION, JSON.stringify({ utilisateurId: ferme.utilisateurId, email: 'theophane@ferme.fr', jetonAcces: 'aaa.bbb.ccc', jetonRenouvellement: 'r'.repeat(43) })] as const,
+  );
+  await page.reload();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: 30_000 });
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: 15_000 });
+  await ouvrirPlanches2027(page);
+
+  const f = formulaire(page, 'Nouvelle série');
+  const choisie = f.getByTestId('culture-choisie');
+  await test.step('la moitié de la saisie : culture et planche', async () => {
+    await page.getByRole('button', { name: 'Nouvelle série' }).click();
+    await f.getByLabel('Culture').fill('bat');
+    await f.locator(`[data-testid="choix-culture"][data-variete="${VARIETE.grenobloise}"]`).click();
+    await f.getByLabel('Ajouter une planche').selectOption(EMPLACEMENT.t2p01);
+  });
+
+  await test.step('rechargement : la saisie revient, avec son heure', async () => {
+    await page.reload();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: 15_000 });
+    await ouvrirPlanches2027(page);
+    await page.getByRole('button', { name: 'Nouvelle série' }).click();
+    await expect(choisie).toContainText('Grenobloise');
+    await expect(f.locator(`[data-testid="emplacement-serie"][data-emplacement="${EMPLACEMENT.t2p01}"]`)).toHaveCount(1);
+    await expect(f.getByText(/Reprise de ta saisie de \d{1,2} h \d{2}/)).toBeVisible();
+    const repartir = await f.getByRole('button', { name: 'Repartir de zéro' }).boundingBox();
+    expect(repartir?.height ?? 0).toBeGreaterThanOrEqual(CIBLE_MIN_PX);
+    await page.screenshot({ path: test.info().outputPath('reprise.png') });
+  });
+
+  await test.step('planifier : plus de brouillon à la réouverture', async () => {
+    await f.getByRole('button', { name: 'Planifier la série' }).click();
+    await expect(f).toHaveCount(0);
+    await page.getByRole('button', { name: 'Nouvelle série' }).click();
+    await expect(f.getByLabel('Culture')).toHaveValue('');
+    await expect(f.getByText(/Reprise de ta saisie/)).toHaveCount(0);
+  });
 });
