@@ -3,7 +3,7 @@
  * T172 (relecture) — à la première synchro, les familles peuvent arriver après les espèces : le
  * dessin d'une espèce sans dessin à elle passe alors de la pousse à la fleur de sa famille.
  */
-import { act, createElement, type ReactElement } from 'react';
+import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { creerPorte, type BaseLocale, type PorteDonnees } from '@planif/sync';
@@ -58,7 +58,7 @@ describe('T172 : la famille arrivée après l’espèce', () => {
   it('le dessin passe de la pousse à la fleur de la famille', async () => {
     const p = porte();
     await act(async () => {
-      racine.render(createElement(EcranItineraires as unknown as (x: object) => ReactElement, { porte: p, fermeId: FERME, utilisateurId: UTILISATEUR, surFermer: () => undefined, aujourdhui: () => AUJOURDHUI, maintenant: () => MAINTENANT }));
+      racine.render(<EcranItineraires porte={p} fermeId={FERME} utilisateurId={UTILISATEUR} surFermer={() => undefined} aujourdhui={() => AUJOURDHUI} maintenant={() => MAINTENANT} />);
       await Promise.resolve();
     });
     await attendre(() => dessin() === '/cultures/pousse.svg', 'Pâtisson sans famille : la pousse');
