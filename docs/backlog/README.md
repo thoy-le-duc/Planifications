@@ -286,7 +286,9 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T152](T152-planche-en-gouttiere.md) | Déclarer des fraises hors-sol sans rien perdre (planche → gouttière) — **critique** | T146 | fait |
 | [T155](T155-perennes-cas-rares.md) | Pérennes : cas rares après un arrachage — **critique** | T154 | à faire |
 | [T143](T143-demander-a-la-voix.md) | Demander à la voix (« combien de mètres libres en E1 ? »), boîte à outils commune à MCP — **critique** | T105, T142, T154 | à faire |
-| [T143b](T143b-saisir-a-la-voix.md) | Tout saisir à la voix : traitement, irrigation, engrais, serre — **critique** | T143 | à faire |
+| [T143b](T143b-saisir-a-la-voix.md) | Dicter un traitement — **critique** | T143, T144 | à faire |
+| [T143d](T143d-saisies-terrain-voix.md) | Dicter irrigation, engrais, serre, observation, travail — **critique** | T143b | à faire |
+| [T143e](T143e-propositions-mcp.md) | Un assistant prépare, l'appli valide (MCP) — **critique** | T143d, T107b | à faire |
 | [T144](T144-remplir-les-planches.md) | « J'ai 300 plants » : remplir un groupe de planches, voir ce qui reste — **critique** | T142 | à faire |
 | [T145](T145-suggerer-pour-le-reste.md) | « Il reste 25 m » : que mettre dedans ? | T144 | à faire |
 | [T147](T147-hangars-sechoirs.md) | Hangars et séchoirs qui ressemblent aux vrais — **critique** | T128 | à préciser (photos, Q68) |
