@@ -376,6 +376,60 @@
   color: var(--couleur-secondaire);
 }
 
+/* ── La réponse à une question (T143) : la phrase se lit d'un coup d'œil, en plein soleil ──────── */
+
+.dicter-reponses {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-m);
+  scroll-margin-top: 12px;
+}
+
+.dicter-reponses:empty {
+  display: none;
+}
+
+.dicter-question {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--couleur-secondaire);
+  overflow-wrap: anywhere;
+}
+
+.dicter-reponse {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-m);
+  padding: 16px;
+  border-left: 8px solid var(--couleur-foret);
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-surface);
+  box-shadow: var(--ombre-carte);
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.dicter-reponse-phrase {
+  font-family: var(--police-titre);
+  font-weight: 800;
+  font-size: 25px;
+  line-height: 1.2;
+}
+
+.dicter-reponse ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Deux boutons côte à côte : la réponse tient au-dessus du micro. */
+.dicter-reponse .dicter-choix button {
+  padding: 8px 4px;
+}
+
 /* ── Après « Valider » ────────────────────────────────────────────────────────────────────── */
 
 .dicter-bandeau {

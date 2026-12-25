@@ -72,6 +72,7 @@ const REFUS_FERME = 'Ferme introuvable.';
 
 const OUTILS = ['plan_de_la_ferme', 'series', 'travaux_du_jour', 'recoltes', 'traitements_en_cours', 'vannes', 'trouver_emplacement'] as const;
 type Outil = (typeof OUTILS)[number];
+const QUESTIONS_T143 = ['place_libre', 'ce_qu_il_y_a', 'a_faire', 'total_recolte', 'recolte_possible'] as const;
 
 /** Arguments valides de chaque outil, pour les tests qui les passent tous. */
 const ARGS: Record<Outil, Record<string, unknown>> = {
@@ -326,10 +327,11 @@ decrireAvecBase('T104')('T104 : l’agent lit la ferme (MCP, lecture seule)', { 
   });
 
   describe('les outils', () => {
-    it('expose exactement les 7 outils du ticket, tous en lecture seule, sans paramètre de ferme', async () => {
+    // T143 : les cinq questions s’ajoutent aux 7 lectures ; elles sont testées dans ./questions.integration.test.ts.
+    it('expose les 7 outils de T104 et les 5 questions de T143, tous en lecture seule, sans paramètre de ferme', async () => {
       const client = await sessionDe(a.gerant, a);
       const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name).sort()).toEqual([...OUTILS].sort());
+      expect(tools.map((t) => t.name).sort()).toEqual([...OUTILS, ...QUESTIONS_T143].sort());
       for (const t of tools) {
         expect(t.annotations?.readOnlyHint, t.name).toBe(true);
         const proprietes = Object.keys((t.inputSchema as { properties?: Record<string, unknown> }).properties ?? {});

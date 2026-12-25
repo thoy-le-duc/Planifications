@@ -3,7 +3,7 @@
  * synchro. Types seuls : importé par le JavaScript de démarrage (App.tsx) sans rien charger.
  */
 import type { PorteDonnees } from '@planif/sync';
-import type { EtatSynchro } from './connecteur.ts';
+import type { EtatSynchro, Fraicheur } from './connecteur.ts';
 
 /**
  * 'ouverture' : base en cours d'ouverture ; 'sans-ferme' : aucune ferme sur ce téléphone (pas
@@ -16,6 +16,8 @@ export type EtatBase = 'ouverture' | 'sans-ferme' | 'prete' | 'echec';
 export interface FermeOuverte {
   readonly porte: PorteDonnees;
   readonly fermeId: string;
+  /** T143 : lue au moment d'une réponse. Absente : pas de synchro, données de ce téléphone seulement. */
+  readonly fraicheur?: () => Fraicheur;
 }
 
 export interface EtatDonnees {
