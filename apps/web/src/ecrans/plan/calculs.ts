@@ -9,6 +9,7 @@
 import {
   ajouterJours,
   detecterConflits,
+  type Conflit,
   painsParDefaut,
   jourAbsolu,
   lundiDeSemaine,
@@ -77,6 +78,8 @@ export interface SemainePlan {
 export interface ConflitPlan {
   readonly sorte: SorteConflit;
   readonly nom: string;
+  /** T144 : « de 0 à 10 m » ; vide : la place des cultures n'est pas notée. */
+  readonly metres?: string;
   readonly occupations: readonly string[];
   readonly du: string;
   readonly au: string | null;
@@ -253,6 +256,29 @@ export const NOMS_CONFLITS: Readonly<Record<SorteConflit, string>> = {
   emplacement_inactif: 'Emplacement inactif',
   periode_invalide: 'Dates inversées',
 };
+
+/**
+ * T144 : les mètres en cause, « de 0 à 10 m » : là où deux cultures placées se recouvrent, ou ce qui dépasse
+ * la planche. Vide quand la place des cultures n'est pas notée. Le conflit, lui, vient de T03.
+ */
+export function metresEnCause(c: Pick<Conflit, 'sorte' | 'occupations'>, emplacement: Emplacement, occupations: readonly Occupation[]): string {
+  if (emplacement.sorte === 'gouttiere' || (c.sorte !== 'chevauchement' && c.sorte !== 'depassement')) return '';
+  const places = occupations.flatMap((o) => (c.occupations.includes(o.id) && o.positionM !== null && o.place.unite === 'longueur' ? [{ de: o.positionM, a: o.positionM + o.place.longueurM }] : [])).sort((x, y) => x.de - y.de);
+  let de = c.sorte === 'depassement' ? emplacement.longueurM : Infinity;
+  let a = c.sorte === 'depassement' ? Math.max(...places.map((p) => p.a)) : 0;
+  let bord = places[0]?.a ?? 0;
+  if (c.sorte === 'chevauchement') {
+    for (const p of places.slice(1)) {
+      if (p.de < bord) {
+        de = Math.min(de, p.de);
+        a = Math.max(a, Math.min(bord, p.a));
+      }
+      bord = Math.max(bord, p.a);
+    }
+  }
+  const metres = (m: number) => String(Math.round(m * 100) / 100).replace('.', ',');
+  return a > de ? `de ${metres(de)} à ${metres(a)} m` : '';
+}
 
 /**
  * Libellé court de chaque sorte, tel que la colonne des codes le montre (relecture C1) : il tient
@@ -633,6 +659,7 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
       conflits = trouves.map((c) => ({
         sorte: c.sorte,
         nom: `${NOMS_CONFLITS[c.sorte]} : ${c.occupations.map(libelle).join(' et ')}`,
+        metres: metresEnCause(c, emplacement, occupations),
         occupations: c.occupations,
         du: c.du,
         au: c.au,

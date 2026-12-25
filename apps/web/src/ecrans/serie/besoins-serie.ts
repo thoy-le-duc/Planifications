@@ -53,7 +53,7 @@ export async function lireBesoinsSerie(porte: PorteDonnees, serieId: string): Pr
   const [series, occupations, variete] = await Promise.all([
     porte.lire<LigneLocale>('SELECT parametres FROM serie WHERE id = ? AND supprime_le IS NULL', [serieId]),
     porte.lire<LigneLocale>(
-      'SELECT o.longueur_m, o.nombre_places, e.sorte FROM occupation o LEFT JOIN emplacement e ON e.id = o.emplacement_id WHERE o.serie_id = ? AND o.supprime_le IS NULL',
+      'SELECT o.emplacement_id, o.longueur_m, o.nombre_places, e.sorte FROM occupation o LEFT JOIN emplacement e ON e.id = o.emplacement_id WHERE o.serie_id = ? AND o.supprime_le IS NULL',
       [serieId],
     ),
     lireVarieteDeSerie(porte, serieId),
@@ -67,6 +67,6 @@ export async function lireBesoinsSerie(porte: PorteDonnees, serieId: string): Pr
   return {
     besoins: liste,
     manques: liste.length === 0 ? [DENSITE_INCOMPLETE, ...manques] : manques,
-    nbEmplacements: occupations.length,
+    nbEmplacements: new Set(occupations.map((o) => o.emplacement_id)).size,
   };
 }

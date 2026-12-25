@@ -171,7 +171,8 @@ export async function lireAPrevoir(porte: PorteDonnees, fermeId: string, mois: s
     infos.set(id, {
       culture: texte(s.espece) || 'Culture',
       variete: texte(s.variete) || null,
-      planches: siennes.flatMap((o) => (typeof o.emplacement_id === 'string' ? [{ id: o.emplacement_id, code: texte(o.code) }] : [])),
+      // Une planche une fois, même quand la série y prend deux morceaux (T144).
+      planches: [...new Map(siennes.flatMap((o) => (typeof o.emplacement_id === 'string' ? [[o.emplacement_id, { id: o.emplacement_id, code: texte(o.code) }] as const] : []))).values()],
       ...reste,
     });
     return serie;

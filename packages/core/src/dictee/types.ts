@@ -35,6 +35,8 @@ export interface ActionModele {
   readonly nombre?: number | null;
   /** « le reste », « les rangs restants ». */
   readonly reste?: boolean | null;
+  /** T144 — un nombre de plants à mettre en place : « j'ai 300 plants de tomates ». */
+  readonly plants?: number | null;
 }
 
 export type ProblemeDictee =
@@ -103,6 +105,8 @@ export interface ActionProposee {
   readonly planchesEnCause?: readonly string[];
   /** T154 : un nombre dit à côté de planches nommées, quand il ne va pas avec elles (« les 3 rangs, 1 et 2 »). Elles font foi, l'écran le dit. */
   readonly nombreDit?: number;
+  /** T144 : les plants à placer sur `emplacementIds`, dans l'ordre ; l'écran les répartit et dit ce qui ne rentre pas. */
+  readonly plants?: number;
 }
 
 export interface EmplacementDictee {

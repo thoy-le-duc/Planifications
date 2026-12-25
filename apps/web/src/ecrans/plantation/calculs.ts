@@ -3,9 +3,20 @@
  * en clair, ce qui prévient (planche déjà prise, planche pas placée) et la demande à enregistrer. Pur.
  */
 import { DATE_SANS_FIN, detecterConflits, periodeOccupation, type DateCalendaire, type Id, type Occupation } from '@planif/core';
-import { dateEnClair, type DatePlantation, type DemandePlantation, type PlaceDePlantation, type PrecisionDatePlantation } from '@planif/core/plantation';
+import { dateEnClair, type DatePlantation, type DemandePlantation, type ErreurChoix, type PlaceDePlantation, type PrecisionDatePlantation } from '@planif/core/plantation';
 import { NOMS_CONFLITS } from '../plan/calculs.ts';
 import type { PlancheAPlanter } from './donnees.ts';
+
+/** Pourquoi « les 3 à droite » ne se compte pas. */
+export const ERREURS_CHOIX: Readonly<Record<ErreurChoix, string>> = {
+  rangs_est_ouest: 'Ces rangs courent d’est en ouest : la droite, c’est quel côté du plan ?',
+  planches_non_placees: 'Impossible de compter à droite ou à gauche tant que toutes les planches de la zone ne sont pas placées sur le plan. Cochez-les, ou placez-les d’abord.',
+  trop_peu_de_planches: 'Cette zone a moins de planches que cela.',
+  cote_ambigu: 'Deux planches sont bout à bout à la limite du compte : cochez les bonnes.',
+  aucune_planche: 'Aucune planche ne correspond.',
+  chevauchement: 'La même planche est choisie deux fois.',
+  planche_inconnue: 'Une planche n’existe plus : rouvrez cet écran.',
+};
 
 const uniques = <T>(l: readonly T[]): T[] => [...new Set(l)];
 

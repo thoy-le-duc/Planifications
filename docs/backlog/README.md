@@ -288,6 +288,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T143](T143-demander-a-la-voix.md) | Demander à la voix (« combien de mètres libres en E1 ? »), boîte à outils commune à MCP — **critique** | T105, T142, T154 | fait |
 | [T143c](T143c-questions-cas-rares.md) | Questions à la voix : cas rares — **critique** | T143 | à faire |
 | [T143b](T143b-saisir-a-la-voix.md) | Tout saisir à la voix : traitement, irrigation, engrais, serre — **critique** | T143 | à faire |
+| [T156](T156-hors-sol-finitions.md) | Hors-sol : finitions de la conversion — **critique** | T152 | à faire |
 | [T144](T144-remplir-les-planches.md) | « J'ai 300 plants » : remplir un groupe de planches, voir ce qui reste — **critique** | T142 | à faire |
 | [T157](T157-place-reelle.md) | La place suit la vraie vie : planté plus tôt, arraché plus tôt — **critique** | T143, T144 | à faire |
 | [T145](T145-suggerer-pour-le-reste.md) | « Il reste 25 m » : que mettre dedans ? | T144 | à faire |

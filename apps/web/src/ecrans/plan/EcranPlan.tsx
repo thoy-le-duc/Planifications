@@ -336,6 +336,11 @@ function cibleDuFocus(grille: HTMLElement, origine: OrigineFeuille): HTMLElement
   return cible ?? ligne;
 }
 
+/** T144 : « En cause sur la planche : de 4 à 10 m. » */
+const metresDits = (conflits: readonly ConflitPlan[]): string => {
+  const metres = [...new Set(conflits.flatMap((c) => (c.metres === undefined || c.metres === '' ? [] : [c.metres])))];
+  return metres.length === 0 ? '' : `En cause sur la planche : ${metres.join(', puis ')}.`;
+};
 const cleConflit = (c: ConflitPlan) => `${c.sorte}-${c.du}-${c.occupations.join('-')}`;
 
 /** Feuille en bas de l'écran : titre, contenu, un seul bouton « Fermer » (Échap ferme aussi). */
@@ -490,6 +495,9 @@ function DetailSerie({ ligne, barre, surFermer, surModifier, surGerer, confirmer
           ))}
         </ul>
       )}
+      {metresDits(conflits) !== '' && (
+        <p data-testid="metres-en-cause">{metresDits(conflits)}</p>
+      )}
     </Feuille>
   );
 }
@@ -510,6 +518,7 @@ function DetailConflits({ ligne, surFermer }: { readonly ligne: LigneEmplacement
           <li key={cleConflit(c)}>{c.nom}</li>
         ))}
       </ul>
+      {metresDits(ligne.conflits) !== '' && <p data-testid="metres-en-cause">{metresDits(ligne.conflits)}</p>}
     </Feuille>
   );
 }
@@ -1071,7 +1080,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     setFormulaire(null);
   }, []);
   // T119 : « Planter ici » depuis la 3D : le même formulaire, prérempli ; la 3D reste montée dessous.
-  const planterIci = useCallback((d: { readonly emplacementId: string; readonly semaine?: string; readonly saisonId: string; readonly quantite?: number }) => {
+  const planterIci = useCallback((d: { readonly emplacementId: string; readonly semaine?: string; readonly saisonId: string; readonly quantite?: number; readonly positionM?: number }) => {
     setFormulaire({ sorte: 'creation', ...d });
   }, []);
   const dicterIci = useCallback((id: string) => {
