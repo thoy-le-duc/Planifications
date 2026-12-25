@@ -11,7 +11,7 @@ import { matiereSol } from './matieres-3d.ts';
 import type { Scene } from './scene.ts';
 import { bordsDeChemin, couchesVoirie, type CoucheVoirie } from './voirie.ts';
 
-/** Les boîtes en une géométrie, de la couche la plus basse à la plus haute : à profondeur égale (vu de très loin), la dernière l'emporte. */
+/** Les boîtes en une géométrie, de la couche la plus basse à la plus haute : la dernière dessinée l'emporte. */
 export function geometrieVoirie(couches: readonly CoucheVoirie[]): BufferGeometry {
   const boite = new BoxGeometry().toNonIndexed();
   const pose = new Object3D();
@@ -38,6 +38,13 @@ export function geometrieVoirie(couches: readonly CoucheVoirie[]): BufferGeometr
   return g;
 }
 
+/**
+ * T131 : en vue rasante, la profondeur ne départage plus des couches distantes de quelques millimètres. La voirie, posée au sol (rien
+ * au-dessus de lui ne passe derrière elle), se dessine après le sol, dans l'ordre de ses couches, sans écrire la profondeur, et tirée
+ * vers la caméra ; les bâches (ordre 1) viennent ensuite.
+ */
+const APRES_LE_SOL = 0.5;
+
 export function Voirie3d({ scene: { chemins }, belle }: { readonly scene: Pick<Scene, 'chemins'>; /** Qualité « Belle » : les ombres se posent au sol. */ readonly belle: boolean }) {
   const invalider = useThree((s) => s.invalidate);
   const couches = useMemo(() => couchesVoirie(chemins ?? []), [chemins]);
@@ -50,8 +57,8 @@ export function Voirie3d({ scene: { chemins }, belle }: { readonly scene: Pick<S
   }, [geometrie]);
   if (couches.length === 0) return null;
   return (
-    <mesh geometry={geometrie} frustumCulled={false} receiveShadow={belle}>
-      <meshLambertMaterial key={String(belle)} vertexColors side={DoubleSide} {...matiereSol(belle)} />
+    <mesh geometry={geometrie} frustumCulled={false} receiveShadow={belle} renderOrder={APRES_LE_SOL}>
+      <meshLambertMaterial key={String(belle)} vertexColors side={DoubleSide} depthWrite={false} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-8} {...matiereSol(belle)} />
     </mesh>
   );
 }

@@ -777,7 +777,11 @@ export function* etapesCirculation(entree: EntreeCirculation, graine: string): G
     const atteints = entrees.map((bouts) => bouts.filter((x) => composante(x.segment) === ici)).find((bouts) => bouts.length > 0) ?? [];
     // Sans route, on vient du bout de chemin le plus éloigné ; par la route, d'un de ses deux bouts.
     const loin = (x: { readonly p: PointScene }): number => ecart(x.p, acces.p);
-    const depart = routes.length > 0 ? atteints[Math.floor(hasard() * atteints.length)] : [...atteints].sort((p, q) => loin(q) - loin(p))[0];
+    const parEloignement = [...atteints].sort((p, q) => loin(q) - loin(p));
+    // T131 : une route qui finit au pied du magasin n'offre qu'un bout d'où venir, l'autre (de là, la voiture n'aurait rien à rouler).
+    const auLarge = atteints.filter((x) => loin(x) > ACCES_MAGASIN_M);
+    const bouts = auLarge.length > 0 ? auLarge : parEloignement.slice(0, 1);
+    const depart = routes.length > 0 ? bouts[Math.floor(hasard() * bouts.length)] : parEloignement[0];
     const etapes = depart === undefined ? null : plusCourt(graphe, depart.n, el(numeros, dessertes.length));
     yield;
     if (etapes !== null) {
