@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { Id } from '@planif/core';
+import { ARGUMENT_MAX, OUTILS, repondreAvec, type ReponseOutil } from '@planif/core/outils';
 import { roleDansLaFerme } from '@planif/db';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
@@ -8,6 +9,7 @@ import { z } from 'zod';
 import type { TrousseauVerification } from '../../api/src/auth/cles.ts';
 import { estUuid, verifierJetonAcces } from '../../api/src/auth/jetons.ts';
 import { lirePlan, lireRecoltes, lireSeries, lireTraitementsEnCours, lireTravauxDuJour, lireVannes, trouverEmplacement, type Client, type Ligne, type Resultat } from './lectures.ts';
+import { lecteurPostgres } from './lecteur-outils.ts';
 import { PHRASE_COUPE } from './candidats.ts';
 import { encoderSuite, lirePosition, pageDe, TAILLE_PAGE, type Position } from './pagination.ts';
 
@@ -66,6 +68,11 @@ export function estDateIso(v: string): boolean {
 const date = (description: string) => z.string().refine(estDateIso, 'date attendue au format AAAA-MM-JJ').describe(description);
 const suite = z.string().max(400).optional().describe('Jeton « suite » rendu par la page précédente, pour lire la page suivante.');
 
+/** T143 : ce que rend une question, à la voix comme ici (`ReponseOutil`). */
+const sortieQuestion = {
+  reponse: z.object({ compris: z.boolean(), phrase: z.string(), detail: z.array(z.string()), emplacementIds: z.array(z.string()), date: z.string() }),
+};
+
 const sortie = {
   lignes: z.array(z.record(z.string(), z.unknown())),
   suite: z.string().nullable(),
@@ -110,23 +117,26 @@ const pluriel = (n: number, un: string, plusieurs: string): string => `${String(
 function enregistrerOutils(serveur: McpServer, dep: DependancesMcp): void {
   const parametresJeton = { cles: dep.cles, emetteur: dep.emetteur, audience: dep.audience };
 
-  /**
-   * Droits relus, puis la lecture dans une transaction READ ONLY. `args` sont ceux validés par
-   * le schéma de l'outil (clés inconnues, dont toute « ferme », écartées).
-   */
+  /** Droits relus (jeton, membre actif), puis la lecture dans une transaction READ ONLY ; un texte : le refus. */
+  async function lireLaFerme<T>(lire: (c: Client, fermeId: string, maintenant: Date) => Promise<T>): Promise<T | string> {
+    const maintenant = dep.maintenant?.() ?? new Date();
+    const utilisateurId = await verifierJetonAcces(parametresJeton, dep.jeton, maintenant);
+    if (utilisateurId === null || !estUuid(dep.fermeId)) return REFUS_FERME;
+    const fermeId = dep.fermeId.toLowerCase();
+    return enLecture(dep.pool, async (c) => {
+      const role = await roleDansLaFerme(drizzle(c), utilisateurId as Id<'Utilisateur'>, fermeId as Id<'Ferme'>);
+      return role === null ? REFUS_FERME : lire(c, fermeId, maintenant);
+    });
+  }
+
+  /** `args` sont ceux validés par le schéma de l'outil (clés inconnues, dont toute « ferme », écartées). */
   async function executer(
     outil: string,
     args: Readonly<Record<string, unknown>>,
     lire: (c: Client, fermeId: string, decalage: number, jour: string, position: Position) => Promise<Lu | 'perime'>,
   ): Promise<CallToolResult> {
     try {
-      const maintenant = dep.maintenant?.() ?? new Date();
-      const utilisateurId = await verifierJetonAcces(parametresJeton, dep.jeton, maintenant);
-      if (utilisateurId === null || !estUuid(dep.fermeId)) return erreur(REFUS_FERME);
-      const fermeId = dep.fermeId.toLowerCase();
-      const r = await enLecture(dep.pool, async (c) => {
-        const role = await roleDansLaFerme(drizzle(c), utilisateurId as Id<'Utilisateur'>, fermeId as Id<'Ferme'>);
-        if (role === null) return REFUS_FERME;
+      const r = await lireLaFerme(async (c, fermeId, maintenant) => {
         let position: Position = { decalage: 0, variante: '' };
         if (typeof args.suite === 'string') {
           const p = lirePosition(args.suite, fermeId, outil, args);
@@ -134,12 +144,12 @@ function enregistrerOutils(serveur: McpServer, dep: DependancesMcp): void {
           position = p;
         }
         const lu = await lire(c, fermeId, position.decalage, jourDeParis(maintenant), position);
-        return lu === 'perime' ? SUITE_INVALIDE : lu;
+        return lu === 'perime' ? SUITE_INVALIDE : { ...lu, fermeId };
       });
       if (typeof r === 'string') return erreur(r);
       const structure = {
         lignes: [...r.lignes],
-        suite: r.prochain === null ? null : encoderSuite(fermeId, outil, args, r.prochain, r.variante),
+        suite: r.prochain === null ? null : encoderSuite(r.fermeId, outil, args, r.prochain, r.variante),
         ...(r.resultat === undefined ? {} : { resultat: r.resultat }),
         // Présent seulement quand la liste est coupée : un « coupe: false » dans le texte ferait
         // croire à une coupe à qui lit la réponse en diagonale.
@@ -292,6 +302,32 @@ function enregistrerOutils(serveur: McpServer, dep: DependancesMcp): void {
         return { lignes: r.lignes, prochain: r.prochain, resultat: r.resultat, variante: r.variante, coupe: r.coupe, resume };
       }),
   );
+
+  // T143 : les questions de la voix, par le même registre et le même calcul que le téléphone.
+  for (const { nom, titre, description, entree } of OUTILS.filter((o) => o.acces === 'lecture')) {
+    serveur.registerTool(
+      nom,
+      {
+        title: titre,
+        description,
+        inputSchema: Object.fromEntries(Object.entries(entree.properties).map(([cle, p]) => [cle, z.string().max(ARGUMENT_MAX).optional().describe(p.description)])),
+        outputSchema: sortieQuestion,
+        annotations: OUTILS_LECTURE,
+      },
+      async (args: Readonly<Record<string, unknown>>): Promise<CallToolResult> => {
+        try {
+          const reponse = await lireLaFerme<ReponseOutil>((c, fermeId, maintenant) => {
+            const aujourdhui = jourDeParis(maintenant);
+            return repondreAvec(lecteurPostgres(c, fermeId, aujourdhui), { outil: nom, args }, { aujourdhui, synchro: { aJour: true, le: null } });
+          });
+          if (typeof reponse === 'string') return erreur(reponse);
+          return { content: [{ type: 'text', text: [reponse.phrase, ...reponse.detail].join('\n') }], structuredContent: { reponse } };
+        } catch {
+          return erreur(LECTURE_IMPOSSIBLE);
+        }
+      },
+    );
+  }
 }
 
 /** Serveur MCP ; sans dépendances (pas de base ni de session), il n'expose aucun outil. */
