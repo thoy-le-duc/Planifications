@@ -17,6 +17,7 @@
     "./outils": "./src/outils/index.ts",
     "./catalogue-outils": "./src/outils/catalogue.ts",
     "./place-libre": "./src/planification/place-libre.ts",
+    "./remplissage": "./src/planification/remplissage.ts",
     "./plantation": "./src/plantation/index.ts",
     "./identifiants": "./src/domaine/identifiants.ts",
     "./ephy": "./src/phyto/ephy.ts"
