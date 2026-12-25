@@ -48,7 +48,7 @@ const SQL_SERIES = `WITH voulues AS MATERIALIZED (SELECT value AS id FROM json_e
     SELECT id FROM actes
     UNION ALL SELECT r.id FROM (SELECT serie_id, le FROM arrachees LIMIT -1) a JOIN evenement r ON r.serie_id = a.serie_id AND +r.ferme_id = ?1 AND +r.type = 'recolte' AND r.date > a.le
     UNION ALL SELECT r.id FROM evenement r WHERE r.serie_id IN (SELECT id FROM voulues WHERE id NOT IN (SELECT serie_id FROM plantees)) AND r.ferme_id = ?1 AND r.type = 'recolte'
-    UNION ALL SELECT r.id FROM evenement r WHERE r.remplace_evenement_id >= '' AND +r.ferme_id = ?1 AND +r.type = 'recolte')`;
+    UNION ALL SELECT r.id FROM evenement r WHERE r.serie_id IN (SELECT id FROM voulues) AND r.ferme_id = ?1 AND r.type = 'recolte' AND r.remplace_sorte IS NOT NULL)`;
 
 // ── Toute la ferme ───────────────────────────────────────────────────────────────────────────
 
@@ -70,19 +70,20 @@ const SQL_RECOLTES_APRES = `SELECT ${LISTE} FROM evenement e WHERE e.id IN (${AP
 /**
  * Quelques planches, en une requête, dans l'index seul autant que possible : au lancement, chaque saisie ouverte
  * est une page à aller chercher (228 pour le début du plan de T07, un quart de seconde). Ne s'ouvrent que les
- * séries arrachées ou sur plusieurs planches, et les corrections. Paramètres : ferme, planches.
+ * séries arrachées ou sur plusieurs planches, et leurs corrections : une correction ou une annulation garde la série
+ * de la saisie visée (T10d). Celles de toute la ferme pesaient 1 Mo par lot sur la grande. Paramètres : ferme, planches.
  */
 const SQL_PLANCHES = `WITH ici AS MATERIALIZED (SELECT DISTINCT serie_id AS id FROM occupation WHERE emplacement_id IN (${DANS.replace('?', '?2')}) AND +ferme_id = ?1 AND serie_id IS NOT NULL AND supprime_le IS NULL),
   voulues AS MATERIALIZED (SELECT serie_id AS id, MIN(emplacement_id) AS planche, COUNT(DISTINCT emplacement_id) AS n FROM occupation WHERE ferme_id = ?1 AND serie_id IN (SELECT id FROM ici) AND supprime_le IS NULL GROUP BY serie_id),
   dates AS MATERIALIZED (SELECT e.serie_id, e.type, CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.etape') END AS etape, e.date
     FROM evenement e WHERE e.serie_id IN (SELECT id FROM voulues) AND e.ferme_id = ?1 AND e.type IN ('realise', 'recolte') AND e.remplace_sorte IS NULL),
+  chaines AS MATERIALIZED (SELECT e.id, e.remplace_evenement_id FROM evenement e WHERE e.serie_id IN (SELECT id FROM voulues) AND e.ferme_id = ?1 AND e.type IN ('realise', 'recolte') AND e.remplace_sorte IS NOT NULL),
   ouvertes AS MATERIALIZED (SELECT id FROM voulues WHERE n > 1 UNION SELECT serie_id FROM dates WHERE etape = 'arrachage')
   SELECT json_array(
     json((SELECT json_group_array(json_array(d.serie_id, CASE d.type WHEN 'realise' THEN d.etape END, d.date, v.planche)) FROM dates d JOIN voulues v ON v.id = d.serie_id
       WHERE d.serie_id NOT IN (SELECT id FROM ouvertes) AND (d.type = 'recolte' OR d.etape <> 'semis_pepiniere'))),
     json((SELECT ${LISTE.replace(' AS saisies', '')} FROM evenement e WHERE e.id IN (
-      SELECT r.id FROM evenement r WHERE r.remplace_evenement_id >= '' AND +r.ferme_id = ?1
-      UNION ALL SELECT r.remplace_evenement_id FROM evenement r WHERE r.remplace_evenement_id >= '' AND +r.ferme_id = ?1
+      SELECT id FROM chaines UNION ALL SELECT remplace_evenement_id FROM chaines
       UNION ALL SELECT r.id FROM evenement r WHERE r.serie_id IN (SELECT id FROM ouvertes) AND r.ferme_id = ?1 AND r.type IN ('realise', 'recolte')
     ) AND +e.ferme_id = ?1 AND +e.type IN ('realise', 'recolte')))) AS saisies`;
 

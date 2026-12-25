@@ -103,8 +103,9 @@ describe('T157 : le journal de la ferme, lu dans l’index', () => {
     occuper('o4', 'voisine', 'p1', 's5', null);
     occuper('o5', FERME, 'p9', 's6', null);
     const { saisies } = await lireJournalDesPlanches(porte, FERME, [['p1', 'p9'], ['q3', 'p1']]);
-    // Une correction peut venir d'une autre série de la ferme : elles sont toutes lues ; les autres saisies, non.
-    expect(new Set(saisies.filter((x) => x.id.startsWith('~')).map((x) => x.serieId)).isSubsetOf(new Set(['s1', 's3', 's6']))).toBe(true);
+    // Rien des autres séries, sauf la saisie que vise une correction (remplir en croise une sur dix).
+    const visees = new Set(saisies.map((x) => x.remplaceEvenementId));
+    for (const x of saisies) if (!visees.has(x.id)) expect(['s1', 's3', 's6']).toContain(x.serieId);
     expect(saisies.length).toBeGreaterThan(5);
     expect(saisies.filter((x) => !x.id.startsWith('~')).every((x) => x.id.startsWith(FERME))).toBe(true);
     expect(new Set(saisies.map((x) => x.id)).size).toBe(saisies.length);
