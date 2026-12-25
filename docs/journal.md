@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-25 (matin) — Remplir les planches (T144), une relance permise
+
+- **Fait** : « J'ai 300 plants » : l'appli remplit les planches choisies, montre ce qui reste, « Planter à la suite » en 3D, et à la voix (T144). En production.
+- **Décidé** : Théophane accepte **une seule** relance d'une mesure de vitesse sans rapport avec le changement (règle dans `docs/boucle.md`, « Fusion »). Première relance : PR #373, `vue-3d-arbres.e2e.ts` (T137), 95e centile 8,6 ms pour 8 ; le changement tient en quatre lignes d'un autre essai.
+- **Bloquant** : `main` rouge depuis T144 pour un témoin de machine oublié dans `remplir.e2e.ts` ; correctif PR #373.
+
 ## 2026-12-25 (nuit) — La voix répond, l'arrachage, les fraises hors-sol (T154, T152, T143, T153)
 
 - **Fait** : corriger, arracher (tout ou partie), annuler ou redater un arrachage, à l'écran et à la voix (T154) ; déclarer ses fraises hors-sol, planches et cultures converties ensemble, et le retour en planche (T152) ; poser une question à la voix, calculée sur le téléphone, avec une boîte à outils commune à MCP (T143) ; une PR de documentation ne lance plus les mesures de vitesse, et chaque mesure écrit l'état de la machine (T153). Tout est en production.
