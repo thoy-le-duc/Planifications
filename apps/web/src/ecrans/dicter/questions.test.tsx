@@ -131,7 +131,7 @@ describe('T143 : la réponse à l’écran', () => {
   it('annonce `questions` dans les gestes', async () => {
     await monter();
     await dicter('combien de mètres libres en E1 ?');
-    expect(gestes).toEqual([['arracher', 'questions']]);
+    expect(gestes).toEqual([['arracher', 'questions', 'saisies']]);
   });
 
   it('phrase courte, détail dessous, rien à valider, « Voir dans la 3D »', async () => {

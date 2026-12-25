@@ -5,7 +5,7 @@
  *
  * Contrat : une ligne data-type="arracher" qui nomme chaque planche, « Inverser droite et gauche » ;
  * « Valider » écrit tout en une transaction (les mêmes lignes que l'écran), « Annuler » le défait.
- * Chaque envoi annonce `gestes: ['arracher', 'questions']` (T143) (le serveur ne rend `arracher` qu'à ce prix), y compris
+ * Chaque envoi annonce `gestes: ['arracher', 'questions', 'saisies']` (T143) (le serveur ne rend `arracher` qu'à ce prix), y compris
  * pour une phrase gardée hors ligne, même gardée avant la mise à jour.
  */
 import { act } from 'react';
@@ -178,7 +178,7 @@ describe('T154 écran : le téléphone annonce qu’il sait afficher un arrachag
       await Promise.resolve();
     });
     await attendre(() => corps.length === 2, 'renvoi');
-    expect(corps.map((c) => c.gestes)).toEqual([['arracher', 'questions'], ['arracher', 'questions']]);
+    expect(corps.map((c) => c.gestes)).toEqual([['arracher', 'questions', 'saisies'], ['arracher', 'questions', 'saisies']]);
   });
 
   it('phrase gardée par la version d’avant : envoyée avec `gestes`', async () => {
@@ -186,7 +186,7 @@ describe('T154 écran : le téléphone annonce qu’il sait afficher un arrachag
     garderPhrase(stockage, UTILISATEUR, FERME, { id: 'ancienne', texte: 'j’ai arraché les asperges', jour: JOUR, ici: null, automatique: true });
     await monter(stockage);
     await attendre(() => corps.length === 1, 'envoi à l’ouverture');
-    expect(corps[0]?.gestes).toEqual(['arracher', 'questions']);
+    expect(corps[0]?.gestes).toEqual(['arracher', 'questions', 'saisies']);
   });
 
   it('la ligne rendue à un ancien téléphone, affichée par cet écran : rien ne se valide tel quel', async () => {
