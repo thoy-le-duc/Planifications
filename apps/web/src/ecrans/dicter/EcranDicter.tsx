@@ -24,7 +24,7 @@ import { preparerReponses, repondre } from './repondre.ts';
 import { QuestionIncomprise, ReponseQuestion, type ReponseAffichee } from './ReponseQuestion.tsx';
 import { LigneDictee } from './LigneDictee.tsx';
 import { QuestionPartage } from './LigneTraitement.tsx';
-import { ajouterProduit, autreCulture, choisirCulture, choisirZone, ecartsDe, eclater, joursTraites, nonRepris, preparerLignes, type Partage, type Repartitions } from './traitement.ts';
+import { ajouterOubli, autreCulture, choisirCulture, choisirZone, ecartsDe, eclater, joursTraites, nonRepris, preparerLignes, type Partage, type Repartitions } from './traitement.ts';
 import { ecouter, microDisponible, type Ecoute } from './micro.ts';
 import { DEJA_NOTEE, MESSAGES_ECHEC, MESSAGES_MICRO, NON_GARDEE, RIEN_COMPRIS } from './textes.ts';
 import './dicter.css';
@@ -351,12 +351,12 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   const partages = [...new Map(analyses.flatMap((a) => (a.traitement?.partage == null ? [] : [[a.traitement.partage.lot, a.traitement.partage] as const]))).values()];
   const partsDe = (p: Partage) => analyses.flatMap(({ traitement: t }) => (t?.partage?.lot === p.lot ? [{ nom: t.cultures.find((c) => c.cle === t.culture?.cibleId)?.libelle ?? 'Culture à choisir', dose: t.dose === '' ? '?' : `${t.dose} ${t.unite}` }] : []));
   const nonDits = useMemo(
-    () => (proposition === null ? [] : nonRepris(proposition.donnees, proposition.phrase.texte, proposition.arrivee, proposition.lignes, reponses?.questions.flatMap((q) => Object.values(q.args)) ?? [], proposition.jour)),
-    [proposition, reponses],
+    () => (proposition === null ? [] : nonRepris(proposition.donnees, proposition.phrase.texte, proposition.arrivee)),
+    [proposition],
   );
   const ecarts = useMemo(
-    () => (proposition === null ? [] : ecartsDe(proposition.donnees, proposition.phrase.texte, proposition.lignes, analyses.map((a) => a.traitement)).filter((e) => !proposition.verifies.has(e.cle))),
-    [proposition, analyses],
+    () => (proposition === null ? [] : ecartsDe(proposition.donnees, proposition.phrase.texte, proposition.lignes, analyses.map((a) => a.traitement), { arrivee: proposition.arrivee, questions: reponses?.questions.flatMap((q) => Object.values(q.args)) ?? [], aujourdhui: proposition.jour }).filter((e) => !proposition.verifies.has(e.cle))),
+    [proposition, analyses, reponses],
   );
   const gestesDe = (l: Ligne) => ({
     surCulture: (cibleId: string) => {
@@ -670,17 +670,17 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
             <div data-testid="a-verifier" role="status" className="dicter-partage dicter-partage-a-repondre">
               {ecarts.map((e) => (
                 <div key={e.cle} className="dicter-ecart">
-                  <p>{e.texte}</p>
+                  <p data-testid={e.lieuOuCulture === true ? 'dit-non-repris' : undefined}>{e.texte}</p>
                   <div className="dicter-choix">
-                    {e.produit !== undefined && (
+                    {e.ajout !== undefined && (
                       <button
                         type="button"
                         onClick={() => {
-                          const { produit } = e;
-                          if (produit !== undefined) setProposition((x) => (x === null ? null : { ...x, lignes: ajouterProduit(x.donnees, x.lignes, produit.cle, () => ++derniereCle.current) }));
+                          const { ajout } = e;
+                          if (ajout !== undefined) setProposition((x) => (x === null ? null : { ...x, lignes: ajouterOubli(x.donnees, x.phrase.texte, x.lignes, ajout, x.jour, () => ++derniereCle.current) }));
                         }}
                       >
-                        Ajouter {e.produit.libelle}
+                        Ajouter {e.ajout.libelle}
                       </button>
                     )}
                     <button
@@ -689,7 +689,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
                         setProposition((x) => (x === null ? null : { ...x, verifies: new Set([...x.verifies, e.cle]) }));
                       }}
                     >
-                      J’ai vérifié
+                      {e.lieuOuCulture === true ? 'Ce n’est pas traité' : 'J’ai vérifié'}
                     </button>
                   </div>
                 </div>
