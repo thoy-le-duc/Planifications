@@ -30,14 +30,10 @@ export const OUTILS: readonly Outil[] = CATALOGUE.map((f) => ({ ...f, executer: 
 
 const ids = (lignes: readonly LigneOutil[], colonne: string): readonly string[] => [...new Set(lignes.map((l) => texte(l[colonne])).filter((id) => id !== ''))];
 
-/**
- * Séries dont le journal peut contredire le plan : celles qui ont fini avant `le` (arrachées ou non), ce qui a
- * pu leur succéder sur la même planche, et celles prévues après `du` (peut-être déjà plantées). Les autres ne
- * se relisent pas.
- */
-function seriesARelire(occupations: readonly LigneOutil[], le: string, du: string): readonly string[] {
-  const finies = new Set(occupations.filter((o) => texte(o.serie_id) !== '' && (texteOuNul(o.reel_au) ?? texte(o.prevu_au)) <= le).map((o) => o.emplacement_id));
-  return ids(occupations.filter((o) => finies.has(o.emplacement_id) || texte(o.prevu_du) > du), 'serie_id');
+/** Le journal des séries lues : plantées ou arrachées en avance, toutes ont pu s'écarter du plan. */
+async function journalDe(occupations: readonly LigneOutil[], lecteur: LecteurOutils): Promise<readonly LigneOutil[]> {
+  const serieIds = ids(occupations, 'serie_id');
+  return serieIds.length === 0 ? [] : lecteur.realises(serieIds);
 }
 
 /** Ce que chaque outil lit de plus que le plan. */
@@ -49,16 +45,14 @@ async function lire(outil: NomQuestion, d: Demande, plan: PlanLu, lecteur: Lecte
   switch (outil) {
     case 'place_libre': {
       const occupations = await lecteur.occupations({ emplacementIds, du: depuis, au: null });
-      const finies = seriesARelire(occupations, limite, d.periode.du);
-      return { plan, occupations, realises: finies.length === 0 ? [] : await lecteur.realises(finies, false) };
+      return { plan, occupations, realises: await journalDe(occupations, lecteur) };
     }
     case 'ce_qu_il_y_a': {
       const [lues, campagnes] = await Promise.all([lecteur.occupations({ emplacementIds, du: depuis, au: null }), d.culture === null || d.lieu !== null ? [] : lecteur.campagnes()]);
       // Pour une culture, ses planches : ce qui lui a succédé compte aussi.
       const siennes = d.culture === null ? null : new Set(lues.filter((o) => d.culture?.correspond(texte(o.espece_id), texte(o.variete_id)) === true).map((o) => o.emplacement_id));
       const occupations = siennes === null ? lues : lues.filter((o) => siennes.has(o.emplacement_id));
-      const serieIds = ids(occupations, 'serie_id');
-      return { plan, occupations, campagnes, realises: serieIds.length === 0 ? [] : await lecteur.realises(serieIds, true) };
+      return { plan, occupations, campagnes, realises: await journalDe(occupations, lecteur) };
     }
     case 'a_faire':
       return { plan, taches: await lecteur.taches() };
@@ -67,8 +61,7 @@ async function lire(outil: NomQuestion, d: Demande, plan: PlanLu, lecteur: Lecte
     case 'recolte_possible': {
       if (d.lieu === null && d.culture === null) return { plan };
       const [occupations, campagnes, traitements] = await Promise.all([lecteur.occupations({ emplacementIds, du: depuis, au: null }), lecteur.campagnes(), lecteur.traitements(ajouterJours(d.periode.du, -(DAR_MAX_JOURS + 1)))]);
-      const finies = seriesARelire(occupations, limite, d.periode.du);
-      const realises = finies.length === 0 ? [] : await lecteur.realises(finies, false);
+      const realises = await journalDe(occupations, lecteur);
       // Traitée sans planche notée, et demandée pour un lieu : est-elle ailleurs, ou nulle part ?
       const sans = d.lieu === null ? [] : traitements.filter((t) => listeTextes(t.emplacement_ids).length === 0);
       const campagnesTraitees = new Set(ids(sans, 'campagne_id'));

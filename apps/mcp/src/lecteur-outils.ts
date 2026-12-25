@@ -55,7 +55,7 @@ export function lecteurPostgres(c: Client, fermeId: string, aujourdhui: string):
       ),
     culturesPlacees: ({ serieIds, plantationIds }) =>
       lire(`SELECT DISTINCT serie_id::text AS serie_id, plantation_id::text AS plantation_id FROM occupation WHERE ferme_id = $1 AND supprime_le IS NULL AND (serie_id = ANY ($2::uuid[]) OR plantation_id = ANY ($3::uuid[]))`, [serieIds, plantationIds]),
-    realises: (serieIds, recoltes) => lire(`SELECT ${MAILLON}, e.detail->>'etape' AS etape FROM evenement e WHERE e.ferme_id = $1 AND e.serie_id = ANY ($2::uuid[]) AND e.type IN ('realise', $3)`, [serieIds, recoltes ? 'recolte' : 'realise']),
+    realises: (serieIds) => lire(`SELECT ${MAILLON}, e.type, e.detail->>'etape' AS etape FROM evenement e WHERE e.ferme_id = $1 AND e.serie_id = ANY ($2::uuid[]) AND e.type IN ('realise', 'recolte')`, [serieIds]),
     recoltes: ({ du, au }) =>
       lire(
         `SELECT ${MAILLON}, ${CULTURE}, CASE WHEN jsonb_typeof(e.detail->'quantite') = 'number' THEN (e.detail->>'quantite')::float8 END AS quantite, e.detail->>'unite' AS unite
@@ -102,7 +102,8 @@ export function lecteurPostgres(c: Client, fermeId: string, aujourdhui: string):
           [aujourdhui],
         ),
         realises: await lire(
-          `SELECT e.serie_id::text AS serie_id, e.campagne_id::text AS campagne_id, e.type, CASE e.type WHEN 'realise' THEN e.detail->>'etape' END AS etape, min(e.date)::text AS date
+          `SELECT e.serie_id::text AS serie_id, e.campagne_id::text AS campagne_id, e.type, CASE e.type WHEN 'realise' THEN e.detail->>'etape' END AS etape, min(e.date)::text AS date,
+                  (json_agg(e.emplacement_ids) FILTER (WHERE e.type = 'realise' AND e.detail->>'etape' = 'arrachage'))::text AS arrachees
              ${EN_VIGUEUR} AND e.type IN ('realise', 'recolte') GROUP BY 1, 2, 3, 4`,
         ),
         interventions: await lire(

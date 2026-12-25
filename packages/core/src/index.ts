@@ -37,6 +37,8 @@ export * from './soleil/index.ts';
 // d'une occupation. Les écrans montrent ce que ce moteur trouve, sans réécrire de règle.
 export { detecterConflits, type Conflit, type SorteConflit } from './planification/conflits.ts';
 export { DATE_SANS_FIN, debutCertain, periodeOccupation, type PeriodeOccupation } from './planification/occupations.ts';
+// T157 : la période réelle de chaque occupation, d'après le journal ; tous les écrans passent par elle.
+export { occupationsReelles, peutEtreEncoreLa, resteAArracher, serieClose, type DemandeOccupationsReelles, type SaisieDeCulture } from './planification/occupations-reelles.ts';
 
 // Semainier (T06), exposé pour l'écran Aujourd'hui (T13) : les tâches de la semaine viennent de
 // ce moteur, jamais d'une règle réécrite dans l'écran. `appliquerRealises` recale le début de

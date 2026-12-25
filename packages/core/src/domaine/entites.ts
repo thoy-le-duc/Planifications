@@ -528,6 +528,10 @@ export interface Occupation extends LigneDeFerme<'Occupation'> {
   readonly anneeSeule?: true;
   /** T154 : jour où l'occupation a été saisie ; déjà en terre ce jour-là, elle a commencé au plus tard alors. */
   readonly saisieLe?: DateCalendaire;
+  /** T157, posé par `occupationsReelles`, jamais écrit : arrachage noté au journal pour cette planche. */
+  readonly arracheeLe?: DateCalendaire;
+  /** T157, de même : « peut-être encore occupée » ; sa fin n'est pas sûre. */
+  readonly aVerifier?: true;
 }
 
 /** Où l'assolement s'applique : une zone (y compris une chapelle) ou un emplacement. */
