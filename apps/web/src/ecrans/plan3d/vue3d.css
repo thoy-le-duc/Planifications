@@ -604,6 +604,27 @@
   display: none;
 }
 
+/* T131 : sur ordinateur, la barre passe à la ligne au lieu de sortir de l'écran. */
+@media (min-width: 1024px) {
+  .plan3d-tete {
+    align-items: flex-start;
+  }
+
+  .plan3d-tete .plan3d-outils {
+    flex-wrap: wrap;
+    min-width: 0;
+    row-gap: var(--espace-s);
+  }
+
+  .plan3d-tete .plan3d-outils .plan3d-bouton {
+    margin-left: 0;
+  }
+
+  .plan3d-qualite {
+    margin: 0;
+  }
+}
+
 @media (min-width: 1024px) {
   .plan3d-cote[hidden] {
     display: flex;

@@ -10,6 +10,7 @@ import type { PorteDonnees } from '@planif/sync';
 import type { Plan, SaisonPlan } from '../plan/calculs.ts';
 import { APrevoir, type ChoixAPrevoir } from './APrevoir3d.tsx';
 import { lireAPrevoir, type AffichageAPrevoir } from './a-prevoir-donnees.ts';
+import { annoncerFiche } from './fiche-unique.ts';
 import { meilleureVueDeFerme, type Point3, type Pose } from './cadrage.ts';
 import type { VolumeFiltre } from './scene.ts';
 import { surbrillance } from './surbrillance.tsx';
@@ -34,6 +35,10 @@ export interface ProprietesTemps3d {
   readonly forme: () => BufferGeometry;
   readonly surMarquage: (dessin: ReactNode) => void;
 }
+
+/** Hauteur (px) prise en haut de la scène : « ‹ Plan » et « Afficher » au téléphone, la ligne du temps sur ordinateur. */
+const HAUT_TELEPHONE_PX = 60;
+const HAUT_ORDINATEUR_PX = 120;
 
 /** Les quatre coins et le dessus d'une planche, pour la cadrer. */
 function coins(v: VolumeFiltre): Point3[] {
@@ -139,22 +144,39 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
   }, [cles, volumes.length, plan, toileRef, forme, surMarquage]);
 
   const panneau = useRef<HTMLDivElement>(null);
-  const choisir = (c: ChoixAPrevoir | null) => {
-    setChoix(c);
+  /** Vole pour montrer ces planches entre le haut de la scène et le panneau. */
+  const cadrer = (planches: readonly string[]) => {
     const toile = toileRef.current;
-    if (c === null || toile === null) return;
-    const points = volumes.filter((v) => c.planches.includes(v.id)).flatMap(coins);
+    if (toile === null) return;
+    const points = volumesRef.current.filter((v) => planches.includes(v.id)).flatMap(coins);
     if (points.length === 0) return;
     const cadre = toile.getBoundingClientRect();
     if (!(cadre.width > 0 && cadre.height > 0)) return;
-    // Les planches tiennent entre la ligne du temps et le panneau.
-    const dessus = panneau.current?.querySelector('section')?.getBoundingClientRect().top;
-    const reserve = { haut: 120 / cadre.height, bas: dessus === undefined ? 0 : Math.max(0, cadre.bottom - dessus) / cadre.height };
+    // Les planches tiennent entre la ligne du temps et le panneau. Panneau masqué (rectangle nul) : rien à éviter, et pas de vol.
+    const boite = panneau.current?.querySelector('section')?.getBoundingClientRect();
+    if (boite !== undefined && boite.height <= 0) return;
+    const haut = window.matchMedia('(max-width: 1023px)').matches ? HAUT_TELEPHONE_PX : HAUT_ORDINATEUR_PX;
+    const reserve = { haut: haut / cadre.height, bas: boite === undefined ? 0 : Math.max(0, cadre.bottom - boite.top) / cadre.height };
     piloteRef.current?.((depart) => {
       const azimut = Math.atan2(depart.position.x - depart.cible.x, depart.position.z - depart.cible.z);
       return meilleureVueDeFerme(points, champDegres, cadre.width / cadre.height, azimut, reserve)?.pose ?? depart;
     });
   };
+  const choisir = (c: ChoixAPrevoir | null) => {
+    setChoix(c);
+    if (c !== null) cadrer(c.planches);
+  };
+
+  // T131 : au téléphone, le panneau couvre la ferme : à son ouverture, une fois lu, les planches marquées passent au-dessus de lui.
+  // Pas à pied : ouvrir le panneau ne fait pas quitter l'allée (T122c).
+  const aCadrer = useRef(false);
+  useEffect(() => {
+    // Refermé, quel que soit le chemin (✕, Échap, les mois) : plus rien à cadrer.
+    if (!prevoir) aCadrer.current = false;
+    if (!aCadrer.current || donnees === null) return;
+    aCadrer.current = false;
+    if (toileRef.current?.dataset.aPied !== 'oui' && window.matchMedia('(max-width: 1023px)').matches) cadrer(toutes);
+  });
 
   // La grille s'ouvre sur le mois affiché, une fois : ensuite, le doigt la fait défiler.
   const grille = useRef<HTMLDivElement>(null);
@@ -180,7 +202,13 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
         <button type="button" data-testid="semaine-suivante-3d" className="temps-bouton" aria-label="Semaine suivante" onClick={() => { voisine(1); }}>
           ›
         </button>
-        <button type="button" data-testid="ouvrir-a-prevoir" className="temps-bouton temps-prevoir" aria-expanded={prevoir} onClick={() => { setOuvert(prevoir ? 'rien' : 'prevoir'); setChoix(null); }}>
+        <button type="button" data-testid="ouvrir-a-prevoir" className="temps-bouton temps-prevoir" aria-expanded={prevoir} onClick={() => {
+          // La fiche d'une planche passe devant le panneau et le masque : elle se ferme.
+          if (!prevoir) annoncerFiche('prevoir');
+          aCadrer.current = !prevoir;
+          setOuvert(prevoir ? 'rien' : 'prevoir');
+          setChoix(null);
+        }}>
           À prévoir
         </button>
       </div>
