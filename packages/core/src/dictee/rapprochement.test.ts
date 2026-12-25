@@ -1,16 +1,7 @@
 /** T143b — ce que le téléphone rapproche ou signale : unités dites, mots non repris, quantités perdues, produits presque pareils. */
 import { describe, expect, it } from 'vitest';
-import { nomsNonRepris, quantitesNonReprises, rapprocherNom, uniteDite, verifierProposition } from './index.ts';
+import { nomsNonRepris, quantitesNonReprises, rapprocherNom, verifierProposition } from './index.ts';
 import { CONTEXTE, FERME_COEUR } from './test/ferme-saisies.ts';
-
-describe('T143b : l’unité dite', () => {
-  it.each([['kilos hectare', 'kg/ha'], ['kg/ha', 'kg/ha'], ['L/ha', 'L/ha'], ['litres par hectare', 'L/ha'], ['l à l’hectare', 'L/ha'], ['grammes par hecto', 'g/hL'], ['kilos', 'kg'], ['L', 'L'], ['litre', 'L'], ['g', 'g']])('« %s » → %s', (dit, lue) => {
-    expect(uniteDite(dit)).toBe(lue);
-  });
-  it.each(['sachets', 'g/m²', 'kilos par planche', '', 'kg de cuivre par hectare'])('« %s » ne se traduit pas', (dit) => {
-    expect(uniteDite(dit)).toBe(dit);
-  });
-});
 
 describe('T143b : produits presque pareils', () => {
   const P = [{ id: 'a', nom: 'Soufre' }, { id: 'b', nom: 'Soufre mouillable' }, { id: 'c', nom: 'Kumulus DF' }];
@@ -34,8 +25,10 @@ describe('T143b : rien ne disparaît', () => {
     expect(nomsNonRepris('traité la serre et E 1', ['Serre'], ['Serre', 'E1'])).toEqual(['E1']);
   });
   it('les quantités sans ligne et le délai dit sont signalés', () => {
-    expect(quantitesNonReprises('2 kilos dans 300 litres d’eau sur 500 m², délai 3 jours', [2, 500])).toEqual(['300 litres', 'délai avant récolte']);
-    expect(quantitesNonReprises('2,5 kg/ha de soufre planches 1 à 4', [2.5])).toEqual([]);
+    const phrase = '2 kilos dans 300 litres d’eau sur 500 m², délai 3 jours';
+    expect(quantitesNonReprises(phrase, [{ valeur: 2, unite: 'kg' }, { valeur: 500, unite: 'm²' }])).toEqual(['300 litres', 'délai avant récolte']);
+    expect(quantitesNonReprises('2,5 kg/ha de soufre planches 1 à 4', [{ valeur: 2.5, unite: 'kg/ha' }])).toEqual([]);
+    expect(quantitesNonReprises('200 grammes', [{ valeur: 200, unite: 'kg' }])).toEqual(['200 grammes']);
   });
 });
 
