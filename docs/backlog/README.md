@@ -289,19 +289,20 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T143c](T143c-questions-cas-rares.md) | Questions à la voix : cas rares — **critique** | T143 | à faire |
 | [T143b](T143b-saisir-a-la-voix.md) | Tout saisir à la voix : traitement, irrigation, engrais, serre — **critique** | T143 | à faire |
 | [T144](T144-remplir-les-planches.md) | « J'ai 300 plants » : remplir un groupe de planches, voir ce qui reste — **critique** | T142 | à faire |
+| [T157](T157-place-reelle.md) | La place suit la vraie vie : planté plus tôt, arraché plus tôt — **critique** | T143, T144 | à faire |
 | [T145](T145-suggerer-pour-le-reste.md) | « Il reste 25 m » : que mettre dedans ? | T144 | à faire |
 | [T147](T147-hangars-sechoirs.md) | Hangars et séchoirs qui ressemblent aux vrais — **critique** | T128 | à préciser (photos, Q68) |
 | [T148](T148-travailler-dans-la-3d.md) | Travailler dans la 3D : fait, récolte, traitement | T119, T131 | à faire |
 | [T149](T149-commence-fini.md) | « Je commence », « J'ai fini » : le temps par travail — **critique** | T148 | à faire |
 | [T150](T150-ou-est-l-equipe.md) | Où est l'équipe, sur la 3D — **critique** | T149 | à faire |
 | [T151](T151-objectifs-de-production.md) | « Je veux produire ça » : l'appli propose le plan de culture — **critique** | T142, T144, T145 | à faire (à découper) |
-| [T153](T153-ci-sans-hasard.md) | Une CI qui ne rougit que pour de vraies raisons (documentation seule, témoin de machine) | rien | à faire |
+| [T153](T153-ci-sans-hasard.md) | Une CI qui ne rougit que pour de vraies raisons (documentation seule, témoin de machine) | rien | fait (règle 3 : attend l'accord de Théophane) |
 | [T141](T141-changement-semaine.md) | 3D : changer de semaine sans à-coup, même au changement de saison (rouge isolé en CI) | T130, T137 | à faire |
 | [T138](T138-bassin-sec.md) | 3D et plan : un bassin sec est un creux de terre (suite de T130) — **critique** | T111, T130 | à faire |
 | [T139](T139-import-tache-longue.md) | Import d'une ferme complète sans à-coup (rouge isolé en CI) | rien | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
-**Ordre du 2026-12-24 (demande de Théophane)** : la voix d'abord, puis le remplissage des planches, les fraises, les bâtiments, les salariés dans la 3D, l'irrigation. Donc **T142 et T146 en parallèle** (fichiers disjoints), T154, T152, T143 (avec T153 en parallèle), T143b, T144, T145, T147 dès les photos reçues, T131 puis T148, T149, T150, T106. **But final** : T151, partir des objectifs de production ; T144 et T145 en sont les fondations. T141 et T139 (vitesse) passent dès qu'une place est libre à côté d'un ticket sans fichier commun. T121 ensuite.
+**Ordre du 2026-12-24 (demande de Théophane)** : la voix d'abord, puis le remplissage des planches, les fraises, les bâtiments, les salariés dans la 3D, l'irrigation. Donc **T142 et T146 en parallèle** (fichiers disjoints), T154, T152, T143 (avec T153 en parallèle), T144, T157, T145, T143b, T147 dès les photos reçues, T131 puis T148, T149, T150, T106. **But final** : T151, partir des objectifs de production ; T144 et T145 en sont les fondations. T141 et T139 (vitesse) passent dès qu'une place est libre à côté d'un ticket sans fichier commun. T121 ensuite.
 
 **Ordre du 2026-12-22 (la 3D devient l'outil de travail)** : Théophane veut planifier dans la 3D plutôt que dans un tableau. T119, T122, T120, T121 dans cet ordre, l'un après l'autre (mêmes fichiers), et T123 (sauvegardes) en parallèle. Théophane a demandé de commencer le 22 décembre au soir, sans attendre la fin de la pause. Son téléphone est un iPhone 15 : la 3D y vise la qualité « Belle », puis la dictée (T107b, T105), dont le résultat se verra dans la 3D. T111b et tout nouveau décor passent après.
 
