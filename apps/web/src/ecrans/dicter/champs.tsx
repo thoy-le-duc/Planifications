@@ -1,6 +1,7 @@
 /** T143b, T143d — les champs d'une ligne dictée, nommés comme aux formulaires : ce qui est dit est rempli, ce qui manque est vide. */
 import { useId, type ReactNode } from 'react';
 import type { Choix } from './analyse.ts';
+import type { Proposee } from './traitement.ts';
 
 export function Champ({ nom, large = false, children }: { readonly nom: string; readonly large?: boolean; readonly children: (id: string) => ReactNode }) {
   const id = useId();
@@ -79,6 +80,25 @@ export function ChoixZone({ zones, surZone }: { readonly zones: readonly Choix[]
           }}
         >
           {z.libelle}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** T143d — ce qui vient d'être dit juste avant, à confirmer d'un tap : « Tomate en E1 ? Oui ». */
+export function Propositions({ proposes, surOui }: { readonly proposes: readonly Proposee[]; readonly surOui: (p: Proposee) => void }) {
+  return proposes.length === 0 ? null : (
+    <div className="dicter-choix" role="group" aria-label="Dit juste avant">
+      {proposes.map((p) => (
+        <button
+          key={p.sorte}
+          type="button"
+          onClick={() => {
+            surOui(p);
+          }}
+        >
+          {p.libelle}
         </button>
       ))}
     </div>

@@ -12,7 +12,7 @@ import type { ActionModele, ActionProposee, ContexteDictee, FermeDictee, MotsDit
 export { cleNom, designes, motsDe } from './noms.ts';
 export { dateDictee, lundiApres } from './dates.ts';
 export { apparier, associerDoses, lieuxParProduit, partoutDit, type Mention, zoneEntendue, zonesEntendues } from './ecoute.ts';
-export { dateDeLaPhrase, type DateDePhrase } from './date-phrase.ts';
+export { dateDeLaPhrase, datesDites, type DateDePhrase } from './date-phrase.ts';
 export { Lecture, lemme, racinesTravail, type Clause, type Geste, type Morceau } from './explication.ts';
 export { ditMotAMot, entendu, nomsNonRepris, partiesProduit, proches, rapprocherNom, type Rapprochement } from './rapprochement.ts';
 export { dosesSansUnite, estSurface, partiesDites, memeQuantite, planchesDansPhrase, plate, quantitesDites, uniteDite, type PlancheDansPhrase, type QuantiteDite } from './quantites.ts';

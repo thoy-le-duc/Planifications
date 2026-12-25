@@ -6,12 +6,14 @@ import { useId } from 'react';
 import type { Choix, Ligne } from './analyse.ts';
 import { ChampListe, ChampTexte, ChoixZone, ConfirmerCulture } from './champs.tsx';
 import { libelleUsage } from '../ferme/phyto/RechercheEphy.tsx';
-import type { Partage, Repartition, TraitementLigne, TraitementMontre } from './traitement.ts';
+import type { Partage, Proposee, Repartition, TraitementLigne, TraitementMontre } from './traitement.ts';
 
 export interface GestesTraitement {
   readonly surCulture: (cibleId: string) => void;
   readonly surAutreCulture: () => void;
   readonly surZone: (zoneId: string) => void;
+  /** T143d : « Tomate en E1 ? Oui ». */
+  readonly surOui: (p: Proposee) => void;
   readonly surFiche: () => void;
   readonly surReessayerEphy: () => void;
 }

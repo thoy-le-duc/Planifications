@@ -10,6 +10,8 @@ import { Codes } from '../plantation/Codes.tsx';
 import { estPlantation, jourDeSemaine, planchesPossibles, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { ChampsTraitement, type GestesTraitement } from './LigneTraitement.tsx';
+import { Propositions } from './champs.tsx';
+import { proposesDe } from './traitement.ts';
 import { ChampsTerrain } from './LigneTerrain.tsx';
 import { texteProbleme } from './textes.ts';
 
@@ -240,14 +242,18 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
   }
   // T143b : la culture traitée est une de celles en place, avec ses planches ; pas une espèce.
   const traiter = type === 'traiter';
+  // T143d : dit juste avant, pour le geste d'avant : un bouton, et la même culture ne se confirme pas deux fois.
+  const proposes = proposesDe(ligne, analyse.problemes);
+  const redite = proposes.some((p) => p.sorte === 'lieu' && p.especeId === ligne.especeId) ? { aConfirmer: null } : {};
+  if (proposes.length > 0) corrections.push(<Propositions key="proposes" proposes={proposes} surOui={gestesTraitement.surOui} />);
   if (traiter && analyse.traitement !== undefined) {
-    corrections.push(<ChampsTraitement key="traitement" ligne={ligne} lu={analyse.traitement} ouverte={ouverte} bloqueeCulture={a(PROBLEMES_CULTURE) || a(PROBLEMES_LIEU) || pose('culture_introuvable', 'variete_inconnue', 'culture_a_confirmer')} surChange={surChange} gestes={gestesTraitement} />);
+    corrections.push(<ChampsTraitement key="traitement" ligne={ligne} lu={{ ...analyse.traitement, ...redite }} ouverte={ouverte} bloqueeCulture={a(PROBLEMES_CULTURE) || a(PROBLEMES_LIEU) || pose('culture_introuvable', 'variete_inconnue', 'culture_a_confirmer')} surChange={surChange} gestes={gestesTraitement} />);
   }
   // T143d : une vanne et une serre n'ont ni culture ni planches.
   const terrain = analyse.terrain !== undefined;
   const sansPlanche = type === 'irriguer' || type === 'abri';
   if (analyse.terrain !== undefined) {
-    corrections.push(<ChampsTerrain key="terrain" ligne={ligne} lu={analyse.terrain} ouverte={ouverte} problemes={analyse.problemes} surChange={surChange} surZone={gestesTraitement.surZone} />);
+    corrections.push(<ChampsTerrain key="terrain" ligne={ligne} lu={{ ...analyse.terrain, ...redite }} ouverte={ouverte} problemes={analyse.problemes} surChange={surChange} surZone={gestesTraitement.surZone} />);
   }
   if (!traiter && !terrain && (ouverte || a(PROBLEMES_CULTURE))) {
     if (type !== 'fait' || ligne.especeId !== null || a(PROBLEMES_CULTURE)) {

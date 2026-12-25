@@ -6,7 +6,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { CLE_SESSION } from '../src/connexion/session.ts';
+import { grandeFerme } from '../src/ecrans/aujourdhui/test/grande-ferme.ts';
 import { EMPLACEMENT, ESPECE, fermeSerie, ZONE } from '../src/ecrans/serie/test/ferme-serie.ts';
+import { ralentirCpu } from './outils.ts';
 
 test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, actionTimeout: 15_000 });
 const JETON = ['{"alg":"RS256"}', '{"exp":4102444800}', 'x'].map((p) => Buffer.from(p).toString('base64url')).join('.');
@@ -101,4 +103,68 @@ test('dicter le terrain : quatre saisies en une phrase, hors ligne, puis annuler
   await expect(page.locator(`[data-testid="equipement-abri"][data-zone="${ZONE.serre}"][data-equipement="ouvrants_lateraux"]`)).toHaveAttribute('data-etat', 'actif');
   // Annulé plus haut : les portes du tunnel n'ont pas d'état.
   await expect(page.locator(`[data-testid="equipement-abri"][data-zone="${ZONE.tunnel2}"][data-equipement="portes"]`)).toHaveAttribute('data-etat', 'inconnu');
+});
+
+/**
+ * Du retour de l'assistant aux lignes affichées, lecture de la ferme comprise. Environ 1 s aujourd'hui, 5 s pour la première :
+ * dit dans le journal. La borne est un garde-fou : un traitement ou un travail en prenait 15 avant T143d (séries du jour).
+ */
+const GARDE_FOU_PROPOSITION_MS = 4_000;
+test(`grande ferme, CPU ×4 : la proposition ne prend plus 15 s`, async ({ page }) => {
+  test.setTimeout(300_000);
+  const jour = '2026-06-10';
+  await page.clock.setFixedTime(new Date(`${jour}T08:00:00Z`));
+  const nu = (type: string, mots: object, o: object = {}) => ({ type, dit: { espece: null, variete: null, zone: null }, especeId: null, varieteId: null, emplacementIds: [], date: jour, quantite: null, unite: null, tache: null, temps: 'passe', semis: null, problemes: [], mots: { produit: null, dose: null, doseUnite: null, surface: null, cible: null, operateur: null, ...mots }, ...o });
+  const phrases: readonly (readonly [string, readonly object[]])[] = [
+    ['récolté 3 kilos', [nu('recolter', {}, { mots: undefined, quantite: 3, unite: 'kg', problemes: ['culture_manquante', 'emplacement_manquant'] })]],
+    ['désherbé la zone 1, traité au savon noir, arrosé la 12 20 minutes et fermé les portes', [nu('fait', {}, { tache: 'désherbage', dit: { espece: null, variete: null, zone: 'Zone 1' } }), nu('traiter', { produit: 'savon noir' }), nu('irriguer', { vanne: '12', duree: 20 }), nu('abri', { equipement: 'portes', actif: false })]],
+  ];
+  let actions: readonly object[] = [];
+  await page.addInitScript(() => {
+    const demander = window.fetch.bind(window);
+    window.fetch = async (...a: Parameters<typeof fetch>) => {
+      const r = await demander(...a);
+      const cible = a[0];
+      if ((typeof cible === 'string' ? cible : cible instanceof URL ? cible.href : cible.url).includes('/dictee')) {
+        const debut = performance.now();
+        const fin = new MutationObserver(() => {
+          if (document.querySelector('[data-testid="ligne-dictee"]') !== null) {
+            (window as unknown as { __propositionMs?: number }).__propositionMs = performance.now() - debut;
+            fin.disconnect();
+          }
+        });
+        fin.observe(document.body, { childList: true, subtree: true });
+      }
+      return r;
+    };
+  });
+  await page.route('**/api/fermes/*/dictee', (route) => route.fulfill({ json: { actions } }));
+  await page.goto(`/diagnostic/amorcer.html?jeu=aujourdhui-grande-ferme&date=${jour}`);
+  await page.waitForFunction(() => (window as unknown as { __amorcage?: unknown }).__amorcage !== undefined, undefined, { timeout: 120_000 });
+  const session = { utilisateurId: grandeFerme(jour).utilisateurId, email: 'e2e@ferme.fr', jetonAcces: JETON, jetonRenouvellement: 'r'.repeat(43) };
+  await page.evaluate(([cle, v]) => {
+    localStorage.setItem(cle ?? '', v ?? '');
+  }, [CLE_SESSION, JSON.stringify(session)]);
+  await page.goto('/');
+  await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: 90_000 });
+  await page.getByRole('navigation', { name: 'Navigation principale' }).locator('button').filter({ hasText: 'Dicter' }).click();
+  await page.getByRole('button', { name: 'J’accepte' }).click();
+  await ralentirCpu(page);
+  const temps: number[] = [];
+  for (let k = 0; k < 6; k++) {
+    const [phrase, siennes] = phrases[k % 2] ?? ['', []];
+    actions = siennes;
+    await page.evaluate(() => {
+      delete (window as unknown as { __propositionMs?: number }).__propositionMs;
+    });
+    await page.getByRole('textbox', { name: 'Votre phrase' }).fill(phrase + ' '.repeat(k));
+    await page.getByRole('button', { name: 'Envoyer' }).click();
+    await expect(page.getByTestId('ligne-dictee')).toHaveCount(siennes.length, { timeout: 60_000 });
+    temps.push(await page.evaluate(() => (window as unknown as { __propositionMs?: number }).__propositionMs ?? Number.NaN));
+    await page.getByRole('button', { name: 'Abandonner' }).click();
+    await expect(page.getByTestId('ligne-dictee')).toHaveCount(0);
+  }
+  // Récolte seule, puis quatre gestes, trois fois ; la première, dès l'ouverture, est dite, sans borne.
+  console.log(`T143d, propositions sur la grande ferme (ms ; récolte seule, puis quatre gestes) : ${temps.map((t) => t.toFixed(0)).join(', ')}`);
+  expect([...temps].sort((a, b) => a - b)[3]).toBeLessThan(GARDE_FOU_PROPOSITION_MS);
 });

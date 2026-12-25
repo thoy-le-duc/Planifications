@@ -205,9 +205,11 @@ export class Lecture {
     const dits = [
       ...this.ancres,
       ...this.mots.flatMap((m): readonly Repere[] => {
+        const travail = this.taches.some((t) => m.mot.startsWith(t) && (t.length >= 6 || FORMES.test(m.mot.slice(t.length))));
         const verbe = VERBES.find((v) => v.motif.test(m.mot));
-        if (verbe !== undefined) return [{ geste: verbe.geste, debut: m.debut, faible: verbe.faible === true }];
-        return this.taches.some((t) => m.mot.startsWith(t) && (t.length >= 6 || FORMES.test(m.mot.slice(t.length)))) ? [{ geste: 'fait', debut: m.debut, faible: false }] : [];
+        // « Arraché les tomates », rendu comme un travail « arrachage » : c'est lui, pas un autre geste.
+        if (verbe !== undefined && !(travail && verbe.geste === 'arracher' && this.gestes?.has('arracher') === false)) return [{ geste: verbe.geste, debut: m.debut, faible: verbe.faible === true }];
+        return travail ? [{ geste: 'fait', debut: m.debut, faible: false }] : [];
       }),
     ].sort((a, b) => a.debut - b.debut);
     const portes = dits.filter((r) => this.gestes === null || this.gestes.has(r.geste) || !dits.some((x) => this.gestes?.has(x.geste) === true && this.clauseA(x.debut) === this.clauseA(r.debut)));
@@ -281,6 +283,10 @@ export class Lecture {
       if (!sien) texte = texte.slice(0, m.debut) + 'ø'.repeat(m.fin - m.debut) + texte.slice(m.fin);
     }
     return texte;
+  }
+  /** Où ce geste est dit pour la première fois. */
+  ou(geste: Geste): number | null {
+    return this.reperes().find((r) => r.geste === geste)?.debut ?? null;
   }
   /** Combien de gestes différents la phrase dit. */
   nombreDeGestes(): number {

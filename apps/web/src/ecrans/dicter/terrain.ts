@@ -800,9 +800,13 @@ function ecartsObservation({ d, phrase, lecture, presents, lignes, toutes }: Con
     if (geste === null || geste === 'observer' || (autre && (!nomme || dateDeLaPhrase(texte, jour).pasFait))) lecture.etendue(m.debut, m.fin);
   }
   if (!lignes.some((l) => l.action.type === 'observer')) return [];
+  // « Pucerons et mildiou… » : une nature dite qu'aucune ligne ne porte.
+  const portees = new Set(toutes.flatMap((l) => (l.action.type === 'observer' ? [l.terrain?.nature ?? l.terrain?.lu.nature] : [])));
+  const natures = [...naturesDites(partie)].filter((n) => n !== 'stade' && !portees.has(n) && !portees.has(null) && !toutes.some((l) => l.terrain?.nature != null));
+  ecarts.push(...natures.map((n): Ecart => ({ cle: `nature:${n}`, texte: `${NATURES[n]} : dit, et dans aucune ligne.`, ajouts: [] })));
   // La note garde tout ; mais un traitement, un arrosage ou un travail fait n'existe pas s'il n'est que là.
   const tus = gestesTus(d, partie, toutes, '2000-01-05').filter((x) => !x.cle.startsWith('geste:'));
-  const travaux = presents.has('fait') ? [] : gestesTus(d, partie, toutes, '2000-01-05').filter((x) => x.cle.startsWith('geste:') && !lecture.reste().some((m) => x.texte.includes(m.texte) || m.texte.includes(x.texte.slice(2, x.texte.indexOf(' »')))));
+  const travaux = gestesTus(d, partie, toutes, '2000-01-05').filter((x) => x.cle.startsWith('geste:') && !lecture.reste().some((m) => x.texte.includes(m.texte) || m.texte.includes(x.texte.slice(2, x.texte.indexOf(' »')))));
   return [...ecarts, ...tus, ...travaux];
 }
 

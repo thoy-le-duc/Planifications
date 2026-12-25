@@ -61,11 +61,14 @@ export interface ProduitUtilisable extends ProduitPourTraitement {
   readonly numeroAmm: string;
 }
 
-/** Paramètres : ferme, jour, jour. */
-const SQL_SERIES = `SELECT s.id AS cible, e.nom AS espece, v.nom AS variete, s.espece_id, s.variete_id, s.prevu_debut_recolte AS recolte_du, s.prevu_fin_recolte AS recolte_au FROM serie s
+/**
+ * T143d : les occupations du jour se lisent une fois. L'EXISTS d'avant les relisait toutes pour chaque série : 14 s sur
+ * la grande ferme. Paramètres : ferme, ferme, jour, jour.
+ */
+export const SQL_SERIES = `SELECT s.id AS cible, e.nom AS espece, v.nom AS variete, s.espece_id, s.variete_id, s.prevu_debut_recolte AS recolte_du, s.prevu_fin_recolte AS recolte_au FROM serie s
   JOIN espece e ON e.id = s.espece_id LEFT JOIN variete v ON v.id = s.variete_id
   WHERE s.ferme_id = ? AND s.supprime_le IS NULL AND s.statut IN ('prevue', 'en_cours')
-    AND EXISTS (SELECT 1 FROM occupation o WHERE o.serie_id = s.id AND o.supprime_le IS NULL
+    AND s.id IN (SELECT o.serie_id FROM occupation o WHERE o.ferme_id = ? AND o.serie_id IS NOT NULL AND o.supprime_le IS NULL
       AND coalesce(o.reel_du, o.prevu_du) <= ? AND coalesce(o.reel_au, o.prevu_au) >= ?)`;
 
 /** Paramètres : ferme, année, jour. */
@@ -118,7 +121,7 @@ const nomDe = (espece: string, variete: string | null) => (variete === null || v
 export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, jour: string): Promise<CultureEnPlace[]> {
   const annee = Number(jour.slice(0, 4));
   const [series, campagnes, plantations, emplacements] = await Promise.all([
-    porte.lire<LigneCulture>(SQL_SERIES, [fermeId, jour, jour]),
+    porte.lire<LigneCulture>(SQL_SERIES, [fermeId, fermeId, jour, jour]),
     porte.lire<LigneCulture & { readonly plantation: string }>(SQL_CAMPAGNES, [fermeId, annee, jour]),
     porte.lire<LigneCulture & { readonly plantation: string }>(SQL_PLANTATIONS, [fermeId, jour, jour, annee]),
     porte.lire<{ serie_id: string | null; plantation_id: string | null; id: string; code: string; longueur: number | null; planche: number | null; largeur: number | null }>(SQL_EMPLACEMENTS, [
@@ -129,9 +132,16 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
       jour,
     ]),
   ]);
+  const parOccupant = new Map<string, (typeof emplacements)[number][]>();
+  for (const e of emplacements) {
+    const id = e.serie_id ?? e.plantation_id ?? '';
+    const siens = parOccupant.get(id);
+    if (siens === undefined) parOccupant.set(id, [e]);
+    else siens.push(e);
+  }
   const de = (cle: 'serie_id' | 'plantation_id', id: string): EmplacementTraite[] => {
     const vus = new Map<string, EmplacementTraite>();
-    for (const e of emplacements) {
+    for (const e of parOccupant.get(id) ?? []) {
       if (e[cle] !== id) continue;
       // T144 : deux morceaux d'une même planche s'additionnent, au centimètre ; sans dépasser la planche.
       const dejaPris = vus.get(e.id)?.longueurM ?? 0;

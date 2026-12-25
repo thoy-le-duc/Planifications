@@ -62,8 +62,8 @@ export async function lirePhyto(porte: PorteDonnees, fermeId: string, jours: rea
 
 const texte = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
-export async function lireDonnees(porte: PorteDonnees, fermeId: string, aujourdhui: string, jours: readonly string[] = [], avecTerrain = true): Promise<DonneesDictee> {
-  const [bib, lignes, traitements, phyto, terrain] = await Promise.all([lireBibliotheque(porte, fermeId, aujourdhui), lireJournee(porte, fermeId, aujourdhui, new Date()), lireTraitements(porte, fermeId, aujourdhui), lirePhyto(porte, fermeId, jours), avecTerrain ? lireTerrain(porte, fermeId, aujourdhui) : null]);
+export async function lireDonnees(porte: PorteDonnees, fermeId: string, aujourdhui: string, jours: readonly string[] = [], avecTerrain: boolean | ReadonlySet<string> = true): Promise<DonneesDictee> {
+  const [bib, lignes, traitements, phyto, terrain] = await Promise.all([lireBibliotheque(porte, fermeId, aujourdhui), lireJournee(porte, fermeId, aujourdhui, new Date()), lireTraitements(porte, fermeId, aujourdhui), lirePhyto(porte, fermeId, jours), avecTerrain === false ? null : lireTerrain(porte, fermeId, aujourdhui, avecTerrain === true ? null : avecTerrain)]);
   const plantables = await lirePlantables(porte, fermeId, aujourdhui, bib);
   const journee = calculerJournee(lignes, aujourdhui);
 

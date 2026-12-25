@@ -25,17 +25,22 @@ export interface DonneesTerrain {
 type Convertible<T> = RequeteSurveillee<T> & { readonly convertir: (l: Readonly<Record<string, unknown>>) => T };
 const lire = async <T>(porte: PorteDonnees, r: Convertible<T>): Promise<readonly T[]> => (await porte.lire<Readonly<Record<string, unknown>>>(r.sql, r.parametres ?? [])).map((l) => r.convertir(l));
 
-export async function lireTerrain(porte: PorteDonnees, fermeId: string, jour: string): Promise<DonneesTerrain> {
+/**
+ * `gestes` : ceux de la phrase. Les vannes, les recettes, les serres et leur état ne se lisent que pour qui s'en sert ; les
+ * noms des engrais toujours, une fiche peut être dite avec une récolte.
+ */
+export async function lireTerrain(porte: PorteDonnees, fermeId: string, jour: string, gestes: ReadonlySet<string> | null = null): Promise<DonneesTerrain> {
+  const pour = <T>(geste: string, lecture: () => Promise<readonly T[]>): Promise<readonly T[]> => (gestes === null || gestes.has(geste) ? lecture() : Promise.resolve([]));
   const [vannes, liens, recettes, noms, fertilisants, archives, abris, etats, surfaces] = await Promise.all([
-    lire(porte, requeteVannes(fermeId)),
-    porte.lire<{ readonly vanne: string; readonly emplacement: string }>('SELECT secteur_irrigation_id AS vanne, emplacement_id AS emplacement FROM secteur_emplacement WHERE ferme_id = ? AND supprime_le IS NULL AND du <= ? AND (au IS NULL OR au > ?)', [fermeId, jour, jour]),
-    lire(porte, requeteRecettes(fermeId)),
-    lire(porte, requeteNomsEngrais(fermeId)),
+    pour('irriguer', () => lire(porte, requeteVannes(fermeId))),
+    pour('irriguer', () => porte.lire<{ readonly vanne: string; readonly emplacement: string }>('SELECT secteur_irrigation_id AS vanne, emplacement_id AS emplacement FROM secteur_emplacement WHERE ferme_id = ? AND supprime_le IS NULL AND du <= ? AND (au IS NULL OR au > ?)', [fermeId, jour, jour])),
+    pour('irriguer', () => lire(porte, requeteRecettes(fermeId))),
+    pour('irriguer', () => lire(porte, requeteNomsEngrais(fermeId))),
     lireProduits(porte, fermeId),
     porte.lire<{ readonly nom: string }>('SELECT nom FROM produit_fertilisant WHERE ferme_id = ? AND supprime_le IS NOT NULL ORDER BY nom, id', [fermeId]),
-    lire(porte, requeteZonesAbri(fermeId)),
-    lire(porte, requeteEtatsAbri(fermeId)),
-    porte.lire<{ readonly id: string; readonly longueur: number | null; readonly largeur: number | null }>('SELECT id, longueur_m AS longueur, largeur_m AS largeur FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
+    pour('abri', () => lire(porte, requeteZonesAbri(fermeId))),
+    pour('abri', () => lire(porte, requeteEtatsAbri(fermeId))),
+    pour('fertiliser', () => porte.lire<{ readonly id: string; readonly longueur: number | null; readonly largeur: number | null }>('SELECT id, longueur_m AS longueur, largeur_m AS largeur FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId])),
   ]);
   return {
     vannes: vannes.map((v) => ({ ...v, emplacementIds: liens.filter((x) => x.vanne === v.id).map((x) => x.emplacement) })),
