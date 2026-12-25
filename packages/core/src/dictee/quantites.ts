@@ -24,11 +24,13 @@ export const plate = (t: string): string => Array.from(t, (c) => (c === '’' ? 
 /** Mesures : écriture retenue, façons de la dire, et sa valeur dans l'unité de base de sa grandeur. */
 const MESURES: readonly { readonly nom: string; readonly dite: string; readonly grandeur: 'masse' | 'volume' | 'surface' | 'part'; readonly base: number }[] = [
   { nom: 'kg', dite: 'kilogrammes?|kilos?|kg', grandeur: 'masse', base: 1000 },
+  { nom: 't', dite: "tonnes?|t(?!')", grandeur: 'masse', base: 1_000_000 },
   { nom: 'g', dite: 'grammes?|g', grandeur: 'masse', base: 1 },
   { nom: 'mL', dite: 'millilitres?|ml', grandeur: 'volume', base: 1 },
   { nom: 'cL', dite: 'centilitres?|cl', grandeur: 'volume', base: 10 },
   { nom: 'hL', dite: 'hectolitres?|hectos?|hl', grandeur: 'volume', base: 100_000 },
   { nom: 'L', dite: "litres?|l(?!')", grandeur: 'volume', base: 1000 },
+  { nom: 'm³', dite: 'metres? cubes?|m3|m³', grandeur: 'volume', base: 1_000_000 },
   { nom: 'ha', dite: 'hectares?|ha', grandeur: 'surface', base: 10_000 },
   { nom: 'are', dite: 'ares?', grandeur: 'surface', base: 100 },
   { nom: 'm²', dite: 'metres? carres?|m2|m²', grandeur: 'surface', base: 1 },
@@ -53,10 +55,10 @@ export function uniteDite(dit: string): string | null {
 }
 
 const MOTS_NOMBRES: Readonly<Record<string, number>> = { onze: 11, douze: 12, treize: 13, quatorze: 14, seize: 16, trente: 30, quarante: 40, cinquante: 50, soixante: 60 };
-const MOT_NOMBRE = `(?:zero|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze|vingt|cents?|mille|${Object.keys(MOTS_NOMBRES).join('|')})`;
+export const MOT_NOMBRE = `(?:zero|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze|vingt|cents?|mille|${Object.keys(MOTS_NOMBRES).join('|')})`;
 
 /** « 1 200 », « 2,5 », « deux cents », « un demi ». */
-function lireNombre(t: string): number {
+export function lireNombre(t: string): number {
   // « zéro virgule deux », « deux virgule vingt-cinq », « zéro virgule zéro cinq ».
   const [entiere, decimales] = t.split(/ virgule | point /);
   if (entiere !== undefined && decimales !== undefined) {
@@ -150,7 +152,7 @@ export function dosesSansUnite(phrase: string, noms: readonly string[] = []): re
 
 /** « 15 mètres de long », « la moitié » : une partie de la surface, à indiquer. */
 export function partiesDites(phrase: string): readonly { readonly texte: string; readonly debut: number; readonly fin: number }[] {
-  const motif = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?:sur )?${NOMBRE} ?(?:metres?|m)(?: lineaires?| de long(?:ueur)?)?|(?:sur )?(?:la |une )?moitie|(?:sur )?(?:le |un |les |${MOT_NOMBRE} )(?:tiers|quarts?)|(?:sur )?une partie)(?![\p{L}\p{N}²]| carres?)`, 'gu');
+  const motif = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?:sur )?${NOMBRE} ?(?:metres?|m)(?: lineaires?| de long(?:ueur)?)?|(?:sur )?(?:la |une )?moitie|(?:sur )?(?:le |un |les |${MOT_NOMBRE} )(?:tiers|quarts?)|(?:sur )?une partie)(?![\p{L}\p{N}²³]| carres?| cubes?)`, 'gu');
   return [...plate(phrase).matchAll(motif)].map((m) => ({ texte: phrase.slice(m.index, m.index + m[0].length), debut: m.index, fin: m.index + m[0].length }));
 }
 
@@ -184,12 +186,21 @@ export interface PlancheDansPhrase {
 }
 
 const MOT_PLANCHE = /^(?:planches?|rangs?|gouttieres?)$/;
-const UNITE_SEULE = new RegExp(`^(?:${TOUTES}|metres?|demie?)$`, 'u');
+/** Ce qui se nomme par numéro : les mots qui l'annoncent, et la lettre de son code (« P3 », « V12 »). */
+interface Numerotee {
+  readonly mot: RegExp;
+  readonly lettre: 'p' | 'v';
+}
+const PLANCHES: Numerotee = { mot: MOT_PLANCHE, lettre: 'p' };
+/** T143d — les vannes : « vannes 12 à 15 », « V12 ». */
+export const VANNES: Numerotee = { mot: /^(?:vannes?|electrovannes?|secteurs?)$/, lettre: 'v' };
+const UNITE_SEULE = new RegExp(`^(?:${TOUTES}|metres?|demie?|minutes?|min|mn|heures?|h|fois)$`, 'u');
 const SAUF = /^(?:sauf|excepte|hormis|hors|pas|sans)$/;
 const LIENS_ZONE = new Set(['de', 'du', 'en', 'dans', 'sur', 'la', 'le', 'l', 'a', 'au']);
 
-/** « planches 1 à 4 de E1 », « P1 et P2 », « rangs 3, 5 » : chaque numéro dit, et sa zone. */
-export function planchesDansPhrase(phrase: string, zones: readonly string[]): readonly PlancheDansPhrase[] {
+/** « planches 1 à 4 de E1 », « P1 et P2 », « rangs 3, 5 » : chaque numéro dit, et sa zone. `quoi` : les planches, ou les vannes (T143d). */
+export function planchesDansPhrase(phrase: string, zones: readonly string[], quoi: Numerotee = PLANCHES): readonly PlancheDansPhrase[] {
+  const code = new RegExp(`^${quoi.lettre}0*(\\d{1,3})$`);
   const lus = [...plate(phrase).matchAll(/\d+[.,]\d+|[\p{L}\p{N}%²]+|[,+&/]|(?<=\d)-(?=\d)/gu)];
   const mots = lus.map((m) => m[0]);
   const finDe = (i: number): number => (lus[i]?.index ?? 0) + (mots[i]?.length ?? 0);
@@ -208,10 +219,10 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[]): re
   }
   const numeroA = (i: number, premier: boolean): number | null => {
     const mot = mots[i] ?? '';
-    const code = /^p0*(\d{1,3})$/.exec(mot);
-    if (code !== null) return Number(code[1]);
+    const parCode = code.exec(mot);
+    if (parCode !== null) return Number(parCode[1]);
     const suivant = mots[i + 1] ?? '';
-    if (dansLieu(i) !== undefined || UNITE_SEULE.test(suivant) || MOT_PLANCHE.test(suivant) || (!premier && /^une?$/.test(mot))) return null;
+    if (dansLieu(i) !== undefined || UNITE_SEULE.test(suivant) || MOT_PLANCHE.test(suivant) || quoi.mot.test(suivant) || (!premier && /^une?$/.test(mot))) return null;
     return nombre(mot);
   };
   const dites: PlancheDansPhrase[] = [];
@@ -219,11 +230,11 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[]): re
   let reprise = null as { readonly ou: number; readonly zone: string | null } | null;
   for (let i = 0; i < mots.length; i++) {
     const suiteDeListe = reprise?.ou === i ? reprise : null;
-    const parMot = MOT_PLANCHE.test(mots[i] ?? '');
+    const parMot = quoi.mot.test(mots[i] ?? '');
     // « E1 sauf la 2 » : le mot « planche » n'est pas dit.
     const apresSauf = SAUF.test(mots[i] ?? '') && !/^(?:pas|sans)$/.test(mots[i] ?? '') ? i + (/^(?:la|les)$/.test(mots[i + 1] ?? '') ? 2 : 1) : null;
     if (apresSauf !== null && numeroA(apresSauf, true) !== null) reprise = { ou: apresSauf, zone: null };
-    if (suiteDeListe === null && !parMot && !(/^p\d+$/.test(mots[i] ?? '') && dansLieu(i) === undefined)) continue;
+    if (suiteDeListe === null && !parMot && !(code.test(mots[i] ?? '') && dansLieu(i) === undefined)) continue;
     const debut = i;
     let j = parMot ? i + 1 : i;
     if (parMot && /^(?:de|n|no|numeros?)$/.test(mots[j] ?? '')) j++;

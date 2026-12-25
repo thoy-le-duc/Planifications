@@ -26,14 +26,29 @@ const VIDES = new Set([
 /** Liaisons montrées avec le morceau qu'elles introduisent : « et au savon ». */
 const LIAISONS = new Set(['et', 'puis', 'au', 'aux', 'a', 'la', 'le', 'les', 'l', 'de', 'du', 'des', 'd', 'un', 'une', 'avec', 'dans', 'sur', 'pour', 'contre', 'en', 'par']);
 
-export type Geste = 'traiter' | 'recolter' | 'planter' | 'semer' | 'arracher' | 'fait';
-const VERBES: readonly { readonly geste: Geste; readonly motif: RegExp }[] = [
+export type Geste = 'traiter' | 'recolter' | 'planter' | 'semer' | 'arracher' | 'fait' | 'irriguer' | 'fertiliser' | 'abri' | 'observer';
+/** `faible` : le mot se dit aussi d'autre chose (« ouvert la vanne ») ; ce que la phrase nomme décide avant lui. */
+const VERBES: readonly { readonly geste: Geste; readonly motif: RegExp; readonly faible?: true }[] = [
   { geste: 'traiter', motif: /^(?:trait(?:e|es|ee|ees|er|ement|ements)|pulveris(?:e|es|ee|ees|er|ation)|applique)$/ },
   { geste: 'recolter', motif: /^(?:recolt|cueill|ramass)/ },
   { geste: 'planter', motif: /^(?:plante|plantee|plantes|plantees|planter|plantation|repique|repiquee|repiquees)$/ },
   { geste: 'semer', motif: /^(?:seme|semee|semees|semes|semer|semis)$/ },
   { geste: 'arracher', motif: /^arrach/ },
+  { geste: 'irriguer', motif: /^(?:arros(?:e|es|ee|ees|er|age|ages)|irrigu(?:e|es|ee|ees|er)|irrigations?|fertirrig\p{L}*|fertigations?)$/u },
+  { geste: 'fertiliser', motif: /^(?:epand(?:u|us|ue|ues|re|age)|apport(?:e|es|ee|ees|er|s)?|fertilis\p{L}*|amend\p{L}*)$/u },
+  { geste: 'observer', motif: /^(?:vu|vus|vue|vues|observ(?:e|es|ee|ees|er|ation)|constat(?:e|es|ee|er)|remarqu(?:e|ee|er)|reper(?:e|es|ee|ees|er))$/ },
+  { geste: 'abri', faible: true, motif: /^(?:ouvert|ouverte|ouverts|ouvertes|ouvrir|entrouvert\p{L}*|(?:re)?ferm(?:e|es|ee|ees|er)|allum(?:e|ee|es|ees|er)|et(?:eint|einte|eints|eindre)|coup(?:e|ee|es|er))$/u },
 ];
+
+/** « désherbage » → desherb ; « éclaircissage » → eclairciss, eclairci : le travail se dit aussi par son verbe. */
+export const racinesTravail = (nom: string): readonly string[] =>
+  motsDe(nom)
+    .filter((m) => m.length >= 4 && m !== 'planche')
+    .flatMap((m) => {
+      const racine = m.replace(/(?:age|ement|ation|ations|ages|e|es|s)$/, '');
+      return racine.length < 3 ? [] : racine.endsWith('ciss') ? [racine, racine.slice(0, -2)] : [racine];
+    });
+const FORMES = /^(?:e|ee|es|ees|er|age|ages|s|t|ement|ation)?$/;
 
 interface Mot {
   readonly mot: string;
@@ -41,6 +56,17 @@ interface Mot {
   readonly debut: number;
   readonly fin: number;
   couvert: boolean;
+}
+
+/** Une partie de phrase, entre deux virgules ou « et ». */
+export interface Clause {
+  readonly debut: number;
+  readonly fin: number;
+}
+interface Repere {
+  readonly geste: Geste;
+  readonly debut: number;
+  readonly faible: boolean;
 }
 
 export interface Morceau {
@@ -54,9 +80,15 @@ export class Lecture {
   readonly mots: readonly Mot[];
   private readonly phrase: string;
   private readonly taches: string[] = [];
-  constructor(phrase: string) {
+  private readonly ancres: Repere[] = [];
+  /** Les parties de la phrase, dans l'ordre : « 0,2 » ne coupe rien. */
+  readonly clauses: readonly Clause[];
+  /** `gestes` : ceux que porte une ligne ; le verbe d'un autre n'est pas vide de sens (T143d). Absent : « traité » l'est. */
+  constructor(phrase: string, gestes?: ReadonlySet<Geste>) {
     this.phrase = phrase;
-    this.mots = [...plate(phrase).matchAll(/[\p{L}\p{N}%²]+/gu)].map((m) => ({ mot: m[0], cle: cle(m[0]), debut: m.index, fin: m.index + m[0].length, couvert: VIDES.has(cle(m[0])) }));
+    const coupes = [...plate(phrase).matchAll(/(?<!\d)[,.;:!?]|[,.;:!?](?!\d)|(?<!\p{L})(?:et|puis|ensuite)(?!\p{L})/gu)].map((m) => m.index);
+    this.clauses = [0, ...coupes].map((debut, i) => ({ debut, fin: coupes[i] ?? phrase.length }));
+    this.mots = [...plate(phrase).matchAll(/[\p{L}\p{N}%²]+/gu)].map((m) => ({ mot: m[0], cle: cle(m[0]), debut: m.index, fin: m.index + m[0].length, couvert: VIDES.has(cle(m[0])) && (gestes === undefined || !VERBES.some((v) => !gestes.has(v.geste) && v.motif.test(m[0]))) }));
   }
 
   /** Coche tout ce que la phrase dit entre deux positions. */
@@ -103,20 +135,55 @@ export class Lecture {
     return this.mots[meilleure[0] ?? -1]?.debut ?? null;
   }
 
-  /** Le geste dont parle la phrase à cet endroit : le dernier verbe dit avant, sinon le premier après. */
-  gesteA(position: number): Geste | null {
-    const dits = this.mots.flatMap((m): { readonly geste: Geste; readonly debut: number }[] => {
-      const verbe = VERBES.find((v) => v.motif.test(m.mot));
-      return verbe !== undefined ? [{ geste: verbe.geste, debut: m.debut }] : this.taches.some((t) => m.mot.startsWith(t)) ? [{ geste: 'fait', debut: m.debut }] : [];
-    });
-    return (dits.findLast((v) => v.debut <= position) ?? dits[0])?.geste ?? null;
+  /** Ce que la phrase nomme et qui dit le geste (T143d) : « compost » un apport, « vanne » une irrigation ; `sur` : même à côté d'un verbe faible. */
+  ancrer(geste: Geste, debut: number, sur = false): void {
+    if (!this.ancres.some((a) => a.geste === geste && a.debut === debut)) this.ancres.push({ geste, debut, faible: !sur });
   }
+
+  /** Les gestes dits dans chaque partie : un verbe l'emporte sur un mot faible. */
+  private reperes(): readonly Repere[] {
+    const dits = [
+      ...this.ancres,
+      ...this.mots.flatMap((m): readonly Repere[] => {
+        const verbe = VERBES.find((v) => v.motif.test(m.mot));
+        if (verbe !== undefined) return [{ geste: verbe.geste, debut: m.debut, faible: verbe.faible === true }];
+        return this.taches.some((t) => m.mot.startsWith(t) && (t.length >= 6 || FORMES.test(m.mot.slice(t.length)))) ? [{ geste: 'fait', debut: m.debut, faible: false }] : [];
+      }),
+    ].sort((a, b) => a.debut - b.debut);
+    return dits.filter((r) => !r.faible || !dits.some((x) => !x.faible && this.clauseA(x.debut) === this.clauseA(r.debut)));
+  }
+  private clauseA(position: number): Clause | undefined {
+    return this.clauses.findLast((c) => c.debut <= position);
+  }
+
+  /** Le geste dont parle la phrase à cet endroit : le dernier verbe de sa partie, sinon celui des parties d'avant, sinon le premier après. */
+  gesteA(position: number): Geste | null {
+    const dits = this.reperes();
+    const ici = dits.filter((r) => this.clauseA(r.debut) === this.clauseA(position));
+    return (ici.findLast((v) => v.debut <= position) ?? ici[0] ?? dits.findLast((v) => v.debut <= position) ?? dits[0])?.geste ?? null;
+  }
+
+  /** La phrase réduite à ce qui parle de `geste`, lettre pour lettre : le reste est masqué. Un seul geste présent : toute la phrase. */
+  partieDe(geste: Geste, presents: ReadonlySet<Geste>): string {
+    if (presents.size < 2) return this.phrase;
+    let texte = this.phrase;
+    for (const m of this.mots) {
+      const g = this.gesteA(m.debut);
+      if (g !== null && g !== geste && presents.has(g)) texte = texte.slice(0, m.debut) + 'ø'.repeat(m.fin - m.debut) + texte.slice(m.fin);
+    }
+    return texte;
+  }
+
   /** Un autre travail (« désherbage ») : son mot et ses formes (« désherbé ») sont dits, et ouvrent leur partie de phrase. */
   tache(nom: string): void {
     for (const mot of motsDe(nom).filter((m) => m.length >= 4)) {
       const racine = mot.slice(0, 6);
       this.taches.push(racine);
       for (const m of this.mots) if (m.mot.startsWith(racine)) m.couvert = true;
+    }
+    for (const racine of racinesTravail(nom)) {
+      this.taches.push(racine);
+      for (const m of this.mots) if (m.mot.startsWith(racine) && FORMES.test(m.mot.slice(racine.length))) m.couvert = true;
     }
   }
   /** Coche ces mots, où qu'ils soient. */

@@ -7,15 +7,16 @@
 import { designes, motsDe } from './noms.ts';
 import { dateAvecAnnee, datePlantee, groupeDit, nombreDiscordant, porte, repartirActions } from './plantations.ts';
 import { lireReponse } from './schema.ts';
-import type { ActionModele, ActionProposee, ContexteDictee, FermeDictee, MotsDits, ProblemeDictee, ResultatProposition } from './types.ts';
+import type { ActionModele, ActionProposee, ContexteDictee, FermeDictee, MotsDits, ProblemeDictee, ResultatProposition, TypeAction } from './types.ts';
 
 export { cleNom, designes, motsDe } from './noms.ts';
 export { lundiApres } from './dates.ts';
-export { associerDoses, lieuxParProduit, partoutDit, type Mention, zoneEntendue } from './ecoute.ts';
+export { apparier, associerDoses, lieuxParProduit, partoutDit, type Mention, zoneEntendue } from './ecoute.ts';
 export { dateDeLaPhrase, type DateDePhrase } from './date-phrase.ts';
-export { Lecture, lemme, type Geste, type Morceau } from './explication.ts';
-export { entendu, nomsNonRepris, partiesProduit, proches, rapprocherNom, type Rapprochement } from './rapprochement.ts';
+export { Lecture, lemme, racinesTravail, type Clause, type Geste, type Morceau } from './explication.ts';
+export { ditMotAMot, entendu, nomsNonRepris, partiesProduit, proches, rapprocherNom, type Rapprochement } from './rapprochement.ts';
 export { dosesSansUnite, estSurface, partiesDites, memeQuantite, planchesDansPhrase, quantitesDites, uniteDite, type PlancheDansPhrase, type QuantiteDite } from './quantites.ts';
+export * from './terrain.ts';
 export { PROBLEMES_CHOIX, porte, repartir, sorteGroupe, type CultureArrachee, type SorteGroupe } from './plantations.ts';
 export * from './types.ts';
 
@@ -38,6 +39,10 @@ export function planchesDites(dit: string, parmi: readonly Emplacement[]): reado
   const n = /^(?:planche|p)?0*(\d+)$/.exec(cle);
   return n === null ? [] : parmi.filter((e) => numeroPlanche(e.code) === Number(n[1]));
 }
+
+/** T143b, T143d : les gestes dont les mots se relisent sur le téléphone. */
+const SAISIES: ReadonlySet<TypeAction> = new Set<TypeAction>(['traiter', 'irriguer', 'fertiliser', 'abri', 'observer']);
+export const estSaisie = (type: TypeAction): boolean => SAISIES.has(type);
 
 interface Culture {
   readonly especeId: string | null;
@@ -66,7 +71,7 @@ function varieteDe(varietes: FermeDictee['varietes'], ferme: FermeDictee): Cultu
 function culture(a: ActionModele, ferme: FermeDictee): Culture {
   const espece = dit(a.espece);
   const variete = dit(a.variete);
-  if (espece === null && variete === null) return { especeId: null, varieteId: null, problemes: a.type === 'fait' || a.type === 'traiter' ? [] : ['culture_manquante'] };
+  if (espece === null && variete === null) return { especeId: null, varieteId: null, problemes: a.type === 'fait' || estSaisie(a.type) ? [] : ['culture_manquante'] };
   if (espece !== null) {
     const especes = designes(espece, ferme.especes);
     const e = homonyme(especes.map((x) => x.id), ferme);
@@ -92,7 +97,7 @@ function unRangParPlanche(c: Culture, ferme: FermeDictee): boolean {
 /** T143b : les mots d'une saisie, tels que dits. */
 function motsDits(a: ActionModele): MotsDits {
   // « 2 kilos » rendu comme une quantité récoltée : c'est la dose dite.
-  const enQuantite = a.type === 'traiter' && a.dose == null && a.quantite != null;
+  const enQuantite = (a.type === 'traiter' || a.type === 'fertiliser') && a.dose == null && a.quantite != null;
   return {
     produit: dit(a.produit),
     dose: enQuantite ? (a.quantite ?? null) : (a.dose ?? null),
@@ -100,6 +105,15 @@ function motsDits(a: ActionModele): MotsDits {
     surface: a.surface ?? null,
     cible: dit(a.cible),
     operateur: dit(a.operateur),
+    vanne: dit(a.vanne),
+    duree: a.duree ?? null,
+    recette: dit(a.recette),
+    volume: a.volume ?? null,
+    equipement: a.equipement ?? null,
+    actif: a.actif ?? null,
+    nature: a.nature ?? null,
+    gravite: a.gravite ?? null,
+    note: dit(a.note),
   };
 }
 
@@ -205,7 +219,7 @@ function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, context
   const zoneId = l.emplacements[0]?.zoneId;
   // T144 : « j'ai 300 plants à mettre en E1 », sans aucun jour : les plants sont là, c'est pour aujourd'hui ; prévu, jamais noté fait.
   const plantsEnMain = a.plants != null && a.temps === 'futur' && a.decalageJours == null && a.annee == null && dit(a.quand) === null;
-  const d = dateAvecAnnee(plantsEnMain ? { ...a, decalageJours: 0 } : a, contexte.aujourdhui, a.type === 'recolter' || a.type === 'fait' || a.type === 'traiter');
+  const d = dateAvecAnnee(plantsEnMain ? { ...a, decalageJours: 0 } : a, contexte.aujourdhui, a.type === 'recolter' || a.type === 'fait' || estSaisie(a.type));
   const quantite = a.quantite ?? null;
   const problemes: ProblemeDictee[] = [...c.problemes];
   if (l.probleme !== null) problemes.push(l.probleme);
@@ -230,16 +244,20 @@ function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, context
     ...(groupe === null || groupe === 'incomplet' || zoneId === undefined || l.probleme !== null ? {} : { groupe: { zoneId, planches: groupe } }),
     ...(d.annee === null ? {} : { annee: d.annee }),
     ...((a.type === 'planter' || a.type === 'semer') && a.plants != null ? { plants: a.plants } : {}),
-    ...(a.type === 'traiter' ? {} : motsEnPlus(a)),
+    ...(estSaisie(a.type) ? {} : motsEnPlus(a)),
   };
 }
+
+const SANS_PLANCHE: ReadonlySet<TypeAction> = new Set<TypeAction>(['irriguer', 'abri']);
+const DU_LIEU: ReadonlySet<ProblemeDictee> = new Set<ProblemeDictee>(['emplacement_manquant', 'planche_inconnue', 'planche_ambigue', 'rangs_sans_planche', 'zone_manquante']);
 
 /**
  * T143b — un traitement phyto. Sans lieu dit, la culture suffit : l'écran trouve où elle est en place. Sans
  * culture dite, toutes celles du lieu. Produit, dose, unité et motif restent des mots : le téléphone les
- * rapproche de ses fiches, le délai avant récolte n'est jamais lu ici.
+ * rapproche de ses fiches, le délai avant récolte n'est jamais lu ici. T143d : de même pour un apport et une
+ * observation ; une vanne ou un abri se cherchent sur le téléphone, sans planche.
  */
-function verifierTraitement(a: ActionModele, c: Culture, ferme: FermeDictee, contexte: ContexteDictee): ActionProposee {
+function verifierSaisie(a: ActionModele, c: Culture, ferme: FermeDictee, contexte: ContexteDictee): ActionProposee {
   const perenne = ferme.especes.find((e) => e.id === c.especeId)?.perenne === true;
   // Un jour déjà là, dit sans verbe (« soufre sur les fraises ce matin ») : c'est fait ; aucun jour, aucun verbe : à demander.
   const temps = a.temps ?? (a.decalageJours != null && a.decalageJours <= 0 ? 'passe' : null);
@@ -253,7 +271,10 @@ function verifierTraitement(a: ActionModele, c: Culture, ferme: FermeDictee, con
     ...action,
     // La quantité lue comme dose ne se dit pas deux fois.
     ...(a.dose == null ? { quantite: a.plants ?? null, unite: null } : {}),
-    problemes: sansLieu && c.especeId === null && c.problemes.length === 0 ? ['culture_manquante', ...problemes] : problemes,
+    problemes: SANS_PLANCHE.has(a.type)
+      ? problemes.filter((p) => !DU_LIEU.has(p) && !(p === 'zone_inconnue' && a.type === 'irriguer'))
+      : a.type !== 'traiter' && sansLieu && c.especeId === null && c.problemes.length === 0 ? ['emplacement_manquant', ...problemes]
+      : a.type === 'traiter' && sansLieu && c.especeId === null && c.problemes.length === 0 ? ['culture_manquante', ...problemes] : problemes,
     mots,
     ...(nommees ? { planchesNommees: true } : {}),
   };
@@ -326,14 +347,17 @@ const enTravailBloque = (a: ActionProposee, tache: string): ActionProposee => ({
   type: 'fait', dit: a.dit, especeId: null, varieteId: null, emplacementIds: [], date: a.date, quantite: null, unite: null, tache, temps: a.temps ?? null, semis: null, problemes: ['culture_manquante', 'emplacement_manquant'],
 });
 
-/** Les nouveaux gestes de T143b, et le travail dont un téléphone d'avant lit le nom. */
-const TACHES_SAISIES: Readonly<Partial<Record<ActionProposee['type'], string>>> = { traiter: 'traitement' };
+/** Les nouveaux gestes de T143b et T143d, et le travail dont un téléphone d'avant lit le nom. */
+const TACHES_SAISIES: Readonly<Partial<Record<ActionProposee['type'], string>>> = { traiter: 'traitement', irriguer: 'irrigation', fertiliser: 'apport', abri: 'état de serre', observer: 'observation' };
 
-/** T143b : comme `sansArrachage`, pour un téléphone qui n'annonce pas 'saisies' : une ligne lisible et bloquée, jamais retirée. */
-export function sansSaisies(actions: readonly ActionProposee[]): readonly ActionProposee[] {
+/**
+ * T143b : comme `sansArrachage`, pour un téléphone qui n'annonce pas 'saisies' (un traitement) ou 'terrain' (T143d :
+ * le téléphone de T143b ne connaît que le traitement) : une ligne lisible et bloquée, jamais retirée.
+ */
+export function sansSaisies(actions: readonly ActionProposee[], gestes: ReadonlySet<string> = new Set()): readonly ActionProposee[] {
   return actions.map((a) => {
     const tache = TACHES_SAISIES[a.type];
-    return tache === undefined ? a : enTravailBloque(a, tache);
+    return tache === undefined || gestes.has(a.type === 'traiter' ? 'saisies' : 'terrain') ? a : enTravailBloque(a, tache);
   });
 }
 
@@ -352,7 +376,7 @@ export function verifierProposition(brut: unknown, ferme: FermeDictee, contexte:
       return action;
     }
     // Une pérenne se traite aussi sur ses rangs.
-    if (a.type === 'traiter') return verifierTraitement(a, c, c.especeId === null || ferme.especes.find((e) => e.id === c.especeId)?.perenne === true ? ferme : sansRangs, contexte);
+    if (estSaisie(a.type)) return verifierSaisie(a, c, c.especeId === null || ferme.especes.find((e) => e.id === c.especeId)?.perenne === true ? ferme : sansRangs, contexte);
     if (a.type !== 'planter' || ferme.especes.find((e) => e.id === c.especeId)?.perenne !== true) {
       return verifierAction(a, c, a.type === 'planter' && c.especeId === null ? ferme : sansRangs, contexte);
     }

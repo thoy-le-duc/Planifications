@@ -1,14 +1,17 @@
 /** T105 — types de la dictée. Contrat : ./test/contrat.ts ; en plus : le jour dicté et les dates à choisir. */
+import type { EquipementAbri, NatureObservation } from '../domaine/index.ts';
 import type { GroupePlanches, PrecisionDatePlantation, SurPlan } from '../plantation/index.ts';
 import type { Question } from '../outils/catalogue.ts';
 import type { ProblemeDate, TempsDicte } from './dates.ts';
 
 export type { TempsDicte };
 
-/** 'arracher' (T154) : une plantation pérenne ; 'traiter' (T143b) : un traitement phyto. Un téléphone d'avant ne sait pas les afficher (`DemandeDictee.gestes`). */
-export type TypeAction = 'planter' | 'semer' | 'recolter' | 'fait' | 'arracher' | 'traiter';
+/** 'arracher' (T154) : une plantation pérenne ; 'traiter' (T143b) : un traitement phyto ; 'irriguer' à 'observer' (T143d) : les saisies de terrain. Un téléphone d'avant ne sait pas les afficher (`DemandeDictee.gestes`). */
+export type TypeAction = 'planter' | 'semer' | 'recolter' | 'fait' | 'arracher' | 'traiter' | 'irriguer' | 'fertiliser' | 'abri' | 'observer';
 export type SemisDicte = 'place' | 'pepiniere';
 export type UniteDictee = 'kg' | 'botte' | 'piece' | 'barquette';
+
+export type Gravite = 'faible' | 'moyenne' | 'forte';
 
 /** T143b — ce qui est dit d'une saisie, tel quel ; null : pas dit, jamais remplacé par une valeur par défaut. */
 export interface MotsDits {
@@ -19,6 +22,18 @@ export interface MotsDits {
   /** Le motif : maladie ou ravageur visé. */
   readonly cible: string | null;
   readonly operateur: string | null;
+  /** T143d — la vanne, par son numéro ou son nom ; la durée en minutes ; la recette d'une fertirrigation ; le volume en m³. */
+  readonly vanne: string | null;
+  readonly duree: number | null;
+  readonly recette: string | null;
+  readonly volume: number | null;
+  /** T143d — l'équipement d'un abri ; vrai : ouvert, allumé, posé. */
+  readonly equipement: EquipementAbri | null;
+  readonly actif: boolean | null;
+  /** T143d — une observation. */
+  readonly nature: NatureObservation | null;
+  readonly gravite: Gravite | null;
+  readonly note: string | null;
 }
 
 /** Une action telle que le modèle doit la rendre : des mots, jamais d'identifiant ni de date. */
@@ -55,6 +70,16 @@ export interface ActionModele {
   readonly surface?: number | null;
   readonly cible?: string | null;
   readonly operateur?: string | null;
+  /** T143d — 'irriguer', 'abri', 'observer' (`MotsDits`). */
+  readonly vanne?: string | null;
+  readonly duree?: number | null;
+  readonly recette?: string | null;
+  readonly volume?: number | null;
+  readonly equipement?: EquipementAbri | null;
+  readonly actif?: boolean | null;
+  readonly nature?: NatureObservation | null;
+  readonly gravite?: Gravite | null;
+  readonly note?: string | null;
 }
 
 export type ProblemeDictee =
@@ -125,9 +150,9 @@ export interface ActionProposee {
   readonly nombreDit?: number;
   /** T144 : les plants à placer sur `emplacementIds`, dans l'ordre ; l'écran les répartit et dit ce qui ne rentre pas. */
   readonly plants?: number;
-  /** T143b : toujours pour 'traiter' ; pour un autre geste, seulement si l'un d'eux est dit (l'écran dit qu'il ne se note pas là). */
+  /** T143b, T143d : toujours pour les gestes d'une saisie ; pour un autre geste, seulement si l'un d'eux est dit (l'écran dit qu'il ne se note pas là). */
   readonly mots?: MotsDits;
-  /** T143b, 'traiter' : des planches ou des rangs sont nommés ; une zone entière, sinon. */
+  /** T143b, saisies : des planches ou des rangs sont nommés ; une zone entière, sinon. */
   readonly planchesNommees?: true;
 }
 
