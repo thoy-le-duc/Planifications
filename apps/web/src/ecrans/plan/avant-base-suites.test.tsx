@@ -219,6 +219,7 @@ describe('T11h — instantané de Planches en lecture seule', () => {
       await relire(s);
       expect(q(`[data-occupation="${id}"]`)).toBeNull();
       expect(q('.plan-detail'), 'détail d’une culture disparue').toBeNull();
+      expect(document.activeElement, 'le focus revient au plan').not.toBe(document.body);
     } finally {
       base.recevoir('UPDATE occupation SET supprime_le = NULL WHERE id = ?', [id]);
     }
@@ -240,6 +241,57 @@ describe('T11h — instantané de Planches en lecture seule', () => {
       else expect(q('.plan-detail')).toBe(feuille);
     } finally {
       if (disparait) base.recevoir(`UPDATE occupation SET supprime_le = NULL WHERE emplacement_id = ? AND supprime_le = '2026-09-30T06:00:00.000Z'`, [ligne]);
+    }
+  }, 60_000);
+
+  /** Relecture due à une ligne arrivée par la synchro, écran ouvert sur le plan complet. */
+  async function attendre(vrai: () => boolean, quoi: string): Promise<void> {
+    for (let k = 0; k < 400 && !vrai(); k++) await laisserFinir(1);
+    expect(vrai(), quoi).toBe(true);
+  }
+  const annonce = () => q('.plan-annonce')?.textContent ?? '';
+
+  it('T160 : culture supprimée par une synchro, plan complet déjà là : le détail se ferme, le focus revient à sa planche, et c’est dit', async () => {
+    await relire(await relancerSurInstantane(AUJOURDHUI));
+    const barre = q('[data-testid="barre"]');
+    const id = barre?.dataset.occupation ?? '';
+    const planche = barre?.closest<HTMLElement>('[data-testid="ligne-plan"]');
+    ouvrirPremiereBarre();
+    expect(bouton('Modifier la série')).toBeDefined();
+    expect(annonce()).toBe('');
+    base.recevoir(`UPDATE occupation SET supprime_le = '2026-09-30T06:00:00.000Z' WHERE id = ?`, [id]);
+    try {
+      await attendre(() => q('.plan-detail') === null, 'détail fermé');
+      expect(document.activeElement?.closest<HTMLElement>('[data-testid="ligne-plan"]')?.dataset.id).toBe(planche?.dataset.id);
+      expect(annonce()).toMatch(/n’est plus dans le plan/);
+    } finally {
+      base.recevoir('UPDATE occupation SET supprime_le = NULL WHERE id = ?', [id]);
+    }
+    await laisserFinir(30);
+    expect(q('.plan-detail'), 'revenue : rien ne se rouvre seul').toBeNull();
+  }, 60_000);
+
+  it('T160 : culture déplacée sur une autre planche : le détail la suit, même feuille, même focus', async () => {
+    await relire(await relancerSurInstantane(AUJOURDHUI));
+    const barre = q('[data-testid="barre"]');
+    const id = barre?.dataset.occupation ?? '';
+    const ancienne = barre?.closest<HTMLElement>('[data-testid="ligne-plan"]')?.dataset.id ?? '';
+    ouvrirPremiereBarre();
+    const feuille = q('.plan-detail');
+    const [autre] = base.lireDirect<{ id: string; code: string }>(
+      `SELECT id, code FROM emplacement WHERE ferme_id = ?1 AND id <> ?2 AND supprime_le IS NULL AND actif_au IS NULL AND sorte = (SELECT sorte FROM emplacement WHERE id = ?2) ORDER BY code DESC LIMIT 1`,
+      [jeu.principale.fermeId, ancienne],
+    );
+    if (autre === undefined) throw new Error('aucune autre planche');
+    base.recevoir('UPDATE occupation SET emplacement_id = ? WHERE id = ?', [autre.id, id]);
+    try {
+      await attendre(() => feuille?.querySelector('dd.plan-code')?.textContent === autre.code, 'la nouvelle planche');
+      expect(q('.plan-detail')).toBe(feuille);
+      expect(document.activeElement).toBe(bouton('Fermer'));
+      expect(bouton('Modifier la série')).toBeDefined();
+      expect(annonce()).toBe('');
+    } finally {
+      base.recevoir('UPDATE occupation SET emplacement_id = ? WHERE id = ?', [ancienne, id]);
     }
   }, 60_000);
 
