@@ -287,7 +287,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T155](T155-perennes-cas-rares.md) | Pérennes : cas rares après un arrachage — **critique** | T154 | à faire |
 | [T143](T143-demander-a-la-voix.md) | Demander à la voix (« combien de mètres libres en E1 ? »), boîte à outils commune à MCP — **critique** | T105, T142, T154 | fait |
 | [T143c](T143c-questions-cas-rares.md) | Questions à la voix : cas rares — **critique** | T143 | à faire |
-| [T143b](T143b-saisir-a-la-voix.md) | Dicter un traitement — **critique** | T143, T144 | à faire |
+| [T143b](T143b-saisir-a-la-voix.md) | Dicter un traitement — **critique** | T143, T144 | fait |
 | [T143d](T143d-saisies-terrain-voix.md) | Dicter irrigation, engrais, serre, observation, travail — **critique** | T143b | à faire |
 | [T143e](T143e-propositions-mcp.md) | Un assistant prépare, l'appli valide (MCP) — **critique** | T143d, T107b | à faire |
 | [T156](T156-hors-sol-finitions.md) | Hors-sol : finitions de la conversion — **critique** | T152 | à faire |
@@ -304,7 +304,12 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T138](T138-bassin-sec.md) | 3D et plan : un bassin sec est un creux de terre (suite de T130) — **critique** | T111, T130 | à faire |
 | [T139](T139-import-tache-longue.md) | Import d'une ferme complète sans à-coup (rouge isolé en CI) | rien | fait |
 | [T159](T159-import-valeurs-rapides.md) | Import : cent cultures inconnues, la liste entière plus vite (suite de T139) | T139 | à faire |
+| [T161](T161-recolter-toute-culture-en-place.md) | Récolter : toute culture en place se choisit, la fin suit le retard | T157 | à faire |
+| [T162](T162-quantite-etonnante.md) | Récolte : une question quand la quantité étonne | T161 | à faire |
+| [T163](T163-brouillon-de-serie.md) | Ne plus perdre une série commencée | T157 | à faire |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
+
+**Ordre du 2026-12-25 (accord de Théophane)** : **T161, T163, puis T162 passent en tête**, dès que T157 est fusionné (fichiers communs). T161 et T163 peuvent aller en parallèle ; T162 suit T161 (même écran). L'ordre du 24 décembre reprend ensuite.
 
 **Ordre du 2026-12-24 (demande de Théophane)** : la voix d'abord, puis le remplissage des planches, les fraises, les bâtiments, les salariés dans la 3D, l'irrigation. Donc **T142 et T146 en parallèle** (fichiers disjoints), T154, T152, T143 (avec T153 en parallèle), T144, puis T157 et T143b en parallèle (T157 d'abord sur les fichiers communs), T145, T147 dès les photos reçues, T131 puis T148, T149, T150, T106. **But final** : T151, partir des objectifs de production ; T144 et T145 en sont les fondations. T141 et T139 (vitesse) passent dès qu'une place est libre à côté d'un ticket sans fichier commun. T121 ensuite.
 
