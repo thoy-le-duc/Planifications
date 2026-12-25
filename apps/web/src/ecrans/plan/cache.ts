@@ -36,6 +36,7 @@ import {
   type DecoupeDebut,
   type DonneesDebutDePlan,
   type DonneesPlan,
+  type LignePlan,
   type Plan,
   type SaisonPlan,
 } from './calculs.ts';
@@ -375,6 +376,14 @@ function lireTout(porte: PorteDonnees, fermeId: string): Promise<DonneesPlan> {
   return e.promesse;
 }
 
+const clePlan = (saison: SaisonPlan, aujourdhui: string): string => `${saison.id}|${saison.debut}|${saison.fin}|${aujourdhui}`;
+
+/** Deux plans des mêmes lignes de la base : ce que le journal change se voit dans les barres et les conflits. */
+function memesLignes(a: Plan, b: Plan): boolean {
+  const dates = (l: LignePlan): string => (l.sorte === 'emplacement' ? JSON.stringify([l.barres, l.conflits, l.encore, l.encoreAussi]) : '');
+  return a.lignes.length === b.lignes.length && a.lignes.every((l, i) => dates(l) === dates(b.lignes[i] ?? l));
+}
+
 /** Plan de la saison sur ces données, calculé une fois. */
 function planDe(cache: CacheFerme, donnees: DonneesPlan, saison: SaisonPlan, aujourdhui: string): Plan {
   let parSaison = cache.plans.get(donnees);
@@ -382,7 +391,7 @@ function planDe(cache: CacheFerme, donnees: DonneesPlan, saison: SaisonPlan, auj
     parSaison = new Map();
     cache.plans.set(donnees, parSaison);
   }
-  const cle = `${saison.id}|${saison.debut}|${saison.fin}|${aujourdhui}`;
+  const cle = clePlan(saison, aujourdhui);
   let plan = parSaison.get(cle);
   if (plan === undefined) {
     plan = construirePlan(donnees, { saison, aujourdhui });
@@ -425,7 +434,12 @@ export async function obtenirPlanProvisoire(porte: PorteDonnees, fermeId: string
 export async function obtenirPlan(porte: PorteDonnees, fermeId: string, saison: SaisonPlan, aujourdhui: string): Promise<PlanLu> {
   presserTout(cacheDe(porte, fermeId));
   const donnees = await lireTout(porte, fermeId);
-  return complet(cacheDe(porte, fermeId), donnees, saison, aujourdhui);
+  const cache = cacheDe(porte, fermeId);
+  const lignes = cache.lignes?.valeur;
+  const provisoire = lignes == null ? undefined : cache.plans.get(lignes)?.get(clePlan(saison, aujourdhui));
+  // T157 : le journal n'a rien appris de neuf : le même plan, rien ne se redessine (la 3D ouverte non plus).
+  if (provisoire !== undefined && memesLignes(provisoire, planDe(cache, donnees, saison, aujourdhui))) cache.plans.get(donnees)?.set(clePlan(saison, aujourdhui), provisoire);
+  return complet(cache, donnees, saison, aujourdhui);
 }
 
 /**

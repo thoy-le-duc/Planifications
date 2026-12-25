@@ -12,6 +12,7 @@ import { CLE_SESSION } from '../../connexion/session.ts';
 import { creerBanc, type Banc } from '../serie/test/outils.ts';
 import { EMPLACEMENT, FERME, OCCUPATION_LAITUE, SERIE_LAITUE, UTILISATEUR } from '../serie/test/ferme-serie.ts';
 import { chargerPlan, chargerSaisons, saisonParDefaut, type Plan } from './calculs.ts';
+import { obtenirPlan, obtenirPlanProvisoire } from './cache.ts';
 import { cleDatesPlan } from './cle-instantane.ts';
 import { dernieresDates, garderDates } from './dates-gardees.ts';
 import { EcranPlan } from './EcranPlan.tsx';
@@ -116,5 +117,23 @@ describe('T157 : dates gardées', () => {
       await new Promise((f) => setTimeout(f, 60));
     });
     expect(barre()?.dataset.aVerifier).toBe('oui');
+  });
+
+  it('le journal n’apprend rien de neuf : le même plan, rien à redessiner ; il change une date : un autre', async () => {
+    noter('0192f0c1-1212-7000-8000-000000001579', '2027-05-18');
+    garderDates(localStorage, ids, await planSur());
+    const deux = async () => {
+      const p = porteNeuve();
+      const saison = saisonParDefaut(await chargerSaisons(p, FERME), JOUR);
+      if (saison === null) throw new Error('aucune saison');
+      const provisoire = await obtenirPlanProvisoire(p, FERME, saison, JOUR);
+      expect(provisoire?.provisoire).toBe(true);
+      return [provisoire?.plan, (await obtenirPlan(p, FERME, saison, JOUR)).plan] as const;
+    };
+    const [a, b1] = await deux();
+    expect(b1).toBe(a);
+    b.base.recevoir(`UPDATE evenement SET date = '2027-05-10' WHERE id = '0192f0c1-1212-7000-8000-000000001579'`);
+    const [c, d] = await deux();
+    expect(d).not.toBe(c);
   });
 });

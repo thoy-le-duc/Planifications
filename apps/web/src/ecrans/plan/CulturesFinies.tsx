@@ -4,7 +4,7 @@
  */
 import { useMemo, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
-import { jourDit } from '../serie/encore.ts';
+import { jourDit } from '../../ui/jour-dit.ts';
 import type { ArrachageNote } from './arrachage-serie.ts';
 import type { CultureFinie } from './finies.ts';
 

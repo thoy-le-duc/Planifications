@@ -1,12 +1,6 @@
 /** T157 — « peut-être encore occupée », dit partout avec les mêmes mots : Planches, la 3D, planter, dicter. */
 import { periodeOccupation, peutEtreEncoreLa, type Occupation } from '@planif/core';
-
-const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
-/** « 7 juin » ; l'année en plus quand ce n'est pas celle de `reference`. */
-export function jourDit(date: string, reference: string): string {
-  const [a = '', m, j] = date.split('-');
-  return `${Number(j) === 1 ? '1er' : String(Number(j))} ${MOIS[Number(m) - 1] ?? ''}${reference.startsWith(a) ? '' : ` ${a}`}`;
-}
+import { jourDit } from '../../ui/jour-dit.ts';
 
 /** Pourquoi : « fin prévue le 7 juin, arrachage pas noté ». */
 export const pourquoiEncore = (c: { readonly au: string | null; readonly arracheeLe?: string }, aujourdhui: string): string =>
