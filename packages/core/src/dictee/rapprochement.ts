@@ -3,7 +3,8 @@
  * être repris. Fait sur le téléphone : ces noms ne partent pas chez DeepSeek. Pur ; rien n'est inventé, un
  * mot mal entendu se demande.
  */
-import { designes, motsDe } from './noms.ts';
+import { motsDe } from './noms.ts';
+import { memeQuantite, quantitesDites } from './quantites.ts';
 
 export type Rapprochement =
   | { readonly sorte: 'unique'; readonly id: string }
@@ -11,10 +12,15 @@ export type Rapprochement =
   | { readonly sorte: 'choix'; readonly ids: readonly string[] }
   | { readonly sorte: 'aucun' };
 
-/** Mots qui ne désignent aucun produit. */
+/** Mots qui ne désignent aucun produit : en tête de ce qui est dit, et entre les mots pour ceux de plusieurs lettres. */
 const MOTS_VIDES = new Set(['le', 'la', 'les', 'l', 'un', 'une', 'de', 'du', 'des', 'd', 'a', 'au', 'aux', 'avec', 'et', 'en', 'produit', 'traitement']);
 const singulier = (m: string): string => (m.length > 3 ? m.replace(/[sx]$/, '') : m);
-const motsUtiles = (t: string): readonly string[] => motsDe(t).map(singulier).filter((m) => !MOTS_VIDES.has(m));
+/** Les lettres et les chiffres isolés comptent (« Topas A », « Success 4 »), sauf l'article du début (« à la bouillie »). */
+function motsUtiles(t: string): readonly string[] {
+  const mots = motsDe(t).map(singulier);
+  const debut = mots.findIndex((m) => !MOTS_VIDES.has(m));
+  return debut < 0 ? [] : mots.slice(debut).filter((m) => m.length === 1 || !MOTS_VIDES.has(m));
+}
 
 /** Nombre de lettres à changer pour passer d'un mot à l'autre. */
 function distance(a: string, b: string): number {
@@ -37,25 +43,64 @@ const proches = (a: string, b: string): boolean => {
 };
 
 /**
- * Le candidat dit. Retenu seul si son nom est dit en entier (casse, accents et pluriel ignorés), ou si tous
- * les mots dits, à la lettre, n'en désignent qu'un. Sinon ceux qui ressemblent, à choisir.
+ * Le candidat dit. Retenu seul si son nom est dit en entier (casse, accents et pluriel ignorés), ou si au moins deux
+ * de ses mots sont dits à la lettre, qu'aucun autre candidat ne les a, et que ce qui manque n'est ni un chiffre ni
+ * une lettre isolée (« bouillie bordelaise » pour « Bouillie bordelaise RSR »). Tout le reste se choisit : un seul
+ * mot (« Decis » pour « Decis Protech »), une lettre qui change (« Topas A », « Topas B »), un mot mal entendu.
  */
 export function rapprocherNom(dit: string, candidats: readonly { readonly id: string; readonly nom: string }[]): Rapprochement {
   const voulus = motsUtiles(dit);
-  if (voulus.length === 0) return { sorte: 'aucun' };
-  const exacts = designes(dit, candidats, true);
-  const [seul] = exacts;
-  if (seul !== undefined) return exacts.length === 1 ? { sorte: 'unique', id: seul.id } : { sorte: 'choix', ids: exacts.map((c) => c.id) };
-  const connus = candidats.map((c) => ({ id: c.id, mots: motsUtiles(c.nom) }));
   // Un nombre seul (« 4 ») ne nomme rien.
-  const complets = voulus.some((m) => /\p{L}{3}/u.test(m)) ? connus.filter((c) => voulus.every((m) => c.mots.includes(m))) : [];
+  if (!voulus.some((m) => /\p{L}/u.test(m))) return { sorte: 'aucun' };
+  const connus = candidats.map((c) => ({ id: c.id, mots: motsDe(c.nom).map(singulier).filter((m) => m.length === 1 || !MOTS_VIDES.has(m)) }));
+  const entiers = connus.filter((c) => c.mots.join('') === voulus.join(''));
+  const [entier] = entiers;
+  if (entier !== undefined) return entiers.length === 1 ? { sorte: 'unique', id: entier.id } : { sorte: 'choix', ids: entiers.map((c) => c.id) };
+  const complets = connus.filter((c) => voulus.every((m) => c.mots.includes(m)));
   const [complet] = complets;
-  if (complet !== undefined) return complets.length === 1 ? { sorte: 'unique', id: complet.id } : { sorte: 'choix', ids: complets.map((c) => c.id) };
+  const manquants = complet?.mots.filter((m) => !voulus.includes(m)) ?? [];
+  if (complet !== undefined && complets.length === 1 && voulus.filter((m) => /\p{L}{3}/u.test(m)).length >= 2 && manquants.every((m) => m.length > 1 && !/\d/.test(m))) return { sorte: 'unique', id: complet.id };
   const ressemblants = connus
-    .map((c) => ({ id: c.id, note: voulus.filter((m) => /\p{L}/u.test(m) && c.mots.some((x) => proches(m, x))).length }))
+    .map((c) => ({ id: c.id, note: voulus.filter((m) => /\p{L}{2}/u.test(m) && c.mots.some((x) => proches(m, x))).length }))
     .filter((c) => c.note > 0)
     .sort((a, b) => b.note - a.note);
   return ressemblants.length === 0 ? { sorte: 'aucun' } : { sorte: 'choix', ids: ressemblants.map((c) => c.id) };
+}
+
+/** Un mélange (« Success 4 et bouillie bordelaise ») : un texte par produit. Un seul produit : tel quel. */
+export function partiesProduit(dit: string, produits: readonly { readonly id: string; readonly nom: string }[]): readonly string[] {
+  if (rapprocherNom(dit, produits).sorte === 'unique') return [dit];
+  const parties = dit.split(/\s+(?:et|plus|avec|puis)\s+|\s*[+&;]\s*|,\s+/i).map((p) => p.trim()).filter((p) => motsUtiles(p).length > 0);
+  return parties.length < 2 ? [dit] : parties;
+}
+
+/**
+ * Les produits de la ferme dits dans la phrase et retenus par aucune ligne. Un produit retenu ne couvre que les mots
+ * où il est dit : dans « Success 4 et bouillie bordelaise », retenir le premier laisse le second.
+ */
+export function produitsNonRepris(phrase: string, produits: readonly { readonly id: string; readonly nom: string }[], retenus: readonly string[]): readonly string[] {
+  const mots = motsDe(phrase).map(singulier);
+  const couverts = mots.map(() => false);
+  /** La plus longue suite de mots de la phrase qui sont dans ce nom, hors de ce qui est déjà couvert. */
+  const suiteDe = (nom: string): readonly number[] => {
+    const siens = motsDe(nom).map(singulier);
+    let meilleure: readonly number[] = [];
+    let courante: number[] = [];
+    for (let i = 0; i <= mots.length; i++) {
+      const m = mots[i];
+      if (m !== undefined && couverts[i] === false && siens.some((x) => proches(m, x))) courante.push(i);
+      else if (m === undefined || couverts[i] !== false || !MOTS_VIDES.has(m) || m === 'et') {
+        if (courante.length > meilleure.length) meilleure = courante;
+        courante = [];
+      }
+    }
+    // Il faut un vrai mot du nom : ni « 4 », ni « de ».
+    return meilleure.some((i) => /\p{L}{4}/u.test(mots[i] ?? '')) ? meilleure : [];
+  };
+  for (const p of produits.filter((x) => retenus.includes(x.id)).sort((a, b) => suiteDe(b.nom).length - suiteDe(a.nom).length)) for (const i of suiteDe(p.nom)) couverts[i] = true;
+  const dits = produits.filter((p) => !retenus.includes(p.id)).map((p) => ({ id: p.id, ou: suiteDe(p.nom) })).filter((p) => p.ou.length > 0);
+  // Aux mêmes mots, le nom le mieux dit l'emporte ; à égalité, tous.
+  return dits.filter((p) => !dits.some((q) => q !== p && q.ou.length > p.ou.length && q.ou.some((i) => p.ou.includes(i)))).sort((a, b) => (a.ou[0] ?? 0) - (b.ou[0] ?? 0)).map((p) => p.id);
 }
 
 /** Une suite de mots de plus de lettres d'abord : « Serre à légumes E » avant « Serre ». */
@@ -87,26 +132,11 @@ export function nomsNonRepris(phrase: string, repris: readonly string[], noms: r
   return [...trouves.values()].sort((a, b) => a.ou - b.ou).map((t) => t.nom);
 }
 
-const QUANTITE = /(\d+(?:[.,]\d+)?)\s*(kilogrammes?|kilos?|kg|grammes?|g|litres?|l|millilitres?|ml|hectolitres?|hl|hectares?|ha|ares?|m2|m²|mètres? carrés?|metres? carres?|%)(?![\p{L}\p{N}])/giu;
 /** Un délai avant récolte dit : jamais repris, il vient de la fiche ou d'e-phy. */
 const DELAI = /(?<![\p{L}])(?:d[ée]lai|dar)(?![\p{L}])|avant (?:la |de )?r[ée]colt/iu;
 
-/** Quantités dites (« 300 litres ») dont le nombre n'est dans aucune ligne, et un délai avant récolte dit. */
-export function quantitesNonReprises(phrase: string, nombres: readonly number[]): string[] {
-  const dites = [...phrase.matchAll(QUANTITE)].filter((m) => !nombres.includes(Number((m[1] ?? '').replace(',', '.')))).map((m) => m[0]);
-  return [...new Set(dites), ...(DELAI.test(phrase) ? ['délai avant récolte'] : [])];
-}
-
-const MESURES: Readonly<Record<string, string>> = { kg: 'kg', kilo: 'kg', kilogramme: 'kg', g: 'g', gramme: 'g', l: 'L', litre: 'L', ml: 'mL', millilitre: 'mL', cl: 'cL', centilitre: 'cL' };
-const PAR: Readonly<Record<string, string>> = { ha: 'ha', hectare: 'ha', hl: 'hL', hecto: 'hL', hectolitre: 'hL' };
-
-/** « kilos hectare », « KG/HA » → « kg/ha » ; ce qui ne se lit pas entièrement est rendu tel que dit. */
-export function uniteDite(dit: string): string {
-  const mots = motsDe(dit).map(singulier).filter((m) => !['par', 'a', 'l', 'de'].includes(m) || motsDe(dit).length === 1);
-  // « l/ha » : le « l » est l'unité, pas l'article.
-  const lus = /^l(?![\p{L}])/iu.test(dit.trim()) && mots[0] !== 'l' ? ['l', ...mots] : mots;
-  const mesure = MESURES[lus[0] ?? ''];
-  const par = lus[1] === undefined ? null : PAR[lus[1]];
-  if (mesure === undefined || par === undefined || lus.length > 2) return dit.trim();
-  return par === null ? mesure : `${mesure}/${par}`;
+/** Quantités dites (« 300 litres ») qu'aucune ligne ne porte, unité comprise, et un délai avant récolte dit. */
+export function quantitesNonReprises(phrase: string, reprises: readonly { readonly valeur: number; readonly unite: string | null }[]): string[] {
+  const dites = quantitesDites(phrase).filter((q) => !reprises.some((r) => (r.unite === null ? r.valeur === q.valeur : memeQuantite({ valeur: r.valeur, unite: r.unite }, q))));
+  return [...new Set(dites.map((q) => q.texte)), ...(DELAI.test(phrase) ? ['délai avant récolte'] : [])];
 }
