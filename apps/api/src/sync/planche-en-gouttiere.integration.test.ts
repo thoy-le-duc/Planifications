@@ -398,4 +398,80 @@ decrireAvecBase('T152')('T152 : planche cultivée en gouttière, côté serveur'
     expect(await lot([serieEnPains(s.serie), enPlaces(s.occupation)])).toEqual([]);
     expect(await ligne('occupation', s.occupation)).toMatchObject({ longueur_m: null, nombre_places: 30 });
   });
+
+  // ── Relecture critique : rouvrir en convertissant, et le chemin inverse ─────────────────
+
+  /** Une pérenne arrachée, restée en mètres, sur une gouttière déclarée depuis. */
+  async function arracheeSurGouttiere(): Promise<{ plantation: string; occupation: string; gouttiere: string }> {
+    const p = await emplacement(a);
+    const { plantation, occupation } = await planter(a, p);
+    await base.pool.query(`UPDATE plantation SET date_arrachage = '2026-12-01' WHERE id = $1`, [plantation]);
+    await base.pool.query(`UPDATE occupation SET reel_au = '2026-12-01' WHERE id = $1`, [occupation]);
+    expect(await lot([enGouttiere(p)])).toEqual([]);
+    return { plantation, occupation, gouttiere: p };
+  }
+  const rouvrir = (x: { plantation: string; occupation: string }): Ecriture[] => [
+    { op: 'PATCH', table: 'plantation', id: x.plantation, donnees: { date_arrachage: null } },
+    { op: 'PATCH', table: 'occupation', id: x.occupation, donnees: { reel_au: null } },
+  ];
+
+  it('gérant : arrachage annulé et compté en pains dans le même lot', async () => {
+    const x = await arracheeSurGouttiere();
+    expect(await lot([...rouvrir(x), enPlaces(x.occupation)])).toEqual([]);
+    expect(await ligne('occupation', x.occupation)).toMatchObject({ reel_au: null, longueur_m: null, nombre_places: 30 });
+  });
+
+  it('sans conversion : la phrase dit ce qui se passe et un geste possible ; équipier : refusé même avec', async () => {
+    const x = await arracheeSurGouttiere();
+    await refusePourLaGouttiere(rouvrir(x));
+    expect(await messages([x.plantation, x.occupation])).toMatch(/gérant/);
+    expect((await lot([...rouvrir(x), enPlaces(x.occupation)], equipier)).length).toBeGreaterThan(0);
+    expect(await ligne('occupation', x.occupation)).toMatchObject({ reel_au: '2026-12-01', ...metres });
+  });
+
+  const enPlanche = (id: string): Ecriture => ({ op: 'PATCH', table: 'emplacement', id, donnees: { sorte: 'planche', nombre_pains: null } });
+  const enMetres = (id: string): Ecriture => ({ op: 'PATCH', table: 'occupation', id, donnees: { longueur_m: 30, nombre_places: null, position_m: null } });
+  async function gouttiereCultivee(): Promise<{ gouttiere: string; occupation: string }> {
+    const g = await emplacement(a);
+    const { occupation } = await planter(a, g);
+    expect(await lot([enGouttiere(g), enPlaces(occupation)])).toEqual([]);
+    return { gouttiere: g, occupation };
+  }
+
+  it('gouttière cultivée repassée en planche seule : refusée, sans bloquer la file', async () => {
+    const { gouttiere, occupation } = await gouttiereCultivee();
+    const refus = await lot([enPlanche(gouttiere)]);
+    expect(refus.map((r) => r.motif)).toEqual(['ecriture_invalide']);
+    const m = await messages([gouttiere]);
+    expect(m).toMatch(/planche/);
+    expect(m).toMatch(/pains/);
+    expect(jargon(m)).toEqual([]);
+    expect(await ligne('emplacement', gouttiere)).toMatchObject({ sorte: 'gouttiere', nombre_pains: 30 });
+    expect(await ligne('occupation', occupation)).toMatchObject({ nombre_places: 30 });
+    expect(await lot([{ op: 'PATCH', table: 'emplacement', id: await emplacement(a), donnees: { code: 'APRES-RETOUR' } }])).toEqual([]);
+  });
+
+  it('… avec ses cultures en mètres : gérant accepté, équipier refusé', async () => {
+    const { gouttiere, occupation } = await gouttiereCultivee();
+    expect((await lot([enPlanche(gouttiere), enMetres(occupation)], equipier)).length).toBeGreaterThan(0);
+    expect(await ligne('emplacement', gouttiere)).toMatchObject({ sorte: 'gouttiere' });
+    expect(await lot([enPlanche(gouttiere), enMetres(occupation)])).toEqual([]);
+    expect(await ligne('occupation', occupation)).toMatchObject(metres);
+  });
+
+  it('culture en pains posée sur une planche : refusée', async () => {
+    const p = await emplacement(a);
+    const s = await cultiver(a, p);
+    expect((await lot([enPlaces(s.occupation)])).map((r) => r.motif)).toEqual(['ecriture_invalide']);
+    expect(await ligne('occupation', s.occupation)).toMatchObject(metres);
+  });
+
+  it('planche déjà cultivée en pains : ses autres écritures passent, puis le gérant la remet en mètres', async () => {
+    const p = await emplacement(a);
+    const { occupation } = await planter(a, p);
+    await base.pool.query(`UPDATE occupation SET longueur_m = NULL, nombre_places = 30 WHERE id = $1`, [occupation]);
+    expect(await lot([{ op: 'PATCH', table: 'emplacement', id: p, donnees: { code: 'P-ANCIENNE' } }])).toEqual([]);
+    expect(await lot([enMetres(occupation)])).toEqual([]);
+    expect(await ligne('occupation', occupation)).toMatchObject(metres);
+  });
 });

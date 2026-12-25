@@ -241,6 +241,22 @@ describe('T152 : la déclaration', () => {
   });
 });
 
+describe('T152 relecture : ce qui ne s’annulera pas se dit avant', () => {
+  it('gouttière en défaut et planche saine ensemble : dit nettement, et « Décocher » sépare', async () => {
+    await semer(true);
+    await emplacement(ID.g1, 'F-G1', 'gouttiere');
+    const s4 = await serie(ID.s4, '2026-09-07', 30, 'en_cours');
+    await occupation(ID.o6, ID.g1, ID.s4, 30, s4);
+    const f = await ouvrir();
+    expect(f.querySelector('[data-testid="sans-retour"]')).toBeNull();
+    await toucher(champ('F-G1', f));
+    expect(texte(f.querySelector('[data-testid="sans-retour"]'))).toMatch(/Rien.*ne pourra s’annuler.*F-G1.*deux fois/);
+    await toucher(bouton('Décocher F-G1', f));
+    expect(champ('F-G1', f).checked).toBe(false);
+    expect(f.querySelector('[data-testid="sans-retour"]')).toBeNull();
+  });
+});
+
 describe('T152 : sans valeur connue, l’écran demande', () => {
   it('aucun itinéraire en contenants : « Plants par pain » vide, « Déclarer » désactivé jusqu’à la saisie', async () => {
     await semer(false);
@@ -339,6 +355,52 @@ describe('T152 : le même garde-fou dans « Ma ferme »', () => {
     const z = await zoneOuverte();
     await attendre(() => /sans places/i.test(texte(z)), 'signalement dans la zone');
     expect(b.transactions()).toBe(0);
+    expect(tout()).toEqual(avant);
+  });
+
+  /** F-P1 déclarée (deux séries en pains), écran « Ma ferme » ouvert par le gérant. */
+  async function gouttiereAModifier(gerant?: boolean): Promise<HTMLElement> {
+    await declarer(await ouvrir());
+    const z = await zoneOuverte(gerant);
+    await toucher(bouton('Modifier F-P1', z));
+    const f = dialogueOuEchec('Modifier F-P1');
+    await remplir(liste('Sorte', f), 'planche');
+    await toucher(bouton('Enregistrer', f));
+    return f;
+  }
+
+  it('gouttière cultivée repassée en planche : rien d’écrit ; le gérant compte en mètres d’un tap, avec aperçu, et annule', async () => {
+    const f = await gouttiereAModifier(true);
+    await attendre(() => aBouton(/Compter en mètres/, f), 'proposition');
+    const avant = tout();
+    await toucher(bouton(/Compter en mètres/, f));
+    await attendre(() => dialogue('Revenir en planche') !== undefined && document.querySelector('[data-testid="apercu-retour"]') !== null, 'retour ouvert');
+    const r = dialogueOuEchec('Revenir en planche');
+    expect(texte(document.querySelector('[data-testid="apercu-retour"]'))).toMatch(/F-P1.*10 pains → 10 m.*20 pains → 20 m/);
+    expect(tout()).toEqual(avant);
+    await toucher(bouton('Compter en mètres', r));
+    await attendre(() => ligne('emplacement', ID.p1).sorte === 'planche', 'planche');
+    expect(ligne('occupation', ID.o1)).toMatchObject({ longueur_m: 10, nombre_places: null });
+    await toucher(bouton('Annuler', document.querySelector('.hors-sol-bandeau') ?? document));
+    await attendre(() => ligne('emplacement', ID.p1).sorte === 'gouttiere', 'annulé');
+    expect(tout()).toEqual(avant);
+  });
+
+  it('équipier : refusé avant d’écrire, avec le gérant pour suite', async () => {
+    const f = await gouttiereAModifier();
+    await attendre(() => texte(f.querySelector('[role="alert"]')).includes('gérant'), 'phrase');
+    expect(aBouton(/Compter en mètres/, f)).toBe(false);
+    expect(ligne('emplacement', ID.p1).sorte).toBe('gouttiere');
+  });
+
+  it('planche déjà cultivée en pains : signalée dans sa zone, jamais corrigée seule', async () => {
+    await b.base.writeTransaction(async (tx) => {
+      await tx.execute('UPDATE occupation SET longueur_m = NULL, nombre_places = 30 WHERE id = ?', [ID.o5]);
+    });
+    const avant = tout();
+    const z = await zoneOuverte(true);
+    await attendre(() => texte(z).includes('F-P2 : planche cultivée en pains'), 'signalement');
+    expect(aBouton(/Compter en mètres/, z)).toBe(true);
     expect(tout()).toEqual(avant);
   });
 });

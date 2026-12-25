@@ -91,6 +91,31 @@ describe('T154 : annuler un arrachage bien après', () => {
     verifierOrdres(b);
   });
 
+  it('T152 : rang devenu gouttière depuis : dit avant, rouvert en pains, et dit après', async () => {
+    await arracher([0]);
+    await b.base.writeTransaction(async (tx) => {
+      await tx.execute("UPDATE emplacement SET sorte = 'gouttiere', nombre_pains = 28 WHERE id = ?", [rang(0)]);
+    });
+    const f = await ouvrir(0, 'Annuler l’arrachage', 'annuler-arrachage');
+    expect(texte(zone('unite-changee'))).toMatch(/A-01.*en pains/);
+    await toucher(bouton('Oui, annuler l’arrachage', f));
+    await attendre(() => plantations().every((p) => p.date_arrachage === null), 'rouverte');
+    expect(occupations().find((o) => o.emplacement_id === rang(0))).toMatchObject({ longueur_m: null, nombre_places: 28, reel_au: null });
+    await attendre(() => texte(conteneur).includes('A-01 : 28 pains'), 'dit');
+  });
+
+  it('T152 : équipier : rien n’est écrit, et l’écran envoie vers le gérant', async () => {
+    await arracher([0]);
+    await b.base.writeTransaction(async (tx) => {
+      await tx.execute("UPDATE emplacement SET sorte = 'gouttiere', nombre_pains = 28 WHERE id = ?", [rang(0)]);
+      await tx.execute("UPDATE membre SET role = 'equipier'");
+    });
+    const f = await ouvrir(0, 'Annuler l’arrachage', 'annuler-arrachage');
+    await toucher(bouton('Oui, annuler l’arrachage', f));
+    await attendre(() => /[Dd]emandez au gérant/.test(texte(f.querySelector('[role="alert"]'))), 'phrase');
+    expect(plantations().some((p) => p.date_arrachage === ARRACHAGE)).toBe(true);
+  });
+
   it('toute la plantation : elle rouvre', async () => {
     await arracher([0, 1, 2]);
     await toucher(bouton('Oui, annuler l’arrachage', await ouvrir(0, 'Annuler l’arrachage', 'annuler-arrachage')));
