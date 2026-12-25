@@ -7,6 +7,10 @@ import { fermeComplete, VOLUMES } from '../../../packages/core/src/import/test/j
 import { CLE_SESSION } from '../src/connexion/session.ts';
 import { espece, fermeImport } from '../src/ecrans/import/test/ferme-import.ts';
 import { decrireSerie, jugerSerie, ralentirCpu, REPETITIONS_MESURE, repeterMesures, surveillerCsp } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T14b — l'import d'un tableur de bout en bout, sur le build des essais servi par `vite preview`

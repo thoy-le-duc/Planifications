@@ -4,6 +4,10 @@ import { MARQUES_3D, TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { ATTRIBUTS_DEROULE, MARQUE_LECTURE, TESTID_DEROULE } from '../src/ecrans/plan3d/test/contrat-deroule.ts';
 import { arreterImages, demarrerImages, instrumenter3d } from './fluidite-3d.ts';
 import { attendreAvecProgres, ralentirCpu, RALENTISSEMENT_CPU, surveillerCsp } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T59 (Q44) — dérouler la saison dans la vue 3D, de bout en bout, sur la grande ferme de T07 placée

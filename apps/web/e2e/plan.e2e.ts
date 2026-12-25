@@ -18,6 +18,10 @@ import {
   tempsAppPrete,
   type PassageDefilement,
 } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T11 — vue 2D planches × semaines, de bout en bout, sur le build de production servi par

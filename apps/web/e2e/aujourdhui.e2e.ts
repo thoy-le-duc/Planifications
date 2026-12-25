@@ -4,6 +4,10 @@ import { LIBELLES_UNITES, MARQUE_AUJOURDHUI_ATTENDUE } from '../src/ecrans/aujou
 import { cleTache, fermeDuJour, LIBELLES_CATEGORIES, SERIE, texteCharge, texteDuree } from '../src/ecrans/aujourdhui/test/ferme-du-jour.ts';
 import { COULEURS } from '../src/ui/jetons.ts';
 import { decrireSerie, ralentirCpu, REPETITIONS_MESURE, repeterMesure, surveillerCsp, jugerSerie } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T13 — saisie terrain hors ligne, de bout en bout, sur le build de production servi par

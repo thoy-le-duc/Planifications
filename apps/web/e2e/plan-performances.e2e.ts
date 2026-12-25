@@ -14,6 +14,10 @@ import {
   type VerdictDefilement,
 } from './outils.ts';
 import { installerAvecBase, noterPremierAppui, onglet, tapJusquAuPlanDepuisPremierAppui } from './plan-performances-outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T11e — tests d'acceptation de « Planches : marges de temps »
