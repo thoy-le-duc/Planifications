@@ -5,7 +5,7 @@
  *
  * Les conflits viennent du moteur de T03 (`detecterConflits`), jamais d'une règle réécrite ici ;
  * la période d'une occupation, de `periodeOccupation` (le réel prime sur le prévu), après `occupationsReelles`
- * (T157 : le journal dit quand la culture a vraiment été plantée et arrachée).
+ * (T157 : plantée et arrachée quand `reel_du` et `reel_au` le disent ; le journal ne se lit pas ici).
  */
 import {
   ajouterJours,
@@ -14,8 +14,10 @@ import {
   painsParDefaut,
   jourAbsolu,
   lundiDeSemaine,
+  occupationsReelles,
   periodeOccupation,
   semaineIso,
+  serieClose,
   type DateCalendaire,
   type Emplacement,
   type Id,
@@ -31,8 +33,6 @@ import { lireCouverture, lireGrilleDetail, type Couverture, type GrilleDetail } 
 import type { PorteDonnees } from '@planif/sync';
 import type { CleFamille } from '../../ui/jetons.ts';
 import type { StructureDetaillee } from '../plan3d/structure-serre.ts';
-import { lireEtGarder } from './journal-partage.ts';
-import { avecJournal, JOURNAL_VIDE, type JournalReel } from './journal-reel.ts';
 import { structureDetaillee } from './structure-detaillee.ts';
 
 // ── Types (contrat : ./test/contrat.ts) ──────────────────────────────────────────────────────
@@ -60,28 +60,7 @@ export interface DonneesPlan {
   /** T111 : arbres, bassins et cours de la ferme (`contour` en texte JSON) : facultatifs. */
   readonly arbre?: readonly LigneLocale[];
   readonly surface_plan?: readonly LigneLocale[];
-  /** T157 : mises en place, arrachages et récoltes notés ; absent : le prévu seul. */
-  readonly journal?: JournalReel;
-  /** T157 : le début du plan n'attend pas le journal : les dates du dernier plan montré, sinon les prévues, sans réserve. */
-  readonly connues?: DatesConnues;
 }
-
-/** T157 : les barres du dernier plan montré (l'instantané), par occupation. */
-export type DatesConnues = ReadonlyMap<string, Pick<BarrePlan, 'etat' | 'du' | 'au' | 'aVerifier' | 'arracheeLe' | 'arrachageId'>>;
-const AUCUNE_DATE: DatesConnues = new Map();
-
-const datesConnues = (o: Occupation, connues: DatesConnues): Occupation => {
-  const c = connues.get(o.id);
-  if (c === undefined || o.occupant.sorte !== 'serie') return o;
-  const { etat, du, au, aVerifier, arracheeLe, arrachageId } = c;
-  return {
-    ...o,
-    reel: etat === 'reel' ? { du: du as DateCalendaire, au: au as DateCalendaire | null } : o.reel,
-    ...(aVerifier === undefined ? {} : { aVerifier }),
-    ...(arracheeLe === undefined ? {} : { arracheeLe: arracheeLe as DateCalendaire }),
-    ...(arrachageId === undefined ? {} : { arrachageId }),
-  };
-};
 
 export interface SaisonPlan {
   readonly id: string;
@@ -128,8 +107,6 @@ export interface BarrePlan {
   readonly aVerifier?: true;
   /** T157 : arrachage noté pour cette planche. */
   readonly arracheeLe?: string;
-  /** T157 : la saisie d'arrachage, à corriger ou annuler. */
-  readonly arrachageId?: string;
   /** T157 : ce qui était prévu, quand le réel s'en écarte. */
   readonly prevu?: { readonly du: string; readonly au: string };
 }
@@ -678,11 +655,11 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
   const zones = parId(donnees.zone);
   const anneeSeule = new Set(donnees.plantation.filter((p) => p.precision_date === 'annee').map((p) => p.id));
 
-  // T157 : toute la ferme en une fois, les chaînes du journal ne se démêlent qu'une fois.
+  // T157 : toute la ferme en une fois, la suite d'une culture se cherche sur sa planche.
   const emplacements = new Map(actifs.map((e) => [texte(e.id), versEmplacement(e)]));
   const notees = [...emplacements.values()].flatMap((e) => (occupationsPar.get(e.id) ?? []).map((o) => versOccupation(o, e, anneeSeule.has(o.plantation_id ?? null))));
-  const { connues } = donnees;
-  const reelles = connues !== undefined ? notees.map((o) => datesConnues(o, connues)) : avecJournal(notees, donnees.journal ?? JOURNAL_VIDE, aujourdhui, donnees.serie.map((x) => [texte(x.id), x.statut] as const), emplacements.values());
+  const closes = new Set(donnees.serie.flatMap((x) => (serieClose(x.statut) ? [texte(x.id)] : [])));
+  const reelles = occupationsReelles({ occupations: notees, aujourdhui, closes, emplacements: emplacements.values() });
   const reellesPar = new Map<string, Occupation[]>();
   for (const o of reelles) {
     const siennes = reellesPar.get(o.emplacementId);
@@ -746,7 +723,6 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
         enConflit: enCause.has(o.id),
         ...(o.aVerifier === true ? { aVerifier: true as const } : {}),
         ...(o.arracheeLe === undefined ? {} : { arracheeLe: o.arracheeLe }),
-        ...(o.arrachageId === undefined ? {} : { arrachageId: o.arrachageId }),
         ...(o.occupant.sorte === 'serie' && (du !== o.prevuDu || au !== o.prevuAu) ? { prevu: { du: o.prevuDu, au: o.prevuAu } } : {}),
       };
       if (dansLaSaison) barres.push(barre);
@@ -843,8 +819,6 @@ export async function chargerSaisons(porte: PorteDonnees, fermeId: string): Prom
 type StructurePlan = Pick<DonneesPlan, 'zone' | 'emplacement' | 'espece' | 'variete' | 'famille' | 'chemin' | 'arbre' | 'surface_plan'> & { readonly batiment: readonly LigneLocale[] };
 /** Ce qui occupe les emplacements : occupations, et les séries et plantations qu'elles portent. */
 type OccupationsPlan = Pick<DonneesPlan, 'occupation' | 'serie' | 'plantation'>;
-/** T157 : la partie des données qu'une saisie change, et elle seule. */
-export const relireJournal = (porte: PorteDonnees, fermeId: string, { occupation }: DonneesPlan, patienter?: () => Promise<void>): Promise<JournalReel> => lireEtGarder(porte, fermeId, occupation, patienter);
 
 /** Colonnes lues : seules celles dont le plan se sert (moins de données à faire passer du worker). */
 const COLONNES = {
@@ -957,15 +931,8 @@ async function lireOccupationsDesEmplacements(porte: PorteDonnees, fermeId: stri
   return { occupation, serie: [...serie.values()], plantation: [...plantation.values()] };
 }
 
-/** Toutes les lignes de la ferme dont le plan se sert, quelle que soit la saison. `patienter` : voir `lireJournalDeFerme`. */
-export async function lireDonneesPlan(porte: PorteDonnees, fermeId: string, patienter?: () => Promise<void>): Promise<DonneesPlan> {
-  const lignes = lireLignesDuPlan(porte, fermeId);
-  const [lues, journal] = await Promise.all([lignes, lireEtGarder(porte, fermeId, lignes.then((l) => l.occupation), patienter)]);
-  return { ...lues, journal };
-}
-
-/** Les mêmes lignes, sans le journal. */
-export async function lireLignesDuPlan(porte: PorteDonnees, fermeId: string): Promise<DonneesPlan> {
+/** Toutes les lignes de la ferme dont le plan se sert, quelle que soit la saison. */
+export async function lireDonneesPlan(porte: PorteDonnees, fermeId: string): Promise<DonneesPlan> {
   const [structure, occupations] = await Promise.all([lireStructure(porte, fermeId), lireOccupations(porte, fermeId)]);
   return { ...structure, ...occupations };
 }
@@ -1031,7 +998,7 @@ async function lireEmplacements(porte: PorteDonnees, fermeId: string, decoupe: (
  * (dans l'ordre du plan), jusqu'à au moins `emplacements` emplacements, avec toutes leurs
  * occupations : le plan construit dessus est exact pour ces lignes-là (les conflits d'un
  * emplacement ne dépendent que des siennes). Peu de lignes à lire : il s'affiche vite, le plan
- * complet le remplace ensuite. Indépendantes de la saison. T157 : sans le journal, que lit le plan complet.
+ * complet le remplace ensuite. Indépendantes de la saison.
  */
 export async function lireDebutDePlan(
   porte: PorteDonnees,
@@ -1117,7 +1084,6 @@ export async function lireDebutDePlan(
     ...bibliotheque,
     emplacement,
     ...occupations,
-    connues: AUCUNE_DATE,
     structure: { ...bibliotheque, emplacement: tous, occupation: [], serie: [], plantation: [] },
   };
 }

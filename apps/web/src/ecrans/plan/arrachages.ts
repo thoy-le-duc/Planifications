@@ -4,11 +4,11 @@
  * planche (relu avant, vérifié dans la transaction). Au-delà de ce qu'un envoi accepte, plusieurs transactions.
  * Chargé au premier enregistrement.
  */
-import { occupationsReelles, type DateCalendaire, type Id, type Occupation, type SaisieDeCulture } from '@planif/core';
+import { occupationsReelles, type DateCalendaire, type Id, type Occupation } from '@planif/core';
 import type { OrdreEcriture, PorteDonnees } from '@planif/sync';
+import { lireSaisies } from '@planif/sync/dates-reelles';
 import { DejaFait, evenementVerifie, preparerFait, SaisiePlusEnVigueur, type ContexteEcriture } from '../aujourdhui/ecritures.ts';
 import { annulerArrachage, cultureArrachee } from './arrachage-serie.ts';
-import { lireJournalReel } from './journal-reel.ts';
 
 export interface ArrachageDemande {
   readonly serieId: string;
@@ -23,16 +23,36 @@ export interface ArrachagesNotes {
   readonly annuler: () => Promise<string | null>;
 }
 
-/** Saisies par transaction : un envoi du téléphone au serveur, qui en refuse plus de 500. */
+/** Lignes par transaction : un envoi du téléphone au serveur, qui en refuse plus de 500. Une saisie en écrit une, et une par planche. */
 const PAR_ENVOI = 400;
+interface SaisieNotee {
+  readonly id: string;
+  readonly planches: number;
+}
+
 /** Un autre onglet peut noter entre la relecture et l'écriture : on relit et on recommence. */
 const ESSAIS = 3;
 
-const paquets = <T>(l: readonly T[]): (readonly T[])[] => Array.from({ length: Math.ceil(l.length / PAR_ENVOI) }, (_, i) => l.slice(i * PAR_ENVOI, (i + 1) * PAR_ENVOI));
+/** Découpe selon ce que chacune écrit : la saisie, et les dates réelles de ses planches (T157). */
+function paquets<T>(l: readonly T[], planches: (x: T) => number): (readonly T[])[] {
+  const lots: T[][] = [];
+  let poids = PAR_ENVOI;
+  for (const x of l) {
+    const p = 1 + planches(x);
+    if (poids + p > PAR_ENVOI) {
+      lots.push([]);
+      poids = 0;
+    }
+    lots.at(-1)?.push(x);
+    poids += p;
+  }
+  return lots;
+}
 
 /** Planches déjà arrachées de ces séries : « série|planche ». */
 async function dejaArrachees(porte: PorteDonnees, fermeId: string, demandes: readonly ArrachageDemande[]): Promise<ReadonlySet<string>> {
-  const { saisies } = await lireJournalReel(porte, fermeId, [...new Set(demandes.map((d) => d.serieId))]);
+  // Les arrachages seuls : une mise en place ou une récolte ne dit pas si c'est arraché.
+  const journal = await lireSaisies((sql, parametres) => porte.lire(sql, parametres), fermeId, [...new Set(demandes.map((d) => d.serieId))], 'arrachage');
   const jour = '1900-01-01' as DateCalendaire;
   const occupations = demandes.flatMap((d) =>
     d.planches.map(
@@ -50,8 +70,6 @@ async function dejaArrachees(porte: PorteDonnees, fermeId: string, demandes: rea
       }),
     ),
   );
-  // Les arrachages seuls : une mise en place ne dit pas si c'est arraché.
-  const journal = saisies.filter((s: SaisieDeCulture) => s.etape === 'arrachage');
   return new Set(occupationsReelles({ occupations, journal, aujourdhui: jour }).flatMap((o) => (o.arracheeLe === undefined ? [] : [o.id])));
 }
 
@@ -66,9 +84,9 @@ async function reessayer<T>(perdue: (e: unknown) => boolean, action: () => Promi
 }
 
 export async function arracherEnsemble(porte: PorteDonnees, fermeId: string, aujourdhui: string, demandes: readonly ArrachageDemande[]): Promise<ArrachagesNotes> {
-  const ids: string[] = [];
-  const annuler = (): Promise<string | null> => annulerEnsemble(porte, fermeId, aujourdhui, ids);
-  for (const paquet of paquets(demandes)) {
+  const notees: SaisieNotee[] = [];
+  const annuler = (): Promise<string | null> => annulerEnsemble(porte, fermeId, aujourdhui, notees);
+  for (const paquet of paquets(demandes, (d) => d.planches.length)) {
     try {
       const ecrits = await reessayer(
         (e) => e instanceof DejaFait,
@@ -77,34 +95,34 @@ export async function arracherEnsemble(porte: PorteDonnees, fermeId: string, auj
           const saisies = paquet.flatMap((d) => {
             const planches = d.planches.filter((p) => !deja.has(`${d.serieId}|${p.id}`));
             // La date de l'arrachage est celle choisie : « Fait » écrit au jour de son contexte.
-            return planches.length === 0 ? [] : [preparerFait({ porte, fermeId, aujourdhui: d.date }, cultureArrachee(d.serieId, d.libelle, planches), 'arrachage')];
+            return planches.length === 0 ? [] : [{ ...preparerFait({ porte, fermeId, aujourdhui: d.date }, cultureArrachee(d.serieId, d.libelle, planches), 'arrachage'), planches: planches.length }];
           });
           if (saisies.length > 0) {
             // Une seule vérification rendue par la porte suffit : elle contrôle ensuite chaque saisie d'après ce qui est écrit.
             await porte.ecrireEnsemble(saisies.flatMap((s) => s.ordres), saisies[0]?.verification);
           }
-          return saisies.map((s) => s.id);
+          return saisies.map(({ id, planches }): SaisieNotee => ({ id, planches }));
         },
       );
-      ids.push(...ecrits);
+      notees.push(...ecrits);
     } catch (e) {
       // Rien ne reste à moitié : ce qui était déjà parti s'annule.
-      if (ids.length > 0) await annuler();
+      if (notees.length > 0) await annuler();
       throw e;
     }
   }
-  return { notes: ids.length, annuler };
+  return { notes: notees.length, annuler };
 }
 
 /** Annule ces saisies : en un envoi celles que rien n'a touchées depuis, une par une les autres. */
-async function annulerEnsemble(porte: PorteDonnees, fermeId: string, aujourdhui: string, ids: readonly string[]): Promise<string | null> {
+async function annulerEnsemble(porte: PorteDonnees, fermeId: string, aujourdhui: string, notees: readonly SaisieNotee[]): Promise<string | null> {
   const ctx: ContexteEcriture = { porte, fermeId, aujourdhui };
   const SQL_TOUCHEES = 'SELECT DISTINCT remplace_evenement_id AS id FROM evenement WHERE remplace_evenement_id IN (SELECT value FROM json_each(?)) AND +ferme_id = ?';
-  for (const paquet of paquets(ids)) {
+  for (const paquet of paquets(notees, (n) => n.planches)) {
     await reessayer(
       (e) => e instanceof SaisiePlusEnVigueur,
       async () => {
-        const liste = JSON.stringify(paquet);
+        const liste = JSON.stringify(paquet.map((n) => n.id));
         const touchees = new Set((await porte.lire<{ readonly id: string }>(SQL_TOUCHEES, [liste, fermeId])).map((l) => l.id));
         const lignes = await porte.lire<{ readonly id: string; readonly date: string; readonly serie_id: string; readonly emplacement_ids: string }>(
           'SELECT id, date, serie_id, emplacement_ids FROM evenement WHERE id IN (SELECT value FROM json_each(?)) AND +ferme_id = ?',

@@ -4,14 +4,13 @@
  * conflits et la rotation, la série modifiée et son historique (lignes `modification` écrites
  * par le serveur).
  */
-import type { DateCalendaire, Emplacement, HierarchieParcellaire, Id, Instant, OccupationHistorique, TypeAbri } from '@planif/core';
+import { occupationsReelles, serieClose, type DateCalendaire, type Emplacement, type HierarchieParcellaire, type Id, type Instant, type OccupationHistorique, type TypeAbri } from '@planif/core';
 import { especesSansDoublon } from '@planif/core/plantation';
 import type { PorteDonnees } from '@planif/sync';
 import { cleHorodatageSql } from '@planif/sync/fait-unique';
 import { instantHorodatage } from '@planif/sync/horodatage';
 import type { EtatSerie } from '../../donnees/etat-serie.ts';
 import { versEmplacement, versOccupation } from '../plan/calculs.ts';
-import { avecJournal, lireJournalDeFerme } from '../plan/journal-reel.ts';
 import { comparerNoms, libelleCulture, versAssolement, type Bibliotheque, type FamilleLue, type OccupationLue, type PlancheLue, type VarieteLue } from './calculs.ts';
 
 export type LigneLocale = Readonly<Record<string, string | number | null>>;
@@ -89,8 +88,7 @@ const proposee = (l: LigneLocale, aujourdhui: string): boolean => (l.sorte === '
 /** Toute la bibliothèque du formulaire, lue en une fois (requêtes en parallèle). */
 export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, aujourdhui: string): Promise<Bibliotheque> {
   const lire = (sql: string) => porte.lire<LigneLocale>(sql, [fermeId]);
-  const occupationsLues = lire(SQL.occupation);
-  const [familles, especes, varietes, itineraires, zones, emplacements, saisons, occupations, assolements, journal] = await Promise.all([
+  const [familles, especes, varietes, itineraires, zones, emplacements, saisons, occupations, assolements] = await Promise.all([
     lire(SQL.famille),
     lire(SQL.espece),
     lire(SQL.variete),
@@ -98,9 +96,8 @@ export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, auj
     lire(SQL.zone),
     lire(SQL.emplacement),
     lire(SQL.saison),
-    occupationsLues,
+    lire(SQL.occupation),
     lire(SQL.assolement),
-    lireJournalDeFerme(porte, fermeId, occupationsLues),
   ]);
 
   const parFamille = new Map<string, FamilleLue>();
@@ -141,8 +138,13 @@ export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, auj
     const emplacement = parEmplacement.get(texte(l.emplacement_id));
     return emplacement === undefined ? [] : [{ l, emplacement }];
   });
-  // T157 : plantées et arrachées quand le journal le dit ; les conflits, la place et la rotation en partent.
-  const reelles = avecJournal(placees.map(({ l, emplacement }) => versOccupation(l, emplacement, l.precision_date === 'annee')), journal, aujourdhui, occupations.map((l) => [texte(l.serie_id), l.statut_serie] as const), parEmplacement.values());
+  // T157 : plantées et arrachées quand leurs dates réelles le disent ; les conflits, la place et la rotation en partent.
+  const reelles = occupationsReelles({
+    occupations: placees.map(({ l, emplacement }) => versOccupation(l, emplacement, l.precision_date === 'annee')),
+    aujourdhui,
+    closes: new Set(occupations.flatMap((l) => (serieClose(l.statut_serie) ? [texte(l.serie_id)] : []))),
+    emplacements: parEmplacement.values(),
+  });
   for (const [i, { l, emplacement }] of placees.entries()) {
     const occupation = reelles[i];
     if (occupation === undefined) continue;

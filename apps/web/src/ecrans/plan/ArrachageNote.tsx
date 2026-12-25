@@ -1,10 +1,13 @@
 /**
  * T157 — l'arrachage noté d'une planche, dans le détail de sa barre : la date se corrige, la saisie s'annule.
- * Rien n'est effacé : une correction ou une annulation de plus au journal. Chargé à la demande.
+ * Rien n'est effacé : une correction ou une annulation de plus au journal. Quand il ne libère pas la planche (récolte
+ * notée après, aucune planche dite), le détail explique pourquoi. Chargé à la demande ; seul le journal de cette série
+ * est lu, à l'ouverture.
  */
 import { useEffect, useId, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
-import { annulerArrachage, autresPlanches, daterArrachage, saisieDArrachage } from './arrachage-serie.ts';
+import { jourDit } from '../../ui/jour-dit.ts';
+import { annulerArrachage, arrachageDansLeJournal, autresPlanches, daterArrachage } from './arrachage-serie.ts';
 
 export interface ProprietesArrachageNote {
   readonly porte: PorteDonnees;
@@ -12,39 +15,39 @@ export interface ProprietesArrachageNote {
   readonly aujourdhui: string;
   readonly serieId: string;
   readonly plancheId: string;
-  /** Celle que le plan connaît ; la vraie se retrouve si besoin. */
-  readonly arrachageId: string;
-  readonly date: string;
+  /** Celle que le plan montre ; null : la planche compte comme occupée. */
+  readonly date: string | null;
   /** Un arrachage ne vient pas avant la mise en place. */
   readonly depuis: string;
   readonly surFait: () => void;
 }
 
-export function ArrachageNote({ porte, fermeId, aujourdhui, serieId, plancheId, arrachageId: connue, date, depuis, surFait }: ProprietesArrachageNote) {
+export function ArrachageNote({ porte, fermeId, aujourdhui, serieId, plancheId, date: montree, depuis, surFait }: ProprietesArrachageNote) {
   const id = useId();
-  const [arrachageId, setArrachageId] = useState<string | null>(null);
+  const [note, setNote] = useState<Awaited<ReturnType<typeof arrachageDansLeJournal>> | null>(null);
   const [autres, setAutres] = useState<readonly string[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
   useEffect(() => {
     let actif = true;
     const lire = async (): Promise<void> => {
-      const trouvee = await saisieDArrachage(porte, fermeId, serieId, plancheId, connue);
-      const codes = trouvee === null ? [] : await autresPlanches(porte, fermeId, trouvee, plancheId);
+      const trouve = await arrachageDansLeJournal(porte, fermeId, serieId, plancheId);
+      const codes = trouve.id === null ? [] : await autresPlanches(porte, fermeId, trouve.id, plancheId);
       if (!actif) return;
-      setArrachageId(trouvee);
+      setNote(trouve);
       setAutres(codes);
     };
-    lire().catch(
-      (erreur: unknown) => {
-        console.error('Arrachage illisible', erreur);
-      },
-    );
+    lire().catch((erreur: unknown) => {
+      console.error('Arrachage illisible', erreur);
+    });
     return () => {
       actif = false;
     };
-  }, [porte, fermeId, connue, serieId, plancheId]);
+    // `montree` : la date a changé sous le détail ouvert (synchro), la saisie aussi.
+  }, [porte, fermeId, serieId, plancheId, montree]);
 
+  const arrachageId = note?.id ?? null;
+  const date = montree ?? note?.date ?? null;
   const ecrire = (action: (id: string) => Promise<boolean>): void => {
     if (occupe || arrachageId === null) return;
     setOccupe(true);
@@ -64,8 +67,15 @@ export function ArrachageNote({ porte, fermeId, aujourdhui, serieId, plancheId, 
         setOccupe(false);
       });
   };
+  // Un arrachage sans planche ne se corrige pas d'ici : il est dit, et « Arraché ? » note celle-ci.
+  if (date === null) return note?.doute === true ? <p className="plan-arrachage">Un arrachage est noté sans dire quelles planches : celle-ci compte encore comme occupée.</p> : null;
   return (
     <div className="plan-arrachage" data-saisie-en-cours={occupe ? 'oui' : undefined}>
+      {montree === null && (
+        <p>
+          Arrachage noté le {jourDit(date, aujourdhui)}, mais une récolte ou une mise en place est notée après : la planche compte encore comme occupée. Corrigez la date si besoin.
+        </p>
+      )}
       <label htmlFor={id}>Date de l’arrachage</label>
       <input
         id={id}

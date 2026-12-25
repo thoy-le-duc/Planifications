@@ -5,13 +5,12 @@
  * (zone `hors_sol` ou gouttière). Lu une fois à l'ouverture de la vue, hors du plan de la 2D : ni
  * l'écran Planches ni le démarrage n'en portent le coût. Aucune écriture, aucun champ nouveau.
  */
-import { occupationsReelles, type DateCalendaire, type Id } from '@planif/core';
+import { finOccupationSqlite, type DateCalendaire } from '@planif/core';
 import { bornesCueillies, campagneEnCours, profilEffectif, type DatesCroissance, type EntreePerenne, type ProfilCroissance } from '@planif/core/croissance';
 import { avecDensiteNotee } from '@planif/core/remplissage';
 import type { PorteDonnees } from '@planif/sync';
 import { enVigueur } from '../aujourdhui/calculs.ts';
 import type { LigneLocale } from '../plan/calculs.ts';
-import { lireJournalDeFerme, type JournalReel } from '../plan/journal-reel.ts';
 import type { CultureDePlanche } from './plants.ts';
 
 /** Écartement supposé (m) quand l'itinéraire n'en donne pas (semis à la volée, paramètres illisibles). */
@@ -287,31 +286,11 @@ export function sansCueillettes(c: CultureLue): CultureLue {
 /** Les récoltes de la période affichée, et toutes les corrections et annulations (elles visent parfois plus ancien). */
 const SQL_RECOLTES = "SELECT id, serie_id, campagne_id, date, horodatage, remplace_sorte, remplace_evenement_id, emplacement_ids FROM evenement WHERE ferme_id = ? AND type = 'recolte' AND (date >= ? OR remplace_sorte IS NOT NULL) ORDER BY id";
 
-/** T157 : les dates réelles de chaque série, par la règle du cœur : la 3D montre ce que dit Planches. */
-function avecDatesReelles(lignes: readonly LigneLocale[], fermeId: string, journal: JournalReel): readonly LigneLocale[] {
-  const reelles = occupationsReelles({
-    aujourdhui: jourCourant(),
-    journal: journal.saisies,
-    occupations: lignes.map((o) => ({
-      id: String(o.id) as Id<'Occupation'>,
-      fermeId: fermeId as Id<'Ferme'>,
-      supprimeLe: null,
-      emplacementId: String(o.emplacement_id) as Id<'Emplacement'>,
-      occupant: o.serie_id === null ? { sorte: 'plantation' as const, plantationId: String(o.plantation_id) as Id<'Plantation'> } : { sorte: 'serie' as const, serieId: String(o.serie_id) as Id<'Serie'> },
-      place: { unite: 'longueur' as const, longueurM: nombreOuNul(o.longueur_m) ?? 0 },
-      positionM: null,
-      prevuDu: String(o.prevu_du) as DateCalendaire,
-      prevuAu: String(o.prevu_au) as DateCalendaire,
-      reel: dateOuNulle(o.reel_du) === null ? null : { du: String(o.reel_du) as DateCalendaire, au: dateOuNulle(o.reel_au) },
-    })),
-  });
-  return lignes.map((o, i) => (o.serie_id === null ? o : { ...o, reel_du: reelles[i]?.reel?.du ?? null, reel_au: reelles[i]?.reel?.au ?? null }));
-}
-
-/** Lit les lignes de la ferme par la porte (7 requêtes, colonnes utiles seulement, zones supprimées exclues (T11f)) et construit les cultures. */
+/** Lit les lignes de la ferme par la porte (5 requêtes, colonnes utiles seulement, zones supprimées exclues (T11f)) et construit les cultures. */
 async function lireLignes(porte: PorteDonnees, fermeId: string): Promise<LignesPlants> {
-  const occupationsLues = porte.lire<LigneLocale>(
-      `SELECT o.id, o.plantation_id, o.serie_id, o.emplacement_id, o.prevu_du, o.prevu_au, o.reel_du, o.reel_au, o.longueur_m, o.nombre_places, o.position_m,
+  const [occupations, campagnes, zones, emplacements] = await Promise.all([
+    porte.lire<LigneLocale>(
+      `SELECT o.id, o.plantation_id, o.serie_id, o.emplacement_id, o.prevu_du, ${finOccupationSqlite('o')} AS prevu_au, o.reel_du, o.reel_au, o.longueur_m, o.nombre_places, o.position_m,
          s.parametres AS s_parametres, s.prevu_mise_en_place AS s_mise_en_place, s.prevu_debut_recolte AS s_debut_recolte, s.prevu_fin_recolte AS s_fin_recolte,
          p.date_plantation AS p_plantation, p.date_arrachage AS p_arrachage, e.nom AS e_nom, e.profil_croissance AS e_profil
        FROM occupation o
@@ -320,15 +299,12 @@ async function lireLignes(porte: PorteDonnees, fermeId: string): Promise<LignesP
        LEFT JOIN espece e ON e.id = COALESCE(s.espece_id, p.espece_id)
        WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND (o.serie_id IS NOT NULL OR o.plantation_id IS NOT NULL)`,
       [fermeId],
-  );
-  const [occupations, journal, campagnes, zones, emplacements] = await Promise.all([
-    occupationsLues,
-    lireJournalDeFerme(porte, fermeId, occupationsLues),
+    ),
     porte.lire<LigneLocale>('SELECT id, plantation_id, annee, debut_recolte_prevu, fin_recolte_prevue FROM campagne WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, zone_parente_id, type_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL', [fermeId]),
     porte.lire<LigneLocale>('SELECT id, zone_id, sorte, longueur_m, nombre_pains FROM emplacement WHERE ferme_id = ?', [fermeId]),
   ]);
-  return { occupations: avecDatesReelles(occupations, fermeId, journal), campagnes, zones, emplacements };
+  return { occupations, campagnes, zones, emplacements };
 }
 
 /** Le jour du téléphone, 'AAAA-MM-JJ'. */

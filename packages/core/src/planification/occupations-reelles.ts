@@ -1,20 +1,25 @@
 /**
- * T157 — la place suit la vraie vie : la période réelle de chaque occupation, d'après le journal. UNE
- * fonction, pour Planches, la 3D, la voix, MCP, les conflits, la rotation et « Remplir ». Pure : le prévu
- * (`prevuDu`, `prevuAu`) reste, le réel va dans `reel`. Contrat : ./occupations-reelles.test.ts.
+ * T157 — la place suit la vraie vie. UNE règle, en deux temps, pures toutes les deux :
  *
- * Séries seulement ; une pérenne finit par sa propre date d'arrachage (T154), une bâche par sa durée.
- *   - Mise en place notée : elle remplace la date prévue. Plus tard que prévu, la fin recule d'autant ; plus
- *     tôt, la fin prévue reste (on n'annonce jamais libre plus tôt que ce que le plan disait).
- *   - Arrachage noté : la planche est libre LE JOUR MÊME (intervalles de T03), sur les seules planches de la
- *     saisie. Noté deux fois pour la même planche (deux téléphones hors ligne) : le premier jour compte.
- *   - `aVerifier`, « peut-être encore occupée » : fin prévue atteinte sans arrachage, récolte datée après
- *     l'arrachage, arrachage sans planche ou daté d'avant la mise en place. Levé quand une autre culture,
- *     qui ne tient pas à côté, a pris la suite sur la planche.
- *   - Cette suite notée en place prouve l'arrachage : une fois sa fin prévue passée, la précédente finit la veille.
- *     Fin prévue encore à venir : les deux se chevauchent, le conflit le dit (planche mal notée, arrachage oublié).
+ *   1. À L'ÉCRITURE, `datesARanger` tire du journal d'une série ce qui se range dans `occupation.reel_du` et
+ *      `reel_au` : la porte du téléphone et le serveur l'appellent, chacun pour les seules séries touchées.
+ *      - `du` : la mise en place notée (sur une autre planche de la série à défaut : une occupation ajoutée ou
+ *        déplacée suit) ; sans elle, la date prévue, ou la première récolte ou l'arrachage si plus tôt. Une
+ *        date CALCULÉE, donc parfois estimée : l'événement reste la preuve.
+ *      - `au` : un arrachage NOTÉ seulement, sur les seules planches de la saisie. Noté deux fois (deux
+ *        téléphones hors ligne) : le premier jour compte. Doute (récolte datée après, arrachage sans planche
+ *        ou d'avant la mise en place) : vide, la planche reste occupée.
+ *      - Série sans aucune saisie utile, pérenne (T154), couverture, occupation supprimée : jamais touchées.
+ *   2. À LA LECTURE, `occupationsReelles` lit ces colonnes, sans journal, pour Planches, la 3D, la voix, MCP, les
+ *      conflits, la rotation et « Remplir » :
+ *      - plantée plus tard que prévu, la fin recule d'autant (`periodeOccupation`) ; plus tôt, elle reste ;
+ *      - arrachée : libre LE JOUR MÊME (intervalles de T03) ;
+ *      - `aVerifier`, « peut-être encore occupée » : fin atteinte sans arrachage. Levé quand une autre culture,
+ *        qui ne tient pas à côté, a pris la suite. Cette suite notée en place prouve l'arrachage : une fois la fin
+ *        prévue passée, la précédente finit la veille. Fin encore à venir : le conflit reste affiché.
+ * Contrat : ./occupations-reelles.test.ts.
  */
-import { ajouterJours, ecartEnJours, estDateValide, type DateCalendaire } from '../dates/index.ts';
+import { estDateValide, type DateCalendaire } from '../dates/index.ts';
 import type { Emplacement, EtapeRealisee, Occupation } from '../domaine/index.ts';
 import { enVigueurDesTraitements } from '../phyto/index.ts';
 import { centimetres, periodeOccupation } from './occupations.ts';
@@ -35,7 +40,8 @@ export interface SaisieDeCulture {
 
 export interface DemandeOccupationsReelles {
   readonly occupations: readonly Occupation[];
-  readonly journal: readonly SaisieDeCulture[];
+  /** Vide : les dates rangées suffisent. Sinon, il complète ce qui n'est pas rangé (saisies d'avant T157). */
+  readonly journal?: readonly SaisieDeCulture[];
   readonly aujourdhui: string;
   /** Séries terminées ou abandonnées : aucune réserve pour elles. */
   readonly closes?: ReadonlySet<string>;
@@ -115,38 +121,82 @@ const premiere = (notes: readonly Note[], garder: (n: Note) => boolean): DateCal
 const contredit = (r: Note, planche: string, arracheeLe: DateCalendaire, { arrachages }: NotesDeSerie): boolean =>
   r.date > arracheeLe && viseOuToutes(r, planche) && !r.planches.some((autre) => !arrachages.some((a) => a.date < r.date && vise(a, autre)));
 
+interface Rangee {
+  readonly du: DateCalendaire | null;
+  readonly au: DateCalendaire | null;
+  /** L'arrachage noté pour cette planche, même douteux. */
+  readonly arrachage: Note | null;
+  readonly doute: boolean;
+}
+
+/** Ce que les saisies en vigueur disent d'une occupation. `rangee` : sa mise en place déjà rangée, à garder ; null : tout vient des saisies. */
+function ranger({ emplacementId: planche, prevuDu }: OccupationARanger, notes: NotesDeSerie, rangee: DateCalendaire | null): Rangee {
+  const { poses, arrachages, recoltes } = notes;
+  const sienne = rangee ?? premiere(poses, (n) => viseOuToutes(n, planche));
+  const recolte = premiere(recoltes, (n) => viseOuToutes(n, planche));
+  const auPlusTard = (d: DateCalendaire): DateCalendaire => (d < prevuDu ? d : prevuDu);
+  const debut = sienne ?? premiere(poses, () => true) ?? (recolte === null ? null : auPlusTard(recolte));
+
+  const vises = arrachages.filter((n) => vise(n, planche) && (sienne === null || n.date >= sienne));
+  const sur = premiereNote(vises, (n) => !recoltes.some((r) => contredit(r, planche, n.date, notes)));
+  if (sur === null) return { du: debut, au: null, arrachage: premiereNote(arrachages, (n) => vise(n, planche)), doute: arrachages.some((n) => viseOuToutes(n, planche)) };
+  return { du: debut !== null && debut <= sur.date ? debut : auPlusTard(sur.date), au: sur.date, arrachage: sur, doute: false };
+}
+
+/** Ce que `datesARanger` regarde d'une occupation. */
+export type OccupationARanger = Pick<Occupation, 'id' | 'fermeId' | 'emplacementId' | 'occupant' | 'prevuDu' | 'supprimeLe'>;
+export interface DatesRangees {
+  readonly du: DateCalendaire | null;
+  readonly au: DateCalendaire | null;
+}
+
+/**
+ * Ce qu'il faut ranger dans `reel_du` et `reel_au`, par occupation. `journal` : TOUTES les saisies des séries
+ * concernées, corrections et annulations comprises. Absente du résultat : à laisser telle quelle.
+ */
+export function datesARanger(occupations: readonly OccupationARanger[], journal: readonly SaisieDeCulture[]): ReadonlyMap<string, DatesRangees> {
+  const rangees = new Map<string, DatesRangees>();
+  for (const [id, { du, au }] of rangerTout(occupations, journal)) rangees.set(id, { du, au });
+  return rangees;
+}
+
+const RIEN: NotesDeSerie = { poses: [], arrachages: [], recoltes: [] };
+
+function rangerTout<O extends OccupationARanger>(occupations: readonly O[], journal: readonly SaisieDeCulture[], dejaRangee: (o: O) => DateCalendaire | null = () => null): ReadonlyMap<string, Rangee> {
+  const rangees = new Map<string, Rangee>();
+  // Une saisie annulée compte ici : elle a pu ranger une date, qui doit repartir. La pépinière n'occupe rien.
+  const saisies = new Set(journal.flatMap((s) => (s.type === 'recolte' || (s.etape !== null && s.etape !== 'semis_pepiniere') ? [`${s.fermeId}|${s.serieId}`] : [])));
+  if (saisies.size === 0) return rangees;
+  const notes = notesParSerie(journal);
+  for (const o of occupations) {
+    if (o.occupant.sorte !== 'serie' || o.supprimeLe !== null || !saisies.has(`${o.fermeId}|${o.occupant.serieId}`)) continue;
+    rangees.set(o.id, ranger(o, notes.get(o.fermeId)?.get(o.occupant.serieId) ?? RIEN, dejaRangee(o)));
+  }
+  return rangees;
+}
+
+/** L'arrachage noté d'une planche, pour l'expliquer, le corriger ou l'annuler ; `doute` : il ne libère rien. `journal` : celui de la série. */
+export function arrachageDePlanche(o: OccupationARanger, journal: readonly SaisieDeCulture[]): { readonly id: string | null; readonly date: string | null; readonly doute: boolean } {
+  const r = rangerTout([o], journal).get(o.id);
+  return { id: r?.arrachage?.id ?? null, date: r?.arrachage?.date ?? null, doute: r?.doute === true };
+}
+
 interface Lue {
   readonly occupation: Occupation;
   /** Une mise en place ou une récolte dit qu'elle a vraiment poussé là. */
   readonly enTerre: boolean;
-  /** Le jour de sa mise en place, noté. */
-  readonly posee: DateCalendaire | null;
 }
 
-function lireOccupation(o: Occupation, notes: NotesDeSerie | undefined, aujourdhui: string, close: boolean): Lue {
-  if (o.reel?.au != null) return { occupation: o, enTerre: true, posee: o.reel.du };
-  const planche = o.emplacementId;
-  const { poses, arrachages, recoltes }: NotesDeSerie = notes ?? { poses: [], arrachages: [], recoltes: [] };
-  const plusTot = (d: DateCalendaire | null): DateCalendaire | null => (d !== null && d < o.prevuDu ? d : null);
-  const pose = o.reel?.du ?? premiere(poses, (n) => viseOuToutes(n, planche));
-  const recolte = premiere(recoltes, (n) => viseOuToutes(n, planche));
-  // Une mise en place notée sur d'autres planches de la série seulement : elle ne peut qu'avancer celle-ci.
-  const debut = pose ?? plusTot(premiere(poses, () => true)) ?? (recolte === null ? null : (plusTot(recolte) ?? o.prevuDu));
-  const enTerre = pose !== null || recolte !== null;
-
-  const arrachage = premiereNote(arrachages, (n) => vise(n, planche) && (pose === null || n.date >= pose));
-  if (arrachage !== null) {
-    const arracheeLe = arrachage.date;
-    const du = debut !== null && debut <= arracheeLe ? debut : o.prevuDu < arracheeLe ? o.prevuDu : arracheeLe;
-    const doute = !close && notes !== undefined && recoltes.some((r) => contredit(r, planche, arracheeLe, notes));
-    return { occupation: { ...o, reel: { du, au: arracheeLe }, arracheeLe, arrachageId: arrachage.id, ...(doute ? { aVerifier: true as const } : {}) }, enTerre: true, posee: pose };
-  }
-  // Une date réelle déjà portée par l'occupation (import) ne déplace pas la fin prévue, elle non plus réécrite.
-  const retard = o.reel === null && debut !== null && estDateValide(o.prevuDu) && estDateValide(o.prevuAu) ? ecartEnJours(o.prevuDu, debut) : 0;
-  const fin = retard > 0 ? ajouterJours(o.prevuAu, retard) : o.prevuAu;
-  const doute = !close && (fin <= aujourdhui || arrachages.some((n) => viseOuToutes(n, planche)));
-  if (debut === null && !doute) return { occupation: o, enTerre, posee: pose };
-  return { occupation: { ...o, reel: debut === null || o.reel !== null ? o.reel : { du: debut, au: retard > 0 ? fin : null }, ...(doute ? { aVerifier: true as const } : {}) }, enTerre, posee: pose };
+/** Une occupation de série, d'après ses colonnes ; `rangee` : ce que le journal vient d'en dire. */
+function lireOccupation(o: Occupation, rangee: Rangee | undefined, aujourdhui: string, close: boolean): Lue {
+  const lue: Occupation = rangee === undefined ? o : { ...o, reel: rangee.du === null ? null : { du: rangee.du, au: rangee.au }, ...(rangee.arrachage === null || rangee.doute ? {} : { arrachageId: rangee.arrachage.id }) };
+  const { reel } = lue;
+  if (reel?.au != null) return { occupation: { ...lue, arracheeLe: reel.au }, enTerre: true };
+  const { au } = periodeOccupation(lue);
+  const doute = !close && (rangee?.doute === true || (au !== null && au <= aujourdhui));
+  // La fin reculée se lit dans `reel`, comme les autres : qui lit l'occupation n'a pas à refaire le calcul.
+  const reculee: Occupation = reel !== null && au !== null && au !== lue.prevuAu ? { ...lue, reel: { du: reel.du, au } } : lue;
+  return { occupation: doute ? { ...reculee, aVerifier: true } : reculee, enTerre: reel !== null };
 }
 
 /** Ce que prend une occupation, en centimètres ou en pains. */
@@ -174,13 +224,14 @@ function succede({ occupation: suivante, enTerre }: Lue, o: Occupation, aujourdh
   return apres && incompatibles(suivante, o, emplacement);
 }
 
-export function occupationsReelles({ occupations, journal, aujourdhui, closes, emplacements }: DemandeOccupationsReelles): readonly Occupation[] {
-  const notes = notesParSerie(journal);
-  const lues = occupations.map((o): Lue => {
-    if (o.occupant.sorte !== 'serie') return { occupation: o, enTerre: true, posee: null };
-    const { serieId } = o.occupant;
-    return lireOccupation(o, notes.get(o.fermeId)?.get(serieId), aujourdhui, closes?.has(serieId) === true);
-  });
+export function occupationsReelles({ occupations, journal = [], aujourdhui, closes, emplacements }: DemandeOccupationsReelles): readonly Occupation[] {
+  // Une date déjà rangée prime : le journal ne sert ici qu'à ce qui n'en porte pas.
+  const rangees = rangerTout(
+    occupations.filter((o) => o.reel?.au == null),
+    journal,
+    (o) => o.reel?.du ?? null,
+  );
+  const lues = occupations.map((o): Lue => (o.occupant.sorte === 'serie' ? lireOccupation(o, rangees.get(o.id), aujourdhui, closes?.has(o.occupant.serieId) === true) : { occupation: o, enTerre: true }));
   if (!lues.some((l) => l.occupation.aVerifier === true)) return lues.map((l) => l.occupation);
 
   const parPlanche = new Map<string, Lue[]>();
@@ -197,10 +248,10 @@ export function occupationsReelles({ occupations, journal, aujourdhui, closes, e
     if (suites.length === 0) return o;
     const sure = { ...o };
     delete (sure as { aVerifier?: true }).aVerifier;
-    // Un arrachage noté garde sa date ; sinon, la première suite notée en place la donne, si elle vient avant la fin.
+    // La première suite notée en place donne la date, si elle vient avant la fin.
     const { du, au } = periodeOccupation(o);
-    const suite = suites.reduce<DateCalendaire | null>((min, { posee }) => (posee !== null && (min === null || posee < min) ? posee : min), null);
-    return o.arracheeLe !== undefined || suite === null || au === null || suite >= au ? sure : { ...sure, reel: { du, au: suite } };
+    const suite = suites.reduce<DateCalendaire | null>((min, { occupation: { occupant, reel } }) => (occupant.sorte === 'serie' && reel !== null && (min === null || reel.du < min) ? reel.du : min), null);
+    return suite === null || au === null || suite >= au ? sure : { ...sure, reel: { du, au: suite } };
   });
 }
 

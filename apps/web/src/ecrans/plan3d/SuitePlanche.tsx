@@ -4,11 +4,11 @@
  * Rien pour une gouttière : ses pains n'ont pas de place. Contrat : ./fiche-bande.test.tsx.
  */
 import { useEffect, useState } from 'react';
+import { occupationsReelles, serieClose } from '@planif/core';
 import { bandePlanche, type MorceauDeBande } from '@planif/core/remplissage';
 import type { PorteDonnees } from '@planif/sync';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
 import { versEmplacement, versOccupation, type LigneLocale, type Plan } from '../plan/calculs.ts';
-import { avecJournal, lireJournalReel, seriesDe } from '../plan/journal-reel.ts';
 import { semaineDe } from '../serie/calculs.ts';
 import { libreEnClair } from '../serie/remplissage.ts';
 import type { DemandePlantation } from './FichePlanche.tsx';
@@ -30,8 +30,12 @@ async function lire(porte: PorteDonnees, plan: Plan, plancheId: string): Promise
   const [ligne] = emplacements;
   if (ligne === undefined) return null;
   const emplacement = versEmplacement(ligne);
-  const journal = await lireJournalReel(porte, emplacement.fermeId, seriesDe(lignes));
-  const occupations = avecJournal(lignes.map((l) => versOccupation(l, emplacement, l.precision_date === 'annee')), journal, jourDuTelephone(), lignes.map((l) => [String(l.serie_id), l.statut_serie] as const), [emplacement]);
+  const occupations = occupationsReelles({
+    occupations: lignes.map((l) => versOccupation(l, emplacement, l.precision_date === 'annee')),
+    aujourdhui: jourDuTelephone(),
+    closes: new Set(lignes.flatMap((l) => (serieClose(l.statut_serie) ? [String(l.serie_id)] : []))),
+    emplacements: [emplacement],
+  });
   return { plan, plancheId, longueurCm: Math.round(emplacement.longueurM * 100), bandeAu: (jour) => bandePlanche(emplacement, occupations, jour), supposees: new Set(occupations.flatMap((o) => (o.positionM === null ? [o.id] : []))) };
 }
 

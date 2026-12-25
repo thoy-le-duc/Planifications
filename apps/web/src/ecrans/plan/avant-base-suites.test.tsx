@@ -2,7 +2,7 @@
 /**
  * T11h — suites de T11g : l'instantané de « Planches » est vraiment en lecture seule.
  *   B1  base arrivée mais plan pas encore relu : pas de bouton « Modifier la série » ;
- *   B2  détail ouvert sur l'instantané, puis plan relu : le détail reste et suit le plan relu (T157) ; fermé
+ *   B2  détail ouvert sur l'instantané, puis plan relu : le détail reste et suit le plan relu (T160) ; fermé
  *       si la culture n'y est plus ;
  *   B3  saisons lues avant le plan : le sélecteur montre la saison de l'instantané.
  */
@@ -143,14 +143,14 @@ describe('T11h — instantané de Planches en lecture seule', () => {
     for (let k = 0; k < 400 && conteneur.textContent.includes('Lecture des autres planches'); k++) await laisserFinir(1);
     expect(conteneur.textContent).not.toContain('Lecture des autres planches');
   }
-  const ECRITURES = ['Arraché ?', 'Modifier la série', 'Corriger', 'Arracher', 'Supprimer cette plantation'];
+  const ECRITURES = ['Modifier la série', 'Corriger', 'Arracher', 'Supprimer cette plantation'];
   interface LigneOccupation {
     readonly reel_du: string | null;
     readonly reel_au: string | null;
     readonly supprime_le: string | null;
   }
 
-  // T157 : la feuille se fermait seule sous le doigt ; règle 2 de T11h, « se ferme (ou se met à jour) ».
+  // T160 : la feuille se fermait seule sous le doigt ; règle 2 de T11h, « se ferme (ou se met à jour) ».
   it('B2 : détail ouvert sur l’instantané, puis plan relu : il reste ouvert, à jour, même bouton « Fermer » et même focus ; les boutons qui écrivent paraissent', async () => {
     const s = await relancerSurInstantane(AUJOURDHUI);
     const barre = q('[data-testid="barre"]');
@@ -181,6 +181,35 @@ describe('T11h — instantané de Planches en lecture seule', () => {
     }
   }, 60_000);
 
+  it('B2 : une planche que le début du plan ne relit pas encore : le détail attend le plan complet, sans bouton qui écrit', async () => {
+    const s = await relancerSurInstantane(AUJOURDHUI);
+    const barre = [...conteneur.querySelectorAll<HTMLElement>('[data-testid="barre"]')].at(-1);
+    const id = barre?.dataset.occupation ?? '';
+    act(() => {
+      barre?.click();
+    });
+    const feuille = q('.plan-detail');
+    expect(feuille).not.toBeNull();
+    // La lecture de toute la ferme attend ; celle du début, non.
+    let lacher = (): void => undefined;
+    const toute = new Promise<void>((fini) => (lacher = fini));
+    const p = creerPorte(base, { utilisateurId: jeu.utilisateurId as Id<'Utilisateur'>, fermeId: jeu.principale.fermeId as Id<'Ferme'> });
+    const retenue: PorteDonnees = { ...p, lire: (sql, x) => (sql.includes('FROM occupation WHERE ferme_id') ? toute.then(() => p.lire(sql, x)) : p.lire(sql, x)) };
+    await act(async () => {
+      racine.render(<EcranPlan porte={retenue} fermeId={jeu.principale.fermeId} utilisateurId={jeu.utilisateurId} stockage={s} aujourdhui={() => AUJOURDHUI} />);
+      await Promise.resolve();
+    });
+    for (let k = 0; k < 200 && bouton('Nouvelle série')?.disabled === true; k++) await laisserFinir(1);
+    expect(bouton('Nouvelle série')?.disabled, 'début relu').toBe(false);
+    expect(q(`[data-occupation="${id}"]`), 'pas dans le début du plan').toBeNull();
+    expect(q('.plan-detail')).toBe(feuille);
+    for (const b of ECRITURES) expect(bouton(b), b).toBeUndefined();
+    lacher();
+    for (let k = 0; k < 400 && conteneur.textContent.includes('Lecture des autres planches'); k++) await laisserFinir(1);
+    expect(q('.plan-detail')).toBe(feuille);
+    expect(bouton('Modifier la série')).toBeDefined();
+  }, 60_000);
+
   it('B2 : la culture n’est plus dans le plan relu : le détail se ferme', async () => {
     const s = await relancerSurInstantane(AUJOURDHUI);
     const id = q('[data-testid="barre"]')?.dataset.occupation ?? '';
@@ -190,6 +219,8 @@ describe('T11h — instantané de Planches en lecture seule', () => {
       await relire(s);
       expect(q(`[data-occupation="${id}"]`)).toBeNull();
       expect(q('.plan-detail'), 'détail d’une culture disparue').toBeNull();
+      expect(document.activeElement, 'le focus revient au plan').not.toBe(document.body);
+      expect(q('.plan-annonce')?.textContent).toMatch(/n’est plus au plan/);
     } finally {
       base.recevoir('UPDATE occupation SET supprime_le = NULL WHERE id = ?', [id]);
     }
@@ -211,6 +242,68 @@ describe('T11h — instantané de Planches en lecture seule', () => {
       else expect(q('.plan-detail')).toBe(feuille);
     } finally {
       if (disparait) base.recevoir(`UPDATE occupation SET supprime_le = NULL WHERE emplacement_id = ? AND supprime_le = '2026-09-30T06:00:00.000Z'`, [ligne]);
+    }
+  }, 60_000);
+
+  /** Relecture due à une ligne arrivée par la synchro, écran ouvert sur le plan complet. */
+  async function attendre(vrai: () => boolean, quoi: string): Promise<void> {
+    for (let k = 0; k < 400 && !vrai(); k++) await laisserFinir(1);
+    expect(vrai(), quoi).toBe(true);
+  }
+  const dit = () => q('.plan-detail [role="status"]')?.textContent ?? '';
+
+  it('T160 : culture supprimée par une synchro, plan complet déjà là : le détail reste ouvert, dit qu’elle n’y est plus, sans bouton qui écrit ; « Fermer » rend le focus à sa planche', async () => {
+    await relire(await relancerSurInstantane(AUJOURDHUI));
+    const barre = q('[data-testid="barre"]');
+    const id = barre?.dataset.occupation ?? '';
+    const planche = barre?.closest<HTMLElement>('[data-testid="ligne-plan"]');
+    ouvrirPremiereBarre();
+    const feuille = q('.plan-detail');
+    const culture = feuille?.querySelector('.plan-detail-culture')?.textContent;
+    const zone = q('.plan-detail [role="status"]');
+    expect(zone).not.toBeNull();
+    expect(bouton('Modifier la série')).toBeDefined();
+    expect(dit()).toBe('');
+    base.recevoir(`UPDATE occupation SET supprime_le = '2026-09-30T06:00:00.000Z' WHERE id = ?`, [id]);
+    try {
+      await attendre(() => dit() !== '', 'la phrase en tête');
+      expect(dit()).toBe('Cette culture n’est plus au plan : supprimée ou déplacée ailleurs.');
+      expect(q('.plan-detail'), 'la même feuille').toBe(feuille);
+      expect(q('.plan-detail [role="status"]'), 'la zone lue était là avant : le lecteur d’écran l’annonce').toBe(zone);
+      expect(feuille?.querySelector('.plan-detail-culture')?.textContent, 'toujours lisible').toBe(culture);
+      expect(document.activeElement).toBe(bouton('Fermer'));
+      for (const b of ECRITURES) expect(bouton(b), b).toBeUndefined();
+      act(() => {
+        bouton('Fermer')?.click();
+      });
+      expect(q('.plan-detail')).toBeNull();
+      expect(document.activeElement?.closest<HTMLElement>('[data-testid="ligne-plan"]')?.dataset.id).toBe(planche?.dataset.id);
+    } finally {
+      base.recevoir('UPDATE occupation SET supprime_le = NULL WHERE id = ?', [id]);
+    }
+  }, 60_000);
+
+  it('T160 : culture déplacée sur une autre planche : le détail la suit, même feuille, même focus', async () => {
+    await relire(await relancerSurInstantane(AUJOURDHUI));
+    const barre = q('[data-testid="barre"]');
+    const id = barre?.dataset.occupation ?? '';
+    const ancienne = barre?.closest<HTMLElement>('[data-testid="ligne-plan"]')?.dataset.id ?? '';
+    ouvrirPremiereBarre();
+    const feuille = q('.plan-detail');
+    const [autre] = base.lireDirect<{ id: string; code: string }>(
+      `SELECT id, code FROM emplacement WHERE ferme_id = ?1 AND id <> ?2 AND supprime_le IS NULL AND actif_au IS NULL AND sorte = (SELECT sorte FROM emplacement WHERE id = ?2) ORDER BY code DESC LIMIT 1`,
+      [jeu.principale.fermeId, ancienne],
+    );
+    if (autre === undefined) throw new Error('aucune autre planche');
+    base.recevoir('UPDATE occupation SET emplacement_id = ? WHERE id = ?', [autre.id, id]);
+    try {
+      await attendre(() => feuille?.querySelector('dd.plan-code')?.textContent === autre.code, 'la nouvelle planche');
+      expect(q('.plan-detail')).toBe(feuille);
+      expect(document.activeElement).toBe(bouton('Fermer'));
+      expect(bouton('Modifier la série')).toBeDefined();
+      expect(dit()).toBe('');
+    } finally {
+      base.recevoir('UPDATE occupation SET emplacement_id = ? WHERE id = ?', [ancienne, id]);
     }
   }, 60_000);
 

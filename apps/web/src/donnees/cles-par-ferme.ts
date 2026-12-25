@@ -18,7 +18,6 @@ export const champPhrases = (utilisateurId: string, fermeId: string): string => 
 export const CLES_CONNUES: Readonly<Record<string, 'ferme' | 'compte' | 'appareil'>> = {
   'planif.aujourdhui.': 'ferme',
   'planif.plan.': 'ferme',
-  'planif.dates.': 'ferme',
   'planif:import:': 'ferme',
   'planif.demarrer.replie.': 'ferme',
   'planif.dictee.attente': 'ferme',

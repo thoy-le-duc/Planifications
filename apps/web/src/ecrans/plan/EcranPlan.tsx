@@ -31,7 +31,7 @@ import type { EditeurPlacementCharge } from '../ferme/EcranFerme.tsx';
 import { allerVers, Bandeau as BandeauDemarrer, EtatVide, useDemarrage } from '../demarrer/BandeauDemarrer.tsx';
 import { demandeEnAttente, prendreDemande, type CibleDemarrage } from '../demarrer/etapes.ts';
 import './plan.css';
-import { obtenirDebutDePlan, obtenirPlan, obtenirPlanProvisoire, obtenirSaisons, planEnCache, saisonsEnCache, surChangement, type PlanLu } from './cache.ts';
+import { obtenirDebutDePlan, obtenirPlan, obtenirSaisons, planEnCache, saisonsEnCache, surChangement, type PlanLu } from './cache.ts';
 import {
   fenetreVisible,
   HAUTEUR_LIGNE_PX,
@@ -49,7 +49,6 @@ import {
 } from './calculs.ts';
 import { barreAMarquer, culturesFinies, type CultureFinie } from './finies.ts';
 import { alerteRetard, attribuerPlaces, surtitreZone, zonesDuPlan, type AlerteRetard, type ZoneDuPlan } from './zones.ts';
-import { garderDates } from './dates-gardees.ts';
 import { debutPourInstantane, garderInstantanePlan, lireFermeMontree, lireInstantanePlan, stockageParDefaut, type StockageInstantane } from './instantane.ts';
 
 export interface ProprietesEcranPlan {
@@ -363,6 +362,20 @@ type OrigineFeuille =
   /** T11e : la carte d'alerte ; le focus lui revient (la planche en retard est souvent hors de vue). */
   | { readonly sorte: 'alerte' };
 
+/** Le même détail d'après ces lignes ; null : sa culture, ou son conflit, n'y est plus. */
+function relireDetail(detail: Detail, lignes: readonly LignePlan[]): Detail | null {
+  for (const ligne of lignes) {
+    if (ligne.sorte !== 'emplacement') continue;
+    if (detail.sorte === 'conflits') {
+      if (ligne.id === detail.ligne.id) return ligne.conflits.length === 0 ? null : { sorte: 'conflits', ligne };
+      continue;
+    }
+    const barre = ligne.barres.find((x) => x.occupationId === detail.barre.occupationId);
+    if (barre !== undefined) return { sorte: 'serie', ligne, barre };
+  }
+  return null;
+}
+
 /** Élément qui reçoit le focus à la fermeture : la barre ou l'étiquette, sinon la ligne, sinon la grille. */
 function cibleDuFocus(grille: HTMLElement, origine: OrigineFeuille): HTMLElement {
   if (origine.sorte === 'alerte') return grille.closest('.plan')?.querySelector<HTMLElement>('[data-testid="plan-alerte"]') ?? grille;
@@ -383,7 +396,8 @@ const metresDits = (conflits: readonly ConflitPlan[]): string => {
 const cleConflit = (c: ConflitPlan) => `${c.sorte}-${c.du}-${c.occupations.join('-')}`;
 
 /** Feuille en bas de l'écran : titre, contenu, un seul bouton « Fermer » (Échap ferme aussi). */
-function Feuille({ titre, surFermer, actions, children }: { readonly titre: string; readonly surFermer: () => void; readonly actions?: ReactNode; readonly children: ReactNode }) {
+/** `avis` : une phrase en tête, annoncée au lecteur d'écran quand elle arrive (sa zone est toujours là). */
+function Feuille({ titre, avis = '', surFermer, actions, children }: { readonly titre: string; readonly avis?: string; readonly surFermer: () => void; readonly actions?: ReactNode; readonly children: ReactNode }) {
   const idTitre = useId();
   const fermer = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -400,6 +414,9 @@ function Feuille({ titre, surFermer, actions, children }: { readonly titre: stri
     <div className="plan-voile">
       <div role="dialog" aria-modal="true" aria-labelledby={idTitre} className="plan-detail">
         <h2 id={idTitre}>{titre}</h2>
+        <p role="status" className="plan-avis">
+          {avis}
+        </p>
         {children}
         {actions}
         <button ref={fermer} type="button" className="plan-fermer" onClick={surFermer}>
@@ -411,8 +428,8 @@ function Feuille({ titre, surFermer, actions, children }: { readonly titre: stri
 }
 
 /**
- * Une action du détail. `surTap` null (instantané, lecture seule) : sa place reste vide, sans bouton. Quand le plan
- * relu arrive, le bouton y paraît sans rien déplacer sous le doigt (T157).
+ * T160 : une action du détail. `surTap` null (instantané, lecture seule) : sa place reste vide, sans bouton. Quand le
+ * plan relu arrive, le bouton y paraît sans rien déplacer sous le doigt.
  */
 function Action({ surTap, genre = '', children }: { readonly surTap: (() => void) | null; readonly genre?: string; readonly children: string }) {
   const classe = `plan-modifier${genre}`;
@@ -432,6 +449,8 @@ function Action({ surTap, genre = '', children }: { readonly surTap: (() => void
 interface ProprietesDetailSerie {
   readonly ligne: LigneEmplacementPlan;
   readonly barre: BarrePlan;
+  /** T160 : n'est plus au plan depuis l'ouverture du détail. */
+  readonly disparue: boolean;
   readonly aujourdhui: string;
   readonly surFermer: () => void;
   /** T11g/T11h : null tant que l'instantané est affiché : pas de « Modifier ». */
@@ -448,10 +467,12 @@ interface ProprietesDetailSerie {
  * Détail d'une barre. Une série se modifie (T12, « Modifier la série ») ; une plantation (T142 : saisie
  * par « Culture pérenne ») se corrige, s'arrache (T154) ou se supprime ; une couverture reste en lecture seule.
  */
-function DetailSerie({ ligne, barre, aujourdhui, surFermer, surModifier, surGerer, arrachage, confirmerSuppression }: ProprietesDetailSerie) {
+function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifier, surGerer, arrachage, confirmerSuppression }: ProprietesDetailSerie) {
   const conflits = ligne.conflits.filter((c) => c.occupations.includes(barre.occupationId));
   const nature = barre.serieId !== null ? 'Série' : barre.plantationId !== null ? 'Plantation' : 'Couverture';
   const serieId = barre.serieId;
+  // T157 : un arrachage daté d'après aujourd'hui n'est pas fait.
+  const arrachee = barre.arracheeLe !== undefined && barre.arracheeLe <= aujourdhui;
   const [aSupprimer, setASupprimer] = useState(false);
   const gerer = (action: ActionPlantation) =>
     surGerer === null
@@ -462,7 +483,7 @@ function DetailSerie({ ligne, barre, aujourdhui, surFermer, surModifier, surGere
   const actions =
     serieId !== null ? (
       <>
-        {barre.arracheeLe === undefined && barre.du <= aujourdhui && (
+        {!arrachee && barre.du <= aujourdhui && (
           <Action
             genre=" plan-arrache"
             surTap={
@@ -476,7 +497,7 @@ function DetailSerie({ ligne, barre, aujourdhui, surFermer, surModifier, surGere
             Arraché ?
           </Action>
         )}
-        {arrachage !== null && barre.arrachageId !== undefined && arrachage.note(ligne, barre)}
+        {arrachage !== null && (arrachee || barre.du <= aujourdhui) && arrachage.note(ligne, barre)}
         <Action
           surTap={
             surModifier === null
@@ -519,7 +540,7 @@ function DetailSerie({ ligne, barre, aujourdhui, surFermer, surModifier, surGere
       </>
     );
   return (
-    <Feuille titre={barre.plantationId === null ? 'Détail de la série' : 'Détail de la plantation'} surFermer={surFermer} actions={actions}>
+    <Feuille titre={barre.plantationId === null ? 'Détail de la série' : 'Détail de la plantation'} avis={disparue ? 'Cette culture n’est plus au plan : supprimée ou déplacée ailleurs.' : ''} surFermer={surFermer} actions={actions}>
       <p className="plan-detail-culture">{barre.libelle}</p>
       <dl>
         <dt>Emplacement</dt>
@@ -576,10 +597,10 @@ function DetailSerie({ ligne, barre, aujourdhui, surFermer, surModifier, surGere
 const nomPlantation = (b: BarrePlan): string => (b.plantee === undefined ? b.libelle : `${b.libelle}, ${b.plantee}`);
 
 /** Tous les conflits d'une planche, noms longs (cultures en cause), dans l'ordre de T03. */
-function DetailConflits({ ligne, surFermer }: { readonly ligne: LigneEmplacementPlan; readonly surFermer: () => void }) {
+function DetailConflits({ ligne, disparus, surFermer }: { readonly ligne: LigneEmplacementPlan; readonly disparus: boolean; readonly surFermer: () => void }) {
   const n = ligne.conflits.length;
   return (
-    <Feuille titre={`Conflits de ${ligne.code}`} surFermer={surFermer}>
+    <Feuille titre={`Conflits de ${ligne.code}`} avis={disparus ? 'Plus aucun conflit sur cette planche.' : ''} surFermer={surFermer}>
       <p className="plan-detail-culture">
         {String(n)} conflit{n > 1 ? 's' : ''} sur cette planche
       </p>
@@ -910,22 +931,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   }, [porte, fermeId, saison, jour, version]);
 
   // Début affiché : le plan complet se lit ensuite et le remplace.
-  // T157 : d'abord aux dernières dates connues, puis avec le journal.
-  const debutAffiche = lu !== null && (!lu.complet || lu.provisoire === true) && saison !== null && lu.plan.saison.id === saison.id;
+  const debutAffiche = lu !== null && !lu.complet && saison !== null && lu.plan.saison.id === saison.id;
   useEffect(() => {
     if (!debutAffiche || porte === null) return undefined;
     let actif = true;
-    let sur = false;
-    obtenirPlanProvisoire(porte, fermeId, saison, jour).then(
-      (p) => {
-        if (actif && !sur && p !== null) setLu(p);
-      },
-      // La même lecture échoue ci-dessous, qui le dit.
-      () => undefined,
-    );
     obtenirPlan(porte, fermeId, saison, jour).then(
       (p) => {
-        sur = true;
         if (actif) setLu(p);
       },
       (erreur: unknown) => {
@@ -949,8 +960,6 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     const garder = () => {
       aGarder.current = null;
       garderInstantanePlan(stockage, { utilisateurId, fermeId }, debutPourInstantane(lu.plan, lu.totalLignes));
-      // T157 : les dates, seulement une fois le journal lu ; le début et le plan provisoire ne font que les reprendre.
-      if (lu.complet && lu.provisoire !== true) garderDates(stockage, { utilisateurId, fermeId }, lu.plan);
     };
     aGarder.current = garder;
     const minuterie = setTimeout(garder, DELAI_INSTANTANE_MS);
@@ -1160,6 +1169,13 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     origine.current = null;
     if (o !== null && grille.current !== null) cibleDuFocus(grille.current, o).focus({ preventScroll: true });
   }, [detail]);
+  /** T160 : le détail fermé de lui-même (sa culture a quitté le plan) : dit au lecteur d'écran, et le focus revient de même. */
+  const [disparu, setDisparu] = useState<Detail | null>(null);
+  useLayoutEffect(() => {
+    if (disparu === null || grille.current === null || document.activeElement !== document.body) return;
+    cibleDuFocus(grille.current, origine.current ?? { sorte: 'alerte' }).focus({ preventScroll: true });
+    origine.current = null;
+  }, [disparu]);
   const modifierSerie = useCallback((serieId: string) => {
     setDetail(null);
     setFormulaire({ sorte: 'modification', serieId });
@@ -1346,11 +1362,9 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
 
   // Maquette (T11e) : zones du plan, zone active, culture la plus en retard.
   const zonesPlan = useMemo(() => (plan === null ? null : zonesDuPlan(plan.lignes)), [plan]);
-  /** T157 : plan complet, journal lu : ce qui se compte ou s'annonce attend lui. */
-  const sur = lu?.complet === true && lu.provisoire !== true;
   // Plan complet seulement (comme le surtitre) : la carte ne change pas à l'arrivée de la suite.
-  const alerte = useMemo(() => (plan === null || !sur ? null : alerteRetard(plan.lignes, jour)), [plan, sur, jour]);
-  // Montrée dès l'instantané ou les dernières dates connues (elle ne pousse pas le plan sous le doigt) ; comptée une fois le journal lu.
+  const alerte = useMemo(() => (plan === null || lu?.complet !== true ? null : alerteRetard(plan.lignes, jour)), [plan, lu, jour]);
+  // Montrée dès l'instantané (elle ne pousse pas le plan sous le doigt) ; comptée une fois le plan complet.
   const finies = useMemo(() => (plan === null ? AUCUNE_FINIE : culturesFinies(plan.lignes)), [plan]);
   const zoneVue = Math.max(0, zonesPlan?.zoneDeLigne[vue.premiere] ?? 0);
   const indexTouchee = touchee === null ? -1 : (zonesPlan?.zones.findIndex((z) => z.id === touchee.zoneId) ?? -1);
@@ -1365,21 +1379,23 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   }, [zonesPlan]);
 
   // T154 : le détail ouvert suit le plan relu (une correction à l'instant, une synchro), jamais une barre d'avant.
-  const detailRelu = useMemo((): Detail | null => {
-    const ligne = detail === null ? undefined : plan?.lignes.find((l): l is LigneEmplacementPlan => l.sorte === 'emplacement' && l.id === detail.ligne.id);
-    if (detail === null || ligne === undefined) return null;
-    if (detail.sorte === 'conflits') return ligne.conflits.length === 0 ? null : { sorte: 'conflits', ligne };
-    const barre = ligne.barres.find((x) => x.occupationId === detail.barre.occupationId);
-    return barre === undefined ? null : { sorte: 'serie', ligne, barre };
-  }, [detail, plan]);
+  // T160 : une culture se suit par son identifiant : déplacée sur une autre planche, son détail l'y suit.
+  const detailRelu = useMemo(() => (detail === null || plan === null ? null : relireDetail(detail, plan.lignes)), [detail, plan]);
   const detailMontre = detailRelu ?? detail;
-  // T11h, T157 : ouvert sur l'instantané, le détail reste ouvert quand le plan relu arrive, et le suit ; il ne se
-  // ferme que si la culture (ou le conflit) n'y est plus.
-  const etaitSurInstantane = useRef(surInstantane);
-  useLayoutEffect(() => {
-    if (etaitSurInstantane.current && !surInstantane && detailRelu === null) setDetail(null);
-    etaitSurInstantane.current = surInstantane;
-  }, [surInstantane, detailRelu]);
+  // T11h, T160 : ouvert sur l'instantané, le détail reste ouvert quand le plan relu arrive, et le suit. Il ne se ferme
+  // que si la culture (ou le conflit) n'y est plus : le début du plan ne le dit que pour ses planches, le plan complet tranche.
+  const [departInstantane, setDepartInstantane] = useState(surInstantane);
+  if (departInstantane && lu?.complet === true) {
+    setDepartInstantane(false);
+    if (detail !== null && detailRelu === null) {
+      setDetail(null);
+      setDisparu(detail);
+    }
+  }
+  // Disparue ensuite (synchro), elle ne se ferme pas sous les yeux de qui la lit : la feuille le dit (T11b, T160).
+  const plusAuPlan = detail !== null && detailRelu === null && lu?.complet === true;
+  /** Rien ne s'écrit d'après une barre de l'instantané pas encore relue, ou qui n'est plus au plan. */
+  const detailFige = lectureSeule || detailRelu === null;
   const gerer = (barre: BarrePlan, action: ActionPlantation): void => {
     if (barre.plantationId !== null) setAGerer({ plantationId: barre.plantationId, action });
   };
@@ -1393,11 +1409,9 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
             arracher({ serieId: barre.serieId, plancheId: ligne.id, code: ligne.code, libelle: barre.libelle });
           },
           note: (ligne, barre) =>
-            barre.serieId !== null &&
-            barre.arrachageId !== undefined &&
-            barre.arracheeLe !== undefined && (
+            barre.serieId !== null && (
               <Suspense fallback={null}>
-                <ArrachageNote key={barre.arrachageId} porte={porte} fermeId={fermeId} aujourdhui={aujourdhui()} serieId={barre.serieId} plancheId={ligne.id} arrachageId={barre.arrachageId} date={barre.arracheeLe} depuis={barre.du} surFait={fermerDetail} />
+                <ArrachageNote key={barre.occupationId} porte={porte} fermeId={fermeId} aujourdhui={aujourdhui()} serieId={barre.serieId} plancheId={ligne.id} date={barre.arracheeLe ?? null} depuis={barre.du} surFait={fermerDetail} />
               </Suspense>
             ),
         };
@@ -1483,7 +1497,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
         <LigneFinies
           finies={finies}
           zone={zonesPlan?.zones[Math.min(zoneActive, zonesPlan.zones.length - 1)]?.id ?? null}
-          compte={sur && !lectureSeule}
+          compte={lu?.complet === true && !lectureSeule}
           surOuvrir={ouvrirFinies}
         />
       )}
@@ -1606,8 +1620,11 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
         </div>
       )}
       {!en3d && alerte !== null && <CarteAlerte alerte={alerte} aujourdhui={jour} surOuvrir={surAlerte} />}
-      {detailMontre?.sorte === 'serie' && <DetailSerie ligne={detailMontre.ligne} barre={detailMontre.barre} aujourdhui={jour} surFermer={fermerDetail} surModifier={lectureSeule ? null : modifierSerie} surGerer={lectureSeule ? null : gerer} arrachage={arrachage} confirmerSuppression={confirmerSuppression} />}
-      {detailMontre?.sorte === 'conflits' && <DetailConflits ligne={detailMontre.ligne} surFermer={fermerDetail} />}
+      <p aria-live="polite" className="plan-annonce">
+        {disparu === null ? '' : disparu.sorte === 'serie' ? `${disparu.barre.libelle}, ${disparu.ligne.code} : cette culture n’est plus au plan.` : `${disparu.ligne.code} : plus aucun conflit.`}
+      </p>
+      {detailMontre?.sorte === 'serie' && <DetailSerie ligne={detailMontre.ligne} barre={detailMontre.barre} disparue={plusAuPlan} aujourdhui={jour} surFermer={fermerDetail} surModifier={detailFige ? null : modifierSerie} surGerer={detailFige ? null : gerer} arrachage={detailFige ? null : arrachage} confirmerSuppression={detailFige ? null : confirmerSuppression} />}
+      {detailMontre?.sorte === 'conflits' && <DetailConflits ligne={detailMontre.ligne} disparus={plusAuPlan} surFermer={fermerDetail} />}
       {listeFinies && porte !== null && !lectureSeule && (
         <Feuille titre="Cultures finies, arrachage pas noté" surFermer={fermerFinies}>
           <Suspense fallback={null}>

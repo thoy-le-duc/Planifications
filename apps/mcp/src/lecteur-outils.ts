@@ -3,6 +3,7 @@
  * apps/web/src/ecrans/dicter/repondre.ts, mêmes colonnes, mêmes valeurs (dates et JSON en texte). Chaque
  * requête et chaque jointure filtre sur la ferme de la session ($1), dans une transaction READ ONLY.
  */
+import { finOccupationPostgres } from '@planif/core';
 import type { LecteurOutils, LigneOutil } from '@planif/core/outils';
 import type { Client } from './lectures.ts';
 
@@ -43,7 +44,7 @@ export function lecteurPostgres(c: Client, fermeId: string, aujourdhui: string):
            LEFT JOIN serie s ON s.id = e.serie_id AND s.ferme_id = $1
            LEFT JOIN plantation p ON p.id = e.plantation_id AND p.ferme_id = $1
           WHERE e.ferme_id = $1 AND e.supprime_le IS NULL AND ($2::uuid[] IS NULL OR e.emplacement_id = ANY ($2::uuid[]))
-            AND (e.prevu_au > $3::date OR e.reel_au > $3::date) AND (e.prevu_du <= $4::date OR e.reel_du <= $4::date)
+            AND (e.prevu_au > $3::date OR ${finOccupationPostgres('e')} > $3::date) AND (e.prevu_du <= $4::date OR e.reel_du <= $4::date)
           ORDER BY e.prevu_du, e.id`,
         [emplacementIds, du, au ?? '9999-12-31'],
       ),
@@ -55,13 +56,9 @@ export function lecteurPostgres(c: Client, fermeId: string, aujourdhui: string):
       ),
     culturesPlacees: ({ serieIds, plantationIds }) =>
       lire(`SELECT DISTINCT serie_id::text AS serie_id, plantation_id::text AS plantation_id FROM occupation WHERE ferme_id = $1 AND supprime_le IS NULL AND (serie_id = ANY ($2::uuid[]) OR plantation_id = ANY ($3::uuid[]))`, [serieIds, plantationIds]),
-    // T157 : la mise en place d'une série déplacée depuis vaut pour toutes ses planches d'aujourd'hui, comme sur le téléphone (journal-reel.ts).
     realises: (serieIds) =>
       lire(
-        `SELECT ${MAILLON}, e.type, e.detail->>'etape' AS etape,
-                CASE WHEN e.detail->>'etape' IN ('plantation', 'semis_direct') AND NOT EXISTS (
-                  SELECT 1 FROM occupation o WHERE o.ferme_id = $1 AND o.serie_id = e.serie_id AND o.supprime_le IS NULL AND o.emplacement_id = ANY (e.emplacement_ids)
-                ) THEN '[]' ELSE to_json(e.emplacement_ids)::text END AS emplacement_ids
+        `SELECT ${MAILLON}, e.type, e.detail->>'etape' AS etape
            FROM evenement e WHERE e.ferme_id = $1 AND e.serie_id = ANY ($2::uuid[]) AND e.type IN ('realise', 'recolte')`,
         [serieIds],
       ),

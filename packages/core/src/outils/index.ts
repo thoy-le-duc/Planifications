@@ -7,7 +7,7 @@ import { ajouterJours } from '../dates/index.ts';
 import { DAR_MAX_JOURS } from '../phyto/index.ts';
 import { CATALOGUE, lireQuestion, type FicheOutil, type NomQuestion } from './catalogue.ts';
 import { comprendre, incomprise, lirePlan, type ContexteOutil, type Demande, type PlanLu, type ReponseOutil } from './demande.ts';
-import { listeTextes, texte, type LecteurOutils, type LigneOutil } from './donnees.ts';
+import { listeTextes, texte, texteOuNul, type LecteurOutils, type LigneOutil } from './donnees.ts';
 import { aFaire, ceQuIlYA, placeLibreDite, recolteDite, totalRecolte, type DonneesOutils } from './reponses.ts';
 
 export { placeLibre, type PlaceLibre } from '../planification/place-libre.ts';
@@ -37,9 +37,22 @@ export const OUTILS: readonly Outil[] = CATALOGUE.flatMap((f) => {
 
 const ids = (lignes: readonly LigneOutil[], colonne: string): readonly string[] => [...new Set(lignes.map((l) => texte(l[colonne])).filter((id) => id !== ''))];
 
-/** Le journal des séries lues : plantées ou arrachées en avance, toutes ont pu s'écarter du plan. */
+/**
+ * Séries dont le journal peut contredire le plan : celles qui ont fini avant `le` (arrachées ou non), ce qui a
+ * pu leur succéder sur la même planche, et celles prévues après `du` (peut-être déjà plantées). Les autres ne
+ * se relisent pas.
+ */
+function seriesARelire(occupations: readonly LigneOutil[], le: string, du: string): readonly LigneOutil[] {
+  const finies = new Set(occupations.filter((o) => texte(o.serie_id) !== '' && (texteOuNul(o.reel_au) ?? texte(o.prevu_au)) <= le).map((o) => o.emplacement_id));
+  return occupations.filter((o) => finies.has(o.emplacement_id) || texte(o.prevu_du) > du);
+}
+
+/**
+ * T157 : les dates réelles sont rangées dans l'occupation, et suffisent. Le journal ne se lit que pour les séries
+ * qui n'en portent pas : saisies d'avant le rangement (rattrapage : T157b), par la même règle.
+ */
 async function journalDe(occupations: readonly LigneOutil[], lecteur: LecteurOutils): Promise<readonly LigneOutil[]> {
-  const serieIds = ids(occupations, 'serie_id');
+  const serieIds = ids(occupations.filter((o) => texteOuNul(o.reel_du) === null), 'serie_id');
   return serieIds.length === 0 ? [] : lecteur.realises(serieIds);
 }
 
@@ -52,7 +65,7 @@ async function lire(outil: NomQuestion, d: Demande, plan: PlanLu, lecteur: Lecte
   switch (outil) {
     case 'place_libre': {
       const occupations = await lecteur.occupations({ emplacementIds, du: depuis, au: null });
-      return { plan, occupations, realises: await journalDe(occupations, lecteur) };
+      return { plan, occupations, realises: await journalDe(seriesARelire(occupations, limite, d.periode.du), lecteur) };
     }
     case 'ce_qu_il_y_a': {
       const [lues, campagnes] = await Promise.all([lecteur.occupations({ emplacementIds, du: depuis, au: null }), d.culture === null || d.lieu !== null ? [] : lecteur.campagnes()]);
@@ -68,7 +81,7 @@ async function lire(outil: NomQuestion, d: Demande, plan: PlanLu, lecteur: Lecte
     case 'recolte_possible': {
       if (d.lieu === null && d.culture === null) return { plan };
       const [occupations, campagnes, traitements] = await Promise.all([lecteur.occupations({ emplacementIds, du: depuis, au: null }), lecteur.campagnes(), lecteur.traitements(ajouterJours(d.periode.du, -(DAR_MAX_JOURS + 1)))]);
-      const realises = await journalDe(occupations, lecteur);
+      const realises = await journalDe(seriesARelire(occupations, limite, d.periode.du), lecteur);
       // Traitée sans planche notée, et demandée pour un lieu : est-elle ailleurs, ou nulle part ?
       const sans = d.lieu === null ? [] : traitements.filter((t) => listeTextes(t.emplacement_ids).length === 0);
       const campagnesTraitees = new Set(ids(sans, 'campagne_id'));

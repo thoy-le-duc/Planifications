@@ -20,6 +20,7 @@ import type {
   TransactionLocale,
   VerificationEcriture,
 } from './types.ts';
+import { etatOccupations, NOMME_OCCUPATION, rangerDatesReelles, seriesDesOccupations } from './dates-reelles.ts';
 import { aControler, cleFait, DejaFait, faitDeLigne, faitUnique, pasDejaFait, type FaitVise } from './fait-unique.ts';
 
 const COLONNES_EVENEMENT = [
@@ -136,7 +137,8 @@ interface RangementJournal {
 
 async function rangementJournal(tx: TransactionLocale): Promise<RangementJournal> {
   const noms = (await tx.getAll<{ name: string }>(
-    `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('ps_data__evenement', 'evenement', 'ps_crud')`,
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify(['ps_data__evenement', 'evenement', 'ps_crud'])],
   )).map((l) => l.name);
   const table = ['ps_data__evenement', 'evenement'].find((n) => noms.includes(n));
   if (table === undefined) throw new Error('journal local introuvable : la vérification « déjà fait » est impossible, rien n’est écrit');
@@ -297,9 +299,11 @@ export function creerPorte(base: BaseLocale, options: OptionsPorte): PorteDonnee
     if (unites) await exigerUnites(lire, jour, avantUnites, options.utilisateurId);
   }
 
-  /** Les ordres, et le contrôle des « Fait » écrits. */
+  /** Les ordres, le contrôle des « Fait » écrits, puis les dates réelles des séries touchées (T157). */
   async function ecrireOrdres(tx: TransactionLocale, lire: Parameters<VerificationEcriture>[0], ordres: readonly OrdreEcriture[], verifier: VerificationEcriture | undefined, exigerVerificateur: boolean): Promise<void> {
-    if (!ordres.some((o) => NOMME_JOURNAL.test(o.sql))) {
+    const journal = ordres.some((o) => NOMME_JOURNAL.test(o.sql));
+    const place = ordres.some((o) => NOMME_OCCUPATION.test(o.sql));
+    if (!journal && !place) {
       for (const ordre of ordres) await tx.execute(ordre.sql, ordre.parametres ?? []);
       return;
     }
@@ -310,11 +314,26 @@ export function creerPorte(base: BaseLocale, options: OptionsPorte): PorteDonnee
     const r = await rangement;
     const avant = (
       await lire<{ ligne: number | null; crud: number | null }>(
-        `SELECT (SELECT max(rowid) FROM "${r.table}") AS ligne, ${r.crud ? '(SELECT max(id) FROM ps_crud)' : 'NULL'} AS crud`,
+        `SELECT ${journal ? `(SELECT max(rowid) FROM "${r.table}")` : 'NULL'} AS ligne, ${r.crud ? '(SELECT max(id) FROM ps_crud)' : 'NULL'} AS crud`,
       )
     )[0];
+    const crud = avant?.crud ?? 0;
+    const occupations = place && !r.crud ? await etatOccupations(lire, options.fermeId) : null;
     for (const ordre of ordres) await tx.execute(ordre.sql, ordre.parametres ?? []);
-    const lignes = await lire<LigneEcrite>(sqlLignesEcrites(r), r.crud ? [avant?.ligne ?? 0, avant?.crud ?? 0] : [avant?.ligne ?? 0]);
+    const series = new Set<string>();
+    if (journal) {
+      const lignes = await lire<LigneEcrite>(sqlLignesEcrites(r), r.crud ? [avant?.ligne ?? 0, crud] : [avant?.ligne ?? 0]);
+      await controlerFaits(lire, lignes, verifier, exigerVerificateur);
+      for (const l of lignes) if (l.ferme_id === options.fermeId && (l.type === 'realise' || l.type === 'recolte') && typeof l.serie_id === 'string') series.add(l.serie_id);
+    }
+    if (place) for (const id of await seriesDesOccupations(lire, options.fermeId, occupations === null ? { crud } : { avant: occupations })) series.add(id);
+    if (series.size === 0) return;
+    const ecrites = r.crud ? ((await lire<{ n: number }>('SELECT count(*) AS n FROM ps_crud WHERE id > ?', [crud]))[0]?.n ?? 0) : ordres.length;
+    await rangerDatesReelles(tx, options.fermeId, [...series], ECRITURES_MAX_PAR_LOT - ecrites);
+  }
+
+  /** Le contrôle des « Fait » écrits, d'après les lignes du journal que la transaction vient d'écrire. */
+  async function controlerFaits(lire: Parameters<VerificationEcriture>[0], lignes: readonly LigneEcrite[], verifier: VerificationEcriture | undefined, exigerVerificateur: boolean): Promise<void> {
     // « Fait » écrits, par clé : deux de même clé dans la transaction → DejaFait ; sinon, aucun
     // autre identique ne doit être en vigueur (faitUnique, qui écarte la ligne écrite et les
     // corrections de sa chaîne écrites avec elle).

@@ -25,7 +25,7 @@ import type {
   TypeAbri,
   Zone,
 } from '../domaine/index.ts';
-import { periodeOccupation } from './occupations.ts';
+import { periodeOccupation, type OccupationDatee } from './occupations.ts';
 
 export type NiveauAlerteRotation = 'rouge' | 'orange';
 
@@ -36,7 +36,7 @@ export interface CulturePrevue {
 }
 
 export interface OccupationHistorique {
-  readonly occupation: Pick<Occupation, 'id' | 'emplacementId' | 'prevuDu' | 'prevuAu' | 'reel' | 'supprimeLe'>;
+  readonly occupation: OccupationDatee & Pick<Occupation, 'id' | 'emplacementId' | 'supprimeLe'>;
   /** Espèce de l'occupant (série ou plantation). */
   readonly especeId: Id<'Espece'>;
   /** Famille de cette espèce. */

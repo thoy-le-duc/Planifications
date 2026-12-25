@@ -111,13 +111,13 @@ function semaine(x: unknown): SemainePlan | null {
 
 function barre(x: unknown): BarrePlan | null {
   if (!estObjet(x)) return null;
-  const { occupationId, serieId, plantationId, libelle, plantee, famille, cleFamille, etat, du, au, debutJour, finJour, enConflit, aVerifier, arracheeLe, arrachageId, prevu } = x;
+  const { occupationId, serieId, plantationId, libelle, plantee, famille, cleFamille, etat, du, au, debutJour, finJour, enConflit, aVerifier, arracheeLe, prevu } = x;
   if (!estId(occupationId) || !estIdOuNul(serieId) || !estIdOuNul(plantationId) || !estTexte(libelle) || !estTexteOuNul(famille)) return null;
   if (!(cleFamille === null || estCleFamille(cleFamille)) || (etat !== 'reel' && etat !== 'prevu')) return null;
   if (!(plantee === undefined || estTexte(plantee))) return null;
   if (!estDate(du) || !(au === null || estDate(au)) || !estEntier(debutJour) || !estEntier(finJour) || !estBooleen(enConflit)) return null;
   // T157 : absents d'un instantané d'avant.
-  if (!(aVerifier === undefined || aVerifier === true) || !(arracheeLe === undefined || estDate(arracheeLe)) || !(arrachageId === undefined || estId(arrachageId))) return null;
+  if (!(aVerifier === undefined || aVerifier === true) || !(arracheeLe === undefined || estDate(arracheeLe))) return null;
   if (!(prevu === undefined || (estObjet(prevu) && estDate(prevu.du) && estDate(prevu.au)))) return null;
   return {
     occupationId,
@@ -135,7 +135,6 @@ function barre(x: unknown): BarrePlan | null {
     enConflit,
     ...(aVerifier === undefined ? {} : { aVerifier }),
     ...(arracheeLe === undefined ? {} : { arracheeLe }),
-    ...(arrachageId === undefined ? {} : { arrachageId }),
     ...(prevu === undefined ? {} : { prevu: { du: String(prevu.du), au: String(prevu.au) } }),
   };
 }

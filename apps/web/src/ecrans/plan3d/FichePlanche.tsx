@@ -4,6 +4,7 @@
  * DOM seul (ni three ni fiber), chargée à la demande. Contrat : ./test/contrat-planche.ts.
  */
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { finOccupationSqlite } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
 import type { Plan } from '../plan/calculs.ts';
@@ -128,9 +129,9 @@ function jourDuPlan(plan: Plan): string {
 
 async function lireGouttiere(porte: PorteDonnees, plan: Plan, plancheId: string): Promise<Gouttiere | null> {
   const [l] = await porte.lire<{ readonly sorte: string; readonly mal_comptee: number; readonly fraises: number }>(
-    `SELECT e.sorte, EXISTS (SELECT 1 FROM occupation o WHERE o.emplacement_id = e.id AND o.supprime_le IS NULL AND (o.longueur_m IS NOT NULL) = (e.sorte = 'gouttiere') AND COALESCE(o.reel_au, o.prevu_au) > ?) AS mal_comptee,
+    `SELECT e.sorte, EXISTS (SELECT 1 FROM occupation o WHERE o.emplacement_id = e.id AND o.supprime_le IS NULL AND (o.longueur_m IS NOT NULL) = (e.sorte = 'gouttiere') AND ${finOccupationSqlite('o')} > ?) AS mal_comptee,
        EXISTS (SELECT 1 FROM occupation o LEFT JOIN serie s ON s.id = o.serie_id LEFT JOIN plantation p ON p.id = o.plantation_id JOIN espece x ON x.id = COALESCE(s.espece_id, p.espece_id)
-         WHERE o.emplacement_id = e.id AND o.supprime_le IS NULL AND COALESCE(o.reel_au, o.prevu_au) > ? AND x.nom LIKE 'frais%') AS fraises
+         WHERE o.emplacement_id = e.id AND o.supprime_le IS NULL AND ${finOccupationSqlite('o')} > ? AND x.nom LIKE 'frais%') AS fraises
      FROM emplacement e WHERE e.id = ?`,
     [jourDuPlan(plan), jourDuPlan(plan), plancheId],
   );

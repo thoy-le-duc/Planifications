@@ -3,12 +3,10 @@
  * locale. Rien ne part, rien ne s'écrit. Toute lecture et toute jointure est filtrée par la ferme (ou la
  * bibliothèque commune, `ferme_id` nul). Le pendant pour MCP : apps/mcp/src/lecteur-outils.ts.
  */
-import { ajouterJours, DAR_MAX_JOURS, type DateCalendaire } from '@planif/core';
+import { ajouterJours, DAR_MAX_JOURS, finOccupationSqlite, type DateCalendaire } from '@planif/core';
 import { repondreAvec, type ContexteQuestion, type LecteurOutils, type LigneOutil, type LignesPlan, type ReponseOutil } from '@planif/core/outils';
 import type { PorteDonnees } from '@planif/sync';
 import { lireJournee } from '../aujourdhui/calculs.ts';
-import { lireJournalReel } from '../plan/journal-reel.ts';
-import { journalPret, preparerJournal } from '../plan/journal-partage.ts';
 
 const DANS = 'SELECT value FROM json_each(?)';
 const DE_LA_FERME = (alias: string) => `(${alias}.ferme_id = e.ferme_id OR ${alias}.ferme_id IS NULL)`;
@@ -43,13 +41,15 @@ const SQL = {
     LEFT JOIN serie s ON s.id = e.serie_id AND s.ferme_id = e.ferme_id
     LEFT JOIN plantation p ON p.id = e.plantation_id AND p.ferme_id = e.ferme_id
     WHERE ${ici ? `e.emplacement_id IN (${DANS}) AND +e.ferme_id = ?` : 'e.ferme_id = ?'} AND e.supprime_le IS NULL
-      AND (e.prevu_au > ? OR e.reel_au > ?) AND (e.prevu_du <= ? OR e.reel_du <= ?)
+      AND (e.prevu_au > ? OR ${finOccupationSqlite('e')} > ?) AND (e.prevu_du <= ? OR e.reel_du <= ?)
     ORDER BY e.prevu_du, e.id`,
   campagnes: `SELECT c.id, c.plantation_id, p.espece_id, p.variete_id FROM campagne c JOIN plantation p ON p.id = c.plantation_id AND p.ferme_id = c.ferme_id
     WHERE c.ferme_id = ? AND c.supprime_le IS NULL AND p.supprime_le IS NULL ORDER BY c.id`,
   /** Deux recherches dans l'index ferme_culture, comme SQL_OCCUPATIONS d'Aujourd'hui. */
   culturesPlacees: `SELECT DISTINCT serie_id, plantation_id FROM occupation WHERE ferme_id = ?1 AND serie_id IN (SELECT value FROM json_each(?2)) AND supprime_le IS NULL
     UNION ALL SELECT DISTINCT serie_id, plantation_id FROM occupation WHERE ferme_id = ?1 AND serie_id IS NULL AND plantation_id IN (SELECT value FROM json_each(?3)) AND supprime_le IS NULL`,
+  realises: `SELECT e.id, e.serie_id, e.date, e.horodatage, e.remplace_sorte, e.remplace_evenement_id, e.type, e.emplacement_ids, ${champ('etape')} AS etape
+    FROM evenement e WHERE e.serie_id IN (${DANS}) AND e.ferme_id = ? AND e.type IN ('realise', 'recolte')`,
   recoltes: RECOLTES,
   /** Par l'index ferme_type : les traitements seuls. Chercher leurs corrections parmi toutes celles du journal coûtait 1,2 s à froid (grande ferme, CPU ×4). */
   traitements: `SELECT ${MAILLON}, ${CULTURE}, ${champ('produitPhytoId')} AS produit, ${champ('recolteAutoriseeLe')} AS autorisee, pr.nom_commercial AS nom_produit
@@ -91,19 +91,7 @@ function lecteurLocal(porte: PorteDonnees, fermeId: string, aujourdhui: string):
     },
     campagnes: () => lire(SQL.campagnes, [fermeId]),
     culturesPlacees: ({ serieIds, plantationIds }) => lire(SQL.culturesPlacees, [fermeId, JSON.stringify(serieIds), JSON.stringify(plantationIds)]),
-    // T157 : la lecture de Planches et de la 3D, pour dire le même chiffre ; déjà faite, l'écran ouvert depuis un instant.
-    realises: async (serieIds) =>
-      ((await journalPret(porte, fermeId, serieIds)) ?? (await lireJournalReel(porte, fermeId, serieIds)).saisies).map((s) => ({
-        id: s.id,
-        serie_id: s.serieId,
-        type: s.type,
-        etape: s.etape,
-        date: s.date,
-        horodatage: s.horodatage,
-        emplacement_ids: JSON.stringify(s.emplacementIds),
-        remplace_sorte: s.remplaceSorte,
-        remplace_evenement_id: s.remplaceEvenementId,
-      })),
+    realises: (serieIds) => lire(SQL.realises, [JSON.stringify(serieIds), fermeId]),
     recoltes: ({ du, au }) => lire(SQL.recoltes, [fermeId, du, au, fermeId, du, au]),
     traitements: (depuis) => lire(SQL.traitements, [fermeId, depuis]),
     // Les lignes de l'écran Aujourd'hui : mêmes requêtes, mêmes travaux.
@@ -132,18 +120,16 @@ export function preparerReponses(porte: PorteDonnees, fermeId: string, aujourdhu
     commencee = true;
   });
   const l = lecteurLocal(porte, fermeId, aujourdhui);
-  const finie = (): boolean => plans.get(porte) !== prepare || prepare.interroge;
   const lire = async (): Promise<void> => {
     const depuis = ajouterJours(aujourdhui as DateCalendaire, -(DAR_MAX_JOURS + 1));
     const { zones, emplacements } = await l.plan();
     await l.campagnes();
     await l.traitements(depuis);
-    if (finie()) return;
-    await preparerJournal(porte, fermeId);
     // Zone par zone : une question posée entre-temps passe devant, et arrête là.
     for (const z of zones) {
-      if (finie()) return;
-      await l.occupations({ emplacementIds: emplacements.flatMap((e) => (e.zone_id === z.id && typeof e.id === 'string' ? [e.id] : [])), du: depuis, au: null });
+      if (plans.get(porte) !== prepare || prepare.interroge) return;
+      const lues = await l.occupations({ emplacementIds: emplacements.flatMap((e) => (e.zone_id === z.id && typeof e.id === 'string' ? [e.id] : [])), du: depuis, au: null });
+      await l.realises(lues.flatMap((o) => (typeof o.serie_id === 'string' && o.reel_du === null ? [o.serie_id] : [])));
     }
   };
   // Base occupée ou fermée : la réponse lira elle-même.

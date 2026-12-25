@@ -7,6 +7,7 @@
  */
 import {
   detailTraitement,
+  finOccupationSqlite,
   validerSaisie,
   type CultureConcernee,
   type DateCalendaire,
@@ -66,7 +67,7 @@ const SQL_SERIES = `SELECT s.id AS cible, e.nom AS espece, v.nom AS variete, s.e
   JOIN espece e ON e.id = s.espece_id LEFT JOIN variete v ON v.id = s.variete_id
   WHERE s.ferme_id = ? AND s.supprime_le IS NULL AND s.statut IN ('prevue', 'en_cours')
     AND EXISTS (SELECT 1 FROM occupation o WHERE o.serie_id = s.id AND o.supprime_le IS NULL
-      AND coalesce(o.reel_du, o.prevu_du) <= ? AND coalesce(o.reel_au, o.prevu_au) >= ?)`;
+      AND coalesce(o.reel_du, o.prevu_du) <= ? AND ${finOccupationSqlite('o')} >= ?)`;
 
 /** Paramètres : ferme, année, jour. */
 const SQL_CAMPAGNES = `SELECT c.id AS cible, c.plantation_id AS plantation, e.nom AS espece, v.nom AS variete, p.espece_id, p.variete_id, c.debut_recolte_prevu AS recolte_du, c.fin_recolte_prevue AS recolte_au FROM campagne c
@@ -87,7 +88,7 @@ const SQL_PLANTATIONS = `SELECT p.id AS cible, p.id AS plantation, e.nom AS espe
 const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, coalesce(o.longueur_m, em.longueur_m) AS longueur, em.longueur_m AS planche, em.largeur_m AS largeur
   FROM occupation o JOIN emplacement em ON em.id = o.emplacement_id
   WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND em.supprime_le IS NULL
-    AND coalesce(o.reel_du, o.prevu_du) <= ? AND coalesce(o.reel_au, o.prevu_au, '9999-12-31') >= ?
+    AND coalesce(o.reel_du, o.prevu_du) <= ? AND coalesce(${finOccupationSqlite('o')}, '9999-12-31') >= ?
     AND em.actif_du <= ? AND (em.actif_au IS NULL OR em.actif_au > ?)`;
 
 const SQL_PRODUITS = `SELECT id, nom_commercial, numero_amm, delai_avant_recolte_jours, dose_maximale, utilisable_en_bio FROM produit_phyto

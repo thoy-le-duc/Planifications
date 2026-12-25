@@ -29,7 +29,7 @@ const pluriel = (n: number, un: string, plusieurs: string): string => `${String(
 const metres = (cm: number): string => avecUnite(cm / 100, 'm');
 const pains = (n: number): string => avecUnite(n, n > 1 ? 'pains' : 'pain');
 
-/** Ce qui occupe chaque planche, d'après le plan et le journal (T157) : la règle de tous les écrans. */
+/** Ce qui occupe chaque planche, d'après ses dates rangées (T157) : la règle de tous les écrans. */
 function occupationsPar({ plan, occupations = [], realises = [] }: DonneesOutils, aujourdhui: string): ReadonlyMap<string, readonly OccupationNotee[]> {
   const notees = occupations.flatMap((l) => {
     const e = plan.parId.get(texte(l.emplacement_id));
@@ -59,11 +59,11 @@ const peutEtreEnPlace = (siennes: readonly OccupationNotee[], periode: { readonl
 /** Pour un délai avant récolte : toute série finie sans arrachage noté, même si une autre a pris la suite. */
 const finieSansArrachage = ({ occupation: o }: OccupationNotee, limite: string): boolean => {
   const { au } = periodeOccupation(o);
-  return o.occupant.sorte === 'serie' && au !== null && au <= limite && (o.arracheeLe === undefined || o.aVerifier === true);
+  return o.occupant.sorte === 'serie' && au !== null && au <= limite && o.arracheeLe === undefined;
 };
 
 const direFinie = (plan: PlanLu, { occupation, especeId, varieteId }: OccupationNotee, jour: string): string =>
-  `${nomCulture(plan, especeId, varieteId)} peut-être encore en place (${occupation.arracheeLe === undefined ? `fin prévue le ${jourCourt(periodeOccupation(occupation).au ?? '', jour)}, arrachage pas noté` : `arrachage noté le ${jourCourt(occupation.arracheeLe, jour)}, mais récolte notée après`})`;
+  `${nomCulture(plan, especeId, varieteId)} peut-être encore en place (fin prévue le ${jourCourt(periodeOccupation(occupation).au ?? '', jour)}, arrachage pas noté)`;
 
 // ── Place libre ──────────────────────────────────────────────────────────────────────────────
 
