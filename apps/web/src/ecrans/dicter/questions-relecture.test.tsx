@@ -125,11 +125,11 @@ describe('T143, relecture : question et saisie', () => {
     await attendre(() => un('reponse-question') !== null && un('proposition') !== null, 'réponse et proposition', 100);
   });
 
-  it('avant « Valider » : dit qu’elle ne compte pas la saisie ; après, elle la compte ; annulée, elle revient', async () => {
+  it('radis prévu le 17, planté le 10 ; avant « Valider » : dit qu’elle ne compte pas la saisie ; après, elle la compte ; annulée, elle revient', async () => {
     expect(phraseLue()).toMatch(/67,5 m/);
     expect(texte(un('reponse-sans-saisie'))).toMatch(/sans compter ce qui reste à valider/i);
     await toucher(bouton('Valider', conteneur));
-    await attendre(() => phraseLue().includes('37,5 m'), 'réponse recalculée après « Valider »', 200);
+    await attendre(() => phraseLue().includes('59,5 m'), 'réponse recalculée après « Valider »', 200);
     expect(un('reponse-sans-saisie')).toBeNull();
     await toucher(bouton('Annuler', conteneur));
     await attendre(() => phraseLue().includes('67,5 m'), 'réponse recalculée après « Annuler »', 200);

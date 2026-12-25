@@ -8,7 +8,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { TEXTE_DICTE_MAX, type DemandeDictee, type ResultatDictee } from '@planif/core/dictee';
-import type { ContexteQuestion } from '@planif/core/outils';
+import type { ContexteQuestion, Question } from '@planif/core/outils';
 import type { PorteDonnees } from '@planif/sync';
 import { BoutonPrincipal } from '../../ui/elements.tsx';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
@@ -74,7 +74,8 @@ interface Proposition {
 
 /** T143 : ce qui répond aux questions de la dernière phrase envoyée. */
 interface Reponses {
-  readonly phrase: string;
+  readonly phrase: PhraseGardee;
+  readonly questions: readonly Question[];
   readonly liste: readonly ReponseAffichee[];
   /** Une question au moins n'a pas été comprise par l'assistant. */
   readonly incompris: boolean;
@@ -170,6 +171,24 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     setRetouchee(false);
   }
 
+  /** Les réponses sur la base de maintenant : après « Valider » ou « Annuler », elles ont changé. « Demain » reste celui de la dictée. */
+  function repondreA(questions: readonly Question[], p: PhraseGardee): Promise<readonly ReponseAffichee[]> {
+    const contexte = { aujourdhui: aujourdhui(), jourDicte: p.jour, phrase: p.texte, synchro: typeof synchro === 'function' ? synchro() : synchro, ici: p.ici?.id ?? null };
+    return Promise.all(questions.map(async (q, i) => ({ cle: `${p.id} ${String(i)}`, outil: q.outil, reponse: await repondre(porte, fermeId, q, contexte) })));
+  }
+  async function recalculerReponses(): Promise<void> {
+    if (reponses === null || reponses.liste.length === 0) return;
+    const { questions, phrase: p } = reponses;
+    try {
+      const liste = await repondreA(questions, p);
+      if (monte.current) setReponses((x) => (x?.phrase === p ? { ...x, liste } : x));
+    } catch (erreur) {
+      console.error('Dictée : réponse non recalculée', erreur);
+      // Une réponse d'avant l'écriture serait fausse : plus de réponse.
+      if (monte.current) setReponses((x) => (x?.phrase === p ? null : x));
+    }
+  }
+
   async function demander(p: PhraseGardee): Promise<void> {
     if (envoiEnCours.current) return;
     envoiEnCours.current = true;
@@ -195,12 +214,11 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       }
       const jour = aujourdhui();
       const { questions = [], incompris = false } = r;
-      const contexte = { aujourdhui: jour, synchro: typeof synchro === 'function' ? synchro() : synchro, ici: p.ici?.id ?? null };
-      const liste = await Promise.all(questions.map(async (q) => ({ cle: ++derniereCle.current, outil: q.outil, reponse: await repondre(porte, fermeId, q, contexte) })));
+      const liste = await repondreA(questions, p);
       const donnees = r.actions.length > 0 ? await lireDonnees(porte, fermeId, jour) : null;
       // Écran quitté pendant la réponse : la phrase repart à sa réouverture.
       if (!monte.current) return;
-      if (liste.length > 0 || incompris) setReponses({ phrase: p.texte, liste, incompris });
+      if (liste.length > 0 || incompris) setReponses({ phrase: p, questions, liste, incompris });
       // Que des questions, et leurs réponses : rien à valider, donc rien à garder ; le champ attend la suivante.
       if (donnees === null && !incompris && liste.length > 0 && liste.every((x) => x.reponse.compris)) {
         oublier(p);
@@ -381,6 +399,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     setFait({ texte: ecrites.map((x) => `${x.titre}, ${x.quand}`).join(' · '), voir: aVoir(aNoter, analyses, jour), defaire });
     setProposition(null);
     viderChamp();
+    await recalculerReponses();
   }
 
   const aDefaire = fait?.defaire ?? null;
@@ -401,6 +420,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     aDefaire().then(
       () => {
         setMessage('Annulé : tout est comme avant.');
+        void recalculerReponses();
       },
       (erreur: unknown) => {
         console.error('Dictée : annulation impossible', erreur);
@@ -551,9 +571,9 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       <div ref={zoneReponses} aria-live="polite" className="dicter-reponses">
         {reponses !== null && (
           <>
-            {reponses.liste.length > 0 && !enProposition && phrase.trim() !== reponses.phrase.trim() && <p className="dicter-question">« {reponses.phrase} »</p>}
+            {reponses.liste.length > 0 && !enProposition && phrase.trim() !== reponses.phrase.texte.trim() && <p className="dicter-question">« {reponses.phrase.texte} »</p>}
             {reponses.liste.map((x) => (
-              <ReponseQuestion key={x.cle} affichee={x} surVoir3d={surVoir3d} />
+              <ReponseQuestion key={x.cle} affichee={x} surVoir3d={surVoir3d} sansSaisie={enProposition} />
             ))}
             {reponses.incompris && <QuestionIncomprise />}
           </>

@@ -7,10 +7,12 @@ import { EXEMPLES_QUESTIONS, type ReponseOutil } from '@planif/core/outils';
 import type { PlancheAVoir } from './EcranDicter.tsx';
 
 export interface ReponseAffichee {
-  readonly cle: number;
+  readonly cle: string;
   readonly outil: string;
   readonly reponse: ReponseOutil;
 }
+
+const SANS_SAISIE = 'Sans compter ce qui reste à valider dans cette phrase.';
 
 /** Null : ce téléphone ne sait pas parler. */
 function synthese(): SpeechSynthesis | null {
@@ -47,7 +49,7 @@ export function QuestionIncomprise({ phrase, detail }: { readonly phrase?: strin
   );
 }
 
-export function ReponseQuestion({ affichee: { outil, reponse }, surVoir3d }: { readonly affichee: ReponseAffichee; readonly surVoir3d: ((p: PlancheAVoir) => void) | undefined }) {
+export function ReponseQuestion({ affichee: { outil, reponse }, surVoir3d, sansSaisie }: { readonly affichee: ReponseAffichee; /** La même phrase porte une saisie pas encore validée. */ readonly sansSaisie: boolean; readonly surVoir3d: ((p: PlancheAVoir) => void) | undefined }) {
   const voix = synthese();
   // Écran quitté ou autre question : la lecture en cours s'arrête.
   useEffect(
@@ -64,6 +66,11 @@ export function ReponseQuestion({ affichee: { outil, reponse }, surVoir3d }: { r
       <p data-testid="reponse-phrase" className="dicter-reponse-phrase">
         {reponse.phrase}
       </p>
+      {sansSaisie && (
+        <p data-testid="reponse-sans-saisie" className="dicter-alerte">
+          {SANS_SAISIE}
+        </p>
+      )}
       {dates !== null && (
         <p data-testid="reponse-date-donnees" className="dicter-alerte">
           {dates}
@@ -92,7 +99,7 @@ export function ReponseQuestion({ affichee: { outil, reponse }, surVoir3d }: { r
           <button
             type="button"
             onClick={() => {
-              direTout(voix, [reponse.phrase, ...(dates === null ? [] : [dates]), ...reponse.detail].join(' '));
+              direTout(voix, [reponse.phrase, ...(sansSaisie ? [SANS_SAISIE] : []), ...(dates === null ? [] : [dates]), ...reponse.detail].join(' '));
             }}
           >
             Lire à voix haute
