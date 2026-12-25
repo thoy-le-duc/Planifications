@@ -55,7 +55,16 @@ export function lecteurPostgres(c: Client, fermeId: string, aujourdhui: string):
       ),
     culturesPlacees: ({ serieIds, plantationIds }) =>
       lire(`SELECT DISTINCT serie_id::text AS serie_id, plantation_id::text AS plantation_id FROM occupation WHERE ferme_id = $1 AND supprime_le IS NULL AND (serie_id = ANY ($2::uuid[]) OR plantation_id = ANY ($3::uuid[]))`, [serieIds, plantationIds]),
-    realises: (serieIds) => lire(`SELECT ${MAILLON}, e.type, e.detail->>'etape' AS etape FROM evenement e WHERE e.ferme_id = $1 AND e.serie_id = ANY ($2::uuid[]) AND e.type IN ('realise', 'recolte')`, [serieIds]),
+    // T157 : la mise en place d'une série déplacée depuis vaut pour toutes ses planches d'aujourd'hui, comme sur le téléphone (journal-reel.ts).
+    realises: (serieIds) =>
+      lire(
+        `SELECT ${MAILLON}, e.type, e.detail->>'etape' AS etape,
+                CASE WHEN e.detail->>'etape' IN ('plantation', 'semis_direct') AND NOT EXISTS (
+                  SELECT 1 FROM occupation o WHERE o.ferme_id = $1 AND o.serie_id = e.serie_id AND o.supprime_le IS NULL AND o.emplacement_id = ANY (e.emplacement_ids)
+                ) THEN '[]' ELSE to_json(e.emplacement_ids)::text END AS emplacement_ids
+           FROM evenement e WHERE e.ferme_id = $1 AND e.serie_id = ANY ($2::uuid[]) AND e.type IN ('realise', 'recolte')`,
+        [serieIds],
+      ),
     recoltes: ({ du, au }) =>
       lire(
         `SELECT ${MAILLON}, ${CULTURE}, CASE WHEN jsonb_typeof(e.detail->'quantite') = 'number' THEN (e.detail->>'quantite')::float8 END AS quantite, e.detail->>'unite' AS unite

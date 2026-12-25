@@ -31,7 +31,8 @@ import { lireCouverture, lireGrilleDetail, type Couverture, type GrilleDetail } 
 import type { PorteDonnees } from '@planif/sync';
 import type { CleFamille } from '../../ui/jetons.ts';
 import type { StructureDetaillee } from '../plan3d/structure-serre.ts';
-import { avecJournal, JOURNAL_VIDE, lireJournalDeFerme, lireJournalDesPlanches, type JournalReel } from './journal-reel.ts';
+import { lireEtGarder } from './journal-partage.ts';
+import { avecJournal, JOURNAL_VIDE, type JournalReel } from './journal-reel.ts';
 import { structureDetaillee } from './structure-detaillee.ts';
 
 // ── Types (contrat : ./test/contrat.ts) ──────────────────────────────────────────────────────
@@ -61,7 +62,26 @@ export interface DonneesPlan {
   readonly surface_plan?: readonly LigneLocale[];
   /** T157 : mises en place, arrachages et récoltes notés ; absent : le prévu seul. */
   readonly journal?: JournalReel;
+  /** T157 : le début du plan n'attend pas le journal : les dates du dernier plan montré, sinon les prévues, sans réserve. */
+  readonly connues?: DatesConnues;
 }
+
+/** T157 : les barres du dernier plan montré (l'instantané), par occupation. */
+export type DatesConnues = ReadonlyMap<string, Pick<BarrePlan, 'etat' | 'du' | 'au' | 'aVerifier' | 'arracheeLe' | 'arrachageId'>>;
+const AUCUNE_DATE: DatesConnues = new Map();
+
+const datesConnues = (o: Occupation, connues: DatesConnues): Occupation => {
+  const c = connues.get(o.id);
+  if (c === undefined || o.occupant.sorte !== 'serie') return o;
+  const { etat, du, au, aVerifier, arracheeLe, arrachageId } = c;
+  return {
+    ...o,
+    reel: etat === 'reel' ? { du: du as DateCalendaire, au: au as DateCalendaire | null } : o.reel,
+    ...(aVerifier === undefined ? {} : { aVerifier }),
+    ...(arracheeLe === undefined ? {} : { arracheeLe: arracheeLe as DateCalendaire }),
+    ...(arrachageId === undefined ? {} : { arrachageId }),
+  };
+};
 
 export interface SaisonPlan {
   readonly id: string;
@@ -659,7 +679,8 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
   // T157 : toute la ferme en une fois, les chaînes du journal ne se démêlent qu'une fois.
   const emplacements = new Map(actifs.map((e) => [texte(e.id), versEmplacement(e)]));
   const notees = [...emplacements.values()].flatMap((e) => (occupationsPar.get(e.id) ?? []).map((o) => versOccupation(o, e, anneeSeule.has(o.plantation_id ?? null))));
-  const reelles = avecJournal(notees, donnees.journal ?? JOURNAL_VIDE, aujourdhui, donnees.serie.map((x) => [texte(x.id), x.statut] as const), emplacements.values());
+  const { connues } = donnees;
+  const reelles = connues !== undefined ? notees.map((o) => datesConnues(o, connues)) : avecJournal(notees, donnees.journal ?? JOURNAL_VIDE, aujourdhui, donnees.serie.map((x) => [texte(x.id), x.statut] as const), emplacements.values());
   const reellesPar = new Map<string, Occupation[]>();
   for (const o of reelles) {
     const siennes = reellesPar.get(o.emplacementId);
@@ -816,7 +837,7 @@ type StructurePlan = Pick<DonneesPlan, 'zone' | 'emplacement' | 'espece' | 'vari
 /** Ce qui occupe les emplacements : occupations, et les séries et plantations qu'elles portent. */
 type OccupationsPlan = Pick<DonneesPlan, 'occupation' | 'serie' | 'plantation'>;
 /** T157 : la partie des données qu'une saisie change, et elle seule. */
-export const relireJournal = (porte: PorteDonnees, fermeId: string, { occupation }: DonneesPlan, toute: boolean, patienter?: () => Promise<void>): Promise<JournalReel> => (toute ? lireJournalDeFerme(porte, fermeId, occupation, patienter) : lireJournalDesPlanches(porte, fermeId, [[...new Set(occupation.map((o) => texte(o.emplacement_id)))]]));
+export const relireJournal = (porte: PorteDonnees, fermeId: string, { occupation }: DonneesPlan, patienter?: () => Promise<void>): Promise<JournalReel> => lireEtGarder(porte, fermeId, occupation, patienter);
 
 /** Colonnes lues : seules celles dont le plan se sert (moins de données à faire passer du worker). */
 const COLONNES = {
@@ -932,7 +953,7 @@ async function lireOccupationsDesEmplacements(porte: PorteDonnees, fermeId: stri
 /** Toutes les lignes de la ferme dont le plan se sert, quelle que soit la saison. `patienter` : voir `lireJournalDeFerme`. */
 export async function lireDonneesPlan(porte: PorteDonnees, fermeId: string, patienter?: () => Promise<void>): Promise<DonneesPlan> {
   const occupations = lireOccupations(porte, fermeId);
-  const [structure, lues, journal] = await Promise.all([lireStructure(porte, fermeId), occupations, lireJournalDeFerme(porte, fermeId, occupations.then((o) => o.occupation), patienter)]);
+  const [structure, lues, journal] = await Promise.all([lireStructure(porte, fermeId), occupations, lireEtGarder(porte, fermeId, occupations.then((o) => o.occupation), patienter)]);
   return { ...structure, ...lues, journal };
 }
 
@@ -997,7 +1018,7 @@ async function lireEmplacements(porte: PorteDonnees, fermeId: string, decoupe: (
  * (dans l'ordre du plan), jusqu'à au moins `emplacements` emplacements, avec toutes leurs
  * occupations : le plan construit dessus est exact pour ces lignes-là (les conflits d'un
  * emplacement ne dépendent que des siennes). Peu de lignes à lire : il s'affiche vite, le plan
- * complet le remplace ensuite. Indépendantes de la saison.
+ * complet le remplace ensuite. Indépendantes de la saison. T157 : sans le journal, que lit le plan complet.
  */
 export async function lireDebutDePlan(
   porte: PorteDonnees,
@@ -1072,7 +1093,7 @@ export async function lireDebutDePlan(
   const parLot = Math.max(1, decoupe().emplacementsParLot);
   const lots: string[][] = [];
   for (let i = 0; i < ids.length; i += parLot) lots.push(ids.slice(i, i + parLot));
-  const [lus, journal] = await Promise.all([Promise.all(lots.map((lot) => lireOccupationsDesEmplacements(porte, fermeId, lot))), lireJournalDesPlanches(porte, fermeId, lots)]);
+  const lus = await Promise.all(lots.map((lot) => lireOccupationsDesEmplacements(porte, fermeId, lot)));
   const occupations: OccupationsPlan = {
     occupation: lus.flatMap((l) => l.occupation),
     serie: [...new Map(lus.flatMap((l) => l.serie).map((x) => [texte(x.id), x])).values()],
@@ -1083,7 +1104,7 @@ export async function lireDebutDePlan(
     ...bibliotheque,
     emplacement,
     ...occupations,
-    journal,
+    connues: AUCUNE_DATE,
     structure: { ...bibliotheque, emplacement: tous, occupation: [], serie: [], plantation: [] },
   };
 }

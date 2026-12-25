@@ -7,7 +7,8 @@ import { ajouterJours, DAR_MAX_JOURS, type DateCalendaire } from '@planif/core';
 import { repondreAvec, type ContexteQuestion, type LecteurOutils, type LigneOutil, type LignesPlan, type ReponseOutil } from '@planif/core/outils';
 import type { PorteDonnees } from '@planif/sync';
 import { lireJournee } from '../aujourdhui/calculs.ts';
-import { lireJournalDeFerme, lireJournalReel } from '../plan/journal-reel.ts';
+import { lireJournalReel } from '../plan/journal-reel.ts';
+import { journalPret, preparerJournal } from '../plan/journal-partage.ts';
 
 const DANS = 'SELECT value FROM json_each(?)';
 const DE_LA_FERME = (alias: string) => `(${alias}.ferme_id = e.ferme_id OR ${alias}.ferme_id IS NULL)`;
@@ -56,9 +57,6 @@ const SQL = {
     WHERE e.ferme_id = ? AND e.type = 'traitement' AND (e.date >= ? OR e.remplace_evenement_id IS NOT NULL)`,
 } as const;
 
-/** Au-delà, le journal se lit comme pour toute la ferme. */
-const SERIES_OUVERTES = 150;
-
 type Lire = (sql: string, parametres: readonly unknown[]) => Promise<readonly LigneOutil[]>;
 
 async function lirePlan(lire: Lire, fermeId: string): Promise<LignesPlan> {
@@ -77,8 +75,6 @@ const plans = new WeakMap<PorteDonnees, Prepare>();
 
 function lecteurLocal(porte: PorteDonnees, fermeId: string, aujourdhui: string): LecteurOutils {
   const lire = (sql: string, parametres: readonly unknown[]) => porte.lire<LigneOutil>(sql, parametres);
-  /** Les dernières occupations lues : celles des séries dont le journal se demande ensuite. */
-  let occupees: readonly LigneOutil[] = [];
   return {
     plan: () => {
       const prepare = plans.get(porte);
@@ -89,16 +85,15 @@ function lecteurLocal(porte: PorteDonnees, fermeId: string, aujourdhui: string):
         throw erreur;
       }));
     },
-    occupations: async ({ emplacementIds, du, au }) => {
+    occupations: ({ emplacementIds, du, au }) => {
       const dates = [du, du, au ?? '9999-12-31', au ?? '9999-12-31'];
-      occupees = await (emplacementIds === null ? lire(SQL.occupations(false), [fermeId, ...dates]) : lire(SQL.occupations(true), [JSON.stringify(emplacementIds), fermeId, ...dates]));
-      return occupees;
+      return emplacementIds === null ? lire(SQL.occupations(false), [fermeId, ...dates]) : lire(SQL.occupations(true), [JSON.stringify(emplacementIds), fermeId, ...dates]);
     },
     campagnes: () => lire(SQL.campagnes, [fermeId]),
     culturesPlacees: ({ serieIds, plantationIds }) => lire(SQL.culturesPlacees, [fermeId, JSON.stringify(serieIds), JSON.stringify(plantationIds)]),
-    // T157 : la lecture de Planches et de la 3D, pour dire le même chiffre.
+    // T157 : la lecture de Planches et de la 3D, pour dire le même chiffre ; déjà faite, l'écran ouvert depuis un instant.
     realises: async (serieIds) =>
-      (await (serieIds.length > SERIES_OUVERTES ? lireJournalDeFerme(porte, fermeId, occupees.filter((o) => serieIds.includes(String(o.serie_id)))) : lireJournalReel(porte, fermeId, serieIds))).saisies.map((s) => ({
+      ((await journalPret(porte, fermeId, serieIds)) ?? (await lireJournalReel(porte, fermeId, serieIds)).saisies).map((s) => ({
         id: s.id,
         serie_id: s.serieId,
         type: s.type,
@@ -137,16 +132,18 @@ export function preparerReponses(porte: PorteDonnees, fermeId: string, aujourdhu
     commencee = true;
   });
   const l = lecteurLocal(porte, fermeId, aujourdhui);
+  const finie = (): boolean => plans.get(porte) !== prepare || prepare.interroge;
   const lire = async (): Promise<void> => {
     const depuis = ajouterJours(aujourdhui as DateCalendaire, -(DAR_MAX_JOURS + 1));
     const { zones, emplacements } = await l.plan();
     await l.campagnes();
     await l.traitements(depuis);
+    if (finie()) return;
+    await preparerJournal(porte, fermeId);
     // Zone par zone : une question posée entre-temps passe devant, et arrête là.
     for (const z of zones) {
-      if (plans.get(porte) !== prepare || prepare.interroge) return;
-      const lues = await l.occupations({ emplacementIds: emplacements.flatMap((e) => (e.zone_id === z.id && typeof e.id === 'string' ? [e.id] : [])), du: depuis, au: null });
-      await l.realises(lues.flatMap((o) => (typeof o.serie_id === 'string' ? [o.serie_id] : [])));
+      if (finie()) return;
+      await l.occupations({ emplacementIds: emplacements.flatMap((e) => (e.zone_id === z.id && typeof e.id === 'string' ? [e.id] : [])), du: depuis, au: null });
     }
   };
   // Base occupée ou fermée : la réponse lira elle-même.

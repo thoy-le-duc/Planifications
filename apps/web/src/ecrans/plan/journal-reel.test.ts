@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { occupationsReelles, type EtapeRealisee, type Id, type Occupation } from '@planif/core';
 import { creerPorte, SCHEMA_LOCAL, type PorteDonnees } from '@planif/sync';
 import { creerBaseMemoire, type BaseMemoire } from '../../../../../packages/sync/src/test/base-memoire.ts';
-import { lireJournalDeFerme, lireJournalDesPlanches, lireJournalReel } from './journal-reel.ts';
+import { lireJournalDeFerme, lireJournalReel } from './journal-reel.ts';
 
 const FERME = 'f1';
 let base: BaseMemoire;
@@ -75,9 +75,6 @@ describe('T157 : le journal de la ferme, lu dans l’index', () => {
         .map((e) => ({ id: e.id, fermeId: FERME, serieId: e.serie_id, type: e.type === 'recolte' ? ('recolte' as const) : ('realise' as const), etape: (JSON.parse(e.detail) as { etape?: EtapeRealisee }).etape ?? null, date: e.date, horodatage: e.horodatage, emplacementIds: JSON.parse(e.emplacement_ids) as string[], remplaceSorte: e.remplace_sorte, remplaceEvenementId: e.remplace_evenement_id }));
       const ferme = await lireJournalDeFerme(porte, FERME, lignes(o));
       for (const x of o) base.recevoir('INSERT INTO occupation (id, ferme_id, emplacement_id, serie_id) VALUES (?, ?, ?, ?)', [x.id, FERME, x.emplacementId, x.occupant.sorte === 'serie' ? x.occupant.serieId : null]);
-      const planches = [...new Set(o.map((x) => x.emplacementId))];
-      const parLots = await lireJournalDesPlanches(porte, FERME, [planches.slice(0, 5), planches.slice(5)]);
-      expect(calcul(parLots.saisies), `quelques planches, graine ${String(graine)}`).toEqual(calcul(brut));
       expect(calcul(ouvert.saisies), `quelques séries, graine ${String(graine)}`).toEqual(calcul(brut));
       expect(calcul(ferme.saisies), `toute la ferme, graine ${String(graine)}`).toEqual(calcul(brut));
     }
@@ -91,24 +88,33 @@ describe('T157 : le journal de la ferme, lu dans l’index', () => {
     expect((await lireJournalDeFerme(porte, FERME, lignes(o))).cle).toBe(a.cle);
   });
 
-  it('par planches : le journal de leurs séries, sans attendre les occupations ; jamais celui de la voisine ni d’une occupation supprimée', async () => {
-    remplir(7, 2099);
-    remplir(8, 2099, 'voisine');
-    const occuper = (id: string, ferme: string, planche: string, serie: string, supprime: string | null) => {
-      base.recevoir('INSERT INTO occupation (id, ferme_id, emplacement_id, serie_id, supprime_le) VALUES (?, ?, ?, ?, ?)', [id, ferme, planche, serie, supprime]);
+  /** Point fixe par le chef (T157, C) : la série garde sa mise en place, sa nouvelle planche la porte ; l'ancienne n'en garde rien. */
+  it.each([2020, 2099])('série de %i plantée sur p1, puis déplacée sur p9 : plantée du jour noté sur p9, par les deux lectures ; l’arrachage noté sur p1 ne libère pas p9', async (annee) => {
+    const [o] = occupations(annee);
+    if (o === undefined) throw new Error('occupation absente');
+    const deplacee: Occupation = { ...o, emplacementId: 'p9' as Occupation['emplacementId'], occupant: { sorte: 'serie', serieId: 's1' as Id<'Serie'> } };
+    base.recevoir('INSERT INTO occupation (id, ferme_id, emplacement_id, serie_id) VALUES (?, ?, ?, ?)', [o.id, FERME, 'p9', 's1']);
+    const noter = (id: string, etape: string, jour: string) => {
+      base.recevoir(`INSERT INTO evenement (id, ferme_id, type, date, horodatage, serie_id, emplacement_ids, detail) VALUES (?, ?, 'realise', ?, ?, 's1', '["p1"]', ?)`, [id, FERME, jour, `${jour}T08:00:00Z`, JSON.stringify({ etape })]);
     };
-    occuper('o1', FERME, 'p1', 's1', null);
-    occuper('o2', FERME, 'q3', 's3', null);
-    occuper('o3', FERME, 'p1', 's4', '2099-01-01T00:00:00Z');
-    occuper('o4', 'voisine', 'p1', 's5', null);
-    occuper('o5', FERME, 'p9', 's6', null);
-    const { saisies } = await lireJournalDesPlanches(porte, FERME, [['p1', 'p9'], ['q3', 'p1']]);
-    // Rien des autres séries, sauf la saisie que vise une correction (remplir en croise une sur dix).
-    const visees = new Set(saisies.map((x) => x.remplaceEvenementId));
-    for (const x of saisies) if (!visees.has(x.id)) expect(['s1', 's3', 's6']).toContain(x.serieId);
-    expect(saisies.length).toBeGreaterThan(5);
-    expect(saisies.filter((x) => !x.id.startsWith('~')).every((x) => x.id.startsWith(FERME))).toBe(true);
-    expect(new Set(saisies.map((x) => x.id)).size).toBe(saisies.length);
-    expect((await lireJournalDesPlanches(porte, FERME, [])).saisies).toEqual([]);
+    noter('e1', 'plantation', `${String(annee)}-04-10`);
+    const lire = async () => {
+      const lus = [await lireJournalReel(porte, FERME, ['s1']), await lireJournalDeFerme(porte, FERME, lignes([deplacee]))];
+      return lus.map((j) => occupationsReelles({ occupations: [deplacee], journal: j.saisies, aujourdhui: `${String(annee)}-05-01` })[0]);
+    };
+    for (const r of await lire()) expect(r).toMatchObject({ emplacementId: 'p9', reel: { du: `${String(annee)}-04-10` } });
+    if (annee === 2020) return; // Une série finie depuis deux mois : son arrachage vaut pour sa seule planche (index).
+    noter('e2', 'arrachage', `${String(annee)}-04-28`);
+    for (const r of await lire()) expect(r?.arracheeLe).toBeUndefined();
+  });
+
+  it('plantée sur une seule de ses deux planches : l’autre n’est pas dite plantée', async () => {
+    const deux = occupations(2099).filter((x) => x.occupant.sorte === 'serie' && x.occupant.serieId === 's3');
+    for (const x of deux) base.recevoir('INSERT INTO occupation (id, ferme_id, emplacement_id, serie_id) VALUES (?, ?, ?, ?)', [x.id, FERME, x.emplacementId, 's3']);
+    base.recevoir(`INSERT INTO evenement (id, ferme_id, type, date, horodatage, serie_id, emplacement_ids, detail) VALUES ('e1', ?, 'realise', '2099-04-10', '2099-04-10T08:00:00Z', 's3', '["p3"]', '{"etape":"plantation"}')`, [FERME]);
+    for (const j of [await lireJournalReel(porte, FERME, ['s3']), await lireJournalDeFerme(porte, FERME, lignes(deux))]) {
+      const r = occupationsReelles({ occupations: deux, journal: j.saisies, aujourdhui: '2099-05-01' });
+      expect(r.map((x) => x.reel?.du ?? null)).toEqual(['2099-04-10', null]);
+    }
   });
 });
