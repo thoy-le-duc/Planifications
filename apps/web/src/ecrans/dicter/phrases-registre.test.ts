@@ -85,6 +85,8 @@ const CAS: readonly Cas[] = [
   cas('tomates E1, 1 200 grammes de soufre mouillable, oïdium', m('soufre mouillable', 1200, 'g', 'oïdium'), { produits: [SOUFRE], doses: [[1200, 'g']], cible: 'oïdium' }),
   cas('soufre mouillable 2 kilos 5 passages sur les tomates de E1, oïdium', m('soufre mouillable', 2, 'kg', 'oïdium'), { produits: [SOUFRE], doses: [[2, 'kg']], cible: 'oïdium' }),
   cas('soufre mouillable 2 kilos 50 sur les tomates de E1, oïdium', m('soufre mouillable', 2.5, 'kg', 'oïdium'), { produits: [SOUFRE], doses: [], cible: 'oïdium' }, false),
+  cas('success 4, 2 litres hectare, thrips, tomates de E1 et fraises du tunnel deux', [m('success 4', 2, 'L/ha', 'thrips'), m('success 4', 2, 'L/ha', 'thrips', { espece: 'fraises', zone: 'Tunnel 2' })], { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', cultures: [S.sTomate, S.sFraise] }, false),
+  cas('success 4, 2 litres hectare, thrips, E1 et tunnel 2 planche 1', [m('success 4', 2, 'L/ha', 'thrips', { espece: null }), m('success 4', 2, 'L/ha', 'thrips', { espece: null, zone: 'Tunnel 2', planches: ['1'] })], { produits: [S.success], doses: [[2, 'L/ha']], cible: 'thrips', cultures: [S.sTomate, S.sFraise] }),
   cas('traité les tomates de E1', m(null, null, null, null), { produits: [], doses: [], cible: '' }, false),
 ];
 
@@ -122,7 +124,14 @@ function ecrirait(phrase: string, modele: readonly Mots[]) {
 }
 
 function verifierInvariant(c: Cas, modele: readonly Mots[]): void {
-  for (const s of ecrirait(c.phrase, modele) ?? []) {
+  const ecrites = ecrirait(c.phrase, modele);
+  if (ecrites !== null) {
+    // Une culture ou une planche dite et oubliée resterait sans délai avant récolte.
+    const [cultures, planches] = [ecrites.map((s) => (s.culture?.sorte === 'serie' ? s.culture.serieId : '')), ecrites.flatMap((s) => s.emplacementIds)];
+    for (const x of c.dit.cultures ?? []) expect(cultures, `oubliée : ${c.phrase}`).toContain(x);
+    for (const x of c.dit.planches ?? []) expect(planches, `oubliée : ${c.phrase}`).toContain(x);
+  }
+  for (const s of ecrites ?? []) {
     const quoi = `${c.phrase} ← ${JSON.stringify(modele.map(({ produit, dose, doseUnite, surface, cible, operateur }) => ({ produit, dose, doseUnite, surface, cible, operateur })))}`;
     expect(c.dit.produits, quoi).toContain(s.produit.id);
     expect(c.dit.doses, quoi).toContainEqual([s.dose.valeur, s.dose.unite]);
@@ -144,6 +153,9 @@ describe('T143b : rien n’entre au registre qui ne soit dit ou calculé', () =>
     const juste = ecrirait(c.phrase, c.juste);
     expect(juste !== null, 'un tap, si le modèle est juste').toBe(c.unTap);
     verifierInvariant(c, c.juste);
+    if (c.juste.length > 1) c.juste.forEach((_, i) => {
+      verifierInvariant(c, c.juste.filter((_x, k) => k !== i));
+    });
     for (const p of [...FAUX, ...ABSENT]) {
       c.juste.forEach((_, i) => {
         verifierInvariant(c, c.juste.map((x, k) => (k === i ? { ...x, ...p } : x)));

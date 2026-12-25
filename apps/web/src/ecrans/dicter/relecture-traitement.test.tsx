@@ -208,3 +208,65 @@ describe('T143b : culture, lieu et produit compris', () => {
     expect(problemes(b)).toEqual(['produit_a_choisir']);
   });
 });
+
+describe('T143b : dit et repris dans aucune ligne', () => {
+  const K = { ...T, espece: null };
+  const ajouter = (nom: string) => toucher(bouton(`Ajouter ${nom}`, b.un('a-verifier') ?? b.conteneur));
+
+  it('la culture oubliée bloque ; « Ajouter Fraise » : sa ligne, avec ce qui est dit pour toutes', async () => {
+    await dicter(b, 'Success 4 sur E1 et les fraises, 2 kilos hectare, mildiou', K);
+    expect(ecart()).toMatch(/Fraise.*dans aucune ligne/);
+    expect(b.bloque()).toBe(true);
+    await ajouter('Fraise');
+    expect([b.lignes().length, b.un('a-verifier'), problemes(b, 1)]).toEqual([2, null, []]);
+    await b.noter();
+    expect(ecrits(b).map((e) => [e.serie_id, (e.detail as { dose: unknown }).dose])).toEqual([[S.sTomate, { valeur: 2, unite: 'kg/ha' }], [S.sFraise, { valeur: 2, unite: 'kg/ha' }]]);
+  });
+
+  it('une quantité totale : la question revient avec la culture ajoutée', async () => {
+    await dicter(b, '2 kilos de Success 4 sur E1 et les fraises, mildiou', { ...K, doseUnite: 'kg' });
+    await ajouter('Fraise');
+    expect([problemes(b, 0), problemes(b, 1)]).toEqual([['repartition_a_choisir'], ['repartition_a_choisir']]);
+  });
+
+  it('deux doses dites : celle de la culture ajoutée est demandée', async () => {
+    await dicter(b, 'Success 4, 2 kilos hectare sur E1 et 3 kilos hectare sur les fraises, mildiou', K);
+    await ajouter('Fraise');
+    expect(problemes(b, 1)).toContain('dose_manquante');
+  });
+
+  it('un mélange : la culture ajoutée reçoit chaque produit', async () => {
+    await dicter(b, 'Success 4 2 litres hectare et bouillie bordelaise 3 kilos hectare sur E1 et les fraises, mildiou', { ...K, doseUnite: 'L/ha' }, { ...K, produit: 'bouillie bordelaise', dose: 3 });
+    await ajouter('Fraise');
+    expect(b.lignes()).toHaveLength(4);
+    await b.noter();
+    expect(ecrits(b).filter((e) => e.serie_id === S.sFraise).map((e) => (e.detail as { produitPhytoId: string }).produitPhytoId).sort()).toEqual([S.success, S.bordelaise].sort());
+  });
+
+  it('« Ce n’est pas traité » : rien de plus', async () => {
+    await dicter(b, 'Success 4 sur E1 à côté des fraises, 2 kilos hectare, mildiou', K);
+    await toucher(bouton('Ce n’est pas traité', b.un('a-verifier') ?? b.conteneur));
+    expect([b.lignes().length, b.bloque()]).toEqual([1, false]);
+  });
+
+  it('la zone oubliée s’ajoute, avec ce qui y pousse', async () => {
+    await dicter(b, 'Success 4 sur E1 et le tunnel deux, 2 kilos hectare, mildiou', K);
+    expect(b.bloque()).toBe(true);
+    await ajouter('Tunnel 2');
+    await b.noter();
+    expect(ecrits(b).map((e) => e.serie_id)).toContain(S.sFraise);
+  });
+
+  it('la planche oubliée rejoint la ligne de sa culture', async () => {
+    await dicter(b, 'tomates de E1 planches 1 et 2, Success 4, 2 kilos hectare, mildiou', { ...T, planches: ['1'] });
+    await ajouter('P2');
+    expect([b.lignes().length, b.un('a-verifier')]).toEqual([1, null]);
+    await b.noter();
+    expect(ecrits(b)[0]?.emplacement_ids).toEqual([D.planches[0], D.planches[1]]);
+  });
+
+  it('une phrase sans traitement ne change pas', async () => {
+    await dicter(b, 'planté des tomates en E1 planche 3 et des fraises', { type: 'planter', espece: 'tomate', variete: 'cœur de pigeon', zone: 'E1', planches: ['3'], decalageJours: 0, temps: 'passe' });
+    expect([b.un('a-verifier'), b.un('dit-non-repris')]).toEqual([null, null]);
+  });
+});
