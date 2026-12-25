@@ -59,6 +59,16 @@ test.describe('au téléphone', () => {
     await page.waitForTimeout(500);
     await capture(page, 'T131-a-prevoir-telephone');
   });
+
+  test('T131 point 1 : fiche d’une planche ouverte, « À prévoir » la ferme et montre le panneau', async ({ page }) => {
+    test.setTimeout(240_000);
+    await ouvrirLa3d(page);
+    await page.locator('[data-testid="element-liste-3d"] button').first().dispatchEvent('click');
+    await expect(page.getByTestId('fiche-planche')).toBeVisible({ timeout: DELAI_MS });
+    await page.getByTestId('ouvrir-a-prevoir').click();
+    await expect(page.getByTestId('a-prevoir-3d')).toBeVisible();
+    await expect(page.getByTestId('fiche-planche')).toHaveCount(0);
+  });
 });
 
 test.describe('sur ordinateur', () => {

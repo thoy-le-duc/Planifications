@@ -42,7 +42,8 @@ const TABLES: Readonly<Record<string, readonly Ligne[]>> = {
 };
 
 const volumes = PLANCHES.map((p) => ({ ...p, longueur: 30, largeur: 1.2, angle: 0, hauteur: 0.3, hauteurRendue: 0.3 }) as unknown as VolumeFiltre);
-const plan = { saison: { id: 'sa', nom: '2027' }, semaines: [{ lundi: '2027-04-05', libelle: 'S14' }] } as unknown as Plan;
+/** Deux semaines : une d'avril, une de mai. */
+const plan2 = { saison: { id: 'sa', nom: '2027' }, semaines: [{ lundi: '2027-04-05', libelle: 'S14' }, { lundi: '2027-05-10', libelle: 'S19' }] } as unknown as Plan;
 
 function telephone(oui: boolean): void {
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: oui && q.includes('max-width'), addEventListener: () => undefined, removeEventListener: () => undefined }));
@@ -50,7 +51,16 @@ function telephone(oui: boolean): void {
 
 const rect = (x: number, y: number, width: number, height: number): DOMRect => ({ x, y, width, height, top: y, left: x, right: x + width, bottom: y + height, toJSON: () => ({}) });
 
-async function ouvrir(aPied = false): Promise<{ vols: ((depart: Pose) => Pose)[]; fermer: () => void }> {
+interface Ouvert {
+  readonly vols: ((depart: Pose) => Pose)[];
+  readonly toile: HTMLCanvasElement;
+  readonly toucher: (testid: string) => Promise<void>;
+  readonly changerDeMois: (semaine: number) => Promise<void>;
+  readonly fermer: () => void;
+}
+
+/** La lecture de la base attend `lecture` : de quoi fermer le panneau avant qu'elle finisse. */
+async function monter({ aPied = false, hauteurPanneau = 390, lecture }: { aPied?: boolean; hauteurPanneau?: number; lecture?: (mois: number) => Promise<void> } = {}): Promise<Ouvert> {
   const base = creerBaseMemoire(SCHEMA_LOCAL);
   for (const [table, lignes] of Object.entries(TABLES)) {
     const colonnes = ['id', ...Object.keys(TABLES_LOCALES[table as NomTableLocale])];
@@ -58,38 +68,55 @@ async function ouvrir(aPied = false): Promise<{ vols: ((depart: Pose) => Pose)[]
       for (const l of lignes) await tx.execute(`INSERT INTO ${table} (${colonnes.join(', ')}) VALUES (${colonnes.map(() => '?').join(', ')})`, colonnes.map((c) => l[c] ?? null));
     });
   }
-  const porte: PorteDonnees = creerPorte(base, { utilisateurId: 'u1' as Id<'Utilisateur'>, fermeId: FERME as Id<'Ferme'> });
+  const reelle: PorteDonnees = creerPorte(base, { utilisateurId: 'u1' as Id<'Utilisateur'>, fermeId: FERME as Id<'Ferme'> });
+  let lectures = 0;
+  const porte: PorteDonnees =
+    lecture === undefined
+      ? reelle
+      : new Proxy(reelle, {
+          get(cible, cle) {
+            const valeur: unknown = Reflect.get(cible, cle);
+            if (typeof valeur !== 'function') return valeur;
+            return async (...args: unknown[]) => {
+              lectures += 1;
+              await lecture(lectures);
+              return (valeur as (...a: unknown[]) => unknown).apply(cible, args);
+            };
+          },
+        });
   const toile = document.createElement('canvas');
   if (aPied) toile.dataset.aPied = 'oui';
   toile.getBoundingClientRect = () => rect(0, 0, LARGEUR, HAUTEUR);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    return this.tagName === 'SECTION' ? rect(0, HAUT_PANNEAU, LARGEUR, 390) : rect(0, 0, 0, 0);
+    // Panneau masqué (`display: none`) : un rectangle nul, comme au navigateur.
+    return this.tagName === 'SECTION' && hauteurPanneau > 0 ? rect(0, HAUT_PANNEAU, LARGEUR, hauteurPanneau) : rect(0, 0, 0, 0);
   });
   const vols: ((depart: Pose) => Pose)[] = [];
   const conteneur = document.createElement('div');
   const racine = createRoot(conteneur);
-  await act(async () => {
-    racine.render(
-      createElement(Temps3d, {
-        porte, fermeId: FERME, plan, semaine: 0, surSemaine: () => undefined, saisons: [], surVoirSaison: () => undefined,
-        volumes, champDegres: CHAMP, toileRef: { current: toile }, piloteRef: { current: (g: (depart: Pose) => Pose) => vols.push(g) },
-        forme: () => new BoxGeometry(), surMarquage: () => undefined,
-      }),
-    );
-    await Promise.resolve();
-  });
-  await act(async () => {
-    conteneur.querySelector<HTMLButtonElement>('[data-testid="ouvrir-a-prevoir"]')?.click();
-    await Promise.resolve();
-  });
-  await vi.waitFor(async () => {
+  const rendre = async (semaine: number): Promise<void> => {
     await act(async () => {
+      racine.render(
+        createElement(Temps3d, {
+          porte, fermeId: FERME, plan: plan2, semaine, surSemaine: () => undefined, saisons: [], surVoirSaison: () => undefined,
+          volumes, champDegres: CHAMP, toileRef: { current: toile }, piloteRef: { current: (g: (depart: Pose) => Pose) => vols.push(g) },
+          forme: () => new BoxGeometry(), surMarquage: () => undefined,
+        }),
+      );
       await Promise.resolve();
     });
-    expect(toile.dataset.planchesMarquees).toBe('3');
-  });
+  };
+  await rendre(0);
   return {
     vols,
+    toile,
+    changerDeMois: rendre,
+    toucher: async (testid) => {
+      await act(async () => {
+        conteneur.querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)?.click();
+        await Promise.resolve();
+      });
+    },
     fermer: () => {
       act(() => {
         racine.unmount();
@@ -97,6 +124,21 @@ async function ouvrir(aPied = false): Promise<{ vols: ((depart: Pose) => Pose)[]
       base.fermer();
     },
   };
+}
+
+const marquees = (o: Ouvert, n: string): Promise<void> =>
+  vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(o.toile.dataset.planchesMarquees).toBe(n);
+  });
+
+async function ouvrir(options: Parameters<typeof monter>[0] = {}): Promise<Ouvert> {
+  const o = await monter(options);
+  await o.toucher('ouvrir-a-prevoir');
+  await marquees(o, '3');
+  return o;
 }
 
 beforeEach(() => {
@@ -139,8 +181,46 @@ describe('T131 : ouvrir « À prévoir » cadre les planches marquées', () => {
 
   it('à pied, au téléphone : la caméra ne bouge pas (on reste dans l’allée)', async () => {
     telephone(true);
-    const { vols, fermer } = await ouvrir(true);
+    const { vols, fermer } = await ouvrir({ aPied: true });
     expect(vols).toHaveLength(0);
     fermer();
+  });
+
+  it('panneau sans hauteur (masqué par la fiche d’une planche) : aucun vol, les planches ne partent pas hors écran', async () => {
+    telephone(true);
+    const { vols, fermer } = await ouvrir({ hauteurPanneau: 0 });
+    expect(vols).toHaveLength(0);
+    fermer();
+  });
+
+  it('ouvrir « À prévoir » l’annonce aux fiches ouvertes, qui se ferment : le tap a un effet visible', async () => {
+    telephone(true);
+    const recu: unknown[] = [];
+    const noter = (e: Event): void => {
+      recu.push((e as CustomEvent).detail);
+    };
+    window.addEventListener('planif:fiche-3d', noter);
+    const o = await ouvrir();
+    expect(recu).toEqual(['prevoir']);
+    await o.toucher('ouvrir-a-prevoir');
+    expect(recu, 'rien à la fermeture').toEqual(['prevoir']);
+    window.removeEventListener('planif:fiche-3d', noter);
+    o.fermer();
+  });
+
+  it('panneau fermé (✕) avant la fin de la lecture : aucun vol ensuite, même de retour sur un mois déjà lu', async () => {
+    telephone(true);
+    // La première lecture (avril) passe ; celles d’après (mai) ne finissent jamais.
+    let avril = true;
+    const o = await ouvrir({ lecture: () => (avril ? Promise.resolve() : new Promise<void>(() => undefined)) });
+    await o.toucher('ouvrir-a-prevoir');
+    avril = false;
+    await o.changerDeMois(1);
+    await o.toucher('ouvrir-a-prevoir');
+    await o.toucher('fermer-a-prevoir');
+    const avant = o.vols.length;
+    await o.changerDeMois(0);
+    expect(o.vols.length, 'aucun vol panneau fermé').toBe(avant);
+    o.fermer();
   });
 });
