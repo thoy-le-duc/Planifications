@@ -3,6 +3,7 @@
  * locale. Rien ne part, rien ne s'écrit. Toute lecture et toute jointure est filtrée par la ferme (ou la
  * bibliothèque commune, `ferme_id` nul). Le pendant pour MCP : apps/mcp/src/lecteur-outils.ts.
  */
+import { ajouterJours, DAR_MAX_JOURS, type DateCalendaire } from '@planif/core';
 import { repondreAvec, type ContexteQuestion, type LecteurOutils, type LigneOutil, type ReponseOutil } from '@planif/core/outils';
 import type { PorteDonnees } from '@planif/sync';
 import { lireJournee } from '../aujourdhui/calculs.ts';
@@ -72,3 +73,20 @@ function lecteurLocal(porte: PorteDonnees, fermeId: string, aujourdhui: string):
 }
 
 export const repondre = (porte: PorteDonnees, fermeId: string, question: unknown, contexte: ContexteQuestion): Promise<ReponseOutil> => repondreAvec(lecteurLocal(porte, fermeId, contexte.aujourdhui), question, contexte);
+
+/**
+ * Lit d'avance ce que les questions lisent (le plan, les occupations du jour, les traitements), pendant que la
+ * phrase se dit : sur une grande ferme, la première réponse attendait 1,2 s que la base sorte du disque (CPU ×4). Rien
+ * n'est gardé ici, la réponse relit tout : seule la base s'en souvient.
+ */
+export async function preparerReponses(porte: PorteDonnees, fermeId: string, aujourdhui: string): Promise<void> {
+  const l = lecteurLocal(porte, fermeId, aujourdhui);
+  try {
+    await l.plan();
+    await l.occupations({ emplacementIds: null, du: aujourdhui, au: aujourdhui });
+    await l.campagnes();
+    await l.traitements(ajouterJours(aujourdhui as DateCalendaire, -(DAR_MAX_JOURS + 1)));
+  } catch {
+    // Base occupée ou fermée : la réponse lira elle-même.
+  }
+}

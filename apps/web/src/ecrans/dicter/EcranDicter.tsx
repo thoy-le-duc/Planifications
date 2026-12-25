@@ -17,7 +17,7 @@ import { analyserTout, cocher, inverserCotes, jourDeSemaine, lieuCourt, ligneDe,
 import { accordDonne, chacunSonTour, demandeDe, donnerAccord, garderPhrase, oublierPhrase, phrasesGardees, retirerAccord, type PhraseGardee, type StockageDictee } from './attente.ts';
 import { ecrireDictee, EcritureIncertaine, estEcrit } from './ecrire.ts';
 import { lireDonnees, type DonneesDictee } from './lecture.ts';
-import { repondre } from './repondre.ts';
+import { preparerReponses, repondre } from './repondre.ts';
 import { QuestionIncomprise, ReponseQuestion, type ReponseAffichee } from './ReponseQuestion.tsx';
 import { LigneDictee } from './LigneDictee.tsx';
 import { ecouter, microDisponible, type Ecoute } from './micro.ts';
@@ -134,6 +134,12 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     },
     [ecoute],
   );
+
+  // T143 : la base se réveille pendant que la phrase se dit ; la démo ne pose pas de question.
+  const sansQuestion = exemple !== undefined;
+  useEffect(() => {
+    if (!sansQuestion) void preparerReponses(porte, fermeId, jourDuTelephone());
+  }, [porte, fermeId, sansQuestion]);
 
   // ── Envoyer ────────────────────────────────────────────────────────────────────────────────
 
