@@ -2004,9 +2004,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
             setFiltresOuverts((o) => !o);
           }}
           peutModifier={peutModifier && !sansPlacement}
-          surModifierPlan={() => {
-            surModifierPlan?.();
-          }}
+          surModifierPlan={surModifierPlan}
           qualite={{ reglage: qualite.reglage, libelleAuto: `Auto (${qualite.qualite === 'belle' ? 'Belle' : 'Champ'})`, surChoisir: (r) => { qualite.choisir(r as ReglageQualite); } }}
           replie={replie}
           surDeplier={() => { setReplie(false); }}

@@ -15,7 +15,8 @@
  *      - plantée plus tard que prévu, la fin recule d'autant (`periodeOccupation`) ; plus tôt, elle reste ;
  *      - arrachée : libre LE JOUR MÊME (intervalles de T03) ;
  *      - `aVerifier`, « peut-être encore occupée » : fin atteinte sans arrachage. Levé quand une autre culture,
- *        qui ne tient pas à côté, a pris la suite. Cette suite notée en place prouve l'arrachage : une fois la fin
+ *        qui ne tient pas à côté, a pris la suite ; une suite seulement prévue ne compte pas contre une culture
+ *        vraiment plantée. Cette suite notée en place prouve l'arrachage : une fois la fin
  *        prévue passée, la précédente finit la veille. Fin encore à venir : le conflit reste affiché.
  * Contrat : ./occupations-reelles.test.ts.
  */
@@ -181,6 +182,27 @@ export function arrachageDePlanche(o: OccupationARanger, journal: readonly Saisi
   return { id: r?.arrachage?.id ?? null, date: r?.arrachage?.date ?? null, doute: r?.doute === true };
 }
 
+/** Ce que le journal dit d'une culture sur sa planche, pour savoir quoi proposer quand elle semble finie. */
+export interface SuiviDeCulture {
+  /** Une mise en place, une récolte ou un arrachage en vigueur, quelque part dans la série : elle a existé. */
+  readonly plantee: boolean;
+  readonly derniereRecolte: DateCalendaire | null;
+  /** Arrachage noté, sans doute : la planche se libère ce jour-là. */
+  readonly arracheeLe: DateCalendaire | null;
+}
+
+/** Par occupation de série. `journal` : toutes les saisies de ces séries. */
+export function suiviDesCultures(occupations: readonly OccupationARanger[], journal: readonly SaisieDeCulture[]): ReadonlyMap<string, SuiviDeCulture> {
+  const notes = notesParSerie(journal);
+  return new Map(
+    occupations.map((o) => {
+      const n = (o.occupant.sorte === 'serie' ? notes.get(o.fermeId)?.get(o.occupant.serieId) : undefined) ?? RIEN;
+      const derniereRecolte = n.recoltes.reduce<DateCalendaire | null>((max, r) => (viseOuToutes(r, o.emplacementId) && (max === null || r.date > max) ? r.date : max), null);
+      return [o.id, { plantee: n.poses.length + n.recoltes.length + n.arrachages.length > 0, derniereRecolte, arracheeLe: ranger(o, n, null).au }] as const;
+    }),
+  );
+}
+
 /** Une occupation d'après ses colonnes : sa période, et le doute qui reste avant de regarder ce qui l'a suivie. */
 interface Lue extends PeriodeOccupation {
   readonly occupation: Occupation;
@@ -215,11 +237,11 @@ function incompatibles(a: Occupation, b: Occupation, emplacement: Emplacement | 
   return prise(a) + prise(b) > (emplacement.sorte === 'gouttiere' ? emplacement.nombrePains : centimetres(emplacement.longueurM));
 }
 
-/** `s` a-t-elle pris la suite de `p` sur la planche ? Notée en place après elle ; ou, d'après le plan, venue après sa fin et finie à son tour. */
+/** `s` a-t-elle pris la suite de `p` sur la planche ? Notée en place après elle ; ou, d'après le plan, venue après sa fin et finie à son tour, si rien n'est noté sur aucune des deux : une culture seulement prévue ne prouve pas le départ d'une culture vraiment plantée. */
 function succede(s: Lue, p: Lue, aujourdhui: string, emplacement: Emplacement | undefined): boolean {
   if (s === p || s.du > aujourdhui || s.occupation.supprimeLe !== null) return false;
   const certaine = s.enTerre || s.occupation.occupant.sorte !== 'serie';
-  const apres = certaine ? s.du > p.du : s.au !== null && s.au <= aujourdhui && p.au !== null && s.du >= p.au;
+  const apres = certaine ? s.du > p.du : !p.enTerre && s.au !== null && s.au <= aujourdhui && p.au !== null && s.du >= p.au;
   return apres && incompatibles(s.occupation, p.occupation, emplacement);
 }
 

@@ -5,6 +5,7 @@
 import { arrachageDePlanche, type DateCalendaire, type Id } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
 import { lireSaisies } from '@planif/sync/dates-reelles';
+import { jourDit } from '../../ui/jour-dit.ts';
 import type { Culture } from '../aujourdhui/calculs.ts';
 import { annulerSaisie, changerDate, DejaFait, evenementDuJournal, marquerFait, SaisiePlusEnVigueur, type ContexteEcriture } from '../aujourdhui/ecritures.ts';
 
@@ -14,11 +15,13 @@ export interface PlancheDeSerie {
   readonly code: string;
   readonly libelle: string;
 }
-/** Ce que le bandeau d'annulation montre et défait. */
+/** Ce que le bandeau montre, et défait. */
 export interface ArrachageNote {
   readonly titre: string;
   readonly texte: string;
   readonly annuler: () => Promise<string | null>;
+  /** Aucune saisie de plus : dit, sans rien à annuler. */
+  readonly rienDeNouveau?: true;
 }
 
 const contexte = (porte: PorteDonnees, fermeId: string, aujourdhui: string): ContexteEcriture => ({ porte, fermeId, aujourdhui });
@@ -47,6 +50,19 @@ async function defaire(ctx: ContexteEcriture, id: string): Promise<string | null
   return null;
 }
 
+/**
+ * L'arrachage est déjà au journal. Noté avant que l'appli ne range ces dates, il n'avait libéré aucune planche : la série
+ * se range maintenant, ici puis au serveur. Null : tout était déjà en ordre.
+ */
+async function dejaNotee(porte: PorteDonnees, fermeId: string, aujourdhui: string, p: PlancheDeSerie): Promise<ArrachageNote | null> {
+  const { date, doute } = await arrachageDansLeJournal(porte, fermeId, p.serieId, p.plancheId);
+  const texte = `${p.libelle} · ${p.code}`;
+  if (date === null) return null;
+  if (doute) return { titre: `Déjà noté le ${jourDit(date, aujourdhui)}`, texte: `${texte} : une récolte ou une mise en place est notée après. Touchez la culture pour corriger la date.`, annuler: () => Promise.resolve(null), rienDeNouveau: true };
+  const { rangerDejaNotees } = await import('./finies-journal.ts');
+  return (await rangerDejaNotees(porte, fermeId, [p.serieId])) ? { titre: `Déjà noté le ${jourDit(date, aujourdhui)} : planche libérée`, texte, annuler: () => Promise.resolve(null), rienDeNouveau: true } : null;
+}
+
 /** Un tap : arrachée aujourd'hui. Null : c'était déjà noté (autre téléphone, autre onglet), rien n'est écrit. */
 export async function arracherPlanche(porte: PorteDonnees, fermeId: string, aujourdhui: string, p: PlancheDeSerie): Promise<ArrachageNote | null> {
   const ctx = contexte(porte, fermeId, aujourdhui);
@@ -54,7 +70,7 @@ export async function arracherPlanche(porte: PorteDonnees, fermeId: string, aujo
     const id = await marquerFait(ctx, cultureArrachee(p.serieId, p.libelle, [{ id: p.plancheId, code: p.code }]), 'arrachage');
     return { titre: 'Arrachage noté', texte: `${p.libelle} · ${p.code} · aujourd’hui`, annuler: () => defaire(ctx, id) };
   } catch (e) {
-    if (e instanceof DejaFait) return null;
+    if (e instanceof DejaFait) return dejaNotee(porte, fermeId, aujourdhui, p);
     throw e;
   }
 }

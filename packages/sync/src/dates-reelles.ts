@@ -8,7 +8,7 @@
  * d'après la file d'envoi `ps_crud`. Sans elle (base mémoire des tests), les occupations se comparent avant et après.
  */
 import { datesARanger, type DateCalendaire, type EtapeRealisee, type Id, type OccupationARanger, type SaisieDeCulture } from '@planif/core';
-import type { TransactionLocale } from './types.ts';
+import type { OrdreEcriture, TransactionLocale } from './types.ts';
 
 type Lire = <T>(sql: string, parametres?: readonly unknown[]) => Promise<T[]>;
 
@@ -96,13 +96,13 @@ interface LigneOccupation {
 }
 
 /**
- * Range les dates réelles de ces séries ; n'écrit que ce qui change. `place` : lignes que l'envoi peut encore porter
- * (le serveur refuse un lot de plus de 500). Au-delà, la synchro apportera ses dates, calculées de toute façon.
+ * Les ordres qui rangent les dates réelles de ces séries d'après leur journal ; aucun si elles le sont déjà. `place` :
+ * lignes changées au plus. Une écriture par couple de dates : une série de vingt planches plantée le même jour n'en fait
+ * qu'une. Aussi pour l'écran, quand une saisie d'avant T157 n'a jamais été rangée.
  */
-export async function rangerDatesReelles(tx: TransactionLocale, fermeId: string, series: readonly string[], place: number): Promise<void> {
-  const lire: Lire = (sql, parametres) => tx.getAll(sql, parametres ?? []);
+export async function ordresDeRangement(lire: Lire, fermeId: string, series: readonly string[], place: number = Number.POSITIVE_INFINITY): Promise<readonly OrdreEcriture[]> {
   const journal = await lireSaisies(lire, fermeId, series);
-  if (journal.length === 0) return;
+  if (journal.length === 0) return [];
   const lignes = await lire<LigneOccupation>(
     `SELECT id, emplacement_id, serie_id, prevu_du, reel_du, reel_au FROM occupation
      WHERE ferme_id = ? AND serie_id IN (SELECT value FROM json_each(?)) AND supprime_le IS NULL`,
@@ -119,7 +119,6 @@ export async function rangerDatesReelles(tx: TransactionLocale, fermeId: string,
     }),
   );
   const voulues = datesARanger(occupations, journal);
-  // Une écriture par couple de dates : une série de vingt planches plantée le même jour n'en fait qu'une.
   const groupes = new Map<string, { readonly du: string | null; readonly au: string | null; readonly ids: string[] }>();
   let reste = place;
   for (const l of lignes) {
@@ -131,7 +130,16 @@ export async function rangerDatesReelles(tx: TransactionLocale, fermeId: string,
     if (groupe === undefined) groupes.set(cle, { ...v, ids: [l.id] });
     else groupe.ids.push(l.id);
   }
-  for (const { du, au, ids } of groupes.values()) {
-    await tx.execute('UPDATE occupation SET reel_du = ?, reel_au = ? WHERE id IN (SELECT value FROM json_each(?)) AND +ferme_id = ?', [du, au, JSON.stringify(ids), fermeId]);
-  }
+  return [...groupes.values()].map(({ du, au, ids }) => ({
+    sql: 'UPDATE occupation SET reel_du = ?, reel_au = ? WHERE id IN (SELECT value FROM json_each(?)) AND +ferme_id = ?',
+    parametres: [du, au, JSON.stringify(ids), fermeId],
+  }));
+}
+
+/**
+ * Range les dates réelles de ces séries, dans la transaction de la saisie. `place` : lignes que l'envoi peut encore
+ * porter (le serveur refuse un lot de plus de 500). Au-delà, la synchro apportera ses dates, calculées de toute façon.
+ */
+export async function rangerDatesReelles(tx: TransactionLocale, fermeId: string, series: readonly string[], place: number): Promise<void> {
+  for (const { sql, parametres } of await ordresDeRangement((q, p) => tx.getAll(q, p ?? []), fermeId, series, place)) await tx.execute(sql, parametres ?? []);
 }

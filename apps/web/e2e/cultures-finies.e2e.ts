@@ -13,14 +13,16 @@ suivreTemoin();
  * src/ecrans/plan/finies-t07.test.ts.
  */
 const JOUR = new Date('2026-12-25T08:00:00Z');
-const FINIES = 803;
+/** À l'ouverture : 969 notées plantées, cochées, et 9 que rien ne dit plantées, à part. */
+const PLANTEES = 969;
+const JAMAIS = 9;
 /**
- * Après chaque annulation. Le jeu n'a rangé aucune date réelle d'après ses saisies ; noter puis annuler range celles des
- * séries touchées (T157 ; le rattrapage d'ensemble : T157b). 102 cultures n'étaient « finies » que d'après le prévu :
- * plantées en retard, ou suivies d'une plantation notée. Une de plus au second tour : une voisine de planche n'est entrée
- * dans la liste, puis n'a été rangée, qu'à ce moment-là. Ensuite plus rien ne bouge (finies-t07.test.ts, troisième tour).
+ * Après la première annulation : le jeu n'avait pas rangé toutes ses dates réelles ; noter puis annuler range celles des
+ * séries touchées d'après leurs saisies (T157 ; le rattrapage d'ensemble : T157b). Les autres n'étaient « finies » que
+ * d'après le prévu : plantées en retard, ou suivies d'une plantation notée. Ensuite, plus rien ne bouge.
  */
-const APRES_ANNULATION = [701, 700] as const;
+const PLANTEES_ENSUITE = 694;
+const JAMAIS_ENSUITE = 7;
 
 test.use({ actionTimeout: 20_000, viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -49,34 +51,40 @@ test('noter d’un coup les cultures finies de toute la ferme, puis tout annuler
   await expect(ligne(page)).toBeEnabled({ timeout: 30_000 });
   await expect(ligne(page)).toHaveCount(1);
   const total = await nombre(page);
-  expect(total).toBe(FINIES);
+  expect(total).toBe(PLANTEES + JAMAIS);
 
   await ligne(page).click();
   const liste = page.getByRole('dialog', { name: 'Cultures finies, arrachage pas noté' });
+  const appui = Date.now();
   await expect(liste.getByTestId('culture-finie').first()).toBeVisible();
+  console.log(`cultures finies : zone affichée en ${String(Date.now() - appui)} ms`);
+  const toute = liste.getByRole('button', { name: /^Toute la ferme/ });
+  await expect(toute).toBeEnabled({ timeout: 30_000 });
+  console.log(`cultures finies : journal de ${String(total)} cultures lu et trié en ${String(Date.now() - appui)} ms`);
   const ouverture = await page.evaluate(async () => {
     const debut = performance.now();
     [...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Toute la ferme'))?.click();
     await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 0)));
     return performance.now() - debut;
   });
-  await expect(liste.getByTestId('culture-finie')).toHaveCount(total);
+  await expect(liste.getByTestId('culture-finie')).toHaveCount(PLANTEES);
+  await expect(liste.getByTestId('jamais-plantee')).toHaveCount(JAMAIS);
   console.log(`cultures finies : liste de ${String(total)} en ${ouverture.toFixed(0)} ms (budget 300 ms)`);
   expect(ouverture).toBeLessThan(300);
   await expect(liste.getByRole('button', { name: 'Fermer' })).toBeInViewport();
 
-  const noterPuisAnnuler = async (n: number, apres: number) => {
+  const noterPuisAnnuler = async (n: number, resteAPart: number) => {
     const debut = Date.now();
     await liste.getByRole('button', { name: `Noter ${String(n)} arrachages` }).click();
     await expect(page.getByTestId('saisie-annulable')).toContainText(`${String(n)} arrachages notés`, { timeout: 90_000 });
     console.log(`cultures finies : ${String(n)} arrachages notés en ${String(Date.now() - debut)} ms`);
-    await expect(ligne(page)).toHaveCount(0, { timeout: 30_000 });
+    // Restent celles que rien ne dit plantées : sans réponse, elles ne changent pas.
+    await expect.poll(async () => /(\d+) cultures? finies?/.exec((await ligne(page).textContent()) ?? '')?.[1], { timeout: 30_000 }).toBe(String(resteAPart));
     await page.getByTestId('saisie-annulable').getByRole('button', { name: 'Annuler' }).click();
-    await expect(ligne(page)).toBeEnabled({ timeout: 90_000 });
-    await expect.poll(() => nombre(page), { timeout: 90_000 }).toBe(apres);
+    await expect.poll(() => nombre(page), { timeout: 90_000 }).toBe(PLANTEES_ENSUITE + JAMAIS_ENSUITE);
   };
-  await noterPuisAnnuler(FINIES, APRES_ANNULATION[0]);
+  await noterPuisAnnuler(PLANTEES, JAMAIS_ENSUITE);
   await ligne(page).click();
-  await liste.getByRole('button', { name: /^Toute la ferme/ }).click();
-  await noterPuisAnnuler(APRES_ANNULATION[0], APRES_ANNULATION[1]);
+  await toute.click();
+  await noterPuisAnnuler(PLANTEES_ENSUITE, JAMAIS_ENSUITE);
 });

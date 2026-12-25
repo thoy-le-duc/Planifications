@@ -1,8 +1,8 @@
 /**
  * T157 — noter d'un coup les cultures finies de la ferme de T07, puis tout annuler : aucun arrachage actif ne reste en
- * base, aucune planche n'est libérée. Le jeu n'a rangé aucune date réelle : les deux premiers tours rangent celles des
- * séries qu'ils touchent, et le nombre de cultures finies s'y ajuste (mêmes nombres qu'au téléphone,
- * e2e/cultures-finies.e2e.ts). Une fois rangées, noter puis annuler rend exactement les mêmes cultures.
+ * base, aucune planche n'est libérée. Le premier tour range d'après leurs saisies
+ * les séries qu'il touche, et le nombre de cultures finies s'y ajuste ; ensuite, noter puis annuler rend exactement les
+ * mêmes. Mêmes nombres qu'au téléphone (e2e/cultures-finies.e2e.ts).
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Id } from '@planif/core';
@@ -12,6 +12,7 @@ import { remplirJeuT07 } from '../../../../../packages/sync/src/test/jeu-t07.ts'
 import { arracherEnsemble } from './arrachages.ts';
 import { chargerPlan, chargerSaisons, saisonParDefaut } from './calculs.ts';
 import { culturesFinies } from './finies.ts';
+import { trierFinies } from './finies-journal.ts';
 
 const JOUR = '2026-12-25';
 let base: BaseMemoire;
@@ -39,19 +40,22 @@ const arrachagesActifs = () =>
     AND NOT EXISTS (SELECT 1 FROM evenement r WHERE r.remplace_evenement_id = e.id)`);
 const planchesLiberees = () => nombre('SELECT count(*) AS n FROM occupation WHERE ferme_id = ? AND serie_id IS NOT NULL AND reel_au IS NOT NULL');
 
-it('803, 701 puis 700 cultures : après chaque annulation, aucun arrachage actif ; une fois rangées, tout revient à l’identique', async () => {
+it('969 puis 694 arrachages : après chaque annulation, aucun actif ; une fois rangées, tout revient à l’identique', async () => {
   expect([arrachagesActifs(), planchesLiberees()]).toEqual([0, 0]);
   const reste: string[][] = [];
-  for (const attendues of [803, 701, 700]) {
-    const lot = await finies();
-    expect(lot).toHaveLength(attendues);
-    const note = await arracherEnsemble(porte, ferme, JOUR, lot.map((f) => ({ serieId: f.serieId, libelle: f.libelle, planches: f.planches, date: f.fin })));
+  for (const [attendues, aPart] of [[969, 9], [694, 7]] as const) {
+    const { plantees, jamais, dejaNotees } = await trierFinies(porte, ferme, JOUR, await finies());
+    // Relecture critique, B1 : les cultures dont rien ne dit qu'elles ont été plantées ne sont jamais du lot.
+    expect([plantees.length, jamais.length, dejaNotees.length]).toEqual([attendues, aPart, 0]);
+    const note = await arracherEnsemble(porte, ferme, JOUR, plantees.map((f) => ({ serieId: f.serieId, libelle: f.libelle, planches: f.planches, date: f.date })));
     expect([note.notes, arrachagesActifs()]).toEqual([attendues, attendues]);
-    expect(planchesLiberees()).toBeGreaterThan(0);
+    // B2 : aucune date proposée n'est contredite par une récolte : chaque planche notée se libère.
+    expect(planchesLiberees()).toBe(plantees.reduce((n, f) => n + f.planches.length, 0));
+    expect(note.libres).toBeLessThan(note.planches);
     await note.annuler();
     expect([arrachagesActifs(), planchesLiberees()]).toEqual([0, 0]);
-    reste.push((await finies()).map((f) => f.cle));
+    reste.push((await trierFinies(porte, ferme, JOUR, await finies())).plantees.map((f) => f.cle));
   }
-  expect(reste.map((r) => r.length)).toEqual([701, 700, 700]);
-  expect(reste[2]).toEqual(reste[1]);
-}, 180_000);
+  expect(reste.map((r) => r.length)).toEqual([694, 694]);
+  expect(reste[1]).toEqual(reste[0]);
+}, 240_000);

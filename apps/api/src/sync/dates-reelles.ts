@@ -31,26 +31,47 @@ interface Ecriture {
 /** Création d'un réalisé ou d'une récolte d'une série : ses dates réelles se recalculent, sous le verrou de ferme. */
 export const touchePlace = (e: Ecriture): boolean => e.op === 'PUT' && e.table === 'evenement' && typeof e.donnees?.serie_id === 'string' && (e.donnees.type === 'realise' || e.donnees.type === 'recolte');
 
+/** Le lot à écrire, et les séries à recalculer sans autre écriture : le téléphone vient de les ranger. */
+export interface LotTrie<E> {
+  readonly ecritures: readonly E[];
+  readonly aRecalculer: ReadonlySet<string>;
+}
+
 /**
  * Le lot sans les modifications d'occupations de série qui ne portent que des dates réelles : elles n'apprennent rien au
  * serveur. Écartées avant tout, elles ne peuvent pas entraîner dans un refus la saisie partie avec elles, quand
  * l'occupation a été supprimée entre-temps, ou n'est jamais arrivée ici (création refusée). Sans réalisé ni récolte
  * dans le lot, une occupation introuvable garde son refus. Celles d'une plantation restent.
+ *
+ * Elles disent pourtant une chose : le téléphone a rangé cette série. Si le lot ne la touche pas autrement (un arrachage
+ * noté avant T157, rangé après coup), elle est à recalculer ici aussi, depuis son journal.
  */
-export async function sansDatesDuTelephone<E extends Ecriture>(tx: Pick<TransactionDb, 'execute'>, ecritures: readonly E[], fermes: ReadonlySet<string>): Promise<readonly E[]> {
+export async function sansDatesDuTelephone<E extends Ecriture>(tx: Pick<TransactionDb, 'execute'>, ecritures: readonly E[], fermes: ReadonlySet<string>): Promise<LotTrie<E>> {
   const seules = ecritures.filter((e) => {
     const colonnes = Object.keys(e.donnees ?? {});
     return e.op === 'PATCH' && e.table === 'occupation' && estUuid(e.id) && colonnes.length > 0 && colonnes.every((c) => DATES_REELLES.has(c));
   });
-  if (seules.length === 0) return ecritures;
-  const r = await tx.execute<{ id: string; de_serie: boolean }>(
-    sql`SELECT id::text AS id, serie_id IS NOT NULL AS de_serie FROM occupation
+  if (seules.length === 0) return { ecritures, aRecalculer: new Set() };
+  const r = await tx.execute<{ id: string; serie_id: string | null }>(
+    sql`SELECT id::text AS id, serie_id::text AS serie_id FROM occupation
         WHERE id = ANY(${sql.param([...new Set(seules.map((e) => e.id.toLowerCase()))])}::uuid[]) AND ferme_id = ANY(${sql.param([...fermes])}::uuid[])`,
   );
-  const deSerie = new Map(r.rows.map((l) => [l.id, l.de_serie]));
+  const serieDe = new Map(r.rows.map((l) => [l.id, l.serie_id]));
   const avecSaisie = ecritures.some(touchePlace);
-  const ecartees = new Set<E>(seules.filter((e) => deSerie.get(e.id.toLowerCase()) ?? avecSaisie));
-  return ecritures.filter((e) => !ecartees.has(e));
+  const ecartees = new Set<E>(seules.filter((e) => {
+    const serie = serieDe.get(e.id.toLowerCase());
+    return serie === undefined ? avecSaisie : serie !== null;
+  }));
+  const reste = ecritures.filter((e) => !ecartees.has(e));
+  const touchees = new Set(reste.map((e) => (typeof e.donnees?.serie_id === 'string' ? e.donnees.serie_id.toLowerCase() : '')));
+  return { ecritures: reste, aRecalculer: new Set([...ecartees].flatMap((e) => serieDe.get(e.id.toLowerCase()) ?? []).filter((serie) => !touchees.has(serie))) };
+}
+
+/** Fermes de ces séries, parmi celles de l'utilisateur : à verrouiller avant de recalculer. */
+export async function fermesDesSeries(tx: TransactionDb, series: ReadonlySet<string>, fermes: ReadonlySet<string>): Promise<readonly string[]> {
+  if (series.size === 0) return [];
+  const r = await tx.execute<{ ferme_id: string }>(sql`SELECT DISTINCT ferme_id::text AS ferme_id FROM serie WHERE id = ANY(${sql.param([...series])}::uuid[]) AND ferme_id = ANY(${sql.param([...fermes])}::uuid[])`);
+  return r.rows.map((l) => l.ferme_id);
 }
 
 /** Une occupation dont les dates réelles viennent de changer ; `avant` : texte JSON de la ligne d'avant. */

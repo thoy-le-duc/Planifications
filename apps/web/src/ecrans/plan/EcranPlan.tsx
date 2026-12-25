@@ -47,6 +47,8 @@ import {
   type SemainePlan,
   type SorteConflit,
 } from './calculs.ts';
+import type { ArrachageNote as NoteFaite } from './arrachage-serie.ts';
+import type { ProprietesPlantationJamaisNotee } from './PlantationJamaisNotee.tsx';
 import { barreAMarquer, culturesFinies, type CultureFinie } from './finies.ts';
 import { alerteRetard, attribuerPlaces, surtitreZone, zonesDuPlan, type AlerteRetard, type ZoneDuPlan } from './zones.ts';
 import { debutPourInstantane, garderInstantanePlan, lireFermeMontree, lireInstantanePlan, stockageParDefaut, type StockageInstantane } from './instantane.ts';
@@ -104,6 +106,8 @@ const ArrachageNote = lazy(() => import('./ArrachageNote.tsx').then((m) => ({ de
 const CulturesFinies = lazy(() => import('./CulturesFinies.tsx').then((m) => ({ default: m.CulturesFinies })));
 const SupprimerPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.SupprimerPlantation })));
 const GererPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.GererPlantation })));
+/** T157 : « Arraché ? » sur une culture que rien ne dit plantée. */
+const PlantationJamaisNotee = lazy(() => import('./PlantationJamaisNotee.tsx').then((m) => ({ default: m.PlantationJamaisNotee })));
 type ActionPlantation = 'corriger' | 'arracher' | 'annuler-arrachage' | 'dater-arrachage';
 
 /** Appui long sur une case vide (T12) : durée, et déplacement toléré du doigt. */
@@ -573,9 +577,7 @@ function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifie
         <p data-testid="encore-occupee" className="plan-encore">
           <strong>Planche peut-être encore occupée</strong>
           <span>
-            {barre.arracheeLe === undefined
-              ? `La fin prévue est passée et aucun arrachage n’est noté. ${barre.serieId !== null && arrachage !== null ? 'Si la planche est vide, touchez «\u00a0Arraché\u00a0?\u00a0».' : ''}`
-              : 'Une récolte est notée après l’arrachage : corrigez la date de l’un ou de l’autre.'}
+            {`La fin prévue est passée, et aucun arrachage ne libère la planche. ${barre.serieId !== null && arrachage !== null ? 'Si elle est vide, touchez «\u00a0Arraché\u00a0?\u00a0».' : ''}`}
           </span>
         </p>
       )}
@@ -1185,29 +1187,41 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const ouvrirPlantation = useCallback(() => {
     setPlantation(true);
   }, []);
+  /** T157 : ce qu'un geste d'arrachage a fait : annulable, ou seulement dit. */
+  const direNote = useCallback((note: NoteFaite | null, dejaNote: string) => {
+    if (note === null) setEchecAnnulation({ titre: 'Déjà noté', texte: dejaNote });
+    else if (note.rienDeNouveau === true) setEchecAnnulation({ titre: note.titre, texte: note.texte });
+    else {
+      setEchecAnnulation(null);
+      numeroAnnulable.current++;
+      setAnnulable({ ...note, numero: numeroAnnulable.current });
+    }
+  }, []);
+  /** T157 : culture finie que rien ne dit plantée : « Arraché ? » demande d'abord. */
+  const [jamaisNotee, setJamaisNotee] = useState<ProprietesPlantationJamaisNotee['culture'] | null>(null);
   /** T157 : « Arraché ? » : un tap, daté du jour, dix secondes pour annuler ; la date se corrige ensuite dans le détail. */
   const arracher = useCallback(
     (p: { readonly serieId: string; readonly plancheId: string; readonly code: string; readonly libelle: string }) => {
       if (porte === null) return;
       setEchecAnnulation(null);
-      import('./arrachage-serie.ts')
-        .then((m) => m.arracherPlanche(porte, fermeId, aujourdhui(), p))
-        .then(
-          (note) => {
-            if (note === null) setEchecAnnulation({ titre: 'Déjà noté', texte: `${p.libelle} · ${p.code} : l’arrachage était déjà noté.` });
-            else {
-              numeroAnnulable.current++;
-              setAnnulable({ ...note, numero: numeroAnnulable.current });
-            }
-          },
-          (erreur: unknown) => {
-            console.error('Arrachage non noté', erreur);
-            setEchecAnnulation({ titre: 'Rien n’a été noté', texte: `${p.libelle} · ${p.code} : réessayez.` });
-          },
-        );
+      // Finie d'après le plan, et rien de rangé qui la dise plantée : le journal tranche, sinon la question se pose.
+      const ligne = plan?.lignes.find((l) => l.id === p.plancheId);
+      const barre = ligne?.sorte !== 'emplacement' ? undefined : [...ligne.barres, ligne.encore, ...(ligne.encoreAussi ?? [])].find((b) => b?.serieId === p.serieId);
+      const douteuse = barre?.aVerifier === true && barre.etat === 'prevu' && barre.au !== null ? { ...p, du: barre.du, fin: barre.au } : null;
+      const agir = async (): Promise<void> => {
+        if (douteuse !== null && (await (await import('./finies-journal.ts')).jamaisPlantee(porte, fermeId, p.serieId, p.plancheId))) setJamaisNotee(douteuse);
+        else direNote(await (await import('./arrachage-serie.ts')).arracherPlanche(porte, fermeId, aujourdhui(), p), `${p.libelle} · ${p.code} : l’arrachage était déjà noté.`);
+      };
+      agir().catch((erreur: unknown) => {
+        console.error('Arrachage non noté', erreur);
+        setEchecAnnulation({ titre: 'Rien n’a été noté', texte: `${p.libelle} · ${p.code} : réessayez.` });
+      });
     },
-    [porte, fermeId, aujourdhui],
+    [porte, fermeId, aujourdhui, plan, direNote],
   );
+  const fermerJamaisNotee = useCallback(() => {
+    setJamaisNotee(null);
+  }, []);
   const ouvrirFinies = useCallback(() => {
     setListeFinies(true);
   }, []);
@@ -1636,12 +1650,23 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
               zoneId={zonesPlan?.zones[zoneActive]?.id ?? null}
               surNote={(note) => {
                 fermerFinies();
-                if (note === null) setEchecAnnulation({ titre: 'Déjà noté', texte: 'Ces arrachages l’étaient déjà. Une récolte notée après ? Touchez la culture pour corriger la date.' });
-                else {
-                  setEchecAnnulation(null);
-                  numeroAnnulable.current++;
-                  setAnnulable({ ...note, numero: numeroAnnulable.current });
-                }
+                direNote(note, 'Ces arrachages l’étaient déjà. Une récolte notée après ? Touchez la culture pour corriger la date.');
+              }}
+            />
+          </Suspense>
+        </Feuille>
+      )}
+      {jamaisNotee !== null && porte !== null && (
+        <Feuille titre="Plantation jamais notée" surFermer={fermerJamaisNotee}>
+          <Suspense fallback={null}>
+            <PlantationJamaisNotee
+              porte={porte}
+              fermeId={fermeId}
+              aujourdhui={aujourdhui()}
+              culture={jamaisNotee}
+              surNote={(note) => {
+                fermerJamaisNotee();
+                direNote(note, `${jamaisNotee.libelle} · ${jamaisNotee.code} : une saisie vient d’être notée ailleurs.`);
               }}
             />
           </Suspense>

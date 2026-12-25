@@ -71,9 +71,11 @@ export function ArrachageNote({ porte, fermeId, aujourdhui, serieId, plancheId, 
   if (date === null) return note?.doute === true ? <p className="plan-arrachage">Un arrachage est noté sans dire quelles planches : celle-ci compte encore comme occupée.</p> : null;
   return (
     <div className="plan-arrachage" data-saisie-en-cours={occupe ? 'oui' : undefined}>
-      {montree === null && (
+      {montree === null && note !== null && (
         <p>
-          Arrachage noté le {jourDit(date, aujourdhui)}, mais une récolte ou une mise en place est notée après : la planche compte encore comme occupée. Corrigez la date si besoin.
+          {note.doute
+            ? `Arrachage noté le ${jourDit(date, aujourdhui)}, mais une récolte ou une mise en place est notée après : la planche compte encore comme occupée. Corrigez la date si besoin.`
+            : `Arrachage déjà noté le ${jourDit(date, aujourdhui)}. Touchez « Arraché ? » pour libérer la planche.`}
         </p>
       )}
       <label htmlFor={id}>Date de l’arrachage</label>

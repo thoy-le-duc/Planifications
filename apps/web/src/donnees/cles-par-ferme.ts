@@ -21,6 +21,7 @@ export const CLES_CONNUES: Readonly<Record<string, 'ferme' | 'compte' | 'apparei
   'planif:import:': 'ferme',
   'planif.demarrer.replie.': 'ferme',
   'planif.dictee.attente': 'ferme',
+  'planif.arrachages.': 'ferme',
   // Un identifiant de ferme au plus, jamais une donnée ; le choix revient avec l'adhésion (T11).
   'planif.ferme-active.': 'compte',
   'planif.ferme-montree.': 'compte',

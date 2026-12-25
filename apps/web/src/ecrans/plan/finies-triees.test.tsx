@@ -189,7 +189,7 @@ describe('T157 : arrachage noté avant T157', () => {
     const p = { serieId: SERIE_LAITUE, plancheId: P2, code: 'T2-P02', libelle: 'Batavia' };
     const note = await arracherPlanche(porte(), FERME, JOUR, p);
     expect(note?.titre).toBe('Déjà noté le 1er juin : planche libérée');
-    expect(note?.annuler).toBeNull();
+    expect(note?.rienDeNouveau).toBe(true);
     expect(occupation(OCCUPATION_LAITUE)?.reel_au).toBe('2027-06-01');
     expect(arrachages()).toHaveLength(1);
     expect(await arracherPlanche(porte(), FERME, JOUR, p)).toBeNull();

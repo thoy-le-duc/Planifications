@@ -38,9 +38,13 @@ export function culturesFinies(lignes: readonly LignePlan[]): readonly CultureFi
   return [...parCle.values()];
 }
 
-/** La barre qui porte la marque « peut-être encore là » : la dernière culture commencée de la planche, si elle est à vérifier. */
+/**
+ * La barre qui porte la marque « peut-être encore là » : la dernière culture notée en place, si elle est à vérifier ; sinon
+ * la dernière prévue après elle.
+ */
 export function barreAMarquer(ligne: LigneEmplacementPlan): BarrePlan | null {
-  let derniere: BarrePlan | null = null;
-  for (const b of ligne.barres) if ((b.etat === 'reel' || b.aVerifier === true) && (derniere === null || b.du >= derniere.du)) derniere = b;
-  return derniere?.aVerifier === true ? derniere : null;
+  const derniere = (barres: readonly BarrePlan[]): BarrePlan | null => barres.reduce<BarrePlan | null>((d, b) => (d === null || b.du >= d.du ? b : d), null);
+  const plantee = derniere(ligne.barres.filter((b) => b.etat === 'reel'));
+  if (plantee?.aVerifier === true) return plantee;
+  return derniere(ligne.barres.filter((b) => b.aVerifier === true && (plantee === null || b.du >= plantee.du)));
 }
