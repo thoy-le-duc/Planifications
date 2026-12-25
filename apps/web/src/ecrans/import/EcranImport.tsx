@@ -8,7 +8,7 @@
  * se charge au dépôt d'un .xlsx seulement. Rien n'est écrit avant « Importer » ; l'import s'écrit
  * en lots d'au plus 500 écritures (un envoi chacun), annulable depuis « Imports récents ».
  */
-import { memo, startTransition, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactElement } from 'react';
+import { memo, startTransition, useEffect, useId, useMemo, useRef, useState, type Dispatch, type DragEvent, type ReactElement, type SetStateAction } from 'react';
 import {
   CHAMPS_IMPORT,
   creerModele,
@@ -59,6 +59,8 @@ const TYPES: readonly { readonly valeur: TypeContenu; readonly libelle: string; 
 const ZONE_PROPOSEE = 'Ma ferme';
 /** Colonnes dessinées par tranche à l'étape 3. */
 const TRANCHE_COLONNES = 6;
+/** Valeurs à rapprocher dessinées par tranche à l'étape 4 (chaque ligne porte toutes les cultures, T139). */
+const TRANCHE_DECISIONS = 6;
 const CROIX = 'M18 6 6 18M6 6l12 12';
 const CHEVRON = 'M15 18l-6-6 6-6';
 
@@ -136,6 +138,22 @@ export function EcranImport({ porte, fermeId, surFermer, maintenant = maintenant
       clearTimeout(minuterie);
     };
   }, [toutesVisibles, colonnesVisibles]);
+
+  // Étape 4 : les valeurs aussi (T139).
+  const [decisionsVisibles, setDecisionsVisibles] = useState(TRANCHE_DECISIONS);
+  const toutesDecisionsVisibles = etape !== 'valeurs' || decisionsVisibles >= decisions.length;
+  useEffect(() => {
+    if (toutesDecisionsVisibles) return undefined;
+    const minuterie = setTimeout(() => {
+      setDecisionsVisibles((n) => n + TRANCHE_DECISIONS);
+    }, 0);
+    return () => {
+      clearTimeout(minuterie);
+    };
+  }, [toutesDecisionsVisibles, decisionsVisibles]);
+  /** Listes proposées, triées une fois par lecture de la base (pas à chaque tranche). */
+  const especesTriees = useMemo(() => trierParNom(contexte?.especes ?? []), [contexte]);
+  const famillesTriees = useMemo(() => trierParNom(contexte?.familles ?? []), [contexte]);
 
   // T14e : refus du serveur (non archivés), en direct. Un refus d'annulation est noté sur
   // l'import (historique) ; tant que la liste n'est pas lue, le refus noté reste montré.
@@ -366,6 +384,8 @@ export function EcranImport({ porte, fermeId, surFermer, maintenant = maintenant
         }
         setDecisions(r.decisions);
         setChoixPris(nouveaux);
+        // Déjà sur les valeurs : la liste affichée reste en place.
+        if (etape !== 'valeurs') setDecisionsVisibles(TRANCHE_DECISIONS);
         setEtape('valeurs');
         return;
       }
@@ -463,7 +483,10 @@ export function EcranImport({ porte, fermeId, surFermer, maintenant = maintenant
     if (etape === 'type') recommencer();
     else if (etape === 'colonnes') setEtape('type');
     else if (etape === 'valeurs') setEtape('colonnes');
-    else if (etape === 'apercu') setEtape(decisions.length > 0 ? 'valeurs' : 'colonnes');
+    else if (etape === 'apercu') {
+      setDecisionsVisibles(TRANCHE_DECISIONS);
+      setEtape(decisions.length > 0 ? 'valeurs' : 'colonnes');
+    }
   }
 
   const valeursCompletes = decisions.every((d) => {
@@ -488,7 +511,7 @@ export function EcranImport({ porte, fermeId, surFermer, maintenant = maintenant
     };
     aideContinuer = 'Rien n’est écrit avant « Importer ». Correspondance gardée pour le prochain fichier.';
   } else if (etape === 'valeurs') {
-    continuerActif = !occupe && valeursCompletes;
+    continuerActif = !occupe && valeursCompletes && toutesDecisionsVisibles;
     surContinuer = () => void preparer(decisions, choixPris, false);
     aideContinuer = valeursCompletes ? 'Vos choix sont gardés pour le prochain fichier.' : 'Choisissez une culture pour chaque valeur (et, pour une culture créée, sa catégorie, si elle est pérenne et son unité).';
   }
@@ -743,54 +766,19 @@ export function EcranImport({ porte, fermeId, surFermer, maintenant = maintenant
                 {decisions.length === 1 ? '1 valeur à rapprocher' : `${enFrancais(decisions.length)} valeurs à rapprocher`} de votre bibliothèque.
               </p>
               <ul className="imp-liste">
-                {decisions.map((d) => {
+                {decisions.slice(0, decisionsVisibles).map((d) => {
                   const k = cleDecision(d.champ, d.valeur);
-                  const liste = d.champ === 'espece' ? (contexte?.especes ?? []) : (contexte?.familles ?? []);
-                  const tries = [...liste].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-                  const proposes = new Set(d.propositions.map((p) => p.id));
                   return (
-                    <li key={k} data-testid="decision-valeur" data-champ={d.champ} data-valeur={d.valeur} className="imp-carte imp-decision">
-                      <span className="imp-colonne-source">
-                        <span className="imp-code">{d.valeur}</span>
-                        <span className="imp-exemples">
-                          {d.lignes === 1 ? '1 ligne' : `${enFrancais(d.lignes)} lignes`}
-                          {d.propositions[0] !== undefined ? ` · proposé : ${d.propositions[0].nom}` : ' · aucune proposition'}
-                        </span>
-                      </span>
-                      <select
-                        aria-label={`${d.champ === 'espece' ? 'Culture' : 'Famille'} pour « ${d.valeur} »`}
-                        className="imp-champ imp-liste-deroulante"
-                        value={choixPris[k] ?? ''}
-                        onChange={(e) => {
-                          const v = e.currentTarget.value;
-                          setChoixPris((p) => ({ ...p, [k]: v }));
-                        }}
-                      >
-                        <option value="">À choisir</option>
-                        {d.propositions.map((p) => (
-                          <option key={`p-${p.id}`} value={p.id}>
-                            {p.nom} (proposé)
-                          </option>
-                        ))}
-                        {tries
-                          .filter((x) => !proposes.has(x.id))
-                          .map((x) => (
-                            <option key={x.id} value={x.id}>
-                              {x.nom}
-                            </option>
-                          ))}
-                        <option value="nouvelle">Créer « {d.valeur} »</option>
-                      </select>
-                      {d.champ === 'espece' && choixPris[k] === 'nouvelle' && (
-                        <AttributsCulture
-                          nom={d.valeur}
-                          saisie={attributs[k] ?? SAISIE_VIDE}
-                          surChange={(a) => {
-                            setAttributs((p) => ({ ...p, [k]: a }));
-                          }}
-                        />
-                      )}
-                    </li>
+                    <LigneDecisionMemo
+                      key={k}
+                      cle={k}
+                      decision={d}
+                      liste={d.champ === 'espece' ? especesTriees : famillesTriees}
+                      choix={choixPris[k] ?? ''}
+                      saisie={attributs[k] ?? SAISIE_VIDE}
+                      surChoix={setChoixPris}
+                      surAttributs={setAttributs}
+                    />
                   );
                 })}
               </ul>
@@ -868,6 +856,69 @@ function attributsComplets(a: SaisieAttributs | undefined): AttributsEspece | nu
   if (categorie === undefined || unite === undefined || (a?.perenne !== 'oui' && a?.perenne !== 'non')) return null;
   return { categorie, perenne: a.perenne === 'oui' ? 1 : 0, uniteRecolte: unite };
 }
+
+const trierParNom = <T extends { readonly nom: string }>(liste: readonly T[]): T[] => [...liste].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+
+interface ProprietesLigneDecision {
+  readonly cle: string;
+  readonly decision: DecisionAffichee;
+  readonly liste: readonly { readonly id: string; readonly nom: string }[];
+  readonly choix: string;
+  readonly saisie: SaisieAttributs;
+  readonly surChoix: Dispatch<SetStateAction<Readonly<Record<string, string>>>>;
+  readonly surAttributs: Dispatch<SetStateAction<Readonly<Record<string, SaisieAttributs>>>>;
+}
+
+/** Une valeur à rapprocher ; redessinée seulement quand elle change (pas à chaque tranche). */
+function LigneDecision({ cle, decision: d, liste, choix, saisie, surChoix, surAttributs }: ProprietesLigneDecision): ReactElement {
+  const proposes = new Set(d.propositions.map((p) => p.id));
+  return (
+    <li data-testid="decision-valeur" data-champ={d.champ} data-valeur={d.valeur} className="imp-carte imp-decision">
+      <span className="imp-colonne-source">
+        <span className="imp-code">{d.valeur}</span>
+        <span className="imp-exemples">
+          {d.lignes === 1 ? '1 ligne' : `${enFrancais(d.lignes)} lignes`}
+          {d.propositions[0] !== undefined ? ` · proposé : ${d.propositions[0].nom}` : ' · aucune proposition'}
+        </span>
+      </span>
+      <select
+        aria-label={`${d.champ === 'espece' ? 'Culture' : 'Famille'} pour « ${d.valeur} »`}
+        className="imp-champ imp-liste-deroulante"
+        value={choix}
+        onChange={(e) => {
+          const v = e.currentTarget.value;
+          surChoix((p) => ({ ...p, [cle]: v }));
+        }}
+      >
+        <option value="">À choisir</option>
+        {d.propositions.map((p) => (
+          <option key={`p-${p.id}`} value={p.id}>
+            {p.nom} (proposé)
+          </option>
+        ))}
+        {liste
+          .filter((x) => !proposes.has(x.id))
+          .map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.nom}
+            </option>
+          ))}
+        <option value="nouvelle">Créer « {d.valeur} »</option>
+      </select>
+      {d.champ === 'espece' && choix === 'nouvelle' && (
+        <AttributsCulture
+          nom={d.valeur}
+          saisie={saisie}
+          surChange={(a) => {
+            surAttributs((p) => ({ ...p, [cle]: a }));
+          }}
+        />
+      )}
+    </li>
+  );
+}
+
+const LigneDecisionMemo = memo(LigneDecision);
 
 function AttributsCulture({ nom, saisie, surChange }: { readonly nom: string; readonly saisie: SaisieAttributs; readonly surChange: (a: SaisieAttributs) => void }): ReactElement {
   return (

@@ -362,9 +362,12 @@ select.imp-liste-deroulante {
 
 /* ── Étapes 3 et 4 : colonnes, valeurs ────────────────────────────────────────────────────── */
 
-/* Hors de l'écran, une ligne n'est ni mise en page ni peinte (téléphone lent, 20 colonnes). */
-.imp-colonne,
-.imp-decision,
+/*
+ * Hors de l'écran, une ligne de l'aperçu n'est ni mise en page ni peinte (téléphone lent).
+ * Jamais sur un bloc qui porte un champ de formulaire (étapes Colonnes et Valeurs, T139) : le
+ * remplissage automatique de Chrome vérifie chaque champ et mettrait alors toute la page en page
+ * une fois par ligne hors de l'écran, en une seule tâche (écran figé).
+ */
 .imp-ligne {
   content-visibility: auto;
   contain-intrinsic-size: auto 76px;
