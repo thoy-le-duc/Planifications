@@ -16,6 +16,7 @@ import { especesSansDoublon } from '@planif/core/plantation';
 import { requeteEspeces, requeteItineraires, requeteLargeurPlanche, requeteTypes } from './donnees.ts';
 import { ajouterType, EcritureRefusee, modifierType, nouvelId, ramener, supprimerType, type ContexteEcriture } from './ecritures.ts';
 import { CROIX, FormulaireItineraire, garderLeFocus, type DepartFormulaire, type SaisieAnnulable } from './FormulaireItineraire.tsx';
+import { DessinCulture } from '../../ui/DessinCulture.tsx';
 
 /** Marque de performance posée quand les listes de l'écran sont dessinées. */
 export const MARQUE_ITINERAIRES_AFFICHES = 'planif:itineraires-affiches';
@@ -466,6 +467,7 @@ export function EcranItineraires({ porte, fermeId, utilisateurId, surFermer, auj
                       <div key={espece.id} data-testid="culture-itineraires" data-espece={espece.id} className="itin-culture-groupe">
                         <div className="itin-culture-tete">
                           <h4>
+                            <DessinCulture espece={espece.nom} famille={espece.famille ?? null} />
                             {espece.nom}
                             <span>
                               {ferme.length + bibliotheque.length > 0 && `${String(ferme.length)} de la ferme · ${String(bibliotheque.length)} de la bibliothèque`}

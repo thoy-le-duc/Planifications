@@ -44,6 +44,8 @@ export interface EspeceLue {
   readonly profilCroissance?: string | null;
   /** T142 : se plante pour des années. */
   readonly perenne?: boolean;
+  /** T172 : nom de la famille botanique. */
+  readonly famille?: string | null;
 }
 
 export interface ItineraireLu {
@@ -107,7 +109,7 @@ export function versItineraire(l: Readonly<Record<string, unknown>>): Itineraire
 }
 
 export function versEspece(l: Readonly<Record<string, unknown>>): EspeceLue {
-  return { id: texte(l.id), nom: texte(l.nom), fermeId: texteOuNul(l.ferme_id), profilCroissance: texteOuNul(l.profil_croissance), perenne: l.perenne === 1 };
+  return { id: texte(l.id), nom: texte(l.nom), fermeId: texteOuNul(l.ferme_id), profilCroissance: texteOuNul(l.profil_croissance), perenne: l.perenne === 1, famille: texteOuNul(l.famille) };
 }
 
 /** Type lu, ou null si sa catégorie est inconnue (ligne d'une version future : ignorée). */

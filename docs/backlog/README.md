@@ -309,7 +309,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T159](T159-import-valeurs-rapides.md) | Import : cent cultures inconnues, la liste entière plus vite (suite de T139) | T139 | à faire |
 | [T161](T161-recolter-toute-culture-en-place.md) | Récolter : toute culture en place se choisit, la fin suit le retard | T157 | à faire |
 | [T162](T162-quantite-etonnante.md) | Récolte : une question quand la quantité étonne | T161 | à faire |
-| [T163](T163-brouillon-de-serie.md) | Ne plus perdre une série commencée | T157 | à faire |
+| [T163](T163-brouillon-de-serie.md) | Ne plus perdre une série commencée | T157 | fait |
 | [T174](T174-arrachages-finitions.md) | Arrachages et « Jamais plantée » : finitions — **critique** | T157 | à faire |
 | [T175](T175-premiere-proposition-voix.md) | La première phrase dictée répond plus vite | T143d, T157 | à faire |
 | [T164](T164-principes-design-planches.md) | Principes de design, et l'écran Planches refait | T157, T172 | à préciser (accord sur les maquettes) |
@@ -320,7 +320,8 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T169](T169-trois-niveaux-alerte.md) | Trois niveaux d'alerte : impossible, risqué, bon à savoir | T157, T162 | à faire |
 | [T170](T170-semaines-a-venir.md) | Les semaines à venir, et leurs heures | durées : Q69 | à faire |
 | [T171](T171-copier-une-saison.md) | Copier une saison, conflits et rotation annoncés — **critique** | T157, T167, T169 | à faire |
-| [T172](T172-dessins-des-cultures.md) | Un dessin par culture | — | à faire |
+| [T172](T172-dessins-des-cultures.md) | Un dessin par culture | — | fait (règles 1, 2, 5, 7 ; règles 3 et 4 : T172b ; règle 6 après T161) |
+| [T172b](T172b-dessin-par-variete.md) | Le dessin de ta variété, et de tes propres espèces — **critique** | T172 | à faire |
 | [T173](T173-photos.md) | Tes photos : une par variété, puis observations et suivi — **critique** | T143d, T172 | à préciser (Q70, à découper) |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 
