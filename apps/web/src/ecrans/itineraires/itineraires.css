@@ -1265,6 +1265,8 @@ select.itin-liste {
   min-width: 0;
 }
 
-.itin-culture img {
-  align-self: flex-start;
+.itin-culture-nom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }

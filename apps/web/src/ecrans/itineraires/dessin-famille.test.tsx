@@ -58,7 +58,7 @@ describe('T172 : la famille arrivée après l’espèce', () => {
   it('le dessin passe de la pousse à la fleur de la famille', async () => {
     const p = porte();
     await act(async () => {
-      racine.render(createElement(EcranItineraires as (x: object) => ReactElement, { porte: p, fermeId: FERME, utilisateurId: UTILISATEUR, surFermer: () => undefined, aujourdhui: () => AUJOURDHUI, maintenant: () => MAINTENANT }));
+      racine.render(createElement(EcranItineraires as unknown as (x: object) => ReactElement, { porte: p, fermeId: FERME, utilisateurId: UTILISATEUR, surFermer: () => undefined, aujourdhui: () => AUJOURDHUI, maintenant: () => MAINTENANT }));
       await Promise.resolve();
     });
     await attendre(() => dessin() === '/cultures/pousse.svg', 'Pâtisson sans famille : la pousse');

@@ -763,9 +763,11 @@ export function FormulaireItineraire({ depart, especes, types, largeurPlancheCm,
               </div>
             ) : (
               <p data-testid="culture-itineraire" className="itin-culture">
-                <DessinCulture espece={nomEspece} famille={especeChoisie?.famille ?? null} />
                 <span className="itin-etiquette">Culture</span>
-                <strong>{nomEspece}</strong>
+                <span className="itin-culture-nom">
+                  <DessinCulture espece={nomEspece} famille={especeChoisie?.famille ?? null} />
+                  <strong>{nomEspece}</strong>
+                </span>
               </p>
             )}
           </section>
