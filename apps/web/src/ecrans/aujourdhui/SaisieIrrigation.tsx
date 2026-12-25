@@ -16,18 +16,18 @@ import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import {
   ajouterJours,
   detailFertirrigation,
-  PLAFONDS_SAISIES,
-  validerRecetteFertirrigation,
   validerSaisie,
   volumeIrrigationM3,
   type DateCalendaire,
   type DetailIrrigation,
   type Id,
-  type RecetteFertirrigationEcrite,
 } from '@planif/core';
 import type { PorteDonnees, SaisieEvenement } from '@planif/sync';
+import { lireDuree, requeteNomsEngrais, requeteRecettes, requeteVannes, saisieIrrigation, texteDureeIrrigation, type RecetteLue, type VanneLue } from './irrigation-donnees.ts';
 import { useFocusDuDialogue } from './dialogue.ts';
 import './irrigation.css';
+
+export { texteDureeIrrigation } from './irrigation-donnees.ts';
 
 export interface ProprietesSaisieIrrigation {
   readonly porte: PorteDonnees;
@@ -39,19 +39,6 @@ export interface ProprietesSaisieIrrigation {
   readonly aujourdhui?: () => string;
   /** T56 : ouverte par « Fertirrigation » : la première recette est choisie d'avance. */
   readonly fertirrigation?: boolean;
-}
-
-interface VanneLue {
-  readonly id: string;
-  readonly nom: string;
-  readonly debit: number | null;
-}
-
-interface RecetteLue {
-  readonly id: string;
-  readonly nom: string;
-  readonly archivee: boolean;
-  readonly recette: RecetteFertirrigationEcrite | null;
 }
 
 interface IrrigationDeLaVeille {
@@ -71,24 +58,6 @@ const deux = (n: number) => String(n).padStart(2, '0');
 function jourDuTelephone(): string {
   const d = new Date();
   return `${String(d.getFullYear())}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
-}
-
-/** « 20 min », « 1 h », « 1 h 30 ». */
-export function texteDureeIrrigation(minutes: number): string {
-  if (minutes < 60) return `${String(minutes)} min`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m === 0 ? `${String(h)} h` : `${String(h)} h ${deux(m)}`;
-}
-
-/** Durée tapée, en minutes entières de 1 à 24 h ; sinon le message à montrer. */
-function lireDuree(texte: string): { readonly ok: true; readonly minutes: number } | { readonly ok: false; readonly message: string } {
-  const t = texte.trim();
-  if (!/^\d+$/.test(t)) return { ok: false, message: 'Indiquez la durée en minutes entières (par exemple 20).' };
-  const minutes = Number(t);
-  if (minutes < 1) return { ok: false, message: 'La durée doit être d’au moins 1 minute.' };
-  if (minutes > PLAFONDS_SAISIES.irrigationMinutes) return { ok: false, message: 'La durée ne peut pas dépasser 24 h (1 440 min).' };
-  return { ok: true, minutes };
 }
 
 /** « 1,9 » ou « 1.9 » → 1.9 ; vide → null ; illisible → undefined. */
@@ -165,16 +134,7 @@ export function SaisieIrrigation({ porte, fermeId, vanneId = null, surFermer, au
   useEffect(
     () =>
       porte.surveiller<VanneLue>(
-        {
-          sql: 'SELECT id, nom, debit_litres_heure FROM secteur_irrigation WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY numero_vanne, id',
-          parametres: [fermeId],
-          tables: ['secteur_irrigation'],
-          convertir: (l) => ({
-            id: typeof l.id === 'string' ? l.id : '',
-            nom: typeof l.nom === 'string' ? l.nom : '',
-            debit: typeof l.debit_litres_heure === 'number' ? l.debit_litres_heure : null,
-          }),
-        },
+        requeteVannes(fermeId),
         (l) => {
           setVannes(l);
           // Sans vanne donnée (ou disparue), la première est proposée.
@@ -187,15 +147,7 @@ export function SaisieIrrigation({ porte, fermeId, vanneId = null, surFermer, au
   useEffect(
     () =>
       porte.surveiller<RecetteLue>(
-        {
-          sql: 'SELECT id, ferme_id, nom, taux_injection, engrais, ec_cible, ph_cible, supprime_le FROM recette_fertirrigation WHERE ferme_id = ? ORDER BY nom, id',
-          parametres: [fermeId],
-          tables: ['recette_fertirrigation'],
-          convertir: (l) => {
-            const r = validerRecetteFertirrigation({ ...l });
-            return { id: typeof l.id === 'string' ? l.id : '', nom: typeof l.nom === 'string' ? l.nom : '', archivee: l.supprime_le !== null && l.supprime_le !== undefined, recette: r.ok ? r.valeur : null };
-          },
-        },
+        requeteRecettes(fermeId),
         setRecettes,
       ),
     [porte, fermeId],
@@ -204,12 +156,7 @@ export function SaisieIrrigation({ porte, fermeId, vanneId = null, surFermer, au
   useEffect(
     () =>
       porte.surveiller<readonly [string, string]>(
-        {
-          sql: 'SELECT id, nom FROM produit_fertilisant WHERE ferme_id = ?',
-          parametres: [fermeId],
-          tables: ['produit_fertilisant'],
-          convertir: (l) => [String(l.id).toLowerCase(), typeof l.nom === 'string' ? l.nom : ''] as const,
-        },
+        requeteNomsEngrais(fermeId),
         (l) => {
           setNoms(new Map(l));
         },
@@ -261,17 +208,7 @@ export function SaisieIrrigation({ porte, fermeId, vanneId = null, surFermer, au
     return e.id;
   }
 
-  const saisieDe = (detail: DetailIrrigation, remplace: SaisieEvenement['remplaceEvenement']): SaisieEvenement => ({
-    type: 'irrigation',
-    date: aujourdhui() as DateCalendaire,
-    source: 'tap',
-    culture: null,
-    emplacementIds: [],
-    note: null,
-    photos: [],
-    remplaceEvenement: remplace,
-    detail,
-  });
+  const saisieDe = (detail: DetailIrrigation, remplace: SaisieEvenement['remplaceEvenement']): SaisieEvenement => saisieIrrigation(aujourdhui(), detail, remplace);
 
   async function noter(detail: DetailIrrigation): Promise<void> {
     if (enCours.current) return;

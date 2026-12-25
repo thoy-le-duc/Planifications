@@ -34,8 +34,43 @@ export function zoneEntendue(zone: string, phrase: string, zones: readonly strin
   return zones.filter((z) => dits.every((m) => motsLus(z).includes(m))).length === 1;
 }
 
+/** Les zones dites, la plus précise : « la serre E » dit « Serre à légumes E », pas « Serre ». */
+export function zonesEntendues(phrase: string, zones: readonly string[]): readonly string[] {
+  const dites = zones.filter((z) => zoneEntendue(z, phrase, zones)).map((nom) => ({ nom, mots: motsLus(nom) }));
+  return dites.filter((z) => !dites.some((x) => x.mots.length > z.mots.length && z.mots.every((m) => x.mots.includes(m)))).map((z) => z.nom);
+}
+
 /** « toutes les tomates », « partout » : tous les endroits où pousse la culture. */
 export const partoutDit = (phrase: string): boolean => motsDe(phrase).some((m) => ['partout', 'toutes', 'tous'].includes(m));
+
+/** Des repères de deux sortes, regroupés quand la même sorte se suit. */
+function enSuites<T>(reperes: readonly T[], sorteDe: (r: T) => string): readonly { readonly sorte: string; readonly reperes: readonly T[] }[] {
+  const suites: { readonly sorte: string; readonly reperes: T[] }[] = [];
+  for (const r of reperes) {
+    const sorte = sorteDe(r);
+    const derniere = suites.at(-1);
+    if (derniere?.sorte === sorte) derniere.reperes.push(r);
+    else suites.push({ sorte, reperes: [r] });
+  }
+  return suites;
+}
+
+/**
+ * T143d — la valeur de chaque nom, quand une valeur peut valoir pour plusieurs noms de suite (« la 12 et la 13, 20
+ * minutes », « la 12 20 minutes, la 14 30 minutes ») : son rang dans `valeurs`. Une seule valeur au milieu ne vaut que pour ceux d'avant ; au doute, null.
+ */
+export function apparier(noms: readonly number[], valeurs: readonly number[]): readonly (number | null)[] {
+  const suites = enSuites([...noms.map((ou, i) => ({ ou, nom: i })), ...valeurs.map((ou, i) => ({ ou, valeur: i }))].sort((a, b) => a.ou - b.ou), (r) => ('nom' in r ? 'nom' : 'valeur'));
+  const resultat: (number | null)[] = noms.map(() => null);
+  if (suites.some((s) => s.sorte === 'valeur' && s.reperes.length > 1)) return resultat;
+  for (let i = 0; i + 1 < suites.length; i += 2) {
+    const paire = [suites[i], suites[i + 1]].flatMap((s) => s?.reperes ?? []);
+    const valeur = paire.flatMap((r) => ('valeur' in r ? [r.valeur] : []))[0];
+    if (valeur !== undefined) for (const r of paire) if ('nom' in r) resultat[r.nom] = valeur;
+  }
+  // « 20 minutes la 12, 30 minutes la 13 et la 14 » va ; « 20 minutes la 12, 30 » laisse un reste : rien n'est sûr.
+  return suites.length > 2 && suites.length % 2 === 1 && suites[0]?.sorte === 'valeur' ? noms.map(() => null) : resultat;
+}
 
 /**
  * La dose dite pour chaque nom (produit, ou culture quand le produit est le même). Un nom et une dose qui se suivent
@@ -53,13 +88,7 @@ export function associerDoses(phrase: string, noms: readonly string[], produits:
     reperes.push({ ou, nom });
   }
   reperes.sort((a, b) => a.ou - b.ou);
-  const suites: { readonly sorte: 'nom' | 'dose'; readonly reperes: typeof reperes }[] = [];
-  for (const r of reperes) {
-    const sorte = r.nom === undefined ? 'dose' : 'nom';
-    const derniere = suites.at(-1);
-    if (derniere?.sorte === sorte) derniere.reperes.push(r);
-    else suites.push({ sorte, reperes: [r] });
-  }
+  const suites = enSuites(reperes, (r) => (r.nom === undefined ? 'dose' : 'nom'));
   const resultat: (QuantiteDite | null)[] = noms.map(() => null);
   for (let i = 0; i + 1 < suites.length; i += 2) {
     const [a, b] = [suites[i], suites[i + 1]];
@@ -85,12 +114,7 @@ export interface Mention {
  * suite de lieux touche le produit d'à côté ; rien (absent du résultat) quand tous les produits valent pour tous les lieux.
  */
 export function lieuxParProduit(mentions: readonly Mention[]): ReadonlyMap<string, readonly string[]> {
-  const suites: { readonly sorte: Mention['sorte']; readonly cles: string[] }[] = [];
-  for (const m of [...mentions].sort((a, b) => a.debut - b.debut)) {
-    const derniere = suites.at(-1);
-    if (derniere?.sorte === m.sorte) derniere.cles.push(m.cle);
-    else suites.push({ sorte: m.sorte, cles: [m.cle] });
-  }
+  const suites = enSuites([...mentions].sort((a, b) => a.debut - b.debut), (m) => m.sorte).map((s) => ({ sorte: s.sorte, cles: s.reperes.map((m) => m.cle) }));
   const produits = suites.filter((s) => s.sorte === 'produit');
   const lieux = suites.filter((s) => s.sorte === 'lieu');
   if (produits.length < 2 || lieux.length < 2) return new Map();

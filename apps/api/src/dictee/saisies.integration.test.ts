@@ -89,4 +89,35 @@ decrireAvecBase('T143b')('T143b : nouvelles saisies par la route de dictée', { 
     expect(r.corps.actions?.[0]).toMatchObject({ type: 'fait', tache: 'traitement', problemes: ['culture_manquante', 'emplacement_manquant'] });
     expect(r.corps.actions?.[0]).not.toHaveProperty('mots');
   });
+
+  // Un téléphone resté à T143b annonce 'saisies' et ne sait afficher que « traiter ».
+  const TERRAIN = [
+    { type: 'irriguer', vanne: '12', duree: 20 },
+    { type: 'fertiliser', zone: 'E1', produit: 'compost', dose: 2, doseUnite: 't' },
+    { type: 'abri', zone: 'E1', equipement: 'portes', actif: false },
+    { type: 'observer', zone: 'E1', nature: 'ravageur', note: 'pucerons' },
+  ];
+  it('téléphone de T143b (« saisies » sans « terrain ») : le traitement passe, le reste en lignes bloquées qu’il sait lire', async () => {
+    faux.repondre({ contenu: { actions: [TRAITER, ...TERRAIN] } });
+    const r = await dicter(['arracher', 'questions', 'saisies']);
+    expect(r.corps.actions?.map((a) => a.type)).toEqual(['traiter', 'fait', 'fait', 'fait', 'fait']);
+    expect(r.corps.actions?.slice(1).map((a) => a.tache)).toEqual(['irrigation', 'apport', 'état de serre', 'observation']);
+    for (const a of r.corps.actions?.slice(1) ?? []) {
+      expect(a.problemes).toEqual(['culture_manquante', 'emplacement_manquant']);
+      expect(a).not.toHaveProperty('mots');
+    }
+  });
+
+  it('téléphone à jour : les gestes de terrain et leurs mots', async () => {
+    faux.repondre({ contenu: { actions: TERRAIN } });
+    const r = await dicter(['arracher', 'questions', 'saisies', 'terrain']);
+    expect(r.corps.actions?.map((a) => a.type)).toEqual(['irriguer', 'fertiliser', 'abri', 'observer']);
+    expect(r.corps.actions?.[0]?.mots).toMatchObject({ vanne: '12', duree: 20, volume: null });
+  });
+
+  it('la consigne présente les gestes de terrain', async () => {
+    await dicter(['saisies', 'terrain']);
+    const consigne = (JSON.parse(faux.requetes[0]?.brut ?? '{}') as { messages: { content: string }[] }).messages[0]?.content ?? '';
+    for (const mot of ['"irriguer"', '"fertiliser"', '"abri"', '"observer"', '"vanne"', '"duree"', '"recette"', '"equipement"']) expect(consigne, mot).toContain(mot);
+  });
 });

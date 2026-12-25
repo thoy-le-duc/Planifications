@@ -10,7 +10,7 @@ import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { PorteDonnees } from '@planif/sync';
 import '../../parcellaire/parcellaire.css';
 import { avertissementVolume } from '../../ferme/fertilisation/avertissements.ts';
-import { ApportRefuse, ecrireApport, lirePlanches, lireProduits, type PlancheActive, type ProduitChoisissable } from './donnees.ts';
+import { ApportRefuse, categorieDe, ecrireApport, lirePlanches, lireProduits, type PlancheActive, type ProduitChoisissable } from './donnees.ts';
 
 export interface ProprietesSaisieFertilisation {
   readonly porte: PorteDonnees;
@@ -32,9 +32,6 @@ function lireQuantite(texte: string): number | null {
 function messageEchec(e: unknown): string {
   return e instanceof ApportRefuse ? `Apport refusé : ${e.message}` : 'L’apport n’a pas pu s’enregistrer sur ce téléphone. Réessayez ; si cela recommence, signalez-le.';
 }
-
-/** Amendement de fond (compté en t ou m³) ou fertilisation (kg, L). */
-const categorieDe = (unite: string): 'fertilisation' | 'amendement' => (unite === 't' || unite === 'm3' ? 'amendement' : 'fertilisation');
 
 function Pastille({ libelle, presse, surTap }: { readonly libelle: string; readonly presse: boolean; readonly surTap: () => void }): ReactElement {
   return (

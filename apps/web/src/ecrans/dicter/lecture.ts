@@ -8,6 +8,7 @@ import { lireTraitements, type TraitementsDar } from '../aujourdhui/dar.ts';
 import { lirePlantables, type DonneesPlantation } from '../plantation/donnees.ts';
 import { modeDe, objetJson, type Bibliotheque } from '../serie/calculs.ts';
 import { lireBibliotheque } from '../serie/donnees.ts';
+import { lireTerrain, type DonneesTerrain } from './terrain-donnees.ts';
 
 /** Une série du plan, avec ce qui en est déjà fait. */
 export interface SerieAuPlan {
@@ -35,7 +36,9 @@ export interface DonneesDictee {
   /** Tâches de la semaine et en retard (semainier). */
   readonly taches: readonly TacheJour[];
   readonly traitements: TraitementsDar;
-  /** T143b : seulement si un traitement est dicté. */
+  /** T143d : vannes, engrais, serres ; toujours lus : un nom de la ferme dit et repris nulle part se voit dans toute phrase. */
+  readonly terrain: DonneesTerrain | null;
+  /** T143b : les fiches, et les cultures des jours utiles. */
   readonly phyto: DonneesPhyto | null;
 }
 
@@ -48,8 +51,7 @@ export interface DonneesPhyto {
   readonly archives: readonly string[];
 }
 
-export async function lirePhyto(porte: PorteDonnees, fermeId: string, jours: readonly string[]): Promise<DonneesPhyto | null> {
-  if (jours.length === 0) return null;
+export async function lirePhyto(porte: PorteDonnees, fermeId: string, jours: readonly string[]): Promise<DonneesPhyto> {
   const [produits, archivees, ...cultures] = await Promise.all([
     lireProduitsUtilisables(porte, fermeId),
     porte.lire<{ readonly nom: string }>('SELECT nom_commercial AS nom FROM produit_phyto WHERE ferme_id = ? AND supprime_le IS NOT NULL ORDER BY nom_commercial, id', [fermeId]),
@@ -60,8 +62,8 @@ export async function lirePhyto(porte: PorteDonnees, fermeId: string, jours: rea
 
 const texte = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
-export async function lireDonnees(porte: PorteDonnees, fermeId: string, aujourdhui: string, jours: readonly string[] = []): Promise<DonneesDictee> {
-  const [bib, lignes, traitements, phyto] = await Promise.all([lireBibliotheque(porte, fermeId, aujourdhui), lireJournee(porte, fermeId, aujourdhui, new Date()), lireTraitements(porte, fermeId, aujourdhui), lirePhyto(porte, fermeId, jours)]);
+export async function lireDonnees(porte: PorteDonnees, fermeId: string, aujourdhui: string, jours: readonly string[] = [], avecTerrain: boolean | ReadonlySet<string> = true): Promise<DonneesDictee> {
+  const [bib, lignes, traitements, phyto, terrain] = await Promise.all([lireBibliotheque(porte, fermeId, aujourdhui), lireJournee(porte, fermeId, aujourdhui, new Date()), lireTraitements(porte, fermeId, aujourdhui), lirePhyto(porte, fermeId, jours), avecTerrain === false ? null : lireTerrain(porte, fermeId, aujourdhui, avecTerrain === true ? null : avecTerrain)]);
   const plantables = await lirePlantables(porte, fermeId, aujourdhui, bib);
   const journee = calculerJournee(lignes, aujourdhui);
 
@@ -101,5 +103,5 @@ export async function lireDonnees(porte: PorteDonnees, fermeId: string, aujourdh
       }),
     );
   }
-  return { bib, plantables, series, enPlace, taches: journee.taches, traitements, phyto };
+  return { bib, plantables, series, enPlace, taches: journee.taches, traitements, phyto, terrain };
 }

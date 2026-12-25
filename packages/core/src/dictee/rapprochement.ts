@@ -102,6 +102,13 @@ export function nomsNonRepris(phrase: string, repris: readonly string[], noms: r
   return [...trouves.values()].sort((a, b) => a.ou - b.ou).map((t) => t.nom);
 }
 
+/** Le nom est dit mot pour mot (pluriel et accents ignorés, jamais deux mots recollés : « flo raison » n'est pas « floraison »). */
+export function ditMotAMot(nom: string, phrase: string): boolean {
+  const voulus = motsDe(nom).map(singulier);
+  const dits = motsDe(phrase).map(singulier);
+  return voulus.length > 0 && dits.some((_, i) => voulus.every((m, k) => dits[i + k] === m));
+}
+
 /**
  * Ce que la phrase dit vraiment d'un texte rendu par le modèle : ses mots, tels qu'entendus. `entier` : tous s'y
  * trouvent à la lettre (pluriel toléré). '' : rien. Un mot approchant est rendu comme il est dit.

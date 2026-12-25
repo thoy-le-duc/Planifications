@@ -4,7 +4,7 @@
  * les règles du serveur (`validerSaisie`) avant d'être écrite. Le détail vient du cœur
  * (`detailApport`) : produit de la ferme désigné par son id, ou texte libre (sans bilan).
  */
-import { detailApport, validerSaisie, type DateCalendaire, type Id, type Quantite } from '@planif/core';
+import { detailApport, validerSaisie, type DateCalendaire, type Id, type Quantite, type SourceSaisie } from '@planif/core';
 import type { PorteDonnees, SaisieEvenement } from '@planif/sync';
 
 /** Écriture refusée avant l'envoi (règle du serveur), avec un message clair. */
@@ -47,12 +47,15 @@ export interface SaisieApport {
   readonly quantite: Quantite;
 }
 
-/** Écrit l'apport (une transaction) ; rend l'id de l'événement. */
-export async function ecrireApport(porte: PorteDonnees, s: SaisieApport): Promise<string> {
-  const saisie: SaisieEvenement = {
+/** Amendement de fond (compté en t ou m³) ou fertilisation (kg, L). */
+export const categorieDe = (unite: string): 'fertilisation' | 'amendement' => (unite === 't' || unite === 'm3' ? 'amendement' : 'fertilisation');
+
+/** L'événement d'un apport : le même au formulaire et à la voix (T143d, `source` 'voix'). */
+export function saisieApport(s: SaisieApport, source: SourceSaisie = 'tap'): SaisieEvenement {
+  return {
     type: 'intervention',
     date: s.date as DateCalendaire,
-    source: 'tap',
+    source,
     culture: null,
     emplacementIds: s.emplacementIds as Id<'Emplacement'>[],
     note: null,
@@ -60,7 +63,11 @@ export async function ecrireApport(porte: PorteDonnees, s: SaisieApport): Promis
     remplaceEvenement: null,
     detail: detailApport(s.categorie, s.produit, s.quantite),
   };
-  const e = porte.preparerSaisie(saisie);
+}
+
+/** Écrit l'apport (une transaction) ; rend l'id de l'événement. */
+export async function ecrireApport(porte: PorteDonnees, s: SaisieApport): Promise<string> {
+  const e = porte.preparerSaisie(saisieApport(s));
   const r = validerSaisie(e.ligne);
   if (!r.ok) throw new ApportRefuse(r.erreur.message);
   await porte.ecrireEnsemble([e.ordre]);

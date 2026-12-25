@@ -7,55 +7,17 @@
  * cœur (@planif/core/abris) ; rien ici ne les réécrit. Aucun réseau.
  */
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import { comparerAbris, equipementsDeZone, phraseEtat, validerEquipementsAbri, EQUIPEMENTS_ABRI, type EtatEquipement, type EvenementEtatAbri, type ZoneAbri } from '@planif/core/abris';
-import type { DateCalendaire, EquipementAbri, Id, TypeAbri } from '@planif/core';
-import type { PorteDonnees, SaisieEvenement } from '@planif/sync';
+import { phraseEtat, type EtatEquipement, type EvenementEtatAbri, type ZoneAbri } from '@planif/core/abris';
+import type { EquipementAbri, Id } from '@planif/core';
+import type { PorteDonnees } from '@planif/sync';
+import { requeteEtatsAbri, requeteZonesAbri, saisieEtatAbri, type DetailEtat } from './serres-donnees.ts';
 
-type L = Readonly<Record<string, unknown>>;
-const txt = (v: unknown): string => (typeof v === 'string' ? v : '');
-const TYPES_ABRI: readonly string[] = ['plein_champ', 'tunnel', 'serre', 'hors_sol'];
-const estEquipement = (v: unknown): v is EquipementAbri => typeof v === 'string' && (EQUIPEMENTS_ABRI as readonly string[]).includes(v);
-
-/** Une zone lue de la base locale (liste illisible : celle de son type d'abri, comme une liste nulle). */
-function zoneDeLigne(l: L): ZoneAbri {
-  const brute = l.equipements_abri;
-  const liste = brute === null || brute === undefined ? null : validerEquipementsAbri(brute);
-  const typeAbri = TYPES_ABRI.includes(txt(l.type_abri)) ? (txt(l.type_abri) as TypeAbri) : 'plein_champ';
-  return { id: txt(l.id), nom: txt(l.nom), typeAbri, equipementsAbri: liste?.ok === true ? liste.valeur : null };
-}
-
-/** Un changement d'état lu du journal local ; null si son détail est illisible. */
-function evenementDeLigne(l: L): EvenementEtatAbri | null {
-  const equipement = l.equipement;
-  const zoneId = txt(l.zone).toLowerCase();
-  if (!estEquipement(equipement) || zoneId === '') return null;
-  const sorte = l.remplace_sorte;
-  return {
-    id: txt(l.id),
-    zoneId,
-    equipement,
-    // json_extract rend 1 ou 0 pour un booléen JSON.
-    actif: l.actif === 1 || l.actif === true,
-    horodatage: txt(l.horodatage),
-    remplaceSorte: sorte === 'correction' || sorte === 'annulation' ? sorte : null,
-    remplaceEvenementId: typeof l.remplace_evenement_id === 'string' ? l.remplace_evenement_id : null,
-  };
-}
-
-/** Abris de LA ferme, non supprimés, qui déclarent au moins un équipement ; triés par nom. */
-export function abrisDeclares(zones: readonly ZoneAbri[]): ZoneAbri[] {
-  return zones.filter((z) => equipementsDeZone(z).length > 0).sort(comparerAbris);
-}
+export { abrisDeclares } from './serres-donnees.ts';
 
 /** Surveille les zones non supprimées de la ferme (avec leur liste d'équipements). */
 export function surveillerZonesAbri(porte: PorteDonnees, fermeId: string, rappel: (zones: ZoneAbri[]) => void): () => void {
   return porte.surveiller<ZoneAbri>(
-    {
-      sql: 'SELECT id, nom, type_abri, equipements_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL',
-      parametres: [fermeId],
-      tables: ['zone'],
-      convertir: zoneDeLigne,
-    },
+    requeteZonesAbri(fermeId),
     rappel,
   );
 }
@@ -63,14 +25,7 @@ export function surveillerZonesAbri(porte: PorteDonnees, fermeId: string, rappel
 /** Surveille les changements d'état des abris écrits dans LA ferme (chaînes comprises : le cœur juge ce qui est en vigueur). */
 export function surveillerEtatsAbri(porte: PorteDonnees, fermeId: string, rappel: (evenements: EvenementEtatAbri[]) => void): () => void {
   return porte.surveiller<EvenementEtatAbri | null>(
-    {
-      sql: `SELECT id, horodatage, remplace_sorte, remplace_evenement_id,
-                   json_extract(detail, '$.zoneId') AS zone, json_extract(detail, '$.equipement') AS equipement, json_extract(detail, '$.actif') AS actif
-            FROM evenement WHERE ferme_id = ? AND type = 'etat_abri' AND json_valid(detail)`,
-      parametres: [fermeId],
-      tables: ['evenement'],
-      convertir: evenementDeLigne,
-    },
+    requeteEtatsAbri(fermeId),
     (lignes) => {
       rappel(lignes.filter((e): e is EvenementEtatAbri => e !== null));
     },
@@ -96,11 +51,7 @@ export function jourDuTelephone(): string {
 export interface EtatEnregistre {
   readonly evenementId: string;
   readonly phrase: string;
-  readonly detail: { readonly zoneId: string; readonly equipement: EquipementAbri; readonly actif: boolean };
-}
-
-function saisie(date: string, detail: EtatEnregistre['detail'], remplace: SaisieEvenement['remplaceEvenement']): SaisieEvenement {
-  return { type: 'etat_abri', date: date as DateCalendaire, source: 'tap', culture: null, emplacementIds: [], note: null, photos: [], remplaceEvenement: remplace, detail: { ...detail, zoneId: detail.zoneId as Id<'Zone'> } };
+  readonly detail: DetailEtat;
 }
 
 /**
@@ -143,7 +94,7 @@ export function useChangerEtat(porte: PorteDonnees, aujourdhui: () => string) {
     (zone: ZoneAbri, equipement: EquipementAbri, etat: EtatEquipement | null) =>
       ecrire(async () => {
         const detail = { zoneId: zone.id, equipement, actif: etat === null ? true : !etat.actif };
-        const id = await porte.saisirEvenement(saisie(aujourdhui(), detail, null));
+        const id = await porte.saisirEvenement(saisieEtatAbri(aujourdhui(), detail, null));
         if (monte.current) setEnregistre({ evenementId: id, phrase: `${zone.nom} : ${phraseEtat(equipement, detail.actif)}`, detail });
       }),
     [ecrire, porte, aujourdhui],
@@ -153,7 +104,7 @@ export function useChangerEtat(porte: PorteDonnees, aujourdhui: () => string) {
     () =>
       ecrire(async () => {
         if (enregistre === null) return;
-        await porte.saisirEvenement(saisie(aujourdhui(), enregistre.detail, { sorte: 'annulation', evenementId: enregistre.evenementId as Id<'Evenement'> }));
+        await porte.saisirEvenement(saisieEtatAbri(aujourdhui(), enregistre.detail, { sorte: 'annulation', evenementId: enregistre.evenementId as Id<'Evenement'> }));
         if (monte.current) setEnregistre(null);
       }),
     [ecrire, porte, aujourdhui, enregistre],
