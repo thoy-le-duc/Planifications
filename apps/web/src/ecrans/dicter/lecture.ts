@@ -44,12 +44,18 @@ export interface DonneesPhyto {
   /** Cultures en place, par jour de traitement. */
   readonly cultures: ReadonlyMap<string, readonly CultureTraitable[]>;
   readonly produits: readonly ProduitUtilisable[];
+  /** Noms des fiches archivées de la ferme : un nom dit en partie peut parler d'elles. */
+  readonly archives: readonly string[];
 }
 
 export async function lirePhyto(porte: PorteDonnees, fermeId: string, jours: readonly string[]): Promise<DonneesPhyto | null> {
   if (jours.length === 0) return null;
-  const [produits, ...cultures] = await Promise.all([lireProduitsUtilisables(porte, fermeId), ...jours.map(async (jour) => [jour, await lireCulturesEnPlace(porte, fermeId, jour)] as const)]);
-  return { cultures: new Map(cultures), produits };
+  const [produits, archivees, ...cultures] = await Promise.all([
+    lireProduitsUtilisables(porte, fermeId),
+    porte.lire<{ readonly nom: string }>('SELECT nom_commercial AS nom FROM produit_phyto WHERE ferme_id = ? AND supprime_le IS NOT NULL ORDER BY nom_commercial, id', [fermeId]),
+    ...jours.map(async (jour) => [jour, await lireCulturesEnPlace(porte, fermeId, jour)] as const),
+  ]);
+  return { cultures: new Map(cultures), produits, archives: archivees.map((a) => a.nom) };
 }
 
 const texte = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);

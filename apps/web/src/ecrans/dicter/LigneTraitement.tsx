@@ -10,6 +10,7 @@ import type { Partage, Repartition, TraitementLigne, TraitementMontre } from './
 export interface GestesTraitement {
   readonly surCulture: (cibleId: string) => void;
   readonly surAutreCulture: () => void;
+  readonly surZone: (zoneId: string) => void;
   readonly surFiche: () => void;
   readonly surReessayerEphy: () => void;
 }
@@ -72,6 +73,33 @@ export function ChampsTraitement({ ligne, lu, ouverte, bloqueeCulture, surChange
   );
   return (
     <div className="dicter-traitement">
+      {lu.aConfirmer !== null && (
+        <div className="dicter-choix dicter-champ-large">
+          <button
+            type="button"
+            onClick={() => {
+              change({ cultureAConfirmer: false });
+            }}
+          >
+            Oui, {lu.aConfirmer}
+          </button>
+        </div>
+      )}
+      {lu.zones.length > 0 && (
+        <div className="dicter-choix dicter-champ-large" role="group" aria-label="Zone traitée">
+          {lu.zones.map((z) => (
+            <button
+              key={z.cle}
+              type="button"
+              onClick={() => {
+                gestes.surZone(z.cle);
+              }}
+            >
+              {z.libelle}
+            </button>
+          ))}
+        </div>
+      )}
       {(ouverte || bloqueeCulture) && liste('Culture traitée', lu.culture?.cibleId ?? '', lu.cultures, (v) => {
         if (v !== '') gestes.surCulture(v);
       })}

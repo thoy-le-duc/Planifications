@@ -13,10 +13,12 @@ export interface QuantiteDite {
   readonly unite: string;
   /** « dans 300 litres » : l'eau de la bouillie, pas une dose. */
   readonly dans?: true;
+  /** Où la phrase la dit. */
+  readonly debut: number;
 }
 
 /** La phrase sans accents ni majuscules, lettre pour lettre : les positions restent celles de l'original. */
-const plate = (t: string): string => Array.from(t, (c) => (c === '’' ? "'" : c === '\u00a0' || c === '\u202f' ? ' ' : c.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().padEnd(c.length, ' ').slice(0, c.length))).join('');
+export const plate = (t: string): string => Array.from(t, (c) => (c === '’' ? "'" : c === '\u00a0' || c === '\u202f' ? ' ' : c.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().padEnd(c.length, ' ').slice(0, c.length))).join('');
 
 /** Mesures : écriture retenue, façons de la dire, et sa valeur dans l'unité de base de sa grandeur. */
 const MESURES: readonly { readonly nom: string; readonly dite: string; readonly grandeur: 'masse' | 'volume' | 'surface' | 'part'; readonly base: number }[] = [
@@ -108,6 +110,7 @@ export function quantitesDites(phrase: string, noms: readonly string[] = []): re
     const debut = m.index;
     const fin = debut + (parDit || den === undefined || g.pour !== undefined ? m[0].length : m[0].length - den.length);
     return [{
+      debut,
       texte: phrase.slice(debut, fin).trim(),
       valeur: suite === null || douteux ? null : Number((entier + suite).toFixed(9)),
       // « 20 grammes pour 10 litres » : ni 20 g, ni 20 g/L ; l'unité est demandée.

@@ -11,6 +11,7 @@ import type { ActionModele, ActionProposee, ContexteDictee, FermeDictee, MotsDit
 
 export { cleNom, designes, motsDe } from './noms.ts';
 export { lundiApres } from './dates.ts';
+export { associerDoses, partoutDit, zoneEntendue } from './ecoute.ts';
 export { entendu, estGenerique, nomsNonRepris, partiesProduit, produitsNonRepris, quantitesNonReprises, rapprocherNom, type Rapprochement } from './rapprochement.ts';
 export { dosesSansUnite, estSurface, memeQuantite, planchesDansPhrase, quantitesDites, uniteDite, type PlancheDansPhrase, type QuantiteDite } from './quantites.ts';
 export { PROBLEMES_CHOIX, porte, repartir, sorteGroupe, type CultureArrachee, type SorteGroupe } from './plantations.ts';

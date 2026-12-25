@@ -111,6 +111,8 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
       return 'Contre quoi (maladie ou ravageur) ?';
     case 'dar_manquant':
       return 'Délai avant récolte inconnu : indiquez-le.';
+    case 'culture_a_confirmer':
+      return 'Cette culture n’est pas dite dans la phrase : est-ce la bonne ?';
     case 'cultures_en_lecture':
       return 'Lecture des cultures de ce jour…';
     case 'travail_introuvable':

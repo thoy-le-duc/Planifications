@@ -240,7 +240,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
   // T143b : la culture traitée est une de celles en place, avec ses planches ; pas une espèce.
   const traiter = type === 'traiter';
   if (traiter && analyse.traitement !== undefined) {
-    corrections.push(<ChampsTraitement key="traitement" ligne={ligne} lu={analyse.traitement} ouverte={ouverte} bloqueeCulture={a(PROBLEMES_CULTURE) || a(PROBLEMES_LIEU) || pose('culture_introuvable', 'variete_inconnue')} surChange={surChange} gestes={gestesTraitement} />);
+    corrections.push(<ChampsTraitement key="traitement" ligne={ligne} lu={analyse.traitement} ouverte={ouverte} bloqueeCulture={a(PROBLEMES_CULTURE) || a(PROBLEMES_LIEU) || pose('culture_introuvable', 'variete_inconnue', 'culture_a_confirmer')} surChange={surChange} gestes={gestesTraitement} />);
   }
   if (!traiter && (ouverte || a(PROBLEMES_CULTURE))) {
     if (type !== 'fait' || ligne.especeId !== null || a(PROBLEMES_CULTURE)) {

@@ -44,7 +44,7 @@ import type { EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
 
 export type ProblemeLigne = ProblemeDictee | 'avant_plantation' | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit' | 'densite_manquante' | 'plants_a_repartir' | 'plants_illisibles' | 'plants_sans_place' | 'aucune_place' | ProblemeTraitement;
 /** T143b : ce qui manque à un traitement dicté ; demandé, jamais deviné. */
-export type ProblemeTraitement = 'produit_manquant' | 'produit_inconnu' | 'produit_a_choisir' | 'dose_manquante' | 'repartition_a_choisir' | 'unite_manquante' | 'surface_manquante' | 'cible_manquante' | 'dar_manquant' | 'cultures_en_lecture';
+export type ProblemeTraitement = 'produit_manquant' | 'produit_inconnu' | 'produit_a_choisir' | 'dose_manquante' | 'repartition_a_choisir' | 'unite_manquante' | 'surface_manquante' | 'cible_manquante' | 'dar_manquant' | 'culture_a_confirmer' | 'cultures_en_lecture';
 export type ModeSemis = 'semis_direct' | 'plant_maison';
 /** 'recolte_bloquee' (T143b) : une récolte prévue au plan devient interdite. */
 export type Alerte = 'conflit' | 'rotation' | 'deja_fait' | 'deja_prevu' | 'recolte_bloquee';
