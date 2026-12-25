@@ -4,6 +4,10 @@ import { cleInstantane } from '../src/ecrans/aujourdhui/cle-instantane.ts';
 import { MARQUE_AUJOURDHUI_ATTENDUE } from '../src/ecrans/aujourdhui/test/contrat.ts';
 import { grandeFerme } from '../src/ecrans/aujourdhui/test/grande-ferme.ts';
 import { decrireSerie, ralentirCpu, REPETITIONS_MESURE, repeterMesure, repeterMesures, jugerSerie } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T13b — écran « Aujourd'hui » sur une grande ferme, build de production servi par

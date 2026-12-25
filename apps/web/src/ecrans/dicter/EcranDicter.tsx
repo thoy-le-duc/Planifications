@@ -346,7 +346,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   // ── Traitements (T143b) ────────────────────────────────────────────────────────────────────
 
   const partages = [...new Map(analyses.flatMap((a) => (a.traitement?.partage == null ? [] : [[a.traitement.partage.lot, a.traitement.partage] as const]))).values()];
-  const partsDe = (p: Partage) => analyses.flatMap(({ traitement: t, titre }) => (t?.partage?.lot === p.lot ? [{ nom: titre, dose: t.dose === '' ? '?' : `${t.dose} ${t.unite}` }] : []));
+  const partsDe = (p: Partage) => analyses.flatMap(({ traitement: t }) => (t?.partage?.lot === p.lot ? [{ nom: t.cultures.find((c) => c.cle === t.culture?.cibleId)?.libelle ?? 'Culture à choisir', dose: t.dose === '' ? '?' : `${t.dose} ${t.unite}` }] : []));
   const nonDits = useMemo(
     () => (proposition === null ? [] : nonRepris(proposition.donnees, proposition.phrase.texte, proposition.arrivee, proposition.lignes, reponses?.questions.flatMap((q) => Object.values(q.args)) ?? [], proposition.jour)),
     [proposition, reponses],

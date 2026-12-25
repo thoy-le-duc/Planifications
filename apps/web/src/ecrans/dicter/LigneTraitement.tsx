@@ -148,7 +148,7 @@ export function QuestionPartage({ partage, parts, surChoix }: { readonly partage
   return (
     <div data-testid="partage-quantite" className={partage.choix === null ? 'dicter-partage dicter-partage-a-repondre' : 'dicter-partage'} role="group" aria-label={`${partage.quantite} : au total ou pour chaque culture ?`}>
       <p>
-        <strong>{partage.quantite}</strong> pour {partage.nombre} lignes : au total, ou pour chaque culture ?
+        <strong>{partage.quantite}</strong> pour {partage.nombre} cultures : au total, ou pour chaque culture ?
       </p>
       <div className="dicter-choix">
         {CHOIX.map((c) => (

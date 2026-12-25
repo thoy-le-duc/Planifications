@@ -84,7 +84,7 @@ const SQL_PLANTATIONS = `SELECT p.id AS cible, p.id AS plantation, e.nom AS espe
     AND NOT EXISTS (SELECT 1 FROM campagne c WHERE c.plantation_id = p.id AND c.supprime_le IS NULL AND c.annee = ?)`;
 
 /** Une plantation n'a pas de fin prévue. Paramètres : ferme, jour, jour, jour, jour. */
-const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, coalesce(o.longueur_m, em.longueur_m) AS longueur, em.largeur_m AS largeur
+const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, coalesce(o.longueur_m, em.longueur_m) AS longueur, em.longueur_m AS planche, em.largeur_m AS largeur
   FROM occupation o JOIN emplacement em ON em.id = o.emplacement_id
   WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND em.supprime_le IS NULL
     AND coalesce(o.reel_du, o.prevu_du) <= ? AND coalesce(o.reel_au, o.prevu_au, '9999-12-31') >= ?
@@ -121,7 +121,7 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
     porte.lire<LigneCulture>(SQL_SERIES, [fermeId, jour, jour]),
     porte.lire<LigneCulture & { readonly plantation: string }>(SQL_CAMPAGNES, [fermeId, annee, jour]),
     porte.lire<LigneCulture & { readonly plantation: string }>(SQL_PLANTATIONS, [fermeId, jour, jour, annee]),
-    porte.lire<{ serie_id: string | null; plantation_id: string | null; id: string; code: string; longueur: number | null; largeur: number | null }>(SQL_EMPLACEMENTS, [
+    porte.lire<{ serie_id: string | null; plantation_id: string | null; id: string; code: string; longueur: number | null; planche: number | null; largeur: number | null }>(SQL_EMPLACEMENTS, [
       fermeId,
       jour,
       jour,
@@ -132,8 +132,11 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
   const de = (cle: 'serie_id' | 'plantation_id', id: string): EmplacementTraite[] => {
     const vus = new Map<string, EmplacementTraite>();
     for (const e of emplacements) {
-      if (e[cle] !== id || vus.has(e.id)) continue;
-      vus.set(e.id, { id: e.id, code: e.code, longueurM: e.longueur ?? 0, largeurM: e.largeur });
+      if (e[cle] !== id) continue;
+      // T144 : deux morceaux d'une même planche s'additionnent, au centimètre ; sans dépasser la planche.
+      const dejaPris = vus.get(e.id)?.longueurM ?? 0;
+      const longueurM = Math.round((dejaPris + (e.longueur ?? 0)) * 100) / 100;
+      vus.set(e.id, { id: e.id, code: e.code, longueurM: dejaPris === 0 || e.planche === null ? longueurM : Math.max(dejaPris, Math.min(longueurM, e.planche)), largeurM: e.largeur });
     }
     return [...vus.values()].sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true }));
   };

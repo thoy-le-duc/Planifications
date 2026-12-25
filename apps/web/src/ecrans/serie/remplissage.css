@@ -1,0 +1,221 @@
+/* T144 — remplir des planches : la bande d'une planche et l'aperçu. Jetons de couleur seulement ; cibles de 56 px. */
+.bande-planche {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  height: 18px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--couleur-surface);
+}
+
+.bande-planche i {
+  flex: 0 1 0;
+  min-width: 2px;
+}
+
+.bande-pris {
+  background: var(--couleur-tertiaire);
+}
+
+.bande-nouveau {
+  background: var(--couleur-foret);
+}
+
+/* Libre : rayé, pour se distinguer aussi sans la couleur. */
+.bande-libre {
+  background: repeating-linear-gradient(-45deg, var(--couleur-surface) 0 5px, var(--couleur-trait) 5px 8px);
+  box-shadow: inset 0 0 0 2px var(--couleur-tertiaire);
+}
+
+.apercu-remplissage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.apercu-remplissage p {
+  margin: 0;
+}
+
+.apercu-total {
+  font-weight: 700;
+  font-size: 17px;
+}
+
+.apercu-manquants {
+  padding: 12px 14px;
+  border-left: 8px solid var(--couleur-conflit);
+  border-radius: var(--rayon-etiquette);
+  background: var(--couleur-fond);
+  font-size: 16px;
+}
+
+.apercu-manquants strong {
+  color: var(--couleur-conflit);
+  font-size: 18px;
+}
+
+.apercu-supposees {
+  padding: 10px 12px;
+  border-left: 6px solid var(--couleur-orange);
+  border-radius: var(--rayon-etiquette);
+  background: var(--couleur-fond);
+  font-size: 15px;
+}
+
+.apercu-planches {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.apercu-planche {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 0;
+}
+
+.apercu-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 10px;
+  font-size: 16px;
+}
+
+.apercu-code {
+  font-family: var(--police-code);
+  font-weight: 600;
+}
+
+.apercu-reste {
+  font-size: 15px;
+  color: var(--couleur-secondaire);
+}
+
+.apercu-densite p {
+  margin: 0 0 8px;
+  font-weight: 700;
+  color: var(--couleur-texte-orange);
+}
+
+.apercu-densite > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  align-items: end;
+  gap: 8px;
+}
+
+.apercu-densite label span {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* ── Choisir un groupe ───────────────────────────────────────────────────────────────────── */
+
+.serie-plants {
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Une rangée qui défile sous le pouce : la page, elle, ne déborde pas. */
+.serie-groupes {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 4px;
+}
+
+.serie-groupes button {
+  flex: 0 0 auto;
+}
+
+.serie-cote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.serie-cote .serie-champ {
+  flex: 0 0 76px;
+  width: 76px;
+}
+
+.serie-cote button {
+  flex: 1 1 100px;
+}
+
+.serie-cote select.serie-champ {
+  flex: 1 1 100%;
+}
+
+.serie-cases {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+
+.serie-cases h4 {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  font-size: 15px;
+}
+
+.serie-cases label {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 2px solid var(--couleur-trait);
+  border-radius: var(--rayon-case);
+  font-family: var(--police-code);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.serie-cases label:has(input:checked) {
+  border-color: var(--couleur-foret);
+  background: var(--couleur-fond);
+}
+
+.serie-cases input {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  accent-color: var(--couleur-foret);
+}
+
+.serie-planche-remplie {
+  align-items: stretch;
+}
+
+.serie-planche-remplie .serie-ordre {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+}
+
+.serie-resume {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.serie-resume strong {
+  color: var(--couleur-conflit);
+}

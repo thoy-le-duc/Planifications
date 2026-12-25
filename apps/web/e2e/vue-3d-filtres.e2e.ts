@@ -9,6 +9,10 @@ import type { ModuleCalculsPlan } from '../src/ecrans/plan/test/contrat.ts';
 import { MARQUES_3D, TESTID_3D, type ModuleScene, type Plan3d } from '../src/ecrans/plan3d/test/contrat.ts';
 import { MARQUES_3D_FILTRES, TESTID_3D_FILTRES as T, type DimensionFiltre, type FiltresScene, type ModuleFiltres } from '../src/ecrans/plan3d/test/contrat-filtres.ts';
 import { decrireSerie, repeterMesures, REPETITIONS_MESURE, surveillerCsp, jugerSerie } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T27b — vue 3D : filtres et légende, de bout en bout, sur ordinateur (Chromium 1280 × 800, WebGL

@@ -3,6 +3,10 @@ import { CLE_SESSION } from '../src/connexion/session.ts';
 import { grandeFerme } from '../src/ecrans/aujourdhui/test/grande-ferme.ts';
 import { fermeSerie } from '../src/ecrans/serie/test/ferme-serie.ts';
 import { ralentirCpu } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T143 — au téléphone : poser une question, lire la réponse, la voir dans la 3D ; et la réponse

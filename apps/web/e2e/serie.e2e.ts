@@ -4,6 +4,10 @@ import { CLE_SESSION } from '../src/connexion/session.ts';
 import { DELAI_APPUI_LONG_MS, MARQUE_SERIE_AFFICHEE_ATTENDUE } from '../src/ecrans/serie/test/contrat.ts';
 import { ATTENDU, EMPLACEMENT, ESPECE, fermeSerie, ITINERAIRE, SAISON, VARIETE } from '../src/ecrans/serie/test/ferme-serie.ts';
 import { decrireSerie, ralentirCpu, REPETITIONS_MESURE, repeterMesure, surveillerCsp, jugerSerie } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T12 — plan de culture, de bout en bout, sur le build des essais servi par `vite preview`

@@ -46,6 +46,8 @@ export interface ActionModele {
   readonly nombre?: number | null;
   /** « le reste », « les rangs restants ». */
   readonly reste?: boolean | null;
+  /** T144 — un nombre de plants à mettre en place : « j'ai 300 plants de tomates ». */
+  readonly plants?: number | null;
   /** T143b — 'traiter' : des mots et des nombres dits (`MotsDits`) ; jamais de délai avant récolte. */
   readonly produit?: string | null;
   readonly dose?: number | null;
@@ -121,6 +123,8 @@ export interface ActionProposee {
   readonly planchesEnCause?: readonly string[];
   /** T154 : un nombre dit à côté de planches nommées, quand il ne va pas avec elles (« les 3 rangs, 1 et 2 »). Elles font foi, l'écran le dit. */
   readonly nombreDit?: number;
+  /** T144 : les plants à placer sur `emplacementIds`, dans l'ordre ; l'écran les répartit et dit ce qui ne rentre pas. */
+  readonly plants?: number;
   /** T143b : toujours pour 'traiter' ; pour un autre geste, seulement si l'un d'eux est dit (l'écran dit qu'il ne se note pas là). */
   readonly mots?: MotsDits;
   /** T143b, 'traiter' : des planches ou des rangs sont nommés ; une zone entière, sinon. */

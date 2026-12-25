@@ -6,12 +6,12 @@
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { choisirPlanches, libellePlantee, type DatePlantation, type ErreurChoix, type GroupePlanches } from '@planif/core/plantation';
+import { choisirPlanches, libellePlantee, type DatePlantation, type GroupePlanches } from '@planif/core/plantation';
 import type { PorteDonnees } from '@planif/sync';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
 import { comparerNoms, libelleCulture, type Bibliotheque } from '../serie/calculs.ts';
 import { lireBibliotheque } from '../serie/donnees.ts';
-import { conflitsPlantation, lieuPlantation, nonPlacees, phraseNonPlacees, plantationAEcrire } from './calculs.ts';
+import { conflitsPlantation, ERREURS_CHOIX, lieuPlantation, nonPlacees, phraseNonPlacees, plantationAEcrire } from './calculs.ts';
 import { ChampDate } from './ChampDate.tsx';
 import { Codes } from './Codes.tsx';
 import { lirePlantables, type DonneesPlantation } from './donnees.ts';
@@ -38,16 +38,6 @@ const FACONS: readonly (readonly [Facon, string])[] = [
   ['reste', 'Le reste'],
   ['cochees', 'Je les coche'],
 ];
-
-const ERREURS: Readonly<Record<ErreurChoix, string>> = {
-  rangs_est_ouest: 'Ces rangs courent d’est en ouest : la droite, c’est quel côté du plan ?',
-  planches_non_placees: 'Impossible de compter à droite ou à gauche tant que toutes les planches de la zone ne sont pas placées sur le plan. Cochez-les, ou placez-les d’abord.',
-  trop_peu_de_planches: 'Cette zone a moins de planches que cela.',
-  cote_ambigu: 'Deux planches sont bout à bout à la limite du compte : cochez les bonnes.',
-  aucune_planche: 'Aucune planche ne correspond.',
-  chevauchement: 'La même planche est choisie deux fois.',
-  planche_inconnue: 'Une planche n’existe plus : rouvrez cet écran.',
-};
 
 interface Lu {
   readonly bib: Bibliotheque;
@@ -405,7 +395,7 @@ function Formulaire({ lu: { bib, plantables }, jour, depart, message, occupe, su
           )}
           {choix?.ok === false && (
             <p role="status" data-testid="choix-refuse" className="serie-erreur">
-              {ERREURS[choix.erreur]}
+              {ERREURS_CHOIX[choix.erreur]}
               {enCause.length > 0 && choix.erreur !== 'rangs_est_ouest' && ` En cause : ${enCause.join(', ')}.`}
             </p>
           )}

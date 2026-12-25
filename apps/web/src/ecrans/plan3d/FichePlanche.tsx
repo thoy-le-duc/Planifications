@@ -10,6 +10,7 @@ import type { Plan } from '../plan/calculs.ts';
 import { lireBesoinsSerie, type BesoinsDeSerie } from '../serie/besoins-serie.ts';
 import { dateCourte, nombreLisible, semaineDe } from '../serie/calculs.ts';
 import { contenuFiche, premierCreneau, type CultureFiche } from './fiche-planche.ts';
+import { SuitePlanche } from './SuitePlanche.tsx';
 import './fiche-planche.css';
 
 export interface DemandePlantation {
@@ -19,6 +20,8 @@ export interface DemandePlantation {
   readonly saisonId: string;
   /** Ce qui reste libre (mètres ou pains), quand la planche ne l'est qu'en partie. */
   readonly quantite?: number;
+  /** T144 : « Planter à la suite » : où commence ce qui reste (m). */
+  readonly positionM?: number;
 }
 
 /** Ce que la scène sait déjà de la culture dessinée (moteur de croissance) : son stade et sa récolte. */
@@ -109,6 +112,8 @@ interface Gouttiere {
   readonly plancheId: string;
   readonly declaree: boolean;
   readonly malComptee: boolean;
+  /** Des fraises, en cours ou à venir : le hors-sol se propose. */
+  readonly fraises: boolean;
 }
 
 /** Le jour du téléphone ; quand le plan a été lu un autre jour, le lundi de sa semaine courante. */
@@ -119,12 +124,14 @@ function jourDuPlan(plan: Plan): string {
 }
 
 async function lireGouttiere(porte: PorteDonnees, plan: Plan, plancheId: string): Promise<Gouttiere | null> {
-  const [l] = await porte.lire<{ readonly sorte: string; readonly mal_comptee: number }>(
-    `SELECT e.sorte, EXISTS (SELECT 1 FROM occupation o WHERE o.emplacement_id = e.id AND o.supprime_le IS NULL AND (o.longueur_m IS NOT NULL) = (e.sorte = 'gouttiere') AND COALESCE(o.reel_au, o.prevu_au) > ?) AS mal_comptee
+  const [l] = await porte.lire<{ readonly sorte: string; readonly mal_comptee: number; readonly fraises: number }>(
+    `SELECT e.sorte, EXISTS (SELECT 1 FROM occupation o WHERE o.emplacement_id = e.id AND o.supprime_le IS NULL AND (o.longueur_m IS NOT NULL) = (e.sorte = 'gouttiere') AND COALESCE(o.reel_au, o.prevu_au) > ?) AS mal_comptee,
+       EXISTS (SELECT 1 FROM occupation o LEFT JOIN serie s ON s.id = o.serie_id LEFT JOIN plantation p ON p.id = o.plantation_id JOIN espece x ON x.id = COALESCE(s.espece_id, p.espece_id)
+         WHERE o.emplacement_id = e.id AND o.supprime_le IS NULL AND COALESCE(o.reel_au, o.prevu_au) > ? AND x.nom LIKE 'frais%') AS fraises
      FROM emplacement e WHERE e.id = ?`,
-    [jourDuPlan(plan), plancheId],
+    [jourDuPlan(plan), jourDuPlan(plan), plancheId],
   );
-  return l === undefined ? null : { plancheId, declaree: l.sorte === 'gouttiere', malComptee: l.mal_comptee === 1 };
+  return l === undefined ? null : { plancheId, declaree: l.sorte === 'gouttiere', malComptee: l.mal_comptee === 1, fraises: l.fraises === 1 };
 }
 
 export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surDicter, surDeclarerHorsSol, surFermer, surVoirDePres, prendreFocus = false }: ProprietesFichePlanche) {
@@ -268,6 +275,7 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
             )}
           </p>
         )}
+        <SuitePlanche porte={porte} plan={plan} plancheId={plancheId} semaine={semaine} surPlanter={surPlanter} />
         {plantation !== undefined && (
           <div className="fiche-actions fiche-plantation">
             {(['corriger', 'arracher'] as const).map((action) =>
@@ -326,7 +334,7 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
           {surDeclarerHorsSol === undefined && ' Demandez au gérant de la corriger.'}
         </p>
       )}
-      {surDeclarerHorsSol !== undefined && (gouttiere?.declaree !== true || gouttiere.malComptee) && (
+      {surDeclarerHorsSol !== undefined && gouttiere !== null && (gouttiere.malComptee || (gouttiere.fraises && !gouttiere.declaree)) && (
         <button
           type="button"
           data-testid="fiche-hors-sol"

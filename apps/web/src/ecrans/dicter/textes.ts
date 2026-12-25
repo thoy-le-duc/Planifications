@@ -115,6 +115,16 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
       return 'Lecture des cultures de ce jour…';
     case 'travail_introuvable':
       return 'Ce travail n’est pas dans ceux prévus ici : choisissez-le, ou retirez la ligne.';
+    case 'densite_manquante':
+      return 'L’itinéraire ne permet pas de compter les plants : donnez ce qui manque.';
+    case 'plants_illisibles':
+      return 'Le nombre de plants est un nombre entier, 1 000 000 au plus : corrigez-le, ou videz le champ.';
+    case 'plants_a_repartir':
+      return 'Où vont ces plants ?';
+    case 'plants_sans_place':
+      return 'Tous les plants ne rentrent pas : ajoutez une planche avec « Corriger », ou plantez ce qui rentre.';
+    case 'aucune_place':
+      return 'Aucun plant ne rentre sur ces planches à ces dates : changez le jour ou les planches.';
     case 'recolte_interdite':
       return 'Délai avant récolte pas encore passé.';
   }

@@ -2,6 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { CLE_SESSION } from '../src/connexion/session.ts';
 import { grandeFerme } from '../src/ecrans/aujourdhui/test/grande-ferme.ts';
 import { decrireSerie, jugerSerie, ralentirCpu, REPETITIONS_MESURE, repeterMesures } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T13u — le tout premier « Fait » d'un lancement à froid, sur la grande ferme de T13b (3 000

@@ -6,6 +6,10 @@ import { BOUTONS_SERRE as B, CHAMPS_SERRE as C, TESTID_SERRE as TS } from '../sr
 import { fermePlacement } from '../src/ecrans/placement/test/ferme-placement.ts';
 import { ralentirCpu, surveillerCsp } from './outils.ts';
 import { deverrouillerPlan } from './deverrouiller-plan.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
+suivreTemoin();
 
 /**
  * T89 (critère 5) — créer la serre à légumes au téléphone, enregistrer, recharger : tout est en place ; la fiche s'affiche dans le budget.

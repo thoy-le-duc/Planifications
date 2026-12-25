@@ -60,10 +60,15 @@ test('2 kilos au total sur deux cultures, un produit sans fiche, hors ligne apr�
 
   await context.setOffline(true);
   await expect(page.getByRole('button', { name: 'Valider' })).toBeDisabled();
+  // La batavia n'a été traitée que sur la moitié de sa planche : la part suit la surface.
+  await lignes.nth(1).getByLabel('Surface traitée (m²)').fill('12');
   await page.getByRole('button', { name: 'Au total' }).click();
+  await page.getByTestId('proposition').evaluate((e) => {
+    e.scrollIntoView({ block: 'start' });
+  });
   await expect(page.getByTestId('partage-quantite')).toContainText('Réparti selon la surface');
   const doses = await lignes.getByLabel('Dose', { exact: true }).evaluateAll((l) => l.map((e) => Number((e as HTMLInputElement).value.replace(',', '.'))));
-  expect(doses.reduce((s, x) => s + x, 0)).toBeCloseTo(2, 9);
+  expect(doses).toEqual([1.333, 0.667]);
   await capturer(page, 'T143b-reparti');
   await page.getByRole('button', { name: 'Valider' }).click();
   await expect(page.getByTestId('bandeau-dictee')).toContainText('récolte permise à partir du 10/04');
