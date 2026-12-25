@@ -163,7 +163,7 @@ const NATURES: Readonly<Record<Exclude<NatureObservation, 'autre'>, RegExp>> = {
     /^(?:puceron|thrips|altise|doryphore|limace|limacon|escargot|acarien|araignees?|aleurode|mouche|mineuse|chenille|noctuelle|punaise|taupin|taupe|campagnol|mulot|rat|souris|cochenille|tuta|drosophile|pyrale|carpocapse|teigne|pieride|charancon|criocere|nematode|cicadelle|psylle|otiorhynque|lapin|lievre|chevreuil|sanglier|pigeon|corbeau|corneille|oiseau|ver|larve|insecte|ravageur|courtiliere|fourmi)s?$/,
   maladie:
     /^(?:mildiou|oidium|botrytis|rouille|fusariose|fusarium|alternaria|alternariose|sclerotinia|sclerotiniose|pourriture|pourri|pourris|pourries|virus|virose|mosaique|chancre|bacteriose|moniliose|tavelure|anthracnose|cladosporiose|verticilliose|pythium|phytophthora|septoriose|cercosporiose|maladie|champignon|moisissure|moisi|fonte|corky|feu)s?$/,
-  stade: /^(?:fleur|floraison|fleuri|fleuris|fleurie|fleuries|nouaison|noue|nouees?|levee?s?|germe|germes|germination|maturite|mur|murs|mure|mures|montaison|montee?s?|debourrement|bourgeon|bouton|veraison|cotyledon|epiaison|stade|recoltables?|recoltable)s?$/,
+  stade: /^(?:fleur|floraison|fleuri|fleurir|fleurit|fleurissent|fleuris|fleurie|fleuries|nouaison|noue|nouees?|levee?s?|germe|germes|germination|maturite|mur|murs|mure|mures|montaison|montee?s?|debourrement|bourgeon|bouton|veraison|cotyledon|epiaison|stade|recoltables?|recoltable)s?$/,
 };
 
 export function naturesDites(phrase: string): ReadonlySet<NatureObservation> {
@@ -172,7 +172,7 @@ export function naturesDites(phrase: string): ReadonlySet<NatureObservation> {
 }
 
 const GRAVITES: readonly { readonly gravite: Gravite; readonly motif: RegExp }[] = [
-  { gravite: 'faible', motif: /(?<!\p{L})(?:un peu|quelques|leger|legers|legere|legeres|legerement|debuts? d|tres peu|peu de|faibles?)(?!\p{L})/u },
+  { gravite: 'faible', motif: /(?<!\p{L})(?:un peu|quelques|leger|legers|legere|legeres|legerement|debuts? de|debuts? d(?=')|tres peu|peu de|faibles?)(?!\p{L})/u },
   { gravite: 'moyenne', motif: /(?<!\p{L})(?:moyens?|moyennes?|moyennement|pas mal de)(?!\p{L})/u },
   { gravite: 'forte', motif: /(?<!\p{L})(?:beaucoup|enormement|enormes?|plein de|pleins de|pleines? de|envahie?s?|infestee?s?|infeste|fortes?|grosses? attaques?|partout)(?!\p{L})/u },
 ];

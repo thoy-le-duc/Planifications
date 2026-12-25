@@ -721,7 +721,7 @@ function ecartsIrrigation({ d, lecture, presents }: ContexteEcarts, lignes: read
   const lues = lignes.map((l) => lireIrrigation(d, l.terrain ?? neuf(l.action)));
   for (const x of dureesDites(texte)) if (x.minutes !== null && lues.some((i) => i.minutes === x.minutes)) lecture.etendue(x.debut, x.fin);
   for (const x of volumes(texte)) if (lues.some((i) => i.volumeM3 !== null && Math.abs(i.volumeM3 - x.m3) < 1e-6)) lecture.etendue(x.debut, x.fin);
-  lecture.motsSeuls(['eau', 'pendant', 'durant', 'duree', 'vanne', 'electrovanne', 'secteur', 'goutte', 'tourne', 'coule']);
+  lecture.motsSeuls(['eau', 'pendant', 'durant', 'duree', 'vanne', 'electrovanne', 'secteur', 'goutte', 'tourne', 'coule', 'route', 'restee']);
   for (const [i, l] of lignes.entries()) {
     if (l.terrain?.lu.numero === null && l.terrain.lu.vanne !== null) lecture.meilleure(l.terrain.lu.vanne, proches);
     const id = lues[i]?.recetteId ?? '';
@@ -755,9 +755,12 @@ function ecartsAbri({ d, lecture, presents }: ContexteEcarts, lignes: readonly L
   return ecarts;
 }
 
-function ecartsApport({ lecture, presents }: ContexteEcarts, lignes: readonly Ligne[]): readonly Ecart[] {
+function ecartsApport({ d, lecture, presents }: ContexteEcarts, lignes: readonly Ligne[]): readonly Ecart[] {
   const partie = lecture.partieDe('fertiliser', presents);
   lecture.motsSeuls(['total', 'tout', 'engrais']);
+  // « Sur toute la zone E1 » : ses planches y sont toutes.
+  const entiere = (l: Ligne): boolean => l.especeId === null && l.action.planchesNommees !== true && d.bib.planches.filter((p) => p.proposee && d.bib.planches.some((x) => x.zoneId === p.zoneId && l.emplacementIds.includes(x.id))).every((p) => l.emplacementIds.includes(p.id));
+  if (lignes.every((l) => l.emplacementIds.length > 0 && entiere(l))) lecture.motsSeuls(['toute', 'zone']);
   if (!chacun(partie) || lignes.some((l) => uniteNotee(uniteDe(l)).includes('/')) || !lignes.some((l) => l.emplacementIds.length > 1)) return [];
   return [{ cle: 'chacune', texte: '« Chacune » : la quantité se note au total des planches de la ligne. Corrigez-la si elle vaut pour chaque planche.', ajouts: [] }];
 }

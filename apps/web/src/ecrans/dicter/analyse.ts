@@ -921,7 +921,6 @@ function cleDuFait(e: Ecriture, date: string): string[] {
   if (e.sorte === 'recolte') return [JSON.stringify(['recolte', date, e.culture.cibleId, e.culture.emplacements.map((x) => x.id), e.quantite, e.unite])];
   if (e.sorte === 'serie') return [JSON.stringify(['serie', e.serie.especeId, e.serie.varieteId, e.serie.ancre, e.serie.ancreDate, e.culture.emplacements.map((x) => x.id)])];
   if (e.sorte === 'plantation') return [JSON.stringify(['plantation', e.plantation])];
-  if (e.sorte !== 'travail') return [];
   const { tache, culture } = e.tache;
   return [tache.etape === 'travail' ? e.tache.cle : `${culture.cibleId}:${tache.etape}`];
 }

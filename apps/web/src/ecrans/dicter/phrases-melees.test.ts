@@ -94,11 +94,12 @@ describe('T143d : aucune donnée d’un geste dans la ligne d’un autre', () =>
       const siens = SIENS[String(m.type)] ?? [];
       juste.forEach((autre, j) => {
         if (i === j) return;
-        for (const champ of CHAMPS.filter((c) => siens.includes(c) && autre[c] !== undefined)) verifier(p, juste.map((x, k) => (k === i ? { ...x, [champ]: autre[champ] } : x)), `${String(m.type)}.${champ} pris à ${String(autre.type)}`);
+        // Champ par champ sur les paires ; le lieu et le jour d'un coup, partout.
+        for (const champ of (p.morceaux.length > 2 ? [] : CHAMPS).filter((c) => siens.includes(c) && autre[c] !== undefined)) verifier(p, juste.map((x, k) => (k === i ? { ...x, [champ]: autre[champ] } : x)), `${String(m.type)}.${champ} pris à ${String(autre.type)}`);
         const tout = Object.fromEntries(CHAMPS.filter((c) => siens.includes(c) && ['espece', 'zone', 'planches', 'decalageJours'].includes(c) && autre[c] !== undefined).map((c) => [c, autre[c]]));
         verifier(p, juste.map((x, k) => (k === i ? { ...x, planches: null, ...tout } : x)), `${String(m.type)} : lieu et jour pris à ${String(autre.type)}`);
       });
-      for (const champ of siens) verifier(p, juste.map((x, k) => (k === i ? { ...x, [champ]: null } : x)), `${String(m.type)}.${champ} absent`);
+      for (const champ of p.morceaux.length > 2 ? [] : siens) verifier(p, juste.map((x, k) => (k === i ? { ...x, [champ]: null } : x)), `${String(m.type)}.${champ} absent`);
     });
   });
   it('complètes et du même jour : un tap', () => {

@@ -82,6 +82,8 @@ export class Lecture {
   private readonly phrase: string;
   private readonly taches: string[] = [];
   private readonly ancres: Repere[] = [];
+  /** Relus après chaque ancre ou travail ajouté. */
+  private connus: readonly Repere[] | null = null;
   private readonly gestes: ReadonlySet<Geste> | null;
   /** Les parties de la phrase, dans l'ordre : « 0,2 » ne coupe rien. */
   readonly clauses: readonly Clause[];
@@ -91,7 +93,7 @@ export class Lecture {
     this.gestes = gestes ?? null;
     const coupes = [...plate(phrase).matchAll(/(?<!\d)[,.;:!?]|[,.;:!?](?!\d)|(?<!\p{L})(?:et|puis|ensuite)(?!\p{L})/gu)].map((m) => m.index);
     this.clauses = [0, ...coupes].map((debut, i) => ({ debut, fin: coupes[i] ?? phrase.length }));
-    this.mots = [...plate(phrase).matchAll(/[\p{L}\p{N}%²]+/gu)].map((m) => ({ mot: m[0], cle: cle(m[0]), debut: m.index, fin: m.index + m[0].length, couvert: VIDES.has(cle(m[0])) && (gestes === undefined || !VERBES.some((v) => !gestes.has(v.geste) && v.motif.test(m[0]))) }));
+    this.mots = [...plate(phrase).matchAll(/[\p{L}\p{N}%²]+/gu)].map((m) => ({ mot: m[0].replace(/œ/g, 'oe').replace(/æ/g, 'ae'), cle: cle(m[0].replace(/œ/g, 'oe').replace(/æ/g, 'ae')), debut: m.index, fin: m.index + m[0].length, couvert: VIDES.has(cle(m[0])) && (gestes === undefined || !VERBES.some((v) => !gestes.has(v.geste) && v.motif.test(m[0]))) }));
   }
 
   /** Coche tout ce que la phrase dit entre deux positions. */
@@ -140,11 +142,16 @@ export class Lecture {
 
   /** Ce que la phrase nomme et qui dit le geste (T143d) : « compost » un apport, « vanne » une irrigation ; `sur` : même à côté d'un verbe faible. */
   ancrer(geste: Geste, debut: number, sur = false): void {
+    this.connus = null;
     if (!this.ancres.some((a) => a.geste === geste && a.debut === debut)) this.ancres.push({ geste, debut, faible: !sur });
   }
 
   /** Les gestes dits dans chaque partie : un verbe l'emporte sur un mot faible, un geste qu'une ligne porte sur un autre. */
   private reperes(): readonly Repere[] {
+    this.connus ??= this.lireReperes();
+    return this.connus;
+  }
+  private lireReperes(): readonly Repere[] {
     const dits = [
       ...this.ancres,
       ...this.mots.flatMap((m): readonly Repere[] => {
@@ -206,6 +213,7 @@ export class Lecture {
 
   /** Un autre travail (« désherbage ») : son mot et ses formes (« désherbé ») sont dits, et ouvrent leur partie de phrase. */
   tache(nom: string): void {
+    this.connus = null;
     for (const mot of motsDe(nom).filter((m) => m.length >= 4)) {
       const racine = mot.slice(0, 6);
       this.taches.push(racine);
@@ -236,7 +244,7 @@ export class Lecture {
   /** Un travail connu dit comme un verbe (« et désherbé ») : ces mots, par leur racine. */
   travauxDits(noms: readonly string[]): readonly { readonly texte: string; readonly debut: number }[] {
     const racines = noms.flatMap(racinesTravail);
-    return this.mots.flatMap((m, i) => (this.principal(i) && racines.some((x) => m.mot.startsWith(x) && FORMES.test(m.mot.slice(x.length))) ? [{ texte: this.phrase.slice(m.debut, m.fin), debut: m.debut }] : []));
+    return this.mots.flatMap((m, i) => ((this.principal(i) || /^(?:grelinette|rotobeche|herse)$/.test(m.mot)) && racines.some((x) => m.mot.startsWith(x) && FORMES.test(m.mot.slice(x.length))) ? [{ texte: this.phrase.slice(m.debut, m.fin), debut: m.debut }] : []));
   }
 
   /** Coche les verbes de ce geste : une ligne le porte. */
