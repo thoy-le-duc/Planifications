@@ -23,7 +23,7 @@ export function requeteEspeces(fermeId: string): RequeteSurveillee<EspeceLue> {
         (SELECT f.nom FROM famille f WHERE f.id = espece.famille_id AND (f.ferme_id = espece.ferme_id OR f.ferme_id IS NULL)) AS famille
       FROM espece WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL`,
     parametres: [fermeId],
-    tables: ['espece'],
+    tables: ['espece', 'famille'],
     convertir: versEspece,
   };
 }
