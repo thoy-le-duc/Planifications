@@ -4,7 +4,8 @@
  * ./test/contrat.ts.
  *
  * Les conflits viennent du moteur de T03 (`detecterConflits`), jamais d'une règle réécrite ici ;
- * la période d'une occupation, de `periodeOccupation` (le réel prime sur le prévu).
+ * la période d'une occupation, de `periodeOccupation` (le réel prime sur le prévu), après `occupationsReelles`
+ * (T157 : plantée et arrachée quand `reel_du` et `reel_au` le disent ; le journal ne se lit pas ici).
  */
 import {
   ajouterJours,
@@ -13,14 +14,17 @@ import {
   painsParDefaut,
   jourAbsolu,
   lundiDeSemaine,
+  occupationsReelles,
   periodeOccupation,
   semaineIso,
+  serieClose,
   type DateCalendaire,
   type Emplacement,
   type Id,
   type Instant,
   type Occupation,
   type OccupantEmplacement,
+  type PeriodeOccupation,
   type PlaceOccupee,
   type SorteConflit,
   type TypeBatiment,
@@ -100,6 +104,12 @@ export interface BarrePlan {
   readonly debutJour: number;
   readonly finJour: number;
   readonly enConflit: boolean;
+  /** T157 : « peut-être encore occupée » : fin atteinte sans arrachage noté. */
+  readonly aVerifier?: true;
+  /** T157 : arrachage noté pour cette planche. */
+  readonly arracheeLe?: string;
+  /** T157 : ce qui était prévu, quand le réel s'en écarte. */
+  readonly prevu?: { readonly du: string; readonly au: string };
 }
 
 /** Point du repère de la ferme (T28a) : mètres, x vers l'est, y vers le nord. */
@@ -182,6 +192,10 @@ export interface LigneEmplacementPlan {
   readonly placement?: PlacementPlan | null;
   readonly barres: readonly BarrePlan[];
   readonly conflits: readonly ConflitPlan[];
+  /** T157 : une culture finie avant la saison affichée (donc sans barre), et peut-être encore là. */
+  readonly encore?: BarrePlan;
+  /** T157 : les autres dans ce cas, plus anciennes : à noter avec elle, dans la liste des cultures finies. */
+  readonly encoreAussi?: readonly BarrePlan[];
 }
 
 export type LignePlan = LigneZonePlan | LigneEmplacementPlan;
@@ -511,6 +525,24 @@ function recoupe(du: string, au: string | null, saison: SaisonPlan): boolean {
   return du <= saison.fin && (au === null || au > saison.debut);
 }
 
+/**
+ * Les occupations d'une planche qui peuvent peser sur un conflit de la saison : celles qui la touchent, et celles qui
+ * les croisent (elles en découpent les dates). Les autres années n'ont rien à y dire : cinq fois moins à comparer.
+ */
+function autourDeLaSaison(occupations: readonly Occupation[], periodes: readonly PeriodeOccupation[], saison: SaisonPlan): readonly Occupation[] {
+  let debut = saison.debut;
+  let fin: string | null = saison.fin;
+  for (const { du, au } of periodes) {
+    if (!recoupe(du, au, saison)) continue;
+    if (du < debut) debut = du;
+    if (au === null || (fin !== null && au > fin)) fin = au;
+  }
+  return occupations.filter((_, i) => {
+    const p = periodes[i];
+    return p === undefined || ((fin === null || p.du <= fin) && (p.au === null || p.au >= debut));
+  });
+}
+
 interface Culture {
   readonly libelle: string;
   readonly famille: string | null;
@@ -642,13 +674,27 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
   const zones = parId(donnees.zone);
   const anneeSeule = new Set(donnees.plantation.filter((p) => p.precision_date === 'annee').map((p) => p.id));
 
+  // T157 : toute la ferme en une fois, la suite d'une culture se cherche sur sa planche.
+  const emplacements = new Map(actifs.map((e) => [texte(e.id), versEmplacement(e)]));
+  const notees = [...emplacements.values()].flatMap((e) => (occupationsPar.get(e.id) ?? []).map((o) => versOccupation(o, e, anneeSeule.has(o.plantation_id ?? null))));
+  const closes = new Set(donnees.serie.flatMap((x) => (serieClose(x.statut) ? [texte(x.id)] : [])));
+  const reelles = occupationsReelles({ occupations: notees, aujourdhui, closes, emplacements: emplacements.values() });
+  const reellesPar = new Map<string, Occupation[]>();
+  for (const o of reelles) {
+    const siennes = reellesPar.get(o.emplacementId);
+    if (siennes === undefined) reellesPar.set(o.emplacementId, [o]);
+    else siennes.push(o);
+  }
+
   function ligneEmplacement(e: LigneLocale, zoneId: string, chapelleId: string | null): LigneEmplacementPlan {
-    const emplacement = versEmplacement(e);
+    const emplacement = emplacements.get(texte(e.id)) ?? versEmplacement(e);
     const placement = lirePlacement(e);
     const siennes = occupationsPar.get(emplacement.id) ?? [];
-    const occupations = siennes.map((o) => versOccupation(o, emplacement, anneeSeule.has(o.plantation_id ?? null)));
+    // Dans l'ordre de `siennes`.
+    const occupations = reellesPar.get(emplacement.id) ?? [];
 
-    const trouves = detecterConflits(emplacement, occupations).filter((c) => recoupe(c.du, c.au, saison));
+    const periodes = occupations.map(periodeOccupation);
+    const trouves = detecterConflits(emplacement, autourDeLaSaison(occupations, periodes, saison)).filter((c) => recoupe(c.du, c.au, saison));
     let conflits: ConflitPlan[] = [];
     if (trouves.length > 0) {
       const lignesParId = new Map(siennes.map((o) => [texte(o.id), o]));
@@ -668,15 +714,20 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
     const enCause = new Set(conflits.flatMap((c) => c.occupations));
 
     const barres: BarrePlan[] = [];
+    let encore: BarrePlan | undefined;
+    const encoreAussi: BarrePlan[] = [];
     for (let i = 0; i < occupations.length; i++) {
       const o = occupations[i];
       const ligne = siennes[i];
-      if (o === undefined || ligne === undefined) continue;
-      const { du, au } = periodeOccupation(o);
+      const periode = periodes[i];
+      if (o === undefined || ligne === undefined || periode === undefined) continue;
+      const { du, au } = periode;
       // Période vide ou inversée : pas de barre (T03 la signale en « période invalide »).
-      if ((au !== null && au <= du) || !recoupe(du, au, saison)) continue;
+      if (au !== null && au <= du) continue;
+      const dansLaSaison = recoupe(du, au, saison);
+      if (!dansLaSaison && !(o.aVerifier === true && au !== null && au <= saison.debut)) continue;
       const c = culture(ligne);
-      barres.push({
+      const barre: BarrePlan = {
         occupationId: o.id,
         serieId: o.occupant.sorte === 'serie' ? o.occupant.serieId : null,
         plantationId: o.occupant.sorte === 'plantation' ? o.occupant.plantationId : null,
@@ -691,7 +742,15 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
         debutJour: borner(jourAbsolu(du) - jour0),
         finJour: au === null ? joursTotal : borner(jourAbsolu(au) - jour0),
         enConflit: enCause.has(o.id),
-      });
+        ...(o.aVerifier === true ? { aVerifier: true as const } : {}),
+        ...(o.arracheeLe === undefined ? {} : { arracheeLe: o.arracheeLe }),
+        ...(o.occupant.sorte === 'serie' && (du !== o.prevuDu || au !== o.prevuAu) ? { prevu: { du: o.prevuDu, au: o.prevuAu } } : {}),
+      };
+      if (dansLaSaison) barres.push(barre);
+      else if (encore === undefined || (encore.au ?? '') < (barre.au ?? '')) {
+        if (encore !== undefined) encoreAussi.push(encore);
+        encore = barre;
+      } else encoreAussi.push(barre);
     }
     barres.sort((a, b) => a.debutJour - b.debutJour || (a.occupationId < b.occupationId ? -1 : a.occupationId > b.occupationId ? 1 : 0));
     return {
@@ -706,6 +765,8 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
       ...(placement === null ? {} : { placement }),
       barres,
       conflits,
+      ...(encore === undefined ? {} : { encore }),
+      ...(encoreAussi.length === 0 ? {} : { encoreAussi }),
     };
   }
 
@@ -854,7 +915,7 @@ const marques = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 async function lireOccupations(porte: PorteDonnees, fermeId: string): Promise<OccupationsPlan> {
   const [occupation, serie, plantation] = await Promise.all([
     porte.lire<LigneLocale>(`SELECT ${COLONNES.occupation} FROM occupation WHERE ferme_id = ? AND supprime_le IS NULL`, [fermeId]),
-    porte.lire<LigneLocale>(`SELECT ${COLONNES.occupant} FROM serie WHERE ferme_id = ?`, [fermeId]),
+    porte.lire<LigneLocale>(`SELECT ${COLONNES.occupant}, statut FROM serie WHERE ferme_id = ?`, [fermeId]),
     porte.lire<LigneLocale>(`SELECT ${COLONNES.occupant}, date_plantation, precision_date FROM plantation WHERE ferme_id = ?`, [fermeId]),
   ]);
   return { occupation, serie, plantation };
@@ -868,7 +929,7 @@ async function lireOccupationsDesEmplacements(porte: PorteDonnees, fermeId: stri
   if (emplacementIds.length === 0) return { occupation: [], serie: [], plantation: [] };
   const lignes = await porte.lire<LigneLocale>(
     `SELECT ${COLONNES.occupation.split(', ').map((c) => `o.${c}`).join(', ')},
-       s.espece_id AS s_espece_id, s.variete_id AS s_variete_id, p.espece_id AS p_espece_id, p.variete_id AS p_variete_id,
+       s.espece_id AS s_espece_id, s.variete_id AS s_variete_id, s.statut AS s_statut, p.espece_id AS p_espece_id, p.variete_id AS p_variete_id,
        p.date_plantation AS p_date, p.precision_date AS p_precision
      FROM occupation o
      LEFT JOIN serie s ON s.id = o.serie_id
@@ -881,10 +942,10 @@ async function lireOccupationsDesEmplacements(porte: PorteDonnees, fermeId: stri
   const plantation = new Map<string, LigneLocale>();
   for (const l of lignes) {
     if (l.ferme_id !== fermeId || (l.supprime_le !== null && l.supprime_le !== undefined)) continue;
-    const { s_espece_id, s_variete_id, p_espece_id, p_variete_id, p_date, p_precision, ...o } = l;
+    const { s_espece_id, s_variete_id, s_statut, p_espece_id, p_variete_id, p_date, p_precision, ...o } = l;
     occupation.push(o);
     const serieId = texteOuNul(o.serie_id);
-    if (serieId !== null) serie.set(serieId, { id: serieId, espece_id: s_espece_id ?? null, variete_id: s_variete_id ?? null });
+    if (serieId !== null) serie.set(serieId, { id: serieId, espece_id: s_espece_id ?? null, variete_id: s_variete_id ?? null, statut: s_statut ?? null });
     const plantationId = texteOuNul(o.plantation_id);
     if (plantationId !== null) plantation.set(plantationId, { id: plantationId, espece_id: p_espece_id ?? null, variete_id: p_variete_id ?? null, date_plantation: p_date ?? null, precision_date: p_precision ?? null });
   }

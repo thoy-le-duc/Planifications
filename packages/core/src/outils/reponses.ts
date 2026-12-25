@@ -2,14 +2,14 @@
  * T143 — les cinq réponses. Pures : tout ce qu'elles savent de la ferme est dans `DonneesOutils`, lu avant
  * par le téléphone ou par MCP. Aucun chiffre ne vient du modèle de langage.
  */
-import type { DateCalendaire } from '../dates/index.ts';
-import type { Emplacement, EtapeRealisee } from '../domaine/index.ts';
+import type { Emplacement } from '../domaine/index.ts';
 import { enVigueurDesTraitements } from '../phyto/index.ts';
+import { occupationsReelles, peutEtreEncoreLa, serieClose } from '../planification/occupations-reelles.ts';
 import { periodeOccupation } from '../planification/occupations.ts';
 import { enService, placeLibre, presente, type PlaceLibre } from '../planification/place-libre.ts';
 import type { TacheSemainier } from '../planification/semainier.ts';
 import { avecUnite, comparerNoms, enumerer, incomprise, jourCourt, nomCulture, nomPlanche, parleDeTraitement, plafonner, quandDit, type ContexteOutil, type Demande, type PlanLu, type ReponseOutil } from './demande.ts';
-import { listeTextes, maillonDeLigne, nombreOuNul, occupationDeLigne, texte, texteOuNul, traitementNote, type LigneOutil, type LignesTaches, type OccupationNotee } from './donnees.ts';
+import { listeTextes, maillonDeLigne, nombreOuNul, occupationDeLigne, saisieDeLigne, texte, texteOuNul, traitementNote, type LigneOutil, type LignesTaches, type OccupationNotee } from './donnees.ts';
 import { recoltePossible, type ReponseRecolte } from './recolte-possible.ts';
 import { tachesDeLaPeriode } from './taches.ts';
 
@@ -29,72 +29,41 @@ const pluriel = (n: number, un: string, plusieurs: string): string => `${String(
 const metres = (cm: number): string => avecUnite(cm / 100, 'm');
 const pains = (n: number): string => avecUnite(n, n > 1 ? 'pains' : 'pain');
 
-/** Plantée plus tôt que prévu : le plan garde sa date, mais la place est prise dès la mise en place notée. */
-function avancee(o: OccupationNotee, etats: ReadonlyMap<string, EtatSerie>): OccupationNotee {
-  const { occupant, reel, prevuDu } = o.occupation;
-  const depuis = occupant.sorte === 'serie' ? etats.get(occupant.serieId)?.depuis : undefined;
-  return depuis === undefined || reel !== null || depuis >= prevuDu ? o : { ...o, occupation: { ...o.occupation, reel: { du: depuis as DateCalendaire, au: null } } };
-}
-
-function occupationsPar(donnees: DonneesOutils): ReadonlyMap<string, readonly OccupationNotee[]> {
-  const etats = etatsDesSeries(donnees.realises ?? []);
+/** Ce qui occupe chaque planche, d'après ses dates rangées (T157) : la règle de tous les écrans. */
+function occupationsPar({ plan, occupations = [], realises = [] }: DonneesOutils, aujourdhui: string): ReadonlyMap<string, readonly OccupationNotee[]> {
+  const notees = occupations.flatMap((l) => {
+    const e = plan.parId.get(texte(l.emplacement_id));
+    return e === undefined ? [] : [occupationDeLigne(l, e)];
+  });
+  const reelles = occupationsReelles({
+    occupations: notees.map((o) => o.occupation),
+    // Un lecteur qui ne donne pas la colonne ne dit pas « sans planche » : la saisie vaut pour celles de la série.
+    journal: realises.map((l) => (l.emplacement_ids === undefined ? { ...saisieDeLigne(l), emplacementIds: notees.flatMap(({ occupation: o }) => (o.occupant.sorte === 'serie' && o.occupant.serieId === l.serie_id ? [o.emplacementId] : [])) } : saisieDeLigne(l))),
+    aujourdhui,
+    closes: new Set(occupations.flatMap((l) => (serieClose(l.statut_serie) ? [texte(l.serie_id)] : []))),
+    emplacements: plan.emplacements,
+  });
   const par = new Map<string, OccupationNotee[]>();
-  for (const l of donnees.occupations ?? []) {
-    const e = donnees.plan.parId.get(texte(l.emplacement_id));
-    if (e === undefined) continue;
-    const siennes = par.get(e.id) ?? [];
-    siennes.push(avancee(occupationDeLigne(l, e), etats));
-    par.set(e.id, siennes);
-  }
+  notees.forEach((n, i) => {
+    const o = { ...n, occupation: reelles[i] ?? n.occupation };
+    par.set(o.occupation.emplacementId, [...(par.get(o.occupation.emplacementId) ?? []), o]);
+  });
   return par;
-}
-
-// ── Cultures qui dépassent leur fin prévue ───────────────────────────────────────────────────
-
-interface EtatSerie {
-  readonly enTerre: boolean;
-  /** Première mise en place (ou récolte) notée. */
-  readonly depuis: string;
-  readonly arracheeLe: string | null;
-}
-
-/** Ce que le journal dit d'une série : mise en place notée (ou une étape d'après), arrachage noté. */
-function etatsDesSeries(lignes: readonly LigneOutil[]): ReadonlyMap<string, EtatSerie> {
-  const etats = new Map<string, EtatSerie>();
-  for (const e of enVigueurDesTraitements(lignes.map((l) => ({ ...maillonDeLigne(l), serieId: texte(l.serie_id), etape: texteOuNul(l.etape) as EtapeRealisee | null })))) {
-    if (e.etape === 'semis_pepiniere') continue;
-    const avant = etats.get(e.serieId);
-    etats.set(e.serieId, { enTerre: true, depuis: avant === undefined || e.date < avant.depuis ? e.date : avant.depuis, arracheeLe: e.etape === 'arrachage' ? e.date : (avant?.arracheeLe ?? null) });
-  }
-  return etats;
 }
 
 const premier = (a: string, b: string): string => (a < b ? a : b);
 
-/**
- * Les séries finies d'après le plan à la date demandée (et aujourd'hui), sans arrachage noté : elles sont
- * peut-être encore en terre. Une pérenne, elle, ne finit que par son arrachage. `limite` : 'AAAA-MM-JJ'.
- */
-const finieSansArrachage = (o: OccupationNotee, etats: ReadonlyMap<string, EtatSerie>, limite: string): boolean => {
-  const { occupant } = o.occupation;
-  const { au } = periodeOccupation(o.occupation);
-  return occupant.sorte === 'serie' && au !== null && au <= limite && etats.get(occupant.serieId)?.arracheeLe == null;
+/** Peut-être encore en place un jour de la période, alors que le plan (ou l'arrachage noté) l'a finie. */
+const peutEtreEnPlace = (siennes: readonly OccupationNotee[], periode: { readonly du: string; readonly au: string }): readonly OccupationNotee[] => siennes.filter((o) => peutEtreEncoreLa(o.occupation, periode));
+
+/** Pour un délai avant récolte : toute série finie sans arrachage noté, même si une autre a pris la suite. */
+const finieSansArrachage = ({ occupation: o }: OccupationNotee, limite: string): boolean => {
+  const { au } = periodeOccupation(o);
+  return o.occupant.sorte === 'serie' && au !== null && au <= limite && o.arracheeLe === undefined;
 };
 
-/** Sauf si une autre culture a pris la suite sur la planche (mise en place notée, ou finie elle aussi), ou si la série est close. */
-function peutEtreEnPlace(siennes: readonly OccupationNotee[], etats: ReadonlyMap<string, EtatSerie>, limite: string): readonly OccupationNotee[] {
-  return siennes.filter((o) => {
-    if (!finieSansArrachage(o, etats, limite) || o.statutSerie === 'terminee' || o.statutSerie === 'abandonnee') return false;
-    const fin = periodeOccupation(o.occupation).au ?? '';
-    return !siennes.some((x) => {
-      const { occupant } = x.occupation;
-      const p = periodeOccupation(x.occupation);
-      return x !== o && p.du >= fin && p.du <= limite && (occupant.sorte !== 'serie' || (p.au !== null && p.au <= limite) || etats.get(occupant.serieId)?.enTerre === true);
-    });
-  });
-}
-
-const direFinie = (plan: PlanLu, o: OccupationNotee, jour: string): string => `${nomCulture(plan, o.especeId, o.varieteId)} peut-être encore en place (fin prévue le ${jourCourt(periodeOccupation(o.occupation).au ?? '', jour)}, arrachage pas noté)`;
+const direFinie = (plan: PlanLu, { occupation, especeId, varieteId }: OccupationNotee, jour: string): string =>
+  `${nomCulture(plan, especeId, varieteId)} peut-être encore en place (fin prévue le ${jourCourt(periodeOccupation(occupation).au ?? '', jour)}, arrachage pas noté)`;
 
 // ── Place libre ──────────────────────────────────────────────────────────────────────────────
 
@@ -113,7 +82,7 @@ export function placeLibreDite(d: Demande, donnees: DonneesOutils): ReponseOutil
   const base = { compris: true, date: d.periode.du };
   if (planches.length === 0) return { ...base, phrase: `${ou} : aucune planche en service ${quandDit(d)}.`, detail: [], emplacementIds: [] };
 
-  const par = occupationsPar(donnees);
+  const par = occupationsPar(donnees, d.aujourdhui);
   const seuleZone = new Set(planches.map((e) => e.zoneId)).size === 1;
   const nom = (e: Emplacement) => (seuleZone ? e.code : nomPlanche(plan, e));
   const places = planches.map((e) => ({ e, place: placeLibre(e, (par.get(e.id) ?? []).map((o) => o.occupation), d.periode) }));
@@ -122,8 +91,7 @@ export function placeLibreDite(d: Demande, donnees: DonneesOutils): ReponseOutil
   const inconnues = places.filter((p) => p.place.inconnue !== undefined);
   const pleines = places.filter((p) => reste(p.place) === 0 && p.place.inconnue === undefined);
   // Comptées libres, mais une culture y est peut-être encore : dit, planche par planche.
-  const etats = etatsDesSeries(donnees.realises ?? []);
-  const encore = libres.flatMap((p) => peutEtreEnPlace(par.get(p.e.id) ?? [], etats, premier(d.periode.du, d.aujourdhui)).map((o) => `${nom(p.e)} : ${direFinie(plan, o, d.aujourdhui)}`));
+  const encore = libres.flatMap((p) => peutEtreEnPlace(par.get(p.e.id) ?? [], d.periode).map((o) => `${nom(p.e)} : ${direFinie(plan, o, d.aujourdhui)}`));
   const superposees = places.filter((p) => p.place.superposees === true).map((p) => nom(p.e));
   const total = (unite: PlaceLibre['unite']) => libres.reduce((s, p) => s + (p.place.unite === unite ? reste(p.place) : 0), 0);
   const totaux = [...(total('cm') > 0 ? [metres(total('cm'))] : []), ...(total('places') > 0 ? [pains(total('places'))] : [])];
@@ -158,24 +126,19 @@ export function ceQuIlYA(d: Demande, donnees: DonneesOutils): ReponseOutil {
   const { plan } = donnees;
   const jour = d.aujourdhui;
   const quand = quandDit(d);
-  const par = occupationsPar(donnees);
-  const etats = etatsDesSeries(donnees.realises ?? []);
+  const par = occupationsPar(donnees, jour);
   const planches = d.lieu?.emplacements ?? plan.emplacements;
   const vues = planches.flatMap((e) => (par.get(e.id) ?? []).filter((o) => d.culture?.correspond(o.especeId, o.varieteId) ?? true).map((o) => ({ e, o })));
-  const etatDe = ({ occupant }: OccupationNotee['occupation']): EtatSerie | undefined => (occupant.sorte === 'serie' ? etats.get(occupant.serieId) : undefined);
-  const arrachee = (o: OccupationNotee) => {
-    const le = etatDe(o.occupation)?.arracheeLe;
-    return le != null && le <= d.periode.du;
-  };
+  /** Prévue là ces jours-ci, mais déjà arrachée. */
+  const arrachee = ({ occupation: o }: OccupationNotee) => o.arracheeLe !== undefined && o.arracheeLe <= d.periode.du && o.prevuDu <= d.periode.au && o.prevuAu > d.periode.du;
   const nom = (o: OccupationNotee) => (o.occupation.occupant.sorte === 'couverture' ? 'Bâche ou couverture' : nomCulture(plan, o.especeId, o.varieteId));
-  const ici = vues.filter((v) => presente(v.o.occupation, d.periode));
-  const enPlace = ici.filter((v) => !arrachee(v.o));
-  const finies = planches.flatMap((e) => peutEtreEnPlace(par.get(e.id) ?? [], etats, premier(d.periode.du, jour)).filter((o) => d.culture?.correspond(o.especeId, o.varieteId) ?? true).map((o) => ({ e, o })));
-  const apres = vues.filter((v) => periodeOccupation(v.o.occupation).du > d.periode.au && !arrachee(v.o)).sort((a, b) => (periodeOccupation(a.o.occupation).du < periodeOccupation(b.o.occupation).du ? -1 : 1));
+  const enPlace = vues.filter((v) => presente(v.o.occupation, d.periode));
+  const finies = planches.flatMap((e) => peutEtreEnPlace(par.get(e.id) ?? [], d.periode).filter((o) => d.culture?.correspond(o.especeId, o.varieteId) ?? true).map((o) => ({ e, o })));
+  const apres = vues.filter((v) => periodeOccupation(v.o.occupation).du > d.periode.au).sort((a, b) => (periodeOccupation(a.o.occupation).du < periodeOccupation(b.o.occupation).du ? -1 : 1));
 
   const decrire = ({ occupation }: OccupationNotee): string => {
     const { au } = periodeOccupation(occupation);
-    const pasNotee = occupation.occupant.sorte === 'serie' && occupation.reel === null && etatDe(occupation)?.enTerre !== true;
+    const pasNotee = occupation.occupant.sorte === 'serie' && occupation.reel === null;
     const { place } = occupation;
     const quantite = place.unite === 'longueur' ? (place.longueurM > 0 ? avecUnite(Math.round(place.longueurM * 100) / 100, 'm') : null) : place.nombrePlaces > 0 ? pains(place.nombrePlaces) : null;
     return [quantite, au === null ? null : `jusqu’au ${jourCourt(au, jour)}`, pasNotee ? 'mise en place pas encore notée' : null].filter((x) => x !== null).join(', ');
@@ -183,7 +146,7 @@ export function ceQuIlYA(d: Demande, donnees: DonneesOutils): ReponseOutil {
   const avecDetail = (quoi: string, o: OccupationNotee): string => [quoi, decrire(o)].filter((x) => x !== '').join(' : ');
   const seuleZone = d.lieu !== null && new Set(planches.map((e) => e.zoneId)).size === 1;
   const code = (e: Emplacement) => (seuleZone ? e.code : nomPlanche(plan, e));
-  const arrachees = ici.filter((v) => arrachee(v.o)).map((v) => `${code(v.e)} : ${nom(v.o)}, arrachage noté le ${jourCourt(etatDe(v.o.occupation)?.arracheeLe ?? jour, jour)}`);
+  const arrachees = vues.filter((v) => arrachee(v.o)).map((v) => `${code(v.e)} : ${nom(v.o)}, arrachage noté le ${jourCourt(v.o.occupation.arracheeLe ?? jour, jour)}`);
   const suite = apres.slice(0, d.lieu?.seule === true || d.culture !== null ? 3 : 0).map((v) => `Ensuite${d.lieu?.seule === true ? '' : `, ${code(v.e)}`} : ${nom(v.o)}, à partir du ${jourCourt(periodeOccupation(v.o.occupation).du, jour)}`);
   // Une pérenne plantée sans dire sur quelles planches (kiwis).
   const sansPlanche = d.culture !== null && d.lieu === null && (donnees.campagnes ?? []).some((c) => d.culture?.correspond(texteOuNul(c.espece_id), texteOuNul(c.variete_id)) === true);
@@ -334,16 +297,15 @@ function aRecolter(d: Demande, donnees: DonneesOutils, date: string): readonly A
   const cultureDe = (l: LigneOutil) => ({ especeId: texteOuNul(l.espece_id), varieteId: texteOuNul(l.variete_id) });
   const campagnes = donnees.campagnes ?? [];
   const ids = ({ occupation: { occupant: o } }: OccupationNotee): readonly string[] => (o.sorte === 'serie' ? [o.serieId] : o.sorte === 'plantation' ? campagnes.filter((c) => c.plantation_id === o.plantationId).map((c) => texte(c.id)) : []);
-  const etats = etatsDesSeries(donnees.realises ?? []);
   const limite = premier(date, d.aujourdhui);
-  const par = occupationsPar(donnees);
+  const par = occupationsPar(donnees, d.aujourdhui);
   const la = (o: OccupationNotee) => o.occupation.occupant.sorte !== 'couverture' && presente(o.occupation, { du: date, au: date });
 
   const planches = d.lieu?.emplacements ?? plan.emplacements;
   const trouvees: ARecolter[] = planches.flatMap((emplacement): ARecolter[] => {
     const siennes = (par.get(emplacement.id) ?? []).filter((o) => correspond(o));
     const enPlace = siennes.filter(la);
-    const finies = siennes.filter((o) => finieSansArrachage(o, etats, limite));
+    const finies = siennes.filter((o) => finieSansArrachage(o, limite));
     return enPlace.length + finies.length === 0 ? [] : [{ emplacement, cultureIds: [...enPlace, ...finies].flatMap(ids), origine: enPlace.length > 0 ? 'en_place' : 'finie' }];
   });
 
@@ -365,7 +327,7 @@ function aRecolter(d: Demande, donnees: DonneesOutils, date: string): readonly A
       const dansUneCulture = (par.get(emplacement.id) ?? []).some((o) => {
         const { occupant } = o.occupation;
         const p = periodeOccupation(o.occupation);
-        const fin = occupant.sorte === 'serie' ? (etats.get(occupant.serieId)?.arracheeLe ?? null) : p.au;
+        const fin = occupant.sorte === 'serie' ? (o.occupation.arracheeLe ?? null) : p.au;
         return la(o) || (occupant.sorte !== 'couverture' && p.du <= t.date && (fin === null || fin >= t.date));
       });
       if (dansUneCulture) continue;

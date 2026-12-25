@@ -252,8 +252,8 @@ export const TABLES_EXPORTEES: Readonly<Record<string, DescriptionTable>> = /* @
       position_m: reel('position sur la planche en mètres depuis son début (facultative)'),
       prevu_du: date('début d’occupation prévu (AAAA-MM-JJ) ; l’année seule (AAAA) pour une plantation dont elle seule est connue'),
       prevu_au: date('fin d’occupation prévue (AAAA-MM-JJ)'),
-      reel_du: date('début d’occupation réel (AAAA-MM-JJ) ; l’année seule (AAAA) pour une plantation dont elle seule est connue'),
-      reel_au: date('fin d’occupation réelle (AAAA-MM-JJ)'),
+      reel_du: date('début d’occupation réel (AAAA-MM-JJ) ; pour une série, calculé d’après les saisies, parfois estimé (la preuve est dans evenement.csv) ; l’année seule (AAAA) pour une plantation dont elle seule est connue'),
+      reel_au: date('fin d’occupation réelle (AAAA-MM-JJ) ; pour une série, le jour de l’arrachage noté, calculé d’après les saisies'),
       ...HORODATAGE,
     }),
     outil: table('Outils de la ferme et leur lieu de rangement (« Grelinette — hangar, mur nord »).', {

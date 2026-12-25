@@ -5,6 +5,7 @@
  */
 import { estDateValide, jourAbsolu, type DateCalendaire } from '../dates/index.ts';
 import type { Emplacement, Id, Occupation } from '../domaine/index.ts';
+import { peutEtreEncoreLa } from './occupations-reelles.ts';
 import { periodeOccupation } from './occupations.ts';
 
 /** Ce qui occupe l'emplacement, du jour `debut` au jour `fin` non compris. */
@@ -76,9 +77,10 @@ export const centimetresOfferts = (metres: number): number => auCentimetre(metre
 /** Pourquoi rien n'est dit libre alors que ce n'est pas sûr. */
 export type PlaceInconnue = 'en_metres' | 'illisible';
 
+/** `aVerifier` (T157) : libre d'après le plan, mais une culture y est peut-être encore. */
 export type PlaceLibre =
-  | { readonly unite: 'cm'; readonly libreCm: number; readonly plusGrandTrouCm: number | null; readonly inconnue?: PlaceInconnue; readonly superposees?: true }
-  | { readonly unite: 'places'; readonly libre: number; readonly inconnue?: PlaceInconnue; readonly superposees?: true };
+  | { readonly unite: 'cm'; readonly libreCm: number; readonly plusGrandTrouCm: number | null; readonly inconnue?: PlaceInconnue; readonly superposees?: true; readonly aVerifier?: true }
+  | { readonly unite: 'places'; readonly libre: number; readonly inconnue?: PlaceInconnue; readonly superposees?: true; readonly aVerifier?: true };
 
 /** Null : la quantité ou les dates ne se lisent pas dans l'unité de l'emplacement. */
 function tronconDe(o: Occupation, gouttiere: boolean): Troncon | null {
@@ -128,6 +130,7 @@ export function placeLibre(emplacement: Emplacement, occupations: readonly Occup
     ...(emplacement.sorte === 'gouttiere' ? { unite: 'places' as const, libre: r.libre } : { unite: 'cm' as const, libreCm: r.libre, plusGrandTrouCm: r.plusGrandTrou }),
     ...(inconnue === undefined ? {} : { inconnue }),
     ...(r.superposees ? { superposees: true as const } : {}),
+    ...(r.libre > 0 && occupations.some((o) => deLaPlanche(emplacement, o) && peutEtreEncoreLa(o, periode)) ? { aVerifier: true as const } : {}),
   });
   const rien: LibreEntier = { libre: 0, plusGrandTrou: 0, superposees: false };
   if (!enService(emplacement, periode)) return rendre(rien);

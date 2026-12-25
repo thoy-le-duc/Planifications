@@ -35,7 +35,7 @@ export interface ProprietesCommandes3d {
   readonly idPanneau: string;
   readonly surFiltres: () => void;
   readonly peutModifier: boolean;
-  readonly surModifierPlan: () => void;
+  readonly surModifierPlan: (() => void) | undefined;
   readonly qualite: { readonly reglage: string; readonly libelleAuto: string; readonly surChoisir: (reglage: string) => void };
   readonly enfantsTiroir?: ReactElement;
   /** T117 : au téléphone, les commandes sont repliées en une ligne fine (semaine + dépliage). Défaut : dépliées. */
@@ -173,7 +173,7 @@ export function Commandes3d(p: ProprietesCommandes3d): ReactElement {
           Filtres
         </button>
         {p.peutModifier && (
-          <button type="button" data-testid="modifier-plan" className="plan3d-bouton" onClick={p.surModifierPlan}>
+          <button type="button" data-testid="modifier-plan" className="plan3d-bouton" onClick={() => p.surModifierPlan?.()}>
             Modifier le plan
           </button>
         )}

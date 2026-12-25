@@ -6,6 +6,7 @@
 import { ajouterJours, estDateValide, lundiDeSemaine, semaineIso, type DateCalendaire } from '../dates/index.ts';
 import type { CategorieIntervention, DatesPrevuesSerie, Id, ModeItineraire, TailleSerie } from '../domaine/index.ts';
 import type { EtapeSerie } from '../planification/dates-serie.ts';
+import { listesArrachees, resteAArracher } from '../planification/occupations-reelles.ts';
 import { semainier, type CampagneSemainier, type EmplacementConcerne, type InterventionRealisee, type SerieSemainier, type TacheSemainier } from '../planification/semainier.ts';
 import { validerTravauxPrevus } from '../saisies/travaux.ts';
 import { nombreOuNul, texte, texteOuNul, type LigneOutil, type LignesTaches } from './donnees.ts';
@@ -84,6 +85,8 @@ export function tachesDeLaPeriode(l: LignesTaches, periode: Periode, aujourdhui:
     );
 
   const faits = { series: new Map<Id<'Serie'>, Partial<Record<EtapeSerie, DateCalendaire>>>(), campagnes: new Map<Id<'Campagne'>, DateCalendaire>(), interventions: new Map<Id<'Serie'>, InterventionRealisee[]>() };
+  // T157 : la série n'est arrachée qu'une fois toutes ses planches faites ; d'ici là, seules celles qui restent sont à faire.
+  const aArracher = new Map<string, readonly string[]>();
   const plusTot = (a: DateCalendaire | undefined, b: DateCalendaire) => (a === undefined || b < a ? b : a);
   for (const r of l.realises) {
     const le = date(r.date);
@@ -92,6 +95,14 @@ export function tachesDeLaPeriode(l: LignesTaches, periode: Periode, aujourdhui:
     const etape = r.type === 'recolte' ? 'debutRecolte' : ETAPES[texte(r.etape)];
     if (le === null || etape === undefined) continue;
     if (serie !== null) {
+      if (r.etape === 'arrachage') {
+        const planches = deLaSerie(serie).map((e) => e.id);
+        const reste = resteAArracher(planches, listesArrachees(r.arrachees));
+        if (reste.length > 0 && reste.length < planches.length) {
+          aArracher.set(serie, reste);
+          continue;
+        }
+      }
       const siens = faits.series.get(serie) ?? {};
       siens[etape] = plusTot(siens[etape], le);
       faits.series.set(serie, siens);
@@ -107,6 +118,10 @@ export function tachesDeLaPeriode(l: LignesTaches, periode: Periode, aujourdhui:
     faits.interventions.set(serie, siennes);
   }
 
+  const restante = (t: TacheSemainier): TacheSemainier => {
+    const reste = t.etape === 'arrachage' && t.cible.sorte === 'serie' ? aArracher.get(t.cible.serieId) : undefined;
+    return reste === undefined ? t : { ...t, emplacements: t.emplacements.filter((e) => reste.includes(e.id)) };
+  };
   // Une semaine à la fois ; un retard, repris chaque semaine par le semainier, ne compte que pour aujourd'hui.
   const retards: TacheSemainier[] = [];
   const aVenir: TacheSemainier[] = [];
@@ -119,5 +134,5 @@ export function tachesDeLaPeriode(l: LignesTaches, periode: Periode, aujourdhui:
       else if (t.datePrevue >= lundi && t.datePrevue <= dimanche && t.datePrevue >= periode.du && t.datePrevue <= periode.au && !(t.enRetard && periode.au >= aujourdhui)) aVenir.push(t);
     }
   }
-  return [...retards, ...aVenir];
+  return [...retards, ...aVenir].map(restante);
 }

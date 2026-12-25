@@ -5,7 +5,7 @@
  * (zone `hors_sol` ou gouttière). Lu une fois à l'ouverture de la vue, hors du plan de la 2D : ni
  * l'écran Planches ni le démarrage n'en portent le coût. Aucune écriture, aucun champ nouveau.
  */
-import type { DateCalendaire } from '@planif/core';
+import { finOccupationSqlite, type DateCalendaire } from '@planif/core';
 import { bornesCueillies, campagneEnCours, profilEffectif, type DatesCroissance, type EntreePerenne, type ProfilCroissance } from '@planif/core/croissance';
 import { avecDensiteNotee } from '@planif/core/remplissage';
 import type { PorteDonnees } from '@planif/sync';
@@ -290,7 +290,7 @@ const SQL_RECOLTES = "SELECT id, serie_id, campagne_id, date, horodatage, rempla
 async function lireLignes(porte: PorteDonnees, fermeId: string): Promise<LignesPlants> {
   const [occupations, campagnes, zones, emplacements] = await Promise.all([
     porte.lire<LigneLocale>(
-      `SELECT o.id, o.plantation_id, o.serie_id, o.emplacement_id, o.prevu_du, o.prevu_au, o.reel_du, o.reel_au, o.longueur_m, o.nombre_places, o.position_m,
+      `SELECT o.id, o.plantation_id, o.serie_id, o.emplacement_id, o.prevu_du, ${finOccupationSqlite('o')} AS prevu_au, o.reel_du, o.reel_au, o.longueur_m, o.nombre_places, o.position_m,
          s.parametres AS s_parametres, s.prevu_mise_en_place AS s_mise_en_place, s.prevu_debut_recolte AS s_debut_recolte, s.prevu_fin_recolte AS s_fin_recolte,
          p.date_plantation AS p_plantation, p.date_arrachage AS p_arrachage, e.nom AS e_nom, e.profil_croissance AS e_profil
        FROM occupation o

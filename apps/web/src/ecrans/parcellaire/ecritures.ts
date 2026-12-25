@@ -11,7 +11,7 @@
  * défait par une suppression douce, une modification ou une suppression en remettant les valeurs
  * d'avant, en une transaction, avec les mêmes vérifications.
  */
-import { creerGenerateurId, type EquipementAbri } from '@planif/core';
+import { creerGenerateurId, finOccupationSqlite, type EquipementAbri } from '@planif/core';
 import type { OrdreEcriture, PorteDonnees, VerificationEcriture } from '@planif/sync';
 import { validerEquipementsAbri } from '@planif/core/abris';
 import { ordreInsertion } from '@planif/sync/import';
@@ -223,7 +223,7 @@ export async function avertissementHorsService(ctx: ContexteParcellaire, id: str
        LEFT JOIN serie s ON s.id = o.serie_id
        LEFT JOIN plantation p ON p.id = o.plantation_id
      WHERE o.ferme_id = ? AND o.emplacement_id = ? AND o.supprime_le IS NULL
-       AND COALESCE(o.reel_au, o.prevu_au, '9999-12-31') >= ?
+       AND COALESCE(${finOccupationSqlite('o')}, '9999-12-31') >= ?
        AND ((s.id IS NOT NULL AND s.supprime_le IS NULL AND s.statut IN ('prevue', 'en_cours'))
          OR (p.id IS NOT NULL AND p.supprime_le IS NULL AND (p.date_arrachage IS NULL OR p.date_arrachage > ?)))`,
     [ctx.fermeId, id, ctx.aujourdhui, ctx.aujourdhui],
@@ -444,7 +444,7 @@ export class CultiveeEnMetres extends EcritureRefusee {}
 async function exigerSansMetres(lire: Lire, fermeId: string, id: string, aujourdhui: string): Promise<void> {
   const n = await compter(
     lire,
-    'SELECT COUNT(*) AS n FROM occupation WHERE ferme_id = ? AND emplacement_id = ? AND supprime_le IS NULL AND longueur_m IS NOT NULL AND COALESCE(reel_au, prevu_au) > ?',
+    `SELECT COUNT(*) AS n FROM occupation WHERE ferme_id = ? AND emplacement_id = ? AND supprime_le IS NULL AND longueur_m IS NOT NULL AND ${finOccupationSqlite('occupation')} > ?`,
     [fermeId, id, aujourdhui],
   );
   if (n > 0) throw new CultiveeEnMetres(`cette planche porte ${pluriel(n, 'culture comptée', 'cultures comptées')} en mètres. Pour la passer en gouttière, déclarez-la hors-sol : ses cultures se compteront en pains`);
@@ -456,7 +456,7 @@ export class CultiveeEnPains extends EcritureRefusee {}
 async function exigerSansPains(lire: Lire, fermeId: string, id: string, aujourdhui: string): Promise<void> {
   const n = await compter(
     lire,
-    'SELECT COUNT(*) AS n FROM occupation WHERE ferme_id = ? AND emplacement_id = ? AND supprime_le IS NULL AND nombre_places IS NOT NULL AND COALESCE(reel_au, prevu_au) > ?',
+    `SELECT COUNT(*) AS n FROM occupation WHERE ferme_id = ? AND emplacement_id = ? AND supprime_le IS NULL AND nombre_places IS NOT NULL AND ${finOccupationSqlite('occupation')} > ?`,
     [fermeId, id, aujourdhui],
   );
   if (n > 0) throw new CultiveeEnPains(`cette gouttière porte ${pluriel(n, 'culture comptée', 'cultures comptées')} en pains. Pour revenir en planche, comptez-les d’abord en mètres : c’est le même geste, réservé au gérant`);
@@ -464,7 +464,7 @@ async function exigerSansPains(lire: Lire, fermeId: string, id: string, aujourdh
 
 /** Emplacements cultivés dans la mauvaise unité (T152) : gouttière en mètres, planche en pains. Signalés, jamais corrigés seuls. */
 export const SQL_MAL_COMPTES = `SELECT DISTINCT o.emplacement_id AS id, e.sorte FROM occupation o JOIN emplacement e ON e.id = o.emplacement_id
-  WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND (o.longueur_m IS NOT NULL) = (e.sorte = 'gouttiere') AND COALESCE(o.reel_au, o.prevu_au) > ? AND e.supprime_le IS NULL`;
+  WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND (o.longueur_m IS NOT NULL) = (e.sorte = 'gouttiere') AND ${finOccupationSqlite('o')} > ? AND e.supprime_le IS NULL`;
 
 export async function modifierEmplacement(ctx: ContexteParcellaire, id: string, e: EmplacementVerifie): Promise<Enregistrement | null> {
   const avant = await lireLigne(ctx, 'emplacement', id);

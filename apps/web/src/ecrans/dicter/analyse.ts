@@ -543,6 +543,8 @@ function mettreEnPlace({ d }: ContexteAnalyse, l: Ligne, planches: readonly Plan
     }
     if (semaineLibre === null) messages.push('Aucune semaine libre d’ici la fin des saisons de la ferme.');
   }
+  // T157 : libre d'après le plan, mais pas à coup sûr ; même avertissement que le formulaire d'une série.
+  if (calcul.aVerifier.length > 0) messages.push(`${calcul.aVerifier.slice(0, 3).map((e) => e.texte).join(' ; ')}${calcul.aVerifier.length > 3 ? ` ; et ${String(calcul.aVerifier.length - 3)} autres planches` : ''}. À vérifier sur place.`);
   const [rouge] = calcul.alertes.filter((a) => a.niveau === 'rouge');
   if (calcul.alertes.length > 0) {
     alertes.push('rotation');
@@ -654,13 +656,20 @@ function travailFait({ d }: ContexteAnalyse, l: Ligne, planches: readonly Planch
     if (connu !== null && planches.length > 0) return { titre: capitale(l.cible ?? ''), cibles: TRAVAUX_CONNUS.map((x) => ({ cle: x, libelle: capitale(x) })), problemes: [], messages: ['Pas prévu au plan : noté en plus.'], ecritures: [{ sorte: 'terrain', saisie: { type: 'intervention', date: l.date as DateCalendaire, source: 'voix', culture: null, emplacementIds: planches.map((p) => p.emplacement.id), note: null, photos: [], remplaceEvenement: null, detail: connu } }] };
     return { titre, cibles: noms.length === 0 ? TRAVAUX_CONNUS.map((x) => ({ cle: x, libelle: capitale(x) })) : cibles, problemes: planches.length === 0 ? [] : ['travail_introuvable'], messages: planches.length > 0 && noms.length === 0 ? ['Aucun travail prévu sur ces planches cette semaine.'] : [], ecritures: [] };
   }
-  const retenues = taches.filter((t) => libelleTache(t) === choisi);
+  // T157 : un arrachage ne vaut que pour les planches dites ; les autres restent en place, et à arracher.
+  const partiel = (t: TacheJour): TacheJour => (t.tache.etape === 'arrachage' ? { ...t, culture: { ...t.culture, emplacements: t.culture.emplacements.filter((e) => dites.has(e.id)) } } : t);
+  const entieres = taches.filter((t) => libelleTache(t) === choisi);
+  const retenues = entieres.map(partiel);
+  const restent = uniques(entieres.filter((t) => t.tache.etape === 'arrachage').flatMap((t) => t.culture.emplacements).filter((e) => !dites.has(e.id)).map((e) => e.code));
   const ailleurs = uniques(retenues.flatMap((t) => t.culture.emplacements).filter((e) => !dites.has(e.id)).map((e) => e.code));
   return {
     titre: `${titre} : ${uniques(retenues.map((t) => nomCulture(t.culture))).join(', ')}`,
     cibles: proches.length === 1 ? [] : cibles,
     problemes: [],
-    messages: ailleurs.length === 0 ? [] : [`La série couvre aussi ${ailleurs.join(', ')} : le travail y sera noté fait également.`],
+    messages: [
+      ...(ailleurs.length === 0 ? [] : [`La série couvre aussi ${ailleurs.join(', ')} : le travail y sera noté fait également.`]),
+      ...(restent.length === 0 ? [] : [`Reste en place sur ${restent.join(', ')}.`]),
+    ],
     ecritures: retenues.map((tache) => ({ sorte: 'travail', tache })),
   };
 }

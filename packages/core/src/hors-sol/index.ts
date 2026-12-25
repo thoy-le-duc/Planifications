@@ -7,7 +7,7 @@ import { jourAbsolu } from '../dates/index.ts';
 import type { DateCalendaire } from '../dates/index.ts';
 import { BORNES_CONTENANTS, painsParDefaut } from '../domaine/densite.ts';
 import type { Emplacement, Occupation } from '../domaine/index.ts';
-import { centimetres, debutCertain, periodeOccupation } from '../planification/occupations.ts';
+import { centimetres, debutCertain, periodeOccupation, type OccupationDatee } from '../planification/occupations.ts';
 
 export interface DeclarationHorsSol {
   /** Planches, rangs, ou gouttières déjà en défaut. */
@@ -29,7 +29,7 @@ export type DeclarationPreparee =
   | { readonly ok: false; readonly message: string };
 
 /** En cours ou à venir : non supprimée, et sa période effective (réel compris) finit après aujourd'hui. */
-export function occupationACourir(o: Pick<Occupation, 'supprimeLe' | 'prevuDu' | 'prevuAu' | 'reel'>, aujourdhui: string): boolean {
+export function occupationACourir(o: OccupationDatee & Pick<Occupation, 'supprimeLe'>, aujourdhui: string): boolean {
   const { au } = periodeOccupation(o);
   return o.supprimeLe === null && (au === null || au > aujourdhui);
 }

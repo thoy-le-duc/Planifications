@@ -96,6 +96,14 @@ export const CHAINES = chaines(`remplace_evenement_id >= '' AND +ferme_id = ?`);
 export type ColonneCulture = 'serie_id' | 'campagne_id';
 
 /**
+ * T157 : un arrachage se note planche par planche. Est le même travail celui qui a une planche en commun
+ * avec le « Fait » visé (paramètre : ses planches, en tableau JSON) ; une saisie sans planche, ou dont la
+ * liste ne se lit pas, vaut pour toute la culture (le sens sûr : refus).
+ */
+const MEMES_PLANCHES = `(CASE WHEN json_valid(e.emplacement_ids) THEN json_array_length(e.emplacement_ids) = 0
+      OR EXISTS (SELECT 1 FROM json_each(e.emplacement_ids) p WHERE lower(p.value) IN (SELECT lower(value) FROM json_each(?))) ELSE 1 END)`;
+
+/**
  * T13i : « déjà fait ? » restreint à la culture visée (T13h recalculait les chaînes de toute la
  * ferme). Les candidats sont les lignes de la culture (son index) du type et du detail voulus,
  * originales ou corrections ; leurs chaînes, et elles seules, sont reconstituées :
@@ -108,14 +116,15 @@ export type ColonneCulture = 'serie_id' | 'campagne_id';
  *     descend d'eux par remplace_evenement_id (même index) : une correction qui a changé de
  *     culture reste dans la chaîne ;
  *   - `chaines` sur ces seuls membres, puis la règle « en vigueur » sur les candidats.
- * Paramètres : culture, ferme, type, puis chemin JSON et valeur par clé du detail, puis les ids
+ * Paramètres : culture, ferme, type, puis chemin JSON et valeur par clé du detail, puis (T157, arrachage
+ * sur des planches) les planches, puis les ids
  * écartés des candidats en tableau JSON (T13j : les « Fait » que la transaction vient d'écrire)
  * (candidats) ; culture, ferme (remplacements de la culture) ; ferme (branche origine_id) ; ferme
  * (départ des chaînes).
  */
-const sqlDejaFait = (colonne: ColonneCulture, nombreCles: number) => {
+const sqlDejaFait = (colonne: ColonneCulture, nombreCles: number, parPlanche: boolean) => {
   const filtre = `e.${colonne} = ? AND +e.ferme_id = ? AND e.type = ? AND json_valid(e.detail)
-    AND ${Array.from({ length: nombreCles }, () => 'json_extract(e.detail, ?) = ?').join(' AND ')}`;
+    AND ${Array.from({ length: nombreCles }, () => 'json_extract(e.detail, ?) = ?').join(' AND ')}${parPlanche ? ` AND ${MEMES_PLANCHES}` : ''}`;
   const avant = `candidat(id, sorte) AS (
     SELECT e.id, e.remplace_sorte FROM evenement e WHERE ${filtre} AND (e.remplace_sorte IS NULL OR e.remplace_sorte = 'correction')
       AND e.id NOT IN (SELECT value FROM json_each(?))
@@ -150,6 +159,8 @@ export interface FaitVise {
   readonly type: string;
   /** Champ du detail → valeur attendue (ex. `{ etape: 'plantation' }`). */
   readonly detail: Readonly<Record<string, string>>;
+  /** T157 : planches d'un arrachage de série : un autre n'est le même que s'il en touche une. Absent : toute la culture. */
+  readonly emplacementIds?: readonly string[];
 }
 
 /** Nom de champ du detail admis par `pasDejaFait`. */
@@ -174,9 +185,34 @@ export function faitUnique(fait: FaitVise, ecrits: readonly string[]): Verificat
   return dejaFaitHors(fait, ecrits);
 }
 
+/** En deçà, chaque « Fait » se contrôle directement. */
+const LOT = 10;
+
+/**
+ * T157 : parmi des « Fait » écrits ensemble (`ecrits` : leurs ids), ceux qu'il faut contrôler un par un : un autre
+ * réalisé de la même étape existe pour la série, en vigueur ou non, déjà là ou écrit avec lui. Sans aucun autre, il n'y a pas de candidat, donc
+ * pas de doublon (`sqlDejaFait`) : une recherche pour le lot, au lieu d'une par « Fait » (17 s pour 690 arrachages).
+ * Tout autre « Fait » que le réalisé d'une série est toujours contrôlé.
+ */
+export async function aControler<F extends { readonly fait: FaitVise; readonly id: string }>(lire: Lire, faits: readonly F[]): Promise<readonly F[]> {
+  const enLot = (f: FaitVise): boolean => f.colonne === 'serie_id' && f.type === 'realise' && Object.keys(f.detail).join() === 'etape';
+  const groupes = faits.filter((f) => enLot(f.fait));
+  if (groupes.length <= LOT) return faits;
+  const autres = await lire<{ readonly serie: string; readonly etape: string | null }>(
+    `SELECT DISTINCT e.serie_id AS serie, json_extract(e.detail, '$.etape') AS etape FROM evenement e
+     WHERE e.serie_id IN (SELECT value FROM json_each(?)) AND e.type = 'realise' AND json_valid(e.detail) AND e.id NOT IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify([...new Set(groupes.map((f) => f.fait.cibleId))]), JSON.stringify(groupes.map((f) => f.id))],
+  );
+  const cle = (f: FaitVise): string => `${f.cibleId}|${f.detail.etape ?? ''}`;
+  const suspects = new Set(autres.map((a) => `${a.serie}|${a.etape ?? ''}`));
+  const vus = new Set<string>();
+  for (const { fait } of groupes) (vus.has(cle(fait)) ? suspects : vus).add(cle(fait));
+  return faits.filter((f) => !enLot(f.fait) || suspects.has(cle(f.fait)));
+}
+
 /** Clé d'un « Fait » : deux « Fait » de même clé sont le même travail sur la même culture. */
 export const cleFait = (f: FaitVise): string =>
-  JSON.stringify([f.fermeId, f.colonne, f.cibleId, f.type, Object.entries(f.detail).sort(([a], [b]) => (a < b ? -1 : 1))]);
+  JSON.stringify([f.fermeId, f.colonne, f.cibleId, f.type, Object.entries(f.detail).sort(([a], [b]) => (a < b ? -1 : 1)), ...(f.emplacementIds === undefined ? [] : [[...f.emplacementIds].sort()])]);
 
 /**
  * T13j : le « Fait » que porte une ligne d'événement (format local), ou undefined. Un « Fait » :
@@ -185,10 +221,11 @@ export const cleFait = (f: FaitVise): string =>
  *   - un réalisé : son étape ;
  *   - une intervention qui solde un travail prévu (`occurrenceVisee` renseignée) : libellé,
  *     catégorie, occurrence visée — la règle de l'écran (ni l'outil, ni le produit, ni la date).
+ * T157 : l'arrachage d'une série porte ses planches : arracher l'une puis l'autre, ce sont deux travaux.
  * Seule définition du « Fait » : la porte s'en sert pour `preparerSaisie` et pour contrôler les
  * lignes écrites, quel que soit le chemin.
  */
-export function faitDeLigne(ligne: Readonly<Record<'ferme_id' | 'type' | 'serie_id' | 'campagne_id' | 'remplace_sorte' | 'detail', unknown>>): FaitVise | undefined {
+export function faitDeLigne(ligne: Readonly<Record<'ferme_id' | 'type' | 'serie_id' | 'campagne_id' | 'remplace_sorte' | 'detail', unknown>> & { readonly emplacement_ids?: unknown }): FaitVise | undefined {
   if (ligne.remplace_sorte !== null || typeof ligne.ferme_id !== 'string') return undefined;
   const serie = typeof ligne.serie_id === 'string';
   const cibleId = serie ? ligne.serie_id : ligne.campagne_id;
@@ -211,7 +248,19 @@ export function faitDeLigne(ligne: Readonly<Record<'ferme_id' | 'type' | 'serie_
   else if (ligne.type === 'intervention' && type !== undefined && categorie !== undefined && occurrenceVisee !== undefined) {
     detail = { type, categorie, occurrenceVisee };
   } else return undefined;
-  return { fermeId: ligne.ferme_id, colonne: serie ? 'serie_id' : 'campagne_id', cibleId, type: ligne.type, detail };
+  const planches = serie && detail.etape === 'arrachage' ? planchesDe(ligne.emplacement_ids) : [];
+  return { fermeId: ligne.ferme_id, colonne: serie ? 'serie_id' : 'campagne_id', cibleId, type: ligne.type, detail, ...(planches.length === 0 ? {} : { emplacementIds: planches }) };
+}
+
+/** Les planches d'une ligne du journal ; vide si la liste ne se lit pas. */
+function planchesDe(v: unknown): readonly string[] {
+  if (typeof v !== 'string') return [];
+  try {
+    const l: unknown = JSON.parse(v);
+    return Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 /** Lève DejaFait si un « Fait » identique, hors des lignes `exclus`, est en vigueur pour la culture. */
@@ -224,8 +273,9 @@ function dejaFaitHors(fait: FaitVise, exclus: readonly string[]): VerificationEc
   // JSON qui ne trouve rien, et laisserait passer un doublon sans bruit.
   const cleRefusee = cles.find((c) => !NOM_DE_CHAMP.test(c));
   if (cleRefusee !== undefined) throw new Error(`vérification « déjà fait » : nom de champ refusé : ${JSON.stringify(cleRefusee)}`);
-  const sql = sqlDejaFait(fait.colonne, cles.length);
-  const filtre = [fait.cibleId, fait.fermeId, fait.type, ...cles.flatMap((c) => [`$."${c}"`, fait.detail[c]])];
+  const planches = fait.emplacementIds ?? [];
+  const sql = sqlDejaFait(fait.colonne, cles.length, planches.length > 0);
+  const filtre = [fait.cibleId, fait.fermeId, fait.type, ...cles.flatMap((c) => [`$."${c}"`, fait.detail[c]]), ...(planches.length === 0 ? [] : [JSON.stringify(planches)])];
   return async (lire) => {
     const deja = await lire(sql, [...filtre, JSON.stringify(exclus), fait.cibleId, fait.fermeId, fait.fermeId, fait.fermeId]);
     if (deja.length > 0) throw new DejaFait('déjà fait');

@@ -16,7 +16,7 @@ import { mondeDe, plancheVisee, planchesEnVue, type Monde } from './allee.ts';
 import { useAPied, type Marcheur, type PiloteVue } from './APied.tsx';
 import { plancheAuDoigt, type VolumeTouchable } from './choix-planche.ts';
 import { surbrillance } from './surbrillance.tsx';
-import { FichePlanche, type DemandePlantation, type StadeAffiche } from './FichePlanche.tsx';
+import { FichePlanche, type DemandePlantation, type ProprietesFichePlanche, type StadeAffiche } from './FichePlanche.tsx';
 import { useFicheUnique, useVoirDePres } from './fiche-unique.ts';
 import type { BoiteZone } from './pointage.ts';
 import type { Scene, VolumeFiltre } from './scene.ts';
@@ -44,6 +44,8 @@ export interface ProprietesChoixPlanche {
   /** Donné au gérant qui peut écrire ; c'est aussi lui qui déclare une planche hors-sol (T152). */
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
   readonly surDicter?: ((emplacementId: string) => void) | undefined;
+  /** T157 : « Arraché ? » depuis la fiche. */
+  readonly surArracher?: ProprietesFichePlanche['surArracher'];
   /** T105 : planche choisie dès l'ouverture (« Voir dans la 3D » après une dictée). */
   readonly depart?: string | null | undefined;
   /** La butte des planches (une nouvelle géométrie à chaque appel). */
@@ -76,7 +78,7 @@ function degagement(camera: Camera, point: Point3): { readonly x: number; readon
   return t > 0 ? { x: point.x - (camera.position.x + rayon.x * t), z: point.z - (camera.position.z + rayon.z * t) } : null;
 }
 
-export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cameraRef, toileRef, toucherRef, piloteRef, marcheRef, fermeId, surPlanter, surDicter, depart = null, forme, surSurbrillance }: ProprietesChoixPlanche) {
+export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cameraRef, toileRef, toucherRef, piloteRef, marcheRef, fermeId, surPlanter, surArracher, surDicter, depart = null, forme, surSurbrillance }: ProprietesChoixPlanche) {
   const [choisie, setChoisie] = useState<string | null>(depart);
   const rang = choisie === null ? -1 : volumes.findIndex((v) => v.id === choisie);
   const volume = volumes[rang] ?? null;
@@ -233,6 +235,7 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
                 }
           }
           surDicter={surDicter}
+          surArracher={surArracher}
           surDeclarerHorsSol={surPlanter === undefined || fermeId === undefined ? undefined : declarerHorsSol}
           prendreFocus={origine !== null}
           surFermer={() => {

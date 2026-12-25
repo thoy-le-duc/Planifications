@@ -5,7 +5,7 @@
  * Convention des intervalles : [du, au[, `au` étant le jour où l'emplacement se libère.
  * Arracher et replanter le même jour ne fait donc pas de recouvrement.
  */
-import { ajouterJours, ecartEnJours } from '../dates/index.ts';
+import { ajouterJours, ecartEnJours, estDateValide } from '../dates/index.ts';
 import type { DateCalendaire } from '../dates/index.ts';
 import { verifierExhaustif } from '../domaine/index.ts';
 import type {
@@ -33,6 +33,9 @@ export interface PeriodeOccupation {
   readonly du: DateCalendaire;
   readonly au: DateCalendaire | null;
 }
+
+/** Ce qu'il faut d'une occupation pour connaître sa période ; `occupant` : le retard ne se reporte que sur une série. */
+export type OccupationDatee = Pick<Occupation, 'prevuDu' | 'prevuAu' | 'reel'> & Partial<Pick<Occupation, 'occupant'>>;
 
 /** Longueur minimale d'une place : un centimètre, la résolution du moteur. */
 const LONGUEUR_MIN_M = 0.01;
@@ -154,7 +157,7 @@ export function occupationDeCouverture(
  * dans la même année (T154 : elle était alors en terre), ou l'arrachage s'il vient avant ; un conflit n'est
  * annoncé que s'il existe quel que soit le jour de la plantation.
  */
-export function debutCertain(occupation: Pick<Occupation, 'prevuDu' | 'prevuAu' | 'reel' | 'anneeSeule' | 'saisieLe'>): DateCalendaire {
+export function debutCertain(occupation: OccupationDatee & Pick<Occupation, 'anneeSeule' | 'saisieLe'>): DateCalendaire {
   const { du, au } = periodeOccupation(occupation);
   if (occupation.anneeSeule !== true) return du;
   const fin = `${du.slice(0, 4)}-12-31` as DateCalendaire;
@@ -163,8 +166,28 @@ export function debutCertain(occupation: Pick<Occupation, 'prevuDu' | 'prevuAu' 
   return au !== null && au < dernier ? au : dernier;
 }
 
-/** Période effective : le réel prime sur le prévu ; DATE_SANS_FIN devient `au: null`. */
-export function periodeOccupation(occupation: Pick<Occupation, 'prevuDu' | 'prevuAu' | 'reel'>): PeriodeOccupation {
-  const au = occupation.reel?.au ?? occupation.prevuAu;
-  return { du: occupation.reel?.du ?? occupation.prevuDu, au: au === DATE_SANS_FIN ? null : au };
+/**
+ * Période effective : le réel prime sur le prévu ; DATE_SANS_FIN devient `au: null`. T157 : une série plantée plus
+ * tard que prévu, pas encore arrachée, finit plus tard d'autant ; plantée plus tôt, sa fin prévue reste (jamais
+ * annoncée libre plus tôt que ce que le plan disait). Même règle en SQL juste dessous.
+ */
+export function periodeOccupation({ occupant, prevuDu, prevuAu, reel }: OccupationDatee): PeriodeOccupation {
+  const du = reel?.du ?? prevuDu;
+  const au = reel?.au ?? (occupant?.sorte === 'serie' && du > prevuDu && prevuAu !== DATE_SANS_FIN && estDateValide(du) && estDateValide(prevuDu) && estDateValide(prevuAu) ? ajouterJours(prevuAu, ecartEnJours(prevuDu, du)) : prevuAu);
+  return { du, au: au === DATE_SANS_FIN ? null : au };
 }
+
+/**
+ * T157 — la fin d'une occupation, en SQL : la règle de `periodeOccupation`, UNE fois par base, pour toutes les
+ * requêtes qui demandent si une culture est encore en place. Arrachée : ce jour-là. Série plantée plus tard que
+ * prévu : sa fin recule d'autant. Sinon la fin prévue (DATE_SANS_FIN : sans fin). Les deux expressions sont
+ * comparées à `periodeOccupation` par des tests (packages/sync/src/fin-occupation.test.ts, apps/api/src/sync/fin-occupation.integration.test.ts).
+ *
+ * `o` : alias de la table `occupation` dans la requête ; jamais une valeur reçue.
+ */
+export const finOccupationSqlite = (o: string): string =>
+  `COALESCE(${o}.reel_au, CASE WHEN ${o}.serie_id IS NOT NULL AND ${o}.reel_du > ${o}.prevu_du AND ${o}.prevu_au < '9999' THEN date(${o}.prevu_au, '+' || CAST(julianday(${o}.reel_du) - julianday(${o}.prevu_du) AS INTEGER) || ' days') END, ${o}.prevu_au)`;
+
+/** La même en Postgres (colonnes `date`). */
+export const finOccupationPostgres = (o: string): string =>
+  `COALESCE(${o}.reel_au, CASE WHEN ${o}.serie_id IS NOT NULL AND ${o}.reel_du > ${o}.prevu_du AND ${o}.prevu_au < DATE '9999-01-01' THEN ${o}.prevu_au + (${o}.reel_du - ${o}.prevu_du) END, ${o}.prevu_au)`;

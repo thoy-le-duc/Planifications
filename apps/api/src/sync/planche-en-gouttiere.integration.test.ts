@@ -389,12 +389,15 @@ decrireAvecBase('T152')('T152 : planche cultivée en gouttière, côté serveur'
 
   // ── Les gouttières déjà dans ce cas ─────────────────────────────────────────────────────
 
-  it('gouttière déjà en défaut : ni corrigée ni bloquée (code, début réel), puis corrigée par la même déclaration', async () => {
+  it('gouttière déjà en défaut : ni corrigée ni bloquée (code, longueur), puis corrigée par la même déclaration', async () => {
     const g = await emplacement(a, 'gouttiere');
     const s = await cultiver(a, g);
     expect(await lot([{ op: 'PATCH', table: 'emplacement', id: g, donnees: { code: 'G-ANCIENNE' } }])).toEqual([]);
     expect(await lot([{ op: 'PATCH', table: 'occupation', id: s.occupation, donnees: { reel_du: '2026-12-20' } }])).toEqual([]);
-    expect(await ligne('occupation', s.occupation)).toMatchObject({ ...metres, reel_du: '2026-12-20' });
+    // T157, règle 4 : accepté sans effet, le serveur calcule cette date. Une longueur, elle, s'écrit (une gouttière ne prend pas de position).
+    expect(await ligne('occupation', s.occupation)).toMatchObject({ ...metres, reel_du: null });
+    expect(await lot([{ op: 'PATCH', table: 'occupation', id: s.occupation, donnees: { longueur_m: 20 } }])).toEqual([]);
+    expect(await ligne('occupation', s.occupation)).toMatchObject({ ...metres, longueur_m: 20 });
     expect(await lot([serieEnPains(s.serie), enPlaces(s.occupation)])).toEqual([]);
     expect(await ligne('occupation', s.occupation)).toMatchObject({ longueur_m: null, nombre_places: 30 });
   });

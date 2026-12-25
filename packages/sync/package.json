@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./export": "./src/export-seul.ts",
+    "./dates-reelles": "./src/dates-reelles.ts",
     "./fait-unique": "./src/fait-unique.ts",
     "./horodatage": "./src/horodatage.ts",
     "./import": "./src/ecriture-import.ts"

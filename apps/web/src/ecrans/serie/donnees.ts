@@ -4,7 +4,7 @@
  * conflits et la rotation, la série modifiée et son historique (lignes `modification` écrites
  * par le serveur).
  */
-import type { DateCalendaire, Emplacement, HierarchieParcellaire, Id, Instant, OccupationHistorique, TypeAbri } from '@planif/core';
+import { occupationsReelles, serieClose, type DateCalendaire, type Emplacement, type HierarchieParcellaire, type Id, type Instant, type OccupationHistorique, type TypeAbri } from '@planif/core';
 import { especesSansDoublon } from '@planif/core/plantation';
 import type { PorteDonnees } from '@planif/sync';
 import { cleHorodatageSql } from '@planif/sync/fait-unique';
@@ -29,7 +29,7 @@ const SQL = {
   zone: 'SELECT id, nom, zone_parente_id, type_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL',
   emplacement: 'SELECT * FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL',
   saison: 'SELECT id, debut, fin FROM saison WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY debut, id',
-  occupation: `SELECT o.*, COALESCE(s.espece_id, p.espece_id) AS espece_id_occupant, COALESCE(s.variete_id, p.variete_id) AS variete_id_occupant, p.precision_date
+  occupation: `SELECT o.*, COALESCE(s.espece_id, p.espece_id) AS espece_id_occupant, COALESCE(s.variete_id, p.variete_id) AS variete_id_occupant, p.precision_date, s.statut AS statut_serie
     FROM occupation o
     LEFT JOIN serie s ON s.id = o.serie_id
     LEFT JOIN plantation p ON p.id = o.plantation_id
@@ -134,10 +134,20 @@ export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, auj
 
   const occupationsPar = new Map<string, OccupationLue[]>();
   const historique: OccupationHistorique[] = [];
-  for (const l of occupations) {
+  const placees = occupations.flatMap((l) => {
     const emplacement = parEmplacement.get(texte(l.emplacement_id));
-    if (emplacement === undefined) continue;
-    const occupation = versOccupation(l, emplacement, l.precision_date === 'annee');
+    return emplacement === undefined ? [] : [{ l, emplacement }];
+  });
+  // T157 : plantées et arrachées quand leurs dates réelles le disent ; les conflits, la place et la rotation en partent.
+  const reelles = occupationsReelles({
+    occupations: placees.map(({ l, emplacement }) => versOccupation(l, emplacement, l.precision_date === 'annee')),
+    aujourdhui,
+    closes: new Set(occupations.flatMap((l) => (serieClose(l.statut_serie) ? [texte(l.serie_id)] : []))),
+    emplacements: parEmplacement.values(),
+  });
+  for (const [i, { l, emplacement }] of placees.entries()) {
+    const occupation = reelles[i];
+    if (occupation === undefined) continue;
     const especeId = texteOuNul(l.espece_id_occupant);
     const espece = especeId === null ? undefined : especesParId.get(especeId);
     const varieteId = texteOuNul(l.variete_id_occupant);

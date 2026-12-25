@@ -46,6 +46,7 @@ import {
   refusDuCoeur,
 } from './messages.ts';
 import type { Refus } from './motifs.ts';
+import { rangerDatesReelles, sansDatesReelles } from './dates-reelles.ts';
 import { aucunesPositions, noterPosition, verifierPositionsFinDeLot, type SuiviPositions } from './position.ts';
 import { aucunHorsSol, changeDUnite, noterOccupation, PRECISION_PLACE_DE_PLANTATION, type SuiviHorsSol } from './hors-sol.ts';
 import { visibleParLaFerme, type TransactionDb } from './references.ts';
@@ -118,12 +119,14 @@ export interface SeriesTouchees {
   readonly planchesRetirees: Map<string, number>;
   /** T154 : plantations dont une planche est partie, arrachée : elles gardent les autres, et restent. */
   readonly separees: Map<string, number>;
+  /** T157 : séries dont les dates réelles se recalculent en fin de lot (dates-reelles.ts) : un réalisé, une récolte ou une occupation les touche. */
+  readonly aRanger: Set<string>;
   /** T152 : gouttières et occupations à revoir (hors-sol.ts). */
   readonly horsSol: SuiviHorsSol;
   /** T144 : occupations écrites avec leur position sur la planche, à revoir (position.ts). */
   readonly positions: SuiviPositions;
 }
-export const aucuneTouchee = (): SeriesTouchees => ({ series: new Map(), plantations: new Map(), planchesRetirees: new Map(), separees: new Map(), horsSol: aucunHorsSol(), positions: aucunesPositions() });
+export const aucuneTouchee = (): SeriesTouchees => ({ series: new Map(), plantations: new Map(), planchesRetirees: new Map(), separees: new Map(), aRanger: new Set(), horsSol: aucunHorsSol(), positions: aucunesPositions() });
 
 type Ligne = Readonly<Record<string, unknown>>;
 
@@ -137,10 +140,10 @@ const STATUTS_ACTIFS: ReadonlySet<string> = new Set(['prevue', 'en_cours']);
 
 const estTableSerie = (table: string): table is TableSerie => TABLES_SERIE.has(table);
 
-/** Colonnes de `table`, préfixées par `alias`, séparées par des virgules. */
-function colonnes(table: TableSerie, alias: string): SQL {
+/** Colonnes de `table`, sauf `sauf`, préfixées par `alias`, séparées par des virgules. */
+function colonnes(table: TableSerie, alias: string, sauf: readonly string[] = []): SQL {
   return sql.join(
-    COLONNES[table].map((c) => sql`${sql.identifier(alias)}.${sql.identifier(c)}`),
+    COLONNES[table].filter((c) => !sauf.includes(c)).map((c) => sql`${sql.identifier(alias)}.${sql.identifier(c)}`),
     sql`, `,
   );
 }
@@ -217,12 +220,14 @@ function enregistrement(table: TableSerie, ligne: Ligne): SQL {
 
 /**
  * La ligne `id` existe-t-elle avec exactement ces valeurs (horodatages de création et de
- * modification ignorés) ? null si elle n'existe pas. Sans filtre de ferme : une ligne d'une autre
+ * modification ignorés ; T157 : les dates réelles d'une occupation de série aussi, que le serveur
+ * calcule : sinon un lot renvoyé après une réponse perdue serait refusé) ? null si elle n'existe pas. Sans filtre de ferme : une ligne d'une autre
  * ferme n'est jamais identique (ferme_id diffère), et rien de ses valeurs n'est rendu.
  */
 async function identique(tx: TransactionDb, table: TableSerie, ligne: Ligne, id: string): Promise<boolean | null> {
+  const calculees = table === 'occupation' && ligne.serie_id != null ? ['reel_du', 'reel_au'] : [];
   const r = await tx.execute<{ identique: boolean }>(
-    sql`SELECT (${colonnes(table, 'r')}) IS NOT DISTINCT FROM (${colonnes(table, 't')}) AS identique
+    sql`SELECT (${colonnes(table, 'r', calculees)}) IS NOT DISTINCT FROM (${colonnes(table, 't', calculees)}) AS identique
         FROM ${sql.identifier(table)} t, ${enregistrement(table, ligne)}
         WHERE t.id = ${id}::uuid`,
   );
@@ -409,7 +414,8 @@ async function creer(
 ): Promise<Refus | null> {
   if (fermeDonnee === null) return invalide('ferme manquante ou illisible', null);
   const fermeId = fermeDonnee;
-  const validee = await valider(tx, e.table, { ...e.donnees, id: e.id }, fermeId);
+  const recues = e.table === 'occupation' && e.donnees.serie_id != null ? sansDatesReelles(e.donnees, null) : e.donnees;
+  const validee = await valider(tx, e.table, { ...recues, id: e.id }, fermeId);
   if ('refus' in validee) return validee.refus;
   const { ligne, valeur, touchee } = validee;
   // Décision 6 du chef : une ligne se crée active.
@@ -449,6 +455,7 @@ async function creer(
   await historiser(tx, ctx, e.table, valeur.id, fermeId, auteurId, maintenant, 'creation', null);
   touchees[touchee.sorte].set(touchee.id, index);
   if (e.table === 'occupation') {
+    if (touchee.sorte === 'series') touchees.aRanger.add(touchee.id);
     noterOccupation(touchees.horsSol, ligne, null, ctx.jourServeur(), { index, fermeId });
     noterPosition(touchees.positions, valeur.id, e.donnees, { index, fermeId });
   }
@@ -551,7 +558,13 @@ async function modifier(
     return invalide(PRECISION_CHANGE_DE_FERME, fermeId);
   }
 
-  const validee = await valider(tx, e.table, { ...avant, ...e.donnees, id: avant.id }, fermeId);
+  let recues = e.donnees;
+  if (e.table === 'occupation' && avant.serie_id != null) {
+    // T157 : passée à une autre série, elle n'emporte pas les dates réelles de l'ancienne.
+    const serie = e.donnees.serie_id;
+    recues = sansDatesReelles(e.donnees, typeof serie === 'string' && serie.toLowerCase() !== avant.serie_id ? null : avant);
+  }
+  const validee = await valider(tx, e.table, { ...avant, ...recues, id: avant.id }, fermeId);
   if ('refus' in validee) return validee.refus;
   const { ligne, valeur, touchee } = validee;
   // T154 : une plantation qui a une campagne n'est pas une erreur de saisie ; elle s'arrache.
@@ -608,6 +621,7 @@ async function modifier(
   if (suppression && e.table === 'occupation' && touchee.sorte === 'plantations') touchees.planchesRetirees.set(touchee.id, index);
   // Une occupation déplacée vers une autre série laisse l'ancienne à revérifier aussi.
   if (e.table === 'occupation' && typeof avant.serie_id === 'string') touchees.series.set(avant.serie_id, index);
+  if (e.table === 'occupation' && touchee.sorte === 'series') touchees.aRanger.add(touchee.id);
   // T154 : de même pour une plantation quittée ; il lui reste au moins une planche, ou elle s'annule en entier.
   if (e.table === 'occupation' && typeof avant.plantation_id === 'string') {
     touchees.plantations.set(avant.plantation_id, index);
@@ -635,6 +649,14 @@ export async function ecrireSerie(
   if (Object.hasOwn(e.donnees, 'id')) return refusDuCoeur(ID_GLISSE, fermeDonnee);
   if (e.op === 'PATCH') return modifier(tx, ctx, e, fermes, auteurId, touchees, index);
   return creer(tx, ctx, e, fermeDonnee, auteurId, touchees, index);
+}
+
+/** T157, fin de lot : les dates réelles des séries touchées, recalculées et historisées. */
+export async function rangerSeriesTouchees(tx: TransactionDb, ctx: Contexte, touchees: SeriesTouchees, fermes: ReadonlySet<string>, auteurId: Id<'Utilisateur'>): Promise<void> {
+  const maintenant = ctx.maintenant();
+  for (const o of await rangerDatesReelles(tx, touchees.aRanger, fermes, maintenant)) {
+    await historiser(tx, ctx, 'occupation', o.id, o.fermeId, auteurId, maintenant, 'modification', o.avant);
+  }
 }
 
 /**
