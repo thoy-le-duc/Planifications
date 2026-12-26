@@ -483,6 +483,43 @@ describe('T174, relecture : « Rétablir la culture »', () => {
     await attendre(() => enTerre().length === 2, 'rétablie');
   }, 30_000);
 
+  it('une plantation notée sans planche vaut pour toute la série, même à côté d’une autre qui nomme T2-P01', async () => {
+    await retirer();
+    arriver(PLANTATION, SERIE_LAITUE, [P1]);
+    arriver(PLANTATION, SERIE_LAITUE, [], '2027-04-08');
+    const r = await lue();
+    expect([r.reviennent, r.restent]).toEqual([['T2-P01', 'T2-P02'], []]);
+    await retablirCulture(porte(), FERME, r);
+    expect(enTerre()).toEqual([P1, P2].sort());
+  });
+
+  it('planche attendue par une culture plus tard : prévue, pas « maintenant » ; et pourquoi une planche ne revient pas', async () => {
+    await retirer();
+    arriver(PLANTATION, SERIE_LAITUE, [P1]);
+    // La série finit après le début du chou : les deux se gêneront.
+    b.base.recevoir(`UPDATE serie SET prevu_fin_recolte = '2027-07-31' WHERE id = ?`, [SERIE_LAITUE]);
+    await chou();
+    b.base.recevoir(`UPDATE occupation SET supprime_le = NULL, emplacement_id = ?, prevu_du = '2027-07-01', prevu_au = '2027-09-30' WHERE id = ?`, [P1, OCC_CHOU]);
+    await rendre(<EcranPlan porte={porte()} fermeId={FERME} aujourdhui={() => JOUR} />);
+    await attendre(() => q('[data-testid="plantee-retiree"]') !== null, 'signalée');
+    const dit = q('[data-testid="plantee-retiree"] p')?.textContent ?? '';
+    expect(dit).toMatch(/T2-P01 est prévue pour : .*Filderkraut à partir du 1er juillet/);
+    expect(dit).not.toContain('porte maintenant');
+    expect(dit).toContain('pas sur T2-P02, pas notée plantée');
+  }, 30_000);
+
+  it('raison d’une planche retirée avant, ou qui n’est plus dans la ferme', async () => {
+    b.base.recevoir(`UPDATE occupation SET supprime_le = '2026-03-01T08:00:00.000Z' WHERE id = ?`, [OCC_P1]);
+    await retirer();
+    arriver(PLANTATION, SERIE_LAITUE, []);
+    expect((await lue()).raisons).toEqual([{ codes: ['T2-P01'], raison: 'retirée avant' }]);
+    b.base.recevoir(`UPDATE emplacement SET supprime_le = '2027-06-20T09:00:00.000Z' WHERE id = ?`, [P2]);
+    expect((await lue()).raisons).toEqual([
+      { codes: ['T2-P01'], raison: 'retirée avant' },
+      { codes: ['T2-P02'], raison: 'plus dans la ferme' },
+    ]);
+  });
+
   it('texte court : la saisie en cause et sa date, sans jargon', async () => {
     await retirer();
     arriver(PLANTATION, SERIE_LAITUE, [P1, P2], '2027-04-10');
