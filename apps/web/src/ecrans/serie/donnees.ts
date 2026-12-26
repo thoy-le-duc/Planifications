@@ -25,7 +25,7 @@ const SQL = {
   espece:
     'SELECT id, ferme_id, nom, famille_id, perenne, delai_retour_minimal_ans, delai_retour_conseille_ans FROM espece WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL',
   variete: 'SELECT id, espece_id, nom, poids_mille_graines_g, taux_germination FROM variete WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL',
-  itineraire: 'SELECT id, espece_id, variete_id, nom, parametres FROM itineraire WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL',
+  itineraire: 'SELECT id, ferme_id, espece_id, variete_id, nom, parametres FROM itineraire WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL',
   zone: 'SELECT id, nom, zone_parente_id, type_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL',
   emplacement: 'SELECT * FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL',
   saison: 'SELECT id, debut, fin FROM saison WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY debut, id',
@@ -178,7 +178,7 @@ export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, auj
     familles: parFamille,
     itineraires: itineraires
       .filter((i) => especesParId.has(texte(i.espece_id)))
-      .map((i) => ({ id: texte(i.id), especeId: texte(i.espece_id), varieteId: texteOuNul(i.variete_id), nom: texte(i.nom), parametresTexte: texte(i.parametres) })),
+      .map((i) => ({ id: texte(i.id), especeId: texte(i.espece_id), varieteId: texteOuNul(i.variete_id), nom: texte(i.nom), commun: texteOuNul(i.ferme_id) === null, parametresTexte: texte(i.parametres) })),
     planches,
     rangs,
     zones: nomsZones,

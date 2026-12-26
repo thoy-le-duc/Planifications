@@ -6,6 +6,12 @@
  */
 import type { Degres, Metres, PointLocal, PositionGeographique } from '../domaine/entites.ts';
 
+/**
+ * Distance maximale d'un point placé à l'origine du plan (ou au centre de sa zone). Ici (T168) :
+ * l'irrigation, que la vue 3D charge, ne traîne plus avec elle les règles d'un placement.
+ */
+export const DISTANCE_MAX_ORIGINE_M = 5_000;
+
 /** Rayon équatorial WGS 84, en mètres. */
 export const RAYON_TERRESTRE_M = 6_378_137;
 

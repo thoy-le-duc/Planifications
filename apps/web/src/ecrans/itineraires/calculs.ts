@@ -13,6 +13,7 @@ import {
   datesTravailPrevu,
   ECART_ENTRE_RANGS_MAX_CM,
   ECART_ENTRE_RANGS_MIN_CM,
+  lireRendement,
   lundiDeSemaine,
   semaineIso,
   validerItineraire,
@@ -26,6 +27,7 @@ import {
   type ParametresDatesSerie,
   type RepereTravail,
   type TravailPrevu,
+  type UniteRecolte,
 } from '@planif/core';
 import { texteDensite } from './schema-rangs.ts';
 
@@ -201,6 +203,10 @@ export interface Saisie {
   readonly trous: string;
   readonly plantsParTrou: string;
   readonly grainesParTrou: string;
+  /** T168 : récolte attendue par mètre ou par plant ; vide = inconnue. */
+  readonly rendement: string;
+  readonly rendementPar: 'metre' | 'plant';
+  readonly rendementUnite: UniteRecolte;
   readonly travaux: readonly SaisieTravail[];
 }
 
@@ -295,7 +301,13 @@ export function saisieDepuis(parametres: Readonly<Objet>, nom: string, especeId:
   const densite = estObjet(parametres.densite) ? parametres.densite : {};
   const facon = FACONS.find((f) => f === densite.facon) ?? 'ecartement';
   const travaux = Array.isArray(parametres.travauxPrevus) ? (parametres.travauxPrevus as unknown[]).filter(estObjet).map(saisieTravail) : [];
+  // Une pérenne le range avec ses paramètres de pérenne : par plant et par an.
+  const perenne = estObjet(parametres.perenne) ? parametres.perenne : null;
+  const rendement = lireRendement(perenne === null ? parametres.rendementAttendu : perenne.rendementParPlantParAn);
   return {
+    rendement: nombreTexte(rendement?.quantite),
+    rendementPar: rendement?.par ?? (perenne === null ? 'metre' : 'plant'),
+    rendementUnite: rendement?.unite ?? 'kg',
     nom,
     especeId,
     mode,
@@ -485,6 +497,8 @@ export function parametresDe(base: Readonly<Objet>, s: Saisie): Lecture<Objet> {
   }
   const densite = densiteDe(s);
   if (!densite.ok) return densite;
+  const quantite = s.rendement.trim() === '' ? null : lireDecimal(s.rendement);
+  if (s.rendement.trim() !== '' && quantite === null) return manque('Rendement attendu : un nombre plus grand que 0, ou laissé vide.');
   const travaux: TravailPrevu[] = [];
   for (const [i, t] of s.travaux.entries()) {
     const lu = travailDe(t, i + 1);
@@ -508,6 +522,9 @@ export function parametresDe(base: Readonly<Objet>, s: Saisie): Lecture<Objet> {
     const gardee = memeMode && typeof base.grainesParPoquet === 'number' ? base.grainesParPoquet : 1;
     p.grainesParPoquet = s.facon === 'ecartement' ? gardee : null;
   }
+  const rendement = quantite === null ? null : { par: s.rendementPar, quantite, unite: s.rendementUnite };
+  if (estObjet(base.perenne)) p.perenne = { ...base.perenne, rendementParPlantParAn: rendement === null ? null : { ...rendement, par: 'plant' } };
+  else p.rendementAttendu = rendement;
   if (travaux.length > 0 || 'travauxPrevus' in base) p.travauxPrevus = travaux;
   return ok(p);
 }

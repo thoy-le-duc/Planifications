@@ -98,6 +98,8 @@ const DELAI_INSTANTANE_MS = 300;
  */
 const chargerFormulaire = () => import('../serie/index.ts');
 const FormulaireSerie = lazy(chargerFormulaire);
+/** T168 : récolté sur prévu, lu à l'ouverture du détail d'une série, pas avant. */
+const RecolteSerie = lazy(() => import('./RecolteSerie.tsx'));
 /** T142 : saisie d'une culture pérenne, chargée à la demande. */
 const EcranPlantation = lazy(() => import('../plantation/index.ts'));
 /** T157 : dater ou annuler un arrachage noté. */
@@ -467,13 +469,15 @@ interface ProprietesDetailSerie {
   readonly arrachage: { readonly surArracher: (ligne: LigneEmplacementPlan, barre: BarrePlan) => void; readonly note: (ligne: LigneEmplacementPlan, barre: BarrePlan) => ReactNode } | null;
   /** T142 : confirmer « Supprimer cette plantation » ; null en lecture seule. */
   readonly confirmerSuppression: ((barre: BarrePlan, surGarder: () => void) => ReactNode) | null;
+  /** T168 : récolté sur prévu de la série. */
+  readonly recolte: (serieId: string) => ReactNode;
 }
 
 /**
  * Détail d'une barre. Une série se modifie (T12, « Modifier la série ») ; une plantation (T142 : saisie
  * par « Culture pérenne ») se corrige, s'arrache (T154) ou se supprime ; une couverture reste en lecture seule.
  */
-function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifier, surGerer, arrachage, confirmerSuppression }: ProprietesDetailSerie) {
+function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifier, surGerer, arrachage, confirmerSuppression, recolte }: ProprietesDetailSerie) {
   const conflits = ligne.conflits.filter((c) => c.occupations.includes(barre.occupationId));
   const nature = barre.serieId !== null ? 'Série' : barre.plantationId !== null ? 'Plantation' : 'Couverture';
   const serieId = barre.serieId;
@@ -600,6 +604,7 @@ function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifie
       {metresDits(conflits) !== '' && (
         <p data-testid="metres-en-cause">{metresDits(conflits)}</p>
       )}
+      {serieId !== null && recolte(serieId)}
     </Feuille>
   );
 }
@@ -1446,6 +1451,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const gerer = (barre: BarrePlan, action: ActionPlantation): void => {
     if (barre.plantationId !== null) setAGerer({ plantationId: barre.plantationId, action });
   };
+  /** T168 : « Annuler » au bandeau, qui reste après la fiche. */
+  const rendementGarde = (garde: { readonly texte: string; annuler(): Promise<string | null> }): void => {
+    fermerDetail();
+    numeroAnnulable.current++;
+    setAnnulable({ titre: 'Rendement gardé', texte: garde.texte, annuler: () => garde.annuler(), numero: numeroAnnulable.current });
+  };
   const arrachage: ProprietesDetailSerie['arrachage'] =
     porte === null || lectureSeule
       ? null
@@ -1676,7 +1687,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       <p aria-live="polite" className="plan-annonce">
         {disparu === null ? '' : disparu.sorte === 'serie' ? `${disparu.barre.libelle}, ${disparu.ligne.code} : cette culture n’est plus au plan.` : `${disparu.ligne.code} : plus aucun conflit.`}
       </p>
-      {detailMontre?.sorte === 'serie' && <DetailSerie ligne={detailMontre.ligne} barre={detailMontre.barre} disparue={plusAuPlan} aujourdhui={jour} surFermer={fermerDetail} surModifier={detailFige ? null : modifierSerie} surGerer={detailFige ? null : gerer} arrachage={detailFige ? null : arrachage} confirmerSuppression={detailFige ? null : confirmerSuppression} />}
+      {detailMontre?.sorte === 'serie' && <DetailSerie ligne={detailMontre.ligne} barre={detailMontre.barre} disparue={plusAuPlan} aujourdhui={jour} surFermer={fermerDetail} surModifier={detailFige ? null : modifierSerie} surGerer={detailFige ? null : gerer} arrachage={detailFige ? null : arrachage} confirmerSuppression={detailFige ? null : confirmerSuppression} recolte={(serieId) =>
+        porte === null ? null : (
+          <Suspense fallback={null}>
+            <RecolteSerie porte={porte} fermeId={fermeId} serieId={serieId} aujourdhui={jour} surGarde={detailFige ? null : rendementGarde} />
+          </Suspense>
+        )} />}
       {detailMontre?.sorte === 'conflits' && <DetailConflits ligne={detailMontre.ligne} disparus={plusAuPlan} surFermer={fermerDetail} />}
       {listeFinies && porte !== null && !lectureSeule && (
         <Feuille titre="Cultures finies, arrachage pas noté" surFermer={fermerFinies}>
