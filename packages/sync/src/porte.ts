@@ -20,7 +20,7 @@ import type {
   TransactionLocale,
   VerificationEcriture,
 } from './types.ts';
-import { etatOccupations, NOMME_OCCUPATION, rangerDatesReelles, seriesDesOccupations } from './dates-reelles.ts';
+import { etatOccupations, NOMME_OCCUPATION, occupationsChangees, rangerDatesReelles, seriesDesOccupations } from './dates-reelles.ts';
 import { aControler, cleFait, DejaFait, faitDeLigne, faitUnique, pasDejaFait, type FaitVise } from './fait-unique.ts';
 
 const COLONNES_EVENEMENT = [
@@ -321,14 +321,19 @@ export function creerPorte(base: BaseLocale, options: OptionsPorte): PorteDonnee
     const occupations = place && !r.crud ? await etatOccupations(lire, options.fermeId) : null;
     for (const ordre of ordres) await tx.execute(ordre.sql, ordre.parametres ?? []);
     const series = new Set<string>();
+    let saisies = 0;
     if (journal) {
       const lignes = await lire<LigneEcrite>(sqlLignesEcrites(r), r.crud ? [avant?.ligne ?? 0, crud] : [avant?.ligne ?? 0]);
+      saisies = lignes.length;
       await controlerFaits(lire, lignes, verifier, exigerVerificateur);
       for (const l of lignes) if (l.ferme_id === options.fermeId && (l.type === 'realise' || l.type === 'recolte') && typeof l.serie_id === 'string') series.add(l.serie_id);
     }
     if (place) for (const id of await seriesDesOccupations(lire, options.fermeId, occupations === null ? { crud } : { avant: occupations })) series.add(id);
     if (series.size === 0) return;
-    const ecrites = r.crud ? ((await lire<{ n: number }>('SELECT count(*) AS n FROM ps_crud WHERE id > ?', [crud]))[0]?.n ?? 0) : ordres.length;
+    // Sans file, un ordre qui change cent lignes en compte cent (T174).
+    const ecrites = r.crud
+      ? ((await lire<{ n: number }>('SELECT count(*) AS n FROM ps_crud WHERE id > ?', [crud]))[0]?.n ?? 0)
+      : Math.max(ordres.length, saisies + (occupations === null ? 0 : await occupationsChangees(lire, options.fermeId, occupations)));
     await rangerDatesReelles(tx, options.fermeId, [...series], ECRITURES_MAX_PAR_LOT - ecrites);
   }
 
@@ -396,8 +401,12 @@ export function creerPorte(base: BaseLocale, options: OptionsPorte): PorteDonnee
     },
 
     async ecrireEnsemble(ordres: readonly OrdreEcriture[], verifier?: VerificationEcriture) {
-      // Liste vide : rien à écrire, aucune transaction (donc rien dans la file d'envoi).
-      if (ordres.length === 0) return;
+      // Liste vide : rien à écrire, aucune transaction (donc rien dans la file d'envoi). La vérification demandée se
+      // fait quand même : qui la passe compte dessus (T174).
+      if (ordres.length === 0) {
+        await verifier?.((sql, parametres) => base.getAll(sql, parametres ?? []));
+        return;
+      }
       // Une transaction trop grosse serait refusée par le serveur (400) et bloquerait la file
       // d'envoi : rejet avant d'ouvrir quoi que ce soit.
       if (ordres.length > ECRITURES_MAX_PAR_LOT) {

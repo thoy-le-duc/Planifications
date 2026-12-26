@@ -34,8 +34,19 @@ function planchesDites(planches: CultureFinie['planches']): string {
 }
 
 /** « 3 arrachages notés, 1 culture retirée ». */
-export function gesteDit(notes: number, retirees: number): string {
-  return [notes > 0 ? `${compte(notes, 'arrachage')} noté${pluriel(notes)}` : '', retirees > 0 ? `${compte(retirees, 'culture')} retirée${pluriel(retirees)}` : ''].filter((x) => x !== '').join(', ');
+export function gesteDit(notes: number, retirees: number, enPartie = 0): string {
+  return [notes > 0 ? `${compte(notes, 'arrachage')} noté${pluriel(notes)}` : '', retirees > 0 ? `${compte(retirees, 'culture')} retirée${pluriel(retirees)}` : '', enPartie > 0 ? `${compte(enPartie, 'culture')} retirée${pluriel(enPartie)} en partie seulement` : ''].filter((x) => x !== '').join(', ');
+}
+
+/** Ce qu'un geste a fait, pour le bandeau ; null : tout était déjà noté. Une culture écartée est nommée (T174). */
+export function noteDuGeste(fait: ArrachagesNotes, devant = ''): ArrachageNote | null {
+  const noms = (fait.ecartees ?? []).map((e) => e.libelle).join(', ');
+  const ecartees = noms === '' ? '' : `${noms} : pas noté, un arrachage l’est déjà sans dire quelles planches.`;
+  const deja = fait.dejaRetirees;
+  const retirees = deja === 0 ? '' : `${compte(deja, 'culture')} déjà retirée${pluriel(deja)}, ici ou sur un autre téléphone.`;
+  const suite = [ecartees, retirees].filter((x) => x !== '').join(' ');
+  if (fait.notes + fait.retirees === 0) return suite === '' ? null : { titre: ecartees === '' ? 'Déjà retirée du plan' : 'Rien de noté', texte: `${devant}${suite}`, annuler: fait.annuler, rienDeNouveau: true };
+  return { titre: gesteDit(fait.notes, fait.retirees), texte: `${devant}${libresDites(fait)}${suite === '' ? '' : ` ${suite}`}`, annuler: fait.annuler };
 }
 
 /** Ce qui est libre aujourd'hui, compté sur le plan une fois le geste écrit ; jamais supposé. */
@@ -58,6 +69,8 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
   const [ouverte, setOuverte] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** Ce que la dernière annulation n'a pas pu rendre. */
+  const [incomplet, setIncomplet] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let actif = true;
@@ -84,16 +97,16 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
 
   const montre = useMemo(() => {
     if (triees === null) return null;
-    const toutes = [...triees.plantees, ...triees.jamais];
+    const toutes = [...triees.plantees, ...triees.jamais, ...triees.ecartees];
     const ici = toutes.filter((f) => f.zoneId === zoneId);
     const total = triees.partiel ? finies.length : toutes.length;
     const large = toute ?? ici.length === 0;
-    const garder = (l: readonly FinieDatee[]) => (large ? l : l.filter((f) => f.zoneId === zoneId));
-    return { ici, total, large, plantees: garder(triees.plantees), jamais: garder(triees.jamais) };
+    const garder = <F extends CultureFinie>(l: readonly F[]): readonly F[] => (large ? l : l.filter((f) => f.zoneId === zoneId));
+    return { ici, total, large, plantees: garder(triees.plantees), jamais: garder(triees.jamais), ecartees: garder(triees.ecartees) };
   }, [triees, toute, zoneId, finies]);
   if (triees === null || montre === null) return <p role={message === null ? 'status' : 'alert'}>{message ?? 'Lecture de vos saisies…'}</p>;
 
-  const { plantees, jamais, ici, total, large } = montre;
+  const { plantees, jamais, ecartees, ici, total, large } = montre;
   const cochees = plantees.filter((f) => !decochees.has(f.cle));
   const aNoter = [...cochees, ...jamais.filter((f) => reponses.get(f.cle) === 'plantee')];
   // « Jamais plantée » vaut pour toute la série, même sur deux zones.
@@ -121,6 +134,7 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
     if (occupe) return;
     setOccupe(true);
     setMessage(null);
+    setIncomplet(null);
     action()
       .catch((erreur: unknown) => {
         console.error('Geste groupé en échec', erreur);
@@ -135,9 +149,9 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
     lancer(
       async () => {
         const fait = await arracherEnsemble(porte, fermeId, aujourdhui, aNoter.map((f) => ({ serieId: f.serieId, libelle: f.libelle, planches: f.planches, date: dateDe(f) })), aRetirer);
-        surNote(fait.notes + fait.retirees === 0 ? null : { titre: gesteDit(fait.notes, fait.retirees), texte: libresDites(fait), annuler: fait.annuler });
+        surNote(noteDuGeste(fait));
       },
-      (e) => (e instanceof GesteCoupe ? `Coupé en route : ${gesteDit(e.notes, e.retirees)}, pas le reste. Vous pouvez annuler ce geste, ou recommencer pour finir.` : 'Rien n’a été noté : réessayez.'),
+      (e) => (e instanceof GesteCoupe ? `Coupé en route : ${gesteDit(e.notes, e.retirees, e.enPartie)}, pas le reste. Vous pouvez annuler ce geste, ou recommencer pour finir.` : 'Rien n’a été noté : réessayez.'),
     );
   };
   const champDate = (f: FinieDatee) => (
@@ -159,7 +173,7 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
       {garde !== null && (
         <div className="plan-finies-geste">
           <p>
-            Dernier geste groupé, le {jourDit(garde.le, aujourdhui)} : {gesteDit(garde.notes, garde.retirees)}.
+            Dernier geste groupé, le {jourDit(garde.le, aujourdhui)} : {gesteDit(garde.notes, garde.retirees, garde.enPartie)}.
           </p>
           <button
             type="button"
@@ -167,7 +181,9 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
             onClick={() => {
               lancer(
                 async () => {
-                  await garde.annuler();
+                  // Ce qui n'a pas pu revenir est dit, et le geste reste là (T174).
+                  const laisse = await garde.annuler();
+                  if (laisse !== null) setIncomplet(laisse);
                 },
                 () => 'L’annulation n’est pas allée au bout : réessayez.',
               );
@@ -214,6 +230,21 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
         </div>
       )}
       <div className="plan-finies-liste">
+        {ecartees.length > 0 && (
+          <section>
+            <h3>Arrachage déjà noté, sans dire quelles planches</h3>
+            <p>Rien de plus ne sera noté pour {ecartees.length > 1 ? 'ces cultures : leurs planches comptent' : 'cette culture : ses planches comptent'} encore comme occupées.</p>
+            <ul>
+              {ecartees.map((f) => (
+                <li key={f.cle} data-testid="finie-ecartee">
+                  <span>
+                    <strong>{f.libelle}</strong> · {planchesDites(f.planches)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {plantees.length > 0 && (
           <section>
             <p>Décochez ce qui est encore en terre. Touchez une date pour la changer.</p>
@@ -264,13 +295,14 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
         {jamais.length > 0 && (
           <section>
             <h3>Plantation jamais notée</h3>
-            <p>Rien ne dit que ces cultures ont été plantées. Sans réponse, elles restent telles quelles.</p>
+            <p>Sans réponse, ces cultures restent telles quelles.</p>
             <ul>
               {jamais.map((f) => (
                 <li key={f.cle} data-testid="jamais-plantee" className="plan-finies-jamais">
                   <span>
                     <strong>{f.libelle}</strong>
                     <span>{planchesDites(f.planches)}</span>
+                    <span>{f.indice?.phrase ?? 'Rien ne dit qu’elle a été plantée'}</span>
                   </span>
                   <span role="group" aria-label={f.libelle}>
                     {(['jamais', 'plantee'] as const).map((r) => (
@@ -294,7 +326,9 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
         )}
       </div>
       {message !== null && <p role="alert">{message}</p>}
-      {total > 0 && (
+      {/* La promesse suit le bouton : tous deux d'après le geste relu en base. */}
+      {incomplet !== null && <p role="alert">{`Annulation incomplète : ${incomplet}.${garde === null ? '' : ' Le geste reste annulable ici.'}`}</p>}
+      {plantees.length + jamais.length > 0 && (
         <button type="button" className="plan-modifier plan-arrache" disabled={occupe || actions === ''} onClick={noter}>
           {occupe ? 'Enregistrement…' : actions === '' ? 'Noter' : actions}
         </button>

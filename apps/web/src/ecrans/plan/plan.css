@@ -332,6 +332,41 @@
   font-size: 13px;
 }
 
+/* T174 : la phrase, et le bouton à côté : le plan reste visible sur un petit écran. */
+.plan-retiree {
+  flex-wrap: wrap;
+  padding: 4px 6px 4px 10px;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.plan-retiree .plan-code,
+.plan-insecable {
+  white-space: nowrap;
+}
+
+.plan-retiree p {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
+
+.plan-retiree p[role='alert'] {
+  flex-basis: 100%;
+}
+
+.plan-retiree button {
+  flex: 0 0 94px;
+  min-height: 48px;
+  padding: 0 6px;
+  border: 2px solid var(--couleur-foret);
+  border-radius: var(--rayon-etiquette);
+  background: transparent;
+  color: var(--couleur-foret);
+  font: inherit;
+  font-weight: 700;
+}
+
 .plan-finies-corps {
   display: flex;
   flex-direction: column;
