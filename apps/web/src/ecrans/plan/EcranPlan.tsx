@@ -140,6 +140,15 @@ const PX_PAR_JOUR = LARGEUR_SEMAINE / 7;
 const LARGEUR_BARRE_ETROITE = 24;
 /** T164 : place (px) que prend le dessin d'une culture dans sa barre. */
 const DESSIN_PX = 34;
+/**
+ * T164 : défilement rapide (deux événements à moins de RAPIDE_MS, d'au moins RAPIDE_PX) : les lignes qui entrent sont
+ * montées en version simple (tons, nom, contour), et leurs dessins viennent ARRET_MS après le dernier mouvement. Les lignes
+ * déjà à l'écran ne changent pas, et aucune hauteur ne bouge.
+ */
+const RAPIDE_PX = 24;
+const RAPIDE_MS = 100;
+const ARRET_MS = 150;
+const AUCUNE_SIMPLE: ReadonlySet<number> = new Set();
 /** T164 : pas (px) auquel le défilement horizontal fait revoir les noms : une semaine. */
 const PAS_NOMS_PX = 24;
 /** T164 : largeur d'un caractère du nom (14 px gras), et de la coche. */
@@ -214,10 +223,20 @@ interface EtatVue extends Vue {
   /** Ligne qui contient le focus, dessinée même hors de la fenêtre (jamais recyclée), ou nulle. */
   readonly garde: number | null;
   readonly places: ReadonlyMap<number, number>;
+  /** T164 : lignes montées pendant un défilement rapide, sans leurs dessins jusqu'à l'arrêt. */
+  readonly simples: ReadonlySet<number>;
 }
 
-function avecPlaces(precedentes: ReadonlyMap<number, number>, f: Vue, garde: number | null): EtatVue {
-  return { ...f, garde, places: attribuerPlaces(precedentes, f.debut, f.fin, garde) };
+function avecPlaces(precedentes: ReadonlyMap<number, number>, f: Vue, garde: number | null, simples: ReadonlySet<number> = AUCUNE_SIMPLE): EtatVue {
+  return { ...f, garde, places: attribuerPlaces(precedentes, f.debut, f.fin, garde), simples };
+}
+
+/** Celles qui entrent pendant un défilement rapide s'ajoutent ; celles qui sortent sont oubliées. */
+function simplesDe(v: EtatVue, f: Vue, rapide: boolean): ReadonlySet<number> {
+  if (!rapide && v.simples.size === 0) return AUCUNE_SIMPLE;
+  const simples = new Set<number>();
+  for (let i = f.debut; i < f.fin; i++) if (v.simples.has(i) || (rapide && (i < v.debut || i >= v.fin))) simples.add(i);
+  return simples;
 }
 
 /**
@@ -255,6 +274,8 @@ interface ProprietesLigne {
   readonly resume: string | undefined;
   readonly surBarre: (ligne: LigneEmplacementPlan, barre: BarrePlan) => void;
   readonly surConflits: (ligne: LigneEmplacementPlan) => void;
+  /** T164 : montée pendant un défilement rapide : sans dessins pour l'instant. */
+  readonly simple: boolean;
   /** La partie du plan à l'écran, en px depuis le début de la saison. */
   readonly vueDe: number;
   readonly vueA: number;
@@ -275,7 +296,7 @@ function sortesDe(conflits: readonly ConflitPlan[]): SorteConflit[] {
  * dates exactes ; la forme illustre, elle ne mesure rien. Un seul élément de forme : le défilement en dessine des
  * centaines.
  */
-function Barre({ ligne, barre, marquee, voie, h, vueDe, vueA, surBarre }: { readonly ligne: LigneEmplacementPlan; readonly barre: BarrePlan; readonly marquee: boolean; readonly voie: Voie; readonly h: number; readonly vueDe: number; readonly vueA: number; readonly surBarre: ProprietesLigne['surBarre'] }) {
+function Barre({ ligne, barre, marquee, voie, h, simple, vueDe, vueA, surBarre }: { readonly ligne: LigneEmplacementPlan; readonly barre: BarrePlan; readonly marquee: boolean; readonly voie: Voie; readonly h: number; readonly simple: boolean; readonly vueDe: number; readonly vueA: number; readonly surBarre: ProprietesLigne['surBarre'] }) {
   const largeur = Math.max(PX_PAR_JOUR, (barre.finJour - barre.debutJour) * PX_PAR_JOUR);
   // Barre étroite : sans marge intérieure ni dessin, sa largeur dessinée reste celle de ses dates.
   const etroite = largeur < LARGEUR_BARRE_ETROITE;
@@ -322,7 +343,8 @@ function Barre({ ligne, barre, marquee, voie, h, vueDe, vueA, surBarre }: { read
     '--r': `${String(Math.round(recolte))}px`,
     ...(semis > 0 ? { '--p': `${String(Math.round(semis))}px` } : {}),
   } as CSSProperties;
-  const forme = dessine ? ({ '--dessin': `url(/cultures-plan/${barre.dessin ?? ''}.png)`, '--x': `${String(Math.round(place))}px`, '--t': `${String(taille)}px` } as CSSProperties) : undefined;
+  // Version simple : le dessin garde sa place (le nom ne bougera pas à son arrivée), il n'est pas encore peint.
+  const forme = dessine && !simple ? ({ '--dessin': `url(/cultures-plan/${barre.dessin ?? ''}.png)`, '--x': `${String(Math.round(place))}px`, '--t': `${String(taille)}px` } as CSSProperties) : undefined;
   const etat = barre.etat === 'reel' ? 'en place' : 'prévu';
   return (
     <button
@@ -333,7 +355,7 @@ function Barre({ ligne, barre, marquee, voie, h, vueDe, vueA, surBarre }: { read
       data-famille={barre.cleFamille ?? ''}
       data-conflit={barre.enConflit ? 'oui' : undefined}
       data-a-verifier={marquee ? 'oui' : undefined}
-      className={`barre barre-${barre.etat} famille-${barre.cleFamille ?? 'neutre'}${barre.enConflit ? ' barre-conflit' : ''}${marquee ? ' barre-a-verifier' : ''}${etroite ? ' barre-etroite' : ''}${partagee ? ' barre-partagee' : ''}${nom !== 'aucun' && de > 0 ? ' barre-sur-plein' : ''}${semis > 0 ? ' barre-pepiniere' : ''}`}
+      className={`barre barre-${barre.etat} famille-${barre.cleFamille ?? 'neutre'}${barre.enConflit ? ' barre-conflit' : ''}${marquee ? ' barre-a-verifier' : ''}${etroite ? ' barre-etroite' : ''}${partagee ? ' barre-partagee' : ''}${nom !== 'aucun' && de > 0 ? ' barre-sur-plein' : ''}${semis > 0 ? ' barre-pepiniere' : ''}${simple ? ' barre-simple' : ''}`}
       style={style}
       aria-label={`${barre.libelle}, ${etat}${barre.enConflit ? ', en conflit' : ''}${barre.aVerifier === true ? ', peut-être encore en place' : ''}`}
       onClick={() => {
@@ -359,7 +381,7 @@ function Barre({ ligne, barre, marquee, voie, h, vueDe, vueA, surBarre }: { read
 
 const METRES_ENTIERS = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 
-const Ligne = memo(function Ligne({ ligne, index, haut, h, jour, libre, resume, vueDe, vueA, surBarre, surConflits, surPlanter }: ProprietesLigne) {
+const Ligne = memo(function Ligne({ ligne, index, haut, h, jour, libre, resume, simple, vueDe, vueA, surBarre, surConflits, surPlanter }: ProprietesLigne) {
   const style = { transform: `translateY(${String(HAUTEUR_ENTETE + haut)}px)`, height: h, '--ligne': `${String(h)}px` } as CSSProperties;
   if (ligne.sorte !== 'emplacement') {
     return (
@@ -422,7 +444,7 @@ const Ligne = memo(function Ligne({ ligne, index, haut, h, jour, libre, resume, 
       )}
       {ligne.barres.map((b, i) => (
         // T11e : clé par position, le bouton d'une ligne réutilisée au défilement est mis à jour, pas recréé.
-        <Barre key={i} ligne={ligne} barre={b} marquee={b === marquee} voie={bandes[i] ?? { voie: 0, sur: 1 }} h={h} vueDe={vueDe} vueA={vueA} surBarre={surBarre} />
+        <Barre key={i} ligne={ligne} barre={b} marquee={b === marquee} voie={bandes[i] ?? { voie: 0, sur: 1 }} h={h} simple={simple} vueDe={vueDe} vueA={vueA} surBarre={surBarre} />
       ))}
       {ligne.barres.length === 0 && surPlanter !== null && (
         <button
@@ -1077,7 +1099,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   useLayoutEffect(() => {
     const el = defilement.current;
     const m = mesure.current;
-    const maj = (agrandirSeulement: boolean) => {
+    const maj = (agrandirSeulement: boolean, rapide = false) => {
       const f = fenetre(m, hauts, h);
       const garde = el === null ? null : ligneGardee(el, f, total);
       setVue((v) =>
@@ -1086,7 +1108,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           // Taille mesurée plus petite que l'estimation : les lignes en trop restent jusqu'au prochain défilement.
           (agrandirSeulement && v.premiere === f.premiere && f.debut >= v.debut && f.fin <= v.fin))
           ? v
-          : avecPlaces(v.places, f, garde),
+          : avecPlaces(v.places, f, garde, simplesDe(v, f, rapide)),
       );
     };
     maj(false);
@@ -1099,9 +1121,20 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       const a = Math.floor(x / PAS_NOMS_PX) * PAS_NOMS_PX + m.largeur - LARGEUR_ETIQUETTE;
       setBords((b) => (b.de === de && b.a === a ? b : { de, a }));
     };
-    const surDefilement = () => {
+    let arret: ReturnType<typeof setTimeout> | undefined;
+    let dernier = -Infinity;
+    const completer = () => {
+      setVue((v) => (v.simples.size === 0 ? v : { ...v, simples: AUCUNE_SIMPLE }));
+    };
+    const surDefilement = (e: Event) => {
+      const rapide = e.timeStamp - dernier < RAPIDE_MS && Math.abs(el.scrollTop - m.haut) >= RAPIDE_PX;
+      dernier = e.timeStamp;
       m.haut = el.scrollTop;
-      maj(false);
+      if (rapide) {
+        clearTimeout(arret);
+        arret = setTimeout(completer, ARRET_MS);
+      }
+      maj(false, rapide);
       majBords();
       setTouchee((t) => (t !== null && Math.abs(t.haut - m.haut) > 1 ? null : t));
     };
@@ -1129,6 +1162,8 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     if (observateur === null) addEventListener('resize', surFenetre);
     return () => {
       el.removeEventListener('scroll', surDefilement);
+      clearTimeout(arret);
+      completer();
       observateur?.disconnect();
       removeEventListener('resize', surFenetre);
     };
@@ -1764,6 +1799,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
               jour={jour}
               libre={ligne.sorte === 'zone' ? libres?.get(ligne.id) : undefined}
               resume={ligne.sorte === 'zone' ? resumes.get(ligne.id) : undefined}
+              simple={vue.simples.has(index)}
               vueDe={bords.de}
               vueA={bords.a}
               surBarre={surBarre}

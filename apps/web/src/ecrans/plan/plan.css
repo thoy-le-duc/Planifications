@@ -570,6 +570,15 @@
     url(/decor/plateau.svg) right top / calc(100% - var(--r)) 100% no-repeat;
 }
 
+/* Pendant un défilement rapide : tons, nom et contour ; le masque et le dessin viennent à l'arrêt. */
+.barre-simple.barre-prevu .barre-forme {
+  border: 1px dashed var(--bande);
+}
+
+.barre-simple .barre-forme::before {
+  display: none;
+}
+
 /* Dans une ligne partagée, la cible d'une barre ne déborde pas sur la bande voisine. */
 .barre-partagee::before {
   top: 0;
