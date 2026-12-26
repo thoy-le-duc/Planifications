@@ -128,7 +128,7 @@ const lieuRendu = (l: Ligne, siennes: ReadonlySet<string>): Lieu => ({ ids: l.ac
 function ecartsDe(d: DonneesDictee, l: Ligne, x: Designee, unite: UniteRecolte | null, jourDicte: string): readonly string[] {
   const { action } = l;
   const [seule] = x.trouvees;
-  const ids = seule?.emplacements.map((e) => e.id) ?? [];
+  const ids: readonly string[] = seule?.emplacements.map((e) => e.id) ?? [];
   const nommees = action.numerosRendus ?? [];
   const rendu: string[] = [];
   const espece = nomEspece(d, l.especeId) ?? action.dit.espece ?? undefined;
