@@ -1,6 +1,6 @@
 /** T168 — récolte attendue d'une série : rendement × mètres ou × plants, d'après son instantané. Jamais zéro ni une valeur inventée. */
 import { describe, expect, it } from 'vitest';
-import { attenduDeSerie, enEnviron, recolteAttendue, recolteSurPrevu } from './recolte-attendue.ts';
+import { attenduDeSerie, enEnviron, propositionRendement, recolteAttendue, recolteSurPrevu } from './recolte-attendue.ts';
 import { quantiteEtonnante, rendementPerenne } from '../saisies/quantite-etonnante.ts';
 
 const parMetre = (quantite: number) => ({ par: 'metre' as const, quantite, unite: 'kg' as const });
@@ -97,5 +97,20 @@ describe('récolté sur prévu', () => {
   it('sans prévu : le récolté seul ; rien de rien : aucune ligne', () => {
     expect(recolteSurPrevu([kg(12)], [])).toEqual(['12 kg']);
     expect(recolteSurPrevu([], [])).toEqual([]);
+  });
+});
+
+describe('proposition en fin de culture', () => {
+  const metre = parMetre(3);
+  const obtenu = (quantite: number, unite: 'kg' | 'botte' = 'kg') => propositionRendement({ rendement: metre, metres: 30, plants: null, recoltes: [{ quantite, unite }] });
+  it('117 kg sur 30 m pour 3 kg/m prévus : garder 3,9 kg/m', () => {
+    expect(obtenu(117)).toEqual({ par: 'metre', quantite: 3.9, unite: 'kg' });
+  });
+  it('pas d’écart, rien de récolté, autre unité ou sans rendement : aucune proposition', () => {
+    expect(obtenu(90)).toBeNull();
+    expect(obtenu(90.5)).toBeNull();
+    expect(obtenu(50, 'botte')).toBeNull();
+    expect(propositionRendement({ rendement: metre, metres: 30, plants: null, recoltes: [] })).toBeNull();
+    expect(propositionRendement({ rendement: null, metres: 30, plants: null, recoltes: [{ quantite: 5, unite: 'kg' }] })).toBeNull();
   });
 });
