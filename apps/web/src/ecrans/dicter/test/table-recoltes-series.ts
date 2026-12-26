@@ -24,7 +24,7 @@ import { lireDonnees, type DonneesDictee } from '../lecture.ts';
 import { dater, ecartsDe, preparerLignes } from '../traitement.ts';
 import { FERME } from '../../serie/test/ferme-serie.ts';
 import { JOUR, type BancDicter } from './banc.tsx';
-import { bancSeries, fermeSeries } from './ferme-recoltes-series.ts';
+import { bancSeries, fermeSeries, radisAArracher } from './ferme-recoltes-series.ts';
 
 export type Mots = Readonly<Record<string, unknown>>;
 export type Classe = 'tap' | 'tolere' | 'demander';
@@ -378,13 +378,14 @@ export class TableSeries {
 
   static async creer(): Promise<TableSeries> {
     const b = await bancSeries();
+    await radisAArracher(b);
     return new TableSeries(b, await lireDonnees(b.b.porte, FERME, JOUR, Array.from({ length: 12 }, (_, n) => `2026-09-${String(30 - n)}`)));
   }
 
   /** Comme l'écran, sans rien toucher que « Récoltée quand même » : le délai est alors dit dans ce qui s'écrit. */
   lire(phrase: string, modele: readonly Mots[]): Lu {
     const { d } = this;
-    const r = verifierProposition({ actions: modele }, this.ferme, { aujourdhui: JOUR, ici: null });
+    const r = verifierProposition(JSON.parse(JSON.stringify({ actions: modele })), this.ferme, { aujourdhui: JOUR, ici: null });
     if (!r.ok) return { ecrit: null, pourquoi: ['hors schéma'], annonces: [] };
     let cle = 0;
     const arrivee: readonly Ligne[] = recompterRecoltes(d, preparerLignes(d, phrase, dater(r.actions, phrase, JOUR).map((a) => ligneDe(a, ++cle)), JOUR, () => ++cle), new Map(), JOUR);
@@ -401,6 +402,7 @@ export class TableSeries {
       return a.ecritures.flatMap((x): readonly string[] => {
         if (x.sorte === 'recolte') return [`${String(x.quantite)} ${x.unite} ${pluriel(x.culture.espece)} ${codes(x.culture.emplacements.map((y) => y.id))}${x.note === null ? '' : ' (délai)'} ${jour}`];
         if (x.sorte === 'arrachage') return [`arrachage ${codes(x.arrachages.flatMap((y) => y.emplacementIds))} ${jour}`];
+        if (x.sorte === 'travail' && x.tache.tache.etape === 'arrachage') return [`arrachage ${codes(x.tache.culture.emplacements.map((y) => y.id))} ${jour}`];
         return [`${x.sorte === 'terrain' ? x.saisie.type : x.sorte} ${jour}`];
       });
     });

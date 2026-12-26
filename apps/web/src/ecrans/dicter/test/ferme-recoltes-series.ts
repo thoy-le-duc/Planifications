@@ -11,7 +11,9 @@
  */
 import type { FermeDictee } from '@planif/core/dictee';
 import { CREE_LE, EMPLACEMENT, ESPECE, FAMILLE, FERME, SAISON, UTILISATEUR, ZONE } from '../../serie/test/ferme-serie.ts';
-import { BancDicter } from './banc.tsx';
+import { preparerFait } from '../../aujourdhui/ecritures.ts';
+import { lireDonnees } from '../lecture.ts';
+import { BancDicter, JOUR } from './banc.tsx';
 import { D } from './ferme-dictee.ts';
 import { ajouterLigne, S } from './ferme-saisies.ts';
 
@@ -89,6 +91,20 @@ export async function bancSeries(traitees: readonly string[] = TRAITEES): Promis
   for (const [i, e] of traitees.entries()) await traiter(b, i, [e]);
   b.b.remiseAZero();
   return b;
+}
+
+/** Le semis des radis et une récolte sont notés faits : le travail qui reste est leur arrachage (comme ./table-arrachage.ts). Le banc seul : l'écran compte les récoltes notées. */
+export async function radisAArracher(b: BancDicter): Promise<void> {
+  for (const { culture, tache } of (await lireDonnees(b.b.porte, FERME, JOUR, [JOUR])).taches) {
+    if (tache.etape !== 'semis_direct') continue;
+    const { ordres, verification } = preparerFait({ porte: b.b.porte, fermeId: FERME, aujourdhui: tache.datePrevue, source: 'tap' }, culture, tache.etape);
+    await b.b.porte.ecrireEnsemble(ordres, verification);
+  }
+  await b.b.base.execute(
+    `INSERT INTO evenement (id, ferme_id, type, date, horodatage, auteur_id, source, serie_id, campagne_id, emplacement_ids, photos, detail, cree_le) VALUES (?, ?, 'recolte', '2026-08-20', '2026-08-20T07:00:00.000Z', ?, 'tap', ?, NULL, '[]', '[]', ?, ?)`,
+    [id(0x600), FERME, UTILISATEUR, id(0x102), JSON.stringify({ quantite: 4, unite: 'botte', categorie: null }), CREE_LE],
+  );
+  b.b.remiseAZero();
 }
 
 /** Ce que le serveur lit de cette ferme (apps/api/src/dictee) : la nôtre seule. */
