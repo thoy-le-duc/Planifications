@@ -392,3 +392,112 @@ test('T139 : étape Valeurs, 100 valeurs inconnues affichées par tranches, tout
   const ajouts = paliers.map((n, i) => n - (paliers[i - 1] ?? 0));
   expect(Math.max(...ajouts), `lignes ajoutées d’un coup (paliers : ${paliers.join(', ')})`).toBeLessThanOrEqual(10);
 });
+
+/** T159 — critère 1 : la liste complète des valeurs à rapprocher, CPU ×4. */
+const LISTE_COMPLETE_MAX_MS = 1_000;
+const VALEURS_INCONNUES = 100;
+/** Chaque liste : « À choisir », toutes les cultures de la ferme, « Créer « … » ». */
+const OPTIONS_PAR_LISTE = (fermeImport().lignes.espece?.length ?? 0) + 2;
+
+/** Dépose 100 cultures inconnues et s'arrête à l'étape Colonnes, prête à continuer. */
+async function jusquAuxColonnesAvecInconnues(page: Page): Promise<void> {
+  await amorcerEtConnecter(page);
+  await ouvrirImport(page);
+  const csv = `Planche;Culture;Longueur;Semaine de plantation\n${Array.from({ length: VALEURS_INCONNUES }, (_, i) => `P${String(i)};Légume inconnu ${String(i)};10;S14`).join('\n')}`;
+  await deposer(page, 'inconnues.csv', csv);
+  await ecran(page).getByRole('radio', { name: 'Séries', exact: true }).check();
+  await continuer(page);
+  await expect(ecran(page)).toHaveAttribute('data-etape', 'colonnes', { timeout: 30_000 });
+  await ecran(page).getByLabel('Champ pour « Semaine de plantation »').selectOption('date_plantation');
+}
+
+interface ReleveListe {
+  /** Du tap sur « Continuer » à la liste complète, mise en page comprise (ms). */
+  duree: number | null;
+  /** Listes déroulantes vues incomplètes à un moment où leur ligne était à l'écran. */
+  incompletes: number;
+}
+
+/** Posé avant le tap sur « Continuer » : chronomètre, et surveille chaque liste dès son apparition. */
+async function surveillerListe(page: Page): Promise<void> {
+  await ecran(page).evaluate(
+    (racine, [lignes, options]) => {
+      const releve: { duree: number | null; incompletes: number } = { duree: null, incompletes: 0 };
+      (window as unknown as { __liste: typeof releve }).__liste = releve;
+      let debut = 0;
+      let complete = false;
+      racine.addEventListener(
+        'click',
+        () => {
+          debut = performance.now();
+        },
+        { capture: true, once: true },
+      );
+      const obs = new MutationObserver(() => {
+        const listes = [...racine.querySelectorAll<HTMLSelectElement>('[data-testid="decision-valeur"] > select')];
+        releve.incompletes += listes.filter((s) => s.options.length !== options).length;
+        if (complete || listes.length !== lignes) return;
+        complete = true;
+        requestAnimationFrame(() => {
+          setTimeout(() => {
+            releve.duree = performance.now() - debut;
+            obs.disconnect();
+          }, 0);
+        });
+      });
+      obs.observe(racine, { subtree: true, childList: true });
+    },
+    [VALEURS_INCONNUES, OPTIONS_PAR_LISTE] as const,
+  );
+}
+
+async function lireListe(page: Page): Promise<ReleveListe> {
+  await page.waitForFunction(() => (window as unknown as { __liste: { duree: number | null } }).__liste.duree !== null, undefined, { timeout: 60_000 });
+  return page.evaluate(() => (window as unknown as { __liste: ReleveListe }).__liste);
+}
+
+test('T159 : 100 cultures inconnues, liste complète en moins de 1 s à CPU ×4, sans tâche longue (médiane de plusieurs essais)', async ({ page }) => {
+  test.setTimeout(DELAI_AMORCAGE_MS + 240_000);
+  await jusquAuxColonnesAvecInconnues(page);
+  const series = await repeterMesures(REPETITIONS_MESURE, async (i) => {
+    if (i > 0) {
+      await ecran(page).getByRole('button', { name: 'Retour' }).click();
+      await expect(ecran(page)).toHaveAttribute('data-etape', 'colonnes');
+    }
+    await expect(ecran(page).getByRole('button', { name: 'Continuer', exact: true })).toBeEnabled();
+    await page.waitForTimeout(500);
+    await surveillerListe(page);
+    await poserSondes(page);
+    await ecran(page).getByRole('button', { name: 'Continuer', exact: true }).click();
+    const releve = await lireListe(page);
+    // Les « longtask » sont livrées après coup.
+    await page.waitForTimeout(500);
+    return { duree: releve.duree ?? Number.NaN, pire: Math.max(0, ...(await lireSondes(page))) };
+  });
+  console.log(decrireSerie('100 valeurs inconnues, liste complète', series.duree, LISTE_COMPLETE_MAX_MS));
+  console.log(decrireSerie('100 valeurs inconnues, plus longue tâche', series.pire, TACHE_MAX_MS));
+  expect(jugerSerie(series.duree, LISTE_COMPLETE_MAX_MS).raisons, 'du tap sur « Continuer » à la liste complète').toEqual([]);
+  expect(jugerSerie(series.pire, TACHE_MAX_MS).raisons, 'tâche longue pendant que la liste se dessine').toEqual([]);
+});
+
+/**
+ * T159 — critère 2 : aucune liste n'est montrée incomplète, même un instant. Elle ne se remplit
+ * donc pas à l'ouverture (un <select> natif ouvert ne se met pas à jour de façon sûre sur iPhone) :
+ * le premier tap, le clavier et le lecteur d'écran trouvent toutes les cultures.
+ */
+test('T159 : chaque liste de cultures est complète dès son apparition, avant tout focus ou tap', async ({ page }) => {
+  test.setTimeout(DELAI_AMORCAGE_MS + 120_000);
+  await jusquAuxColonnesAvecInconnues(page);
+  await surveillerListe(page);
+  await continuer(page);
+  const releve = await lireListe(page);
+  expect(releve.incompletes, `listes sans leurs ${String(OPTIONS_PAR_LISTE)} options`).toBe(0);
+
+  // Au clavier, sans avoir rien touché : la dernière liste se choisit à la frappe.
+  const derniere = ecran(page).getByRole('combobox', { name: `Culture pour « Légume inconnu ${String(VALEURS_INCONNUES - 1)} »` });
+  await derniere.focus();
+  await derniere.press('t');
+  await expect(derniere).toHaveValue(espece('Tomate'));
+  // Lecteur d'écran : toutes les cultures sont dans l'arbre d'accessibilité.
+  await expect(derniere.getByRole('option')).toHaveCount(OPTIONS_PAR_LISTE);
+});
