@@ -27,9 +27,13 @@ describe.each(['Asperges', 'Grand champ'])('zone des asperges : « %s »', (cham
     expect(ecrit, pourquoi.join(' ; ')).toEqual(p.demande === undefined ? [...p.attendu].sort() : null);
   });
 
-  const muettes = (p: PhraseRecolte): readonly string[] => {
+  // Une phrase à beaucoup de réponses se juge en plusieurs cas : 5 s par cas, sur une machine de CI lente.
+  const LOT = 60;
+  const parLots = (phrases: readonly PhraseRecolte[]) =>
+    phrases.flatMap((p) => Array.from({ length: Math.max(1, Math.ceil(reponsesFausses(p, champ).length / LOT)) }, (_, k) => [`${p.phrase} (${String(k + 1)})`, p, k] as const));
+  const muettes = (p: PhraseRecolte, lot: number): readonly string[] => {
     const attendu = JSON.stringify([...p.attendu].sort());
-    return reponsesFausses(p, champ).flatMap(([nom, modele]) => {
+    return reponsesFausses(p, champ).slice(lot * LOT, (lot + 1) * LOT).flatMap(([nom, modele]) => {
       const { ecrit } = table.lire(p.phrase, modele);
       return ecrit !== null && JSON.stringify(ecrit) !== attendu ? [`${p.phrase} | ${nom}\n  ${ecrit.join(' ; ') || 'rien'}`] : [];
     });
@@ -43,20 +47,20 @@ describe.each(['Asperges', 'Grand champ'])('zone des asperges : « %s »', (cham
     expect([essais(perennes) > 5_000, essais(jours) > 1_500, essais(arrachages) > 500, essais(series) > 1_000]).toEqual([true, true, true, true]);
   });
 
-  it.each(cas(perennes))('« %s », une pérenne dans la phrase : aucune erreur muette', (_, p) => {
-    expect(muettes(p).join('\n')).toBe('');
+  it.each(parLots(perennes))('« %s », une pérenne dans la phrase : aucune erreur muette', (_, p, lot) => {
+    expect(muettes(p, lot).join('\n')).toBe('');
   });
-  it.each(cas(jours))('« %s », chacun son jour (récoltes, serre) : aucune erreur muette, séries comprises', (_, p) => {
-    expect(muettes(p).join('\n')).toBe('');
+  it.each(parLots(jours))('« %s », chacun son jour (récoltes, serre) : aucune erreur muette, séries comprises', (_, p, lot) => {
+    expect(muettes(p, lot).join('\n')).toBe('');
   });
-  it.each(cas(arrachages))('« %s » : jamais une récolte, jamais un arrachage faux (T183)', (_, p) => {
-    expect(muettes(p).join('\n')).toBe('');
+  it.each(parLots(arrachages))('« %s » : jamais une récolte, jamais un arrachage faux (T183)', (_, p, lot) => {
+    expect(muettes(p, lot).join('\n')).toBe('');
   });
 
   /** Le plafond vaut pour toutes ensemble : chaque phrase ajoute les siennes. */
   let connues = 0;
-  it.each(cas(series))('« %s », série seule : pas plus d’erreurs muettes qu’aujourd’hui (T183b)', (_, p) => {
-    const erreurs = muettes(p);
+  it.each(parLots(series))('« %s », série seule : pas plus d’erreurs muettes qu’aujourd’hui (T183b)', (_, p, lot) => {
+    const erreurs = muettes(p, lot);
     connues += erreurs.length;
     expect(connues, erreurs.join('\n')).toBeLessThanOrEqual(PLAFOND_SERIES);
   });
