@@ -111,11 +111,14 @@ function semaine(x: unknown): SemainePlan | null {
 
 function barre(x: unknown): BarrePlan | null {
   if (!estObjet(x)) return null;
-  const { occupationId, serieId, plantationId, libelle, plantee, famille, cleFamille, etat, du, au, debutJour, finJour, enConflit, aVerifier, arracheeLe, prevu } = x;
+  const { occupationId, serieId, plantationId, libelle, plantee, famille, cleFamille, etat, du, au, debutJour, finJour, enConflit, aVerifier, arracheeLe, prevu, dessin, semisJour, recolteJour } = x;
   if (!estId(occupationId) || !estIdOuNul(serieId) || !estIdOuNul(plantationId) || !estTexte(libelle) || !estTexteOuNul(famille)) return null;
   if (!(cleFamille === null || estCleFamille(cleFamille)) || (etat !== 'reel' && etat !== 'prevu')) return null;
   if (!(plantee === undefined || estTexte(plantee))) return null;
   if (!estDate(du) || !(au === null || estDate(au)) || !estEntier(debutJour) || !estEntier(finJour) || !estBooleen(enConflit)) return null;
+  // T164 : absents d'un instantané d'avant. Le dessin devient une adresse : un nom simple seulement.
+  if (!(dessin === undefined || (estTexte(dessin) && /^[a-z-]+$/.test(dessin)))) return null;
+  if (!(semisJour === undefined || estEntier(semisJour)) || !(recolteJour === undefined || estEntier(recolteJour))) return null;
   // T157 : absents d'un instantané d'avant.
   if (!(aVerifier === undefined || aVerifier === true) || !(arracheeLe === undefined || estDate(arracheeLe))) return null;
   if (!(prevu === undefined || (estObjet(prevu) && estDate(prevu.du) && estDate(prevu.au)))) return null;
@@ -133,6 +136,9 @@ function barre(x: unknown): BarrePlan | null {
     debutJour,
     finJour,
     enConflit,
+    ...(dessin === undefined ? {} : { dessin }),
+    ...(semisJour === undefined ? {} : { semisJour }),
+    ...(recolteJour === undefined ? {} : { recolteJour }),
     ...(aVerifier === undefined ? {} : { aVerifier }),
     ...(arracheeLe === undefined ? {} : { arracheeLe }),
     ...(prevu === undefined ? {} : { prevu: { du: String(prevu.du), au: String(prevu.au) } }),

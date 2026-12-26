@@ -406,8 +406,13 @@ test('plan des planches : ferme de T07, hors ligne, CPU ×4', async ({ page, con
     expect(cible).toBeDefined();
     const barre = el.locator(`[data-testid="barre"][data-occupation="${cible?.occupationId ?? ''}"]`);
     await expect(barre).toBeVisible();
-    // T164 : plus de bord rouge ; le mot « Chevauche » le dit sous le code, et les barres se partagent la hauteur : celle
-    // en cause se touche en son milieu.
+    const bordure = await barre.evaluate((e) => {
+      const s = getComputedStyle(e);
+      return { couleur: s.borderTopColor, largeur: parseFloat(s.borderTopWidth) };
+    });
+    expect(bordure.couleur).toBe(conflit);
+    expect(bordure.largeur).toBeGreaterThanOrEqual(2);
+    // T164 : les barres se partagent la hauteur : celle en cause se touche en son milieu.
     expect(
       await barre.evaluate((e) => {
         const r = e.getBoundingClientRect();

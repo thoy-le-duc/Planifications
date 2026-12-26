@@ -1,14 +1,62 @@
 /*
- * Écran « Planches » (T11, maquette Plan). Aucune couleur en dur : jetons seulement
- * (src/ui/jetons.ts). Dimensions reprises par EcranPlan.tsx (constantes en tête du fichier) :
- * lignes de 48 px, semaines de 36 px, colonne des codes de 92 px, en-tête de 28 px.
- * Barres de 44 px de haut (cible tactile, relecture C6) ; une barre plus étroite que 44 px garde
- * sa largeur dessinée (ses dates) et répond au doigt sur 44 px (pseudo-élément ::before).
+ * Écran « Planches » (T11, refait en T164 d'après docs/maquettes/2026-12-25/). Aucune couleur en dur :
+ * jetons seulement (src/ui/jetons.ts). Dimensions reprises par EcranPlan.tsx (constantes en tête du
+ * fichier) : lignes de 48 px (38 à la souris sur grand écran, --ligne), semaines de 24 px, colonne des
+ * codes de 80 px, en-tête de 40 px.
+ * Barres de la hauteur de la ligne moins 4 px (44 px : cible tactile, relecture C6), partagée entre les
+ * cultures présentes en même temps ; une barre plus étroite que 44 px garde sa largeur dessinée (ses
+ * dates) et répond au doigt sur 44 px (pseudo-élément ::before).
  */
 
 /* Onglet Planches : la coquille tient dans l'écran, seul le plan défile (jamais la page). */
 .coquille-plan {
+  position: relative;
   height: 100dvh;
+  /* Sous l'en-tête et les zones : sa couleur, avant même le paysage. */
+  background: linear-gradient(var(--couleur-entete) 0 96px, var(--couleur-fond) 96px);
+}
+
+/* T164 : l'en-tête de Planches, au plus serré, le titre et l'état de la synchro sur une rangée. */
+.coquille-plan > .entete {
+  --couleur-foret: transparent;
+  position: relative;
+  z-index: 1;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espace-m);
+  padding: 8px 14px 0;
+}
+
+/* T164 : le paysage, image de fond chargée après le plan (data-decor), sombre à gauche sous le titre. */
+.plan-decor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 142px;
+  background: var(--couleur-entete);
+  pointer-events: none;
+}
+
+.plan-decor[data-decor] {
+  background:
+    linear-gradient(100deg, color-mix(in srgb, var(--couleur-entete) 82%, transparent) 0 28%, transparent 78%),
+    url(/decor/paysage.svg) 94% 100% / cover var(--couleur-entete);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='clair']) .plan-decor[data-decor] {
+    background:
+      linear-gradient(100deg, color-mix(in srgb, var(--couleur-ombre) 70%, transparent) 0 28%, transparent 78%),
+      url(/decor/paysage-nuit.svg) 94% 100% / cover var(--couleur-entete);
+  }
+}
+
+:root[data-theme='sombre'] .plan-decor[data-decor] {
+  background:
+    linear-gradient(100deg, color-mix(in srgb, var(--couleur-ombre) 70%, transparent) 0 28%, transparent 78%),
+    url(/decor/paysage-nuit.svg) 94% 100% / cover var(--couleur-entete);
 }
 
 .coquille-plan > .coquille-contenu {
@@ -18,7 +66,8 @@
      tient et seul le plan défile. Jamais de défilement horizontal. */
   overflow-x: hidden;
   overflow-y: auto;
-  padding-bottom: var(--espace-s);
+  padding-top: 0;
+  padding-bottom: 6px;
 }
 
 /* T50 : sur Planches, le bandeau « Démarrer votre ferme » est plus serré ; T65 : replié ou déplié
@@ -45,86 +94,164 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--espace-s);
+  gap: 6px;
+}
+
+/* T164 : la saison et la 3D, puis les zones, sur le paysage. Sous un bandeau, une carte verte. */
+.plan-tete {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--couleur-sur-foret);
+}
+
+/* Sous un bandeau (« Démarrer votre ferme »…) : une carte verte à part. */
+.plan > :not(.plan-decor) + .plan-tete {
+  padding: 0 8px;
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-foret);
 }
 
 .plan-outils {
   flex: 0 0 auto;
   display: flex;
-  /* T50 : trop étroit pour tout (téléphone) : « Nouvelle série » passe à la ligne, rien ne
-     dépasse à droite. */
+  /* T50 : trop étroit pour tout, on passe à la ligne, rien ne dépasse à droite. */
   flex-wrap: wrap;
   align-items: center;
   gap: var(--espace-s);
   font-weight: 700;
 }
 
+.plan-outils label {
+  font-weight: 400;
+  margin-right: calc(-1 * var(--espace-s));
+}
+
+/* « Saison 2027 ⌄ » : la liste, sans cadre, sur le paysage ; 48 px au doigt. */
 .plan-outils select {
   min-height: 48px;
-  min-width: 96px;
-  padding: 0 var(--espace-m);
-  border: 2px solid var(--couleur-tertiaire);
+  min-width: 80px;
+  margin-right: auto;
+  padding: 0 6px;
+  border: 0;
   border-radius: var(--rayon-case);
-  background: var(--couleur-surface);
-  color: var(--couleur-encre);
+  background: transparent;
+  color: inherit;
   font: inherit;
 }
 
+.plan-outils option {
+  background: var(--couleur-surface);
+  color: var(--couleur-encre);
+}
+
+.plan-outils :focus-visible,
+.plan-puce:focus-visible {
+  outline-color: var(--couleur-sur-foret);
+}
+
+.plan-outils button {
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--couleur-ombre) 55%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+}
+
 .plan-defilement {
+  position: relative;
+  z-index: 1;
   flex: 1 1 auto;
   min-height: 160px;
   overflow: auto;
   overscroll-behavior: contain;
-  background: var(--couleur-surface);
-  border-radius: var(--rayon-carte);
-  box-shadow: var(--ombre-carte);
+  container-type: inline-size;
+  margin: 0 -4px;
+  background: var(--couleur-fond);
+  border-radius: 20px;
 }
 
 .plan-grille {
   position: relative;
+  min-width: 100%;
 }
 
-/* En-tête des semaines, collé en haut ; le coin reste à gauche. */
+/* En-tête des semaines, collé en haut ; le coin reste à gauche. Le mois au-dessus, un numéro sur deux dessous. */
 .plan-semaines {
   position: sticky;
   top: 0;
   z-index: 3;
   display: flex;
-  height: 28px;
-  background: var(--couleur-surface);
-  border-bottom: 1px solid var(--couleur-trait);
+  height: 40px;
+  background: var(--couleur-fond);
   font-family: var(--police-code);
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--couleur-secondaire);
 }
 
 .plan-coin {
   position: sticky;
   left: 0;
-  flex: 0 0 92px;
-  background: var(--couleur-surface);
-}
-
-.plan-semaine {
-  flex: 0 0 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.plan-semaine[data-courante='oui'] {
-  color: var(--couleur-encre);
-  font-weight: 600;
+  z-index: 1;
+  flex: 0 0 80px;
   background: var(--couleur-fond);
 }
 
-/* Repère de la semaine courante, sur toute la hauteur. */
+.plan-semaine {
+  position: relative;
+  flex: 0 0 24px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 3px;
+}
+
+.plan-semaine[data-mois]::before {
+  content: attr(data-mois);
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  color: var(--couleur-encre);
+  font-family: var(--police-titre);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* « S » dit au lecteur d'écran, pas montré. */
+.plan-semaine i {
+  font-style: normal;
+  font-size: 0;
+}
+
+.plan-semaine-muette > span {
+  opacity: 0;
+}
+
+.plan-semaine > span {
+  line-height: 18px;
+}
+
+.plan-semaine[data-courante='oui'] > span {
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--couleur-orange);
+  color: var(--couleur-sur-orange);
+}
+
+/* Repère de la semaine courante (--repere), derrière les barres : chaque planche en dessine son morceau. */
 .plan-repere {
   position: absolute;
-  top: 0;
+  top: 40px;
   width: 2px;
-  z-index: 1;
-  background: var(--couleur-orange);
   pointer-events: none;
 }
 
@@ -133,9 +260,12 @@
   top: 0;
   left: 0;
   width: 100%;
-  height: 48px;
-  /* Séparateur dessiné dans la ligne : l'étiquette garde ses 48 px de cible. */
-  box-shadow: inset 0 -1px 0 var(--couleur-fond);
+  height: var(--ligne, 48px);
+  background:
+    linear-gradient(color-mix(in srgb, var(--couleur-orange) 55%, transparent), color-mix(in srgb, var(--couleur-orange) 55%, transparent)) var(--repere, -9px) 0 / 2px 100% no-repeat,
+    var(--couleur-surface);
+  /* Ligne de terre sous la planche, dessinée dans la ligne : l'étiquette garde ses 48 px de cible. */
+  box-shadow: inset 0 -2px 0 var(--couleur-trait);
   /* Chaque ligne se dessine seule : en ajouter une au défilement ne recalcule pas les autres. */
   contain: layout style paint;
 }
@@ -145,9 +275,44 @@
   outline-offset: -3px;
 }
 
+/* T164 : une carte par zone. La ligne de la zone finit la carte d'avant, laisse passer le fond, puis ouvre la sienne. */
 .plan-ligne-zone,
 .plan-ligne-chapelle {
-  background: var(--couleur-fond);
+  display: flex;
+  background: none;
+  box-shadow: none;
+}
+
+.plan-ligne-chapelle {
+  background: var(--couleur-surface);
+}
+
+.plan-ligne-zone::before {
+  content: '';
+  position: sticky;
+  left: 0;
+  flex: 0 0 100cqw;
+  margin-right: -100cqw;
+  height: 100%;
+  background:
+    radial-gradient(14px at 14px 0, var(--couleur-surface) 97%, transparent) left top / 14px 10px no-repeat,
+    radial-gradient(14px at 0 0, var(--couleur-surface) 97%, transparent) right top / 14px 10px no-repeat,
+    linear-gradient(var(--couleur-surface), var(--couleur-surface)) center top / calc(100% - 28px) 10px no-repeat,
+    radial-gradient(14px at 14px 14px, var(--couleur-surface) 97%, transparent) left 0 top 16px / 14px 14px no-repeat,
+    radial-gradient(14px at 0 14px, var(--couleur-surface) 97%, transparent) right 0 top 16px / 14px 14px no-repeat,
+    linear-gradient(var(--couleur-surface), var(--couleur-surface)) center top 16px / calc(100% - 28px) 14px no-repeat,
+    linear-gradient(var(--couleur-surface), var(--couleur-surface)) left bottom / 100% calc(100% - 30px) no-repeat,
+    var(--couleur-fond);
+}
+
+/* La première zone n'a pas de carte avant elle. */
+.plan-ligne-zone[data-index='0']::before {
+  background:
+    radial-gradient(14px at 14px 14px, var(--couleur-surface) 97%, transparent) left 0 top 16px / 14px 14px no-repeat,
+    radial-gradient(14px at 0 14px, var(--couleur-surface) 97%, transparent) right 0 top 16px / 14px 14px no-repeat,
+    linear-gradient(var(--couleur-surface), var(--couleur-surface)) center top 16px / calc(100% - 28px) 14px no-repeat,
+    linear-gradient(var(--couleur-surface), var(--couleur-surface)) left bottom / 100% calc(100% - 30px) no-repeat,
+    var(--couleur-fond);
 }
 
 /* Colonne des codes, collée à gauche : les barres passent dessous. */
@@ -158,12 +323,11 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  width: 92px;
+  width: 80px;
   height: 100%;
-  padding: 0 6px;
+  padding: 0 4px 2px 10px;
   background: var(--couleur-surface);
-  border-right: 1px solid var(--couleur-trait);
-  box-shadow: inset 0 -1px 0 var(--couleur-fond);
+  box-shadow: inset 0 -2px 0 var(--couleur-trait);
   overflow: hidden;
 }
 
@@ -171,10 +335,7 @@
 .plan-etiquette-conflit {
   margin: 0;
   border: 0;
-  border-left: 4px solid var(--couleur-conflit);
-  border-right: 1px solid var(--couleur-trait);
   border-radius: 0;
-  padding: 2px 4px 2px 6px;
   color: inherit;
   font: inherit;
   text-align: left;
@@ -186,36 +347,85 @@
 }
 
 .plan-etiquette-zone {
+  flex: 0 0 auto;
   width: auto;
-  max-width: 100vw;
-  display: inline-flex;
-  padding: 0 10px;
-  background: var(--couleur-fond);
-  border-right: 0;
+  max-width: calc(100cqw - 150px);
+  margin: 0;
+  padding: 12px 8px 0 14px;
+  height: 100%;
+  background: transparent;
+  box-shadow: none;
   font-family: var(--police-titre);
-  font-weight: 700;
-  font-size: 15px;
+  font-weight: 800;
+  font-size: 17px;
+  display: block;
+  line-height: calc(var(--ligne, 48px) - 14px);
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .plan-ligne-chapelle .plan-etiquette-zone {
+  padding-top: 8px;
+  padding-left: 22px;
   font-size: 14px;
-  padding-left: 18px;
+  color: var(--couleur-secondaire);
+}
+
+/* Mètres libres : collés au bord droit de la vue. */
+.plan-libres {
+  position: sticky;
+  left: calc(100cqw - 150px);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 0 150px;
+  padding: 12px 12px 0 0;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.plan-libres > i {
+  width: 48px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--rayon-pastille);
+  background: color-mix(in srgb, var(--couleur-foret) 18%, var(--couleur-surface));
+}
+
+.plan-libres > i > i {
+  display: block;
+  height: 100%;
+  border-radius: var(--rayon-pastille);
+  background: var(--couleur-foret);
 }
 
 .plan-code {
   font-family: var(--police-code);
   font-weight: 600;
   font-size: 13px;
+  line-height: 16px;
   white-space: nowrap;
-}
-
-.plan-etiquette-conflit .plan-code {
-  line-height: 15px;
 }
 
 .plan-ligne-conflit .plan-code {
   color: var(--couleur-conflit);
+}
+
+.plan-ligne-retard .plan-code,
+.plan-retard {
+  color: var(--couleur-texte-orange);
+}
+
+.plan-ligne-conflit.plan-ligne-retard .plan-code {
+  color: var(--couleur-conflit);
+}
+
+.plan-retard {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 14px;
 }
 
 .plan-conflits {
@@ -237,18 +447,43 @@
   white-space: nowrap;
 }
 
-/* Barres : réel plein (bande de la famille), prévu hachuré ; conflit bordé de rouge. */
+/* Planche sans culture de la saison : y planter, d'un tap. */
+.plan-ligne-conflit .plan-planter,
+.plan-planter {
+  position: sticky;
+  left: 80px;
+  display: block;
+  width: calc(100cqw - 92px);
+  height: calc(var(--ligne, 48px) - 8px);
+  margin: calc(4px - var(--ligne, 48px)) 0 0 80px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--couleur-foret) 10%, var(--couleur-surface));
+  color: var(--couleur-foret);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/*
+ * T164 — les barres qui poussent. La couleur dit la famille, le ton dit le moment (--ton-*, jetons) : prévu très pâle,
+ * pousse clair, récolte plein. La forme (.barre-forme) : un dégradé à deux tons qui change à la première récolte (--r),
+ * découpé en courbe montante. Prévu : contour en tirets (::before, masque) ; fait : bord plein et coche.
+ */
 .barre {
   position: absolute;
   top: 2px;
-  height: 44px;
+  height: calc(var(--ligne, 48px) - 4px);
   display: flex;
-  align-items: center;
-  padding: 0 6px;
-  border: 2px solid var(--bande);
-  border-radius: 8px;
-  font-size: 13px;
+  align-items: flex-end;
+  padding: 0 0 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--couleur-encre);
+  font-size: 14px;
   font-weight: 700;
+  line-height: 18px;
   text-align: left;
   white-space: nowrap;
 }
@@ -257,10 +492,10 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* T11b : collé au bord de la colonne des codes (92 px + 6 px) quand la barre commence avant la
+  /* T11b : collé au bord de la colonne des codes (80 px + 6 px) quand la barre commence avant la
      zone visible ; aucun ancêtre jusqu'au défilement n'a d'overflow, sinon il n'y collerait plus. */
   position: sticky;
-  left: 98px;
+  left: 86px;
 }
 
 /* Cible tactile d'au moins 44 px de large, centrée sur la barre, sous les dessins des barres
@@ -277,33 +512,115 @@
   z-index: -1;
 }
 
-.barre-reel {
-  background-color: var(--bande);
-  background-image: none;
-  color: var(--bande-texte);
+.barre-forme {
+  --depart: 40%;
+  --plein: color-mix(in srgb, var(--bande) var(--ton-recolte), var(--couleur-surface));
+  --clair: color-mix(in srgb, var(--bande) var(--ton-pousse), var(--couleur-surface));
+  position: absolute;
+  inset: 0;
+  border-radius: 0 12px 0 0;
+  background:
+    var(--dessin, none) var(--x, 0) 50% / var(--t, 0) var(--t, 0) no-repeat,
+    linear-gradient(90deg, var(--clair) var(--r), var(--plein) var(--r));
+  clip-path: polygon(
+    0 var(--depart),
+    calc(var(--r) * 0.23) calc(var(--depart) * 0.87),
+    calc(var(--r) * 0.42) calc(var(--depart) * 0.62),
+    calc(var(--r) * 0.6) calc(var(--depart) * 0.33),
+    calc(var(--r) * 0.79) calc(var(--depart) * 0.1),
+    var(--r) 0,
+    100% 0,
+    100% 100%,
+    0 100%
+  );
+  pointer-events: none;
 }
 
-.barre-prevu {
-  background-color: var(--couleur-surface);
-  background-image: repeating-linear-gradient(135deg, var(--bande) 0 3px, transparent 3px 9px);
-  color: var(--couleur-encre);
+.barre > span {
+  z-index: 0;
 }
 
-.barre-prevu > span {
-  padding: 0 4px;
-  border-radius: 4px;
-  background: var(--couleur-surface);
+.barre-reel > span::after {
+  content: ' \2713';
 }
 
+/* Prévu : tons pâles, et le contour en tirets qui suit la courbe (un masque partagé, coloré par la famille). */
+.barre-prevu .barre-forme {
+  --plein: color-mix(in srgb, var(--bande) var(--ton-pousse), var(--couleur-surface));
+  --clair: color-mix(in srgb, var(--bande) var(--ton-prevu), var(--couleur-surface));
+}
+
+.barre-prevu .barre-forme::before {
+  --haut: repeating-linear-gradient(90deg, var(--couleur-ombre) 0 4px, transparent 4px 7px);
+  --cote: repeating-linear-gradient(180deg, var(--couleur-ombre) 0 4px, transparent 4px 7px);
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--bande);
+  mask:
+    url(/decor/courbe.svg) left top / var(--r) 100% no-repeat,
+    var(--haut) right top / calc(100% - var(--r)) 2px no-repeat,
+    var(--cote) right top / 2px 100% no-repeat,
+    var(--cote) left bottom / 2px 60% no-repeat,
+    var(--haut) left bottom / 100% 2px no-repeat;
+}
+
+/* La courbe part plus haut quand les cultures se partagent la ligne : le nom tient dans la forme. */
+.barre-partagee {
+  align-items: center;
+  padding-bottom: 0;
+  font-size: 12px;
+  line-height: 14px;
+}
+
+.barre-partagee::before {
+  top: 0;
+  bottom: 0;
+}
+
+.barre-partagee .barre-forme {
+  --depart: 14%;
+  border-radius: 0 8px 0 0;
+}
+
+.barre-partagee.barre-prevu .barre-forme::before {
+  mask:
+    var(--haut) left top / 100% 2px no-repeat,
+    var(--cote) right top / 2px 100% no-repeat,
+    var(--cote) left top / 2px 100% no-repeat,
+    var(--haut) left bottom / 100% 2px no-repeat;
+}
+
+.barre-partagee.barre-prevu .barre-forme {
+  --depart: 0%;
+}
+
+/* Pépinière : un trait fin au ras du sol, du semis (un point) à la mise en place : la planche n'est pas encore prise. */
+.barre-pepiniere::after {
+  content: '';
+  position: absolute;
+  right: 100%;
+  bottom: 2px;
+  width: var(--p);
+  height: 8px;
+  background:
+    radial-gradient(circle 4px at 4px 4px, var(--bande) 0 4px, transparent 4.5px) left top / 8px 8px no-repeat,
+    repeating-linear-gradient(90deg, var(--bande) 0 5px, transparent 5px 9px) left center / 100% 3px no-repeat;
+  pointer-events: none;
+}
+
+/* Conflit : un filet rouge aux dates exactes, et un liseré de surface qui le détache de la bande (thème sombre, T18). Le
+   mot (« Chevauche »…) est sous le code de la planche. */
 .barre-conflit {
-  border: 3px solid var(--couleur-conflit);
+  border: 2px solid var(--couleur-conflit);
+  border-radius: 0 12px 0 0;
   box-shadow: inset 0 0 0 1px var(--couleur-surface);
 }
 
 /* T157 : « peut-être encore occupée » : un « ? » après le nom, et un trait orange à droite. Une ombre, pas une
    bordure pointillée ni un élément de plus : le plan en dessine des centaines en défilant. */
 /* Discrète : un trait à la fin de la dernière culture, là où elle devait partir. */
-.barre-a-verifier {
+.barre-a-verifier .barre-forme {
   box-shadow: inset -5px 0 0 var(--couleur-orange);
 }
 
@@ -528,12 +845,17 @@
   padding: 0;
 }
 
+.barre-etroite .barre-forme {
+  --depart: 0%;
+  border-radius: 0;
+}
+
 .barre-etroite > span {
   display: none;
 }
 
 .barre:focus-visible {
-  outline-offset: -4px;
+  outline-offset: -3px;
 }
 
 .famille-salades {
@@ -626,30 +948,68 @@
   --bande-texte: var(--couleur-sur-foret);
 }
 
-/* T142 : la légende, et « Culture pérenne » à sa droite. */
+/* T164 : au bas du plan, la légende des tons, puis les retards et l'action principale, sous le pouce. */
 .plan-bas {
   flex: 0 0 auto;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-bas-actions {
+  display: flex;
   gap: var(--espace-s);
 }
 
-.plan-bas .plan-legende {
-  flex: 1 1 0;
-  min-width: 0;
+.plan-retards-bouton {
+  flex: 0 0 auto;
+  min-height: 52px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--rayon-bouton);
+  background: color-mix(in srgb, var(--couleur-orange) 16%, var(--couleur-surface));
+  color: var(--couleur-texte-orange);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
 }
 
-.plan-perenne {
-  flex: 0 0 auto;
-  min-height: 48px;
-  padding: 0 12px;
-  border: 2px solid var(--couleur-foret);
-  border-radius: var(--rayon-bouton);
-  background: var(--couleur-surface);
-  color: var(--couleur-foret);
-  font-family: var(--police-titre);
-  font-weight: 700;
-  font-size: 15px;
+.plan-retards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-s);
+  max-height: 56dvh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.plan-retards li {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 68px;
+}
+
+.plan-retards button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--rayon-case);
+  background: var(--couleur-fond);
+  color: var(--couleur-encre);
+  text-align: left;
+}
+
+.plan-retards button > span:last-child {
+  flex-basis: 100%;
+  font-size: 14px;
+  color: var(--couleur-texte-orange);
 }
 
 /* T157 : arrachage noté (date, annulation), et ce qui n'est pas sûr. */
@@ -737,25 +1097,10 @@
   color: var(--couleur-conflit);
 }
 
-/* Très petit téléphone : la barre d'outils a de la place à côté de la 3D, la légende n'en a pas. */
-.plan-perenne-etroit {
-  display: none;
-}
-
-@media (max-width: 379px) {
-  .plan-perenne-etroit {
-    display: block;
-  }
-
-  .plan-bas .plan-perenne {
-    display: none;
-  }
-}
-
 .plan-legende {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 2px 14px;
   margin: 0;
   padding: 0 6px;
   list-style: none;
@@ -770,56 +1115,33 @@
 }
 
 .plan-legende i {
-  width: 12px;
+  width: 22px;
   height: 12px;
-  border-radius: 3px;
-  background: var(--bande);
 }
 
-.plan-legende .plan-legende-a-verifier {
-  --bande: var(--couleur-orange);
+.plan-legende .plan-legende-pepiniere {
+  height: 3px;
+  background: repeating-linear-gradient(90deg, var(--bande) 0 5px, transparent 5px 9px);
+}
+
+.plan-legende .plan-legende-pousse {
+  background: color-mix(in srgb, var(--bande) var(--ton-pousse), var(--couleur-surface));
+  clip-path: polygon(0 60%, 45% 35%, 75% 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.plan-legende .plan-legende-recolte {
+  border-radius: 0 6px 0 0;
+  background: color-mix(in srgb, var(--bande) var(--ton-recolte), var(--couleur-surface));
 }
 
 .plan-legende .plan-legende-prevu {
-  --bande: var(--couleur-secondaire);
-  border: 1px solid var(--bande);
-  background-color: var(--couleur-surface);
-  background-image: repeating-linear-gradient(135deg, var(--bande) 0 2px, transparent 2px 5px);
+  border: 1px dashed var(--bande);
+  background: color-mix(in srgb, var(--bande) var(--ton-prevu), var(--couleur-surface));
 }
 
-/*
- * T11e, maquette Plan : surtitre et puces de zone sur le vert de l'en-tête. Premier élément de
- * l'écran : la bande prolonge l'en-tête (marges de la coquille annulées) ; sinon (bandeau
- * d'export au-dessus), une carte verte.
- */
-.plan-zones {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--espace-s) 0 var(--espace-xs);
-  border-radius: var(--rayon-carte);
-  background: var(--couleur-foret);
-  color: var(--couleur-sur-foret);
-}
-
-/* Bande pleine largeur collée à l'en-tête, seulement quand rien ne la précède (T50 : sous le
-   bandeau « Démarrer votre ferme », sa marge négative le recouvrait). */
-.coquille-contenu > .plan:first-child > .plan-zones:first-child {
-  margin: calc(-1 * var(--espace-l)) -14px 0;
-  padding-top: 0;
-  border-radius: 0;
-}
-
-.plan-surtitre {
-  margin: 0;
-  padding: 0 20px;
-  font-family: var(--police-code);
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  line-height: 18px;
-  text-transform: uppercase;
-  color: var(--couleur-sur-foret-doux);
+.plan-legende .plan-legende-a-verifier {
+  width: 12px;
+  background: var(--couleur-orange);
 }
 
 /* Trop de zones pour la largeur : la rangée défile seule, jamais la page. */
@@ -829,21 +1151,22 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
-  padding: 0 14px;
+  margin: 0 -14px;
+  padding: 0 10px;
 }
 
 .plan-puces::-webkit-scrollbar {
   display: none;
 }
 
-/* Cible de 48 px (gants) ; la pastille dessinée garde les 36 px de la maquette. */
+/* Cible de 48 px (gants) ; la pastille dessinée en fait 40. */
 .plan-puce {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   min-height: 48px;
   margin: 0;
-  padding: 0 3px;
+  padding: 0 4px;
   border: 0;
   background: none;
   color: inherit;
@@ -852,11 +1175,11 @@
 }
 
 .plan-puce > span {
-  padding: 8px 14px;
+  padding: 10px 16px;
   border-radius: var(--rayon-pastille);
-  background: var(--couleur-foret-clair);
+  background: color-mix(in srgb, var(--couleur-ombre) 62%, transparent);
   color: var(--couleur-sur-foret);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   line-height: 20px;
   white-space: nowrap;
@@ -874,46 +1197,6 @@
 .plan-puce:focus-visible > span {
   outline: 3px solid var(--couleur-sur-foret);
   outline-offset: 2px;
-}
-
-/* Carte d'alerte sous la légende : la culture prévue la plus en retard (bord orange). */
-.plan-alerte {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  margin: 0;
-  padding: 10px 14px;
-  border: 0;
-  border-left: 8px solid var(--couleur-orange);
-  border-radius: var(--rayon-carte);
-  background: var(--couleur-surface);
-  box-shadow: var(--ombre-carte);
-  color: var(--couleur-encre);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.plan-alerte-code {
-  font-family: var(--police-code);
-  font-size: 13px;
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--couleur-texte-orange);
-  overflow-wrap: anywhere;
-}
-
-.plan-alerte-titre {
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.plan-alerte-suite {
-  font-size: 15px;
-  color: var(--couleur-secondaire);
 }
 
 /* Détail d'une barre : feuille en bas de l'écran, lecture seule. */
@@ -1026,7 +1309,7 @@
   left: 0;
   display: flex;
   align-items: center;
-  height: 48px;
+  height: var(--ligne, 48px);
   padding: 0 12px;
   color: var(--couleur-secondaire);
   font-style: italic;
@@ -1042,7 +1325,8 @@
 }
 
 .plan-nouvelle {
-  margin-left: auto;
+  flex: 1 1 auto;
+  justify-content: center;
   min-width: 56px;
   min-height: 56px;
   padding: 0 16px 0 12px;
@@ -1074,18 +1358,9 @@
 /* « Voir en 3D » (T27, Q29, Q36) : proposé partout, téléphone compris (les ouvriers y voient les travaux du jour). */
 .plan-voir-3d {
   display: flex;
-  margin-left: auto;
-  min-height: 56px;
-  padding: 0 16px 0 12px;
-  border: 2px solid var(--couleur-foret);
-  border-radius: var(--rayon-bouton);
-  background: var(--couleur-surface);
-  color: var(--couleur-foret);
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  font-family: var(--police-titre);
-  font-weight: 700;
-  font-size: 16px;
   white-space: nowrap;
 }
 
@@ -1094,22 +1369,8 @@
   opacity: 0.7;
 }
 
-@media (min-width: 1024px) {
-  .plan-voir-3d + .plan-nouvelle {
-    margin-left: 0;
-  }
-}
-
-/* T50 : au téléphone, la barre d'outils tient sur UNE ligne (Pixel 7, iPhone : 390 à 412 px) pour
-   laisser sa hauteur au plan : « Saison » et le texte de « Voir en 3D » sont masqués à l'œil mais
-   restent lus (nom accessible inchangé) ; l'icône 3D et l'année suffisent au doigt. Plus étroit
-   encore (360 px), « Nouvelle série » passe à la ligne plutôt que de dépasser. */
+/* T50 : au téléphone, le texte de « Voir en 3D » est masqué à l'œil mais reste lu (nom accessible inchangé). */
 @media (max-width: 599px) {
-  .plan-outils {
-    position: relative;
-  }
-
-  .plan-outils > label,
   .plan-outil-texte {
     position: absolute;
     width: 1px;
@@ -1118,11 +1379,44 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+}
 
-  .plan-voir-3d {
-    min-width: 56px;
-    padding: 0;
-    justify-content: center;
+/* Grand écran : la saison, les zones et les actions sur une rangée d'en-tête, le plan prend le reste. */
+@media (min-width: 1100px) {
+  .plan-tete {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--espace-l);
+    padding-right: 340px;
+  }
+
+  .plan-tete .plan-puces {
+    min-width: 0;
+    margin: 0;
+  }
+
+  .coquille-plan {
+    background: linear-gradient(var(--couleur-entete) 0 96px, var(--couleur-fond) 96px);
+  }
+
+  .coquille-plan > .entete {
+    height: 48px;
+  }
+
+  .plan-decor {
+    height: 100px;
+  }
+
+  .plan-bas-actions {
+    position: absolute;
+    z-index: 2;
+    top: 48px;
+    right: 14px;
+    width: 320px;
+  }
+
+  .plan-bas-actions > button {
+    min-height: 48px;
   }
 }
 

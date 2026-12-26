@@ -31,7 +31,9 @@ import {
 } from '@planif/core';
 import { libellePlantee } from '@planif/core/plantation';
 import { lireCouverture, lireGrilleDetail, type Couverture, type GrilleDetail } from '@planif/core/placement';
+import { placeLibre } from '@planif/core/place-libre';
 import type { PorteDonnees } from '@planif/sync';
+import { dessinDeCulture } from '../../ui/cultures.ts';
 import type { CleFamille } from '../../ui/jetons.ts';
 import type { StructureDetaillee } from '../plan3d/structure-serre.ts';
 import { structureDetaillee } from './structure-detaillee.ts';
@@ -110,6 +112,12 @@ export interface BarrePlan {
   readonly arracheeLe?: string;
   /** T157 : ce qui était prévu, quand le réel s'en écarte. */
   readonly prevu?: { readonly du: string; readonly au: string };
+  /** T164 : nom du dessin de la culture (public/cultures/, T172). */
+  readonly dessin?: string;
+  /** T164 : semis en pépinière prévu, en jours comme `debutJour`, avant la mise en place. */
+  readonly semisJour?: number;
+  /** T164 : première récolte prévue, glissée du même écart que la mise en place réelle, dans la barre. */
+  readonly recolteJour?: number;
 }
 
 /** Point du repère de la ferme (T28a) : mètres, x vers l'est, y vers le nord. */
@@ -192,6 +200,8 @@ export interface LigneEmplacementPlan {
   readonly placement?: PlacementPlan | null;
   readonly barres: readonly BarrePlan[];
   readonly conflits: readonly ConflitPlan[];
+  /** T164 : place libre toute la semaine courante (T143), en cm ; absente : gouttière, hors saison, ou pas sûre. */
+  readonly libreCm?: number;
   /** T157 : une culture finie avant la saison affichée (donc sans barre), et peut-être encore là. */
   readonly encore?: BarrePlan;
   /** T157 : les autres dans ce cas, plus anciennes : à noter avec elle, dans la liste des cultures finies. */
@@ -255,12 +265,14 @@ export interface OptionsPlan {
  * d'une planche en conflit, touchable avec des gants.
  */
 export const HAUTEUR_LIGNE_PX = 48;
+/** T164 : à la souris sur un grand écran, des lignes plus serrées : 14 planches tiennent à 1 440 × 900. */
+export const HAUTEUR_LIGNE_BUREAU_PX = 38;
 
 /** Largeur d'une semaine sur le plan, en px (T12 : semaine sous le doigt d'un appui long). */
-export const LARGEUR_SEMAINE_PX = 36;
+export const LARGEUR_SEMAINE_PX = 24;
 
 /** Largeur de la colonne des codes, en px (T12 : un appui long dessus n'ouvre rien). */
-export const LARGEUR_ETIQUETTE_PX = 92;
+export const LARGEUR_ETIQUETTE_PX = 80;
 
 /** Nom de chaque sorte de conflit de T03, tel que l'écran le montre. */
 export const NOMS_CONFLITS: Readonly<Record<SorteConflit, string>> = {
@@ -548,9 +560,10 @@ interface Culture {
   readonly famille: string | null;
   readonly cleFamille: CleFamille;
   readonly plantee?: string;
+  readonly dessin: string;
 }
 
-const COUVERTURE: Culture = { libelle: 'Couverture', famille: null, cleFamille: 'autre' };
+const COUVERTURE: Culture = { libelle: 'Couverture', famille: null, cleFamille: 'autre', dessin: 'pousse' };
 
 /**
  * Libellé et famille de chaque occupation : série ou plantation → espèce, variété, famille.
@@ -574,7 +587,7 @@ function cultures(donnees: DonneesPlan, aujourdhui: string): (occupation: LigneL
     const familleId = espece === undefined ? null : texteOuNul(espece.famille_id);
     const ligneFamille = familleId === null ? undefined : familles.get(familleId);
     const famille = ligneFamille === undefined ? null : texte(ligneFamille.nom);
-    return { libelle: variete === undefined ? nomEspece : `${nomEspece} ${texte(variete.nom)}`, famille, cleFamille: cleFamille(famille), ...(texteOuNul(occupant?.date_plantation) === null ? {} : { plantee: libellePlantee(texte(occupant?.date_plantation), texteOuNul(occupant?.precision_date), aujourdhui) }) };
+    return { libelle: variete === undefined ? nomEspece : `${nomEspece} ${texte(variete.nom)}`, famille, cleFamille: cleFamille(famille), dessin: dessinDeCulture(nomEspece, famille), ...(texteOuNul(occupant?.date_plantation) === null ? {} : { plantee: libellePlantee(texte(occupant?.date_plantation), texteOuNul(occupant?.precision_date), aujourdhui) }) };
   }
 
   function retenue(id: string, table: ReadonlyMap<string, LigneLocale>): Culture {
@@ -671,6 +684,11 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
     else liste.push(o);
   }
   const culture = cultures(donnees, aujourdhui);
+  const series = parId(donnees.serie);
+  const jourDe = (date: Valeur): number | null => (typeof date === 'string' && date !== '' ? jourAbsolu(date as DateCalendaire) - jour0 : null);
+  // T164 : la semaine courante, du lundi au dimanche, pour les mètres libres de chaque zone.
+  const lundi = semaineCourante === null ? undefined : (semaines[semaineCourante]?.lundi as DateCalendaire | undefined);
+  const cetteSemaine = lundi === undefined ? null : { du: lundi, au: ajouterJours(lundi, 6) };
   const zones = parId(donnees.zone);
   const anneeSeule = new Set(donnees.plantation.filter((p) => p.precision_date === 'annee').map((p) => p.id));
 
@@ -727,6 +745,13 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
       const dansLaSaison = recoupe(du, au, saison);
       if (!dansLaSaison && !(o.aVerifier === true && au !== null && au <= saison.debut)) continue;
       const c = culture(ligne);
+      const debutJour = borner(jourAbsolu(du) - jour0);
+      const finJour = au === null ? joursTotal : borner(jourAbsolu(au) - jour0);
+      const serie = o.occupant.sorte === 'serie' ? series.get(o.occupant.serieId) : undefined;
+      const semis = jourDe(serie?.prevu_semis_pepiniere);
+      const recolte = jourDe(serie?.prevu_debut_recolte);
+      // Plantée plus tôt ou plus tard que prévu, la récolte suit ; le semis, lui, est passé.
+      const premiere = recolte === null ? null : borner(recolte + jourAbsolu(du) - jourAbsolu(o.prevuDu));
       const barre: BarrePlan = {
         occupationId: o.id,
         serieId: o.occupant.sorte === 'serie' ? o.occupant.serieId : null,
@@ -739,8 +764,11 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
         etat: o.reel === null && !(o.occupant.sorte === 'plantation' && du <= aujourdhui) ? 'prevu' : 'reel',
         du,
         au,
-        debutJour: borner(jourAbsolu(du) - jour0),
-        finJour: au === null ? joursTotal : borner(jourAbsolu(au) - jour0),
+        debutJour,
+        finJour,
+        dessin: c.dessin,
+        ...(semis !== null && Math.max(0, semis) < debutJour ? { semisJour: Math.max(0, semis) } : {}),
+        ...(premiere !== null && premiere < finJour ? { recolteJour: Math.max(debutJour, premiere) } : {}),
         enConflit: enCause.has(o.id),
         ...(o.aVerifier === true ? { aVerifier: true as const } : {}),
         ...(o.arracheeLe === undefined ? {} : { arracheeLe: o.arracheeLe }),
@@ -753,6 +781,7 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
       } else encoreAussi.push(barre);
     }
     barres.sort((a, b) => a.debutJour - b.debutJour || (a.occupationId < b.occupationId ? -1 : a.occupationId > b.occupationId ? 1 : 0));
+    const place = cetteSemaine === null ? null : placeLibre(emplacement, occupations, cetteSemaine);
     return {
       sorte: 'emplacement',
       id: emplacement.id,
@@ -765,6 +794,7 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
       ...(placement === null ? {} : { placement }),
       barres,
       conflits,
+      ...(place?.unite === 'cm' && place.inconnue === undefined ? { libreCm: place.libreCm } : {}),
       ...(encore === undefined ? {} : { encore }),
       ...(encoreAussi.length === 0 ? {} : { encoreAussi }),
     };
@@ -850,6 +880,7 @@ const COLONNES = {
   occupation:
     'id, ferme_id, emplacement_id, serie_id, plantation_id, evenement_id, longueur_m, nombre_places, position_m, prevu_du, prevu_au, reel_du, reel_au, supprime_le, cree_le',
   occupant: 'id, espece_id, variete_id',
+  dates: 'prevu_semis_pepiniere, prevu_debut_recolte',
   reference: 'id, nom',
 } as const;
 
@@ -915,7 +946,7 @@ const marques = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 async function lireOccupations(porte: PorteDonnees, fermeId: string): Promise<OccupationsPlan> {
   const [occupation, serie, plantation] = await Promise.all([
     porte.lire<LigneLocale>(`SELECT ${COLONNES.occupation} FROM occupation WHERE ferme_id = ? AND supprime_le IS NULL`, [fermeId]),
-    porte.lire<LigneLocale>(`SELECT ${COLONNES.occupant}, statut FROM serie WHERE ferme_id = ?`, [fermeId]),
+    porte.lire<LigneLocale>(`SELECT ${COLONNES.occupant}, statut, ${COLONNES.dates} FROM serie WHERE ferme_id = ?`, [fermeId]),
     porte.lire<LigneLocale>(`SELECT ${COLONNES.occupant}, date_plantation, precision_date FROM plantation WHERE ferme_id = ?`, [fermeId]),
   ]);
   return { occupation, serie, plantation };
@@ -929,7 +960,7 @@ async function lireOccupationsDesEmplacements(porte: PorteDonnees, fermeId: stri
   if (emplacementIds.length === 0) return { occupation: [], serie: [], plantation: [] };
   const lignes = await porte.lire<LigneLocale>(
     `SELECT ${COLONNES.occupation.split(', ').map((c) => `o.${c}`).join(', ')},
-       s.espece_id AS s_espece_id, s.variete_id AS s_variete_id, s.statut AS s_statut, p.espece_id AS p_espece_id, p.variete_id AS p_variete_id,
+       s.espece_id AS s_espece_id, s.variete_id AS s_variete_id, s.statut AS s_statut, s.prevu_semis_pepiniere AS s_semis, s.prevu_debut_recolte AS s_recolte, p.espece_id AS p_espece_id, p.variete_id AS p_variete_id,
        p.date_plantation AS p_date, p.precision_date AS p_precision
      FROM occupation o
      LEFT JOIN serie s ON s.id = o.serie_id
@@ -942,10 +973,10 @@ async function lireOccupationsDesEmplacements(porte: PorteDonnees, fermeId: stri
   const plantation = new Map<string, LigneLocale>();
   for (const l of lignes) {
     if (l.ferme_id !== fermeId || (l.supprime_le !== null && l.supprime_le !== undefined)) continue;
-    const { s_espece_id, s_variete_id, s_statut, p_espece_id, p_variete_id, p_date, p_precision, ...o } = l;
+    const { s_espece_id, s_variete_id, s_statut, s_semis, s_recolte, p_espece_id, p_variete_id, p_date, p_precision, ...o } = l;
     occupation.push(o);
     const serieId = texteOuNul(o.serie_id);
-    if (serieId !== null) serie.set(serieId, { id: serieId, espece_id: s_espece_id ?? null, variete_id: s_variete_id ?? null, statut: s_statut ?? null });
+    if (serieId !== null) serie.set(serieId, { id: serieId, espece_id: s_espece_id ?? null, variete_id: s_variete_id ?? null, statut: s_statut ?? null, prevu_semis_pepiniere: s_semis ?? null, prevu_debut_recolte: s_recolte ?? null });
     const plantationId = texteOuNul(o.plantation_id);
     if (plantationId !== null) plantation.set(plantationId, { id: plantationId, espece_id: p_espece_id ?? null, variete_id: p_variete_id ?? null, date_plantation: p_date ?? null, precision_date: p_precision ?? null });
   }

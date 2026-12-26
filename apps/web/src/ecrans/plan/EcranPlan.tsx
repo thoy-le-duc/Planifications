@@ -34,6 +34,7 @@ import './plan.css';
 import { obtenirDebutDePlan, obtenirPlan, obtenirSaisons, planEnCache, saisonsEnCache, surChangement, type PlanLu } from './cache.ts';
 import {
   fenetreVisible,
+  HAUTEUR_LIGNE_BUREAU_PX,
   HAUTEUR_LIGNE_PX,
   LARGEUR_ETIQUETTE_PX,
   LARGEUR_SEMAINE_PX,
@@ -50,7 +51,8 @@ import {
 import type { ArrachageNote as NoteFaite } from './arrachage-serie.ts';
 import type { ProprietesPlantationJamaisNotee } from './PlantationJamaisNotee.tsx';
 import { barreAMarquer, culturesFinies, type CultureFinie } from './finies.ts';
-import { alerteRetard, attribuerPlaces, surtitreZone, zonesDuPlan, type AlerteRetard, type ZoneDuPlan } from './zones.ts';
+import { attribuerPlaces, surtitreZone, zonesDuPlan, type ZoneDuPlan } from './zones.ts';
+import { enRetard, metresLibres, retards, voies, type LibreZone, type Retard, type Voie } from './dessin.ts';
 import { debutPourInstantane, garderInstantanePlan, lireFermeMontree, lireInstantanePlan, stockageParDefaut, type StockageInstantane } from './instantane.ts';
 
 export interface ProprietesEcranPlan {
@@ -133,10 +135,16 @@ export const MARQUE_PLAN_AFFICHE = 'planif:plan-affiche';
 /** Largeur d'une semaine et de la colonne des codes, en px (calculs.ts, partagées avec T12). */
 const LARGEUR_SEMAINE = LARGEUR_SEMAINE_PX;
 const LARGEUR_ETIQUETTE = LARGEUR_ETIQUETTE_PX;
-const HAUTEUR_ENTETE = 28;
+const HAUTEUR_ENTETE = 40;
 const PX_PAR_JOUR = LARGEUR_SEMAINE / 7;
 /** En deçà (px), la marge intérieure de la barre (plan.css) la ferait plus large que ses dates. */
 const LARGEUR_BARRE_ETROITE = 24;
+/** T164 : place (px) que prend le dessin d'une culture dans sa barre. */
+const DESSIN_PX = 34;
+/** T164 : en deçà (px), le nom ne tient pas avant la récolte : il s'écrit sur le plateau, après le dessin. */
+const NOM_PX = 56;
+/** T164 : hauteur d'une ligne sur cet appareil : plus serrée à la souris sur un grand écran. */
+const hauteurDeLigne = (): number => (typeof matchMedia === 'function' && matchMedia('(min-width: 1100px) and (pointer: fine)').matches ? HAUTEUR_LIGNE_BUREAU_PX : HAUTEUR_LIGNE_PX);
 /** Lignes dessinées au-delà de la vue, de chaque côté. */
 const MARGE_LIGNES = 5;
 /** Marge de la coquille de chaque côté du plan (.coquille-contenu), en px. */
@@ -180,17 +188,17 @@ interface Vue {
   readonly premiere: number;
 }
 
-function fenetre(m: Mesure, total: number): Vue {
+function fenetre(m: Mesure, total: number, h: number): Vue {
   const f = fenetreVisible({
     defilement: Math.max(0, m.haut - HAUTEUR_ENTETE),
     // Taille pas encore mesurée : l'écran du téléphone, qui la majore (window.innerHeight
     // forcerait la mise en page, comme clientHeight).
     hauteurVue: m.hauteur > 0 ? m.hauteur : screen.height,
-    hauteurLigne: HAUTEUR_LIGNE_PX,
+    hauteurLigne: h,
     total,
     marge: MARGE_LIGNES,
   });
-  return { ...f, premiere: Math.max(0, Math.min(total - 1, Math.floor(m.haut / HAUTEUR_LIGNE_PX))) };
+  return { ...f, premiere: Math.max(0, Math.min(total - 1, Math.floor(m.haut / h))) };
 }
 
 /**
@@ -232,8 +240,18 @@ function jourEtMois(date: string, aujourdhui: string): string {
 interface ProprietesLigne {
   readonly ligne: LignePlan;
   readonly index: number;
+  /** Hauteur d'une ligne (px). */
+  readonly h: number;
+  /** Jour d'aujourd'hui, pour « En retard ». */
+  readonly jour: string;
+  /** Zone : ses mètres libres de la semaine (absent tant que le plan n'est pas complet). */
+  readonly libre: LibreZone | undefined;
+  /** Zone : « Tunnel 2 · 6 planches · 30 m », pour le lecteur d'écran. */
+  readonly resume: string | undefined;
   readonly surBarre: (ligne: LigneEmplacementPlan, barre: BarrePlan) => void;
   readonly surConflits: (ligne: LigneEmplacementPlan) => void;
+  /** Planche vide : une série ici ; null en lecture seule. */
+  readonly surPlanter: ((emplacementId: string) => void) | null;
 }
 
 /** Sortes distinctes des conflits, dans l'ordre de leur première apparition. */
@@ -243,42 +261,37 @@ function sortesDe(conflits: readonly ConflitPlan[]): SorteConflit[] {
   return sortes;
 }
 
-const AUCUNE_BARRE: readonly BarrePlan[] = [];
-/** Moitié de la cible tactile (px). */
-const DEMI_CIBLE_PX = 22;
-
 /**
- * T157 : la découpe d'une barre dessinée par-dessus le milieu d'autres, plus anciennes (deux cultures en même
- * temps sur la planche). Sans elle, celle du dessous ne se touche plus : une fenêtre d'une cible de large la
- * laisse voir et toucher, comme un pont. Le milieu de la barre elle-même n'est jamais découpé. Null : rien à découper.
+ * T164 — une barre « pousse » : trait pointillé en pépinière (avant elle), forme qui monte de la mise en place à la
+ * première récolte, plateau plein pendant la récolte avec le dessin de la culture. Ses bords gauche et droit restent ses
+ * dates exactes ; la forme illustre, elle ne mesure rien. Un seul élément de forme : le défilement en dessine des
+ * centaines.
  */
-export function decoupe(barre: Pick<BarrePlan, 'debutJour' | 'finJour'>, dessous: readonly Pick<BarrePlan, 'debutJour' | 'finJour'>[]): string | null {
-  const milieuDe = (b: Pick<BarrePlan, 'debutJour' | 'finJour'>) => ((b.debutJour + b.finJour) / 2) * PX_PAR_JOUR;
-  const gauche = barre.debutJour * PX_PAR_JOUR;
-  const droite = barre.finJour * PX_PAR_JOUR;
-  const milieu = milieuDe(barre);
-  const fenetres: { de: number; a: number }[] = [];
-  for (const m of dessous.map(milieuDe).sort((x, y) => x - y)) {
-    if (m <= gauche || m >= droite || Math.abs(m - milieu) <= DEMI_CIBLE_PX) continue;
-    const de = Math.max(gauche, m < milieu ? m - DEMI_CIBLE_PX : Math.max(m - DEMI_CIBLE_PX, milieu + DEMI_CIBLE_PX)) - gauche;
-    const a = Math.min(droite, m < milieu ? Math.min(m + DEMI_CIBLE_PX, milieu - DEMI_CIBLE_PX) : m + DEMI_CIBLE_PX) - gauche;
-    const derniere = fenetres.at(-1);
-    if (derniere !== undefined && de <= derniere.a) derniere.a = Math.max(derniere.a, a);
-    else fenetres.push({ de, a });
-  }
-  if (fenetres.length === 0) return null;
-  const px = (n: number) => `${String(Math.round(n * 10) / 10)}px`;
-  const bas = 'calc(100% + 2px)';
-  return `polygon(0 -2px, ${fenetres.map(({ de, a }) => `${px(de)} -2px, ${px(de)} ${bas}, ${px(a)} ${bas}, ${px(a)} -2px`).join(', ')}, 100% -2px, 100% ${bas}, 0 ${bas})`;
-}
-
-function Barre({ ligne, barre, marquee, dessous, surBarre }: { readonly ligne: LigneEmplacementPlan; readonly barre: BarrePlan; readonly marquee: boolean; readonly dessous: readonly BarrePlan[]; readonly surBarre: ProprietesLigne['surBarre'] }) {
+function Barre({ ligne, barre, marquee, voie, h, surBarre }: { readonly ligne: LigneEmplacementPlan; readonly barre: BarrePlan; readonly marquee: boolean; readonly voie: Voie; readonly h: number; readonly surBarre: ProprietesLigne['surBarre'] }) {
   const largeur = Math.max(PX_PAR_JOUR, (barre.finJour - barre.debutJour) * PX_PAR_JOUR);
-  const fenetres = dessous.length === 0 ? null : decoupe(barre, dessous);
-  const style: CSSProperties = { left: LARGEUR_ETIQUETTE + barre.debutJour * PX_PAR_JOUR, width: largeur, ...(fenetres === null ? {} : { clipPath: fenetres }) };
-  const etat = barre.etat === 'reel' ? 'en place' : 'prévu';
-  // Barre étroite : sans marge intérieure, sa largeur dessinée reste celle de ses dates.
+  // Barre étroite : sans marge intérieure ni dessin, sa largeur dessinée reste celle de ses dates.
   const etroite = largeur < LARGEUR_BARRE_ETROITE;
+  const partagee = voie.sur > 1;
+  const hauteur = (h - 4) / voie.sur;
+  // Début du plateau (px depuis le bord gauche) ; sans date de récolte, la barre pousse sur toute sa largeur.
+  const recolte = barre.recolteJour === undefined ? largeur : (barre.recolteJour - barre.debutJour) * PX_PAR_JOUR;
+  const taille = Math.min(DESSIN_PX, Math.floor(hauteur) - 2);
+  const place = barre.recolteJour === undefined ? largeur - taille - 4 : recolte + 2;
+  const dessine = barre.dessin !== undefined && place >= 0 && largeur - place >= taille && (barre.recolteJour !== undefined || largeur >= NOM_PX + taille * 2);
+  // Le nom avant le plateau s'il y tient, sinon sur le plateau, après le dessin.
+  const avant = recolte >= NOM_PX || barre.recolteJour === undefined;
+  const de = avant ? 0 : recolte + (dessine ? taille + 4 : 0);
+  const jusqua = avant ? Math.min(recolte, dessine ? place : largeur) : largeur;
+  const semis = barre.semisJour === undefined ? 0 : (barre.debutJour - barre.semisJour) * PX_PAR_JOUR;
+  const style = {
+    left: LARGEUR_ETIQUETTE + barre.debutJour * PX_PAR_JOUR,
+    width: largeur,
+    ...(partagee ? { top: 2 + voie.voie * hauteur, height: hauteur - 1 } : {}),
+    '--r': `${String(Math.round(recolte))}px`,
+    ...(semis > 0 ? { '--p': `${String(Math.round(semis))}px` } : {}),
+  } as CSSProperties;
+  const forme = dessine ? ({ '--dessin': `url(/cultures/${barre.dessin ?? ''}.svg)`, '--x': `${String(Math.round(place))}px`, '--t': `${String(taille)}px` } as CSSProperties) : undefined;
+  const etat = barre.etat === 'reel' ? 'en place' : 'prévu';
   return (
     <button
       type="button"
@@ -288,37 +301,54 @@ function Barre({ ligne, barre, marquee, dessous, surBarre }: { readonly ligne: L
       data-famille={barre.cleFamille ?? ''}
       data-conflit={barre.enConflit ? 'oui' : undefined}
       data-a-verifier={marquee ? 'oui' : undefined}
-      className={`barre barre-${barre.etat} famille-${barre.cleFamille ?? 'neutre'}${barre.enConflit ? ' barre-conflit' : ''}${marquee ? ' barre-a-verifier' : ''}${etroite ? ' barre-etroite' : ''}`}
+      className={`barre barre-${barre.etat} famille-${barre.cleFamille ?? 'neutre'}${barre.enConflit ? ' barre-conflit' : ''}${marquee ? ' barre-a-verifier' : ''}${etroite ? ' barre-etroite' : ''}${partagee ? ' barre-partagee' : ''}${avant ? '' : ' barre-sur-plein'}${semis > 0 ? ' barre-pepiniere' : ''}`}
       style={style}
       aria-label={`${barre.libelle}, ${etat}${barre.enConflit ? ', en conflit' : ''}${barre.aVerifier === true ? ', peut-être encore en place' : ''}`}
       onClick={() => {
         surBarre(ligne, barre);
       }}
     >
-      {/* Un seul texte, sans nœud de plus : le défilement en dessine des centaines. */}
-      <span>{marquee ? `${barre.libelle} ?` : barre.libelle}</span>
+      <i className="barre-forme" aria-hidden="true" style={forme} />
+      <span style={{ marginLeft: de, maxWidth: Math.max(0, jusqua - de - 6) }}>{marquee ? `${barre.libelle} ?` : barre.libelle}</span>
     </button>
   );
 }
 
-const Ligne = memo(function Ligne({ ligne, index, surBarre, surConflits }: ProprietesLigne) {
-  const style: CSSProperties = { transform: `translateY(${String(HAUTEUR_ENTETE + index * HAUTEUR_LIGNE_PX)}px)` };
+const METRES_ENTIERS = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+
+const Ligne = memo(function Ligne({ ligne, index, h, jour, libre, resume, surBarre, surConflits, surPlanter }: ProprietesLigne) {
+  const style: CSSProperties = { transform: `translateY(${String(HAUTEUR_ENTETE + index * h)}px)` };
   if (ligne.sorte !== 'emplacement') {
     return (
       <div data-testid="ligne-plan" data-sorte={ligne.sorte} data-id={ligne.id} data-index={index} tabIndex={-1} className={`plan-ligne plan-ligne-${ligne.sorte}`} style={style}>
-        <span className="plan-etiquette plan-etiquette-zone">{ligne.nom}</span>
+        <h2 className="plan-etiquette plan-etiquette-zone" aria-label={resume}>
+          {ligne.nom}
+        </h2>
+        {libre !== undefined && (
+          // La jauge montre la part libre ; le nombre la dit.
+          <span data-testid="metres-libres" className="plan-libres">
+            <i aria-hidden="true">
+              <i style={{ width: `${String(Math.round((100 * libre.libreM) / libre.totalM))}%` }} />
+            </i>
+            <span>
+              <b>{METRES_ENTIERS.format(Math.floor(libre.libreM))} m</b> libres
+            </span>
+          </span>
+        )}
       </div>
     );
   }
   const marquee = barreAMarquer(ligne);
   const sortes = sortesDe(ligne.conflits);
   const enConflit = sortes.length > 0;
-  const classe = `plan-ligne${enConflit ? ' plan-ligne-conflit' : ''}`;
+  const retard = ligne.barres.some((b) => enRetard(b, jour));
+  const classe = `plan-ligne${enConflit ? ' plan-ligne-conflit' : ''}${retard ? ' plan-ligne-retard' : ''}`;
   // T11b : plus de deux sortes, un seul libellé (« Chevauche +2 ») : l'étiquette tient dans sa ligne.
   const libelles: readonly (readonly [SorteConflit, string])[] =
     sortes.length > 2 && sortes[0] !== undefined
       ? [[sortes[0], `${LIBELLES_COURTS_CONFLITS[sortes[0]]} +${String(sortes.length - 1)}`]]
       : sortes.map((s) => [s, LIBELLES_COURTS_CONFLITS[s]] as const);
+  const bandes = voies(ligne.barres);
   return (
     // tabIndex -1 : la ligne reçoit le focus rendu quand sa barre a disparu (T11b).
     <div data-testid="ligne-plan" data-sorte="emplacement" data-id={ligne.id} data-index={index} data-conflit={enConflit ? 'oui' : undefined} tabIndex={-1} className={classe} style={style}>
@@ -344,12 +374,25 @@ const Ligne = memo(function Ligne({ ligne, index, surBarre, surConflits }: Propr
       ) : (
         <span className="plan-etiquette">
           <span className="plan-code">{ligne.code}</span>
+          {retard && <span className="plan-retard">En retard</span>}
         </span>
       )}
       {ligne.barres.map((b, i) => (
         // T11e : clé par position, le bouton d'une ligne réutilisée au défilement est mis à jour, pas recréé.
-        <Barre key={i} ligne={ligne} barre={b} marquee={b === marquee} dessous={i === 0 ? AUCUNE_BARRE : ligne.barres.slice(0, i)} surBarre={surBarre} />
+        <Barre key={i} ligne={ligne} barre={b} marquee={b === marquee} voie={bandes[i] ?? { voie: 0, sur: 1 }} h={h} surBarre={surBarre} />
       ))}
+      {ligne.barres.length === 0 && surPlanter !== null && (
+        <button
+          type="button"
+          className="plan-planter"
+          aria-label={`Planter ici, ${ligne.code}`}
+          onClick={() => {
+            surPlanter(ligne.id);
+          }}
+        >
+          <span>+ Planter ici</span>
+        </button>
+      )}
     </div>
   );
 });
@@ -638,13 +681,15 @@ const DEMO = import.meta.env.MODE === 'demo';
 const AUCUNE_FINIE: readonly CultureFinie[] = [];
 const AUCUNE_SEMAINE: readonly SemainePlan[] = [];
 
+/** T164 : la couleur dit la famille ; la légende dit les tons, qui disent le moment. */
 const LEGENDE: readonly (readonly [string, string])[] = [
-  ['salades', 'Salades'],
-  ['solanacees', 'Solanacées'],
-  ['cruciferes', 'Crucifères et feuilles'],
-  ['racines', 'Racines'],
-  ['neutre', 'Autres'],
+  ['pepiniere', 'Pépinière'],
+  ['pousse', 'Pousse'],
+  ['recolte', 'Récolte'],
+  ['prevu', 'Prévu'],
 ];
+
+const MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avril', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 
 /** En-tête des semaines : redessiné seulement quand la saison change, pas au défilement. */
 const EnteteSemaines = memo(function EnteteSemaines({
@@ -656,14 +701,25 @@ const EnteteSemaines = memo(function EnteteSemaines({
   readonly courante: number | null;
   readonly largeur: number;
 }) {
+  // Le mois au-dessus de la semaine qui le commence (celui de son jeudi).
+  const moisDe = semaines.map((s) => MOIS_COURTS[new Date(Date.parse(s.lundi) + 3 * 86_400_000).getUTCMonth()] ?? '');
   return (
     <div className="plan-semaines" style={{ width: largeur }}>
       <span className="plan-coin" />
-      {semaines.map((s, i) => (
-        <span key={s.lundi} data-testid="semaine" data-courante={i === courante ? 'oui' : undefined} className="plan-semaine">
-          {s.libelle}
-        </span>
-      ))}
+      {semaines.map((s, i) => {
+        const nom = moisDe[i];
+        const nouveau = nom !== moisDe[i - 1];
+        // Une semaine sur deux écrit son numéro (la courante toujours) ; toutes le disent au lecteur d'écran.
+        const muette = i !== courante && (courante === null ? i % 2 === 1 : (i - courante) % 2 !== 0);
+        return (
+          <span key={s.lundi} data-testid="semaine" data-courante={i === courante ? 'oui' : undefined} data-mois={nouveau ? nom : undefined} className={muette ? 'plan-semaine plan-semaine-muette' : 'plan-semaine'}>
+            <span>
+              <i>S</i>
+              {s.libelle.slice(1)}
+            </span>
+          </span>
+        );
+      })}
     </div>
   );
 });
@@ -674,14 +730,10 @@ const Legende = memo(function Legende({ aVerifier }: { readonly aVerifier: boole
     <ul className="plan-legende" aria-label="Légende">
       {LEGENDE.map(([cle, nom]) => (
         <li key={cle}>
-          <i className={`famille-${cle}`} />
+          <i className={`plan-legende-${cle} famille-salades`} />
           {nom}
         </li>
       ))}
-      <li>
-        <i className="plan-legende-prevu" />
-        Prévu
-      </li>
       {aVerifier && (
         <li data-testid="legende-a-verifier">
           <i className="plan-legende-a-verifier" />
@@ -693,19 +745,17 @@ const Legende = memo(function Legende({ aVerifier }: { readonly aVerifier: boole
 });
 
 /**
- * T11e, maquette Plan : surtitre de la zone active et puces de zone, sur le vert de l'en-tête.
+ * T11e, puis T164 : les puces de zone, sur le paysage de l'en-tête.
  * Les puces NAVIGUENT (toucher amène la zone en haut du plan), elles ne filtrent pas ; la puce
  * active suit la première ligne visible. Redessiné seulement quand la zone active change.
  */
 const BandeZones = memo(function BandeZones({
   zones,
   actif,
-  complet,
   surPuce,
 }: {
   readonly zones: readonly ZoneDuPlan[];
   readonly actif: number;
-  readonly complet: boolean;
   readonly surPuce: (index: number) => void;
 }) {
   const rangee = useRef<HTMLDivElement>(null);
@@ -728,15 +778,8 @@ const BandeZones = memo(function BandeZones({
       observateur.disconnect();
     };
   }, [actif]);
-  const zone = zones[actif];
   return (
-    <div className="plan-zones zone-entete">
-      {/* Début du plan seulement : le nom ; planches et longueurs viennent avec le plan complet. */}
-      {zone !== undefined && (
-        <p data-testid="plan-surtitre" className="plan-surtitre">
-          {complet ? surtitreZone(zone) : zone.nom}
-        </p>
-      )}
+    <div className="plan-zones">
       <div ref={rangee} role="group" aria-label="Zones" className="plan-puces">
         {zones.map((z, i) => (
           <button
@@ -773,42 +816,27 @@ const LigneFinies = memo(function LigneFinies({ finies, zone, compte, surOuvrir 
   );
 });
 
-/**
- * T11e, maquette Plan : carte d'alerte sous la légende, la culture prévue la plus en retard.
- * Toucher ouvre son détail. « Récolte décalée au … » attend un calcul du moteur (ticket de suite).
- */
-const CarteAlerte = memo(function CarteAlerte({
-  alerte,
-  aujourdhui,
-  surOuvrir,
-}: {
-  readonly alerte: AlerteRetard;
-  readonly aujourdhui: string;
-  readonly surOuvrir: (ligne: LigneEmplacementPlan, barre: BarrePlan) => void;
-}) {
-  const { ligne, barre, autres } = alerte;
-  const s = autres > 1 ? 's' : '';
+/** T164 : la liste des cultures dont la mise en place est passée ; en toucher une ouvre son détail. */
+function ListeRetards({ liste, aujourdhui, surOuvrir }: { readonly liste: readonly Retard[]; readonly aujourdhui: string; readonly surOuvrir: (ligne: LigneEmplacementPlan, barre: BarrePlan) => void }) {
   return (
-    <button
-      type="button"
-      data-testid="plan-alerte"
-      className="plan-alerte"
-      onClick={() => {
-        surOuvrir(ligne, barre);
-      }}
-    >
-      <span className="plan-alerte-code">
-        {ligne.code} · {barre.libelle}
-      </span>
-      <span className="plan-alerte-titre">Mise en place prévue le {jourEtMois(barre.du, aujourdhui)}, pas encore faite</span>
-      {autres > 0 && (
-        <span className="plan-alerte-suite">
-          Et {String(autres)} autre{s} culture{s} prévue{s} en retard sur le plan.
-        </span>
-      )}
-    </button>
+    <ul className="plan-retards">
+      {liste.map(({ ligne, barre }) => (
+        <li key={barre.occupationId}>
+          <button
+            type="button"
+            onClick={() => {
+              surOuvrir(ligne, barre);
+            }}
+          >
+            <span className="plan-code">{ligne.code}</span>
+            <strong>{barre.libelle}</strong>
+            <span>prévue le {jourEtMois(barre.du, aujourdhui)}, pas encore faite</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
-});
+}
 
 /**
  * T11g : l'écran sur la ferme ouverte ; tant que la base s'ouvre (`porte` null), sur la dernière
@@ -877,6 +905,10 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const [repli3d, setRepli3d] = useState<string | null>(null);
   const defilement = useRef<HTMLDivElement>(null);
   const total = plan?.lignes.length ?? 0;
+  const [h] = useState(hauteurDeLigne);
+  const [listeRetards, setListeRetards] = useState(false);
+  // T164 : le paysage de l'en-tête vient après le plan.
+  const [decor, setDecor] = useState(false);
   const mesure = useRef<Mesure>({ haut: 0, hauteur: hauteurConnue, largeur: largeurConnue });
   // Fenêtre vide au premier rendu : l'effet ci-dessous la remplit aussitôt, avant la peinture.
   const [vue, setVue] = useState<EtatVue>(() => avecPlaces(new Map(), { debut: 0, fin: 0, premiere: 0 }, null));
@@ -998,7 +1030,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     const el = defilement.current;
     const m = mesure.current;
     const maj = (agrandirSeulement: boolean) => {
-      const f = fenetre(m, total);
+      const f = fenetre(m, total, h);
       const garde = el === null ? null : ligneGardee(el, f, total);
       setVue((v) =>
         v.garde === garde &&
@@ -1041,7 +1073,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       observateur?.disconnect();
       removeEventListener('resize', surFenetre);
     };
-  }, [total]);
+  }, [total, h]);
 
   // Nouvelle saison affichée : la semaine courante dans la vue, au tiers de la largeur. T11e :
   // écrire scrollLeft juste après le rendu forcerait la mise en page ; on l'écrit dans la
@@ -1079,6 +1111,9 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     if (plan === null || marquee.current) return;
     marquee.current = true;
     performance.mark(MARQUE_PLAN_AFFICHE);
+    setTimeout(() => {
+      setDecor(true);
+    }, 0);
     const precharger = () => {
       chargerFormulaire().catch((erreur: unknown) => {
         console.warn('Formulaire de série non préchargé', erreur);
@@ -1170,8 +1205,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     origine.current = { sorte: 'plan', ligneId: ligne.id, occupationId: null };
     setDetail({ sorte: 'conflits', ligne });
   }, []);
+  const fermerRetards = useCallback(() => {
+    setListeRetards(false);
+  }, []);
   const surAlerte = useCallback((ligne: LigneEmplacementPlan, barre: BarrePlan) => {
     origine.current = { sorte: 'alerte' };
+    setListeRetards(false);
     setDetail({ sorte: 'serie', ligne, barre });
   }, []);
   const fermerDetail = useCallback(() => {
@@ -1414,8 +1453,17 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
 
   // Maquette (T11e) : zones du plan, zone active, culture la plus en retard.
   const zonesPlan = useMemo(() => (plan === null ? null : zonesDuPlan(plan.lignes)), [plan]);
-  // Plan complet seulement (comme le surtitre) : la carte ne change pas à l'arrivée de la suite.
-  const alerte = useMemo(() => (plan === null || lu?.complet !== true ? null : alerteRetard(plan.lignes, jour)), [plan, lu, jour]);
+  // Plan complet seulement : le compte des retards et les mètres libres ne sont jamais ceux du début.
+  const aRetard = useMemo(() => (plan === null || lu?.complet !== true ? null : retards(plan.lignes, jour)), [plan, lu, jour]);
+  const libres = useMemo(() => (plan === null || lu?.complet !== true ? null : metresLibres(plan.lignes)), [plan, lu]);
+  const resumes = useMemo(() => new Map(lu?.complet === true ? (zonesPlan?.zones ?? []).map((z) => [z.id, surtitreZone(z)] as const) : []), [zonesPlan, lu]);
+  const planterSurPlanche = useCallback(
+    (emplacementId: string) => {
+      const s = semaineCourante === null ? undefined : semainesDuPlan[semaineCourante];
+      setFormulaire({ sorte: 'creation', emplacementId, ...(s === undefined ? {} : { semaine: `${String(s.annee)}-W${String(s.semaine).padStart(2, '0')}` }), ...(saisonDuPlan === null ? {} : { saisonId: saisonDuPlan }) });
+    },
+    [semaineCourante, semainesDuPlan, saisonDuPlan],
+  );
   // Montrée dès l'instantané (elle ne pousse pas le plan sous le doigt) ; comptée une fois le plan complet.
   const finies = useMemo(() => (plan === null ? AUCUNE_FINIE : culturesFinies(plan.lignes)), [plan]);
   const zoneVue = Math.max(0, zonesPlan?.zoneDeLigne[vue.premiere] ?? 0);
@@ -1425,10 +1473,10 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     const el = defilement.current;
     const zone = zonesPlan?.zones[index];
     if (el === null || zone === undefined) return;
-    el.scrollTop = zone.ligne * HAUTEUR_LIGNE_PX;
+    el.scrollTop = zone.ligne * h;
     // Fin du plan : la zone ne peut pas monter tout en haut ; sa puce reste active là où le plan s'arrête.
     setTouchee({ zoneId: zone.id, haut: el.scrollTop });
-  }, [zonesPlan]);
+  }, [zonesPlan, h]);
 
   // T154 : le détail ouvert suit le plan relu (une correction à l'instant, une synchro), jamais une barre d'avant.
   // T160 : une culture se suit par son identifiant : déplacée sur une autre planche, son détail l'y suit.
@@ -1533,11 +1581,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   // Début du plan affiché : une ligne de plus dit que la suite arrive, et la hauteur du plan
   // complet est réservée (le défilement ne bute pas sur la fin du début).
   const suite = montre !== null && !montre.complet;
-  const hauteur = HAUTEUR_ENTETE + Math.max(total + (suite ? 1 : 0), montre?.totalLignes ?? 0) * HAUTEUR_LIGNE_PX;
+  const hauteur = HAUTEUR_ENTETE + Math.max(total + (suite ? 1 : 0), montre?.totalLignes ?? 0) * h;
   // La 2D reste montée sous la 3D (défilement et lignes visibles intacts au retour).
   const en3d = vue3d.sorte === 'ouverte' && plan !== null;
   return (
     <div className="plan">
+      <div aria-hidden="true" className="plan-decor" data-decor={decor && !en3d ? 'oui' : undefined} />
       {!en3d && demarrage !== null && surOnglet !== undefined && <BandeauDemarrer etat={demarrage} fermeId={fermeId} surAller={allerA} />}
       {!en3d && sansPlanche && (
         <EtatVide
@@ -1548,9 +1597,48 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           }}
         />
       )}
-      {!en3d && zonesPlan !== null && zonesPlan.zones.length > 0 && (
-        <BandeZones zones={zonesPlan.zones} actif={Math.min(zoneActive, zonesPlan.zones.length - 1)} complet={lu?.complet === true} surPuce={allerAZone} />
-      )}
+      <div className="plan-tete zone-entete">
+        <div className="plan-outils">
+          <label htmlFor={idSaison}>Saison</label>
+          <select
+            id={idSaison}
+            disabled={lectureSeule}
+            value={surInstantane ? instantane.plan.saison.id : (saisonId ?? '')}
+            onChange={(e) => {
+              setSaisonId(e.target.value);
+            }}
+          >
+            {(surInstantane ? [instantane.plan.saison] : (saisons ?? [])).map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.nom}
+              </option>
+            ))}
+          </select>
+          {!en3d && (
+            <button type="button" className="plan-perenne" aria-label="Culture pérenne" disabled={lectureSeule} onClick={ouvrirPlantation}>
+              Pérenne
+            </button>
+          )}
+          {!en3d && (
+            <button
+              type="button"
+              data-testid="voir-en-3d"
+              className="plan-voir-3d"
+              disabled={plan === null || lectureSeule}
+              aria-busy={vue3d.sorte === 'chargement'}
+              onClick={ouvrir3d}
+            >
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9" />
+              </svg>
+              <span className="plan-outil-texte">Voir en 3D</span>
+            </button>
+          )}
+        </div>
+        {!en3d && zonesPlan !== null && zonesPlan.zones.length > 0 && (
+          <BandeZones zones={zonesPlan.zones} actif={Math.min(zoneActive, zonesPlan.zones.length - 1)} surPuce={allerAZone} />
+        )}
+      </div>
       {!en3d && finies.length > 0 && (
         <LigneFinies
           finies={finies}
@@ -1559,54 +1647,6 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           surOuvrir={ouvrirFinies}
         />
       )}
-      <div className="plan-outils">
-        <label htmlFor={idSaison}>Saison</label>
-        <select
-          id={idSaison}
-          disabled={lectureSeule}
-          value={surInstantane ? instantane.plan.saison.id : (saisonId ?? '')}
-          onChange={(e) => {
-            setSaisonId(e.target.value);
-          }}
-        >
-          {(surInstantane ? [instantane.plan.saison] : (saisons ?? [])).map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.nom}
-            </option>
-          ))}
-        </select>
-        {!en3d && (
-          <button
-            type="button"
-            data-testid="voir-en-3d"
-            className="plan-voir-3d"
-            disabled={plan === null || lectureSeule}
-            aria-busy={vue3d.sorte === 'chargement'}
-            onClick={ouvrir3d}
-          >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9" />
-            </svg>
-            <span className="plan-outil-texte">Voir en 3D</span>
-          </button>
-        )}
-        {!en3d && (
-          <button type="button" className="plan-perenne plan-perenne-etroit" aria-label="Culture pérenne" disabled={lectureSeule} onClick={ouvrirPlantation}>
-            Pérenne
-          </button>
-        )}
-        <button
-          type="button"
-          className="plan-nouvelle"
-          disabled={lectureSeule}
-          onClick={nouvelleSerie}
-        >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          Nouvelle série
-        </button>
-      </div>
       {repli3d !== null && (
         <p data-testid="repli-2d" role="status" className="plan-repli-3d">
           {repli3d}
@@ -1633,7 +1673,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           ref={grille}
           tabIndex={-1}
           className="plan-grille"
-          style={{ width: largeur, height: hauteur }}
+          style={{ width: largeur, height: hauteur, '--ligne': `${String(h)}px`, ...(semaineCourante === null ? {} : { '--repere': `${String(LARGEUR_ETIQUETTE + (semaineCourante + 0.5) * LARGEUR_SEMAINE - 1)}px` }) } as CSSProperties}
           onPointerDown={surPointeurBas}
           onPointerMove={surPointeurBouge}
           onPointerUp={lacherAppui}
@@ -1650,14 +1690,25 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
               data-testid="semaine-courante"
               aria-hidden="true"
               className="plan-repere"
-              style={{ left: LARGEUR_ETIQUETTE + (semaineCourante + 0.5) * LARGEUR_SEMAINE - 1, height: hauteur }}
+              style={{ left: LARGEUR_ETIQUETTE + (semaineCourante + 0.5) * LARGEUR_SEMAINE - 1, height: hauteur - HAUTEUR_ENTETE }}
             />
           )}
           {lignesVisibles.map(({ ligne, index, place }) => (
-            <Ligne key={place} ligne={ligne} index={index} surBarre={surBarre} surConflits={surConflits} />
+            <Ligne
+              key={place}
+              ligne={ligne}
+              index={index}
+              h={h}
+              jour={jour}
+              libre={ligne.sorte === 'zone' ? libres?.get(ligne.id) : undefined}
+              resume={ligne.sorte === 'zone' ? resumes.get(ligne.id) : undefined}
+              surBarre={surBarre}
+              surConflits={surConflits}
+              surPlanter={lectureSeule ? null : planterSurPlanche}
+            />
           ))}
           {suite && (
-            <p className="plan-suite" style={{ transform: `translateY(${String(HAUTEUR_ENTETE + total * HAUTEUR_LIGNE_PX)}px)` }}>
+            <p className="plan-suite" style={{ transform: `translateY(${String(HAUTEUR_ENTETE + total * h)}px)` }}>
               Lecture des autres planches…
             </p>
           )}
@@ -1669,21 +1720,37 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           <PlanteesRetirees porte={porte} fermeId={fermeId} aujourdhui={jour} surNote={direRetablie} />
         </Suspense>
       )}
-      {!en3d && (
-        <div className="plan-bas">
-          <Legende aVerifier={finies.length > 0} />
-          {/* T142 : hors de la barre d'outils, qui tient sur une ligne au téléphone (T50) ; dedans sous 380 px, où elle en prend deux. */}
-          <button
-            type="button"
-            className="plan-perenne"
-            disabled={lectureSeule}
-            onClick={ouvrirPlantation}
-          >
-            Culture pérenne
+      <div className="plan-bas">
+        {!en3d && <Legende aVerifier={finies.length > 0} />}
+        <div className="plan-bas-actions">
+          {/* T164 : « jamais un faux zéro » : le bouton garde sa place pendant la lecture, et disparaît s'il n'y a rien. */}
+          {!en3d && (aRetard === null || aRetard.length > 0) && (
+            <button
+              type="button"
+              data-testid="plan-alerte"
+              className="plan-retards-bouton"
+              disabled={aRetard === null}
+              style={aRetard === null ? { visibility: 'hidden' } : undefined}
+              onClick={() => {
+                setListeRetards(true);
+              }}
+            >
+              {String(aRetard?.length ?? 0)} en retard
+            </button>
+          )}
+          <button type="button" className="plan-nouvelle" disabled={lectureSeule} onClick={nouvelleSerie}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Nouvelle série
           </button>
         </div>
+      </div>
+      {listeRetards && aRetard !== null && (
+        <Feuille titre="Cultures en retard" surFermer={fermerRetards}>
+          <ListeRetards liste={aRetard} aujourdhui={jour} surOuvrir={surAlerte} />
+        </Feuille>
       )}
-      {!en3d && alerte !== null && <CarteAlerte alerte={alerte} aujourdhui={jour} surOuvrir={surAlerte} />}
       <p aria-live="polite" className="plan-annonce">
         {disparu === null ? '' : disparu.sorte === 'serie' ? `${disparu.barre.libelle}, ${disparu.ligne.code} : cette culture n’est plus au plan.` : `${disparu.ligne.code} : plus aucun conflit.`}
       </p>

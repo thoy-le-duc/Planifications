@@ -184,6 +184,13 @@ export const FAMILLES_SOMBRES: Readonly<Record<CleFamille, BandeFamille>> = {
 };
 
 /**
+ * T164 — les trois tons d'une barre du plan : la couleur de la famille mêlée à la surface, en pour cent (color-mix). Du
+ * plus pâle au plus plein : prévu, pousse, récolte. L'encre se lit sur chacun (src/ui/jetons-tons.test.ts).
+ */
+export const TONS = { prevu: 13, pousse: 32, recolte: 62 } as const;
+export const TONS_SOMBRES = { prevu: 17, pousse: 30, recolte: 45 } as const;
+
+/**
  * Vue 3D (T27b) : neutre pâle des planches décochées par les filtres, estompées et non retirées.
  * Plus clair que `trait` (le vide) et à ΔE CIE76 d'au moins 39 de chaque bande de famille claire.
  * Une seule valeur pour les deux thèmes : la scène 3D ne suit pas le thème (COULEUR_NEUTRE non plus).
@@ -346,10 +353,11 @@ export function variablesCss(): string {
   ajouter('rayon', RAYONS, 'px');
   ajouter('espace', ESPACEMENTS, 'px');
   ajouter('ombre', OMBRES);
+  ajouter('ton', TONS, '%');
   const sombres = variablesCouleurs(COULEURS_SOMBRES);
   // Bandes sombres dans une règle à part (sélecteur html, plus spécifique que :root) : les
   // surcharges :root ne portent que les couleurs.
-  const familles = variablesFamilles(FAMILLES_SOMBRES);
+  const familles = variablesFamilles(FAMILLES_SOMBRES) + Object.entries(TONS_SOMBRES).map(([cle, v]) => `--ton-${cle}:${String(v)}%;`).join('');
   return (
     `:root{${lignes.join('')}}\n` +
     `@media (prefers-color-scheme: dark){:root:not([data-theme="clair"]){${sombres}}}\n` +
