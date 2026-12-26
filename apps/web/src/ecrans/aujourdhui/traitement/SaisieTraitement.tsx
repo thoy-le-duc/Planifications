@@ -34,7 +34,7 @@ import { annoncerSaisie } from '../cache.ts';
 import {
   annulerLotTraitement,
   ecrireLotTraitement,
-  lireCulturesEnPlace,
+  lireCulturesEnDeuxTemps,
   lireFiniesAnciennes,
   lireProduitsUtilisables,
   TraitementPlusEnVigueur,
@@ -539,7 +539,8 @@ type Etape =
 export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcrit, chargerCatalogue = chargerCatalogueParDefaut }: ProprietesSaisieTraitement): ReactElement {
   const idTitre = useId();
   const titre = useRef<HTMLHeadingElement>(null);
-  const [lu, setLu] = useState<{ readonly cultures: readonly CultureEnPlace[]; readonly produits: readonly ProduitUtilisable[] } | null>(null);
+  const [lu, setLu] = useState<{ readonly cultures: readonly CultureEnPlace[]; readonly produits: readonly ProduitUtilisable[]; readonly complet: boolean } | null>(null);
+  const [echecSuite, setEchecSuite] = useState(false);
   const [echecLecture, setEchecLecture] = useState(false);
   const [etape, setEtape] = useState<Etape>({ sorte: 'culture' });
   const [occupe, setOccupe] = useState(false);
@@ -561,8 +562,9 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
   }, [lu]);
   /** T176 : cultures finies depuis plus d'un an, pas proposées ; comptées après l'affichage de la liste. */
   const [anciennes, setAnciennes] = useState(0);
+  const complet = lu?.complet === true;
   useEffect(() => {
-    if (lu === null) return undefined;
+    if (!complet) return undefined;
     let actif = true;
     lireFiniesAnciennes(porte, fermeId, aujourdhui).then(
       (l) => {
@@ -575,7 +577,7 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
     return () => {
       actif = false;
     };
-  }, [lu, porte, fermeId, aujourdhui]);
+  }, [complet, porte, fermeId, aujourdhui]);
   const avecAmm = lu?.produits.some((p) => p.numeroAmm !== '') === true;
 
   // Le catalogue e-phy n'est chargé que si un produit de la ferme a un N° AMM.
@@ -584,9 +586,19 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
   useEffect(() => {
     titre.current?.focus();
     let actif = true;
-    Promise.all([lireCulturesEnPlace(porte, fermeId, aujourdhui), lireProduitsUtilisables(porte, fermeId)]).then(
-      ([cultures, produits]) => {
-        if (actif) setLu({ cultures, produits });
+    Promise.all([lireCulturesEnDeuxTemps(porte, fermeId, aujourdhui), lireProduitsUtilisables(porte, fermeId)]).then(
+      ([{ courantes, toutes }, produits]) => {
+        // Même arrêtée, la suite est attendue : son échec ne doit pas rester sans réponse.
+        toutes.then(
+          (cultures) => {
+            if (actif) setLu({ cultures, produits, complet: true });
+          },
+          (e: unknown) => {
+            console.error('Cultures à la fin passée illisibles', e);
+            if (actif) setEchecSuite(true);
+          },
+        );
+        if (actif) setLu({ cultures: courantes, produits, complet: false });
       },
       (e: unknown) => {
         console.error('Cultures ou produits illisibles', e);
@@ -687,7 +699,14 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
             <p className="parc-aide">Aucun produit phyto pour l’instant : ajoutez-les dans Ferme › Produits phyto.</p>
           ) : etape.sorte === 'culture' ? (
             <>
-              {lu.cultures.length === 0 ? (
+              {echecSuite && (
+                <p role="alert" className="parc-erreur">
+                  Les cultures dont la fin est passée n’ont pas pu se lire sur ce téléphone.
+                </p>
+              )}
+              {lu.cultures.length === 0 && !lu.complet && !echecSuite ? (
+                <p className="parc-aide">Lecture des cultures…</p>
+              ) : lu.cultures.length === 0 ? (
                 <p className="parc-aide">Aucune culture en place aujourd’hui.</p>
               ) : (
                 <ul className="parc-liste">

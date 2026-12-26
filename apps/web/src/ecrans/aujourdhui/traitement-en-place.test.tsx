@@ -399,7 +399,8 @@ describe('« Cultures traitées » : deux cultures de même nom ne se confondent
     await attendre(() => dialogueOuEchec('Traitement').querySelector('select') !== null, 'formulaire');
     await attendre(() => dialogueOuEchec('Traitement').querySelectorAll('input[type="checkbox"][aria-label="Batavia Jumelle"]').length === 2, 'les deux Batavia');
     const dites = [...dialogueOuEchec('Traitement').querySelectorAll<HTMLInputElement>('input[type="checkbox"][aria-label="Batavia Jumelle"]')].map((c) => [decrite(c), texte(c.closest('label'))]);
-    expect(dites.map(([x]) => x)).toEqual(['A-17 · Fin prévue le 7 juin', 'A-18']);
+    // Les fins passées viennent après les cultures dans leurs dates.
+    expect(dites.map(([x]) => x)).toEqual(['A-18', 'A-17 · Fin prévue le 7 juin']);
     for (const [description, vu] of dites) expect(vu).toContain(description);
   });
 });

@@ -180,11 +180,18 @@ export async function lireFiniesAnciennes(porte: PorteDonnees, fermeId: string, 
   return lignes.map((l) => ({ serieId: l.serie, especeId: l.espece_id, espece: l.espece, varieteId: l.variete_id }));
 }
 
+/** Ce que les cultures restées en terre ajoutent à la liste. */
+interface Restees {
+  readonly series: readonly LigneCulture[];
+  readonly emplacements: readonly LigneEmplacement[];
+  readonly mentions: ReadonlyMap<string, string>;
+}
+
 /**
  * T176 : parmi les planches à la fin passée depuis un an au plus, celles des séries encore en terre (règle de « Autre
  * culture », `seriesEnTerre`), avec leurs lignes et leur mention. Rien n'est lu du journal s'il n'y en a aucune.
  */
-async function lireResteesEnTerre(porte: PorteDonnees, fermeId: string, jour: string, finies: readonly LigneEmplacement[]) {
+async function lireResteesEnTerre(porte: PorteDonnees, fermeId: string, jour: string, finies: readonly LigneEmplacement[]): Promise<Restees> {
   const rien = { series: [], emplacements: [], mentions: new Map<string, string>() };
   if (finies.length === 0) return rien;
   const enTerre = seriesEnTerre(await lireJourneeDeSeries(porte, fermeId, jour, finies.flatMap((e) => e.serie_id ?? [])));
@@ -197,8 +204,23 @@ async function lireResteesEnTerre(porte: PorteDonnees, fermeId: string, jour: st
   return { series, emplacements, mentions };
 }
 
+export interface CulturesEnDeuxTemps {
+  /** Ce qui est dans ses dates, lu d'abord. */
+  readonly courantes: CultureEnPlace[];
+  /** La liste entière : les mêmes, puis celles encore en terre passé leur fin (T176). */
+  readonly toutes: Promise<CultureEnPlace[]>;
+}
+
 /** Cultures en place le `jour` : séries prévues ou en cours dont une occupation le couvre, ou encore en terre passé leur fin (T176), campagnes de l'année, plantations pérennes sans campagne. */
 export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, jour: string): Promise<CultureEnPlace[]> {
+  return (await lireCulturesEnDeuxTemps(porte, fermeId, jour)).toutes;
+}
+
+/**
+ * T176 : savoir ce qui est encore en terre demande des lectures de plus (plusieurs secondes à la première ouverture sur
+ * une grande ferme) : la saisie montre d'abord le reste, et ajoute ces cultures EN BAS, sans rien déplacer.
+ */
+export async function lireCulturesEnDeuxTemps(porte: PorteDonnees, fermeId: string, jour: string): Promise<CulturesEnDeuxTemps> {
   const annee = Number(jour.slice(0, 4));
   const [couvrantes, campagnes, plantations, occupees] = await Promise.all([
     porte.lire<LigneCulture>(SQL_SERIES, [fermeId, fermeId, jour, jour]),
@@ -207,9 +229,9 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
     porte.lire<LigneEmplacement>(SQL_EMPLACEMENTS, [fermeId, jour, jour, limiteFinie(jour), jour, jour]),
   ]);
   const couvrants = occupees.filter((e) => e.fin >= jour);
-  const restees = await lireResteesEnTerre(porte, fermeId, jour, occupees.filter((e) => e.serie_id !== null && e.fin < jour));
-  const dejaLa = new Set(couvrantes.map((s) => s.cible));
-  const series = [...couvrantes, ...restees.series.filter((s) => !dejaLa.has(s.cible))];
+  const finies = occupees.filter((e) => e.serie_id !== null && e.fin < jour);
+  /** La liste avec, ou sans, ce que `restees` ajoute. */
+  const composer = (series: readonly LigneCulture[], restees: Restees): CultureEnPlace[] => {
   const parOccupant = new Map<string, LigneEmplacement[]>();
   for (const e of [...couvrants, ...restees.emplacements]) {
     const id = e.serie_id ?? e.plantation_id ?? '';
@@ -253,6 +275,19 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
     ...plantations.map((p) => ({ cible: null, ...communDe(p), emplacements: de('plantation_id', p.plantation) })).filter((p) => p.emplacements.length > 0),
   ];
   return cultures.sort((a, b) => a.nom.localeCompare(b.nom, 'fr') || a.cibleId.localeCompare(b.cibleId));
+  };
+  const courantes = composer(couvrantes, { series: [], emplacements: [], mentions: new Map() });
+  const dejaLa = new Set(couvrantes.map((s) => s.cible));
+  const suite = async (): Promise<CultureEnPlace[]> => {
+    const restees = await lireResteesEnTerre(porte, fermeId, jour, finies);
+    if (restees.series.length === 0) return courantes;
+    const completes = new Map(composer([...couvrantes, ...restees.series.filter((s) => !dejaLa.has(s.cible))], restees).map((c) => [c.cibleId, c]));
+    // Chacune garde sa place ; les nouvelles viennent après, dans l'ordre des noms.
+    const avant = courantes.map((c) => completes.get(c.cibleId) ?? c);
+    const vues = new Set(courantes.map((c) => c.cibleId));
+    return [...avant, ...[...completes.values()].filter((c) => !vues.has(c.cibleId))];
+  };
+  return { courantes, toutes: suite() };
 }
 
 function quantite(v: unknown): Quantite | null {
