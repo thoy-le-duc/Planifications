@@ -1420,6 +1420,10 @@
     right: 14px;
     width: 320px;
   }
+
+  .coquille-contenu > .plan:first-child > .plan-decor + .plan-tete ~ .plan-bas .plan-bas-actions > button {
+    min-height: 44px;
+  }
 }
 
 /* Repli de la 3D sur la 2D (WebGL absent, trop lente) : message au-dessus du plan. */
