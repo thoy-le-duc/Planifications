@@ -8,6 +8,18 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 - **Décidé** : même règle que « Autre culture » ; les plants en pépinière déjà proposés restent (on les traite aussi). Grande ferme : 40 cartes d'abord, les autres juste après ; le témoin « à l'heure » de T157 pour le traitement a changé avec la règle.
 - **Bloquant** : rien. Sur la grande ferme (1 860 cultures, CPU ×4, machine chargée) : première carte vers 0,49 s au lieu de 1,26 s, liste complète vers 1,5 s au lieu de 1,3 s. À vérifier sur un vrai téléphone. Après relecture : au-delà de 365 jours, une culture finie n'est plus proposée (comptée en bas de liste, dite à la voix) ; les fins passées s'ajoutent en bas, après les autres. Cinq ans et 500 oublis, CPU ×4, 8 premières ouvertures alternées (machine chargée) : médiane 4,0 s contre 4,6 s sur main (suite : T185).
 
+## 2026-12-26 — Dicter un arrachage : prouvé, ou demandé (T183)
+
+- **Fait** : un arrachage dicté ne s'écrit en un tap que si l'appli comprend chaque mot et retrouve la même chose que l'assistant. Sinon la fiche s'ouvre sans rien de coché : on touche les rangs, puis « Valider ». Toute une plantation s'annonce, « Toute la plantation : 8 rangs. ». Tomates, radis et salades s'arrachent enfin à la voix, et « on a tout arraché en E1 » montre une ligne par culture.
+- **Décidé** : la relecture avait trouvé des arrachages faux en silence (« arraché les kiwis, il reste un rang » arrachait tout) ; on n'essaie plus de deviner les tournures dangereuses, on n'accepte que les formes comprises. « Des asperges », « un rang », « le reste », « enlevé », un rang sans culture : on touche. Un geste de plus vaut mieux qu'une planche perdue.
+- **Bloquant** : rien. Reste T183b (critique) : récolter une série, planter et semer gardent encore ce que l'assistant invente. À essayer à la vraie voix.
+
+## 2026-12-26 — Les e2e ne testent plus l'appli d'un autre dossier (T184)
+
+- **Fait** : avant le premier test, les e2e demandent au serveur quel dossier il sert et refusent celui d'un autre, sans l'arrêter. Hors CI, un port par copie du dépôt. Rien ne change dans l'appli ni dans le site publié.
+- **Décidé** : c'est `vite preview` qui répond (rien n'est écrit dans le build) ; un build plus vieux que les sources du même dossier n'est pas détecté.
+- **Bloquant** : rien. Une copie du dépôt pas encore à jour de `main` garde le port 4173 et ne vérifie rien.
+
 ## 2026-12-26 (midi) — `main` rouge sur un test trop long (dictée)
 
 - **Fait** : dans `phrases-terrain.test.ts`, « un mot inconnu glissé » devient un cas par phrase ; mêmes 871 vérifications. Rien ne change dans l'appli.

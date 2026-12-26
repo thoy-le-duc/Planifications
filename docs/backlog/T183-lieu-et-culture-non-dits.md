@@ -13,6 +13,14 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 
 **Dépend de** : T182. **Critique** : écrit une récolte (stock, délai avant récolte). **Périmètre** : `apps/web/src/ecrans/dicter/`, `packages/core/src/dictee/`.
 
+## Découpage (chef d'équipe, 26 décembre)
+
+- **T183, cette livraison : l'arrachage** (règles 1, 3 et 4 appliquées à arracher, et `PLAFOND_ARRACHAGES` à 0). **Livrée**. C'est l'erreur la plus grave : une plantation entière en un tap.
+- **T183b, juste après : la récolte des séries**, planter, semer, et le reste de la liste.
+- Règle 2, tranchée : une seule culture possible, elle est prise et montrée ; plusieurs, l'appli demande.
+- **Toute la plantation** : arracher tous les rangs demande que la phrase le dise (« arraché les asperges », « toutes », « tout »), et l'écran l'annonce en toutes lettres avec le nombre de rangs, avant « Valider ».
+- **Preuve demandée à la relecture** : la comparaison systématique avec `main` faite pour T182, sans aucune phrase « pire » qui écrit faux.
+
 ## Règles
 
 1. La récolte d'une série suit les règles de T182 (`recolte.ts`) : culture, variété, quantité, unité, zone et planches ne sont gardées que si la phrase les dit ; chaque mot est expliqué ou bloque.
@@ -43,7 +51,39 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : les quatre lignes du tableau, et l'arrachage au rang oublié.
-- [ ] `PLAFOND_SERIES` (`phrases-recoltes.test.ts`) baisse de 80 à 0, `PLAFOND_ARRACHAGES` de 103 à 0, ou ce qui reste est expliqué ici.
-- [ ] Le banc de phrases reste vert en entier ; les phrases ordinaires de série restent en un tap.
-- [ ] Aucune récolte écrite sans l'alerte de sa vraie planche.
+- [x] Tests rouges d'abord : l'arrachage au rang oublié (les quatre lignes du tableau : T183b).
+- [x] `PLAFOND_ARRACHAGES` de 103 à 0 ; banc d'arrachage (51 phrases, 8 204 réponses fausses) : 949 erreurs muettes à 0.
+- [x] Une phrase juste de série s'arrache en un tap ; aucune phrase ordinaire perdue.
+- [x] Comparaison systématique avec la version d'avant : aucune phrase n'écrit plus faux.
+- [ ] `PLAFOND_SERIES` de 80 à 0, et l'alerte de la vraie planche : **T183b**.
+
+## Décisions (2026-12-26, après relecture)
+
+**Principe : prouver, ou demander.** La première version cherchait les tournures dangereuses, et en oubliait : la relecture a trouvé 668 réponses fausses écrites en silence. Un arrachage ne s'écrit maintenant en un tap que si trois choses sont vraies : chaque mot de sa partie de phrase est compris (`packages/core/src/dictee/arrachage-grammaire.ts`), le code trouve ce qu'elle désigne en terre, et la réponse de l'assistant est la même (`dicter/arrachage.ts`). Sinon la fiche s'ouvre sans rien de coché ; on touche ce qui est arraché, puis « Valider ».
+
+**La grammaire** (« fini d'arracher » vaut « arraché » ; jour et lieu facultatifs partout, plusieurs objets reliés par « et » ou une virgule) :
+
+| Forme | Exemple |
+| --- | --- |
+| « arraché » + les CULTURE | arraché les asperges ; arraché tous les rangs de kiwis |
+| « arraché » + les CULTURE + rangs ou côté | arraché les asperges rangs 4 à 6 |
+| « arraché » + rangs ou côté + de CULTURE | arraché les 3 rangs de droite d'asperges ; le rang 1 et le rang 2 d'asperges |
+| « arraché » + les N rangs de CULTURE, s'il y en a N | arraché les 8 rangs d'asperges |
+| les CULTURE + « (sont, tout) arrachés » | les kiwis, tout arraché ce matin |
+| « tout arraché » + lieu, ou + les CULTURE | on a tout arraché en E1 |
+| « arraché » + planches + zone | arraché la planche 3 en E1 |
+
+- Une culture sans lieu dit n'est prise que si elle n'est que dans une zone. Plusieurs jours dits : chacun le sien, sinon le jour se demande.
+- **Tout autre mot fait demander** : quantité, partie, reste, négation, doute, article non défini, mot inconnu, rang sans culture, « tout » sans lieu. Il n'y a pas de liste de mots interdits.
+- **Un autre geste oublié par l'assistant ne se perd pas** : une fiche à remplir n'explique que ses propres mots (verbe, culture, planches, lieu, jour). « … et mis du soufre » reste à relire, même un rang touché.
+- Sur une fiche à remplir, « Tout : 8 rangs » coche tout d'un tap.
+- Une phrase lue de deux façons se demande aussi.
+- Une culture dite et oubliée par l'assistant ouvre sa fiche, vide. Une culture inventée se retire.
+- Une plantation ou une série se touchent dans la même fiche, même sans culture dite. Toute une plantation touchée s'annonce : « Toute la plantation : 8 rangs. »
+- Le côté est compté par le code sur le plan ; des rangs pas placés se touchent.
+- Les bancs : un cas par phrase ; les phrases qui se demandent sont dans `test/table-demandes.ts`, sans limite.
+- **Comparer deux versions** : `scripts/comparer-dictee.sh <branche>` (4 minutes environ).
+
+**Phrases en un tap avant, qui se touchent maintenant** : « arrachage des kiwis », « asperges arrachées, rangs 1 et 2 », « tomates E1 arrachées » (sans « les »), « arraché le reste des asperges », « enlevé les kiwis », et un côté quand les rangs ne sont pas placés sur le plan.
+
+**Ce que « zéro » ne couvre pas** : dans une phrase qui arrache aussi, la récolte d'une série mal rendue (T183b).

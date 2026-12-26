@@ -12,5 +12,5 @@
 
 ## Critères d'acceptation
 
-- [ ] Un serveur d'un autre dossier sur le port : l'e2e échoue tout de suite et le dit.
-- [ ] Deux dossiers à la suite, chacun teste le sien.
+- [x] Un serveur d'un autre dossier sur le port : l'e2e échoue tout de suite et le dit.
+- [x] Deux dossiers à la suite, chacun teste le sien.
