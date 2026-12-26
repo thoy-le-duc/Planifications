@@ -26,16 +26,20 @@ const memes = (a: readonly string[], b: readonly string[]): boolean => a.length 
 function nomsDe(d: DonneesDictee): NomsRecolte {
   const enPlace: readonly CultureRecoltee[] = [...[...d.enPlace.values()].flat().map((c) => c.culture), ...[...(d.perennes?.values() ?? [])].flat()];
   // Une variété que rien ne porte n'est pas comprise. Une culture en place sans variété notée peut être celle-là.
-  const portee = (v: { readonly id: string; readonly especeId: string }): boolean => enPlace.some((c) => c.varieteId === v.id || (c.varieteId === null && c.especeId === v.especeId));
-  const codes = d.plantables.planches.map((p) => cleNom(p.code));
+  // Des milliers de cultures et de planches : tout se lit une seule fois.
+  const varietes = new Set(enPlace.map((c) => c.varieteId));
+  const sansVariete = new Set(enPlace.flatMap((c) => (c.varieteId === null ? [c.especeId] : [])));
+  const portee = (v: { readonly id: string; readonly especeId: string }): boolean => varietes.has(v.id) || sansVariete.has(v.especeId);
+  const codes = new Map<string, number>();
+  for (const p of d.plantables.planches) codes.set(p.code, (codes.get(p.code) ?? 0) + 1);
   // « P1 » est le numéro 1, dans la zone dite ; « T2-P07 » ne nomme qu'une planche.
   // « Haricot vert », dans la bibliothèque seulement : c'est le haricot de la ferme.
-  const portes = [...enPlace.flatMap((c) => [c.espece, c.variete ?? '']), ...d.bib.zones.values()];
+  const portes = [...new Set([...enPlace.flatMap((c) => [c.espece, c.variete ?? '']), ...d.bib.zones.values()])];
   const qualificatifs = qualificatifsLibres(portes);
   const libre = (nom: string): boolean => estQualifiee(nom) && motsDe(nom).slice(1).every((m) => qualificatifs.has(m));
   const planches = d.plantables.planches.flatMap((p) => {
     const numero = numeroPlanche(p.code);
-    return numero === null || /^p?0*\d+$/i.test(p.code) || codes.filter((c) => c === cleNom(p.code)).length > 1 ? [] : [{ code: p.code, numero, zone: p.nomZone }];
+    return numero === null || /^p?0*\d+$/i.test(p.code) || (codes.get(p.code) ?? 0) > 1 ? [] : [{ code: p.code, numero, zone: p.nomZone }];
   });
   return { planches, qualificatifs, zones: [...d.bib.zones.values()], especes: [...new Set([...d.bib.especes.map((e) => e.nom).filter((nom) => !libre(nom)), ...SALADES])], varietes: d.bib.varietes.filter(portee).map((v) => ({ nom: v.nom, espece: nomEspece(d, v.especeId) ?? '' })) };
 }
@@ -260,7 +264,9 @@ const uniteDe = (o: ObjetRecolte, x: Designee): UniteRecolte | null => (o.unite 
 /** Un nombre, ou une part (« quart », « douzaine »), qui n'est ni une quantité, ni une planche, ni un jour, ni un nom de lieu. */
 function autreNombre(d: DonneesDictee, texte: string, quantites: readonly { readonly debut: number; readonly fin: number }[]): boolean {
   const zones = [...d.bib.zones.values()];
-  const connus = [...quantites, ...planchesDansPhrase(texte, zones), ...dateDeLaPhrase(texte, '2026-01-01' as DateCalendaire).dits, ...new Lecture(texte).nomsDits([...zones, ...d.plantables.planches.map((p) => p.code)])];
+  const colles = motsDe(texte).join('');
+  const codes = d.plantables.planches.map((p) => p.code).filter((c) => colles.includes(motsDe(c).join('')));
+  const connus = [...quantites, ...planchesDansPhrase(texte, zones), ...dateDeLaPhrase(texte, '2026-01-01' as DateCalendaire).dits, ...new Lecture(texte).nomsDits([...zones, ...codes])];
   return new Lecture(texte).mots.some((m) => !/^une?$/.test(m.mot) && new RegExp(`^(?:\\d+|${MOT_NOMBRE}|quarts?|tiers|moitie|demie?s?|(?:diz|douz|quinz|vingt|trent|quarant|cinquant|soixant|cent)aines?)$`).test(m.mot) && !connus.some((c) => m.debut >= c.debut && m.fin <= c.fin));
 }
 
