@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 (nuit) — Récoltes de pérennes sans campagne (T178)
+
+- **Fait** : une pérenne déjà récoltée ne se supprime plus et sa date de plantation ne passe plus après la récolte, avec la même réponse sur le téléphone et le serveur ; l'historique garde le nom de la culture après l'arrachage ou une replantation ; la 3D montre la récolte (fraises : le rouge disparaît, puis revient) ; une saisie refusée dit la culture ; « Annuler » une plantation récoltée entre-temps dit pourquoi c'est impossible.
+- **Décidé** : deux cultures sur la planche ce jour-là, rien n'est deviné : « culture non reconnue », et la suppression est refusée. Sans campagne, la récolte ouvre la saison dans la 3D ; 14 jours sans récolte la ferment.
+- **Bloquant** : rien. Piste laissée de côté : le stock connaît l'espèce exacte de chaque récolte pesée (point 6 du ticket).
+
 ## 2026-12-26 (nuit) — Arrachages et « Jamais plantée » : finitions (T174)
 
 - **Fait** : un arrachage noté sans planche n'empêche plus de noter les autres, sa culture est nommée ; « Annuler ce geste » dit ce qui a changé entre-temps et garde le geste ; une culture retirée mais notée plantée par un collègue se signale dans Planches, avec « Rétablir la culture » ; aucun envoi ne dépasse 500 écritures, et un geste coupé se reprend ou s'annule ; la liste d'une zone s'ouvre en 0,17 s au lieu de 0,43 s sur la grande ferme.
