@@ -15,7 +15,7 @@ import { calculerJournee, lireJournee } from './calculs.ts';
 import { lireEnPlace } from './en-place.ts';
 import type { ModuleEcranAujourdhui } from './test/contrat.ts';
 import { CAMPAGNE, ecrireFermeDuJour, ESPECE, FERME, PLANTATION, SERIE, UTILISATEUR } from './test/ferme-du-jour.ts';
-import { ecrireTraitement, lireCulturesEnPlace } from './traitement/donnees.ts';
+import { ecrireTraitement, lireCulturesEnPlace, lireFiniesAnciennes } from './traitement/donnees.ts';
 import { attendre, bouton, champ, dialogue, dialogueOuEchec, liste, remplir, texte, toucher } from '../itineraires/test/outils.ts';
 
 const CHEMIN_ECRAN = './index.ts';
@@ -426,18 +426,43 @@ describe('arrachée le jour même : encore à traiter (le matin), et c’est dit
   });
 });
 
-describe('le journal : des années d’oublis ne ralentissent pas la saisie', () => {
-  it('fin passée depuis plus d’un an, arrachage jamais noté : toujours traitable, son journal n’est pas lu', async () => {
-    const sid = id(0x113);
-    await serie({ sid, variete: 'Oubliée', planches: [21], miseEnPlace: '2025-03-01', debut: '2025-05-01', fin: '2025-06-07', plantee: '2025-03-01' });
+describe('fin passée depuis plus de 365 jours : elle n’est plus en terre', () => {
+  const vieille = (n: number, fin: string) => serie({ sid: id(n), variete: `Vieille ${String(n)}`, planches: [n - 0x100], miseEnPlace: '2025-03-01', debut: '2025-05-01', fin, plantee: '2025-03-01' });
+
+  it('365 jours : proposée, sa fin dite avec l’année ; 366 : absente, et comptée', async () => {
+    await vieille(0x113, '2025-07-15');
+    await vieille(0x117, '2025-07-14');
+    expect((await culture(id(0x113)))?.mention).toBe('Fin prévue le 15 juil. 2025');
+    expect(await idsATraiter()).not.toContain(id(0x117));
+    expect((await lireFiniesAnciennes(porte, FERME, AUJOURDHUI)).map((f) => f.serieId)).toEqual([id(0x117)]);
+  });
+
+  it('son journal n’est pas lu', async () => {
+    await vieille(0x117, '2025-06-07');
     const demandes: string[] = [];
     const espion: PorteDonnees = { ...porte, lire: <T,>(sql: string, p?: readonly unknown[]) => { if (sql.includes('FROM evenement')) demandes.push(JSON.stringify(p)); return porte.lire<T>(sql, p); } };
-    const c = (await lireCulturesEnPlace(espion, FERME, AUJOURDHUI)).find((x) => x.cibleId === sid);
-    expect(c?.mention).toBe('Fin prévue le 7 juin 2025');
-    expect(c?.emplacements.map((e) => e.id)).toEqual([PLANCHE(21)]);
-    expect(c?.cible).toEqual({ sorte: 'serie', serieId: sid });
+    await lireCulturesEnPlace(espion, FERME, AUJOURDHUI);
     expect(demandes.join()).toContain(S.finie);
-    expect(demandes.join()).not.toContain(sid);
+    expect(demandes.join()).not.toContain(id(0x117));
+  });
+
+  it('en bas de la liste : « 1 culture finie… », au singulier', async () => {
+    await vieille(0x117, '2025-06-07');
+    await ouvrirTraitement();
+    await attendre(() => dialogue('Traitement')?.querySelector('[data-testid="finies-anciennes"]') != null, 'la phrase');
+    expect(texte(dialogue('Traitement')?.querySelector('[data-testid="finies-anciennes"]'))).toBe('1 culture finie depuis plus d’un an : notez son arrachage dans Planches.');
+  });
+
+  it('deux : au pluriel', async () => {
+    await vieille(0x117, '2025-06-07');
+    await vieille(0x118, '2025-06-08');
+    await ouvrirTraitement();
+    await attendre(() => texte(dialogue('Traitement')).includes('2 cultures finies depuis plus d’un an : notez leur arrachage dans Planches.'), 'la phrase');
+  });
+
+  it('aucune : pas de phrase', async () => {
+    const d = await ouvrirTraitement();
+    expect(d.querySelector('[data-testid="finies-anciennes"]')).toBeNull();
   });
 
   it('ancienne mais arrachée, abandonnée ou supprimée : absente', async () => {

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { D } from '../dicter/test/ferme-dictee.ts';
 import { JOUR, type BancDicter } from '../dicter/test/banc.tsx';
+import { texte } from '../serie/test/outils.ts';
 import { bancSaisies, dicter, ecrits, problemes, S } from '../dicter/test/ferme-saisies.ts';
 
 let b: BancDicter;
@@ -27,4 +28,12 @@ it('« traité les tomates de E1 » : la série, ses deux planches, sans rien à
       detail: { produitPhytoId: S.bordelaise, dose: { valeur: 2, unite: 'kg/ha' }, surfaceTraiteeM2: 48, cible: 'mildiou', operateur: '', recolteAutoriseeLe: '2026-10-21' },
     },
   ]);
+});
+
+it('fin passée depuis plus d’un an : pas proposée, et le message dit pourquoi', async () => {
+  await b.b.base.execute('UPDATE serie SET prevu_debut_recolte = ?, prevu_fin_recolte = ? WHERE id = ?', ['2025-09-01', '2025-09-15', S.sTomate]);
+  await b.b.base.execute('UPDATE occupation SET prevu_du = ?, prevu_au = ? WHERE serie_id = ?', ['2025-06-01', '2025-09-15', S.sTomate]);
+  await dicter(b, 'traité les tomates de E1 à la bouillie bordelaise, 2 kilos hectare, mildiou', { type: 'traiter', zone: 'E1', espece: 'tomate', produit: 'bouillie bordelaise', dose: 2, doseUnite: 'kg/ha', cible: 'mildiou', decalageJours: 0, temps: 'passe' });
+  expect(problemes(b)).toContain('culture_introuvable');
+  expect(texte(b.ligne())).toContain('Tomate : culture finie depuis plus d’un an, pas proposée. Notez son arrachage dans Planches.');
 });
