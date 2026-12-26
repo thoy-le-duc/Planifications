@@ -3,6 +3,10 @@ import { CLE_SESSION } from '../src/connexion/session.ts';
 import { fermeDuJour, SERIE } from '../src/ecrans/aujourdhui/test/ferme-du-jour.ts';
 import { UTILISATEUR_GRANDE } from '../src/ecrans/aujourdhui/test/grande-ferme.ts';
 import { decrireSerie, jugerSerie, ralentirCpu, REPETITIONS_MESURE, repeterMesure } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : ce fichier juge une durée.
+suivreTemoin();
 
 /**
  * T176 — noter un traitement au doigt, au téléphone, hors ligne, sur le build de production : une culture dont la fin
