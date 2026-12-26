@@ -180,6 +180,25 @@ async function lireSondes(page: Page): Promise<number[]> {
   });
 }
 
+/**
+ * Témoin : la sonde voit bien une tâche longue de la page dans ces conditions (CPU ×4, hors
+ * ligne). Sans lui, « 0 tâche longue » pourrait venir d'une sonde muette.
+ */
+async function verifierSondes(page: Page): Promise<void> {
+  await poserSondes(page);
+  // Tâche ordinaire de la page (setTimeout), pas un appel de Playwright : c'est ce que l'appli fait.
+  await page.evaluate(() => {
+    setTimeout(() => {
+      const fin = performance.now() + 120;
+      while (performance.now() < fin) {
+        // occupe le fil principal
+      }
+    }, 0);
+  });
+  await page.waitForTimeout(500);
+  expect(Math.max(0, ...(await lireSondes(page))), 'témoin : la sonde voit une tâche de 120 ms').toBeGreaterThanOrEqual(100);
+}
+
 test.use({ actionTimeout: 30_000 });
 
 test('critère 1 : les dix fichiers du jeu de T14, de bout en bout, dont neuf sans correction ; préparation dans un Worker', async ({ page }) => {
@@ -253,20 +272,7 @@ async function importerFermeComplete(page: Page, contenu: (chemin: string) => st
   await amorcerEtConnecter(page);
   await ouvrirImport(page);
 
-  // Témoin : la sonde voit bien une tâche longue de la page dans ces conditions (CPU ×4, hors
-  // ligne). Sans lui, « 0 tâche longue » pourrait venir d'une sonde muette.
-  await poserSondes(page);
-  // Tâche ordinaire de la page (setTimeout), pas un appel de Playwright : c'est ce que l'appli fait.
-  await page.evaluate(() => {
-    setTimeout(() => {
-      const fin = performance.now() + 120;
-      while (performance.now() < fin) {
-        // occupe le fil principal
-      }
-    }, 0);
-  });
-  await page.waitForTimeout(500);
-  expect(Math.max(0, ...(await lireSondes(page))), 'témoin : la sonde voit une tâche de 120 ms').toBeGreaterThanOrEqual(100);
+  await verifierSondes(page);
 
   await poserSondes(page);
   const debut = Date.now();
@@ -414,6 +420,9 @@ async function jusquAuxColonnesAvecInconnues(page: Page): Promise<void> {
 interface ReleveListe {
   /** Du tap sur « Continuer » à la liste complète, mise en page comprise (ms). */
   duree: number | null;
+  /** Lignes à l'écran, et plus petit nombre d'options parmi leurs listes, à la dernière observation. */
+  lignes: number;
+  options: number;
   /** Listes déroulantes vues incomplètes à un moment où leur ligne était à l'écran. */
   incompletes: number;
 }
@@ -422,7 +431,7 @@ interface ReleveListe {
 async function surveillerListe(page: Page): Promise<void> {
   await ecran(page).evaluate(
     (racine, [lignes, options]) => {
-      const releve: { duree: number | null; incompletes: number } = { duree: null, incompletes: 0 };
+      const releve: { duree: number | null; lignes: number; options: number; incompletes: number } = { duree: null, lignes: 0, options: 0, incompletes: 0 };
       (window as unknown as { __liste: typeof releve }).__liste = releve;
       let debut = 0;
       let complete = false;
@@ -435,6 +444,8 @@ async function surveillerListe(page: Page): Promise<void> {
       );
       const obs = new MutationObserver(() => {
         const listes = [...racine.querySelectorAll<HTMLSelectElement>('[data-testid="decision-valeur"] > select')];
+        releve.lignes = listes.length;
+        releve.options = listes.length === 0 ? 0 : Math.min(...listes.map((s) => s.options.length));
         releve.incompletes += listes.filter((s) => s.options.length !== options).length;
         if (complete || listes.length !== lignes) return;
         complete = true;
@@ -452,13 +463,22 @@ async function surveillerListe(page: Page): Promise<void> {
 }
 
 async function lireListe(page: Page): Promise<ReleveListe> {
-  await page.waitForFunction(() => (window as unknown as { __liste: { duree: number | null } }).__liste.duree !== null, undefined, { timeout: 60_000 });
+  try {
+    await page.waitForFunction(() => (window as unknown as { __liste: { duree: number | null } }).__liste.duree !== null, undefined, { timeout: 60_000 });
+  } catch (cause) {
+    const vu = await page.evaluate(() => (window as unknown as { __liste: ReleveListe }).__liste);
+    throw new Error(
+      `liste jamais complète : ${String(vu.lignes)} lignes vues sur ${String(VALEURS_INCONNUES)}, au moins ${String(vu.options)} options par liste sur ${String(OPTIONS_PAR_LISTE)} attendues`,
+      { cause },
+    );
+  }
   return page.evaluate(() => (window as unknown as { __liste: ReleveListe }).__liste);
 }
 
 test('T159 : 100 cultures inconnues, liste complète en moins de 1 s à CPU ×4, sans tâche longue (médiane de plusieurs essais)', async ({ page }) => {
   test.setTimeout(DELAI_AMORCAGE_MS + 240_000);
   await jusquAuxColonnesAvecInconnues(page);
+  await verifierSondes(page);
   const series = await repeterMesures(REPETITIONS_MESURE, async (i) => {
     if (i > 0) {
       await ecran(page).getByRole('button', { name: 'Retour' }).click();
