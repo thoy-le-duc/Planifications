@@ -653,6 +653,19 @@
 }
 
 /* T157 : arrachage noté (date, annulation), et ce qui n'est pas sûr. */
+/* T174 : la feuille est posée en bas de l'écran. Ce qui se lit après l'ouverture vient le dernier dans l'ordre, et se
+   dessine au-dessus des boutons : la feuille grandit vers le haut, aucun d'eux ne bouge. */
+.plan-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-m);
+}
+
+.plan-actions .plan-arrive,
+.plan-actions .plan-arrachage {
+  order: -1;
+}
+
 .plan-arrachage {
   display: flex;
   flex-direction: column;

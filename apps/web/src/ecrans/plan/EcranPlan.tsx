@@ -479,6 +479,13 @@ function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifie
   const serieId = barre.serieId;
   // T157 : un arrachage daté d'après aujourd'hui n'est pas fait.
   const arrachee = barre.arracheeLe !== undefined && barre.arracheeLe <= aujourdhui;
+  // T174 : arrachée pendant que la feuille est ouverte, « Arraché ? » n'a plus de sens ; sa place reste, rien ne bouge.
+  const aArracher = !arrachee && barre.du <= aujourdhui;
+  const [placeArrache, setPlaceArrache] = useState(aArracher);
+  if (aArracher && !placeArrache) setPlaceArrache(true);
+  const plantationEnPlace = barre.etat === 'reel' && barre.au === null;
+  const [placeArracher, setPlaceArracher] = useState(plantationEnPlace);
+  if (plantationEnPlace && !placeArracher) setPlaceArracher(true);
   const [aSupprimer, setASupprimer] = useState(false);
   const gerer = (action: ActionPlantation) =>
     surGerer === null
@@ -488,12 +495,12 @@ function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifie
         };
   const actions =
     serieId !== null ? (
-      <>
-        {!arrachee && barre.du <= aujourdhui && (
+      <div className="plan-actions">
+        {placeArrache && (
           <Action
             genre=" plan-arrache"
             surTap={
-              arrachage === null
+              arrachage === null || !aArracher
                 ? null
                 : () => {
                     arrachage.surArracher(ligne, barre);
@@ -503,7 +510,6 @@ function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifie
             Arraché ?
           </Action>
         )}
-        {arrachage !== null && (arrachee || barre.du <= aujourdhui) && arrachage.note(ligne, barre)}
         <Action
           surTap={
             surModifier === null
@@ -515,19 +521,20 @@ function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifie
         >
           Modifier la série
         </Action>
-      </>
+        {arrachage !== null && (arrachee || barre.du <= aujourdhui) && arrachage.note(ligne, barre)}
+      </div>
     ) : barre.plantationId === null ? undefined : aSupprimer && confirmerSuppression !== null ? (
       confirmerSuppression(barre, () => {
         setASupprimer(false);
       })
     ) : (
-      <>
+      <div className="plan-actions">
         <div className="plan-gerer">
           <Action surTap={gerer('corriger')}>Corriger</Action>
-          {barre.etat === 'reel' && barre.au === null && <Action surTap={gerer('arracher')}>Arracher</Action>}
+          {placeArracher && <Action surTap={plantationEnPlace ? gerer('arracher') : null}>Arracher</Action>}
         </div>
         {barre.au !== null && (
-          <div className="plan-gerer">
+          <div className="plan-gerer plan-arrive">
             <Action surTap={gerer('annuler-arrachage')}>Annuler l’arrachage</Action>
             <Action surTap={gerer('dater-arrachage')}>Corriger la date d’arrachage</Action>
           </div>
@@ -543,7 +550,7 @@ function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifie
         >
           Supprimer cette plantation
         </Action>
-      </>
+      </div>
     );
   return (
     <Feuille titre={barre.plantationId === null ? 'Détail de la série' : 'Détail de la plantation'} avis={disparue ? 'Cette culture n’est plus au plan : supprimée ou déplacée ailleurs.' : ''} surFermer={surFermer} actions={actions}>
@@ -1541,11 +1548,6 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           surOuvrir={ouvrirFinies}
         />
       )}
-      {!en3d && abandonnees && porte !== null && !lectureSeule && (
-        <Suspense fallback={null}>
-          <PlanteesRetirees porte={porte} fermeId={fermeId} aujourdhui={jour} surNote={direRetablie} />
-        </Suspense>
-      )}
       <div className="plan-outils">
         <label htmlFor={idSaison}>Saison</label>
         <select
@@ -1650,6 +1652,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           )}
         </div>
       </div>
+      {/* T174 : lu après le plan, il prend sa hauteur au bas du plan : au-dessus, il pousserait les boutons sous le doigt. */}
+      {!en3d && abandonnees && porte !== null && !lectureSeule && (
+        <Suspense fallback={null}>
+          <PlanteesRetirees porte={porte} fermeId={fermeId} aujourdhui={jour} surNote={direRetablie} />
+        </Suspense>
+      )}
       {!en3d && (
         <div className="plan-bas">
           <Legende aVerifier={finies.length > 0} />

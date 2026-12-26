@@ -1,5 +1,5 @@
 /**
- * T174 — en tête de Planches : une culture retirée par « Jamais plantée » et pourtant notée plantée. Une à la fois, avec
+ * T174 — sous le plan de Planches : une culture retirée par « Jamais plantée » et pourtant notée plantée. Une à la fois, avec
  * ce que « Rétablir la culture » rendra, et ne rendra pas. Chargé seulement si la ferme a des cultures abandonnées.
  */
 import { Fragment, useEffect, useState } from 'react';
