@@ -1,7 +1,7 @@
 /**
  * T142 — « Supprimer cette plantation » (détail de Planches), pour une erreur de saisie : la confirmation
- * nomme la culture et toutes ses planches ; annulable. Une plantation qui a une campagne (récoltes) n'est
- * pas une erreur de saisie : elle ne se supprime pas ici.
+ * nomme la culture et toutes ses planches ; annulable. Une plantation qui a une campagne, ou (T178) une récolte
+ * notée sur ses planches, n'est pas une erreur de saisie : elle ne se supprime pas ici.
  */
 import { useEffect, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
@@ -9,7 +9,7 @@ import { dire, ecrireOuConvertir, type Converti } from '../hors-sol/convertir.ts
 import { lireBibliotheque } from '../serie/donnees.ts';
 import { lieuPlantation } from './calculs.ts';
 import { lirePlantables } from './donnees.ts';
-import { preparerSuppression } from './ecritures.ts';
+import { APRES_RECOLTE, phraseRecoltee, preparerSuppression } from './ecritures.ts';
 
 export interface ProprietesSupprimerPlantation {
   readonly porte: PorteDonnees;
@@ -36,7 +36,11 @@ export function SupprimerPlantation({ porte, fermeId, plantationId, nom, aujourd
     let actif = true;
     porte
       .lire('SELECT id FROM campagne WHERE plantation_id = ? AND supprime_le IS NULL LIMIT 1', [plantationId])
-      .then(async (campagnes) => (campagnes.length > 0 ? null : lireLieu(porte, fermeId, plantationId, aujourdhui)))
+      .then(async (campagnes) => {
+        if (campagnes.length > 0) return null;
+        await preparerSuppression(porte, plantationId);
+        return lireLieu(porte, fermeId, plantationId, aujourdhui);
+      })
       .then(
         (l) => {
           if (!actif) return;
@@ -44,6 +48,11 @@ export function SupprimerPlantation({ porte, fermeId, plantationId, nom, aujourd
           else setLieu(l);
         },
         (erreur: unknown) => {
+          const recoltee = phraseRecoltee(erreur);
+          if (recoltee !== null) {
+            if (actif) setMessage(`${recoltee} ${APRES_RECOLTE}`);
+            return;
+          }
           console.error('Plantation : planches illisibles', erreur);
           if (actif) setMessage('Ce téléphone n’a pas répondu : fermez, puis réessayez.');
         },
@@ -62,7 +71,9 @@ export function SupprimerPlantation({ porte, fermeId, plantationId, nom, aujourd
       retablir = suppression.retablir;
     } catch (erreur) {
       console.error('Plantation : suppression impossible', erreur);
-      setMessage('Rien n’a été supprimé : ce téléphone a refusé l’écriture. Réessayez.');
+      const recoltee = phraseRecoltee(erreur);
+      if (recoltee !== null) setLieu(null);
+      setMessage(recoltee === null ? 'Rien n’a été supprimé : ce téléphone a refusé l’écriture. Réessayez.' : `${recoltee} ${APRES_RECOLTE}`);
       setOccupe(false);
       return;
     }

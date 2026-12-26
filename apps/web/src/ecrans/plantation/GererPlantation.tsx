@@ -234,7 +234,8 @@ export function GererPlantation({ porte, plantationId, action, aujourdhui, surFe
       setFait({ ...f, titre: 'Annulé', texte: autre === null ? 'tout est comme avant.' : autre.converti, annulable: false });
     } catch (erreur) {
       console.error('Plantation : annulation impossible', erreur);
-      setMessage(erreur instanceof PlantationChangee ? 'Annulation impossible : la plantation a changé depuis. Rien n’a été défait.' : (phraseDUnite(erreur) ?? 'Annulation impossible pour l’instant : c’est encore noté. Réessayez.'));
+      const pourquoi = erreur instanceof PlantationChangee && erreur.raison === 'apres_recolte' ? 'une récolte a été notée avant la date à remettre' : 'la plantation a changé depuis';
+      setMessage(erreur instanceof PlantationChangee ? `Annulation impossible : ${pourquoi}. Rien n’a été défait.` : (phraseDUnite(erreur) ?? 'Annulation impossible pour l’instant : c’est encore noté. Réessayez.'));
     } finally {
       setOccupe(false);
     }

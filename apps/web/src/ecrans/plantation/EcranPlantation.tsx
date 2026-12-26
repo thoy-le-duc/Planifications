@@ -15,7 +15,7 @@ import { conflitsPlantation, ERREURS_CHOIX, lieuPlantation, nonPlacees, peutEtre
 import { ChampDate } from './ChampDate.tsx';
 import { Codes } from './Codes.tsx';
 import { lirePlantables, type DonneesPlantation } from './donnees.ts';
-import { ordresPlantation, ordresSuppressionPlantation } from './ecritures.ts';
+import { APRES_RECOLTE, ordresPlantation, ordresSuppressionPlantation, phraseRecoltee } from './ecritures.ts';
 import '../serie/serie.css';
 import './plantation.css';
 import { DessinCulture } from '../../ui/DessinCulture.tsx';
@@ -115,7 +115,10 @@ export function EcranPlantation({ porte, fermeId, emplacementId, aujourdhui = jo
       autre('Annulé : rien n’est planté.');
     } catch (erreur) {
       console.error('Plantation : annulation impossible', erreur);
-      setMessage('Annulation impossible pour l’instant : la plantation est encore notée. Réessayez.');
+      const recoltee = phraseRecoltee(erreur);
+      // Déjà récoltée (T178) : réessayer n'y changerait rien.
+      if (recoltee !== null) setFait((f) => (f === null ? null : { ...f, annulable: false }));
+      setMessage(recoltee === null ? 'Annulation impossible pour l’instant : la plantation est encore notée. Réessayez.' : `Pas annulé, la plantation reste notée. ${recoltee} ${APRES_RECOLTE}`);
     } finally {
       setOccupe(false);
     }

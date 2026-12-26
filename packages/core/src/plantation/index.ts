@@ -7,6 +7,7 @@
 import { analyserDate, type DateCalendaire } from '../dates/index.ts';
 import { cleNom, designes } from '../dictee/noms.ts';
 import type { PointLocal, PrecisionDatePlantation } from '../domaine/index.ts';
+import type { RecolteDePlantation } from '../outils/perenne-de-recolte.ts';
 import { DATE_SANS_FIN } from '../planification/occupations.ts';
 import { depuisRepereZone, repereZone } from '../placement/repere.ts';
 
@@ -432,16 +433,22 @@ export type ResultatCorrection =
 export interface SuiteDePlantation {
   /** Années de ses campagnes. */
   readonly campagnes?: readonly number[];
-  /** Jours de ses récoltes en vigueur. */
+  /** Jours de ses récoltes en vigueur, notées sur une campagne. */
   readonly recoltes?: readonly string[];
+  /** T178 : celles qui ne disent que leurs planches (`recoltesDePlantation`). */
+  readonly recoltesDePlanches?: readonly RecolteDePlantation[];
 }
+
+/** T178 : les jours des récoltes qui empêchent de planter à cette date. Même réponse au téléphone et sur le serveur. */
+export const recoltesNotees = (recoltes: readonly RecolteDePlantation[], date: string): readonly string[] =>
+  recoltes.filter((r) => r.planteeAuPlusTard !== null && date > r.planteeAuPlusTard).map((r) => r.date);
 
 /**
  * Corriger la date, la variété ou le nombre de plants ; un champ absent ne change pas. Les occupations suivent
  * la date. `aujourdhui` donné : une date corrigée encore à venir n'a pas de début réel, une date passée en a un ;
  * sinon le début réel suit seulement s'il existait. Une date après une campagne ou une récolte est refusée.
  */
-export function corrigerPlantation({ plantation: p, occupations, campagnes = [], recoltes = [] }: PlantationLue & SuiteDePlantation, c: CorrectionPlantation, aujourdhui?: string): ResultatCorrection {
+export function corrigerPlantation({ plantation: p, occupations, campagnes = [], recoltes = [], recoltesDePlanches = [] }: PlantationLue & SuiteDePlantation, c: CorrectionPlantation, aujourdhui?: string): ResultatCorrection {
   const avant = texteDe(p.date_plantation);
   const date = c.datePlantation ?? avant;
   const precision = c.precisionDate ?? texteOuNul(p.precision_date) ?? 'jour';
@@ -453,8 +460,8 @@ export function corrigerPlantation({ plantation: p, occupations, campagnes = [],
   if (change) {
     const annee = Math.min(...campagnes);
     if (Number(date.slice(0, 4)) > annee) return { ok: false, erreur: 'apres_campagne', annee };
-    const le = [...recoltes].sort()[0];
-    if (le !== undefined && date > le) return { ok: false, erreur: 'apres_recolte', le };
+    const [le] = [...recoltes.filter((r) => date > r), ...recoltesNotees(recoltesDePlanches, date)].sort();
+    if (le !== undefined) return { ok: false, erreur: 'apres_recolte', le };
   }
   const reel = (o: LigneLue): string | null => {
     const du = texteOuNul(o.reel_du);

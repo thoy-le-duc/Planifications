@@ -6,10 +6,11 @@
  * l'écran Planches ni le démarrage n'en portent le coût. Aucune écriture, aucun champ nouveau.
  */
 import { finOccupationSqlite, type DateCalendaire } from '@planif/core';
-import { bornesCueillies, campagneEnCours, profilEffectif, type DatesCroissance, type EntreePerenne, type ProfilCroissance } from '@planif/core/croissance';
+import { bornesCueillies, campagneEnCours, profilEffectif, saisonsCueillies, type DatesCroissance, type EntreePerenne, type ProfilCroissance, type SaisonCueillie } from '@planif/core/croissance';
+import { cultureDesPlanches, perennesDesPlanches } from '@planif/core/perenne-de-recolte';
 import { avecDensiteNotee } from '@planif/core/remplissage';
 import type { PorteDonnees } from '@planif/sync';
-import { enVigueur } from '../aujourdhui/calculs.ts';
+import { enVigueur, listeTextes } from '../aujourdhui/calculs.ts';
 import type { LigneLocale } from '../plan/calculs.ts';
 import type { CultureDePlanche } from './plants.ts';
 
@@ -55,7 +56,7 @@ export interface CultureLue {
   /** T146 : dates des récoltes saisies d'une série, triées (celles d'une pérenne sont dans sa campagne). */
   readonly cueillettes?: readonly DateCalendaire[];
   readonly annuelle: DatesCroissance | null;
-  readonly perenne: { readonly datePlantation: DateCalendaire; readonly dateArrachage: DateCalendaire | null; readonly campagnes: ReadonlyMap<number, Campagne> } | null;
+  readonly perenne: { readonly datePlantation: DateCalendaire; readonly dateArrachage: DateCalendaire | null; readonly campagnes: ReadonlyMap<number, Campagne>; /** T178 : ouvertes par les récoltes notées sans campagne. */ readonly saisons?: readonly SaisonCueillie[] } | null;
 }
 
 export interface CulturesLues {
@@ -134,20 +135,28 @@ interface Cueillette {
   readonly emplacements: string;
 }
 
-/** Les récoltes en vigueur (ni annulées ni remplacées), par série et par campagne, triées par date. */
-function cueillettesPar(recoltes: readonly LigneLocale[]): ReadonlyMap<string, readonly Cueillette[]> {
+/**
+ * Les récoltes en vigueur (ni annulées ni remplacées), par série et par campagne ; sans l'une ni l'autre
+ * (T178), par occupation de la pérenne qui était sur ses planches ce jour-là. Triées par date.
+ */
+function cueillettesPar(recoltes: readonly LigneLocale[], perennes: readonly LigneLocale[]): ReadonlyMap<string, readonly Cueillette[]> {
   const lues = recoltes.map((r) => {
     const sorte: 'correction' | 'annulation' | null = r.remplace_sorte === 'correction' || r.remplace_sorte === 'annulation' ? r.remplace_sorte : null;
     return { id: String(r.id), horodatage: String(r.horodatage), remplaceSorte: sorte, remplaceEvenementId: texteOuNul(r.remplace_evenement_id), ligne: r };
   });
   const par = new Map<string, Cueillette[]>();
   for (const { ligne } of enVigueur(lues)) {
-    const cle = texteOuNul(ligne.serie_id) ?? texteOuNul(ligne.campagne_id);
     const date = dateOuNulle(ligne.date);
-    if (cle === null || date === null) continue;
-    const liste = par.get(cle) ?? [];
-    liste.push({ date, emplacements: texteOuNul(ligne.emplacement_ids) ?? '[]' });
-    par.set(cle, liste);
+    if (date === null) continue;
+    const emplacements = texteOuNul(ligne.emplacement_ids) ?? '[]';
+    const culture = texteOuNul(ligne.serie_id) ?? texteOuNul(ligne.campagne_id);
+    const planches = culture === null ? listeTextes(emplacements) : [];
+    const cles = culture !== null ? [culture] : cultureDesPlanches(date, planches, perennes) === null ? [] : perennesDesPlanches(date, planches, perennes).map((o) => String(o.id));
+    for (const cle of cles) {
+      const liste = par.get(cle) ?? [];
+      liste.push({ date, emplacements });
+      par.set(cle, liste);
+    }
   }
   for (const liste of par.values()) liste.sort((a, b) => (a.date < b.date ? -1 : 1));
   return par;
@@ -168,7 +177,10 @@ export function construireCultures(lignes: LignesPlants): CulturesLues {
     parAnnee.set(Number(c.annee), { debut: dateOuNulle(c.debut_recolte_prevu), fin: dateOuNulle(c.fin_recolte_prevue) });
     campagnes.set(plantation, parAnnee);
   }
-  const cueillies = cueillettesPar(lignes.recoltes ?? []);
+  const cueillies = cueillettesPar(
+    lignes.recoltes ?? [],
+    lignes.occupations.filter((o) => texteOuNul(o.plantation_id) !== null),
+  );
   // Les identifiants des campagnes, pour y rattacher les récoltes.
   const idsDeCampagne = new Map(lignes.campagnes.map((c) => [`${String(c.plantation_id)} ${String(c.annee)}`, texteOuNul(c.id)] as const));
   const parOccupation = new Map<string, CultureLue>();
@@ -181,14 +193,18 @@ export function construireCultures(lignes: LignesPlants): CulturesLues {
     if (plantation !== null) {
       const datePlantation = dateOuNulle(o.p_plantation);
       if (datePlantation === null) continue;
+      const connues = [...(campagnes.get(plantation) ?? new Map<number, Campagne>())];
+      // T178 : une récolte sans campagne rejoint celle qui est en cours ce jour-là ; sinon elle ouvre la saison.
+      const seules = (cueillies.get(String(o.id)) ?? []).map(({ date }) => ({ date, annee: connues.find(([annee, c]) => campagneEnCours({ annee, debutRecolte: c.debut, finRecolte: c.fin }, date))?.[0] }));
+      const saisons = saisonsCueillies(seules.flatMap((s) => (s.annee === undefined ? [s.date] : [])));
       const siennes = new Map(
-        [...(campagnes.get(plantation) ?? new Map<number, Campagne>())].map(([annee, c]): [number, Campagne] => {
+        connues.map(([annee, c]): [number, Campagne] => {
           const id = idsDeCampagne.get(`${plantation} ${String(annee)}`) ?? null;
-          const dates = id === null ? [] : datesSur(cueillies.get(id), emplacement);
+          const dates = [...(id === null ? [] : datesSur(cueillies.get(id), emplacement)), ...seules.flatMap((s) => (s.annee === annee ? [s.date] : []))].sort();
           return [annee, dates.length === 0 ? c : { ...c, cueillettes: dates }];
         }),
       );
-      parOccupation.set(String(o.id), { ...base, ecartementM: ECARTEMENT_PAR_DEFAUT_M, annuelle: null, perenne: { datePlantation, dateArrachage: dateOuNulle(o.p_arrachage), campagnes: siennes } });
+      parOccupation.set(String(o.id), { ...base, ecartementM: ECARTEMENT_PAR_DEFAUT_M, annuelle: null, perenne: { datePlantation, dateArrachage: dateOuNulle(o.p_arrachage), campagnes: siennes, ...(saisons.length === 0 ? {} : { saisons }) } });
       continue;
     }
     const serie = texteOuNul(o.serie_id);
@@ -234,13 +250,21 @@ export function construireCultures(lignes: LignesPlants): CulturesLues {
 /**
  * La campagne d'une pérenne au jour `jour` (T32f) : celle qui contient le jour, ou, à défaut, celle qui
  * commence dans les 28 jours, quelle que soit son année de rattachement. Aucune des deux : celle de
- * l'année du jour, ou une campagne vide (la plante suit son cycle annuel).
+ * l'année du jour, ou une campagne vide (la plante suit son cycle annuel). T178 : hors campagne, la saison
+ * ouverte par les récoltes.
  */
-function campagneAu(campagnes: ReadonlyMap<number, Campagne>, jour: DateCalendaire): EntreePerenne['campagne'] {
+function campagneAu(campagnes: ReadonlyMap<number, Campagne>, saisons: readonly SaisonCueillie[], jour: DateCalendaire): { readonly campagne: EntreePerenne['campagne']; readonly cueillettes: readonly DateCalendaire[] | undefined; readonly saisonOuverte?: true } {
   const liste = [...campagnes].sort((x, y) => x[0] - y[0]).map(([annee, c]) => ({ annee, debutRecolte: c.debut, finRecolte: c.fin }));
   const enCours = liste.filter((c) => campagneEnCours(c, jour));
   const annee = Number(jour.slice(0, 4));
-  return enCours.find((c) => c.debutRecolte !== null && c.debutRecolte <= jour) ?? enCours[0] ?? liste.find((c) => c.annee === annee) ?? { annee, debutRecolte: null, finRecolte: null };
+  const deCampagne = enCours.find((c) => c.debutRecolte !== null && c.debutRecolte <= jour) ?? enCours[0];
+  if (deCampagne === undefined) {
+    const ouvertes = saisons.map((s) => ({ campagne: { annee: Number(s.debut.slice(0, 4)), debutRecolte: s.debut, finRecolte: s.fin }, cueillettes: s.cueillettes })).filter((s) => campagneEnCours(s.campagne, jour));
+    const saison = ouvertes.filter((s) => s.campagne.debutRecolte <= jour).at(-1) ?? ouvertes[0];
+    if (saison !== undefined) return { ...saison, saisonOuverte: true };
+  }
+  const campagne = deCampagne ?? liste.find((c) => c.annee === annee) ?? { annee, debutRecolte: null, finRecolte: null };
+  return { campagne, cueillettes: campagnes.get(campagne.annee)?.cueillettes };
 }
 
 /** La culture de la semaine dont le lundi est `jour`. Une pérenne sans campagne en cours suit son cycle annuel. */
@@ -260,13 +284,13 @@ export function cultureAu(c: CultureLue, jour: DateCalendaire): CultureDePlanche
       return [annee, x.cueillettes === undefined ? x : { ...x, ...bornesCueillies(x.debut, x.fin, x.cueillettes) }];
     }),
   );
-  const campagne = campagneAu(campagnes, jour);
-  const cueillettes = campagne === null ? undefined : campagnes.get(campagne.annee)?.cueillettes;
+  const { campagne, cueillettes, saisonOuverte } = campagneAu(campagnes, c.perenne.saisons ?? [], jour);
   return {
     espece: c.espece,
     profil: c.profil,
     ecartementM: c.ecartementM,
     ...(cueillettes === undefined ? {} : { cueillettes }),
+    ...(saisonOuverte === true ? { saisonOuverte } : {}),
     croissance: {
       sorte: 'perenne',
       entree: { plantation: { datePlantation: c.perenne.datePlantation, dateArrachage: c.perenne.dateArrachage }, campagne },
@@ -280,7 +304,7 @@ export function sansCueillettes(c: CultureLue): CultureLue {
   delete reste.cueillettes;
   if (reste.perenne === null) return reste;
   const campagnes = new Map([...reste.perenne.campagnes].map(([annee, x]): [number, Campagne] => [annee, { debut: x.debut, fin: x.fin }]));
-  return { ...reste, perenne: { ...reste.perenne, campagnes } };
+  return { ...reste, perenne: { datePlantation: reste.perenne.datePlantation, dateArrachage: reste.perenne.dateArrachage, campagnes } };
 }
 
 /** Les récoltes de la période affichée, et toutes les corrections et annulations (elles visent parfois plus ancien). */
@@ -292,7 +316,7 @@ async function lireLignes(porte: PorteDonnees, fermeId: string): Promise<LignesP
     porte.lire<LigneLocale>(
       `SELECT o.id, o.plantation_id, o.serie_id, o.emplacement_id, o.prevu_du, ${finOccupationSqlite('o')} AS prevu_au, o.reel_du, o.reel_au, o.longueur_m, o.nombre_places, o.position_m,
          s.parametres AS s_parametres, s.prevu_mise_en_place AS s_mise_en_place, s.prevu_debut_recolte AS s_debut_recolte, s.prevu_fin_recolte AS s_fin_recolte,
-         p.date_plantation AS p_plantation, p.date_arrachage AS p_arrachage, e.nom AS e_nom, e.profil_croissance AS e_profil
+         p.date_plantation AS p_plantation, p.date_arrachage AS p_arrachage, p.espece_id, e.nom AS e_nom, e.profil_croissance AS e_profil
        FROM occupation o
        LEFT JOIN serie s ON s.id = o.serie_id
        LEFT JOIN plantation p ON p.id = o.plantation_id

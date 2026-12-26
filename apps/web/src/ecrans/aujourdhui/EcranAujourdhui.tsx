@@ -93,7 +93,7 @@ type SaisieTraitementChargee = (p: ProprietesSaisieTraitement) => ReactNode;
 /** T60 : les consignes de l'équipe, chargées une fois la journée relue (morceau à part). */
 const chargerConsignes = () => import('./equipe/index.ts');
 type ModuleConsignes = Awaited<ReturnType<typeof chargerConsignes>>;
-import { libelleEvenement, tachesDeLEcran, travauxVus, vueCarte, vuesHistorique, type CarteVue, type SaisieVue } from './vues.ts';
+import { libelleEvenement, nomDeLaCulture, tachesDeLEcran, travauxVus, vueCarte, vuesHistorique, type CarteVue, type SaisieVue } from './vues.ts';
 
 export interface ProprietesEcranAujourdhui {
   /**
@@ -464,7 +464,7 @@ function ChangerDate({ entree, aujourdhui, occupe, enAnnulation, surEnregistrer,
       <div role="dialog" aria-modal="true" aria-label="Changer la date" className="auj-feuille" onKeyDown={garderFocus}>
         <h2 className="auj-feuille-titre">Changer la date</h2>
         <p className="auj-feuille-texte">
-          {libelleEvenement(entree.evenement)} · {entree.culture === null ? 'culture retirée' : nomCulture(entree.culture)}
+          {libelleEvenement(entree.evenement)} · {nomDeLaCulture(entree)}
         </p>
         <label htmlFor={idChamp} className="auj-champ-libelle">
           Date

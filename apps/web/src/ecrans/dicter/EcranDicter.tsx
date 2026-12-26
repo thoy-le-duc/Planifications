@@ -18,6 +18,7 @@ import { generateur } from '../serie/ecritures.ts';
 import { analyserTout, cocher, inverserCotes, jourDeSemaine, jourMois, lieuCourt, ligneDe, recompter, type Analyse, type DroiteVers, type Ligne } from './analyse.ts';
 import { accordDonne, chacunSonTour, demandeDe, donnerAccord, garderPhrase, oublierPhrase, phrasesGardees, retirerAccord, type PhraseGardee, type StockageDictee } from './attente.ts';
 import { phraseDUnite } from '../hors-sol/convertir.ts';
+import { APRES_RECOLTE, phraseRecoltee } from '../plantation/ecritures.ts';
 import { ecrireDictee, EcritureIncertaine, estEcrit } from './ecrire.ts';
 import { lireDonnees, lirePhyto, type DonneesDictee } from './lecture.ts';
 import { preparerReponses, repondre } from './repondre.ts';
@@ -516,7 +517,8 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
         console.error('Dictée : annulation impossible', erreur);
         // Une transaction : rien n'est défait, « Annuler » revient.
         setFait(avant);
-        setMessage(phraseDUnite(erreur) ?? 'Annulation impossible pour l’instant : tout est encore noté. Réessayez.');
+        const recoltee = phraseRecoltee(erreur);
+        setMessage(recoltee !== null ? `Rien n’est annulé. ${recoltee} ${APRES_RECOLTE}` : (phraseDUnite(erreur) ?? 'Annulation impossible pour l’instant : tout est encore noté. Réessayez.'));
       },
     );
   }
