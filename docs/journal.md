@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 (nuit) — Deux tests de la 3D rouges au hasard (T177)
+
+- **Fait** : « À prévoir » touché pendant que l'image se dessine recadre toujours la vue (vrai défaut, visible sur un téléphone lent) ; le tracé des chemins se calcule environ 40 % plus vite, même dessin ; le script de fusion ne confond plus deux branches.
+- **Décidé** : une mesure rouge deux fois dans la même soirée ne se relance plus, elle se répare, avant les autres fusions.
+- **Bloquant** : rien. `vue-3d-soleil.e2e.ts` reste fragile sur la machine de la boucle, `main` compris ; vert dans la CI.
+
 ## 2026-12-25 (nuit) — Récolter toute culture en place (T161)
 
 - **Fait** : « Autre culture » au pavé de récolte (recherche par nom ou planche, dessins), même délai avant récolte planche par planche ; la période de récolte suit un retard de plantation jusqu'à sa fin ; voix et MCP comptent les récoltes des pérennes sans campagne.
