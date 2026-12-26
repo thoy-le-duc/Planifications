@@ -2,6 +2,7 @@
  * « Autre culture » (T161) : toutes les cultures en place ce jour, lues à l'ouverture de la liste
  * seulement : rien de plus à l'ouverture d'Aujourd'hui.
  */
+import type { DateCalendaire } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
 import {
   basesEnPlace,
@@ -21,6 +22,28 @@ export interface CultureEnPlace {
   readonly culture: CultureRecoltee;
   /** « Fin prévue le 7 juin, arrachage pas noté », « Plantation pas notée », ou null. */
   readonly mention: string | null;
+}
+
+/** Ce qui est noté d'une série, de quoi dire si elle est en terre. */
+export interface NotesEnTerre {
+  readonly semisPepiniere?: DateCalendaire;
+  readonly miseEnPlace?: DateCalendaire;
+  readonly debutRecolte?: DateCalendaire;
+}
+
+/**
+ * En terre le `jour` (arrachage à part) : mise en place ou récolte notée ; sinon, dès la date prévue,
+ * sauf semée en pépinière et pas notée plantée : elle y est encore. Aussi pour les traitements (T176).
+ */
+export function enTerre(r: NotesEnTerre | undefined, miseEnPlacePrevue: string, jour: string): boolean {
+  const notee = r?.miseEnPlace !== undefined || r?.debutRecolte !== undefined;
+  return notee || (r?.semisPepiniere === undefined && miseEnPlacePrevue <= jour);
+}
+
+/** « Fin prévue le 7 juin, arrachage pas noté » (avec l'année si ce n'est pas celle du `jour`), ou null si la fin n'est pas passée. */
+export function mentionFinDepassee(fin: string, jour: string): string | null {
+  if (fin >= jour) return null;
+  return `Fin prévue le ${dateCourte(fin)}${fin.startsWith(jour.slice(0, 4)) ? '' : ` ${fin.slice(0, 4)}`}, arrachage pas noté`;
 }
 
 /** Récoltées récemment d'abord, puis par zone, planche et nom. */
@@ -67,17 +90,14 @@ export async function lireEnPlace(porte: PorteDonnees, fermeId: string, journee:
     const r = realises.series.get(s.id);
     const culture = socle.cultures.get(s.id);
     if (culture === undefined || r?.finRecolte !== undefined) continue;
-    const notee = r?.miseEnPlace !== undefined || r?.debutRecolte !== undefined;
     // Règle 3 : semée en pépinière et pas notée plantée, elle y est encore, même la date passée.
-    if (!notee && (r?.semisPepiniere !== undefined || s.datesPrevues.miseEnPlace > J)) continue;
+    if (!enTerre(r, s.datesPrevues.miseEnPlace, J)) continue;
     const direct = s.mode === 'semis_direct';
     const le = r?.miseEnPlace;
     dates.set(s.id, `${le === undefined ? (direct ? 'Semis prévu' : 'Plantation prévue') : direct ? 'Semée' : 'Plantée'} le ${dateCourte(le ?? s.datesPrevues.miseEnPlace)}`);
     const { fin } = periodeRecolte(s, r);
-    const mentions = [
-      ...(r?.miseEnPlace === undefined ? [s.mode === 'semis_direct' ? 'Semis pas noté' : 'Plantation pas notée'] : []),
-      ...(fin < J ? [`Fin prévue le ${dateCourte(fin)}${fin.startsWith(J.slice(0, 4)) ? '' : ` ${fin.slice(0, 4)}`}, arrachage pas noté`] : []),
-    ];
+    const depassee = mentionFinDepassee(fin, J);
+    const mentions = [...(r?.miseEnPlace === undefined ? [s.mode === 'semis_direct' ? 'Semis pas noté' : 'Plantation pas notée'] : []), ...(depassee === null ? [] : [depassee])];
     liste.set(s.id, { culture: surLesPlanchesRestantes(realises, culture), mention: mentions.length === 0 ? null : mentions.join(' · ') });
   }
   for (const c of perennes) liste.set(c.cibleId, { culture: c, mention: null });

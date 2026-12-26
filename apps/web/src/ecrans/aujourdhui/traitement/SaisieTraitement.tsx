@@ -93,6 +93,34 @@ interface LigneDuLot {
   readonly ecrit: TraitementEcrit;
 }
 
+/** T176 : cultures à la fin dépassée montrées d'un coup ; une grande ferme en a des milliers. */
+const PAR_PAGE = 40;
+
+/**
+ * T176 : d'abord les cultures dans leurs dates, toutes ; puis celles à la fin dépassée, `combien` à la fois
+ * (et celles à `garder`), pour que l'ouverture ne s'allonge pas avec les arrachages jamais notés.
+ */
+function aMontrer(cultures: readonly CultureEnPlace[], combien: number, garder: (c: CultureEnPlace) => boolean = () => false) {
+  const finies = cultures.filter((c) => c.mention !== null);
+  const montrees = [...cultures.filter((c) => c.mention === null), ...finies.filter((c, i) => i < combien || garder(c))];
+  return { montrees, reste: cultures.length - montrees.length };
+}
+
+function ListeCultures({ cultures, children }: { readonly cultures: readonly CultureEnPlace[]; readonly children: (c: CultureEnPlace) => ReactElement }) {
+  const [combien, setCombien] = useState(PAR_PAGE);
+  const { montrees, reste } = aMontrer(cultures, combien);
+  return (
+    <>
+      <ul className="parc-liste">{montrees.map(children)}</ul>
+      {reste > 0 && (
+        <button type="button" className="parc-bouton-secondaire" onClick={() => { setCombien((n) => n + PAR_PAGE); }}>
+          Voir plus ({reste})
+        </button>
+      )}
+    </>
+  );
+}
+
 interface ProprietesFormulaire {
   /** La culture choisie à l'étape 1. */
   readonly culture: CultureEnPlace;
@@ -380,6 +408,8 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
   );
 
   const seule = traitees[0] ?? initiale;
+  const [finiesMontrees, setFiniesMontrees] = useState(PAR_PAGE);
+  const { montrees, reste } = aMontrer(cultures, finiesMontrees, (c) => cochees.has(c.cibleId));
 
   return (
     <div className="parc-carte">
@@ -387,13 +417,26 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
         <fieldset className="parc-champ-bloc" style={{ border: 0, margin: 0, padding: 0 }}>
           <legend className="parc-etiquette">Cultures traitées</legend>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {cultures.map((c) => (
+            {montrees.map((c) => (
               <label key={c.cibleId} className="parc-bouton-secondaire" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 {/* La dernière culture cochée le reste : un traitement vise au moins une culture. */}
                 <input type="checkbox" checked={cochees.has(c.cibleId)} disabled={cochees.has(c.cibleId) && cochees.size === 1} style={{ width: 28, height: 28 }} onChange={() => { basculerCulture(c); }} />
-                {c.nom}
+                {c.mention === null ? (
+                  c.nom
+                ) : (
+                  <span>
+                    {c.nom}
+                    <br />
+                    <small>{c.mention}</small>
+                  </span>
+                )}
               </label>
             ))}
+            {reste > 0 && (
+              <button type="button" className="parc-bouton-secondaire" onClick={() => { setFiniesMontrees((n) => n + PAR_PAGE); }}>
+                Voir plus ({reste})
+              </button>
+            )}
           </div>
         </fieldset>
       )}
@@ -642,8 +685,8 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
             lu.cultures.length === 0 ? (
               <p className="parc-aide">Aucune culture en place aujourd’hui.</p>
             ) : (
-              <ul className="parc-liste">
-                {lu.cultures.map((c) => (
+              <ListeCultures cultures={lu.cultures}>
+                {(c) => (
                   <li key={c.cibleId}>
                     <button
                       type="button"
@@ -658,14 +701,15 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
                       <span className="parc-ligne-textes">
                         <strong>{c.nom}</strong>
                         <span>{c.emplacements.map((e) => e.code).join(' · ')}</span>
+                        {c.mention !== null && <span className="auj-choix-mention">{c.mention}</span>}
                       </span>
                       <span aria-hidden="true" className="parc-chevron">
                         ›
                       </span>
                     </button>
                   </li>
-                ))}
-              </ul>
+                )}
+              </ListeCultures>
             )
           ) : etape.sorte === 'formulaire' ? (
             <Formulaire
