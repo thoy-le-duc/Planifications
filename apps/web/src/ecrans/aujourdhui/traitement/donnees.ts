@@ -6,6 +6,7 @@
  * est un événement de plus, vérifié dans la transaction : la saisie visée est encore en vigueur.
  */
 import {
+  ajouterJours,
   detailTraitement,
   finOccupationSqlite,
   validerSaisie,
@@ -19,6 +20,7 @@ import {
 } from '@planif/core';
 import type { PorteDonnees, SaisieEvenement } from '@planif/sync';
 import { chaineDe } from '@planif/sync/fait-unique';
+import { dateDeFin, lireJourneeDeSeries, seriesEnTerre } from '../calculs.ts';
 import { jourDuTelephone } from '../jour.ts';
 
 /**
@@ -51,6 +53,10 @@ export interface CultureEnPlace {
   readonly espece: string;
   readonly especeId: string;
   readonly varieteId: string | null;
+  /** Famille botanique, pour le dessin d'une espèce qui n'en a pas (T172). */
+  readonly famille: string | null;
+  /** T176 : « Fin prévue le 7 juin » (arrachage pas noté), « Arrachée aujourd’hui », sinon null. */
+  readonly mention: string | null;
   /** Récolte prévue, si le plan la donne. */
   readonly recolte: { readonly du: string; readonly au: string } | null;
   readonly emplacements: readonly EmplacementTraite[];
@@ -66,15 +72,21 @@ export interface ProduitUtilisable extends ProduitPourTraitement {
  * T143d : les occupations du jour se lisent une fois. L'EXISTS d'avant les relisait toutes pour chaque série : 14 s sur
  * la grande ferme. Paramètres : ferme, ferme, jour, jour.
  */
-export const SQL_SERIES = `SELECT s.id AS cible, e.nom AS espece, v.nom AS variete, s.espece_id, s.variete_id, s.prevu_debut_recolte AS recolte_du, s.prevu_fin_recolte AS recolte_au FROM serie s
-  JOIN espece e ON e.id = s.espece_id LEFT JOIN variete v ON v.id = s.variete_id
+const COLONNES_SERIE = `s.id AS cible, e.nom AS espece, f.nom AS famille, v.nom AS variete, s.espece_id, s.variete_id, s.prevu_debut_recolte AS recolte_du, s.prevu_fin_recolte AS recolte_au FROM serie s
+  JOIN espece e ON e.id = s.espece_id LEFT JOIN famille f ON f.id = e.famille_id AND (f.ferme_id = e.ferme_id OR f.ferme_id IS NULL) LEFT JOIN variete v ON v.id = s.variete_id`;
+
+export const SQL_SERIES = `SELECT ${COLONNES_SERIE}
   WHERE s.ferme_id = ? AND s.supprime_le IS NULL AND s.statut IN ('prevue', 'en_cours')
     AND s.id IN (SELECT o.serie_id FROM occupation o WHERE o.ferme_id = ? AND o.serie_id IS NOT NULL AND o.supprime_le IS NULL
       AND coalesce(o.reel_du, o.prevu_du) <= ? AND ${finOccupationSqlite('o')} >= ?)`;
 
+/** Paramètres : liste JSON des séries, ferme. */
+const SQL_SERIES_PAR_ID = `SELECT ${COLONNES_SERIE}
+  WHERE s.id IN (SELECT value FROM json_each(?)) AND +s.ferme_id = ? AND s.supprime_le IS NULL AND +s.statut IN ('prevue', 'en_cours')`;
+
 /** Paramètres : ferme, année, jour. */
-const SQL_CAMPAGNES = `SELECT c.id AS cible, c.plantation_id AS plantation, e.nom AS espece, v.nom AS variete, p.espece_id, p.variete_id, c.debut_recolte_prevu AS recolte_du, c.fin_recolte_prevue AS recolte_au FROM campagne c
-  JOIN plantation p ON p.id = c.plantation_id JOIN espece e ON e.id = p.espece_id LEFT JOIN variete v ON v.id = p.variete_id
+const SQL_CAMPAGNES = `SELECT c.id AS cible, c.plantation_id AS plantation, e.nom AS espece, f.nom AS famille, v.nom AS variete, p.espece_id, p.variete_id, c.debut_recolte_prevu AS recolte_du, c.fin_recolte_prevue AS recolte_au FROM campagne c
+  JOIN plantation p ON p.id = c.plantation_id JOIN espece e ON e.id = p.espece_id LEFT JOIN famille f ON f.id = e.famille_id AND (f.ferme_id = e.ferme_id OR f.ferme_id IS NULL) LEFT JOIN variete v ON v.id = p.variete_id
   WHERE c.ferme_id = ? AND c.supprime_le IS NULL AND p.supprime_le IS NULL AND c.annee = ?
     AND (p.date_arrachage IS NULL OR p.date_arrachage > ?)`;
 
@@ -82,24 +94,45 @@ const SQL_CAMPAGNES = `SELECT c.id AS cible, c.plantation_id AS plantation, e.no
  * T143b : asperges, kiwis, fraises en place depuis des années, sans campagne notée pour l'année (l'appli n'en
  * crée pas). Paramètres : ferme, jour, jour, année.
  */
-const SQL_PLANTATIONS = `SELECT p.id AS cible, p.id AS plantation, e.nom AS espece, v.nom AS variete, p.espece_id, p.variete_id, NULL AS recolte_du, NULL AS recolte_au FROM plantation p
-  JOIN espece e ON e.id = p.espece_id LEFT JOIN variete v ON v.id = p.variete_id
+const SQL_PLANTATIONS = `SELECT p.id AS cible, p.id AS plantation, e.nom AS espece, f.nom AS famille, v.nom AS variete, p.espece_id, p.variete_id, NULL AS recolte_du, NULL AS recolte_au FROM plantation p
+  JOIN espece e ON e.id = p.espece_id LEFT JOIN famille f ON f.id = e.famille_id AND (f.ferme_id = e.ferme_id OR f.ferme_id IS NULL) LEFT JOIN variete v ON v.id = p.variete_id
   WHERE p.ferme_id = ? AND p.supprime_le IS NULL AND p.date_plantation <= ? AND (p.date_arrachage IS NULL OR p.date_arrachage > ?)
     AND NOT EXISTS (SELECT 1 FROM campagne c WHERE c.plantation_id = p.id AND c.supprime_le IS NULL AND c.annee = ?)`;
 
-/** Une plantation n'a pas de fin prévue. Paramètres : ferme, jour, jour, jour, jour. */
-const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, coalesce(o.longueur_m, em.longueur_m) AS longueur, em.longueur_m AS planche, em.largeur_m AS largeur
+/**
+ * Une plantation n'a pas de fin prévue ; les occupations finies des pérennes sont lues aussi (arrachée planche par
+ * planche, elle ne se traite plus). T176 : les planches d'une série à la fin passée sans arrachage rangé sont lues
+ * du même coup (leur `fin` avant le jour) : une requête de plus lirait les occupations une seconde fois (0,3 s sur
+ * la grande ferme). Celles finies depuis plus d'un an ne sont pas lues. Paramètres : ferme, jour, jour, limite, jour, jour.
+ */
+const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, coalesce(o.longueur_m, em.longueur_m) AS longueur, em.longueur_m AS planche, em.largeur_m AS largeur, o.reel_au,
+    coalesce(${finOccupationSqlite('o')}, '9999-12-31') AS fin
   FROM occupation o JOIN emplacement em ON em.id = o.emplacement_id
   WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND em.supprime_le IS NULL
-    AND coalesce(o.reel_du, o.prevu_du) <= ? AND coalesce(${finOccupationSqlite('o')}, '9999-12-31') >= ?
+    AND coalesce(o.reel_du, o.prevu_du) <= ? AND (coalesce(${finOccupationSqlite('o')}, '9999-12-31') >= ? OR o.serie_id IS NULL
+      OR (o.reel_au IS NULL AND ${finOccupationSqlite('o')} >= ?))
     AND em.actif_du <= ? AND (em.actif_au IS NULL OR em.actif_au > ?)`;
 
 const SQL_PRODUITS = `SELECT id, nom_commercial, numero_amm, delai_avant_recolte_jours, dose_maximale, utilisable_en_bio FROM produit_phyto
   WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL ORDER BY nom_commercial, id`;
 
+interface LigneEmplacement {
+  readonly serie_id: string | null;
+  readonly plantation_id: string | null;
+  readonly id: string;
+  readonly code: string;
+  readonly longueur: number | null;
+  readonly planche: number | null;
+  readonly largeur: number | null;
+  /** Arrachage noté, sinon null. */
+  readonly reel_au: string | null;
+  readonly fin: string;
+}
+
 interface LigneCulture {
   readonly cible: string;
   readonly espece: string;
+  readonly famille: string | null;
   readonly variete: string | null;
   readonly espece_id: string;
   readonly variete_id: string | null;
@@ -113,28 +146,99 @@ const communDe = (l: LigneCulture) => ({
   espece: l.espece,
   especeId: l.espece_id,
   varieteId: l.variete_id,
+  famille: l.famille,
+  mention: null,
   recolte: l.recolte_du === null ? null : { du: l.recolte_du, au: l.recolte_au ?? l.recolte_du },
 });
 
 const nomDe = (espece: string, variete: string | null) => (variete === null || variete === '' ? espece : `${espece} ${variete}`);
 
-/** Cultures en place le `jour` : séries prévues ou en cours dont une occupation le couvre, campagnes de l'année, plantations pérennes sans campagne. */
+/**
+ * T176 : au-delà, une culture annuelle à la fin passée sans arrachage noté n'est plus en terre : la proposer
+ * encombrerait la liste et ferait risquer de cocher la mauvaise au registre.
+ */
+export const JOURS_FINIE_OUBLIEE = 365;
+/** La plus ancienne fin encore proposée le `jour`. */
+const limiteFinie = (jour: string): string => ajouterJours(jour as DateCalendaire, -JOURS_FINIE_OUBLIEE);
+
+/** Paramètres : ferme, ferme, jour, limite. */
+const SQL_FINIES_ANCIENNES = `SELECT s.id AS serie, s.espece_id, e.nom AS espece, s.variete_id FROM serie s JOIN espece e ON e.id = s.espece_id
+  WHERE s.ferme_id = ? AND s.supprime_le IS NULL AND s.statut IN ('prevue', 'en_cours')
+    AND s.id IN (SELECT o.serie_id FROM occupation o WHERE o.ferme_id = ? AND o.serie_id IS NOT NULL AND o.supprime_le IS NULL AND coalesce(o.reel_du, o.prevu_du) <= ?
+      GROUP BY o.serie_id HAVING max(o.reel_au IS NULL) = 1 AND max(coalesce(${finOccupationSqlite('o')}, '9999-12-31')) < ?)`;
+
+export interface FinieAncienne {
+  readonly serieId: string;
+  readonly especeId: string;
+  readonly espece: string;
+  readonly varieteId: string | null;
+}
+
+/**
+ * Les séries finies depuis plus d'un an sans arrachage noté, pas proposées : de quoi le dire. Seules celles que la
+ * règle dit encore en terre (`seriesEnTerre`) : ni restées en pépinière, ni notées arrachées.
+ */
+export async function lireFiniesAnciennes(porte: PorteDonnees, fermeId: string, jour: string): Promise<FinieAncienne[]> {
+  const lignes = await porte.lire<{ serie: string; espece_id: string; espece: string; variete_id: string | null }>(SQL_FINIES_ANCIENNES, [fermeId, fermeId, jour, limiteFinie(jour)]);
+  if (lignes.length === 0) return [];
+  const enTerre = new Set<string>(seriesEnTerre(await lireJourneeDeSeries(porte, fermeId, jour, lignes.map((l) => l.serie))).map((e) => e.s.id));
+  return lignes.filter((l) => enTerre.has(l.serie)).map((l) => ({ serieId: l.serie, especeId: l.espece_id, espece: l.espece, varieteId: l.variete_id }));
+}
+
+/** Ce que les cultures restées en terre ajoutent à la liste. */
+interface Restees {
+  readonly series: readonly LigneCulture[];
+  readonly emplacements: readonly LigneEmplacement[];
+  readonly mentions: ReadonlyMap<string, string>;
+}
+
+/**
+ * T176 : parmi les planches à la fin passée depuis un an au plus, celles des séries encore en terre (règle de « Autre
+ * culture », `seriesEnTerre`), avec leurs lignes et leur mention. Rien n'est lu du journal s'il n'y en a aucune.
+ */
+async function lireResteesEnTerre(porte: PorteDonnees, fermeId: string, jour: string, finies: readonly LigneEmplacement[]): Promise<Restees> {
+  const rien = { series: [], emplacements: [], mentions: new Map<string, string>() };
+  if (finies.length === 0) return rien;
+  const enTerre = seriesEnTerre(await lireJourneeDeSeries(porte, fermeId, jour, finies.flatMap((e) => e.serie_id ?? [])));
+  if (enTerre.length === 0) return rien;
+  const series = await porte.lire<LigneCulture>(SQL_SERIES_PAR_ID, [JSON.stringify(enTerre.map((e) => e.s.id)), fermeId]);
+  // Arrachée en partie : les seules planches qui restent.
+  const restantes = new Set(enTerre.flatMap((e) => e.culture.emplacements.map((p) => `${e.s.id} ${p.id}`)));
+  const emplacements = finies.filter((e) => restantes.has(`${e.serie_id ?? ''} ${e.id}`));
+  const mentions = new Map<string, string>(enTerre.flatMap((e) => (e.finPassee === null ? [] : [[e.s.id, `Fin prévue le ${dateDeFin(e.finPassee, jour)}`] as const])));
+  return { series, emplacements, mentions };
+}
+
+export interface CulturesEnDeuxTemps {
+  /** Ce qui est dans ses dates, lu d'abord. */
+  readonly courantes: CultureEnPlace[];
+  /** La liste entière : les mêmes, puis celles encore en terre passé leur fin (T176). */
+  readonly toutes: Promise<CultureEnPlace[]>;
+}
+
+/** Cultures en place le `jour` : séries prévues ou en cours dont une occupation le couvre, ou encore en terre passé leur fin (T176), campagnes de l'année, plantations pérennes sans campagne. */
 export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, jour: string): Promise<CultureEnPlace[]> {
+  return (await lireCulturesEnDeuxTemps(porte, fermeId, jour)).toutes;
+}
+
+/**
+ * T176 : savoir ce qui est encore en terre demande des lectures de plus (plusieurs secondes à la première ouverture sur
+ * une grande ferme) : la saisie montre d'abord le reste, et ajoute ces cultures EN BAS, sans rien déplacer.
+ */
+export async function lireCulturesEnDeuxTemps(porte: PorteDonnees, fermeId: string, jour: string): Promise<CulturesEnDeuxTemps> {
   const annee = Number(jour.slice(0, 4));
-  const [series, campagnes, plantations, emplacements] = await Promise.all([
+  const [couvrantes, campagnes, plantations, occupees] = await Promise.all([
     porte.lire<LigneCulture>(SQL_SERIES, [fermeId, fermeId, jour, jour]),
     porte.lire<LigneCulture & { readonly plantation: string }>(SQL_CAMPAGNES, [fermeId, annee, jour]),
     porte.lire<LigneCulture & { readonly plantation: string }>(SQL_PLANTATIONS, [fermeId, jour, jour, annee]),
-    porte.lire<{ serie_id: string | null; plantation_id: string | null; id: string; code: string; longueur: number | null; planche: number | null; largeur: number | null }>(SQL_EMPLACEMENTS, [
-      fermeId,
-      jour,
-      jour,
-      jour,
-      jour,
-    ]),
+    porte.lire<LigneEmplacement>(SQL_EMPLACEMENTS, [fermeId, jour, jour, limiteFinie(jour), jour, jour]),
   ]);
-  const parOccupant = new Map<string, (typeof emplacements)[number][]>();
-  for (const e of emplacements) {
+  const couvrants = occupees.filter((e) => e.fin >= jour);
+  const finies = occupees.filter((e) => e.serie_id !== null && e.fin < jour);
+  /** La liste avec, ou sans, ce que `restees` ajoute. */
+  const composer = (series: readonly LigneCulture[], restees: Restees): CultureEnPlace[] => {
+  const parOccupant = new Map<string, LigneEmplacement[]>();
+  for (const e of [...couvrants, ...restees.emplacements]) {
     const id = e.serie_id ?? e.plantation_id ?? '';
     const siens = parOccupant.get(id);
     if (siens === undefined) parOccupant.set(id, [e]);
@@ -151,9 +255,23 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
     }
     return [...vus.values()].sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true }));
   };
+  /** Arrachée le `jour` même : gardée (on a pu traiter le matin), et c'est dit, avec les planches si ce n'est pas tout. */
+  const arracheeLeJour = (id: string, planches: readonly EmplacementTraite[]): string | null => {
+    const debout = new Set((parOccupant.get(id) ?? []).filter((e) => e.serie_id === id && e.reel_au !== jour).map((e) => e.id));
+    const faites = planches.filter((p) => !debout.has(p.id));
+    if (faites.length === 0) return null;
+    return faites.length === planches.length ? 'Arrachée aujourd’hui' : `${faites.map((p) => p.code).join(' · ')} ${faites.length > 1 ? 'arrachées' : 'arrachée'} aujourd’hui`;
+  };
+  /** Pérenne qui avait des planches et n'en a plus : arrachée planche par planche, malgré sa campagne de l'année. */
+  const finies = new Set(occupees.filter((e) => e.serie_id === null && e.fin < jour).map((e) => e.plantation_id));
+  const debout = new Set(couvrants.map((e) => e.plantation_id));
   const cultures: CultureEnPlace[] = [
-    ...series.map((s) => ({ cible: { sorte: 'serie' as const, serieId: s.cible as Id<'Serie'> }, ...communDe(s), emplacements: de('serie_id', s.cible) })),
-    ...campagnes.map((c) => ({
+    ...series.map((s) => {
+      const emplacements = de('serie_id', s.cible);
+      const mentions = [arracheeLeJour(s.cible, emplacements), restees.mentions.get(s.cible) ?? null].filter((m) => m !== null);
+      return { cible: { sorte: 'serie' as const, serieId: s.cible as Id<'Serie'> }, ...communDe(s), mention: mentions.length === 0 ? null : mentions.join(' · '), emplacements };
+    }),
+    ...campagnes.filter((c) => debout.has(c.plantation) || !finies.has(c.plantation)).map((c) => ({
       cible: { sorte: 'campagne' as const, campagneId: c.cible as Id<'Campagne'> },
       ...communDe(c),
       emplacements: de('plantation_id', c.plantation),
@@ -162,6 +280,19 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
     ...plantations.map((p) => ({ cible: null, ...communDe(p), emplacements: de('plantation_id', p.plantation) })).filter((p) => p.emplacements.length > 0),
   ];
   return cultures.sort((a, b) => a.nom.localeCompare(b.nom, 'fr') || a.cibleId.localeCompare(b.cibleId));
+  };
+  const courantes = composer(couvrantes, { series: [], emplacements: [], mentions: new Map() });
+  const dejaLa = new Set(couvrantes.map((s) => s.cible));
+  const suite = async (): Promise<CultureEnPlace[]> => {
+    const restees = await lireResteesEnTerre(porte, fermeId, jour, finies);
+    if (restees.series.length === 0) return courantes;
+    const completes = new Map(composer([...couvrantes, ...restees.series.filter((s) => !dejaLa.has(s.cible))], restees).map((c) => [c.cibleId, c]));
+    // Chacune garde sa place ; les nouvelles viennent après, dans l'ordre des noms.
+    const avant = courantes.map((c) => completes.get(c.cibleId) ?? c);
+    const vues = new Set(courantes.map((c) => c.cibleId));
+    return [...avant, ...[...completes.values()].filter((c) => !vues.has(c.cibleId))];
+  };
+  return { courantes, toutes: suite() };
 }
 
 function quantite(v: unknown): Quantite | null {

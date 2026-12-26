@@ -312,7 +312,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T163](T163-brouillon-de-serie.md) | Ne plus perdre une série commencée | T157 | fait |
 | [T174](T174-arrachages-finitions.md) | Arrachages et « Jamais plantée » : finitions — **critique** | T157 | fait |
 | [T175](T175-premiere-proposition-voix.md) | La première phrase dictée répond plus vite | T143d, T157 | à faire |
-| [T176](T176-traiter-toute-culture-en-place.md) | Traiter : toute culture en place se choisit, même après sa fin prévue | T161 | à faire |
+| [T176](T176-traiter-toute-culture-en-place.md) | Traiter : toute culture en place se choisit, même après sa fin prévue | T161 | fait |
 | [T178](T178-recoltes-de-perennes-sans-campagne.md) | Récoltes de pérennes sans campagne : serveur, historique, 3D — **critique** | T161 | fait |
 | [T179](T179-arrachage-sans-planche.md) | Corriger depuis Planches un arrachage noté sans planche ; plantation arrivée après « Rétablir » — **critique** | T174 | à faire |
 | [T181](T181-recolte-sans-culture.md) | Une récolte ne reste jamais sans culture, ni sans issue (ancien téléphone, après 7 jours, essai) — **critique** | T178 | à faire |
@@ -335,6 +335,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T177](T177-tests-3d-au-hasard.md) | Deux tests de la 3D rouges au hasard, et le script de fusion | — | fait |
 | [T180](T180-filtres-3d-a-coup.md) | Filtres de la 3D : une image trop longue de temps en temps | — | en cours |
 | [T184](T184-e2e-mauvais-serveur.md) | Les e2e ne doivent jamais tester l'appli d'un autre dossier | — | fait |
+| [T185](T185-traiter-au-bon-jour.md) | Traiter : la liste suit la date choisie et se cherche — **critique** | T176 | à faire |
 
 **Ordre du 2026-12-25 (accord de Théophane)** : **T161, T163, puis T162 passent en tête**, dès que T157 est fusionné (fichiers communs). T161 et T163 peuvent aller en parallèle ; T162 suit T161 (même écran) ; T174 (finitions de T157) juste après. T172 (les dessins) dès qu'une place est libre : aucun fichier commun. Puis T164 et T165 dès que Théophane a validé les maquettes (l'un après l'autre, avant les autres tickets du formulaire, pour ne pas le refaire deux fois), T168, T166, T167, T169, T170, et T171. T145 et T151 viennent après T166 et T168, dont ils se servent. L'ordre du 24 décembre reprend pour le reste ; la voix et les tickets en cours ne s'arrêtent pas.
 

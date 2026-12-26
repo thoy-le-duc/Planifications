@@ -8,6 +8,12 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 - **Décidé** : un mot pas compris (« environ », « une douzaine », « jeté », des caisses) ne coche rien : on choisit la culture dans une liste, puis on relit. Asperges, fraises et kiwis gardent leur règle : une réponse fausse y bloque encore.
 - **Bloquant** : rien. Reste T183c (critique) : planter, semer et les gestes de serre. À essayer à la vraie voix.
 
+## 2026-12-26 — Traiter : toute culture encore en terre se choisit (T176)
+
+- **Fait** : une culture dont la fin est passée sans arrachage noté se traite (« Fin prévue le 7 juin »), à la voix aussi ; le registre et le délai avant récolte s'écrivent comme d'habitude ; dessin de la culture sur chaque carte.
+- **Décidé** : même règle que « Autre culture » ; les plants en pépinière déjà proposés restent (on les traite aussi). Grande ferme : 40 cartes d'abord, les autres juste après ; le témoin « à l'heure » de T157 pour le traitement a changé avec la règle.
+- **Bloquant** : rien. Sur la grande ferme (1 860 cultures, CPU ×4, machine chargée) : première carte vers 0,49 s au lieu de 1,26 s, liste complète vers 1,5 s au lieu de 1,3 s. À vérifier sur un vrai téléphone. Après relecture : au-delà de 365 jours, une culture finie n'est plus proposée (comptée en bas de liste, dite à la voix) ; les fins passées s'ajoutent en bas, après les autres. Cinq ans et 500 oublis, CPU ×4, 8 premières ouvertures alternées (machine chargée) : médiane 4,0 s contre 4,6 s sur main (suite : T185).
+
 ## 2026-12-26 — Dicter un arrachage : prouvé, ou demandé (T183)
 
 - **Fait** : un arrachage dicté ne s'écrit en un tap que si l'appli comprend chaque mot et retrouve la même chose que l'assistant. Sinon la fiche s'ouvre sans rien de coché : on touche les rangs, puis « Valider ». Toute une plantation s'annonce, « Toute la plantation : 8 rangs. ». Tomates, radis et salades s'arrachent enfin à la voix, et « on a tout arraché en E1 » montre une ligne par culture.
