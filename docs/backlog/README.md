@@ -319,7 +319,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T182](T182-recolter-une-perenne-a-la-voix.md) | Dicter la récolte des asperges, des fraises et des kiwis — **critique** | T178, T162 | fait |
 | [T183](T183-lieu-et-culture-non-dits.md) | Dicter un arrachage : seulement ce que la phrase dit, toute la plantation annoncée — **critique** | T182 | fait |
 | [T183b](T183b-series-planter-semer.md) | Dicter : récolte des séries, planter et semer ne gardent que ce que la phrase dit — **critique** | T183 | à faire |
-| [T164](T164-principes-design-planches.md) | Principes de design, et l'écran Planches refait | T157, T172 | à faire |
+| [T164](T164-principes-design-planches.md) | Principes de design, et l'écran Planches refait | T157, T172 | fait |
 | [T165](T165-formulaire-serie-refait.md) | « Nouvelle série » refaite : quand, combien, où, résultat toujours visible | T163, T164, T172 | à faire |
 | [T164b](T164b-planches-recherche-ordinateur.md) | Planches : chercher, et mise en page de l'ordinateur | T164 | à faire |
 | [T166](T166-series-echelonnees.md) | Semis échelonnés : « 4 fois, tous les 15 jours » | T157, T163 | à faire |
