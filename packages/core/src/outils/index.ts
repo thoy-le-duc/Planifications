@@ -8,6 +8,7 @@ import { DAR_MAX_JOURS } from '../phyto/index.ts';
 import { CATALOGUE, lireQuestion, type FicheOutil, type NomQuestion } from './catalogue.ts';
 import { comprendre, incomprise, lirePlan, type ContexteOutil, type Demande, type PlanLu, type ReponseOutil } from './demande.ts';
 import { listeTextes, texte, texteOuNul, type LecteurOutils, type LigneOutil } from './donnees.ts';
+import { completerRecoltes } from './perenne-de-recolte.ts';
 import { aFaire, ceQuIlYA, placeLibreDite, recolteDite, totalRecolte, type DonneesOutils } from './reponses.ts';
 
 export { placeLibre, type PlaceLibre } from '../planification/place-libre.ts';
@@ -15,6 +16,7 @@ export { ARGUMENT_MAX, CATALOGUE, EXEMPLES_QUESTIONS, type ArgsOutil, type Fiche
 export type { ContexteOutil, ReponseOutil } from './demande.ts';
 export type { FiltreOccupations, FiltrePeriode, LecteurOutils, LigneOutil, LignesPlan, LignesTaches } from './donnees.ts';
 export { periodeDite, type Periode } from './periode.ts';
+export { completerRecoltes, cultureDesPlanches, sansCulture, type CultureDeduite } from './perenne-de-recolte.ts';
 export { recoltePossible, type ReponseRecolte, type TraitementNote, type VerdictRecolte } from './recolte-possible.ts';
 export { tachesDeLaPeriode } from './taches.ts';
 export type { DonneesOutils } from './reponses.ts';
@@ -77,7 +79,7 @@ async function lire(outil: NomQuestion, d: Demande, plan: PlanLu, lecteur: Lecte
     case 'a_faire':
       return { plan, taches: await lecteur.taches() };
     case 'total_recolte':
-      return { plan, recoltes: await lecteur.recoltes(d.periode) };
+      return { plan, recoltes: await completerRecoltes(await lecteur.recoltes(d.periode), lecteur) };
     case 'recolte_possible': {
       if (d.lieu === null && d.culture === null) return { plan };
       const [occupations, campagnes, traitements] = await Promise.all([lecteur.occupations({ emplacementIds, du: depuis, au: null }), lecteur.campagnes(), lecteur.traitements(ajouterJours(d.periode.du, -(DAR_MAX_JOURS + 1)))]);

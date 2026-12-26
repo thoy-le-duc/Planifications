@@ -88,18 +88,35 @@ interface Etat {
   readonly occupations: readonly LigneLocale[];
 }
 
+interface LigneRecolte {
+  readonly id: string;
+  readonly date: string;
+  readonly horodatage: string;
+  readonly remplace_sorte: 'correction' | 'annulation' | null;
+  readonly remplace_evenement_id: string | null;
+}
+
 /** Campagnes et récoltes en vigueur d'une plantation : on ne plante pas après elles. */
 export async function lireSuite(porte: PorteDonnees, plantationId: string): Promise<Required<SuiteDePlantation>> {
-  const [campagnes, recoltes] = await Promise.all([
+  const [campagnes, recoltes, sansCampagne] = await Promise.all([
     porte.lire<{ readonly annee: number }>('SELECT annee FROM campagne WHERE plantation_id = ? AND supprime_le IS NULL', [plantationId]),
-    porte.lire<{ readonly id: string; readonly date: string; readonly horodatage: string; readonly remplace_sorte: 'correction' | 'annulation' | null; readonly remplace_evenement_id: string | null }>(
+    porte.lire<LigneRecolte>(
       "SELECT e.id, e.date, e.horodatage, e.remplace_sorte, e.remplace_evenement_id FROM evenement e JOIN campagne c ON c.id = e.campagne_id AND c.ferme_id = e.ferme_id WHERE c.plantation_id = ? AND c.supprime_le IS NULL AND e.type = 'recolte'",
+      [plantationId],
+    ),
+    // T161 : une pérenne sans campagne se récolte sans série ni campagne : ses planches la disent (au
+    // moindre doute, la date ne passe pas après). Par l'index `serie` : les récoltes sans série seules.
+    porte.lire<LigneRecolte>(
+      `SELECT e.id, e.date, e.horodatage, e.remplace_sorte, e.remplace_evenement_id FROM plantation p
+        JOIN evenement e ON e.serie_id IS NULL AND e.ferme_id = p.ferme_id AND e.type = 'recolte' AND e.date >= p.date_plantation
+        WHERE p.id = ? AND e.campagne_id IS NULL AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(e.emplacement_ids) THEN e.emplacement_ids ELSE '[]' END) j
+          JOIN occupation o ON o.emplacement_id = j.value WHERE o.plantation_id = p.id AND o.supprime_le IS NULL)`,
       [plantationId],
     ),
   ]);
   return {
     campagnes: campagnes.map((c) => c.annee),
-    recoltes: enVigueur(recoltes.map((r) => ({ id: r.id, date: r.date, horodatage: r.horodatage, remplaceSorte: r.remplace_sorte, remplaceEvenementId: r.remplace_evenement_id }))).map((r) => r.date),
+    recoltes: enVigueur([...recoltes, ...sansCampagne].map((r) => ({ id: r.id, date: r.date, horodatage: r.horodatage, remplaceSorte: r.remplace_sorte, remplaceEvenementId: r.remplace_evenement_id }))).map((r) => r.date),
   };
 }
 

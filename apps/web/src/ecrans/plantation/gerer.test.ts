@@ -74,3 +74,15 @@ describe('T154 : écritures', () => {
     await expect(preparerCorrection(b.porte, id, { datePlantation: '2021-01-01', precisionDate: 'annee' }, '2026-09-30')).rejects.toThrow('apres_arrachage');
   });
 });
+
+describe('T161 : une récolte sans campagne compte aussi', () => {
+  it('la date de plantation ne passe pas après une récolte notée sur ses planches', async () => {
+    await b.base.writeTransaction((tx) =>
+      tx.execute(
+        `INSERT INTO evenement (id, ferme_id, type, date, horodatage, serie_id, campagne_id, emplacement_ids, detail) VALUES ('0192f0c1-6164-7000-8000-000000000001', ?, 'recolte', '2020-04-10', '2020-04-10T07:00:00.000Z', NULL, NULL, ?, '{"quantite":30,"unite":"kg"}')`,
+        [FERME, JSON.stringify([rang(1)])],
+      ),
+    );
+    await expect(preparerCorrection(b.porte, id, { datePlantation: '2021-01-01', precisionDate: 'annee' }, '2026-09-30')).rejects.toThrow('apres_recolte');
+  });
+});

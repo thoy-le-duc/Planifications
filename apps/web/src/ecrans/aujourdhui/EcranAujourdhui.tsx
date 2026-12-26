@@ -63,12 +63,14 @@ import {
   texteCharge,
   texteDuree,
   type Culture,
+  type CultureRecoltee,
   type EntreeHistorique,
   type EvenementLu,
   type Journee,
   type TacheJour,
 } from './calculs.ts';
 import { useFocusDuDialogue } from './dialogue.ts';
+import { lireEnPlace } from './en-place.ts';
 import { jourDuTelephone } from './jour.ts';
 import { BoutonIrrigation } from './BoutonIrrigation.tsx';
 import { BoutonFertilisation } from './BoutonFertilisation.tsx';
@@ -507,13 +509,13 @@ function ChangerDate({ entree, aujourdhui, occupe, enAnnulation, surEnregistrer,
 // ── Écran ────────────────────────────────────────────────────────────────────────────────────
 
 /** Événement tel qu'il vient d'être écrit (pour « Annuler » sans relire la base). */
-function evenementEcrit(id: string, culture: Culture, date: string, detail: EvenementLu['detail']): EvenementLu {
+function evenementEcrit(id: string, culture: CultureRecoltee, date: string, detail: EvenementLu['detail']): EvenementLu {
   return {
     id,
     date,
     horodatage: new Date().toISOString(),
-    serieId: culture.cible.sorte === 'serie' ? culture.cible.serieId : null,
-    campagneId: culture.cible.sorte === 'campagne' ? culture.cible.campagneId : null,
+    serieId: culture.cible?.sorte === 'serie' ? culture.cible.serieId : null,
+    campagneId: culture.cible?.sorte === 'campagne' ? culture.cible.campagneId : null,
     remplaceSorte: null,
     remplaceEvenementId: null,
     detail,
@@ -791,7 +793,7 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
   }, [suiviDar, porte, fermeId, jour]);
   const dar = traitementsDar !== null && traitementsDar.porte === porte ? traitementsDar : null;
   const interdiction = useCallback(
-    (c: Culture): string | null => (dar === null ? null : dar.alerte(dar.t, c.emplacements, jour, c.cibleId)),
+    (c: CultureRecoltee): string | null => (dar === null ? null : dar.alerte(dar.t, c.emplacements, jour, c.cibleId)),
     [dar, jour],
   );
   /**
@@ -800,12 +802,17 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
    * appelé au démarrage ni à la relecture de la journée : seulement à « Valider ».
    */
   const verifierInterdiction = useCallback(
-    async (c: Culture): Promise<string | null> => {
+    async (c: CultureRecoltee): Promise<string | null> => {
       if (porte === null) return null;
       const m = await chargerDar();
       return m.alerteRecolte(await m.lireTraitements(porte, fermeId, jour), c.emplacements, jour, c.cibleId);
     },
     [porte, fermeId, jour],
+  );
+  /** T161 : « Autre culture » : les cultures en place, lues à l'ouverture de la liste seulement. */
+  const enPlace = useCallback(
+    async () => (porte === null || journee === null ? [] : lireEnPlace(porte, fermeId, journee)),
+    [porte, fermeId, journee],
   );
   /** T52 : la saisie d'un traitement, une fois chargée ; ouverte ou non. */
   const [SaisieTraitement, setSaisieTraitement] = useState<SaisieTraitementChargee | null>(null);
@@ -1237,7 +1244,7 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
     });
   }
 
-  function surValiderRecolte(culture: Culture, quantite: number, unite: UniteRecolte, note: string | null): void {
+  function surValiderRecolte(culture: CultureRecoltee, quantite: number, unite: UniteRecolte, note: string | null): void {
     void ecrire(async () => {
       const ctx = contexte();
       const id = await noterRecolte(ctx, culture, quantite, unite, note);
@@ -1562,6 +1569,7 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
           texteOccupe={TEXTE_FILE}
           dernieres={journee?.dernieresRecoltes ?? new Map()}
           erreur={erreur}
+          enPlace={enPlace}
           interdiction={interdiction}
           verifierInterdiction={dar === null ? verifierInterdiction : undefined}
           surValider={surValiderRecolte}
