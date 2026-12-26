@@ -16,6 +16,7 @@ import { lireEnPlace } from './en-place.ts';
 import type { ModuleEcranAujourdhui } from './test/contrat.ts';
 import { CAMPAGNE, ecrireFermeDuJour, ESPECE, FERME, PLANTATION, SERIE, UTILISATEUR } from './test/ferme-du-jour.ts';
 import { ecrireTraitement, lireCulturesEnPlace, lireFiniesAnciennes } from './traitement/donnees.ts';
+import { SaisieTraitement } from './traitement/SaisieTraitement.tsx';
 import { attendre, bouton, champ, dialogue, dialogueOuEchec, liste, remplir, texte, toucher } from '../itineraires/test/outils.ts';
 
 const CHEMIN_ECRAN = './index.ts';
@@ -505,5 +506,30 @@ describe('pérennes arrachées planche par planche, et traitement daté d’avan
     await evenement(S.finie, 'realise', '2026-07-01', [PLANCHE(3)], { etape: 'arrachage', quantiteReelle: null });
     expect(await idsATraiter('2026-06-15')).toContain(S.finie);
     expect(await idsATraiter()).not.toContain(S.finie);
+  });
+});
+
+describe('première ouverture : la liste n’attend pas les fins passées', () => {
+  it('les cultures dans leurs dates d’abord ; les fins passées s’ajoutent en bas, rien ne bouge au-dessus', async () => {
+    let lacher: () => void = () => undefined;
+    const retenu = new Promise<void>((fini) => {
+      lacher = fini;
+    });
+    // La lecture des réalisés (seulement pour les fins passées) est retenue.
+    const lente: PorteDonnees = { ...porte, lire: async <T,>(sql: string, p?: readonly unknown[]) => { if (sql.includes('FROM evenement')) await retenu; return porte.lire<T>(sql, p); } };
+    await act(async () => {
+      racine.render(<SaisieTraitement porte={lente} fermeId={FERME} aujourdhui={AUJOURDHUI} surFermer={() => undefined} />);
+      await Promise.resolve();
+    });
+    const cartes = () => [...conteneur.querySelectorAll<HTMLElement>('[data-testid="choix-traitement"]')];
+    await attendre(() => cartes().length > 0, 'la liste sans attendre le journal');
+    const avant = cartes();
+    expect(avant.map((c) => c.dataset.cible)).not.toContain(S.finie);
+    lacher();
+    await attendre(() => cartes().some((c) => c.dataset.cible === S.finie), 'la fin passée arrive');
+    avant.forEach((c, i) => {
+      expect(cartes()[i]).toBe(c);
+    });
+    expect(cartes().map((c) => c.dataset.cible)).toEqual(await idsATraiter());
   });
 });
