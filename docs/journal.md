@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 (nuit) — Filtres de la 3D : une image trop longue (T180, cause non établie)
+
+- **Fait** : quand la mesure des filtres ou de la semaine échoue, l'annotation de la CI porte maintenant le détail de chaque répétition (âge de la vue prête, tâches et images longues, compilations WebGL, ce que la vue annonce de neuf). Rien ne change dans l'appli.
+- **Décidé** : pas de correction au hasard. Non reproduit : 160 bascules sous charge (86 ms au pire), 80 processeur ralenti ×4 (145 ms au pire, médiane 65), deux cœurs ou un seul (57 et 44 ms). La première bascule est souvent la plus lente.
+- **Bloquant** : la cause des 267 et 231 ms reste inconnue ; le prochain rouge la donnera. T162, qui ne touche pas la 3D, repasse la CI avec ce diagnostic : c'est sa seule relance permise. Piste non prouvée : une attente de la carte graphique logicielle (une image de 240 à 300 ms sans script a été vue pendant l'ouverture).
+
 ## 2026-12-26 (nuit) — Une question quand la quantité étonne (T162)
 
 - **Fait** : au pavé comme à la voix, une virgule oubliée ou un zéro de trop pose « c’est bien ça ? » (jamais un refus) ; le délai avant récolte passe d’abord, dans le même écran.
