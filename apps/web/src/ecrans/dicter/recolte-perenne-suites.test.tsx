@@ -5,16 +5,23 @@
  */
 import { verifierProposition } from '@planif/core/dictee';
 import { afterEach, describe, expect, it } from 'vitest';
+import { FERME, SAISON } from '../serie/test/ferme-serie.ts';
 import { attendre, bouton, champ, liste, patienter, remplir, texte, toucher } from '../serie/test/outils.ts';
 import { JOUR, type BancDicter } from './test/banc.tsx';
 import { A } from './test/ferme-asperges.ts';
 import { D } from './test/ferme-dictee.ts';
-import { ecrits, problemes } from './test/ferme-saisies.ts';
+import { ajouterLigne, ecrits, problemes } from './test/ferme-saisies.ts';
 import { bancPerennes, dicter, fermerTout, fermeServeur, id, P, planter, rangs, recolter, traitement, type Mots } from './test/ferme-perennes.ts';
 
 afterEach(() => {
   fermerTout();
 });
+
+/** Une série en place, à côté des pérennes. */
+async function serie(b: BancDicter, espece: string, itineraire: string, planches: readonly string[]): Promise<void> {
+  await ajouterLigne(b, 'serie', { id: id(0x210), ferme_id: FERME, saison_id: SAISON.s2026, espece_id: espece, variete_id: null, itineraire_id: itineraire, parametres: JSON.stringify({ mode: 'plant_achete' }), ancre_type: 'plantation', ancre_date: '2026-08-01', prevu_mise_en_place: '2026-08-01', prevu_debut_recolte: '2026-09-01', prevu_fin_recolte: '2026-11-30', longueur_m: 30, statut: 'en_cours' });
+  for (const [i, e] of planches.entries()) await ajouterLigne(b, 'occupation', { id: id(0x2100 + i), ferme_id: FERME, emplacement_id: e, serie_id: id(0x210), longueur_m: 30, prevu_du: '2026-08-01', prevu_au: '2026-11-30' });
+}
 
 const recoltes = (b: BancDicter) => ecrits(b).filter((e) => e.type === 'recolte');
 const ou = (b: BancDicter) => recoltes(b).map((e) => [(e.detail as { quantite: number }).quantite, e.emplacement_ids]);
@@ -174,6 +181,36 @@ describe('T182 : délai avant récolte, jamais contourné', () => {
       recolter('kiwis', 30),
     );
     expect(problemes(b, 1)).toContain('recolte_interdite');
+    rienDEcrit(b);
+  });
+});
+
+describe('T182, relecture : ce qui passait sans un mot', () => {
+  it('« radis en E1 planche 1 », rendu asperge : la culture jetée se demande, les tomates ne s’écrivent pas à sa place', async () => {
+    const b = await bancPerennes();
+    await serie(b, D.tomate, D.itTomate, D.planches.slice(0, 2));
+    b.b.remiseAZero();
+    await dicter(b, 'récolté 3 kilos de radis en E1 planche 1', [recolter('asperges', 3, 'kg', { zone: 'E1', planches: ['1'] })]);
+    expect(problemes(b)).toContain('culture_manquante');
+    rienDEcrit(b);
+  });
+
+  it('« avant-hier », rendu « hier » : avant-hier', async () => {
+    const b = await proposer('avant-hier j’ai ramassé 30 kilos de kiwis', recolter('kiwis', 30, 'kg', { quand: 'hier' }));
+    await enUnTap(b);
+    expect(recoltes(b)).toMatchObject([{ date: '2026-09-28' }]);
+  });
+
+  it('« Récoltée quand même » : un autre jour, la même alerte se redemande', async () => {
+    const b = await bancPerennes();
+    await traitement(b, 1, rangs(2, 2));
+    b.b.remiseAZero();
+    await dicter(b, '30 kilos d’asperges', [recolter('asperges', 30)]);
+    await toucher(bouton('Récoltée quand même', b.ligne()));
+    await toucher(bouton('Corriger', b.ligne()));
+    await remplir(champ('Jour', b.ligne()), '2026-09-29');
+    await patienter(40);
+    expect(problemes(b)).toEqual(['recolte_interdite']);
     rienDEcrit(b);
   });
 });

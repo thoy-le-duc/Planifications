@@ -1,0 +1,175 @@
+/**
+ * T182 — le banc d'altération des récoltes : des phrases réalistes, ce qu'un modèle juste rend, ce qui doit s'écrire
+ * (à la main), et toutes les réponses fausses qu'on en tire : culture, planche, rang, côté, nombre, zone, quantité,
+ * unité, jour, et culture avec son lieu. Le modèle n'est jamais appelé.
+ *
+ * La ferme : ./ferme-perennes.ts (asperges A-01 à A-08, fraises T2-P03 et serre 1, kiwis), une série de fraises en
+ * T2-P01, des tomates en E1 (P1, P2) et du radis (P4). Traités, sous délai : A-02, T2-P03, K-03.
+ */
+import { verifierProposition, type FermeDictee } from '@planif/core/dictee';
+import { FERME, SAISON, ZONE } from '../../serie/test/ferme-serie.ts';
+import { analyserTout, ligneDe, recompterRecoltes, type Ligne } from '../analyse.ts';
+import { lireDonnees, type DonneesDictee } from '../lecture.ts';
+import { dater, ecartsDe, preparerLignes } from '../traitement.ts';
+import { JOUR, type BancDicter } from './banc.tsx';
+import { A } from './ferme-asperges.ts';
+import { D } from './ferme-dictee.ts';
+import { ajouterLigne, S } from './ferme-saisies.ts';
+import { bancPerennes, fermeServeur, id, P, rangs, serieFraises, traitement, type Mots } from './ferme-perennes.ts';
+
+export interface PhraseRecolte {
+  readonly phrase: string;
+  readonly juste: readonly Mots[];
+  /** Ce qui s'écrit, une fois l'alerte « (délai) » lue ; null : la phrase juste demande un geste, et on sait pourquoi. */
+  readonly attendu: readonly string[];
+  readonly demande?: string;
+  /** Aucune pérenne n'est dite : relève de T183. */
+  readonly serie?: true;
+}
+
+const R = (espece: string, quantite: number, plus: Mots = {}): Mots => ({ type: 'recolter', espece, quantite, unite: 'kg', temps: 'passe', ...plus });
+const HIER = '2026-09-29';
+const T2 = { zone: 'Tunnel 2' };
+const A18 = 'A-01+A-02+A-03+A-04+A-05+A-06+A-07+A-08 (délai)';
+const K14 = 'K-01+K-02+K-03+K-04 (délai)';
+
+/** `CHAMP` : le nom de la zone des asperges. */
+export const PHRASES_RECOLTES: readonly PhraseRecolte[] = [
+  { phrase: 'j’ai ramassé 30 kilos d’asperges', juste: [R('asperges', 30)], attendu: [`30 kg asperges ${A18} ${JOUR}`] },
+  { phrase: 'hier j’ai ramassé 30 kilos d’asperges', juste: [R('asperges', 30, { decalageJours: -1 })], attendu: [`30 kg asperges ${A18} ${HIER}`] },
+  { phrase: 'avant-hier on a récolté 12 kilos de kiwis', juste: [R('kiwis', 12, { decalageJours: -2 })], attendu: [`12 kg kiwis ${K14} 2026-09-28`] },
+  { phrase: 'lundi j’ai cueilli 12 kilos de kiwis', juste: [R('kiwis', 12, { quand: 'lundi' })], attendu: [`12 kg kiwis ${K14} 2026-09-28`] },
+  { phrase: 'ramassé 5 kg d’asperges sur le rang 4', juste: [R('asperges', 5, { rangs: [4] })], attendu: [`5 kg asperges A-04 ${JOUR}`] },
+  { phrase: 'ramassé 5 kg d’asperges sur les rangs 2 et 3', juste: [R('asperges', 5, { rangs: [2, 3] })], attendu: [`5 kg asperges A-02+A-03 (délai) ${JOUR}`] },
+  { phrase: 'ramassé 5 kg d’asperges, rangs 4 à 6', juste: [R('asperges', 5, { rangs: [4, 5, 6] })], attendu: [`5 kg asperges A-04+A-05+A-06 ${JOUR}`] },
+  { phrase: 'ramassé 6 kg d’asperges sur les 3 rangs de droite', juste: [R('asperges', 6, { cote: 'droite', nombre: 3 })], attendu: [`6 kg asperges A-06+A-07+A-08 ${JOUR}`] },
+  { phrase: 'ramassé 6 kg d’asperges sur les 2 rangs de gauche', juste: [R('asperges', 6, { cote: 'gauche', nombre: 2 })], attendu: [`6 kg asperges A-01+A-02 (délai) ${JOUR}`] },
+  { phrase: 'cueilli 6 barquettes de fraises planche 3 du tunnel 2', juste: [R('fraises', 6, { unite: 'barquette', ...T2, planches: ['3'] })], attendu: [`6 barquette fraises T2-P03 (délai) ${JOUR}`] },
+  { phrase: 'cueilli 6 barquettes de fraises planche 1 du tunnel 2', juste: [R('fraises', 6, { unite: 'barquette', ...T2, planches: ['1'] })], attendu: [`6 barquette fraises-série T2-P01 ${JOUR}`] },
+  { phrase: '12 barquettes de fraises dans la serre 1', juste: [R('fraises', 12, { unite: 'barquette', zone: 'Serre 1' })], attendu: [`12 barquette fraises G-01+G-02 ${JOUR}`] },
+  { phrase: 'ce matin 3 kilos de fraises sur la gouttière 2 de la serre 1', juste: [R('fraises', 3, { zone: 'Serre 1', planches: ['2'], decalageJours: 0 })], attendu: [`3 kg fraises G-02 ${JOUR}`] },
+  { phrase: 'récolté 4 kilos de fraises sur les 2 gouttières de la serre 1', juste: [R('fraises', 4, { zone: 'Serre 1', nombre: 2 })], attendu: [`4 kg fraises G-01+G-02 ${JOUR}`] },
+  { phrase: 'j’ai récolté 40 kilos de kiwis au verger', juste: [R('kiwis', 40, { zone: 'Verger' })], attendu: [`40 kg kiwis ${K14} ${JOUR}`] },
+  { phrase: 'j’ai récolté 9 kilos de kiwis rang 1 du verger', juste: [R('kiwis', 9, { zone: 'Verger', rangs: [1] })], attendu: [`9 kg kiwis K-01 ${JOUR}`] },
+  { phrase: 'ramassé 7 kilos d’asperges sur le premier rang', juste: [R('asperges', 7, { rangs: [1] })], attendu: [`7 kg asperges A-01 ${JOUR}`] },
+  { phrase: 'j’ai coupé 8 kilos d’asperges rang 4', juste: [R('asperges', 8, { rangs: [4] })], attendu: [`8 kg asperges A-04 ${JOUR}`] },
+  { phrase: 'on a sorti 35 kilos d’asperges', juste: [R('asperges', 35)], attendu: [`35 kg asperges ${A18} ${JOUR}`] },
+  // Plusieurs récoltes.
+  { phrase: 'hier 20 kilos d’asperges et ce matin 25', juste: [R('asperges', 20, { decalageJours: -1 }), R('asperges', 25, { decalageJours: 0 })], attendu: [`20 kg asperges ${A18} ${HIER}`, `25 kg asperges ${A18} ${JOUR}`] },
+  { phrase: 'ramassé 5 kilos d’asperges sur le rang 1 et 3 kilos sur le rang 4', juste: [R('asperges', 5, { rangs: [1] }), R('asperges', 3, { rangs: [4] })], attendu: [`3 kg asperges A-04 ${JOUR}`, `5 kg asperges A-01 ${JOUR}`] },
+  { phrase: '5 kilos d’asperges sur le rang 4 et 7 kilos de kiwis', juste: [R('asperges', 5, { rangs: [4] }), R('kiwis', 7)], attendu: [`5 kg asperges A-04 ${JOUR}`, `7 kg kiwis ${K14} ${JOUR}`] },
+  { phrase: 'récolté 5 kilos de tomates planche 1 en E1 et 8 kilos d’asperges rang 3', juste: [R('tomates', 5, { zone: 'E1', planches: ['1'] }), R('asperges', 8, { rangs: [3] })], attendu: [`5 kg tomates P1 ${JOUR}`, `8 kg asperges A-03 ${JOUR}`] },
+  { phrase: 'récolté 3 kilos de tomates en E1 et 6 barquettes de fraises planche 1 du tunnel 2', juste: [R('tomates', 3, { zone: 'E1' }), R('fraises', 6, { unite: 'barquette', ...T2, planches: ['1'] })], attendu: [`3 kg tomates P1+P2 ${JOUR}`, `6 barquette fraises-série T2-P01 ${JOUR}`] },
+  // Avec un autre geste.
+  { phrase: 'ramassé 30 kilos d’asperges et arrosé la 12 pendant 20 minutes', juste: [R('asperges', 30), { type: 'irriguer', vanne: '12', duree: 20, temps: 'passe' }], attendu: [`30 kg asperges ${A18} ${JOUR}`, `irrigation ${JOUR}`] },
+  { phrase: 'désherbé les tomates de E1 et ramassé 5 kilos d’asperges sur le rang 4', juste: [{ type: 'fait', espece: 'tomates', zone: 'E1', tache: 'désherbage', temps: 'passe' }, R('asperges', 5, { rangs: [4] })], attendu: [`5 kg asperges A-04 ${JOUR}`, `intervention ${JOUR}`] },
+  { phrase: 'hier j’ai ramassé 12 kilos d’asperges sur le rang 1 et ce matin j’ai arraché le rang 1 d’asperges', juste: [R('asperges', 12, { rangs: [1], decalageJours: -1 }), { type: 'arracher', espece: 'asperges', rangs: [1], temps: 'passe', decalageJours: 0 }], attendu: [`12 kg asperges A-01 ${HIER}`, `arrachage A-01 ${JOUR}`] },
+  // Séries seules.
+  { serie: true, phrase: 'récolté 3 kilos de tomates en E1', juste: [R('tomates', 3, { zone: 'E1' })], attendu: [`3 kg tomates P1+P2 ${JOUR}`] },
+  { serie: true, phrase: 'récolté 3 kilos de tomates en E1 planche 1', juste: [R('tomates', 3, { zone: 'E1', planches: ['1'] })], attendu: [`3 kg tomates P1 ${JOUR}`] },
+  { serie: true, phrase: 'hier récolté 6 bottes de radis planche 4 de E1', juste: [R('radis', 6, { unite: 'botte', zone: 'E1', planches: ['4'], decalageJours: -1 })], attendu: [`6 botte radis P4 ${HIER}`] },
+  { serie: true, phrase: 'avant-hier 3 kilos de tomates en E1 planche 2', juste: [R('tomates', 3, { zone: 'E1', planches: ['2'], decalageJours: -2 })], attendu: [`3 kg tomates P2 2026-09-28`] },
+  { serie: true, phrase: 'récolté 4 kilos de tomates en E1 planche 1 et 6 bottes de radis planche 4', juste: [R('tomates', 4, { zone: 'E1', planches: ['1'] }), R('radis', 6, { unite: 'botte', zone: 'E1', planches: ['4'] })], attendu: [`4 kg tomates P1 ${JOUR}`, `6 botte radis P4 ${JOUR}`] },
+  { serie: true, phrase: 'récolté 5 kilos de tomates en E1 et arrosé la 12 pendant 20 minutes', juste: [R('tomates', 5, { zone: 'E1' }), { type: 'irriguer', vanne: '12', duree: 20, temps: 'passe' }], attendu: [`5 kg tomates P1+P2 ${JOUR}`, `irrigation ${JOUR}`] },
+];
+
+// ── Les réponses fausses ─────────────────────────────────────────────────────────────────────
+
+const ZONES = (champ: string) => [champ, 'Verger', 'Serre 1', 'Tunnel 2', 'E1'];
+const AILLEURS = { planches: null, rangs: null, cote: null, nombre: null, reste: null };
+const lieux = (champ: string): readonly Mots[] => [
+  { ...AILLEURS, zone: null },
+  ...ZONES(champ).map((zone) => ({ ...AILLEURS, zone })),
+  ...[1, 2, 3, 4].flatMap((n) => ZONES(champ).map((zone) => ({ ...AILLEURS, zone, planches: [String(n)] }))),
+  ...[1, 2, 4].map((n) => ({ ...AILLEURS, zone: null, rangs: [n] })),
+];
+
+function alterations(m: Mots, champ: string): readonly (readonly [string, Mots])[] {
+  const change = (nom: string, valeurs: readonly unknown[]): readonly (readonly [string, Mots])[] => valeurs.filter((v) => JSON.stringify(v ?? null) !== JSON.stringify(m[nom] ?? null)).map((v) => [`${nom} ${JSON.stringify(v)}`, { ...m, [nom]: v }]);
+  const q = Number(m.quantite);
+  const cultures = ['asperges', 'fraises', 'kiwis', 'tomates', 'radis', null];
+  return [
+    ...change('espece', cultures),
+    ...change('variete', ['Cœur de pigeon']),
+    ...change('planches', [null, ['1'], ['2'], ['3'], ['4'], ['1', '2'], ['1', '3']]),
+    ...change('rangs', [null, [1], [2], [3], [5], [1, 2], [2, 3, 4], [15]]),
+    ...change('zone', [null, ...ZONES(champ)]),
+    ...change('cote', [null]),
+    ...change('nombre', [null, 2, 5]),
+    ...change('reste', [true]),
+    ...[['droite', 2], ['gauche', 3], ['droite', 3], ['gauche', 2]].map(([cote, nombre]): readonly [string, Mots] => [`côté ${String(cote)} ${String(nombre)}`, { ...m, planches: null, rangs: null, cote, nombre }]),
+    ...change('quantite', [null, q * 10, q / 10, q + 1, 1, 2, 3, 4]),
+    ...change('unite', [null, 'kg', 'botte', 'piece', 'barquette']),
+    ...change('decalageJours', [null, 0, -1, -2, -7]).map(([n, x]) => [n, { ...x, quand: null }] as const),
+    ...change('quand', ['hier', 'avant-hier', 'lundi', 'ce matin']).map(([n, x]) => [n, { ...x, decalageJours: null }] as const),
+    ...cultures.flatMap((espece) => lieux(champ).map((l): readonly [string, Mots] => [`culture et lieu ${JSON.stringify({ espece, ...l })}`, { ...m, espece, ...l }])),
+  ].map(([nom, x]) => [nom, Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null && v !== undefined))]);
+}
+
+/** Toutes les réponses fausses d'une phrase : un geste de récolte altéré, ou oublié. */
+export const reponsesFausses = ({ juste }: PhraseRecolte, champ: string): readonly (readonly [string, readonly Mots[]])[] =>
+  juste.flatMap((m, i): readonly (readonly [string, readonly Mots[]])[] => [
+    ...(juste.length > 1 ? [[`geste ${String(i + 1)} oublié`, juste.filter((_, k) => k !== i)] as const] : []),
+    ...(m.type === 'recolter' ? alterations(m, champ).map(([nom, x]) => [`geste ${String(i + 1)} ${nom}`, juste.map((y, k) => (k === i ? x : y))] as const) : []),
+  ]);
+
+// ── Ce qui s'écrirait ────────────────────────────────────────────────────────────────────────
+
+const TOMATES = id(0x210);
+const RADIS = id(0x220);
+export class TableRecoltes {
+  readonly b: BancDicter;
+  private readonly d: DonneesDictee;
+  private readonly ferme: FermeDictee;
+  private constructor(b: BancDicter, d: DonneesDictee, ferme: FermeDictee) {
+    this.b = b;
+    this.d = d;
+    this.ferme = ferme;
+  }
+
+  static async creer(champ: string): Promise<TableRecoltes> {
+    const b = await bancPerennes();
+    const serie = async (sid: string, espece: string, itineraire: string, mode: string, planches: readonly string[]): Promise<void> => {
+      await ajouterLigne(b, 'serie', { id: sid, ferme_id: FERME, saison_id: SAISON.s2026, espece_id: espece, variete_id: null, itineraire_id: itineraire, parametres: JSON.stringify({ mode }), ancre_type: 'plantation', ancre_date: '2026-08-01', prevu_mise_en_place: '2026-08-01', prevu_debut_recolte: '2026-09-01', prevu_fin_recolte: '2026-11-30', longueur_m: 30, statut: 'en_cours' });
+      for (const [i, e] of planches.entries()) await ajouterLigne(b, 'occupation', { id: id(Number.parseInt(sid.slice(-4), 16) * 16 + i), ferme_id: FERME, emplacement_id: e, serie_id: sid, longueur_m: 30, prevu_du: '2026-08-01', prevu_au: '2026-11-30' });
+    };
+    await serieFraises(b);
+    await serie(TOMATES, D.tomate, D.itTomate, 'plant_achete', D.planches.slice(0, 2));
+    await serie(RADIS, D.radis, D.itRadis, 'semis_direct', D.planches.slice(3, 4));
+    await ajouterLigne(b, 'secteur_irrigation', { id: S.v12, ferme_id: FERME, numero_vanne: 12, nom: 'V12', debit_litres_heure: 1200 });
+    const t2p03 = fermeServeur().emplacements.find((e) => e.code === 'T2-P03')?.id ?? '';
+    await traitement(b, 1, rangs(2, 2));
+    await traitement(b, 2, [t2p03]);
+    await traitement(b, 3, [P.rangsKiwi[2]]);
+    await b.b.base.execute('UPDATE zone SET nom = ? WHERE id = ?', [champ, A.zone]);
+    const lue = fermeServeur();
+    const ferme = { ...lue, zones: lue.zones.map((z) => (z.id === A.zone ? { ...z, nom: champ } : z)) };
+    if (!ferme.zones.some((z) => z.id === ZONE.tunnel2)) throw new Error('tunnel 2 absent');
+    return new TableRecoltes(b, await lireDonnees(b.b.porte, FERME, JOUR, Array.from({ length: 12 }, (_, n) => `2026-09-${String(30 - n)}`)), ferme);
+  }
+
+  /** Comme l'écran, sans rien toucher, sauf « Récoltée quand même » : le délai est alors dit dans ce qui s'écrit. `pourquoi` : ce qui bloque. */
+  lire(phrase: string, modele: readonly Mots[]): { readonly ecrit: readonly string[] | null; readonly pourquoi: readonly string[] } {
+    const { d } = this;
+    const r = verifierProposition({ actions: modele }, this.ferme, { aujourdhui: JOUR, ici: null });
+    if (!r.ok) return { ecrit: null, pourquoi: ['hors schéma'] };
+    let cle = 0;
+    const arrivee: readonly Ligne[] = recompterRecoltes(d, preparerLignes(d, phrase, dater(r.actions, phrase, JOUR).map((a) => ligneDe(a, ++cle)), JOUR, () => ++cle), new Map(), JOUR);
+    const premieres = analyserTout({ d, aujourdhui: JOUR }, arrivee);
+    const lignes = arrivee.map((l, i) => ({ ...l, recolteAcceptee: premieres[i]?.interdite ?? null }));
+    const analyses = analyserTout({ d, aujourdhui: JOUR }, lignes);
+    const ecarts = ecartsDe(d, phrase, lignes, analyses.map((a) => a.traitement), { arrivee, questions: [], aujourdhui: JOUR });
+    const pourquoi = [...analyses.flatMap((a) => a.problemes), ...ecarts.map((e) => e.texte)];
+    if (pourquoi.length > 0) return { ecrit: null, pourquoi };
+    const codes = (ids: readonly string[]): string => d.plantables.planches.filter((p) => ids.includes(p.id)).map((p) => p.code).join('+');
+    const ecrit = analyses.flatMap((a, i) => {
+      const jour = lignes[i]?.date ?? '';
+      return a.ecritures.flatMap((e): readonly string[] => {
+        if (e.sorte === 'recolte') return [`${String(e.quantite)} ${e.unite} ${e.culture.espece.toLowerCase()}${e.culture.espece === 'Radis' ? '' : 's'}${e.culture.espece === 'Fraise' && e.culture.cible !== null ? '-série' : ''} ${codes(e.culture.emplacements.map((x) => x.id))}${e.note === null ? '' : ' (délai)'} ${jour}`];
+        if (e.sorte === 'arrachage') return [`arrachage ${codes(e.arrachages.flatMap((x) => x.emplacementIds))} ${jour}`];
+        return [`${e.sorte === 'terrain' ? e.saisie.type : e.sorte} ${jour}`];
+      });
+    });
+    return { ecrit: ecrit.sort(), pourquoi: [] };
+  }
+}
