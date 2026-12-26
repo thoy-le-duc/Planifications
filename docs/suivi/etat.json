@@ -1,18 +1,19 @@
 {
-  "maj": "26 décembre 2026, au matin (heure de Paris)",
-  "resume": "**25 décembre, soir et nuit, à ta demande** : tout se saisit à la voix, plusieurs gestes dans une phrase (T143b, T143d) ; **la place suit la vraie vie**, une planche arrachée est libre le jour même (T157), et « cultures finies, arrachage pas noté » se valide d'un coup (T174) ; **un dessin par culture** (T172) ; « Nouvelle série » ne se perd plus si tu fermes (T163) ; **« Autre culture »** permet de récolter tout ce qui est en place (T161) ; l'appli demande « c'est bien ça ? » quand une quantité étonne (T162) ; les récoltes d'asperges et de fraises gardent toujours leur culture (T178). **24 décembre, après-midi et nuit, à ta demande** : tes asperges s'enregistrent, à l'écran ou à la voix (« les 13 rangs à droite en 2019, le reste en 2022 ») (T142), se corrigent et s'arrachent (T154) ; tes fraises se voient en hauteur, et le rouge disparaît après une récolte notée (T146) ; un bouton déclare les planches hors-sol sans rien perdre (T152) ; **la voix répond** : « combien de mètres libres en E1 ? », « je peux récolter les tomates ? » (T143). **25 décembre** : « J'ai 300 plants », l'appli remplit les planches et montre ce qui reste (T144) ; rapprocher 100 cultures inconnues à l'import ne fige plus l'écran (T139) ; dans la 3D, « À prévoir » montre les planches marquées au-dessus du panneau et la barre de commandes n'est plus coupée sur ordinateur (T131). **Avant le 24 décembre** : tout est dans le journal, plus bas.",
+  "maj": "26 décembre 2026, en fin d'après-midi (heure de Paris)",
+  "resume": "**26 décembre** : **dicte tes récoltes** d'asperges, de fraises et de kiwis (T182) et **tes arrachages** (T183), avec une demande au moindre doute ; la récolte attendue, et « Récolté sur prévu » dans Ferme (T168) ; une culture dont la fin est passée se traite encore (T176). En cours : la récolte dictée des autres cultures (T183b), et l'écran Planches refait d'après tes maquettes (T164, autre session). **25 décembre, soir et nuit, à ta demande** : tout se saisit à la voix, plusieurs gestes dans une phrase (T143b, T143d) ; **la place suit la vraie vie**, une planche arrachée est libre le jour même (T157), et « cultures finies, arrachage pas noté » se valide d'un coup (T174) ; **un dessin par culture** (T172) ; « Nouvelle série » ne se perd plus si tu fermes (T163) ; **« Autre culture »** permet de récolter tout ce qui est en place (T161) ; l'appli demande « c'est bien ça ? » quand une quantité étonne (T162) ; les récoltes d'asperges et de fraises gardent toujours leur culture (T178). **24 décembre, après-midi et nuit, à ta demande** : tes asperges s'enregistrent, à l'écran ou à la voix (« les 13 rangs à droite en 2019, le reste en 2022 ») (T142), se corrigent et s'arrachent (T154) ; tes fraises se voient en hauteur, et le rouge disparaît après une récolte notée (T146) ; un bouton déclare les planches hors-sol sans rien perdre (T152) ; **la voix répond** : « combien de mètres libres en E1 ? », « je peux récolter les tomates ? » (T143). **25 décembre** : « J'ai 300 plants », l'appli remplit les planches et montre ce qui reste (T144) ; rapprocher 100 cultures inconnues à l'import ne fige plus l'écran (T139) ; dans la 3D, « À prévoir » montre les planches marquées au-dessus du panneau et la barre de commandes n'est plus coupée sur ordinateur (T131). **Avant le 24 décembre** : tout est dans le journal, plus bas.",
   "en_cours": {
-    "T176": "en cours",
-    "T182": "en revue",
-    "T180": "en cours"
+    "T183b": "en cours",
+    "T164": "en cours",
+    "T180": "en cours",
+    "T186": "en cours"
   },
   "attente": [
     "**Régler les sauvegardes** : aucune copie de tes données n'est faite pour l'instant. Étape 10 de docs/mise-en-ligne.md, c'est toi qui saisis les clés.",
     "**Ajouter `DEEPSEEK_API_KEY` dans Vercel** pour la dictée, si ce n'est pas fait (étape 11 du même guide).",
-    "**Donner ton avis sur les maquettes** de Planches et de « Nouvelle série » (T164, T165) : https://claude.ai/artifact/97f5q34GEgTXxZ2NkoJJiL",
     "**Dire oui ou non au rattrapage** des vraies dates de tout ton historique (T157b), une fois les sauvegardes en marche.",
     "**Regarder les dessins des cultures**, plus bas : lesquels ne ressemblent à rien ?",
-    "**Essayer à la voix** : dicte tes asperges, pose une question, note un traitement, et dis ce que l'appli a mal compris.",
+    "**Essayer à la vraie voix** : « ce matin j'ai ramassé 30 kilos d'asperges », « arraché le rang 1 d'asperges ». Les essais ont été faits avec des réponses simulées. Envoie-moi les phrases qui passent mal, telles que tu les as dites. Pour les tomates, salades et autres, relis bien la planche et la quantité avant de valider : la réparation est en cours.",
+    "**Le poids d'une caisse et d'une cagette** pour tes principales cultures, si tu comptes comme ça : l'appli ne connaît que les kilos, bottes, pièces et barquettes.",
     "**Me donner quelques chiffres** : longueur d'un pain et plants par pain ; combien de jours avant que les fraises rougissent après une cueillette (4 pour l'instant) ; après combien de jours sans cueillette une planche n'est plus « à récolter » (14 pour l'instant).",
     "**M'envoyer** une photo de chaque hangar et séchoir, et la marque ou la documentation de la station Nero (Q68).",
     "**Dire qui peut voir tes photos** de cultures, avant que je les ajoute (Q70), et les durées de tes travaux (Q69).",
@@ -20,6 +21,17 @@
     "**Questions plus anciennes** : Q61 (arrosage en direct), Q63 (ce qui t'empêche d'ouvrir l'appli chaque matin), Q64, Q65, Q62, Q60, Q52, Q53, Q56, Q57."
   ],
   "visuels": [
+    {
+      "titre": "Récolter et arracher à la voix",
+      "etat": "fait",
+      "images": [
+        "T182-une-plantation-360.png",
+        "T183-toute-la-plantation-360.png",
+        "T183-a-toucher-360.png"
+      ],
+      "alt": "Ferme fictive, au téléphone : 30 kilos d'asperges compris ; arrachage de toute la plantation annoncé, 8 rangs ; fiche où l'on touche les rangs quand l'appli doute.",
+      "texte": "T182 et T183, 26 décembre. Au moindre doute, l'appli demande. Ferme fictive."
+    },
     {
       "titre": "Un dessin par culture",
       "etat": "fait",

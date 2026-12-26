@@ -8,6 +8,12 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 - **Décidé** : un mot pas compris (« environ », « une douzaine », « jeté », des caisses) ne coche rien : on choisit la culture dans une liste, puis on relit. Asperges, fraises et kiwis gardent leur règle : une réponse fausse y bloque encore.
 - **Bloquant** : rien. Reste T183c (critique) : planter, semer et les gestes de serre. À essayer à la vraie voix.
 
+## 2026-12-26 — L'export fige l'écran un instant (T186, cause non établie)
+
+- **Fait** : le test de l'export en arrière-plan dit, quand il rougit, d'où vient la tâche longue (moment, avancement, scripts, rendu). Rien ne change dans l'appli.
+- **Décidé** : pas de correction au hasard. T168 n'ajoute pas de calcul au fil principal ; des tâches longues existaient avant lui. Borne de 50 ms inchangée.
+- **Bloquant** : T186 reste ouvert, ses deux critères aussi. Le prochain rouge en CI désignera la tâche.
+
 ## 2026-12-26 — Traiter : toute culture encore en terre se choisit (T176)
 
 - **Fait** : une culture dont la fin est passée sans arrachage noté se traite (« Fin prévue le 7 juin »), à la voix aussi ; le registre et le délai avant récolte s'écrivent comme d'habitude ; dessin de la culture sur chaque carte.
