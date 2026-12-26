@@ -27,8 +27,8 @@ export interface PhraseRecolte {
   readonly serie?: true;
   /** La phrase dit un arrachage : ses arrachages mal rendus relèvent de T183. */
   readonly arrachage?: true;
-  /** Récolte et geste de serre : seuls les jours et les gestes s'altèrent, le reste l'est déjà ailleurs. */
-  readonly serre?: true;
+  /** Deux gestes, chacun son jour : seuls les jours et les gestes s'altèrent, le reste l'est déjà ailleurs. */
+  readonly jours?: true;
 }
 
 const R = (espece: string, quantite: number, plus: Mots = {}): Mots => ({ type: 'recolter', espece, quantite, unite: 'kg', temps: 'passe', ...plus });
@@ -50,7 +50,7 @@ function avecLaSerre(serie: boolean): readonly PhraseRecolte[] {
     const cas = (phrase: string, recolteAvant: boolean, jourRecolte: number | null, jourGeste: number | null): PhraseRecolte => {
       const r = { ...recolte.mots, ...(jourRecolte === null ? {} : { decalageJours: jourRecolte }) };
       const a = { ...abri, ...(jourGeste === null ? {} : { decalageJours: jourGeste }) };
-      return { serre: true, phrase, juste: recolteAvant ? [r, a] : [a, r], attendu: [`${recolte.ecrit} ${jourRecolte === -1 ? HIER : JOUR}`, `etat_abri ${jourGeste === -1 ? HIER : JOUR}`] };
+      return { jours: true, phrase, juste: recolteAvant ? [r, a] : [a, r], attendu: [`${recolte.ecrit} ${jourRecolte === -1 ? HIER : JOUR}`, `etat_abri ${jourGeste === -1 ? HIER : JOUR}`] };
     };
     return [
       cas(`récolté ${recolte.dit} et ${la}`, true, null, null),
@@ -61,6 +61,23 @@ function avecLaSerre(serie: boolean): readonly PhraseRecolte[] {
       cas(`hier ${la} et ce matin récolté ${recolte.dit}`, false, 0, -1),
     ];
   });
+}
+
+/** Deux récoltes, un jour dit pour une seule : l'autre ne le prend pas ; l'appli demande. Chacun des verbes, dans les deux ordres. */
+function unSeulJour(): readonly PhraseRecolte[] {
+  const kiwis = R('kiwis', 9);
+  const asperges = R('asperges', 8, { rangs: [5] });
+  const tomates = R('tomates', 5, { zone: 'E1' });
+  const hier = (m: Mots): Mots => ({ ...m, decalageJours: -1 });
+  const demande = { jours: true as const, attendu: [], demande: 'un jour dit pour une seule des deux récoltes' };
+  return ['coupé', 'sorti', 'rentré', 'ramené', 'ramassé'].flatMap((verbe) => [
+    { phrase: `cueilli 9 kilos de kiwis, hier ${verbe} 8 kilos d’asperges rang 5`, juste: [kiwis, hier(asperges)], ...demande },
+    // En tête, le jour vaut pour toute la phrase.
+    { phrase: `hier ${verbe} 8 kilos d’asperges rang 5, cueilli 9 kilos de kiwis`, jours: true, juste: [hier(asperges), hier(kiwis)], attendu: [`8 kg asperges A-05 ${HIER}`, `9 kg kiwis ${K14} ${HIER}`] },
+    { phrase: `${verbe} 9 kilos de kiwis et récolté 8 kilos d’asperges rang 5 hier`, juste: [kiwis, hier(asperges)], ...demande },
+    { phrase: `récolté 5 kilos de tomates en E1, ${verbe} 9 kilos de kiwis hier`, juste: [tomates, hier(kiwis)], ...demande },
+    { phrase: `${verbe} 9 kilos de kiwis hier, récolté 5 kilos de tomates en E1`, juste: [hier(kiwis), tomates], ...demande },
+  ]);
 }
 
 export const PHRASES_RECOLTES: readonly PhraseRecolte[] = [
@@ -102,7 +119,9 @@ export const PHRASES_RECOLTES: readonly PhraseRecolte[] = [
   { phrase: '5 kilos d’asperges sur le rang 4 et 7 kilos de kiwis', juste: [R('asperges', 5, { rangs: [4] }), R('kiwis', 7)], attendu: [`5 kg asperges A-04 ${JOUR}`, `7 kg kiwis ${K14} ${JOUR}`] },
   { phrase: 'récolté 5 kilos de tomates planche 1 en E1 et 8 kilos d’asperges rang 3', juste: [R('tomates', 5, { zone: 'E1', planches: ['1'] }), R('asperges', 8, { rangs: [3] })], attendu: [`5 kg tomates P1 ${JOUR}`, `8 kg asperges A-03 ${JOUR}`] },
   { phrase: 'récolté 3 kilos de tomates en E1 et 6 barquettes de fraises planche 1 du tunnel 2', juste: [R('tomates', 3, { zone: 'E1' }), R('fraises', 6, { unite: 'barquette', ...T2, planches: ['1'] })], attendu: [`3 kg tomates P1+P2 ${JOUR}`, `6 barquette fraises-série T2-P01 ${JOUR}`] },
+  ...unSeulJour(),
   // Avec un autre geste.
+  { phrase: 'récolté 5 kilos de tomates en E1 puis arraché le rang 1 d’asperges', juste: [R('tomates', 5, { zone: 'E1' }), { type: 'arracher', espece: 'asperges', rangs: [1], temps: 'passe' }], attendu: [`5 kg tomates P1+P2 ${JOUR}`, `arrachage A-01 ${JOUR}`] },
   { phrase: 'ramassé 30 kilos d’asperges et arrosé la 12 pendant 20 minutes', juste: [R('asperges', 30), { type: 'irriguer', vanne: '12', duree: 20, temps: 'passe' }], attendu: [`30 kg asperges ${A18} ${JOUR}`, `irrigation ${JOUR}`] },
   { phrase: 'désherbé les tomates de E1 et ramassé 5 kilos d’asperges sur le rang 4', juste: [{ type: 'fait', espece: 'tomates', zone: 'E1', tache: 'désherbage', temps: 'passe' }, R('asperges', 5, { rangs: [4] })], attendu: [`5 kg asperges A-04 ${JOUR}`, `intervention ${JOUR}`] },
   { phrase: 'hier j’ai ramassé 12 kilos d’asperges sur le rang 1 et ce matin j’ai arraché le rang 1 d’asperges', juste: [R('asperges', 12, { rangs: [1], decalageJours: -1 }), { type: 'arracher', espece: 'asperges', rangs: [1], temps: 'passe', decalageJours: 0 }], attendu: [`12 kg asperges A-01 ${HIER}`, `arrachage A-01 ${JOUR}`] },
@@ -125,7 +144,7 @@ export const PHRASES_RECOLTES: readonly PhraseRecolte[] = [
   ...avecLaSerre(false),
   // Ce que l'appli ne note pas se dit, et ne prend pas la date de la récolte.
   ...['coupé l’eau', 'fermé l’eau', 'coupé la lumière', 'allumé la lumière', 'rentré le tracteur', 'sorti le tracteur', 'ramené les caisses', 'rentré le voile', 'sorti le voile'].flatMap((geste): readonly PhraseRecolte[] =>
-    [`ce matin récolté 5 kilos d’asperges rang 4 et hier ${geste}`, `hier ${geste} et ce matin récolté 5 kilos d’asperges rang 4`].map((phrase) => ({ phrase, serre: true, juste: [R('asperges', 5, { rangs: [4], decalageJours: 0 })], attendu: [], demande: 'un geste que l’appli ne note pas' })),
+    [`ce matin récolté 5 kilos d’asperges rang 4 et hier ${geste}`, `hier ${geste} et ce matin récolté 5 kilos d’asperges rang 4`].map((phrase) => ({ phrase, jours: true, juste: [R('asperges', 5, { rangs: [4], decalageJours: 0 })], attendu: [], demande: 'un geste que l’appli ne note pas' })),
   ),
   // Séries seules.
   ...avecLaSerre(true),
@@ -181,15 +200,15 @@ function alterations(m: Mots, champ: string): readonly (readonly [string, Mots])
 const AJOUTS: readonly Mots[] = [R('tomates', 3, { zone: 'E1' }), R('asperges', 5, { rangs: [5] }), R('kiwis', 30), R('fraises', 6, { unite: 'barquette', ...T2, planches: ['1'] })];
 
 /** Toutes les réponses fausses d'une phrase : un geste de récolte altéré, ajouté ou oublié. */
-export const reponsesFausses = ({ juste, serre }: PhraseRecolte, champ: string): readonly (readonly [string, readonly Mots[]])[] =>
+export const reponsesFausses = ({ juste, jours }: PhraseRecolte, champ: string): readonly (readonly [string, readonly Mots[]])[] =>
   [
     ...(juste.length === 2 && juste[0]?.decalageJours !== juste[1]?.decalageJours ? [['jours échangés', juste.map((m, i) => ({ ...m, decalageJours: juste[1 - i]?.decalageJours ?? null }))] as const] : []),
     ...juste.flatMap((m, i): readonly (readonly [string, readonly Mots[]])[] => [
     ...(juste.length > 1 ? [[`geste ${String(i + 1)} oublié`, juste.filter((_, k) => k !== i)] as const] : []),
-    ...(m.type === 'recolter' && serre !== true ? AJOUTS.map((x) => [`geste ajouté ${JSON.stringify(x)}`, [...juste, x]] as const) : []),
+    ...(m.type === 'recolter' && jours !== true ? AJOUTS.map((x) => [`geste ajouté ${JSON.stringify(x)}`, [...juste, x]] as const) : []),
     ...(m.type === 'abri' ? [null, 0, -1, -2].filter((x) => x !== (m.decalageJours ?? null)).map((x) => [`geste de serre décalé de ${String(x)}`, juste.map((y, k) => (k === i ? { ...y, decalageJours: x } : y))] as const) : []),
     ...(['recolter', 'arracher', 'fait'].includes(String(m.type)) ? autresGestes(m).map(([nom, x]) => [`geste ${String(i + 1)} ${nom}`, juste.map((y, k) => (k === i ? x : y))] as const) : []),
-    ...(m.type === 'recolter' || (m.type === 'arracher' && juste.length === 1) ? alterations(m, champ).filter(([nom]) => serre !== true || /^(?:decalageJours|quand) /.test(nom)).map(([nom, x]) => [`geste ${String(i + 1)} ${nom}`, juste.map((y, k) => (k === i ? x : y))] as const) : []),
+    ...(m.type === 'recolter' || (m.type === 'arracher' && juste.length === 1) ? alterations(m, champ).filter(([nom]) => jours !== true || /^(?:decalageJours|quand) /.test(nom)).map(([nom, x]) => [`geste ${String(i + 1)} ${nom}`, juste.map((y, k) => (k === i ? x : y))] as const) : []),
   ]),
   ];
 
