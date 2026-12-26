@@ -11,6 +11,9 @@
  * T69 : le délai ne bloque que les planches traitées. Une culture de plusieurs planches dont une
  * partie seulement est sous délai propose les « Planches récoltées » (toutes cochées) : l'alerte,
  * la confirmation et la récolte écrite suivent les planches cochées.
+ *
+ * T162 : une quantité étonnante (règle du cœur, lue à l'ouverture du pavé, jamais à « Valider »)
+ * demande « c'est bien ça ? » ; sous délai avant récolte, dans la même confirmation, après lui.
  */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { UniteRecolte } from '@planif/core';
@@ -20,6 +23,7 @@ import { codesEmplacements, dateCourte, nomCulture, nomFamilleDe, quantiteAvecUn
 import { useFocusDuDialogue } from './dialogue.ts';
 import { imageDeCulture } from '../../ui/cultures.ts';
 import { appuyer, quantiteDe, type Touche } from './pave.ts';
+import type { Juger } from './quantite.ts';
 
 /** Unités proposées, dans l'ordre du sélecteur, et leur libellé. */
 const UNITES: readonly { readonly id: UniteRecolte; readonly libelle: string }[] = [
@@ -42,6 +46,8 @@ export interface ProprietesRecolte {
   readonly surValider: (culture: CultureRecoltee, quantite: number, unite: UniteRecolte, note: string | null) => void;
   /** T52 : alerte de délai avant récolte de la culture (« Récolte interdite jusqu’au… »), ou null. */
   readonly interdiction?: (culture: CultureRecoltee) => string | null;
+  /** T162 : de quoi juger les quantités de cette culture. */
+  readonly lireQuantite?: (culture: CultureRecoltee) => Promise<Juger>;
   /**
    * T52 : présent tant que le suivi des délais n'est pas prêt : « Valider » l'attend (lecture des
    * traitements) avant d'écrire, puis demande la même confirmation qu'à l'habitude.
@@ -106,7 +112,7 @@ function uniteAffichee(quantite: number, u: UniteRecolte): string {
   return quantiteAvecUnite(quantite, u).replace(/^\S+ /, '');
 }
 
-export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace, surValider, surFermer, interdiction, verifierInterdiction, erreur = null, enAttente = false, occupe = false, texteOccupe = 'Saisies précédentes en cours d’enregistrement…' }: ProprietesRecolte) {
+export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace, surValider, surFermer, interdiction, verifierInterdiction, lireQuantite, erreur = null, enAttente = false, occupe = false, texteOccupe = 'Saisies précédentes en cours d’enregistrement…' }: ProprietesRecolte) {
   const [culture, setCulture] = useState<CultureRecoltee | null>(initiale);
   const [unite, setUnite] = useState<UniteRecolte>(initiale?.unite ?? 'kg');
   const [texte, setTexte] = useState('');
@@ -138,6 +144,34 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
   const alerte = recoltee === null ? null : (interdiction?.(recoltee) ?? (alerteLue?.culture === recoltee ? alerteLue.texte : null));
   /** T52 : confirmation de la récolte sous délai avant récolte, en attente de réponse. */
   const [aConfirmer, setAConfirmer] = useState(false);
+  /** T162 : la référence lue pour cette culture ; relue quand les saisies en file sont écrites. */
+  const [reference, setReference] = useState<{ readonly culture: CultureRecoltee; readonly juger: Juger } | null>(null);
+  useEffect(() => {
+    if (recoltee === null || occupe || lireQuantite === undefined) return undefined;
+    let actif = true;
+    lireQuantite(recoltee).then(
+      (juger) => {
+        if (actif) setReference({ culture: recoltee, juger });
+      },
+      (e: unknown) => {
+        // Illisible : la récolte s'écrit sans question.
+        console.error('Quantité : références illisibles', e);
+      },
+    );
+    return () => {
+      actif = false;
+    };
+  }, [recoltee, occupe, lireQuantite]);
+  const juger = reference !== null && reference.culture === recoltee ? reference.juger : null;
+  /** T162 : quantités déjà vues (« Corriger », « Oui ») : la même saisie ne se redemande pas. */
+  const [vues, setVues] = useState<ReadonlySet<string>>(() => new Set());
+  const cleSaisie = (q: number, u: UniteRecolte) => `${culture?.cibleId ?? ''}:${String(q)}:${u}`;
+  const demander = (j: Juger | null, q: number, u: UniteRecolte) => (j === null || q <= 0 || vues.has(cleSaisie(q, u)) ? null : j(q, u));
+  const etonnement = demander(juger, quantite, unite);
+  const fermerConfirmation = () => {
+    if (etonnement !== null) setVues((x) => new Set([...x, cleSaisie(quantite, unite)]));
+    setAConfirmer(false);
+  };
   const valider = () => {
     if (recoltee === null || quantite <= 0 || occupe || verification) return;
     if (alerte !== null) {
@@ -156,8 +190,9 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
       verifierInterdiction(c).then(
         (a) => {
           setVerification(false);
-          if (a === null) surValider(c, q, u, null);
-          else confirmer(a);
+          if (a !== null) confirmer(a);
+          else if (demander(juger, q, u) !== null) setAConfirmer(true);
+          else surValider(c, q, u, null);
         },
         (e: unknown) => {
           // Délai illisible : le maraîcher décide, averti (jamais une récolte écrite sans vérification).
@@ -168,13 +203,23 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
       );
       return;
     }
+    if (etonnement !== null) {
+      setAConfirmer(true);
+      return;
+    }
     surValider(recoltee, quantite, unite, null);
+  };
+  const ouiCEstCa = () => {
+    fermerConfirmation();
+    if (recoltee !== null && quantite > 0 && !occupe && alerte === null) surValider(recoltee, quantite, unite, null);
   };
   const recolterQuandMeme = () => {
     setAConfirmer(false);
     if (recoltee !== null && quantite > 0 && !occupe && alerte !== null) surValider(recoltee, quantite, unite, `Récolte confirmée malgré l’alerte : ${alerte}`);
   };
   const toucher = (t: Touche) => {
+    // La quantité change : la confirmation ouverte ne la concerne plus.
+    setAConfirmer(false);
     setTexte((x) => appuyer(x, t));
   };
 
@@ -220,6 +265,7 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
     const j = (i + pas + UNITES.length) % UNITES.length;
     const u = UNITES[j];
     if (u === undefined) return;
+    setAConfirmer(false);
     setUnite(u.id);
     radios.current[j]?.focus();
   }
@@ -235,6 +281,7 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
         role="dialog"
         aria-modal="true"
         aria-label={culture === null ? 'Récolte' : `Récolte : ${nomCulture(culture)}`}
+        data-quantite={juger === null ? undefined : 'lue'}
         data-saisie-en-cours="oui"
         className="auj-recolte"
         onKeyDown={surTouche}
@@ -297,6 +344,7 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
                       tabIndex={coche ? 0 : -1}
                       className="auj-unite"
                       onClick={() => {
+                        setAConfirmer(false);
                         setUnite(u.id);
                       }}
                       onKeyDown={(e) => {
@@ -373,23 +421,35 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
                 </span>
               )}
               <span className="auj-recolte-note">Enregistré sur le téléphone, envoyé dès que le réseau revient. Annulable 10 secondes.</span>
-              {aConfirmer && alerte !== null && (
+              {aConfirmer && (alerte !== null || etonnement !== null) && (
                 // Confirmation en un tap (comme ui/confirmation.tsx, sans l'importer dans ce morceau).
-                <div role="alertdialog" aria-label="Récolter quand même ?" className="auj-confirmation-dar">
-                  <strong>Récolter quand même ?</strong>
-                  <span>{alerte}. La récolte sera notée avec cet avertissement.</span>
-                  <button type="button" className="auj-valider" onClick={recolterQuandMeme}>
-                    Récolter quand même
+                // Une seule pour les deux questions : le délai d'abord, et lui seul donne le bouton.
+                <div role="alertdialog" aria-label={alerte !== null ? 'Récolter quand même ?' : 'Quantité à confirmer'} className="auj-confirmation-dar">
+                  {alerte !== null && (
+                    <>
+                      <strong>Récolter quand même ?</strong>
+                      <span>{alerte}. La récolte sera notée avec cet avertissement.</span>
+                    </>
+                  )}
+                  {etonnement !== null && (
+                    <div data-testid="quantite-etonnante" className="auj-question-quantite">
+                      <strong>{etonnement.question}</strong>
+                      <span>{etonnement.detail}</span>
+                    </div>
+                  )}
+                  <button type="button" className="auj-valider" disabled={occupe} onClick={alerte !== null ? recolterQuandMeme : ouiCEstCa}>
+                    {alerte !== null ? 'Récolter quand même' : 'Oui, c’est ça'}
                   </button>
-                  <button
-                    type="button"
-                    className="auj-confirmation-non"
-                    onClick={() => {
-                      setAConfirmer(false);
-                    }}
-                  >
-                    Ne pas récolter
-                  </button>
+                  {etonnement !== null && (
+                    <button type="button" className="auj-confirmation-non" onClick={fermerConfirmation}>
+                      Corriger
+                    </button>
+                  )}
+                  {alerte !== null && (
+                    <button type="button" className="auj-confirmation-non" onClick={() => { setAConfirmer(false); }}>
+                      Ne pas récolter
+                    </button>
+                  )}
                 </div>
               )}
             </div>

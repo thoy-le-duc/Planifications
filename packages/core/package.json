@@ -16,6 +16,7 @@
     "./dictee": "./src/dictee/index.ts",
     "./noms": "./src/dictee/noms.ts",
     "./outils": "./src/outils/index.ts",
+    "./perenne-de-recolte": "./src/outils/perenne-de-recolte.ts",
     "./catalogue-outils": "./src/outils/catalogue.ts",
     "./place-libre": "./src/planification/place-libre.ts",
     "./remplissage": "./src/planification/remplissage.ts",

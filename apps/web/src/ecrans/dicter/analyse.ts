@@ -6,12 +6,13 @@
  * Rien n'est noté « fait » sans certitude : il faut que la phrase le dise (temps passé) ou que
  * l'utilisateur réponde « C'est fait ». À venir : la série entre au plan, c'est tout.
  */
-import { debutCertain, ecartEnJours, periodeOccupation, type DateCalendaire, type EtapeRealisee, type Id, type Occupation, type UniteRecolte } from '@planif/core';
+import { debutCertain, ecartEnJours, periodeOccupation, type DateCalendaire, type EtapeRealisee, type Id, type Occupation, type QuantiteNotee, type UniteRecolte } from '@planif/core';
 import { noterPlants, type ManqueDensite } from '@planif/core/remplissage';
 import { cleNom, designes, estSaisie, lundiApres, porte, repartir, sorteGroupe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
 import { dateEnClair, libellePlantee, type GroupePlanches, type PrecisionDatePlantation } from '@planif/core/plantation';
 import { capitale, nomCulture, quantiteAvecUnite, type Culture, type TacheJour } from '../aujourdhui/calculs.ts';
 import { alerteRecolte } from '../aujourdhui/dar.ts';
+import type { Juger, QuestionPosee } from '../aujourdhui/quantite.ts';
 import {
   calculer,
   comparerNoms,
@@ -44,7 +45,7 @@ import type { SaisieEvenement } from '@planif/sync';
 import type { SaisieDuTraitement } from '../aujourdhui/traitement/donnees.ts';
 import type { EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
 
-export type ProblemeLigne = ProblemeDictee | 'avant_plantation' | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit' | 'densite_manquante' | 'plants_a_repartir' | 'plants_illisibles' | 'plants_sans_place' | 'aucune_place' | ProblemeTraitement | ProblemeTerrain;
+export type ProblemeLigne = ProblemeDictee | 'avant_plantation' | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'quantite_etonnante' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit' | 'densite_manquante' | 'plants_a_repartir' | 'plants_illisibles' | 'plants_sans_place' | 'aucune_place' | ProblemeTraitement | ProblemeTerrain;
 /** T143d : ce qui manque à une saisie de terrain. 'etat_depasse' : l'équipement a changé d'état depuis. */
 export type ProblemeTerrain = 'vanne_manquante' | 'vanne_inconnue' | 'duree_manquante' | 'recette_a_choisir' | 'volume_manquant' | 'equipement_manquant' | 'etat_manquant' | 'etat_depasse' | 'nature_manquante';
 /** T143b : ce qui manque à un traitement dicté ; demandé, jamais deviné. */
@@ -69,6 +70,8 @@ export interface Ligne {
   readonly cible: string | null;
   readonly itineraireId: string | null;
   readonly recolteAcceptee: boolean;
+  /** T162 : « Oui, c'est ça » déjà répondus (`EtonnementLigne.acceptation` : culture, jour, quantité, unité) ; le reste se demande. */
+  readonly quantitesVues: readonly string[];
   /** Réponse à « C'est fait ? » ; null tant qu'elle n'est pas donnée. */
   readonly reponse: 'fait' | 'pas_encore' | null;
   /** Semis en place ou en pépinière : dit, ou choisi. */
@@ -111,6 +114,7 @@ export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
   cible: null,
   itineraireId: null,
   recolteAcceptee: false,
+  quantitesVues: [],
   reponse: null,
   semis: action.semis == null ? null : action.semis === 'place' ? 'semis_direct' : 'plant_maison',
   seriePrevue: null,
@@ -212,6 +216,17 @@ export interface Choix {
   readonly libelle: string;
 }
 
+/** T162 : de quoi lire la référence d'une quantité (`lireQuantite`). */
+export interface ReferenceDemandee {
+  readonly cle: string;
+  readonly culture: Culture;
+  readonly date: string;
+}
+
+export interface EtonnementLigne extends QuestionPosee {
+  readonly acceptation: string;
+}
+
 export interface Analyse {
   readonly titre: string;
   /** « planté le 22/12 », « à semer le 12/04 (S15) », « désherbage fait le 22/12 ». */
@@ -232,6 +247,10 @@ export interface Analyse {
   readonly cibles: readonly Choix[];
   /** Ce que « Valider » écrira ; [] si rien n'est à écrire. */
   readonly ecritures: readonly Ecriture[];
+  /** T162 : la culture d'une ligne de récolte, à lire pour juger sa quantité. */
+  readonly recolte?: ReferenceDemandee;
+  /** T162 : la quantité étonne ; « Oui, c'est ça » tant qu'elle n'est pas acceptée. */
+  readonly etonnement?: EtonnementLigne | undefined;
   /** T143b : les champs d'un traitement. */
   readonly traitement?: TraitementMontre;
   /** T143d : les champs d'une saisie de terrain. */
@@ -326,6 +345,10 @@ export interface ContexteAnalyse {
   /** T143b : le catalogue e-phy, s'il est lu, et les réponses à « au total ou pour chaque culture ? ». */
   readonly ephy?: EtatCatalogue;
   readonly repartitions?: Repartitions;
+  /** T162 : les références lues, par `ReferenceDemandee.cle` ; absente : pas de question. */
+  readonly quantites?: ReadonlyMap<string, Juger> | undefined;
+  /** T162 : quantités que les lignes précédentes noteront déjà, par culture (posé par `analyserTout`). */
+  readonly dites?: ReadonlyMap<string, readonly QuantiteNotee[]>;
 }
 
 /** Après toute date : une plantation pérenne ne libère pas sa planche. */
@@ -367,6 +390,8 @@ interface Partie {
   readonly cibles?: readonly Choix[];
   readonly ecritures: readonly Ecriture[];
   readonly titre?: string;
+  readonly recolte?: ReferenceDemandee;
+  readonly etonnement?: EtonnementLigne | undefined;
   /** Semis : son mode, ou `true` tant qu'il n'est pas choisi ; null pour une plantation. */
   readonly semis?: ModeSemis | true | null;
   readonly modesSemis?: readonly ModeSemis[];
@@ -603,7 +628,7 @@ function lireDensite(t: TexteDensite): DensiteSaisie {
 
 const convient = (d: DonneesDictee, c: Culture, l: Ligne): boolean => (l.especeId === null || memeEspece(c, l.especeId, d.bib.especes.find((e) => e.id === l.especeId)?.nom ?? '')) && (l.varieteId === null || c.varieteId === null || c.varieteId === l.varieteId);
 
-function recolter({ d }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
+function recolter({ d, quantites, dites: avant }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
   if (planches.length === 0) return { problemes: [], ecritures: [] };
   // Sur chaque planche, la dernière culture mise en place avant la récolte.
   const trouvees = new Map<string, Culture>();
@@ -618,12 +643,21 @@ function recolter({ d }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLu
   // Seules les planches dites sont notées récoltées (et jugées pour le délai avant récolte).
   const dites = new Set(planches.map((p) => p.id));
   const culture = { ...entiere, emplacements: entiere.emplacements.filter((e) => dites.has(e.id)) };
+  // La voix ne vise qu'une série ou une campagne : sa référence ne dépend ni du jour ni des planches dites ; la question reste posée quand on les change.
+  const reference: ReferenceDemandee = { cle: culture.cibleId, culture, date: l.date };
   const interdite = alerteRecolte(d.traitements, culture.emplacements, l.date, culture.cibleId);
   const unite = l.unite ?? culture.unite;
+  // T162 : la question s'ajoute ; la quantité dite et son unité ne changent pas.
+  const posee = l.quantite === null ? null : (quantites?.get(reference.cle)?.(l.quantite, unite, avant?.get(culture.cibleId)) ?? null);
+  const acceptation = `${culture.cibleId}:${l.date}:${String(l.quantite)}:${unite}`;
+  const etonnement = posee === null || l.quantitesVues.includes(acceptation) ? undefined : { ...posee, acceptation };
   return {
+    recolte: reference,
+    etonnement,
     titre: l.quantite === null ? nomCulture(culture) : `${nomCulture(culture)} : ${quantiteAvecUnite(l.quantite, unite)}`,
     cibles: trouvees.size > 1 ? cibles : [],
-    problemes: interdite !== null && !l.recolteAcceptee ? ['recolte_interdite'] : [],
+    // Le délai avant récolte d'abord.
+    problemes: [...(interdite !== null && !l.recolteAcceptee ? ['recolte_interdite' as const] : []), ...(etonnement === undefined ? [] : ['quantite_etonnante' as const])],
     messages: interdite === null ? [] : [interdite],
     ecritures: l.quantite === null ? [] : [{ sorte: 'recolte', culture, quantite: l.quantite, unite, note: interdite }],
   };
@@ -901,6 +935,7 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
     itineraireId: partie.itineraireId ?? null,
     modesSemis: partie.modesSemis ?? [],
     cibles: partie.cibles ?? [],
+    ...(partie.recolte === undefined ? {} : { recolte: partie.recolte, etonnement: partie.etonnement }),
     remplissage: partie.remplissage,
     manqueDensite: partie.manqueDensite,
     aRepartir: partie.aRepartir,
@@ -939,18 +974,21 @@ export function analyserTout(ctx: ContexteAnalyse, lignes: readonly Ligne[]): re
   const reservees: Reservation[] = [];
   /** « Fait » déjà dits : numéro de la ligne qui les porte. */
   const dits = new Map<string, number>();
+  /** T162 : ce que les lignes précédentes noteront, par culture. */
+  const recoltees = new Map<string, QuantiteNotee[]>();
   // T143b : les traitements d'abord. Une quantité se partage entre plusieurs lignes, et une récolte de la même phrase voit leur délai.
   const doses = dosesDe(ctx, lignes);
   const lus = lignes.flatMap((l) => (l.action.type === 'traiter' ? [[l, analyserTraitement(ctx, l, lignes, doses)] as const] : []));
   const connus = lus.length === 0 ? ctx.d.traitements : avecTraitementsDictes(ctx.d.traitements, lus.flatMap(([, t]) => t.delai ?? []));
   const traitees = new Map(lus.map(([l, t]) => [l, traiter(ctx, l, t, connus)]));
-  const suite: ContexteAnalyse = lus.length === 0 ? ctx : { ...ctx, d: { ...ctx.d, traitements: connus } };
+  const suite: ContexteAnalyse = { ...ctx, dites: recoltees, ...(lus.length === 0 ? {} : { d: { ...ctx.d, traitements: connus } }) };
   return lignes.map((l, i) => {
     const a = traitees.get(l) ?? (l.terrain !== null ? saisir(suite, l, l.terrain, doses) : null) ?? analyser(suite, l, reservees);
     const faits = a.ecritures.flatMap((e) => cleDuFait(e, l.date));
     const premiere = faits.map((f) => dits.get(f)).find((n) => n !== undefined);
     if (premiere !== undefined) return { ...a, problemes: ['deja_dit'], messages: [`Déjà dit à la ligne ${String(premiere)} : retirez l’une des deux.`], ecritures: [] };
     for (const f of faits) dits.set(f, i + 1);
+    for (const e of a.ecritures) if (e.sorte === 'recolte') recoltees.set(e.culture.cibleId, [...(recoltees.get(e.culture.cibleId) ?? []), e]);
     for (const e of a.ecritures) {
       if (e.sorte === 'plantation') {
         const du = auPlusTard(l, ctx.aujourdhui);

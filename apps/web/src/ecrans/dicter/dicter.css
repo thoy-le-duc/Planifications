@@ -588,3 +588,17 @@
 .dicter-corrections:empty {
   display: none;
 }
+
+/* T162 : « 800 kg de carottes sur 30 m : c’est bien ça ? » */
+.dicter-question-quantite {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-s);
+}
+
+/* La question posée : ses deux réponses à 56 px, au champ avec des gants. */
+.dicter-bouton-fin.dicter-bouton-question,
+.dicter-ligne[data-problemes~='quantite_etonnante'] .dicter-ligne-actions button {
+  min-width: 56px;
+  min-height: 56px;
+}
