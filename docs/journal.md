@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 — L'export fige l'écran un instant (T186, cause non établie)
+
+- **Fait** : le test de l'export en arrière-plan dit, quand il rougit, d'où vient la tâche longue (moment, avancement, scripts, rendu). Rien ne change dans l'appli.
+- **Décidé** : pas de correction au hasard. T168 n'ajoute pas de calcul au fil principal ; des tâches longues existaient avant lui. Borne de 50 ms inchangée.
+- **Bloquant** : T186 reste ouvert, ses deux critères aussi. Le prochain rouge en CI désignera la tâche.
+
 ## 2026-12-26 (midi) — `main` rouge sur un test trop long (dictée)
 
 - **Fait** : dans `phrases-terrain.test.ts`, « un mot inconnu glissé » devient un cas par phrase ; mêmes 871 vérifications. Rien ne change dans l'appli.
