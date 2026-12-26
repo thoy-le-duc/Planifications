@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-25 (nuit) — Récolter toute culture en place (T161)
+
+- **Fait** : « Autre culture » au pavé de récolte (recherche par nom ou planche, dessins), même délai avant récolte planche par planche ; la période de récolte suit un retard de plantation jusqu'à sa fin ; voix et MCP comptent les récoltes des pérennes sans campagne.
+- **Décidé** : planter ou récolter tôt ne raccourcit pas la période ; une pérenne sans campagne s'écrit avec ses planches seules, et ce que les planches ne disent pas est dit « non reconnu », jamais « aucune récolte ».
+- **Bloquant** : rien. Suites : T176 (liste des traitements), T178 (serveur, historique et 3D pour les pérennes sans campagne, critique).
+
 ## 2026-12-25 (soir) — Un dessin par culture (T172)
 
 - **Fait** : 64 dessins originaux, 46 Kio en tout, disponibles hors ligne ; visibles dans la série, la plantation, les itinéraires et la récolte. Sans dessin propre : la fleur de la famille, puis une pousse. Une dizaine repris parce qu'ils se confondaient à 20 px (concombre et courgette surtout).

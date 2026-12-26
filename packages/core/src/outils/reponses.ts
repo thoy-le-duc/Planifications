@@ -236,10 +236,13 @@ function sommes(recoltes: readonly RecolteLue[]): string {
 /** T161 : récolte sans série ni campagne dont les planches ne disent pas l'espèce. */
 const inconnue = (l: LigneOutil): boolean => sansCulture(l) && texteOuNul(l.espece_id) === null;
 
+/** T161 : pour une variété demandée, une telle récolte de son espèce dont les planches ne disent pas la variété. */
+const sansVariete = (d: Demande, l: LigneOutil): boolean => sansCulture(l) && texteOuNul(l.variete_id) === null && d.culture?.especesDeVariete?.has(texte(l.espece_id)) === true;
+
 export function totalRecolte(d: Demande, donnees: DonneesOutils): ReponseOutil {
   const { plan } = donnees;
   const enVigueur = enVigueurDesTraitements((donnees.recoltes ?? []).map((l) => ({ ...maillonDeLigne(l), l }))).filter(
-    (r) => r.date >= d.periode.du && r.date <= d.periode.au && (inconnue(r.l) || (d.culture?.correspond(texteOuNul(r.l.espece_id), texteOuNul(r.l.variete_id)) ?? true)),
+    (r) => r.date >= d.periode.du && r.date <= d.periode.au && (inconnue(r.l) || sansVariete(d, r.l) || (d.culture?.correspond(texteOuNul(r.l.espece_id), texteOuNul(r.l.variete_id)) ?? true)),
   );
   const lues: RecolteLue[] = [];
   let illisibles = 0;
@@ -248,6 +251,7 @@ export function totalRecolte(d: Demande, donnees: DonneesOutils): ReponseOutil {
   const sansPlanche: RecolteLue[] = [];
   /** T161 : pour une culture demandée, peut-être la sienne : jamais passé sous silence. */
   const sansEspece: RecolteLue[] = [];
+  const varieteInconnue: (RecolteLue & { readonly espece: string })[] = [];
   const vises = d.lieu === null ? null : new Set<string>(d.lieu.emplacements.map((e) => e.id));
   for (const { date, l } of enVigueur) {
     const ou = listeTextes(l.emplacement_ids);
@@ -257,10 +261,16 @@ export function totalRecolte(d: Demande, donnees: DonneesOutils): ReponseOutil {
     const unite = texte(l.unite);
     if (quantite === null || !Number.isFinite(quantite) || !Object.hasOwn(UNITES, unite)) illisibles += 1;
     else if (inconnue(l) && d.culture !== null) sansEspece.push({ date, unite, quantite, culture: '' });
+    else if (sansVariete(d, l)) varieteInconnue.push({ date, unite, quantite, culture: '', espece: nomCulture(plan, texteOuNul(l.espece_id), null) });
     else dans.push({ date, unite, quantite, culture: inconnue(l) ? 'Sans culture reconnue' : nomCulture(plan, texteOuNul(l.espece_id), texteOuNul(l.variete_id)) });
   }
   const quoi = `${d.culture?.nom ?? 'Toutes cultures'}, ${d.lieu?.nom ?? 'toute la ferme'}, ${quandDit(d)}`;
-  const nonReconnu = sansEspece.length === 0 ? null : `${sommes(sansEspece)} notés sans culture reconnue`;
+  const [premiere] = varieteInconnue;
+  const nonReconnu =
+    [
+      ...(sansEspece.length === 0 ? [] : [`${sommes(sansEspece)} notés sans culture reconnue`]),
+      ...(premiere === undefined ? [] : [`${sommes(varieteInconnue)} de ${premiere.espece} notés sans variété reconnue`]),
+    ].join(', ') || null;
   const signaler = [
     ...(nonReconnu === null || lues.length === 0 ? [] : [`${nonReconnu} : pas dans ce total.`]),
     ...(aCheval.length === 0 ? [] : [`${sommes(aCheval)} en partie ailleurs : pas dans ce total.`]),

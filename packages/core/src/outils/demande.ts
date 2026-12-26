@@ -82,6 +82,8 @@ export interface Lieu {
 export interface CultureDite {
   readonly nom: string;
   readonly correspond: (especeId: string | null, varieteId: string | null) => boolean;
+  /** T161 : la phrase dit une variété : les espèces de cette variété. */
+  readonly especesDeVariete?: ReadonlySet<string>;
 }
 
 export interface Demande {
@@ -159,7 +161,8 @@ function cultureDite(dit: string, plan: PlanLu): CultureDite | string {
   if (choisies[0] === undefined) return `Je ne connais pas la culture « ${dit} ».`;
   if (new Set(choisies.map((v) => cleNom(v.complet))).size > 1) return `« ${dit} » peut être ${enumerer([...new Set(choisies.map((v) => v.complet))], 'ou')} : dites laquelle.`;
   const ids = new Set(choisies.map((v) => v.id));
-  return { nom: choisies[0].complet, correspond: (_, v) => v !== null && ids.has(v) };
+  const especesDeVariete = new Set([...ids].flatMap((v) => plan.varietes.get(v)?.especeId ?? []));
+  return { nom: choisies[0].complet, correspond: (_, v) => v !== null && ids.has(v), especesDeVariete };
 }
 
 /** Les mots d'une question, en planches, culture et jours ; ou la réponse qui dit ce qui n'est pas compris. */

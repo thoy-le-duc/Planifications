@@ -16,10 +16,10 @@
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : exemple de la règle 1 ; récolte 10 jours en avance ; fin dépassée ; pépinière et culture arrachée absentes ; pérenne hors campagne.
-- [ ] Une culture sous délai avant récolte, choisie par « Autre culture », montre la même alerte.
-- [ ] e2e au téléphone, hors ligne : « Autre culture », quantité, valider, annuler. Cibles d'au moins 56 px.
-- [ ] L'ouverture d'Aujourd'hui sur la grande ferme ne ralentit pas (bornes inchangées).
+- [x] Tests rouges d'abord : exemple de la règle 1 ; récolte 10 jours en avance ; fin dépassée ; pépinière et culture arrachée absentes ; pérenne hors campagne.
+- [x] Une culture sous délai avant récolte, choisie par « Autre culture », montre la même alerte.
+- [x] e2e au téléphone, hors ligne : « Autre culture », quantité, valider, annuler. Cibles d'au moins 56 px.
+- [x] L'ouverture d'Aujourd'hui sur la grande ferme ne ralentit pas (bornes inchangées).
 
 ## Hors périmètre
 

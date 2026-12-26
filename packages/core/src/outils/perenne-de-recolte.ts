@@ -3,6 +3,7 @@
  * pérenne en place sur ses planches ce jour-là. UNE règle pour la voix et MCP ; deux espèces
  * possibles ou aucune planche : rien n'est deviné.
  */
+import { ajouterJours, type DateCalendaire } from '../dates/index.ts';
 import { listeTextes, texte, texteOuNul, type LecteurOutils, type LigneOutil } from './donnees.ts';
 
 export interface CultureDeduite {
@@ -19,7 +20,8 @@ export function cultureDesPlanches(date: string, planches: readonly string[], oc
       texteOuNul(o.plantation_id) !== null &&
       vises.has(texte(o.emplacement_id).toLowerCase()) &&
       (texteOuNul(o.reel_du) ?? texte(o.prevu_du)) <= date &&
-      date < (texteOuNul(o.reel_au) ?? texte(o.prevu_au)),
+      // Jour de l'arrachage compris : récoltée le matin, arrachée le soir.
+      date <= (texteOuNul(o.reel_au) ?? texte(o.prevu_au)),
   );
   const especes = new Set(enPlace.map((o) => texteOuNul(o.espece_id)));
   const [especeId] = especes;
@@ -36,7 +38,8 @@ export async function completerRecoltes(recoltes: readonly LigneOutil[], lecteur
   const aDeduire = recoltes.filter((l) => sansCulture(l) && listeTextes(l.emplacement_ids).length > 0);
   if (aDeduire.length === 0) return recoltes;
   const dates = aDeduire.map((l) => texte(l.date)).sort();
-  const occupations = await lecteur.occupations({ emplacementIds: [...new Set(aDeduire.flatMap((l) => listeTextes(l.emplacement_ids)))], du: dates[0] ?? '', au: dates.at(-1) ?? null });
+  // La veille : une occupation finie le jour de la récolte doit être lue aussi.
+  const occupations = await lecteur.occupations({ emplacementIds: [...new Set(aDeduire.flatMap((l) => listeTextes(l.emplacement_ids)))], du: ajouterJours((dates[0] ?? '') as DateCalendaire, -1), au: dates.at(-1) ?? null });
   return recoltes.map((l) => {
     const c = sansCulture(l) ? cultureDesPlanches(texte(l.date), listeTextes(l.emplacement_ids), occupations) : null;
     return c === null ? l : { ...l, espece_id: c.especeId, variete_id: c.varieteId };
