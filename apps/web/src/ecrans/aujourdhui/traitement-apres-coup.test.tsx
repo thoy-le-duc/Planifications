@@ -83,6 +83,12 @@ async function calme(): Promise<void> {
   for (let k = 0; k < 20; k++) await attendre(() => true, '');
 }
 const avis = (quoi: string) => texte(conteneur.querySelector(`[data-testid="${quoi}"]`));
+const coche = (code: string) => [...conteneur.querySelectorAll('label')].find((l) => texte(l) === code)?.querySelector('input') ?? undefined;
+async function basculer(code: string): Promise<void> {
+  const c = coche(code);
+  if (c === undefined) throw new Error(`${code} absente`);
+  await toucher(c);
+}
 const traitements = () => base.lireDirect<{ date: string; serie_id: string | null; campagne_id: string | null; emplacement_ids: string }>("SELECT * FROM evenement WHERE type = 'traitement'");
 async function enregistrer(): Promise<void> {
   await remplir(champ('Dose', conteneur), '2');
@@ -156,6 +162,22 @@ describe('récolte déjà notée pendant le délai', () => {
     expect(lues[0]).toContain('e.date >= ? AND e.date < ?');
   });
 
+  it('tant que les récoltes se lisent, « Enregistrer » attend, et le dit', async () => {
+    let lacher: () => void = () => undefined;
+    const retenue = new Promise<void>((fini) => {
+      lacher = fini;
+    });
+    const lente: PorteDonnees = { ...porte, lire: async <T,>(sql: string, p?: readonly unknown[]) => { if (sql.includes("type = 'recolte' AND e.date >=")) await retenue; return porte.lire<T>(sql, p); } };
+    await recolte({ n: 10, date: '2026-07-12' });
+    await formulaire(SERIE.tomate, '2026-07-10', lente);
+    expect(bouton('Enregistrer', conteneur)).toHaveProperty('disabled', true);
+    expect(texte(conteneur)).toContain('Lecture des récoltes…');
+    lacher();
+    await attendre(() => avis('recolte-pendant-delai').includes('12/07'), 'l’avis');
+    expect(bouton('Enregistrer', conteneur)).toHaveProperty('disabled', false);
+    expect(texte(conteneur)).not.toContain('Lecture des récoltes…');
+  });
+
   it('lecture impossible : c’est dit, et on peut enregistrer', async () => {
     const cassee: PorteDonnees = { ...porte, lire: <T,>(sql: string, p?: readonly unknown[]) => (sql.includes("type = 'recolte' AND e.date >=") ? Promise.reject(new Error('illisible')) : porte.lire<T>(sql, p)) };
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -172,7 +194,7 @@ describe('une planche qui n’était pas en place ce jour-là', () => {
   const deuxieme = () =>
     inserer('occupation', { id: id(0x50), ferme_id: FERME, emplacement_id: EMPLACEMENT.t2p05, serie_id: SERIE.tomate, plantation_id: null, evenement_id: null, longueur_m: 30, nombre_places: null, position_m: 0, prevu_du: '2026-07-14', prevu_au: '2026-08-14', reel_du: null, reel_au: null, cree_le: C, modifie_le: C });
 
-  it('dite, pas écrite ; revenir au jour la rend, avec la surface tapée pour les deux', async () => {
+  it('dite, pas écrite ; revenir au jour la rend cochée ; la surface tapée n’est jamais remplacée', async () => {
     await deuxieme();
     await formulaire(SERIE.tomate);
     const surface = () => champ('Surface traitée (m²)', conteneur).value;
@@ -180,9 +202,12 @@ describe('une planche qui n’était pas en place ce jour-là', () => {
     await remplir(champ('Date', conteneur), '2026-07-10');
     await attendre(() => avis('planches-hors-date') !== '', 'dite');
     expect(avis('planches-hors-date')).toContain('T2-P05 pas en place à cette date, pas notée');
-    expect(surface()).not.toBe('40');
+    expect(surface()).toBe('40');
+    expect(avis('surface-gardee')).toBe('Surface : 40 m² gardés, 24 m² pour les planches cochées.');
     await remplir(champ('Date', conteneur), AUJOURDHUI);
-    await attendre(() => avis('planches-hors-date') === '' && surface() === '40', 'revenue');
+    await attendre(() => avis('planches-hors-date') === '' && avis('surface-gardee') === '', 'revenue');
+    expect(coche('T2-P05')?.checked).toBe(true);
+    expect(surface()).toBe('40');
     await remplir(champ('Date', conteneur), '2026-07-10');
     await attendre(() => avis('planches-hors-date') !== '', 'dite de nouveau');
     await enregistrer();
@@ -192,12 +217,133 @@ describe('une planche qui n’était pas en place ce jour-là', () => {
   it('décochée avant de changer de jour : rien à en dire', async () => {
     await deuxieme();
     await formulaire(SERIE.tomate);
-    const p05 = [...conteneur.querySelectorAll('label')].find((l) => texte(l) === 'T2-P05')?.querySelector('input');
-    if (p05 == null) throw new Error('T2-P05 absente');
-    await toucher(p05);
+    await basculer('T2-P05');
     await remplir(champ('Date', conteneur), '2026-07-10');
     await calme();
     expect(avis('planches-hors-date')).toBe('');
+    await remplir(champ('Date', conteneur), AUJOURDHUI);
+    await calme();
+    // Décochée par le maraîcher : elle le reste.
+    expect(coche('T2-P05')?.checked).toBe(false);
+  });
+
+  it('seconde lecture en échec : une planche qui manque n’a pas pu être lue, on ne dit pas qu’elle n’était pas en place', async () => {
+    // T2-P05 est à la fin passée : lue après les autres.
+    await inserer('occupation', { id: id(0x51), ferme_id: FERME, emplacement_id: EMPLACEMENT.t2p05, serie_id: SERIE.tomate, plantation_id: null, evenement_id: null, longueur_m: 30, nombre_places: null, position_m: 0, prevu_du: '2026-05-01', prevu_au: '2026-07-10', reel_du: null, reel_au: null, cree_le: C, modifie_le: C });
+    let casser = false;
+    const fragile: PorteDonnees = { ...porte, lire: <T,>(sql: string, p?: readonly unknown[]) => (casser && sql.includes('FROM evenement') && sql.includes('serie_id IN') ? Promise.reject(new Error('illisible')) : porte.lire<T>(sql, p)) };
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await formulaire(SERIE.tomate, AUJOURDHUI, fragile);
+    expect(coche('T2-P05')?.checked).toBe(true);
+    casser = true;
+    await remplir(champ('Date', conteneur), '2026-07-12');
+    await attendre(() => avis('planches-hors-date') !== '', 'dite');
+    expect(avis('planches-hors-date')).toContain('T2-P05 n’a pas pu être lue');
+    expect(avis('planches-hors-date')).not.toContain('pas en place');
+    casser = false;
+    await toucher(bouton('Réessayer', conteneur));
+    // Déjà cochée le premier jour : elle revient cochée.
+    await attendre(() => coche('T2-P05')?.checked === true, 'relue');
+    expect(avis('planches-hors-date')).toBe('');
+    vi.restoreAllMocks();
+  });
+});
+
+describe('une planche de plus au jour choisi', () => {
+  /** Tomate en T2-P07 et T2-P05 ; T2-P05 arrachée le 14 juillet. */
+  const arrachee = () =>
+    inserer('occupation', { id: id(0x52), ferme_id: FERME, emplacement_id: EMPLACEMENT.t2p05, serie_id: SERIE.tomate, plantation_id: null, evenement_id: null, longueur_m: 30, nombre_places: null, position_m: 0, prevu_du: '2026-04-16', prevu_au: '2026-08-14', reel_du: null, reel_au: '2026-07-14', cree_le: C, modifie_le: C });
+  const AVIS = 'T2-P05 était aussi en place ce jour-là. Cochez-la si elle a été traitée.';
+
+  it('arrive décochée, et c’est dit ; la surface tapée reste ; le registre n’écrit que ce qui était coché', async () => {
+    await arrachee();
+    await formulaire(SERIE.tomate);
+    expect(coche('T2-P05')).toBeUndefined();
+    await remplir(champ('Surface traitée (m²)', conteneur), '12');
+    await remplir(champ('Date', conteneur), '2026-07-12');
+    await attendre(() => avis('planches-en-plus') !== '', 'dit');
+    expect(avis('planches-en-plus')).toContain(AVIS);
+    expect(coche('T2-P05')?.checked).toBe(false);
+    expect(champ('Surface traitée (m²)', conteneur).value).toBe('12');
+    expect(avis('surface-gardee')).toBe('');
+    await enregistrer();
+    const [t] = base.lireDirect<{ emplacement_ids: string; detail: string }>("SELECT * FROM evenement WHERE type = 'traitement'");
+    expect(JSON.parse(t?.emplacement_ids ?? '')).toEqual([EMPLACEMENT.t2p07]);
+    expect(JSON.parse(t?.detail ?? '')).toMatchObject({ surfaceTraiteeM2: 12 });
+  });
+
+  it('cochée ensuite : écrite, l’avis part, la surface tapée est gardée et l’écart dit', async () => {
+    await arrachee();
+    await formulaire(SERIE.tomate);
+    await remplir(champ('Surface traitée (m²)', conteneur), '12');
+    await remplir(champ('Date', conteneur), '2026-07-12');
+    await attendre(() => avis('planches-en-plus') !== '', 'dit');
+    await basculer('T2-P05');
+    expect(avis('planches-en-plus')).toBe('');
+    expect(champ('Surface traitée (m²)', conteneur).value).toBe('12');
+    expect(avis('surface-gardee')).toBe('Surface : 12 m² gardés, 48 m² pour les planches cochées.');
+    // Retapée pour ces planches : plus rien à dire.
+    await remplir(champ('Surface traitée (m²)', conteneur), '30');
+    expect(avis('surface-gardee')).toBe('');
+    await enregistrer();
+    expect(traitements().map((t) => JSON.parse(t.emplacement_ids) as unknown)).toEqual([[EMPLACEMENT.t2p05, EMPLACEMENT.t2p07]]);
+  });
+
+  it('surface pas tapée : celle des planches cochées', async () => {
+    await arrachee();
+    await formulaire(SERIE.tomate, '2026-07-12');
+    await attendre(() => avis('planches-en-plus') !== '', 'dit');
+    expect(champ('Surface traitée (m²)', conteneur).value).toBe('24');
+  });
+
+  it('lue par « Réessayer » à un autre jour que celui du choix : décochée aussi', async () => {
+    await inserer('occupation', { id: id(0x53), ferme_id: FERME, emplacement_id: EMPLACEMENT.t2p05, serie_id: SERIE.tomate, plantation_id: null, evenement_id: null, longueur_m: 30, nombre_places: null, position_m: 0, prevu_du: '2026-04-16', prevu_au: '2026-07-10', reel_du: null, reel_au: null, cree_le: C, modifie_le: C });
+    let casser = false;
+    let avecP05 = false;
+    // Le 15, T2-P05 ne se lit pas ; le 12, sa lecture échoue, puis réussit.
+    const fragile: PorteDonnees = {
+      ...porte,
+      lire: async <T,>(sql: string, p?: readonly unknown[]) => {
+        if (casser && sql.includes('FROM evenement') && sql.includes('serie_id IN')) throw new Error('illisible');
+        const l = await porte.lire<T>(sql, p);
+        return avecP05 || !sql.includes('AS planche') ? l : l.filter((x) => (x as { readonly code?: string }).code !== 'T2-P05');
+      },
+    };
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await formulaire(SERIE.tomate, AUJOURDHUI, fragile);
+    expect(coche('T2-P05')).toBeUndefined();
+    casser = true;
+    avecP05 = true;
+    await remplir(champ('Date', conteneur), '2026-07-12');
+    await attendre(() => texte(conteneur).includes('des planches peuvent manquer'), 'échec dit');
+    casser = false;
+    await toucher(bouton('Réessayer', conteneur));
+    await attendre(() => coche('T2-P05') !== undefined, 'relue');
+    expect(coche('T2-P05')?.checked).toBe(false);
+    expect(avis('planches-en-plus')).toContain(AVIS);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('« Autre jour » tapé au clavier', () => {
+  async function liste_(): Promise<HTMLInputElement> {
+    await act(async () => {
+      racine.render(<SaisieTraitement porte={porte} fermeId={FERME} aujourdhui={AUJOURDHUI} surFermer={() => undefined} />);
+      await Promise.resolve();
+    });
+    await attendre(() => carte(SERIE.tomate) !== null, 'la liste');
+    return champ('Autre jour', conteneur);
+  }
+
+  it('une date à venir : refusée, et c’est dit ; la frappe reste visible ; une bonne date efface le message', async () => {
+    const c = await liste_();
+    await remplir(c, '2026-07-16');
+    expect(avis('jour-refuse')).toBe('Le 16/07 est à venir : un traitement se note une fois fait.');
+    expect(c.value).toBe('2026-07-16');
+    expect(bouton('Aujourd’hui', conteneur).getAttribute('aria-pressed')).toBe('true');
+    await remplir(c, '2026-07-10');
+    expect(avis('jour-refuse')).toBe('');
+    expect(bouton('Aujourd’hui', conteneur).getAttribute('aria-pressed')).toBe('false');
   });
 });
 
