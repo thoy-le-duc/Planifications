@@ -84,7 +84,10 @@ export function PlanteesRetirees({ porte, fermeId, aujourdhui, surNote }: Propri
         {c.reprises.slice(0, 2).map((r) => (
           <Fragment key={`${r.code}|${r.par}`}>
             {' '}
-            <Codes codes={[r.code]} /> {r.aPartirDu === null ? `porte maintenant : ${r.par}` : `est prévue pour : ${r.par} à partir du ${r.aPartirDu}`}.
+            <Codes codes={[r.code]} /> {r.aPartirDu === null ? 'porte ' : 'est prévue '}
+            {/* Le deux-points ne commence jamais une ligne. */}
+            <span className="plan-insecable">{r.aPartirDu === null ? 'maintenant :' : 'pour :'}</span> {r.par}
+            {r.aPartirDu !== null && ` à partir du ${r.aPartirDu}`}.
           </Fragment>
         ))}
         {c.reprises.length > 2 && ` Et ${String(c.reprises.length - 2)} autres planches reprises.`}

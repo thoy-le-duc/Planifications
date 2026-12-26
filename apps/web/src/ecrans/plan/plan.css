@@ -340,7 +340,8 @@
   line-height: 1.25;
 }
 
-.plan-retiree .plan-code {
+.plan-retiree .plan-code,
+.plan-insecable {
   white-space: nowrap;
 }
 
