@@ -702,6 +702,7 @@ function annoncesRecolte({ recolte, action, ...l }: Ligne): readonly string[] {
 export const quantiteDictee = (q: number, unite: UniteRecolte | null): string => (unite === null ? String(q).replace('.', ',') : quantiteAvecUnite(q, unite));
 
 function recolter({ d, aujourdhui, quantites, dites: avant, arrachees }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
+  if (l.recolte?.lieu === 'a_choisir' && l.recolte.cultureDAbord === true && l.especeId === null) return { problemes: ['culture_manquante'], perenne: [], ecritures: [] };
   const lues = recoltables(d, l, aujourdhui, arrachees);
   if (lues.enLecture) return { problemes: ['cultures_en_lecture'], ecritures: [] };
   // T183b : une série à choisir se présente comme une pérenne.

@@ -11,7 +11,16 @@
 3. **Mesurer d'abord** : un banc de phrases pour planter et semer, avec les mêmes altérations que `test/table-recoltes-series.ts`, et leur ligne au comparateur.
 4. Le nombre de plants, la pépinière et « à venir » gardent leurs questions d'aujourd'hui (T144).
 
+## À corriger en premier
+
+- **« Arrosé la vanne vingt et un » est lu vanne 20** (faux, déjà sur `main`) : une vanne dite en mots se lit avec la grammaire des nombres (`packages/core/src/dictee/nombres.ts`), ou se demande.
+
 ## À reprendre de T183b
+
+- **« Jules a récolté 5 kilos »** se demande. Les salariés notent aussi : reconnaître les prénoms de l'équipe de la ferme.
+- **« 1 200 kilos »** et **« un kilo cinq »** se demandent : justes, mais lisibles de deux façons aujourd'hui.
+- **« 100 200 litres par hectare »** est lu 100 200, dans un traitement.
+- **Deux récoltes dont une seule est datée** (« 5 kilos de tomates hier et 3 kilos de carottes ») : le jour de l'autre se demande ; à revoir selon l'usage.
 
 - **Deux gestes de serre, un seul jour dit** : « fermé les portes de la serre E et hier coupé le chauffage de la serre E » met les deux à la même date.
 - **« Arraché 5 kilos de carottes au jardin »** est une récolte : l'appli demande encore.

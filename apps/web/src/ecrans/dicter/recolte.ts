@@ -32,6 +32,8 @@ export interface RecolteLigne {
   readonly texte: string;
   /** T183b : chaque mot de la récolte a son sens. */
   readonly comprise?: boolean;
+  /** T183b : rien ne dit la culture ni l'endroit : la culture d'abord, pas la liste de toute la ferme. */
+  readonly cultureDAbord?: boolean;
   /** T183b : où chercher la culture à choisir. */
   readonly parmi?: readonly string[];
   /** T183b : l'écart avec l'assistant, ou ce que la fiche demande ; tu dès que la ligne ne suit plus la phrase. */

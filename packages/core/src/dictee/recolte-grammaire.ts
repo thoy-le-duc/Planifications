@@ -24,6 +24,12 @@ import type { UniteDictee } from './types.ts';
 const QUALIFICATIFS: Readonly<Record<string, readonly string[]>> = { haricot: ['vert', 'verts'], tomate: ['cerise', 'cerises', 'grappe', 'ancienne', 'anciennes'], carotte: ['nouvelle', 'nouvelles'] };
 /** Ce qui se dit « salade » : l'une pour l'autre, quand une seule est en place. */
 export const SALADES: readonly string[] = ['Salade', 'Laitue', 'Batavia', 'Feuille de chêne'];
+const NOMS_DE_SALADES = /^(?:salade|laitue|batavia|chene|scarole|frisee?|chicoree|romaine|sucrine|iceberg|mache|roquette|mesclun)$/;
+const PAS_DES_SALADES = /^(?:artichaut|topinambour|salsifi|tournesol)$/;
+/** Le nom dit une salade : « Laitue pommée », « Chicorée frisée ». */
+export const nomDeSalade = (nom: string): boolean => motsDe(nom).map(lemme).some((m) => NOMS_DE_SALADES.test(m));
+/** Peut se dire « salade » : par son nom, ou par sa famille, sauf ce qui n'en est clairement pas une. */
+export const peutEtreSalade = (nom: string, famille: string): boolean => nomDeSalade(nom) || (/^(?:asteracees|composees)$/.test(motsDe(famille)[0] ?? '') && !motsDe(nom).map(lemme).some((m) => PAS_DES_SALADES.test(m)));
 
 /** Les qualificatifs qui ne disent rien de plus ici : aucun nom de la ferme (`portes`) ne les porte. */
 export function qualificatifsLibres(portes: readonly string[]): ReadonlySet<string> {

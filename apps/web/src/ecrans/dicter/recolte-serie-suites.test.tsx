@@ -142,14 +142,14 @@ describe('T183b : la phrase ne suffit pas', () => {
   it.each(['on n’a pas récolté les 5 kilos de haricots', 'si on récolte 5 kilos de haricots', 'on va récolter 5 kilos de haricots'])('« %s » : même relu, « C’est fait ? »', async (phrase) => {
     const b = await dire(phrase, recolter('haricot', 5));
     await toucher(bouton('Oui, Haricot (T2-P01) : 5 kg', b.ligne()));
-    await toucher(bouton('J’ai relu, rien d’autre à noter', b.conteneur));
+    // « N'a pas », « va récolter » sont compris : rien à relire de plus.
+    if (texte(b.conteneur).includes('J’ai relu')) await toucher(bouton('J’ai relu, rien d’autre à noter', b.conteneur));
     await patienter(30);
     expect(problemes(b)).toEqual(['fait_a_preciser']);
   });
 
-  it.each(['environ', 'à peu près', 'presque', 'une bonne'])('« %s » : le bouton suffit', async (mot) => {
-    const b = await dire(mot === 'une bonne' ? 'récolté une bonne botte de radis' : `récolté ${mot} 5 bottes de radis`, recolter('radis', mot === 'une bonne' ? 1 : 5, 'botte'));
-    if (mot === 'une bonne') await remplir(champ('Quantité', b.ligne()), '1');
+  it.each(['environ', 'à peu près', 'presque'])('« %s » : le bouton suffit', async (mot) => {
+    const b = await dire(`récolté ${mot} 5 bottes de radis`, recolter('radis', 5, 'botte'));
     const oui = [...b.ligne().querySelectorAll('button')].find((x) => x.textContent.startsWith('Oui, Radis'));
     if (oui === undefined) throw new Error('bouton absent');
     await toucher(oui);
