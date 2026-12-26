@@ -7,6 +7,11 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 - **Fait** : « j'ai ramassé 30 kilos d'asperges » se note à la voix en un tap, comme au pavé : mêmes planches, même stock, même délai avant récolte, même « Annuler ». Deux champs d'asperges : l'appli demande lequel. « Les 3 rangs de droite » se comptent parmi les rangs plantés.
 - **Décidé** : une planche, une culture, une quantité ou une unité que la phrase ne dit pas n'est jamais gardée. « Récoltée quand même » ne vaut que pour l'alerte affichée : autre culture, autre jour ou nouveau traitement, elle se redemande.
 - **Bloquant** : rien. Même trou trouvé pour les séries, pas corrigé ici : « 3 kilos de tomates planche 1 » peut s'écrire sur la planche 2 si l'assistant se trompe (T183, critique). À essayer à la vraie voix. Un banc de 11 000 réponses fausses garde ces règles : aucune erreur muette avec une pérenne, 80 encore sur les séries seules.
+## 2026-12-26 — Récolte attendue, et récolté sur prévu (T168)
+
+- **Fait** : la récolte attendue se lit pendant la saisie d'une série ; le rendement se règle dans l'itinéraire ; « 580 kg sur environ 450 kg » dans la fiche d'une série et par culture (Ferme, « Récolté sur prévu ») ; export `recolte-par-serie.csv` ; en fin de culture, « Garder 3,9 kg/m ? » sur accord et annulable.
+- **Décidé** : rendement inconnu, rien d'inventé ; unités jamais additionnées ; la bibliothèque n'est jamais modifiée (copie « (ma ferme) », proposée d'abord à la saisie).
+- **Bloquant** : rien. À vérifier sur un vrai téléphone ; la bibliothèque ne donne que des kg, à ajuster pour les bottes et les pièces.
 
 ## 2026-12-26 (nuit) — Récoltes de pérennes sans campagne (T178)
 
