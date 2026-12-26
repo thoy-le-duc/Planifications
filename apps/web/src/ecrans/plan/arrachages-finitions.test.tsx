@@ -474,7 +474,7 @@ describe('T174, relecture : « Rétablir la culture »', () => {
     await retirer();
     arriver(PLANTATION, SERIE_LAITUE, [P1, P2]);
     await chou();
-    b.base.recevoir(`UPDATE occupation SET emplacement_id = ?, prevu_du = '2027-06-15', prevu_au = '2027-09-30' WHERE id = ?`, [P1, OCC_CHOU]);
+    b.base.recevoir(`UPDATE occupation SET supprime_le = NULL, emplacement_id = ?, prevu_du = '2027-06-15', prevu_au = '2027-09-30' WHERE id = ?`, [P1, OCC_CHOU]);
     await rendre(<EcranPlan porte={porte()} fermeId={FERME} aujourdhui={() => JOUR} />);
     await attendre(() => q('[data-testid="plantee-retiree"]') !== null, 'signalée');
     expect(q('[data-testid="plantee-retiree"]')?.textContent).toMatch(/T2-P01 porte maintenant.*Filderkraut/);
