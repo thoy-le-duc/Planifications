@@ -85,7 +85,7 @@ export function SupprimerPlantation({ porte, fermeId, plantationId, nom, aujourd
   return (
     <>
       {message !== null && (
-        <p role="alert" className="plan-detail-culture">
+        <p role="alert" className="serie-erreur">
           {message}
         </p>
       )}

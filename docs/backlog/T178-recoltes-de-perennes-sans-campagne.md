@@ -18,7 +18,7 @@
 
 - Une seule règle, `packages/core/src/outils/perenne-de-recolte.ts`, lue par le téléphone et par le serveur. Tables de cas communes : `packages/core/src/plantation/test/`.
 - Après le geste, chaque récolte en vigueur doit encore avoir une culture, planche par planche : supprimer une plantation ou changer sa date n'est refusé que si une récolte n'en aurait plus. Une autre pérenne en place ce jour-là la garde, et l'écran le dit (« restera notée pour Fraise »). Remplace « dans le doute, refusée », abandonnée à la relecture : une plantation saisie par erreur ne pouvait plus se retirer.
-- Même règle au téléphone pour une date d'arrachage. **Pas sur le serveur** : un ancien téléphone envoie de bonne foi un arrachage daté avant une récolte, son lot serait refusé. Ticket de suite à écrire.
+- Même règle au téléphone pour une date d'arrachage. **Pas sur le serveur** : un ancien téléphone envoie de bonne foi un arrachage daté avant une récolte, son lot serait refusé. Suite : T181.
 - Un refus donne une issue qui marche même pour une vieille récolte (l'historique d'Aujourd'hui s'arrête à 7 jours) : arracher, choisir une autre date, ou noter d'abord l'autre culture.
 - 3D sans campagne : la récolte ouvre la saison, 14 jours sans récolte la ferment (`JOURS_SAISON_OUVERTE`).
 - « Annuler » (plantation saisie ou dictée, date corrigée) : une récolte arrivée entre-temps est dite, rien n'est écrit.

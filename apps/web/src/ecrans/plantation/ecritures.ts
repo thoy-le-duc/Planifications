@@ -67,25 +67,28 @@ function jourDit(date: string, aujourdhui: string): string {
 }
 
 /** Une récolte récente s'annule dans l'historique d'Aujourd'hui, qui ne remonte pas plus loin ; une ancienne, nulle part. */
-const siErreur = (date: string, aujourdhui: string): string =>
-  date >= bornesHistorique(aujourdhui, new Date()).depuis && date <= aujourdhui ? ' Récolte notée par erreur : annulez-la dans l’historique d’Aujourd’hui.' : '';
+const siErreur = (date: string, aujourdhui: string): readonly string[] =>
+  date >= bornesHistorique(aujourdhui, new Date()).depuis && date <= aujourdhui ? ['Si la récolte est une erreur : annulez-la dans l’historique d’Aujourd’hui.'] : [];
 
 /** L'issue qui vaut toujours, récolte ancienne comprise : lui rendre sa culture. */
-const NOTER_L_AUTRE = 'notez d’abord cette autre culture sur les mêmes planches, avec « Culture pérenne » dans Planches';
+const SI_AUTRE_CULTURE = 'Si c’était une autre culture : notez-la sur les mêmes planches avec «\u00a0Culture pérenne\u00a0» dans Planches, puis arrachez-la si elle n’est plus là';
 
-/** Pourquoi la plantation ne se supprime pas, et ce qui reste possible ; null : une autre erreur. */
+/** Pourquoi la plantation ne se supprime pas, puis une issue par ligne ; null : une autre erreur. */
 export function phraseRecoltee(erreur: unknown, aujourdhui: string): string | null {
   if (!(erreur instanceof PlantationRecoltee)) return null;
   const { recolte, arrachee } = erreur;
-  const plants = arrachee ? '« Arracher » est déjà noté : elle ne prend plus de place.' : 'Les plants ne sont plus là : touchez « Arracher » dans Planches.';
-  return `La récolte du ${dateEnClair(recolte.date, 'jour')} n’aurait plus de culture : cette plantation ne se supprime pas. ${plants} C’était la récolte d’une autre culture : ${NOTER_L_AUTRE}, puis supprimez celle-ci.${siErreur(recolte.date, aujourdhui)}`;
+  return [
+    `La récolte du ${dateEnClair(recolte.date, 'jour')} n’aurait plus de culture : cette plantation ne se supprime pas.`,
+    arrachee ? '«\u00a0Arracher\u00a0» est déjà noté : elle ne prend plus de place.' : 'Si les plants ne sont plus là : touchez «\u00a0Arracher\u00a0» dans Planches.',
+    `${SI_AUTRE_CULTURE}. Supprimez ensuite celle-ci.`,
+    ...siErreur(recolte.date, aujourdhui),
+  ].join('\n');
 }
 
-/** Pourquoi une date est refusée à cause d'une récolte, et ce qui reste possible. */
+/** Pourquoi une date est refusée à cause d'une récolte, puis une issue par ligne. */
 export function phraseDateRecoltee(raison: 'apres_recolte' | 'avant_recolte', le: string, aujourdhui: string): string {
   const jour = dateEnClair(le, 'jour');
-  const date = raison === 'apres_recolte' ? `Mettez une plantation au ${jour} au plus tard` : `Mettez un arrachage au ${jour} au plus tôt`;
-  return `Impossible : la récolte du ${jour} n’aurait plus de culture. ${date}. Si c’était la récolte d’une autre culture, ${NOTER_L_AUTRE}.${siErreur(le, aujourdhui)}`;
+  return [`Impossible : la récolte du ${jour} n’aurait plus de culture.`, `Si la date est fausse : choisissez le ${jour} ou ${raison === 'apres_recolte' ? 'avant' : 'après'}.`, `${SI_AUTRE_CULTURE}.`, ...siErreur(le, aujourdhui)].join('\n');
 }
 
 /** « La récolte du 10 mai restera notée pour Fraise. » ; null : aucune récolte ne change de culture. */
@@ -284,8 +287,9 @@ async function changement(porte: PorteDonnees, creees: readonly Ligne[], retouch
   const juger = async (g: Gestes): Promise<void> => {
     const { perdues } = await jugerRecoltes(porte, g);
     // Planter : pas après la première ; arracher : pas avant la dernière.
-    const perdue = perdues.at(raison === 'apres_recolte' ? 0 : -1);
-    if (perdue !== undefined) throw new PlantationChangee(raison, perdue.date);
+    const jours = perdues.map((r) => r.date).sort();
+    const perdue = jours.at(raison === 'apres_recolte' ? 0 : -1);
+    if (perdue !== undefined) throw new PlantationChangee(raison, perdue);
   };
   await juger(gestes('apres'));
   const iso = maintenant().toISOString();
