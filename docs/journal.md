@@ -8,17 +8,23 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 - **Décidé** : planter ou récolter tôt ne raccourcit pas la période ; une pérenne sans campagne s'écrit avec ses planches seules, et ce que les planches ne disent pas est dit « non reconnu », jamais « aucune récolte ».
 - **Bloquant** : rien. Suites : T176 (liste des traitements), T178 (serveur, historique et 3D pour les pérennes sans campagne, critique).
 
-## 2026-12-25 (soir) — Un dessin par culture (T172)
+## 2026-12-25 (nuit) — Ne plus perdre une série commencée (T163)
 
-- **Fait** : 64 dessins originaux, 46 Kio en tout, disponibles hors ligne ; visibles dans la série, la plantation, les itinéraires et la récolte. Sans dessin propre : la fleur de la famille, puis une pousse. Une dizaine repris parce qu'ils se confondaient à 20 px (concombre et courgette surtout).
-- **Décidé** : choisir un dessin par variété, ou pour une espèce créée par la ferme, demande une colonne en base : ticket critique à part (T172b). En attendant, une « Noire de Crimée » montre la tomate rouge. La grille en images de la récolte vient après T161.
-- **Bloquant** : rien. À l'œil de Théophane : la planche des dessins (`docs/suivi/T172-*.png`) ; coriandre et persil restent proches en petit.
+- **Fait** : « Nouvelle série » garde la saisie au fil de la frappe, par compte et par ferme, 7 jours ; à la réouverture, « Reprise de ta saisie de 14 h 05 » et « Repartir de zéro ». Fermer une modification non enregistrée demande « Garder mes changements ? ».
+- **Décidé** : depuis une planche, « Reprendre » garde la planche et la semaine du geste, et reprend culture, itinéraire, plants et densité. Taper dans un formulaire venu d'une planche remplace l'ancien brouillon : un seul, le dernier.
+- **Bloquant** : rien. Non essayé sur un vrai téléphone ni sur une coupure brutale de l'appli (seul le rechargement est testé).
 
 ## 2026-12-25 (jour et soir) — Tout dicter, la place réelle (T143b, T160, T143d, T157)
 
 - **Fait** : dicter un traitement (T143b), puis irrigation, engrais, serre, observation, travail, mêlés dans une phrase (T143d) ; la fiche ouverte dans Planches ne se referme plus toute seule (T160) ; la place suit les dates réelles, « Arraché ? », « Jamais plantée », et la liste des cultures finies (T157).
-- **Décidé** : à la voix, une valeur n'est gardée que si la phrase la dit, chaque mot est expliqué ou bloque, et chaque geste ne lit que son morceau. Le banc d'essai du relecteur (239 phrases, 1 686 réponses altérées) est dans le dépôt : toute évolution de la dictée le passe. Les dates réelles se rangent à l'écriture, jamais relues dans le journal par un écran. Relances permises, une fois chacune : Troisième relance : `main` becd7328 (run 51793917324), T143b ne touche que la dictée : `vue-3d-deroule.e2e.ts` 56,3 ms pour 50. T143d : vue-3d-camera.e2e.ts 110,6 ms pour 100 (témoin 55 à 250 ms), relancée une fois par le développeur, verte ensuite.
+- **Décidé** : à la voix, une valeur n'est gardée que si la phrase la dit, chaque mot est expliqué ou bloque, et chaque geste ne lit que son morceau. Le banc d'essai du relecteur (239 phrases, 1 686 réponses altérées) est dans le dépôt : toute évolution de la dictée le passe. Les dates réelles se rangent à l'écriture, jamais relues dans le journal par un écran. Relances permises, une fois chacune : `main` becd7328 (run 51793917324), T143b ne touche que la dictée : `vue-3d-deroule.e2e.ts` 56,3 ms pour 50. T143d : vue-3d-camera.e2e.ts 110,6 ms pour 100 (témoin 55 à 250 ms), relancée une fois par le développeur, verte ensuite.
 - **Bloquant** : T157b (rattraper l'historique) attend l'accord de Théophane et une sauvegarde faite juste avant ; ses réglages manquent toujours (étape 10 de `docs/mise-en-ligne.md`). La marge de poids de la 3D est d'une dizaine d'octets : le prochain ajout devra alléger d'abord.
+
+## 2026-12-25 (soir) — Un dessin par culture (T172)
+
+- **Fait** : 64 dessins originaux, 46 Kio en tout, disponibles hors ligne ; visibles dans la série, la plantation, les itinéraires et la récolte. Sans dessin propre : la fleur de la famille, puis une pousse. Une dizaine repris parce qu'ils se confondaient à 20 px (concombre et courgette surtout).
+- **Décidé** : choisir un dessin par variété, ou pour une espèce créée par la ferme, demande une colonne en base : ticket critique à part (T172b). En attendant, une « Noire de Crimée » montre la tomate rouge. La grille en images de la récolte vient après T161.
+- **Bloquant** : rien. Relance permise, une fois : `main` c4c3c766 (run 51848223034), `voirie-raccords.test.ts` 50,17 ms pour 50, sans rapport avec les dessins, verte ensuite ; mesure au ras de sa borne, à surveiller. À l'œil de Théophane : la planche des dessins (`docs/suivi/T172-*.png`) ; coriandre et persil restent proches en petit.
 
 ## 2026-12-25 (journée) — Import sans écran figé, finitions de la 3D (T139, T141, T131)
 

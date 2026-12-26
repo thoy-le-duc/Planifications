@@ -1476,7 +1476,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
         />
         {formulaire !== null && porte !== null && (
           <Suspense fallback={null}>
-            <FormulaireSerie porte={porte} fermeId={fermeId} depart={formulaire} aujourdhui={() => jour} surFermer={fermerFormulaire} surEnregistree={surEnregistree} />
+            <FormulaireSerie porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} depart={formulaire} aujourdhui={() => jour} surFermer={fermerFormulaire} surEnregistree={surEnregistree} />
           </Suspense>
         )}
       </div>
@@ -1674,7 +1674,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       )}
       {formulaire !== null && porte !== null && (
         <Suspense fallback={null}>
-          <FormulaireSerie porte={porte} fermeId={fermeId} depart={formulaire} aujourdhui={() => jour} surFermer={fermerFormulaire} surEnregistree={surEnregistree} />
+          <FormulaireSerie porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} depart={formulaire} aujourdhui={() => jour} surFermer={fermerFormulaire} surEnregistree={surEnregistree} />
         </Suspense>
       )}
       {aGerer !== null && porte !== null && (

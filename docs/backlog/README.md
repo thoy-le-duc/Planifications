@@ -309,7 +309,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T159](T159-import-valeurs-rapides.md) | Import : cent cultures inconnues, la liste entière plus vite (suite de T139) | T139 | à faire |
 | [T161](T161-recolter-toute-culture-en-place.md) | Récolter : toute culture en place se choisit, la fin suit le retard | T157 | fait |
 | [T162](T162-quantite-etonnante.md) | Récolte : une question quand la quantité étonne | T161 | à faire |
-| [T163](T163-brouillon-de-serie.md) | Ne plus perdre une série commencée | T157 | à faire |
+| [T163](T163-brouillon-de-serie.md) | Ne plus perdre une série commencée | T157 | fait |
 | [T174](T174-arrachages-finitions.md) | Arrachages et « Jamais plantée » : finitions — **critique** | T157 | à faire |
 | [T175](T175-premiere-proposition-voix.md) | La première phrase dictée répond plus vite | T143d, T157 | à faire |
 | [T176](T176-traiter-toute-culture-en-place.md) | Traiter : toute culture en place se choisit, même après sa fin prévue | T161 | à faire |

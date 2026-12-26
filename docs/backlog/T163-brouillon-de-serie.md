@@ -16,9 +16,9 @@
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : fermer puis rouvrir ; recharger ; autre compte, autre ferme ; planche disparue ; 7 jours ; stockage refusé ; modification fermée avec et sans changement.
-- [ ] e2e au téléphone, hors ligne : moitié de saisie, rechargement, reprise, planifier, plus de brouillon.
-- [ ] L'ouverture du formulaire ne ralentit pas (bornes inchangées).
+- [x] Tests rouges d'abord : fermer puis rouvrir ; recharger ; autre compte, autre ferme ; planche disparue ; 7 jours ; stockage refusé ; modification fermée avec et sans changement.
+- [x] e2e au téléphone, hors ligne : moitié de saisie, rechargement, reprise, planifier, plus de brouillon.
+- [x] L'ouverture du formulaire ne ralentit pas (bornes inchangées).
 
 ## Hors périmètre
 
