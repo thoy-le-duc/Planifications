@@ -8,6 +8,12 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 - **Décidé** : accord de Théophane le 26 décembre pour deux changements d'essais : position des lignes calculée à leur vraie hauteur, et retrait d'un contrôle fautif ajouté sur la branche. Pendant un défilement rapide, les lignes qui arrivent n'ont pas leur dessin avant l'arrêt. Toucher un peu plus lent (médianes de 18-24 à 21-30 ms, avant ce dernier réglage ; borne 300). Travail écourté faute de crédits : contrôles complets laissés à la CI.
 - **Bloquant** : rien. Recherche et mise en page de l'ordinateur : T164b.
 
+## 2026-12-26 (soir) — Jamais deux sessions sur le même ticket
+
+- **Fait** : `scripts/ticket.sh`. Avant de commencer un ticket, une session vérifie que personne ne l'a commencé et le note pour les autres ; à l'ouverture, chaque session en ligne affiche les tickets en cours. Rien ne change dans l'appli.
+- **Décidé** : demande de Théophane après T176, codé deux fois. Plusieurs sessions peuvent travailler ensemble, sur des tickets différents. Une branche de ticket pas fusionnée compte aussi, même sans réservation. Après 12 h, le ticket peut être repris, en continuant ce qui existe.
+- **Bloquant** : rien. Une session ouverte avant cette règle ne réserve pas, mais ses branches la signalent.
+
 ## 2026-12-26 — Traiter au bon jour, et chercher la culture (T185)
 
 - **Fait** : « Aujourd'hui », « Hier » ou « Autre jour » en haut de la liste des cultures à traiter ; la liste est celle de ce jour, le délai avant récolte aussi. On y cherche par nom ou par planche, comme à la récolte. Une culture finie depuis plus d'un an n'est plus proposée à la récolte non plus, et la liste le dit. Si une récolte a déjà été notée pendant le délai, l'écran le dit avant d'enregistrer.

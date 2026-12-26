@@ -46,6 +46,7 @@ flowchart LR
 
 Règles de la boucle :
 
+- **Jamais deux sessions sur le même ticket** : avant de commencer un ticket, `scripts/ticket.sh prendre <Txx>` vérifie que personne ne l'a commencé et le note pour les autres. Refusé : en prendre un autre. `rendre <Txx>` à la fin. Voir `docs/demarrage.md`.
 - **Un ticket à la fois par développeur**, pris dans `docs/backlog/`. Chaque ticket a un objectif, des critères d'acceptation vérifiables et un périmètre de fichiers. La boucle travaille en équipe (chef d'équipe, testeur, développeur, relecteur) et mène au plus deux tickets indépendants en parallèle : voir `docs/boucle.md`. **Chaque ticket livre quelque chose de visible dans l'appli**, avec une relecture (deux pour un ticket critique) : méthode allégée du 2026-12-18, dans `docs/demarrage.md`.
 - **Tests d'abord** : si le ticket n'a pas de tests, ils s'écrivent en premier, dans un commit de tests rouges séparé, puis le développeur les fait passer. Ticket normal : le sous-agent `developpeur` écrit lui-même ce commit. Ticket critique (peut perdre ou faire fuiter des données réelles : base, synchro, comptes, isolement entre fermes, stock) : un sous-agent `testeur` séparé l'écrit. Voir `docs/demarrage.md`. Ne modifie jamais un test pour qu'il passe sans le justifier dans la PR.
 - **Pas de travail inventé.** Backlog vide ou ticket flou : arrête-toi et écris tes questions dans `docs/questions.md`. Mieux vaut trois tickets nets par session que dix vagues.
