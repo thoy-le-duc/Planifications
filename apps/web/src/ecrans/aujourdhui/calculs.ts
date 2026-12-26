@@ -1017,7 +1017,8 @@ export async function lireJourneeDeSeries(porte: PorteDonnees, fermeId: string, 
   const origines = visees.length === 0 ? [] : await lire(`SELECT id, horodatage, remplace_sorte, remplace_evenement_id FROM evenement
     WHERE id IN (${DANS}) AND +ferme_id = ? AND remplace_sorte IS NULL`, [listeJson(visees), fermeId]);
   const vigueur = chainesDeCulture([...remplacements, ...origines]);
-  const realises = await lire(SQL_REALISES_SERIES, [jsonSeries, fermeId, ...vigueur, jsonSeries, fermeId, ...vigueur]);
+  // Au jour d'un traitement noté après coup : ce qui a été fait plus tard n'était pas encore fait.
+  const realises = (await lire(SQL_REALISES_SERIES, [jsonSeries, fermeId, ...vigueur, jsonSeries, fermeId, ...vigueur])).filter((l) => texte(l.date) <= jour);
   const contexte: ContexteLecture = { fermeId, aujourdhui: jour, vigueur, jsonSeries, series: new Set(idsSeries), campagnes: new Set() };
   return calculerJournee({ series, ...noms, campagnes: [], occupations, realises, interventions: [], recents: [], contexte }, jour);
 }

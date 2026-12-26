@@ -99,7 +99,8 @@ const SQL_PLANTATIONS = `SELECT p.id AS cible, p.id AS plantation, e.nom AS espe
     AND NOT EXISTS (SELECT 1 FROM campagne c WHERE c.plantation_id = p.id AND c.supprime_le IS NULL AND c.annee = ?)`;
 
 /**
- * Une plantation n'a pas de fin prévue. T176 : les planches d'une série à la fin passée sans arrachage rangé sont lues
+ * Une plantation n'a pas de fin prévue ; les occupations finies des pérennes sont lues aussi (arrachée planche par
+ * planche, elle ne se traite plus). T176 : les planches d'une série à la fin passée sans arrachage rangé sont lues
  * du même coup (leur `fin` avant le jour) : une requête de plus lirait les occupations une seconde fois (0,3 s sur
  * la grande ferme). Paramètres : ferme, jour, jour, jour, jour.
  */
@@ -107,7 +108,7 @@ const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, co
     coalesce(${finOccupationSqlite('o')}, '9999-12-31') AS fin
   FROM occupation o JOIN emplacement em ON em.id = o.emplacement_id
   WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND em.supprime_le IS NULL
-    AND coalesce(o.reel_du, o.prevu_du) <= ? AND (coalesce(${finOccupationSqlite('o')}, '9999-12-31') >= ? OR (o.serie_id IS NOT NULL AND o.reel_au IS NULL))
+    AND coalesce(o.reel_du, o.prevu_du) <= ? AND (coalesce(${finOccupationSqlite('o')}, '9999-12-31') >= ? OR o.serie_id IS NULL OR o.reel_au IS NULL)
     AND em.actif_du <= ? AND (em.actif_au IS NULL OR em.actif_au > ?)`;
 
 const SQL_PRODUITS = `SELECT id, nom_commercial, numero_amm, delai_avant_recolte_jours, dose_maximale, utilisable_en_bio FROM produit_phyto
@@ -216,13 +217,16 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
     if (faites.length === 0) return null;
     return faites.length === planches.length ? 'Arrachée aujourd’hui' : `${faites.map((p) => p.code).join(' · ')} ${faites.length > 1 ? 'arrachées' : 'arrachée'} aujourd’hui`;
   };
+  /** Pérenne qui avait des planches et n'en a plus : arrachée planche par planche, malgré sa campagne de l'année. */
+  const finies = new Set(occupees.filter((e) => e.serie_id === null && e.fin < jour).map((e) => e.plantation_id));
+  const debout = new Set(couvrants.map((e) => e.plantation_id));
   const cultures: CultureEnPlace[] = [
     ...series.map((s) => {
       const emplacements = de('serie_id', s.cible);
       const mentions = [arracheeLeJour(s.cible, emplacements), restees.mentions.get(s.cible) ?? null].filter((m) => m !== null);
       return { cible: { sorte: 'serie' as const, serieId: s.cible as Id<'Serie'> }, ...communDe(s), mention: mentions.length === 0 ? null : mentions.join(' · '), emplacements };
     }),
-    ...campagnes.map((c) => ({
+    ...campagnes.filter((c) => debout.has(c.plantation) || !finies.has(c.plantation)).map((c) => ({
       cible: { sorte: 'campagne' as const, campagneId: c.cible as Id<'Campagne'> },
       ...communDe(c),
       emplacements: de('plantation_id', c.plantation),
