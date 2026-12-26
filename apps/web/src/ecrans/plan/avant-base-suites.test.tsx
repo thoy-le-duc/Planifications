@@ -174,7 +174,15 @@ describe('T11h — instantané de Planches en lecture seule', () => {
       expect(bouton('Fermer'), 'le même bouton').toBe(fermer);
       expect(document.activeElement, 'le focus n’a pas bougé').toBe(fermer);
       expect(bouton('Modifier la série')).toBeDefined();
-      expect([...(feuille?.querySelectorAll('.plan-modifier') ?? [])].map((x) => x.textContent), 'aux mêmes places').toEqual(places);
+      const boutons = () => [...(feuille?.querySelectorAll('.plan-modifier') ?? [])];
+      const deja = boutons().slice(0, places.length);
+      expect(deja.map((x) => x.textContent), 'aux mêmes places').toEqual(places);
+      // T174 : l'arrachage de la série se lit après l'ouverture, plus ou moins tard selon la charge : on attend qu'il soit là.
+      for (let k = 0; k < 2_000 && bouton('Annuler l’arrachage') === undefined; k++) await laisserFinir(1);
+      expect(boutons().map((x) => x.textContent), 'le nouveau en dernier, les autres dans le même ordre').toEqual([...places, 'Annuler l’arrachage']);
+      expect(boutons().slice(0, places.length).every((x, k) => x === deja[k]), 'les mêmes boutons, pas recréés').toBe(true);
+      expect(bouton('Annuler l’arrachage')?.closest('.plan-actions'), 'au-dessus d’eux dans la feuille, posée en bas (plan.css)').not.toBeNull();
+      expect(document.activeElement, 'le focus n’a toujours pas bougé').toBe(fermer);
       expect(feuille?.querySelectorAll('.plan-modifier[aria-hidden]').length).toBe(0);
     } finally {
       base.recevoir('UPDATE occupation SET reel_du = ?, reel_au = ? WHERE id = ?', [o?.reel_du ?? null, o?.reel_au ?? null, id]);
