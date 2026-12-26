@@ -7,7 +7,7 @@
  * Une pérenne dans la phrase : la règle de T182 (`entendreRecoltes`) juge seule. Pur.
  */
 import type { DateCalendaire, UniteRecolte } from '@planif/core';
-import { cleNom, comprendreRecolte, dateDeLaPhrase, datesDites, enTeteRecolte, Lecture, nomsNonRepris, numeroPlanche, planchesDansPhrase, recoltesDites, repartir, zonesEntendues, type ActionProposee, type NomsRecolte, type ObjetRecolte, type PhraseRecolte, type ProblemeDictee } from '@planif/core/dictee';
+import { cleNom, comprendreRecolte, dateDeLaPhrase, datesDites, enTeteRecolte, estQualifiee, Lecture, MOT_NOMBRE, motsDe, nomsNonRepris, numeroPlanche, planchesDansPhrase, qualificatifsLibres, recoltesDites, repartir, SALADES, zonesEntendues, type ActionProposee, type NomsRecolte, type ObjetRecolte, type PhraseRecolte, type ProblemeDictee } from '@planif/core/dictee';
 import { quantiteAvecUnite, type CultureRecoltee } from '../aujourdhui/calculs.ts';
 import type { Ligne } from './analyse.ts';
 import type { ContexteArrachage } from './arrachage.ts';
@@ -29,11 +29,15 @@ function nomsDe(d: DonneesDictee): NomsRecolte {
   const portee = (v: { readonly id: string; readonly especeId: string }): boolean => enPlace.some((c) => c.varieteId === v.id || (c.varieteId === null && c.especeId === v.especeId));
   const codes = d.plantables.planches.map((p) => cleNom(p.code));
   // « P1 » est le numéro 1, dans la zone dite ; « T2-P07 » ne nomme qu'une planche.
+  // « Haricot vert », dans la bibliothèque seulement : c'est le haricot de la ferme.
+  const portes = [...enPlace.flatMap((c) => [c.espece, c.variete ?? '']), ...d.bib.zones.values()];
+  const qualificatifs = qualificatifsLibres(portes);
+  const libre = (nom: string): boolean => estQualifiee(nom) && motsDe(nom).slice(1).every((m) => qualificatifs.has(m));
   const planches = d.plantables.planches.flatMap((p) => {
     const numero = numeroPlanche(p.code);
     return numero === null || /^p?0*\d+$/i.test(p.code) || codes.filter((c) => c === cleNom(p.code)).length > 1 ? [] : [{ code: p.code, numero, zone: p.nomZone }];
   });
-  return { planches, zones: [...d.bib.zones.values()], especes: [...new Set(d.bib.especes.map((e) => e.nom))], varietes: d.bib.varietes.filter(portee).map((v) => ({ nom: v.nom, espece: nomEspece(d, v.especeId) ?? '' })) };
+  return { planches, qualificatifs, zones: [...d.bib.zones.values()], especes: [...new Set([...d.bib.especes.map((e) => e.nom).filter((nom) => !libre(nom)), ...SALADES])], varietes: d.bib.varietes.filter(portee).map((v) => ({ nom: v.nom, espece: nomEspece(d, v.especeId) ?? '' })) };
 }
 
 // ── Ce que la phrase désigne ─────────────────────────────────────────────────────────────────
@@ -49,6 +53,9 @@ interface Designee {
   readonly trouvees: readonly Recoltable[];
   /** Cette culture n'est en place nulle part. */
   readonly nullePart: boolean;
+  /** Le mot de la phrase, quand la culture porte un autre nom (« laitue » pour Salade), et ce qui s'en dit. */
+  readonly dite: string | null;
+  readonly note: string | null;
   /** Rien de tel à l'endroit dit : ce que la fiche en dit, et où est cette culture. */
   readonly pourquoi: string;
 }
@@ -65,14 +72,32 @@ function enPlace(d: DonneesDictee, modele: Ligne, especeId: string | null, varie
   return perenne ? null : r.series;
 }
 
-function designer(contexte: ContexteArrachage, texte: string, o: ObjetRecolte, jours: { readonly dits: number; readonly doute: readonly string[] | null }, modele: Ligne): Designee | null {
+/** « Salade », « laitue », « batavia » se disent l'une pour l'autre : la seule en place dans toute la ferme. `nom` null : plusieurs, laquelle ? null : une autre culture, ou aucune en place. */
+function saladeEnPlace(d: DonneesDictee, modele: Ligne, o: ObjetRecolte, aujourdhui: string): { readonly nom: string | null } | null {
+  const cles = SALADES.map(cleNom);
+  if (o.espece === null || o.variete !== null || !cles.includes(cleNom(o.espece))) return null;
+  const la = [...new Map((enPlace(d, modele, null, null, aujourdhui) ?? []).filter((c) => cles.includes(cleNom(c.culture.espece))).map((c) => [cleNom(c.culture.espece), c.culture.espece])).values()];
+  const exacte = la.find((nom) => cleNom(nom) === cleNom(o.espece ?? ''));
+  // « Batavia » dit la batavia ; « salade » les dit toutes.
+  if (la.length > 1) return exacte !== undefined && cleNom(exacte) !== cleNom('Salade') ? { nom: exacte } : { nom: null };
+  return la[0] === undefined ? null : { nom: la[0] };
+}
+
+function designer(contexte: ContexteArrachage, texte: string, dit: ObjetRecolte, jours: { readonly dits: number; readonly doute: readonly string[] | null }, modele: Ligne): Designee | null {
   const { d, aujourdhui, jourDicte, ici } = contexte;
+  let o = dit;
   // « Récolté » est au passé : « lundi » est le dernier.
   const lu = o.jour === null ? null : dateDeLaPhrase(`j’ai ${texte.slice(o.jour.debut, o.jour.fin)}`, jourDicte as DateCalendaire);
   const date = lu === null || lu.date > jourDicte ? jourDicte : lu.date;
   const dites = (): readonly string[] => [...new Set([jourDicte, ...datesDites(texte).flatMap((x) => dateDeLaPhrase(`j’ai ${texte.slice(x.debut, x.fin)}`, jourDicte as DateCalendaire).date)])].filter((x) => x <= jourDicte);
   const possibles = lu === null ? (jours.dits > 0 ? dites() : jours.doute) : lu.probleme === null ? jours.doute : lu.possibles.filter((x) => x <= jourDicte);
 
+  const salade = saladeEnPlace(d, { ...modele, date }, o, aujourdhui);
+  // Plusieurs sortes de salades dans la ferme : laquelle ?
+  const plusieurs = salade !== null && salade.nom === null;
+  const dite = o.espece;
+  if (salade?.nom != null) o = { ...o, espece: salade.nom };
+  const note = dite !== null && o.espece !== null && cleNom(dite) !== cleNom(o.espece) ? `${dite} : notée sur ${o.espece}.` : null;
   const especes = o.espece === null ? [null] : d.bib.especes.filter((e) => cleNom(e.nom) === cleNom(o.espece ?? '')).map((e) => e.id);
   const varietes = o.variete === null ? [null] : d.bib.varietes.filter((v) => v.nom === o.variete && especes.some((e) => e === v.especeId)).map((v) => v.id);
   const [espece = null] = especes;
@@ -87,12 +112,13 @@ function designer(contexte: ContexteArrachage, texte: string, o: ObjetRecolte, j
   if (o.espece === null && d.plantables.planches.some((p) => (o.zone === null ? p.id === ici || p.zoneId === ici : zones.some((z) => dansLaZone(d, p.zoneId, z))) && surPlantation(d, p.id))) return null;
   const nom = o.espece ?? 'Culture';
   const garder = (ids: ReadonlySet<string>): readonly Recoltable[] => toutes.map(({ culture, emplacements }) => ({ culture, emplacements: emplacements.filter((e) => ids.has(e.id)) })).filter((x) => x.emplacements.length > 0);
-  const base = { objet: o, date, possibles, especeId: o.espece === null ? null : (toutes[0]?.culture.especeId ?? espece), varieteId: toutes[0]?.v ?? varietes[0] ?? null, nullePart: o.espece !== null && toutes.length === 0 };
+  const base = { objet: o, date, possibles, especeId: o.espece === null ? null : (toutes[0]?.culture.especeId ?? espece), varieteId: toutes[0]?.v ?? varietes[0] ?? null, nullePart: o.espece !== null && toutes.length === 0, dite, note };
   const rien = (pourquoi: string): Designee => ({ ...base, trouvees: [], pourquoi });
   const trouver = (ids: ReadonlySet<string>): Designee => {
     const trouvees = garder(ids);
     return { ...base, trouvees, pourquoi: trouvees.length > 1 ? `${o.espece === null ? 'Plusieurs cultures' : `${nom} : plusieurs cultures`} en place là.` : '' };
   };
+  if (plusieurs) return { ...base, especeId: null, nullePart: false, trouvees: [], pourquoi: `${nom} : plusieurs sortes de salades en place.` };
   // Aucune culture, aucun lieu : tout est possible.
   if (o.espece === null && o.zone === null && ici === null) return rien('La culture n’est pas dite.');
   if (la.length === 0) return rien(o.espece === null ? 'Rien en place là.' : `${nom} : rien en place là.`);
@@ -125,7 +151,7 @@ interface Lieu {
 const lieuRendu = (l: Ligne, siennes: ReadonlySet<string>): Lieu => ({ ids: l.action.planchesNommees === true || l.action.groupe !== undefined ? l.emplacementIds : l.emplacementIds.filter((id) => siennes.has(id)), zone: l.action.dit.zone });
 
 /** Ce que l'assistant avait rendu et que la phrase ne dit pas ; [] : il a dit pareil. */
-function ecartsDe(d: DonneesDictee, l: Ligne, x: Designee, unite: UniteRecolte | null, jourDicte: string): readonly string[] {
+function ecartsDe(d: DonneesDictee, l: Ligne, x: Designee, unite: UniteRecolte | null, jourDicte: string, sansQuantite = false): readonly string[] {
   const { action } = l;
   const [seule] = x.trouvees;
   const ids: readonly string[] = seule?.emplacements.map((e) => e.id) ?? [];
@@ -134,9 +160,11 @@ function ecartsDe(d: DonneesDictee, l: Ligne, x: Designee, unite: UniteRecolte |
   const espece = nomEspece(d, l.especeId) ?? action.dit.espece ?? undefined;
   // « 3 kilos à la serre 1 » : la culture n'est pas dite, celle qui y pousse est prise.
   const voulue = x.objet.espece ?? (espece === undefined || x.trouvees.length !== 1 ? undefined : seule?.culture.espece);
-  if (voulue !== undefined && (espece === undefined || cleNom(espece) !== cleNom(voulue))) rendu.push(espece ?? 'pas de culture');
+  // « Laitue » pour Salade, « tomate cerise » pour Tomate : la même.
+  const pareilles = [voulue, x.dite, x.objet.qualificatif === null ? null : `${x.objet.espece ?? ''} ${x.objet.qualificatif}`].flatMap((n) => (n == null ? [] : [cleNom(n)]));
+  if (voulue !== undefined && (espece === undefined || !pareilles.includes(cleNom(espece)))) rendu.push(espece ?? 'pas de culture');
   const variete = nomVariete(d, l.varieteId) ?? action.dit.variete ?? undefined;
-  if (x.objet.variete === null ? variete !== undefined : variete === undefined || cleNom(variete) !== cleNom(x.objet.variete)) rendu.push(variete ?? 'pas de variété');
+  if (x.objet.variete === null ? variete !== undefined && !(x.objet.qualificatif !== null && cleNom(variete) === cleNom(x.objet.qualificatif)) : variete === undefined || cleNom(variete) !== cleNom(x.objet.variete)) rendu.push(variete ?? 'pas de variété');
   const lieu = lieuRendu(l, new Set(x.trouvees.flatMap((c) => c.culture.emplacements.map((e) => e.id as string))));
   if (ids.length > 0 && x.trouvees.length === 1) {
     if (lieu.ids.length > 0 ? !memes(lieu.ids, ids) : l.emplacementIds.length > 0) rendu.push(codesDe(d, lieu.ids.length > 0 ? lieu.ids : l.emplacementIds).join(', '));
@@ -144,7 +172,7 @@ function ecartsDe(d: DonneesDictee, l: Ligne, x: Designee, unite: UniteRecolte |
     else if (l.emplacementIds.length === 0 && lieu.zone === null && action.problemes.every((p) => p === 'emplacement_manquant' || !DU_LIEU.has(p)) && (x.objet.zone !== null || x.objet.numeros !== null)) rendu.push('pas de lieu');
     else if (l.emplacementIds.length === 0 && nommees.length > 0 && !memes([...new Set(nommees.map((n) => String(numeroPlanche(n) ?? n)))], [...new Set((x.objet.numeros ?? []).map(String))])) rendu.push(`planche ${nommees.join(', ')}`);
   }
-  if (action.quantite !== x.objet.quantite || (x.objet.unite === null ? action.unite !== null && action.unite !== unite : action.unite !== x.objet.unite)) rendu.push(quantiteDite(action.quantite, action.unite));
+  if ((!sansQuantite && action.quantite !== x.objet.quantite) || (x.objet.unite === null ? action.unite !== null && action.unite !== unite : action.unite !== x.objet.unite)) rendu.push(quantiteDite(action.quantite, action.unite));
   const jourRendu = action.jourRendu ?? action.date;
   if (x.possibles === null && jourRendu !== x.date) rendu.push(enClair(jourRendu, jourDicte));
   if (action.temps === 'futur') rendu.push('à venir');
@@ -158,7 +186,7 @@ const sansCle = (a: ActionProposee, ...cles: readonly string[]): ActionProposee 
 const toutesLesPlanches = (d: DonneesDictee): readonly string[] => [...d.enPlace.keys()];
 
 /** Une ligne qui suit la phrase. Une seule culture possible : elle est prise ; sinon elle se choisit, rien n'est coché. */
-function suivre(d: DonneesDictee, l: Ligne, x: Designee, { incertain, relue }: { readonly incertain: boolean; readonly relue: boolean }, annonce: string | null): Ligne {
+function suivre(d: DonneesDictee, l: Ligne, x: Designee, { incertain, relue, auChoix }: { readonly incertain: boolean; readonly relue: boolean; readonly auChoix: RecolteLigne['auChoix'] }, annonce: string | null): Ligne {
   const { objet: o, trouvees } = x;
   const [seule, ...autres] = trouvees;
   const sure = seule !== undefined && autres.length === 0;
@@ -178,6 +206,7 @@ function suivre(d: DonneesDictee, l: Ligne, x: Designee, { incertain, relue }: {
   return {
     ...l,
     ...quoi,
+    ...(auChoix === undefined ? {} : { quantite: null }),
     groupe: null,
     planchesEnCause: [],
     anneeDite: null,
@@ -190,6 +219,8 @@ function suivre(d: DonneesDictee, l: Ligne, x: Designee, { incertain, relue }: {
       parmi: sure ? [] : trouvees.length > 0 ? trouvees.flatMap((c) => c.emplacements.map((e) => e.id)) : toutesLesPlanches(d),
       comprise: true,
       relue,
+      ...(auChoix === undefined ? {} : { auChoix }),
+      ...(sure && x.note !== null ? { note: x.note } : {}),
       annonce: [annonce, sure || x.pourquoi === '' ? null : `${x.pourquoi} Choisissez ce qui est récolté.`].filter((t) => t !== null).join(' '),
     },
     action: {
@@ -205,6 +236,13 @@ function suivre(d: DonneesDictee, l: Ligne, x: Designee, { incertain, relue }: {
 }
 const uniteDe = (o: ObjetRecolte, x: Designee): UniteRecolte | null => (o.unite !== null || o.quantite === null ? o.unite : x.trouvees.length > 0 && x.trouvees.every((c) => c.culture.unite === 'piece') ? 'piece' : null);
 
+/** Un nombre, ou une part (« quart », « douzaine »), qui n'est ni une quantité, ni une planche, ni un jour, ni un nom de lieu. */
+function autreNombre(d: DonneesDictee, texte: string, quantites: readonly { readonly debut: number; readonly fin: number }[]): boolean {
+  const zones = [...d.bib.zones.values()];
+  const connus = [...quantites, ...planchesDansPhrase(texte, zones), ...dateDeLaPhrase(texte, '2026-01-01' as DateCalendaire).dits, ...new Lecture(texte).nomsDits([...zones, ...d.plantables.planches.map((p) => p.code)])];
+  return new Lecture(texte).mots.some((m) => !/^une?$/.test(m.mot) && new RegExp(`^(?:\\d+|${MOT_NOMBRE}|quarts?|tiers|moitie|demie?s?|(?:diz|douz|quinz|vingt|trent|quarant|cinquant|soixant|cent)aines?)$`).test(m.mot) && !connus.some((c) => m.debut >= c.debut && m.fin <= c.fin));
+}
+
 /** Un mot pas compris : la fiche garde la culture et la quantité si la phrase les dit, rien de coché. */
 function demander(d: DonneesDictee, l: Ligne, texte: string, seule: boolean, jourDicte: string): Ligne {
   const lesDites = new Lecture(texte);
@@ -214,7 +252,8 @@ function demander(d: DonneesDictee, l: Ligne, texte: string, seule: boolean, jou
   const variete = culture === l.especeId && l.varieteId !== null && lesDites.nomsDits([nomVariete(d, l.varieteId) ?? '']).length > 0 ? l.varieteId : null;
   const quantites = recoltesDites(texte).filter((q) => q.valeur !== null);
   const rendue = quantites.find((q) => q.valeur === l.quantite && (q.unite === l.unite || q.unite === null));
-  const quantite = rendue ?? (seule && quantites.length === 1 ? quantites[0] : undefined);
+  // « 5 à 6 kilos », « 12 euh 15 kilos » : un autre nombre à côté, la quantité se tape.
+  const quantite = autreNombre(d, texte, quantites) ? undefined : (rendue ?? (seule && quantites.length === 1 ? quantites[0] : undefined));
   // « Lundi et mardi » : lequel ?
   const jours = [...new Set(datesDites(texte).map((x) => dateDeLaPhrase(`j’ai ${texte.slice(x.debut, x.fin)}`, jourDicte as DateCalendaire).date))].filter((x) => x <= jourDicte);
   const deuxJours = seule && jours.length > 1 && !l.aCorriger.some((p) => DU_JOUR.has(p));
@@ -317,16 +356,29 @@ function suivreRecoltes(contexte: ContexteArrachage, lignes: readonly Ligne[], n
   const nom = (l: Ligne): string => [nomEspece(d, l.especeId) ?? l.action.dit.espece ?? 'sans culture', quantiteDite(l.action.quantite, l.action.unite)].join(', ');
   const suivies = sures.map((x, i) => {
     const l = prises.get(x);
-    const ecarts = l === undefined ? [] : ecartsDe(d, l, x, uniteDe(x.objet, x), jourDicte);
+    const unite = uniteDe(x.objet, x);
+    const tous = l === undefined ? [] : ecartsDe(d, l, x, unite, jourDicte);
+    // « 9 » ou « 90 » : la transcription peut avoir tort, l'assistant aussi.
+    const auChoix = l !== undefined && tous.length > 0 && l.action.quantite !== null && x.objet.quantite !== null && ecartsDe(d, l, x, unite, jourDicte, true).length === 0 ? { phrase: x.objet.quantite, assistant: l.action.quantite } : undefined;
+    const ecarts = auChoix === undefined ? tous : [];
     const annonces = [
       l === undefined ? 'L’assistant avait oublié cette récolte.' : null,
       ecarts.length === 0 ? null : `L’assistant avait compris autre chose : ${ecarts.join(' ; ')}. La ligne suit votre phrase, vérifiez-la.`,
       i === sures.length - 1 && enTrop.length > 0 ? `L’assistant avait ajouté ${enTrop.map(nom).join(' ; ')} : pas dit, pas gardé.` : null,
     ].filter((t) => t !== null);
-    return { l, ligne: suivre(d, l ?? { ...premiere, cle: nouvelleCle() }, x, { incertain: lue.incertain, relue: entiere === null }, annonces.length === 0 ? null : annonces.join(' ')) };
+    return { l, ligne: suivre(d, l ?? { ...premiere, cle: nouvelleCle() }, x, { incertain: lue.incertain, relue: entiere === null, auChoix }, annonces.length === 0 ? null : annonces.join(' ')) };
   });
   const derniere = siennes.at(-1);
   return lignes.flatMap((l) => [...suivies.filter((x) => x.l === l).map((x) => x.ligne), ...(l.recolte === null ? [l] : []), ...(l === derniere ? suivies.filter((x) => x.l === undefined).map((x) => x.ligne) : [])]);
+}
+
+/** Une fois la culture choisie, les mots collés à la récolte sont relus : « environ 30 kilos de tomates ». Pas ceux d'après une virgule ou « et » : peut-être un autre geste. */
+export function cocherChoisies(lecture: Lecture, phrase: string, lignes: readonly Ligne[]): void {
+  if (!lignes.some((l) => l.recolte?.parmi !== undefined && l.recolte.comprise !== true && l.cible !== null)) return;
+  for (const q of recoltesDites(phrase)) {
+    const clause = lecture.clauses.findLast((c) => c.debut <= q.debut);
+    if (clause !== undefined) lecture.etendue(clause.debut, clause.fin);
+  }
 }
 
 /** Coche les mots d'une récolte comprise : tous. */

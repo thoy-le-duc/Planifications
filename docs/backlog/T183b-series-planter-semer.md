@@ -63,6 +63,10 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 
 - **Une récolte** : une quantité, et au plus une culture, une zone, des planches et un jour, dans n'importe quel ordre (`packages/core/src/dictee/recolte-grammaire.ts`). Plusieurs récoltes : chacune sa quantité.
 - **« Tomates planche 1 »** sans zone : un tap si une seule planche 1 porte des tomates.
+- **Les nombres** se lisent comme on les dit (`packages/core/src/dictee/nombres.ts`), pour toute la dictée : « vingt et un », « quatre-vingt-dix-sept », « deux cent trente », « deux et demi ». « Dix douze », « deux-trois », « trente quarante » ne sont pas des nombres : on demande. Pour une récolte, « 1.500 », « 1 200 » (la planche 1, et 200 ?) et plus de 10 000 se demandent aussi.
+- **Seule la quantité diffère** (« 9 » dit, « 90 » compris) : deux boutons, rien de choisi. La transcription peut avoir tort.
+- **Les mots de tous les jours**, liste fermée : haricots verts, tomates cerises, grappe ou anciennes, carottes nouvelles ; acceptés si aucune culture, variété ou zone de la ferme ne porte ce mot. « Salade », « laitue », « batavia », « feuille de chêne » : la seule en place dans toute la ferme, et la ligne le dit.
+- **Un seul choix possible** : un bouton, qui relit aussi les mots collés à la récolte (« environ »). Un geste dit après une virgule ou « et » reste à relire.
 - **« 30 salades »** : en pièces si l'unité de récolte de la culture est la pièce ; sinon l'unité se demande.
 - **« Récolter 5 kilos », « récolte 5 kilos »** : la ligne est remplie, et l'appli demande « C'est fait ? ».
 - **Un jour dit au milieu de deux récoltes** : le jour de l'autre se demande.

@@ -5,9 +5,11 @@ import { bouton, champ, liste, patienter, remplir, texte, toucher } from '../ser
 import type { BancDicter } from './test/banc.tsx';
 import { D } from './test/ferme-dictee.ts';
 import { bancSeries, fermeSeries, R } from './test/ferme-recoltes-series.ts';
-import { ecrits, problemes } from './test/ferme-saisies.ts';
+import { ESPECE, FERME, SAISON } from '../serie/test/ferme-serie.ts';
+import { ajouterLigne, ecrits, problemes } from './test/ferme-saisies.ts';
 import { dicter, recolter, type Mots } from './test/ferme-perennes.ts';
 
+const SERIE = '0192f0c1-1835-7000-8000-000000000001';
 const bancs: BancDicter[] = [];
 afterEach(() => {
   for (const b of bancs.splice(0)) b.fermer();
@@ -96,6 +98,21 @@ describe('T183b : la phrase ne suffit pas', () => {
     expect(texte(b.ligne())).toContain('Laitue : notée sur Salade');
     await b.noter();
     expect(recoltes(b)).toMatchObject([{ emplacement_ids: [R.j[1], R.j[2]], detail: { quantite: 12, unite: 'piece' } }]);
+  });
+
+  it('deux sortes de salades en place : « salades » se demande, « batavias » suffit', async () => {
+    for (const [phrase, juste] of [['coupé 12 salades', null], ['coupé 12 batavias', D.planches[2]]] as const) {
+      const b = await bancSeries([]);
+      bancs.push(b);
+      await ajouterLigne(b, 'serie', { id: SERIE, ferme_id: FERME, saison_id: SAISON.s2026, espece_id: ESPECE.batavia, variete_id: null, itineraire_id: D.itTomate, parametres: JSON.stringify({ mode: 'plant_achete' }), ancre_type: 'plantation', ancre_date: '2026-08-01', prevu_mise_en_place: '2026-08-01', prevu_debut_recolte: '2026-09-01', prevu_fin_recolte: '2026-11-30', longueur_m: 30, statut: 'en_cours' });
+      await ajouterLigne(b, 'occupation', { id: SERIE.replace(/1$/, '2'), ferme_id: FERME, emplacement_id: D.planches[2], serie_id: SERIE, longueur_m: 30, prevu_du: '2026-08-01', prevu_au: '2026-11-30' });
+      b.b.remiseAZero();
+      await dicter(b, phrase, [recolter('salade', 12, 'piece')], fermeSeries());
+      expect(b.bloque()).toBe(juste === null);
+      if (juste === null) continue;
+      await b.noter();
+      expect(recoltes(b)).toMatchObject([{ emplacement_ids: [juste] }]);
+    }
   });
 
   it('« 30 carottes » : l’unité se demande, elles se comptent en kilos', async () => {

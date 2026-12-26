@@ -16,7 +16,7 @@ import type { Alerte, Choix, Ligne, ProblemeLigne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { cocherArrachages, estArrachage, gesteDe, preparerArrachages, tempsArrachage } from './arrachage.ts';
 import { lieuRecolte } from './recolte.ts';
-import { cocherRecoltes, entendreToutes } from './recolte-phrase.ts';
+import { cocherChoisies, cocherRecoltes, entendreToutes } from './recolte-phrase.ts';
 import { ajouterTerrain, ecartsTerrain, lieuxTerrain, preparerTerrain, produitApport, travailNonPrevu, TRAVAUX_CONNUS } from './terrain.ts';
 
 /** « Au total » ou « pour chaque culture », par quantité partagée. */
@@ -1567,6 +1567,7 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
   const recolteDite = recoltesDites(phrase).find((x) => x.unite !== null);
   cocherArrachages({ d, lecture, presents }, toutes, recolteDite !== undefined);
   cocherRecoltes(lecture, presents, toutes);
+  cocherChoisies(lecture, phrase, lignes);
   // Une quantité récoltée, et rien n'est dit arraché.
   if (recolteDite !== undefined && lignes.some(estArrachage) && lecture.verbesDits(new Set(['arracher'])).length === 0) ajouter('arrachage', `« ${recolteDite.texte} » : la phrase dit une récolte, pas un arrachage. Retirez la ligne et redites-la.`);
   for (const e of [...recoltesCroisees(d, phrase, lignes), ...lignesMelees(d, phrase, lignes, contexte)]) ajouter(e.cle, e.texte, e.ajouts);

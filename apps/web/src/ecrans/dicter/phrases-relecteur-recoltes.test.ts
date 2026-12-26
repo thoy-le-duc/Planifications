@@ -21,6 +21,6 @@ it('la table est entière', () => {
   expect(PHRASES).toHaveLength(493);
 });
 it.each(PHRASES.map((p) => [p.classe, p.phrase, p] as const))('%s : « %s »', (_c, _p, p) => {
-  const fautes = table.fautes(p);
+  const fautes = table.fautes(p, true);
   expect(fautes.length, `${String(fautes.length)} fautes\n${fautes.slice(0, 12).join('\n')}`).toBe(0);
 });

@@ -6,6 +6,7 @@ import { nombre } from './dates.ts';
 import { zonesEntendues } from './ecoute.ts';
 import { lemme } from './explication.ts';
 import { motsDe } from './noms.ts';
+import { MOT_NOMBRE } from './nombres.ts';
 
 export interface NomsArrachage {
   readonly zones: readonly string[];
@@ -30,7 +31,7 @@ export interface MorceauLieu {
 }
 
 export const ICI = String.raw`(?![\p{L}\p{N}])`;
-const N = String.raw`(?:\d{1,2}|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)`;
+const N = String.raw`(?:\d{1,2}|une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)`;
 const NOM = '(?:rangs?|planches?|gouttieres?)';
 const NOMS = '(?:rangs|planches|gouttieres)';
 const LISTE = String.raw`${N}${ICI}(?: ?(?:a|au|-) ?${N}${ICI})?(?:(?: ?, ?(?:et )?| et )${N}${ICI}(?: ?(?:a|au|-) ?${N}${ICI})?)*`;
@@ -66,8 +67,11 @@ function numerosDe(liste: string): readonly number[] | null {
   return numeros.length === 0 ? null : numeros;
 }
 
-/** Lit une culture ou une zone à un endroit de la phrase aplatie (`plate`). */
-export function nommer(dite: string, noms: NomsArrachage): { readonly cultureA: (i: number) => MorceauNomme | null; readonly zoneA: (i: number) => MorceauNomme | null } {
+/** « Serre E un » : le mot devant une zone qui s'appelle « E1 ». */
+const GENRE = /(?:serre|tunnel|chapelle|zone) /uy;
+
+/** `large` (récolte) : aussi « serre E un » pour E1, « au champ » pour Grand champ s'il n'y a qu'un champ. Lit une culture ou une zone à un endroit de la phrase aplatie (`plate`). */
+export function nommer(dite: string, noms: NomsArrachage, large = false): { readonly cultureA: (i: number) => MorceauNomme | null; readonly zoneA: (i: number) => MorceauNomme | null } {
   const cultures = [...noms.especes.map((nom) => ({ nom, variete: undefined, cle: cle(nom) })), ...noms.varietes.map((v) => ({ nom: v.espece, variete: v.nom, cle: cle(v.nom) }))].filter((x) => x.cle !== '');
   const motsDeCultures = new Set(cultures.flatMap((x) => motsDe(x.variete ?? x.nom).map(lemme)));
   /** Les fins de mots à partir d'ici, de la plus proche à la plus loin. */
@@ -93,10 +97,22 @@ export function nommer(dite: string, noms: NomsArrachage): { readonly cultureA: 
       const exactes = noms.zones.filter((z) => cle(z) === mots.join(''));
       const homonyme = mots.every((m) => motsDeCultures.has(m) || LIAISONS.has(m));
       if (exactes.length === 1 && (!homonyme || devant?.groups?.zone !== undefined)) return { sorte: 'zone', debut: i, fin, nom: exactes[0] ?? '' };
+      if (large && exactes.length === 0) {
+        GENRE.lastIndex = debut;
+        const genre = GENRE.exec(dite)?.[0].length ?? 0;
+        const apres = genre === 0 || debut + genre >= fin ? [] : noms.zones.filter((z) => cle(z) === cle(dite.slice(debut + genre, fin)));
+        if (apres.length === 1) return { sorte: 'zone', debut: i, fin, nom: apres[0] ?? '' };
+        const [mot = '', ...autresMots] = mots;
+        const portent = noms.zones.filter((z) => motsDe(z).map(lemme).includes(mot));
+        // « Au champ 2 » : pas celui-là.
+        if (autresMots.length === 0 && /^\p{L}{4,}$/u.test(mot) && (devant?.[0].length ?? 0) > 0 && !homonyme && portent.length === 1 && !/^ (?:\d|un(?![\p{L}])|une(?![\p{L}])|\p{L}(?![\p{L}'\d]))/u.test(dite.slice(fin))) return { sorte: 'zone', debut: i, fin, nom: portent[0] ?? '' };
+      }
       if (exactes.length > 0 || homonyme || LIAISONS.has(mots[0] ?? 'a') || LIAISONS.has(mots.at(-1) ?? 'a')) continue;
       // « La serre E » dit « Serre à légumes E » : chaque mot est de ce nom-là, et d'aucun autre.
       const [seule, ...autres] = zonesEntendues(dite.slice(debut, fin), noms.zones);
-      if (seule !== undefined && autres.length === 0 && mots.every((m) => LIAISONS.has(m) || motsDe(seule).map((x) => String(nombre(x) ?? lemme(x))).includes(m))) return { sorte: 'zone', debut: i, fin, nom: seule };
+      // « Tunnel vingt-deux kilos », et la ferme a un Tunnel 2 : le 2 est-il à la zone ou aux kilos ?
+      const coupee = large && seule !== undefined && /\d/.test(seule) && !mots.some((m) => /\d/.test(m)) && new RegExp(`^[ -](?:\\d|${MOT_NOMBRE})`, 'u').test(dite.slice(fin));
+      if (seule !== undefined && !coupee && autres.length === 0 && mots.every((m) => LIAISONS.has(m) || motsDe(seule).map((x) => String(nombre(x) ?? lemme(x))).includes(m))) return { sorte: 'zone', debut: i, fin, nom: seule };
     }
     return null;
   };

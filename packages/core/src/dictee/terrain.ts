@@ -5,7 +5,8 @@
 import type { EquipementAbri, NatureObservation } from '../domaine/index.ts';
 import { Lecture } from './explication.ts';
 import { motsDe } from './noms.ts';
-import { lireNombre, MOT_NOMBRE, planchesDansPhrase, plate, VANNES } from './quantites.ts';
+import { lireNombre, MOT_NOMBRE, MOTS_A_LA_SUITE } from './nombres.ts';
+import { planchesDansPhrase, plate, VANNES } from './quantites.ts';
 import type { Gravite } from './types.ts';
 
 export interface Etendue {
@@ -26,10 +27,10 @@ export interface DureeDite extends Etendue {
   readonly fois?: number;
 }
 
-const N = String.raw`(?:\d{1,4}|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)`;
+const N = String.raw`(?:\d{1,4}|${MOTS_A_LA_SUITE})`;
 const MIN = '(?:minutes?|min|mn)';
 const DUREE = new RegExp(
-  String.raw`(?<![\p{L}\p{N}.,/])(?:(?<fois>\d|deux|trois|quatre) fois )?(?:(?<trois>trois quarts d'heure)|(?<quart>(?:un |1 )?quart d'heure)|(?<demie>(?:une? |1 )?demi[- ]?heure)|(?<h>${N}) ?(?:heures?|h)(?: et (?<plus>demie?|quart)| ?(?<m>\d{2}|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)(?: ?${MIN})?(?![ ]?(?:heures?|h|${MIN})(?!\p{L}))(?![\p{L}\p{N}]))?|(?<seules>${N}) ?${MIN})(?![\p{L}\p{N}])`,
+  String.raw`(?<![\p{L}\p{N}.,/])(?:(?<fois>\d|deux|trois|quatre) fois )?(?:(?<trois>trois quarts d'heure)|(?<quart>(?:un |1 )?quart d'heure)|(?<demie>(?:une? |1 )?demi[- ]?heure)|(?<h>${N}) ?(?:heures?|h)(?: et (?<plus>demie?|quart)| ?(?<m>\d{2}|${MOTS_A_LA_SUITE})(?: ?${MIN})?(?![ ]?(?:heures?|h|${MIN})(?!\p{L}))(?![\p{L}\p{N}]))?|(?<seules>${N}) ?${MIN})(?![\p{L}\p{N}])`,
   'gu',
 );
 /** « à 8 heures », « ce matin 8 h », « de 8 h à 10 h », « il y a 2 heures » : l'heure qu'il était, pas une durée. */
@@ -41,10 +42,13 @@ export function dureesDites(phrase: string): readonly DureeDite[] {
     const g = m.groups ?? {};
     const [debut, fin] = [m.index, m.index + m[0].length];
     if (g.h !== undefined && (HEURE_AVANT.test(dite.slice(0, debut)) || /^ ?(?:a|et|-) ?\d{1,2} ?h/.test(dite.slice(fin)))) return [];
+    const heures = g.h === undefined ? null : lireNombre(g.h);
+    const enPlus = g.plus !== undefined ? (g.plus === 'quart' ? 15 : 30) : g.m === undefined ? 0 : lireNombre(g.m);
+    // « Vingt trente minutes » : une fourchette, pas une durée.
     const minutes =
-      g.trois !== undefined ? 45 : g.quart !== undefined ? 15 : g.demie !== undefined ? 30 : g.seules !== undefined ? lireNombre(g.seules) : lireNombre(g.h ?? '') * 60 + (g.plus === undefined ? (g.m === undefined ? 0 : lireNombre(g.m)) : g.plus === 'quart' ? 15 : 30);
-    const fois = g.fois === undefined ? 1 : lireNombre(g.fois);
-    const total = minutes * fois;
+      g.trois !== undefined ? 45 : g.quart !== undefined ? 15 : g.demie !== undefined ? 30 : g.seules !== undefined ? lireNombre(g.seules) : heures === null || enPlus === null ? null : heures * 60 + enPlus;
+    const fois = g.fois === undefined ? 1 : (lireNombre(g.fois) ?? 1);
+    const total = (minutes ?? 0) * fois;
     return [{ debut, fin, texte: phrase.slice(debut, fin), minutes: Number.isInteger(total) && total >= 1 && total <= 1440 ? total : null, ...(g.fois === undefined ? {} : { fois }) }];
   });
 }
@@ -68,7 +72,7 @@ export function vannesDites(phrase: string, zones: readonly string[]): readonly 
   const nues = [...dite.matchAll(new RegExp(String.raw`(?<![\p{L}\p{N}])(?<sauf>sauf |pas )?(?:la|les) (?<n>\d{1,3}|${MOT_NOMBRE})(?![\p{L}\p{N}.,]\d|[\p{L}\p{N}])`, 'gu'))].flatMap((m): readonly VanneDite[] => {
     const [debut, fin] = [m.index, m.index + m[0].length];
     const [numero, exclue] = [lireNombre(m.groups?.n ?? ''), m.groups?.sauf !== undefined];
-    if (!SUITE_NUE.test(dite.slice(fin)) || pris.some((x) => debut < x.fin && fin > x.debut)) return [];
+    if (numero === null || !SUITE_NUE.test(dite.slice(fin)) || pris.some((x) => debut < x.fin && fin > x.debut)) return [];
     // « les 12 et 13 » : la suite de la liste.
     const suite = m[0].includes('les ') ? /^(?:(?:, ?| et )\d{1,3}(?!\d| ?(?:minutes?|min|mn|heures?|h|m3|m³|litres?|l)(?!\p{L})))+/u.exec(dite.slice(fin)) : null;
     const autres = suite === null ? [] : (suite[0].match(/\d+/g) ?? []).map(Number);
@@ -186,6 +190,9 @@ export function graviteDite(phrase: string): Gravite | null {
 
 /** Ce qui se compte sans se peser (« 3 brouettes ») : gardé tel que dit, hors du bilan. */
 export function contenantsDits(phrase: string): readonly (Etendue & { readonly valeur: number; readonly unite: string })[] {
-  const motif = new RegExp(String.raw`(?<![\p{L}\p{N}.,/])(?<n>\d+(?:[.,]\d+)?|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*) (?<u>brouettes?|sacs?|seaux|seau|bennes?|remorques?|big[ -]bags?|epandeurs?|caisses?|bidons?|arrosoirs?)(?![\p{L}\p{N}])`, 'gu');
-  return [...plate(phrase).matchAll(motif)].map((m) => ({ debut: m.index, fin: m.index + m[0].length, valeur: lireNombre(m.groups?.n ?? ''), unite: phrase.slice(m.index + m[0].length - (m.groups?.u ?? '').length, m.index + m[0].length).toLowerCase() }));
+  const motif = new RegExp(String.raw`(?<![\p{L}\p{N}.,/])(?<n>\d+(?:[.,]\d+)?|${MOTS_A_LA_SUITE}) (?<u>brouettes?|sacs?|seaux|seau|bennes?|remorques?|big[ -]bags?|epandeurs?|caisses?|bidons?|arrosoirs?)(?![\p{L}\p{N}])`, 'gu');
+  return [...plate(phrase).matchAll(motif)].flatMap((m) => {
+    const valeur = lireNombre(m.groups?.n ?? '');
+    return valeur === null ? [] : [{ debut: m.index, fin: m.index + m[0].length, valeur, unite: phrase.slice(m.index + m[0].length - (m.groups?.u ?? '').length, m.index + m[0].length).toLowerCase() }];
+  });
 }

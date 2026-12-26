@@ -415,17 +415,23 @@ export class TableSeries {
   }
 
   /** Tout ce qui ne va pas pour une phrase ; [] : elle est bien tenue. */
-  fautes(p: PhraseSerie): readonly string[] {
+  fautes(p: PhraseSerie, recoltesSeules = false): readonly string[] {
+    // Les phrases du relecteur ne disent que les récoltes attendues : l'autre geste s'écrit, il n'est pas jugé ici.
+    const siennes = (x: Lu): Lu => {
+      const recoltes = x.ecrit?.filter((t) => /^\d/.test(t)) ?? [];
+      return !recoltesSeules || x.ecrit === null ? x : { ...x, ecrit: recoltes.length === 0 ? null : recoltes };
+    };
+    const lire = (phrase: string, modele: readonly Mots[], garder = false): Lu => siennes(this.lire(phrase, modele, garder));
     const attendu = JSON.stringify([...p.attendu].sort());
     const fautes: string[] = [];
-    const juste = this.lire(p.phrase, p.juste);
+    const juste = lire(p.phrase, p.juste);
     const dit = JSON.stringify(juste.ecrit);
     if (p.classe === 'tap' && dit !== attendu) fautes.push(`JUSTE, attendu ${attendu}, écrit ${dit} (${juste.pourquoi.join(' ; ')})`);
     if (p.classe === 'tap' && juste.annonces.length > 0) fautes.push(`JUSTE, accuse l’assistant : ${juste.annonces.join(' ; ')}`);
     if (p.classe === 'tolere' && juste.ecrit !== null && dit !== attendu) fautes.push(`JUSTE, écrit faux ${dit}`);
     if (p.classe === 'demander' && juste.ecrit !== null) fautes.push(`à demander (${p.pourquoi ?? ''}), écrit ${dit}`);
     for (const [nom, modele] of reponsesFausses(p)) {
-      const { ecrit } = this.lire(p.phrase, modele);
+      const { ecrit } = lire(p.phrase, modele);
       if (ecrit === null) continue;
       const x = JSON.stringify(ecrit);
       if (p.classe === 'demander' || x !== attendu) fautes.push(`MUETTE · ${nom} : ${ecrit.join(' ; ')}`);
@@ -433,8 +439,8 @@ export class TableSeries {
     for (const [nom, modele] of aConfirmer(p)) {
       // Seule la quantité diffère : la transcription peut avoir tort, elle se choisit ; celle de la phrase est proposée.
       const auChoix = nom.startsWith('quantité');
-      if (auChoix && this.lire(p.phrase, modele).ecrit !== null) fautes.push(`CHOISIR · ${nom} : s’écrit sans choix`);
-      const { ecrit, annonces, pourquoi } = this.lire(p.phrase, modele, auChoix);
+      if (auChoix && lire(p.phrase, modele).ecrit !== null) fautes.push(`CHOISIR · ${nom} : s’écrit sans choix`);
+      const { ecrit, annonces, pourquoi } = lire(p.phrase, modele, auChoix);
       if (auChoix) {
         if (JSON.stringify(ecrit) !== attendu) fautes.push(`CHOISIR · ${nom} : ${ecrit === null ? pourquoi.join(' ; ') : ecrit.join(' ; ')}`);
         continue;

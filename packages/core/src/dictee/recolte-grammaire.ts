@@ -10,12 +10,35 @@
  *   hier 6 kilos de haricots et 9 kilos de tomates                 un jour en tête, ou tout à la fin, vaut pour toutes
  */
 import { datesDites } from './date-phrase.ts';
+import { lemme } from './explication.ts';
 import { colle, lieuA, nommer, type MorceauLieu, type NomsArrachage } from './morceaux.ts';
 import { motsDe } from './noms.ts';
-import { lireNombre, NOMBRE, plate, recoltesDites } from './quantites.ts';
+import { lireNombre, NOMBRE } from './nombres.ts';
+import { plate, recoltesDites } from './quantites.ts';
 import type { UniteDictee } from './types.ts';
 
+/**
+ * Les mots de tous les jours, liste fermée : « haricots verts » est un haricot, « tomates cerises » une tomate. Jamais
+ * « chou-fleur » ni « chou rouge » : d'autres cultures.
+ */
+const QUALIFICATIFS: Readonly<Record<string, readonly string[]>> = { haricot: ['vert', 'verts'], tomate: ['cerise', 'cerises', 'grappe', 'ancienne', 'anciennes'], carotte: ['nouvelle', 'nouvelles'] };
+/** Ce qui se dit « salade » : l'une pour l'autre, quand une seule est en place. */
+export const SALADES: readonly string[] = ['Salade', 'Laitue', 'Batavia', 'Feuille de chêne'];
+
+/** Les qualificatifs qui ne disent rien de plus ici : aucun nom de la ferme (`portes`) ne les porte. */
+export function qualificatifsLibres(portes: readonly string[]): ReadonlySet<string> {
+  const pris = new Set(portes.flatMap(motsDe).map(lemme));
+  return new Set(Object.values(QUALIFICATIFS).flat().filter((q) => !pris.has(lemme(q))));
+}
+/** « Haricot vert », de la bibliothèque : le haricot, avec un de ces mots. */
+export const estQualifiee = (nom: string): boolean => {
+  const [tete = '', ...suite] = motsDe(nom);
+  return suite.length === 1 && (QUALIFICATIFS[lemme(tete)] ?? []).includes(suite[0] ?? '');
+};
+
 export interface NomsRecolte extends NomsArrachage {
+  /** Voir `qualificatifsLibres`. */
+  readonly qualificatifs?: ReadonlySet<string>;
   /** Les planches qu'on peut nommer par leur code entier : « T2-P07 ». */
   readonly planches?: readonly { readonly code: string; readonly numero: number; readonly zone: string }[];
 }
@@ -25,6 +48,8 @@ export interface ObjetRecolte {
   /** null : ce qui pousse au lieu dit. */
   readonly espece: string | null;
   readonly variete: string | null;
+  /** « Cerises », de « tomates cerises ». */
+  readonly qualificatif: string | null;
   /** null : pas dite (« récolté des tomates »). */
   readonly quantite: number | null;
   /** null avec une quantité : un nombre seul, « 30 salades ». */
@@ -51,13 +76,14 @@ interface Morceau {
   readonly fin: number;
   readonly nom?: string;
   readonly variete?: string;
+  readonly qualificatif?: string;
   readonly lieu?: MorceauLieu & { readonly zone?: string };
   readonly valeur?: number;
   readonly unite?: UniteDictee | null;
   readonly incertain?: true;
 }
 
-const AUX = colle("(?:j'(?:en )?ai|on (?:en )?a|nous (?:en )?avons|(?:ils |elles )?(?:sont|ont ete)|(?:il |elle )?(?:est|a ete))");
+const AUX = colle("(?:j'(?:en )?ai|jai|on (?:en )?a|nous (?:en )?avons|(?:ils |elles )?(?:sont|ont ete)|(?:il |elle )?(?:est|a ete))");
 /** « Fait 40 bottes », « sorti 25 kilos » : ces verbes ne disent une récolte qu'avec une quantité. */
 const VERBE = colle('(?:(?:recolt|ramass|coup|rentr|ramen)ee?s?|cueillie?s?|sortie?s?|faite?s?)');
 const VERBE_FRANC = /^(?:recolt|ramass|cueill)/;
@@ -65,21 +91,26 @@ const VERBE_FRANC = /^(?:recolt|ramass|cueill)/;
 const RECOLTE_DE = /recolte(?= (?:de|d')| ?:)/uy;
 const DOUTEUX = colle('(?:recolter|recolte|ramasser|ramasse|cueillir)');
 const ET = colle('(?:et puis|ainsi que|et|puis|ensuite)');
-const RIEN = colle("(?:bonjour|salut|merci|voila|alors|donc|euh|heu)");
+const RIEN = colle("(?:bonjour|salut|merci|voila|bon alors|alors|donc|euh|heu)");
 const ARTICLE = /(?:de la |de l'|de |des |du |d'|les |la |le |l'|mes |nos |en )?/uy;
 const CODES = colle(String.raw`(?:sur |en |de )?(?<codes>p\d{1,2}(?:(?: ?, ?(?:et )?| et )p\d{1,2})*)`);
 const NOMBRE_SEUL = new RegExp(String.raw`${NOMBRE}(?= \p{L})`, 'uy');
 const PARTOUT = colle('sur (?:tous les rangs|toutes les (?:planches|gouttieres))');
 const DEVANT_PLANCHE = /(?:en |dans |a |au )(?:la |le |les )?(?=(?:planche|rang|gouttiere)s? )|sur (?=les )/uy;
 
+/** « Serre E 1 200 kilos », « 100 200 kilos » : deux nombres, peut-être. Au-delà de 10 000, une erreur de transcription. */
+const sure = (valeur: number, texte: string): boolean => valeur > 0 && valeur <= 10_000 && !/\d \d/.test(texte);
+
 /** La phrase en morceaux ; null au premier mot qui n'a pas de sens ici. */
 function decouper(texte: string, noms: NomsRecolte): readonly Morceau[] | null {
   const dite = plate(texte);
   const quantites = recoltesDites(texte).filter((q) => q.unite !== null);
+  // « Planche 2, 24 salades » : la planche 2, pas la 24.
+  const { cultureA, zoneA } = nommer(dite, noms, true);
+  const apresPlanche = [...dite.matchAll(/(?<=(?:planche|rang|gouttiere) \d{1,2}, )\d{1,4} (?=\p{L})/gu)].filter((m) => cultureA(m.index + m[0].length) !== null).map((m) => ({ debut: m.index, fin: m.index + m[0].length - 1 }));
   // « Lundi 12 bottes » n'est pas le 12 ; « planches 1, 2 et 3, 5 kilos » n'a pas de planche 5.
-  const sansQuantites = quantites.reduce((t, q) => t.slice(0, q.debut) + '¤'.repeat(q.fin - q.debut) + t.slice(q.fin), dite);
+  const sansQuantites = [...quantites, ...apresPlanche].reduce((t, q) => t.slice(0, q.debut) + '¤'.repeat(q.fin - q.debut) + t.slice(q.fin), dite);
   const jours = datesDites(sansQuantites);
-  const { cultureA, zoneA } = nommer(dite, noms);
   const lire = (motif: RegExp, i: number): RegExpExecArray | null => {
     motif.lastIndex = i;
     return motif.exec(dite);
@@ -88,6 +119,12 @@ function decouper(texte: string, noms: NomsRecolte): readonly Morceau[] | null {
   // Des centaines de planches : celles dont le code est dit, seulement.
   const colles = motsDe(texte).join('');
   const codesEntiers = (noms.planches ?? []).filter((x) => colles.includes(motsDe(x.code).join(''))).sort((a, b) => b.code.length - a.code.length).map((x) => ({ ...x, motif: colle(`(?:en |sur |de |a )?(?:la )?(?:planche )?${motsDe(x.code).join('[- ]?')}`) }));
+
+  /** Un lieu ou un jour commence ici. */
+  const ailleurs = (k: number): boolean => {
+    const lieu = lieuA(sansQuantites, k + (lire(DEVANT_PLANCHE, k)?.[0].length ?? 0));
+    return (lieu !== null && lieu !== 'illisible' && lieu.sorte === 'planches') || zoneA(k) !== null || jours.some((x) => x.debut === k) || codesEntiers.some((x) => lire(x.motif, k) !== null) || lire(CODES, k) !== null;
+  };
 
   const morceaux: Morceau[] = [];
   let i = 0;
@@ -106,7 +143,7 @@ function decouper(texte: string, noms: NomsRecolte): readonly Morceau[] | null {
     const morceau = ((): Morceau | null => {
       const de = (sorte: Sorte, m: RegExpExecArray | null, plus: Partial<Morceau> = {}): Morceau | null => (m === null ? null : { sorte, debut, fin: debut + m[0].length, ...plus });
       const quantite = quantites.find((q) => q.debut === debut);
-      if (quantite !== undefined) return quantite.valeur === null || quantite.valeur <= 0 ? null : { sorte: 'quantite', debut, fin: quantite.fin, valeur: quantite.valeur, unite: quantite.unite };
+      if (quantite !== undefined) return quantite.valeur === null || !sure(quantite.valeur, quantite.texte) ? null : { sorte: 'quantite', debut, fin: quantite.fin, valeur: quantite.valeur, unite: quantite.unite };
       // Ce qui est dit d'un autre geste sépare, comme un point.
       const coupe = /^(?:[,;.:!]|ø+(?:['"()/-]+(?=ø))?|- )+/u.exec(dite.slice(debut));
       if (coupe !== null) return { sorte: /^[,:]$|^- $/.test(coupe[0]) ? 'virgule' : 'point', debut, fin: debut + coupe[0].length };
@@ -134,15 +171,22 @@ function decouper(texte: string, noms: NomsRecolte): readonly Morceau[] | null {
         return de('verbe', verbe, accent ? {} : { incertain: true });
       }
       const doute = lire(DOUTEUX, debut);
-      if (doute !== null) return de('verbe', doute, { incertain: true });
+      if (doute !== null) return de('verbe', doute, morceaux.at(-1)?.sorte === 'aux' && doute[0].endsWith('r') ? {} : { incertain: true });
       const et = lire(ET, debut);
       if (et !== null) return de('et', et);
       // « 30 salades » : le nombre touche la culture.
       const n = lire(NOMBRE_SEUL, debut);
-      if (n !== null && cultureA(debut + n[0].length + 1) !== null) return { sorte: 'quantite', debut, fin: debut + n[0].length, valeur: lireNombre(n[0]), unite: null };
+      const valeur = n === null ? null : lireNombre(n[0]);
+      if (n !== null && cultureA(debut + n[0].length + 1) !== null) return valeur === null || !sure(valeur, n[0]) ? null : { sorte: 'quantite', debut, fin: debut + n[0].length, valeur, unite: null };
+      // « 24 salades en J-02 et 18 en J-03 » : l'unité d'avant, ailleurs ou un autre jour.
+      const avant = morceaux.findLast((x) => x.sorte === 'quantite');
+      if (n !== null && valeur !== null && avant !== undefined && COUPURES.has(morceaux.at(-1)?.sorte ?? 'aux') && sure(valeur, n[0]) && ailleurs(debut + n[0].length + 1)) return { sorte: 'quantite', debut, fin: debut + n[0].length, valeur, unite: avant.unite ?? null };
       const article = lire(ARTICLE, debut)?.[0].length ?? 0;
       const culture = cultureA(debut + article);
-      return culture === null ? null : { sorte: 'culture', debut, fin: culture.fin, nom: culture.nom, ...(culture.variete === undefined ? {} : { variete: culture.variete }) };
+      if (culture === null) return null;
+      const mot = culture.variete !== undefined ? undefined : /^ (?<q>\p{L}+)/u.exec(dite.slice(culture.fin))?.groups?.q;
+      const q = mot !== undefined && noms.qualificatifs?.has(mot) === true && (QUALIFICATIFS[lemme(motsDe(culture.nom).join(' '))] ?? []).includes(mot) ? mot : undefined;
+      return { sorte: 'culture', debut, fin: culture.fin + (q === undefined ? 0 : q.length + 1), nom: culture.nom, ...(q === undefined ? {} : { qualificatif: q }), ...(culture.variete === undefined ? {} : { variete: culture.variete }) };
     })();
     if (morceau === null) return null;
     morceaux.push(morceau);
@@ -206,6 +250,7 @@ function objetsDe(groupes: readonly (readonly Morceau[])[], jours: number, phras
     objets.push({
       espece: suite ? avant.espece : (culture?.nom ?? null),
       variete: suite ? avant.variete : (culture?.variete ?? null),
+      qualificatif: suite ? avant.qualificatif : (culture?.qualificatif ?? null),
       quantite: q?.valeur ?? null,
       unite: q?.unite ?? null,
       numeros: memeEndroit ? avant.numeros : (lieu?.numeros ?? null),

@@ -47,7 +47,7 @@ import type { SaisieEvenement } from '@planif/sync';
 import type { SaisieDuTraitement } from '../aujourdhui/traitement/donnees.ts';
 import type { EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
 
-export type ProblemeLigne = ProblemeDictee | 'avant_plantation' | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'quantite_etonnante' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit' | 'densite_manquante' | 'plants_a_repartir' | 'plants_illisibles' | 'plants_sans_place' | 'aucune_place' | ProblemeTraitement | ProblemeTerrain;
+export type ProblemeLigne = ProblemeDictee | 'quantite_a_choisir' | 'avant_plantation' | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'quantite_etonnante' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit' | 'densite_manquante' | 'plants_a_repartir' | 'plants_illisibles' | 'plants_sans_place' | 'aucune_place' | ProblemeTraitement | ProblemeTerrain;
 /** T143d : ce qui manque à une saisie de terrain. 'etat_depasse' : l'équipement a changé d'état depuis. */
 export type ProblemeTerrain = 'vanne_manquante' | 'vanne_inconnue' | 'duree_manquante' | 'recette_a_choisir' | 'volume_manquant' | 'equipement_manquant' | 'etat_manquant' | 'etat_depasse' | 'nature_manquante';
 /** T143b : ce qui manque à un traitement dicté ; demandé, jamais deviné. */
@@ -691,6 +691,16 @@ function titreAChoisir(d: DonneesDictee, l: Ligne): { readonly titre?: string } 
   return { titre: `${libelleCulture(culture)} : ${l.unite === null ? String(l.quantite).replace('.', ',') : quantiteAvecUnite(l.quantite, l.unite)}` };
 }
 
+/** T183b : ce qui est dit de la phrase, tant que la ligne la suit ; ce qui se choisit, tant que rien ne l'est. */
+function annoncesRecolte({ recolte, action, ...l }: Ligne): readonly string[] {
+  if (recolte === null) return [];
+  const suit = l.especeId === action.especeId && l.varieteId === action.varieteId && l.emplacementIds.join() === action.emplacementIds.join() && l.date === action.date && (l.quantite === action.quantite || (l.quantite === null && recolte.auChoix !== undefined)) && l.unite === action.unite && l.cible === null;
+  const { auChoix, annonce = '', note } = recolte;
+  const choix = auChoix === undefined || l.quantite !== null ? [] : [`Votre phrase dit ${quantiteDictee(auChoix.phrase, l.unite)}, l’assistant a compris ${quantiteDictee(auChoix.assistant, l.unite)}. Touchez la bonne.`];
+  return [...choix, ...(suit && annonce !== '' ? [annonce] : []), ...(suit && note !== undefined ? [note] : [])];
+}
+export const quantiteDictee = (q: number, unite: UniteRecolte | null): string => (unite === null ? String(q).replace('.', ',') : quantiteAvecUnite(q, unite));
+
 function recolter({ d, aujourdhui, quantites, dites: avant, arrachees }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
   const lues = recoltables(d, l, aujourdhui, arrachees);
   if (lues.enLecture) return { problemes: ['cultures_en_lecture'], ecritures: [] };
@@ -740,6 +750,7 @@ function recolter({ d, aujourdhui, quantites, dites: avant, arrachees }: Context
     problemes: [
       ...problemes,
       ...(cleInterdite !== undefined && l.recolteAcceptee !== cleInterdite ? ['recolte_interdite' as const] : []),
+      ...(l.recolte?.auChoix !== undefined && l.quantite === null && !l.aCorriger.includes('quantite_manquante') ? ['quantite_a_choisir' as const] : []),
       ...(uniteADire && l.quantite !== null ? ['unite_manquante' as const] : []),
       ...(etonnement === undefined ? [] : ['quantite_etonnante' as const]),
     ],
@@ -1040,7 +1051,7 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
     plantation: null,
     problemes: restants,
     alertes: uniques(partie.alertes ?? []),
-    messages: uniques([...(l.recolte === null || l.recolte.pasDit.length === 0 ? [] : [`L’assistant l’a ajouté, la phrase ne le dit pas : ${l.recolte.pasDit.join(' ; ')}. Pas retenu.`]), ...(l.recolte?.annonce === undefined || l.recolte.annonce === '' ? [] : [l.recolte.annonce]), ...(partie.messages ?? []), ...(l.action.jourPasDit === true && l.date === l.action.date ? ['Jour pas dit dans la phrase : vérifiez-le.'] : []), ...nombreAutre(l), ...motsNonNotes(l), ...planchesNommees(ctx.d, l)]),
+    messages: uniques([...(l.recolte === null || l.recolte.pasDit.length === 0 ? [] : [`L’assistant l’a ajouté, la phrase ne le dit pas : ${l.recolte.pasDit.join(' ; ')}. Pas retenu.`]), ...annoncesRecolte(l), ...(partie.messages ?? []), ...(l.action.jourPasDit === true && l.date === l.action.date ? ['Jour pas dit dans la phrase : vérifiez-le.'] : []), ...nombreAutre(l), ...motsNonNotes(l), ...planchesNommees(ctx.d, l)]),
     semaineLibre: partie.semaineLibre ?? null,
     itineraires: partie.itineraires ?? [],
     itineraireId: partie.itineraireId ?? null,

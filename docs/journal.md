@@ -5,7 +5,7 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 ## 2026-12-26 — Dicter une récolte : la ligne suit votre phrase (T183b)
 
 - **Fait** : « 3 kilos de tomates » s'écrit enfin en un tap, sans dire où, quand les tomates ne sont qu'à un endroit. Si l'assistant comprend de travers (autre planche, autre culture, 30 au lieu de 3), la ligne suit ce que vous avez dit et l'annonce. Le délai avant récolte se juge sur les planches réellement écrites.
-- **Décidé** : un mot pas compris (« environ », « une douzaine », « jeté », des caisses) ne coche rien : on choisit la culture dans une liste, puis on relit. Asperges, fraises et kiwis gardent leur règle : une réponse fausse y bloque encore.
+- **Décidé** : un mot pas compris (« environ », « une douzaine », « jeté », des caisses) ne coche rien : un bouton s'il n'y a qu'un choix, sinon une liste. Une fourchette (« dix douze kilos ») se demande. Si seule la quantité diffère, « 9 kg » et « 90 kg » se proposent, sans rien choisir à votre place. Asperges, fraises et kiwis gardent leur règle : une réponse fausse y bloque encore.
 - **Bloquant** : rien. Reste T183c (critique) : planter, semer et les gestes de serre. À essayer à la vraie voix.
 
 ## 2026-12-26 — L'export fige l'écran un instant (T186, cause non établie)

@@ -12,7 +12,7 @@ import { DEMANDES, REPONSES } from './test/table-demandes.ts';
 import { alterees, lirePhrasesRelecteur, PHRASES_NEUVES, planchesArrachees } from './test/table-neuves.ts';
 import { PHRASES_RECOLTES, reponsesFausses as fauxRecoltes, TableRecoltes } from './test/table-recoltes.ts';
 import { PHRASES_NEUVES_SERIES } from './test/table-recoltes-neuves.ts';
-import { PHRASES as PHRASES_SERIES, reponsesFausses as fauxSeries, aConfirmer, TableSeries } from './test/table-recoltes-series.ts';
+import { PHRASES as PHRASES_SERIES, reponsesFausses as fauxSeries, aConfirmer, lirePhrasesSeries, TableSeries } from './test/table-recoltes-series.ts';
 import { ecrit, preparerTableTerrain } from './test/table-terrain.ts';
 
 const sortie = process.env.COMPARER_SORTIE ?? '';
@@ -40,6 +40,11 @@ it.skipIf(sortie === '')('ce que chaque phrase écrit', async () => {
   }
   const series = await TableSeries.creer();
   for (const p of [...PHRASES_SERIES, ...PHRASES_NEUVES_SERIES]) for (const [i, m] of [p.juste, ...[...fauxSeries(p), ...aConfirmer(p)].map(([, x]) => x)].entries()) noter('récoltes de séries', p.phrase, i === 0, series.lire(p.phrase, m).ecrit, p.attendu, m);
+  for (const p of lirePhrasesSeries(readFileSync(join(import.meta.dirname, 'test', 'phrases-relecteur-recoltes.json'), 'utf8'))) {
+    // Seules les récoltes sont attendues dans ces phrases.
+    const recoltes = (x: readonly string[] | null): readonly string[] | null => x?.filter((t) => /^\d/.test(t)) ?? null;
+    for (const [i, m] of [p.juste, ...[...fauxSeries(p), ...aConfirmer(p)].map(([, x]) => x)].entries()) noter('relecteur, récoltes', p.phrase, i === 0, recoltes(series.lire(p.phrase, m).ecrit), p.classe === 'demander' ? [] : p.attendu, m);
+  }
   series.b.fermer();
   const terrain = await preparerTableTerrain();
   type Alteree = readonly (number | (Mots & { readonly de?: number; readonly plein?: Mots }))[];

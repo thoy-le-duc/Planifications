@@ -3,6 +3,7 @@
  * suite (« 2 kg 500 », « 2 kilos et demi »), planches nommées. Pur. Ce qui n'est pas certain rend null : demandé.
  */
 import { nombre } from './dates.ts';
+import { lireNombre, MOT_NOMBRE, NOMBRE } from './nombres.ts';
 import { motsDe } from './noms.ts';
 import type { UniteDictee } from './types.ts';
 
@@ -55,35 +56,6 @@ export function uniteDite(dit: string): string | null {
   return par === undefined || num.grandeur === 'part' || par.grandeur === 'masse' || par.grandeur === 'part' ? null : `${num.nom}/${par.nom}`;
 }
 
-const MOTS_NOMBRES: Readonly<Record<string, number>> = { onze: 11, douze: 12, treize: 13, quatorze: 14, seize: 16, trente: 30, quarante: 40, cinquante: 50, soixante: 60 };
-export const MOT_NOMBRE = `(?:zero|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze|vingt|cents?|mille|${Object.keys(MOTS_NOMBRES).join('|')})`;
-
-/** « 1 200 », « 2,5 », « deux cents », « un demi ». */
-export function lireNombre(t: string): number {
-  // « zéro virgule deux », « deux virgule vingt-cinq », « zéro virgule zéro cinq ».
-  const [entiere, decimales] = t.split(/ virgule | point /);
-  if (entiere !== undefined && decimales !== undefined) {
-    const zeros = /^(?:(?:zero|0) )*/.exec(decimales)?.[0].trim().split(' ').filter((m) => m !== '').length ?? 0;
-    const suite = decimales.replace(/^(?:(?:zero|0) )*/, '');
-    return Number(`${String(lireNombre(entiere))}.${'0'.repeat(zeros)}${/^\d+$/.test(suite) ? suite : String(lireNombre(suite))}`);
-  }
-  if (/^(?:une? )?demie?$/.test(t)) return 0.5;
-  if (/^\d/.test(t)) return Number(t.replace(/ /g, '').replace(',', '.'));
-  let total = 0;
-  let courant = 0;
-  for (const mot of t.split(/[ -]/)) {
-    if (mot === 'mille') {
-      total += (courant || 1) * 1000;
-      courant = 0;
-    } else if (/^cents?$/.test(mot)) courant = (courant || 1) * 100;
-    else if (mot === 'vingt' && courant === 4) courant = 80;
-    else courant += MOTS_NOMBRES[mot] ?? nombre(mot) ?? 0;
-  }
-  return total + courant;
-}
-
-const SIMPLE = String.raw`(?:\d+|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)`;
-export const NOMBRE = String.raw`(?:${SIMPLE} (?:virgule|point) ${SIMPLE}|une?[ -]demie?|demie?|\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)`;
 /** Ce qui se compte : « 2 kilos 5 planches », « 2 kilos 8 heures ». Le nombre qui précède n'est pas la suite de la quantité. */
 const COMPTE = String.raw`(?:planches?|rangs?|gouttieres?|passages?|fois|pieds?|plants?|tunnels?|serres?|cultures?|parcelles?|pulverisateurs?|buses?|cuves?|sacs?|sachets?|bidons?|doses?|personnes?|ouvriers?|metres?|jours?|semaines?|mois|heures?|h|minutes?|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)${FIN}`;
 /** Ce qui peut suivre « 2 kilos 5 » sans rien changer au nombre ; tout autre mot : on ne sait pas. */
@@ -125,7 +97,7 @@ export function quantitesDites(phrase: string, noms: readonly string[] = []): re
       debut,
       fin,
       texte: phrase.slice(debut, fin).trim(),
-      valeur: suite === null || douteux ? null : Number((entier + suite).toFixed(9)),
+      valeur: entier === null || suite === null || douteux ? null : Number((entier + suite).toFixed(9)),
       // « 20 grammes pour 10 litres » : ni 20 g, ni 20 g/L ; l'unité est demandée.
       unite: g.pour !== undefined ? `${num.nom}${g.pour}` : parDit ? `${num.nom}/${parConnu?.nom ?? den}` : num.nom,
       ...(/(?:^| )dans (?:les |environ )?$/.test(dite.slice(0, debut)) ? { dans: true as const } : {}),
@@ -148,7 +120,10 @@ function suiteDe(g: Readonly<Record<string, string | undefined>>, unite: string,
 /** « dose 2 », « j'ai mis 2 » : un nombre dit comme une dose, sans unité. */
 export function dosesSansUnite(phrase: string, noms: readonly string[] = []): readonly { readonly valeur: number; readonly debut: number; readonly fin: number }[] {
   const motif = new RegExp(String.raw`(?<![\p{L}])(?:doses?|mis|met|mets) (?:de |a )?(${NOMBRE})(?![\p{L}\p{N}])(?! ?(?:${TOUTES}|${COMPTE})${FIN})`, 'gu');
-  return [...sansNoms(plate(phrase), noms).matchAll(motif)].map((m) => ({ valeur: lireNombre(m[1] ?? ''), debut: m.index, fin: m.index + m[0].length }));
+  return [...sansNoms(plate(phrase), noms).matchAll(motif)].flatMap((m) => {
+    const valeur = lireNombre(m[1] ?? '');
+    return valeur === null ? [] : [{ valeur, debut: m.index, fin: m.index + m[0].length }];
+  });
 }
 
 /** « 15 mètres de long », « la moitié » : une partie de la surface, à indiquer. */
@@ -210,7 +185,10 @@ export function recoltesDites(phrase: string): readonly RecolteDite[] {
 
 /** « Les 2 gouttières », « 8 rangs » : combien, et où c'est dit. */
 export const rangsComptes = (phrase: string): readonly { readonly valeur: number; readonly debut: number; readonly fin: number }[] =>
-  [...plate(phrase).matchAll(new RegExp(String.raw`(?<![\p{L}\p{N}.,/])(?<n>${NOMBRE}) (?:rangs|planches|gouttieres)${FIN}(?! (?:\d|de droite|de gauche|a droite|a gauche))`, 'gu'))].map((m) => ({ valeur: lireNombre(m.groups?.n ?? ''), debut: m.index, fin: m.index + m[0].length }));
+  [...plate(phrase).matchAll(new RegExp(String.raw`(?<![\p{L}\p{N}.,/])(?<n>${NOMBRE}) (?:rangs|planches|gouttieres)${FIN}(?! (?:\d|de droite|de gauche|a droite|a gauche))`, 'gu'))].flatMap((m) => {
+    const valeur = lireNombre(m.groups?.n ?? '');
+    return valeur === null ? [] : [{ valeur, debut: m.index, fin: m.index + m[0].length }];
+  });
 
 /** « Les 3 rangs de droite », « trois à gauche » : ce nombre est bien celui des rangs, pas celui des kilos. */
 export function nombreDeRangsDit(phrase: string, nombre: number): boolean {

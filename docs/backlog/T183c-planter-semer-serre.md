@@ -16,7 +16,7 @@
 - **Deux gestes de serre, un seul jour dit** : « fermé les portes de la serre E et hier coupé le chauffage de la serre E » met les deux à la même date.
 - **« Arraché 5 kilos de carottes au jardin »** est une récolte : l'appli demande encore.
 - **Un arrachage de série avant la semaine prévue** bloque et renvoie vers Planches, qui sait le noter.
-- **Des mots justes, pas encore compris dans une récolte**, qui demandent un choix et une relecture : « une douzaine », « quatre-vingts », « les haricots ont donné », « pour le magasin », « haricots verts », « tomates cerises » quand la culture s'appelle « Haricot » ou « Tomate », « toutes les », « fini de récolter ». À choisir selon ce que Théophane dit vraiment.
+- **Des mots justes, pas encore compris dans une récolte**, qui demandent un choix et une relecture : « une douzaine », « les haricots ont donné », « pour le magasin », « trois kilos cinq », « à la fraîche », « toutes les », « haricots » quand la culture s'appelle « Haricot vert », « fini de récolter ». À choisir selon ce que Théophane dit vraiment.
 
 ## À trancher
 

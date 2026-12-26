@@ -34,8 +34,12 @@ export interface RecolteLigne {
   readonly comprise?: boolean;
   /** T183b : où chercher la culture à choisir. */
   readonly parmi?: readonly string[];
-  /** T183b : l'écart avec l'assistant, ou ce que la fiche demande. */
+  /** T183b : l'écart avec l'assistant, ou ce que la fiche demande ; tu dès que la ligne ne suit plus la phrase. */
   readonly annonce?: string;
+  /** T183b : « Salade : notée sur Batavia ». */
+  readonly note?: string;
+  /** T183b : seule la quantité diffère ; les deux se proposent, aucune n'est choisie. */
+  readonly auChoix?: { readonly phrase: number; readonly assistant: number };
 }
 
 export const DU_LIEU: ReadonlySet<ProblemeDictee> = new Set<ProblemeDictee>(['zone_inconnue', 'zone_manquante', 'planche_inconnue', 'planche_ambigue', 'rangs_sans_planche', 'emplacement_manquant', 'rangs_est_ouest', 'planches_non_placees', 'trop_peu_de_planches', 'cote_ambigu', 'groupes_chevauches']);

@@ -8,7 +8,7 @@ import { lirePlants } from '../serie/remplissage.ts';
 import { ChampDate } from '../plantation/ChampDate.tsx';
 import { comptePlanches } from '../plantation/calculs.ts';
 import { Codes } from '../plantation/Codes.tsx';
-import { estPlantation, jourDeSemaine, planchesACocher, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
+import { estPlantation, jourDeSemaine, planchesACocher, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, quantiteDictee, type Analyse, type Choix, type Ligne } from './analyse.ts';
 import { estArrachage } from './arrachage.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { ChampsTraitement, type GestesTraitement } from './LigneTraitement.tsx';
@@ -330,7 +330,23 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
       />,
     );
   }
-  if (analyse.cibles.length > 0) {
+  const [seule, ...autres] = analyse.cibles;
+  if (type === 'recolter' && ligne.recolte?.parmi !== undefined && seule !== undefined && autres.length === 0) {
+    // T183b : un seul choix possible, un bouton.
+    if (ligne.cible === null) {
+      const quantite = ligne.quantite === null ? '' : ` : ${quantiteDictee(ligne.quantite, ligne.unite)}`;
+      corrections.push(
+        <Question
+          key="cible"
+          choix={[{ cle: seule.cle, libelle: `Oui, ${seule.libelle}${quantite}` }]}
+          actif={null}
+          surChoix={(cle) => {
+            surChange({ cible: cle });
+          }}
+        />,
+      );
+    }
+  } else if (analyse.cibles.length > 0) {
     corrections.push(
       <Liste
         key="cible"
@@ -339,6 +355,20 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
         choix={analyse.cibles}
         surChoix={(cle) => {
           surChange({ cible: cle === '' ? null : cle });
+        }}
+      />,
+    );
+  }
+  const auChoix = ligne.recolte?.auChoix;
+  if (auChoix !== undefined && pose('quantite_a_choisir')) {
+    corrections.push(
+      <Question
+        key="au-choix"
+        choix={[auChoix.phrase, auChoix.assistant].map((q) => ({ cle: String(q), libelle: quantiteDictee(q, ligne.unite) }))}
+        actif={null}
+        surChoix={(q) => {
+          setSaisie(q.replace('.', ','));
+          surChange({ quantite: Number(q) });
         }}
       />,
     );
