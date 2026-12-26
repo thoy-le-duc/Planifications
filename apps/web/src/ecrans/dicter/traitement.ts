@@ -7,13 +7,14 @@
  * plusieurs cultures attend « au total » ou « pour chaque culture ».
  */
 import { avertissementDose, dateRecolteAutorisee, enVigueurDesTraitements, interdictionRecolte, jourMois, repartirQuantite, surfaceEmplacements, type DateCalendaire, type TraitementLu } from '@planif/core';
-import { apparier, associerDoses, cleNom, contenantsDits, dateDeLaPhrase, dateDictee, datesDites, dosesSansUnite, dureesDites, entendu, equipementsDits, estSaisie, estSurface, Lecture, lemme, lieuxParProduit, memeQuantite, motsDe, naturesDites, nomsNonRepris, numeroPlanche, partiesDites, partiesProduit, partoutDit, planchesDansPhrase, plate, proches, quantitesDites, racinesTravail, rapprocherNom, uniteDite, vannesDites, zoneEntendue, zonesEntendues, type ActionProposee, type DateDePhrase, type Geste, type Mention, type ProblemeDictee, type QuantiteDite } from '@planif/core/dictee';
+import { apparier, associerDoses, cleNom, contenantsDits, dateDeLaPhrase, dateDictee, datesDites, dosesSansUnite, dureesDites, entendu, equipementsDits, estSaisie, estSurface, Lecture, lemme, lieuxParProduit, memeQuantite, motsDe, naturesDites, nomsNonRepris, numeroPlanche, partiesDites, partiesProduit, partoutDit, planchesDansPhrase, plate, proches, quantitesDites, racinesTravail, rangsComptes, rapprocherNom, recoltesDites, uniteDite, vannesDites, zoneEntendue, zonesEntendues, type ActionProposee, type DateDePhrase, type Geste, type Mention, type ProblemeDictee, type QuantiteDite } from '@planif/core/dictee';
 import type { UsageEphy } from '@planif/core/ephy';
 import type { CultureEnPlace, ProduitUtilisable, SaisieDuTraitement } from '../aujourdhui/traitement/donnees.ts';
 import { darPropose, enFrancais, ephyInconnu, libelleProduit, lireJours, lireNombre, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
 import type { TraitementsDar } from '../aujourdhui/dar.ts';
 import type { Alerte, Choix, Ligne, ProblemeLigne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
+import { entendreRecoltes, lieuRecolte } from './recolte.ts';
 import { ajouterTerrain, ecartsTerrain, lieuxTerrain, preparerTerrain, produitApport, travailNonPrevu, TRAVAUX_CONNUS } from './terrain.ts';
 
 /** « Au total » ou « pour chaque culture », par quantité partagée. */
@@ -221,17 +222,30 @@ export function dater(actions: readonly ActionProposee[], phrase: string, jourDi
   const lecture = lectureDe(phrase, actions);
   const presents = presentsDe(actions);
   const jour = jourDicte as DateCalendaire;
-  return joursDeChacune(phrase, lecture, presents, jour, actions.map((a): ActionProposee => {
+  return deuxJours(lecture, presents, jour, joursDeChacune(phrase, lecture, presents, jour, actions, actions.map((a): ActionProposee => {
     if (a.type === 'observer') return daterUne(a, jourObserve(phrase, lecture, presents, jour));
     const parts = partieDuGeste(lecture, a.type, presents);
     const lu = jourDuGeste(phrase, parts, jour, a.type, lecture);
-    return estSaisie(a.type) ? daterUne(a, lu) : daterAuPlan(a, parts.partie, phrase, lu, jour);
-  }));
+    return estSaisie(a.type) ? daterUne(a, lu) : daterAuPlan(a, datesDites(parts.propre).length > 0 ? parts.propre : parts.partie, phrase, lu, jour);
+  })));
+}
+
+/** « Lundi ou lundi prochain » : deux jours dits pour le même geste ; lequel, cela se demande. */
+function deuxJours(lecture: Lecture, presents: ReadonlySet<Geste>, jour: DateCalendaire, actions: readonly ActionProposee[]): readonly ActionProposee[] {
+  return actions.map((a) => {
+    const partie = lecture.partieDe(a.type, presents);
+    const dits = datesDites(partie);
+    const i = dits.findIndex((x, n) => /^[ ,]*ou(?: bien)? *$/.test(plate(partie).slice(x.fin, dits[n + 1]?.debut ?? 0)));
+    if (i < 0) return a;
+    const dejaFait = a.type !== 'planter' && a.type !== 'semer';
+    const possibles = [...new Set(dits.slice(i, i + 2).flatMap((x) => dateDictee({ quand: partie.slice(x.debut, x.fin), decalageJours: null, temps: a.temps ?? null, dejaFait }, jour).possibles))];
+    return possibles.length < 2 ? a : { ...a, problemes: [...a.problemes.filter((p) => !PROBLEMES_DATE.has(p)), 'date_ambigue'], datesPossibles: possibles };
+  });
 }
 
 /** « 3 kilos de fraises hier et 2 kilos de tomates ce matin » : à chaque récolte le jour qui la touche, pas celui de l'autre. */
-function joursDeChacune(phrase: string, lecture: Lecture, presents: ReadonlySet<Geste>, jour: DateCalendaire, actions: readonly ActionProposee[]): readonly ActionProposee[] {
-  return actions.map((a) => {
+function joursDeChacune(phrase: string, lecture: Lecture, presents: ReadonlySet<Geste>, jour: DateCalendaire, rendues: readonly ActionProposee[], actions: readonly ActionProposee[]): readonly ActionProposee[] {
+  return actions.map((a, n) => {
     const memes = actions.filter((x) => x.type === a.type);
     if (estSaisie(a.type) || memes.length < 2 || a.plantation !== undefined || a.annee !== undefined) return a;
     const partie = lecture.partieDe(a.type, presents);
@@ -241,6 +255,15 @@ function joursDeChacune(phrase: string, lecture: Lecture, presents: ReadonlySet<
     // Sans nom à toucher (« les 2 de gauche hier, le reste aujourd'hui ») : dans l'ordre où c'est dit.
     const nommees = ou.every((x) => x !== null) && new Set(ou).size === ou.length;
     const i = memes.indexOf(a);
+    // « Hier 20 kilos d'asperges et ce matin 25 » : deux quantités, chacune touche son jour.
+    const dites = a.type === 'recolter' ? recoltesDites(partie) : [];
+    const quantites = memes.map((x) => dites.filter((q) => q.valeur === x.quantite));
+    const ouQuantite = quantites.map((q) => q[0]?.debut ?? 0);
+    if (a.type === 'recolter' && quantites.every((q) => q.length === 1) && new Set(ouQuantite).size === memes.length) {
+      const sien = dits[apparier(ouQuantite, dits.map((x) => x.debut))[i] ?? -1]?.date;
+      // L'assistant et la phrase disent le même jour : rien à demander.
+      if (sien?.probleme === null && rendues[n]?.date === sien.date) return { ...a, date: sien.date, problemes: a.problemes.filter((p) => !PROBLEMES_DATE.has(p)) };
+    }
     const rang = nommees ? apparier(ou, dits.map((x) => x.debut))[i] : memes.length === dits.length ? i : null;
     const sien = rang == null ? undefined : dits[rang]?.date;
     if (sien === undefined || sien.date === a.date || sien.probleme !== null) return a;
@@ -252,11 +275,16 @@ function joursDeChacune(phrase: string, lecture: Lecture, presents: ReadonlySet<
  * Récolte, plantation, semis, travail prévu : le jour rendu par le modèle n'est gardé que si ses mots sont dits pour CE
  * geste. Sinon il se relit dans la phrase ; aucun jour dit, et le modèle en donne un autre qu'aujourd'hui : demandé.
  */
+/* `partie` : là où ce geste dit son jour ; l'en-tête (« hier coupé le chauffage, et… ») seulement s'il n'en dit pas. */
 function daterAuPlan(a: ActionProposee, partie: string, phrase: string, lu: DateDePhrase, jour: DateCalendaire): ActionProposee {
   // Deux mots, aucun geste, aucun nombre : rien à relire.
   if (motsDe(phrase).length < 3 && !/\d/.test(phrase) && new Lecture(phrase).nombreDeGestes() === 0) return a;
   const quand = a.dit.quand ?? null;
-  if (quand !== null && entendu(quand, partie).entier) return a;
+  // « Avant-hier » dit, « hier » rendu : le mot est là, le jour non.
+  const mots = motsDe(quand ?? '');
+  const autour = datesDites(partie).map((x) => partie.slice(x.debut, x.fin)).filter((t) => mots.length > 0 && mots.length < motsDe(t).length && mots.every((m) => motsDe(t).includes(m)));
+  const dementi = autour.length > 0 && autour.every((t) => dateDictee({ quand: t, decalageJours: null, temps: a.temps ?? null, dejaFait: a.type !== 'planter' && a.type !== 'semer' }, jour).date !== a.date);
+  if (quand !== null && !dementi && entendu(quand, partie).entier) return a;
   const annee = a.annee ?? (a.plantation === undefined || a.date.slice(0, 4) === jour.slice(0, 4) ? null : Number(a.date.slice(0, 4)));
   if (annee !== null && anneeEntendue(annee, phrase)) return a;
   const { plantation, ...sans } = a;
@@ -588,7 +616,8 @@ export function preparerLignes(d: DonneesDictee, phrase: string, lignes: readonl
   const actions = lignes.map((l) => l.action);
   const lecture = lectureDe(phrase, actions);
   const presents = presentsDe(actions);
-  const suivies = lignes.map((l) => (l.action.type === 'fait' ? travailDate(d, phrase, lecture, partieDuGeste(lecture, 'fait', presents), l, jourDicte) : l));
+  const ecoutees = entendreRecoltes(d, phrase, lecture.partieDe('recolter', presents), lignes, aujourdhui, ici);
+  const suivies = ecoutees.map((l) => (l.action.type === 'fait' ? travailDate(d, phrase, lecture, partieDuGeste(lecture, 'fait', presents), l, jourDicte) : l));
   const faites = new Set<Geste>();
   const pretes = suivies.flatMap((l): readonly Ligne[] => {
     const { type } = l.action;
@@ -1306,6 +1335,12 @@ export function gestesTus(d: DonneesDictee, texte: string, lignes: readonly Lign
   if (!presents.has('abri') && !presents.has('observer')) for (const e of equipementsDits(texte)) if (e.actif !== null && !aFaire(e.debut)) dit(`equipement:${String(e.debut)}`, texte.slice(e.debut, e.fin));
   return ecarts;
 }
+/** « 5 kilos d'asperges sur le rang 4 », rendu comme un arrachage : une quantité récoltée, et rien n'est dit arraché. */
+function arrachagesTus(phrase: string, lignes: readonly Ligne[]): readonly Ecart[] {
+  if (!lignes.some((l) => l.action.type === 'arracher') || new Lecture(phrase).verbesDits(new Set(['arracher'])).length > 0) return [];
+  const [q] = recoltesDites(phrase).filter((x) => x.unite !== null);
+  return q === undefined ? [] : [{ cle: 'arrachage', texte: `« ${q.texte} » : la phrase dit une récolte, pas un arrachage. Retirez la ligne et redites-la.`, ajouts: [] }];
+}
 const oublies = (d: DonneesDictee, phrase: string, { arrivee, questions, aujourdhui }: ContexteRelecture): readonly Ecart[] => (arrivee.length === 0 || questions.length > 0 ? [] : gestesTus(d, phrase, arrivee, aujourdhui));
 
 /** « 3 kilos de fraises et 5 kilos de tomates » : à chaque récolte la quantité que la phrase met à côté. */
@@ -1382,11 +1417,18 @@ function lignesMelees(d: DonneesDictee, phrase: string, lignes: readonly Ligne[]
 
 /**
  * Relit la phrase, sur le téléphone, mot à mot : chacun est utilisé par une ligne, ou vide de sens. Ce qui reste est
- * montré et bloque. Seulement quand la phrase contient une saisie (traitement, T143b ; terrain, T143d).
+ * montré et bloque. Seulement quand la phrase contient une saisie (traitement, T143b ; terrain, T143d) ou la récolte
+ * d'une pérenne (T182).
  */
 export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Ligne[], montres: readonly (TraitementMontre | undefined)[], contexte: ContexteRelecture): readonly Ecart[] {
   const traitees = lignes.flatMap((l, i) => (suiviDe(l) === null ? [] : [{ l, montre: l.traitement === null ? { produitId: produitApport(d, l)?.id ?? '' } : montres[i] }]));
-  if (traitees.length === 0) return [...recoltesCroisees(d, phrase, lignes), ...lignesMelees(d, phrase, lignes, contexte), ...oublies(d, phrase, contexte)];
+  /** T182 : les récoltes de pérennes, et où elles se notent. */
+  const recoltes = new Map([...lignes, ...contexte.arrivee].flatMap((l) => {
+    const lieu = lieuRecolte(d, l, contexte.aujourdhui);
+    return lieu === null ? [] : [[l, lieu] as const];
+  }));
+  const perennes = lignes.filter((l) => recoltes.has(l));
+  if (traitees.length === 0 && perennes.length === 0) return [...arrachagesTus(phrase, lignes), ...recoltesCroisees(d, phrase, lignes), ...lignesMelees(d, phrase, lignes, contexte), ...oublies(d, phrase, contexte)];
   const { arrivee, questions, aujourdhui } = contexte;
   const toutes = [...arrivee, ...lignes];
   const nomProduit = (l: Ligne, id: string | undefined): string | undefined => fichesDe(d, l).actifs.find((p) => p.id === id)?.nom;
@@ -1436,7 +1478,9 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
     const tapee = suiviDe(l)?.dose ?? null;
     const dose = tapee === null ? (mots?.dose ?? null) : lireNombre(tapee);
     const melange = quantitesDites(suiviDe(l)?.doseDuMelange ?? '').flatMap((q) => (q.valeur === null ? [] : [{ valeur: q.valeur, unite: q.unite }]));
-    return [...(dose === null ? [] : [{ valeur: dose, unite: uniteNotee(uniteDe(l)) }]), ...melange, ...(quantite === null ? [] : [{ valeur: quantite, unite: unite ?? (l.action.type === 'recolter' ? '?' : '') }])];
+    // T182 : une quantité tapée est celle de la phrase, si elle s'y trouve.
+    const corrigee = recoltes.has(l) && l.quantite !== null ? [{ valeur: l.quantite, unite: l.unite ?? '?' }] : [];
+    return [...corrigee, ...(dose === null ? [] : [{ valeur: dose, unite: uniteNotee(uniteDe(l)) }]), ...melange, ...(quantite === null ? [] : [{ valeur: quantite, unite: unite ?? (l.action.type === 'recolter' ? '?' : '') }])];
   });
   const surfaces = toutes.flatMap((l) => (l.traitement?.surface == null ? (l.action.mots?.surface ?? []) : (lireNombre(l.traitement.surface) ?? [])));
   const contenants = toutes.some((l) => l.action.type === 'fertiliser') ? contenantsDits(phrase) : [];
@@ -1448,6 +1492,9 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
     const bouillie = q.dans === true && toutes.some((l) => l.traitement !== null || l.action.type === 'fertiliser');
     if (reprise || bouillie) lecture.etendue(q.debut, q.fin);
     if (bouillie) lecture.motsSeuls(['eau']);
+  }
+  for (const l of recoltes.keys()) {
+    for (const q of recoltesDites(phrase)) if ([l.quantite, l.action.quantite].some((n) => n !== null && q.valeur !== null && Math.abs(q.valeur - n) < 1e-6) && (q.unite === null || [l.unite, l.action.unite].includes(q.unite))) lecture.etendue(q.debut, q.fin);
   }
   for (const x of dosesSansUnite(phrase, noms)) if (doses.some((y) => y.valeur === x.valeur)) lecture.etendue(x.debut, x.fin);
   // Une partie de la surface traitée : elle est déjà demandée sur la ligne.
@@ -1463,7 +1510,7 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
 
   // Culture et lieu, dans la partie de phrase de leur geste.
   const lieuxSup = new Map(toutes.flatMap((l) => (l.terrain === null ? [] : [[l, lieuxTerrain(d, l)] as const])));
-  const idsDe = (l: Ligne): readonly string[] => lieuxSup.get(l)?.emplacementIds ?? l.emplacementIds;
+  const idsDe = (l: Ligne): readonly string[] => recoltes.get(l)?.nommees ?? lieuxSup.get(l)?.emplacementIds ?? l.emplacementIds;
   const enPlace = joursTraites(toutes.map((l) => ({ type: l.action.type, date: l.date })), aujourdhui).flatMap((j) => d.phyto?.cultures.get(j) ?? []);
   const nomVariete = (id: string | null | undefined): string | undefined => d.bib.varietes.find((v) => v.id === id)?.nom;
   const cultureDe = (l: Ligne): readonly string[] => {
@@ -1472,7 +1519,7 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
     if (l.action.type === 'irriguer') return enPlace.filter((x) => x.emplacements.some((e) => idsDe(l).includes(e.id))).flatMap((x) => [x.espece, nomVariete(x.varieteId)]).flatMap((x) => (x === undefined ? [] : [x]));
     return [l.action.dit.espece, l.action.dit.variete, d.bib.especes.find((e) => e.id === l.especeId)?.nom, nomVariete(l.varieteId), c?.espece, nomVariete(c?.varieteId)].flatMap((x) => (x == null || x === '' ? [] : [x]));
   };
-  const zonesLignes = (l: Ligne): readonly string[] => [...new Set([...(l.action.dit.zone === null || l.action.type === 'irriguer' ? [] : [l.action.dit.zone]), ...[...zonesDe(d, idsDe(l)), ...(lieuxSup.get(l)?.zoneIds ?? [])].flatMap((z) => avecParentes(d, z)).flatMap((z) => d.bib.zones.get(z) ?? [])])];
+  const zonesLignes = (l: Ligne): readonly string[] => [...new Set([...(l.action.dit.zone === null || l.action.type === 'irriguer' ? [] : [l.action.dit.zone]), ...[...zonesDe(d, recoltes.get(l)?.toutes ?? idsDe(l)), ...(lieuxSup.get(l)?.zoneIds ?? [])].flatMap((z) => avecParentes(d, z)).flatMap((z) => d.bib.zones.get(z) ?? [])])];
   for (const l of toutes) {
     for (const nom of cultureDe(l)) mention('lieu', `culture:${cleNom(nom)}`, lecture.nom(nom, duGeste(l)));
     for (const nom of zonesLignes(l)) {
@@ -1484,6 +1531,12 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
       for (const c of lecture.clauses) if (zonesEntendues(phrase.slice(c.debut, c.fin), nomsZones).includes(nom)) for (const m of lecture.mots) if (m.debut >= c.debut && m.fin <= c.fin && siens.has(lemme(m.mot)) && duGeste(l)(m.debut)) lecture.etendue(m.debut, m.fin);
     }
     for (const code of codesDe(d, idsDe(l))) lecture.nom(code);
+    // « Sur les 2 gouttières », et il y en a deux : toutes.
+    const siennes = recoltes.get(l);
+    if (siennes?.partout === true) for (const x of rangsComptes(phrase)) if (x.valeur === siennes.toutes.length) lecture.etendue(x.debut, x.fin);
+    // « Dans le champ d'asperges », « tous les rangs d'asperges ».
+    if (recoltes.has(l)) lecture.motsSeuls(['zone', 'champ', 'parcelle', ...(l.action.groupe === undefined ? [] : ['premiers', 'premieres', 'derniers', 'dernieres'])]);
+    if (recoltes.get(l)?.partout === true && /(?<!\p{L})(?:tous|toutes)(?!\p{L})/iu.test(phrase)) lecture.motsSeuls(['partout', 'toutes', 'tous', 'toute', 'tout', 'rang', 'planche', 'gouttiere']);
     if (suiviDe(l)?.zoneChoisie === PARTOUT) lecture.motsSeuls(['partout', 'toutes', 'tous', 'toute']);
     const { groupe } = l.action;
     if (groupe?.planches.sorte === 'cote') lecture.motsSeuls([groupe.planches.cote, String(groupe.planches.nombre), 'cote', 'planche', 'rang']);
@@ -1505,26 +1558,31 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
     return lignes.some((l) => l.action.type === geste && l.terrain !== null) ? ajouts.filter((a) => permis.includes(a.sorte)).map((a) => ({ ...a, geste })) : [];
   };
 
-  for (const e of [...recoltesCroisees(d, phrase, lignes), ...lignesMelees(d, phrase, lignes, contexte)]) ajouter(e.cle, e.texte, e.ajouts);
+  for (const e of [...arrachagesTus(phrase, lignes), ...recoltesCroisees(d, phrase, lignes), ...lignesMelees(d, phrase, lignes, contexte)]) ajouter(e.cle, e.texte, e.ajouts);
 
   // Les planches nommées : une planche oubliée est une planche sans délai.
   const codesDes = (ids: readonly string[]) => d.plantables.planches.filter((p) => ids.includes(p.id));
   // Une planche dite dans une zone rendue entière, où la culture n'est pas, n'est reprise par rien.
-  const rendues = (l: Ligne): readonly string[] => (suiviDe(l) === null || l.action.planchesNommees === true ? l.action.emplacementIds : []);
+  const rendues = (l: Ligne): readonly string[] => (recoltes.has(l) ? (l.action.planchesNommees === true ? l.action.emplacementIds : []) : suiviDe(l) === null || l.action.planchesNommees === true ? l.action.emplacementIds : []);
   const reprises = codesDes(toutes.flatMap((l) => [...rendues(l), ...idsDe(l)]));
-  const cochees = codesDes(traitees.flatMap(({ l }) => l.emplacementIds));
+  const cochees = codesDes([...traitees.flatMap(({ l }) => l.emplacementIds), ...perennes.flatMap((l) => recoltes.get(l)?.toutes ?? [])]);
   /** Une planche dite avec un geste est sur une ligne de ce geste : « compost planche 1, traité planche 2 » ne s'échange pas. */
   const reprisesDe = (geste: Geste | null) => (presents.size < 2 || geste === null || !toutes.some((l) => l.action.type === geste) ? reprises : codesDes(toutes.filter((l) => l.action.type === geste).flatMap((l) => [...rendues(l), ...idsDe(l)])));
   const dites = planchesDansPhrase(phrase, nomsZones);
   const exclues = dites.filter((p) => p.exclue === true);
   const estLa = (p: (typeof cochees)[number], numero: number, zone: string | null): boolean => numeroPlanche(p.code) === numero && (zone === null || avecParentes(d, p.zoneId).some((z) => d.bib.zones.get(z) === zone));
+  /** « Tomates planche 1 en E1 et 8 kilos d'asperges rang 3 » : la zone d'une autre récolte n'est pas celle du rang. */
+  const pourUneRecolte = (numero: number, debut: number): boolean =>
+    // « … en E1 puis arraché le rang 1 d'asperges » : de même.
+    lignes.some((l) => l.action.type === 'arracher' && planchesDansPhrase(lecture.partieDe('arracher', presents, false), nomsZones).some((x) => x.debut === debut && x.numero === numero && codesDes(idsDe(l)).some((p) => estLa(p, numero, x.zone)))) ||
+    perennes.some((l) => planchesDansPhrase(l.recolte?.texte ?? '', nomsZones).some((x) => x.debut === debut && x.numero === numero && codesDes(idsDe(l)).some((p) => estLa(p, numero, x.zone))));
   for (const { numero, zone, exclue, debut, fin } of dites) {
     lecture.etendue(debut, fin);
     if (exclue !== true) mention('lieu', `planche:${String(numero)}`, [debut]);
     const ou = `Planche ${String(numero)}${zone === null ? '' : ` de ${zone}`}`;
     if (exclue === true) {
       if (cochees.some((p) => estLa(p, numero, zone))) ajouter(`sauf:${zone ?? ''}:${String(numero)}`, `${ou} : dite « sauf », mais comptée. Décochez-la avec « Corriger ».`);
-    } else if (!reprisesDe(lecture.gesteA(debut)).some((p) => estLa(p, numero, zone)) && !exclues.some((x) => x.numero === numero)) {
+    } else if (!reprisesDe(lecture.gesteA(debut)).some((p) => estLa(p, numero, zone)) && !pourUneRecolte(numero, debut) && !exclues.some((x) => x.numero === numero)) {
       // Sans zone dite, celle des lignes ; plusieurs planches possibles : elle s'ajoute avec « Corriger ».
       const zonesCochees = new Set(cochees.map((p) => p.zoneId));
       const candidates = d.plantables.planches.filter((p) => estLa(p, numero, zone) && (zone !== null || zonesCochees.has(p.zoneId)));

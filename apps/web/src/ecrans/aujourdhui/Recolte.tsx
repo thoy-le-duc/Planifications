@@ -19,7 +19,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import type { UniteRecolte } from '@planif/core';
 import { AutreCulture } from './AutreCulture.tsx';
 import type { CultureEnPlace } from './en-place.ts';
-import { codesEmplacements, dateCourte, nomCulture, nomFamilleDe, quantiteAvecUnite, type Culture, type CultureRecoltee, type DerniereRecolte } from './calculs.ts';
+import { codesEmplacements, dateCourte, nomCulture, nomFamilleDe, noteMalgreAlerte, quantiteAvecUnite, type Culture, type CultureRecoltee, type DerniereRecolte } from './calculs.ts';
 import { useFocusDuDialogue } from './dialogue.ts';
 import { imageDeCulture } from '../../ui/cultures.ts';
 import { appuyer, quantiteDe, type Touche } from './pave.ts';
@@ -215,7 +215,7 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
   };
   const recolterQuandMeme = () => {
     setAConfirmer(false);
-    if (recoltee !== null && quantite > 0 && !occupe && alerte !== null) surValider(recoltee, quantite, unite, `Récolte confirmée malgré l’alerte : ${alerte}`);
+    if (recoltee !== null && quantite > 0 && !occupe && alerte !== null) surValider(recoltee, quantite, unite, noteMalgreAlerte(alerte));
   };
   const toucher = (t: Touche) => {
     // La quantité change : la confirmation ouverte ne la concerne plus.

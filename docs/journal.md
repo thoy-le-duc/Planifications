@@ -2,6 +2,24 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 (midi) — `main` rouge sur un test trop long (dictée)
+
+- **Fait** : dans `phrases-terrain.test.ts`, « un mot inconnu glissé » devient un cas par phrase ; mêmes 871 vérifications. Rien ne change dans l'appli.
+- **Décidé** : run 51933245669 pas relancé, ce test ne juge pas une durée. Il enchaînait 41 phrases en 2,4 à 3 s ici, plus de 5 s (délai par défaut) sur une machine de CI lente. Aucun délai relevé.
+- **Bloquant** : rien. À surveiller : `phrases-expliquees.test.ts`, « mot inconnu glissé », 2,4 s ici, même forme.
+
+## 2026-12-26 (nuit) — Dicter la récolte des asperges, des fraises et des kiwis (T182)
+
+- **Fait** : « j'ai ramassé 30 kilos d'asperges » se note à la voix en un tap, comme au pavé : mêmes planches, même stock, même délai avant récolte, même « Annuler ». Deux champs d'asperges : l'appli demande lequel. « Les 3 rangs de droite » se comptent parmi les rangs plantés.
+- **Décidé** : une planche, une culture, une quantité ou une unité que la phrase ne dit pas n'est jamais gardée. « Récoltée quand même » ne vaut que pour l'alerte affichée : autre culture, autre jour ou nouveau traitement, elle se redemande.
+- **Bloquant** : rien. Même trou trouvé pour les séries, pas corrigé ici : « 3 kilos de tomates planche 1 » peut s'écrire sur la planche 2 si l'assistant se trompe (T183, critique). À essayer à la vraie voix. Un banc de 18 500 réponses fausses garde ces règles : aucune récolte fausse avec une pérenne ; restent 80 erreurs sur les séries seules et 103 sur les arrachages dictés (T183).
+
+## 2026-12-26 (matin) — Import plus rapide : essai non fusionné (T159), T176 fait deux fois
+
+- **Fait** : rien de nouveau dans l'appli. T159 : dessiner les lignes par 10 rend la liste de 100 cultures inconnues plus rapide (0,64 à 0,76 s au lieu de 1 s environ), mais avec des à-coups au-delà de 50 ms dans la moitié des séries. T176 : une version complète existait ici quand une autre session a poussé la sienne ; celle de l'autre session est gardée.
+- **Décidé** : T159 ne se fusionne pas, aucune borne ne bouge ; mesures et piste suivante dans le ticket. La branche `ticket/T176-traiter-toute-culture-en-place` est abandonnée, sans PR. Ses essais, passés sur l'autre version (a4f2ba76), y montraient deux écarts à vérifier avant sa fusion : une pérenne arrachée planche par planche reste proposée, et un traitement daté d'avant l'arrachage ne la propose plus.
+- **Bloquant** : trois sessions travaillaient en même temps ce matin. T176 était réservé par une branche poussée à 6 h 20 UTC, l'autre session a commencé vers 7 h 28 sous un autre nom de branche : avant de prendre un ticket, chercher `ticket/<Txx>` et pas le nom entier. Aucune sauvegarde de production ne se fait toujours (étape 10 de `docs/mise-en-ligne.md`). `vue-3d-soleil.e2e.ts` rouge sur la machine de la boucle, `main` compris (56 à 73 ms pour 50) ; vert dans la CI.
+
 ## 2026-12-26 — Récolte attendue, et récolté sur prévu (T168)
 
 - **Fait** : la récolte attendue se lit pendant la saisie d'une série ; le rendement se règle dans l'itinéraire ; « 580 kg sur environ 450 kg » dans la fiche d'une série et par culture (Ferme, « Récolté sur prévu ») ; export `recolte-par-serie.csv` ; en fin de culture, « Garder 3,9 kg/m ? » sur accord et annulable.

@@ -11,3 +11,14 @@
 - [ ] Essai rouge d'abord, 100 valeurs inconnues, CPU ×4 : liste complète en moins de 1 s, aucune tâche au-delà de la borne actuelle de l'import.
 - [ ] La liste s'ouvre avec toutes les cultures au premier tap, au clavier et au lecteur d'écran, sur iPhone comme sur Android.
 - [ ] Aucune borne relevée, aucun essai retiré.
+
+## Essai du 26 décembre : pas fusionné
+
+Travail sur la branche `ticket/T159-import-valeurs-rapides` (sans PR). `main` n'a pas changé.
+
+- **Mesure** (CPU ×4, 100 cultures inconnues) : la liste complète met 0,42 s sans les options des cultures, environ 1 s avec. Les 4 300 options coûtent surtout côté navigateur (style, mise en page) ; les copier d'un modèle ne gagne presque rien.
+- **Lignes dessinées par 10 au lieu de 6** : 0,64 à 0,76 s, mais la médiane des tâches longues passe 50 ms dans 3 séries sur 6, au calme. Le gain de vitesse se paie en à-coups : refusé, la borne ne bouge pas.
+- **Isoler chaque ligne** (`contain: layout style paint`) : aucun gain net, médiane au-delà de 50 ms dans 2 séries sur 6 par 10, 3 sur 6 par 8, 2 sur 6 par 6. `content-visibility` est interdit par un essai de T139.
+- **Piste du ticket écartée** : remplir un `<select>` à son ouverture n'est pas sûr sur iPhone.
+- **Reste à essayer** : moins d'éléments par ligne, par exemple un bouton qui ouvre une seule liste de cultures partagée. Le premier tap montre alors tout, sans dépendre du `<select>` natif.
+- **À reprendre de la branche** : l'essai de durée, le diagnostic d'une liste incomplète, et `tranches-valeurs.test.tsx` (« Continuer » bloqué, « Retour » pendant le dessin).

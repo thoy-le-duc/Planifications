@@ -306,7 +306,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T141](T141-changement-semaine.md) | 3D : changer de semaine sans à-coup, même au changement de saison (rouge isolé en CI) | T130, T137 | à faire (suite : cause du rouge en CI inconnue ; herbe corrigée, PR #376) |
 | [T138](T138-bassin-sec.md) | 3D et plan : un bassin sec est un creux de terre (suite de T130) — **critique** | T111, T130 | à faire |
 | [T139](T139-import-tache-longue.md) | Import d'une ferme complète sans à-coup (rouge isolé en CI) | rien | fait |
-| [T159](T159-import-valeurs-rapides.md) | Import : cent cultures inconnues, la liste entière plus vite (suite de T139) | T139 | à faire |
+| [T159](T159-import-valeurs-rapides.md) | Import : cent cultures inconnues, la liste entière plus vite (suite de T139) | T139 | à faire (suite : un essai non fusionné, voir le ticket) |
 | [T161](T161-recolter-toute-culture-en-place.md) | Récolter : toute culture en place se choisit, la fin suit le retard | T157 | fait |
 | [T162](T162-quantite-etonnante.md) | Récolte : une question quand la quantité étonne | T161 | fait |
 | [T163](T163-brouillon-de-serie.md) | Ne plus perdre une série commencée | T157 | fait |
@@ -316,7 +316,8 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T178](T178-recoltes-de-perennes-sans-campagne.md) | Récoltes de pérennes sans campagne : serveur, historique, 3D — **critique** | T161 | fait |
 | [T179](T179-arrachage-sans-planche.md) | Corriger depuis Planches un arrachage noté sans planche ; plantation arrivée après « Rétablir » — **critique** | T174 | à faire |
 | [T181](T181-recolte-sans-culture.md) | Une récolte ne reste jamais sans culture, ni sans issue (ancien téléphone, après 7 jours, essai) — **critique** | T178 | à faire |
-| [T182](T182-recolter-une-perenne-a-la-voix.md) | Dicter la récolte des asperges, des fraises et des kiwis — **critique** | T178, T162 | à faire |
+| [T182](T182-recolter-une-perenne-a-la-voix.md) | Dicter la récolte des asperges, des fraises et des kiwis — **critique** | T178, T162 | fait |
+| [T183](T183-lieu-et-culture-non-dits.md) | Dicter une récolte de série : un lieu ou une culture que la phrase ne dit pas — **critique** | T182 | à faire |
 | [T164](T164-principes-design-planches.md) | Principes de design, et l'écran Planches refait | T157, T172 | à faire |
 | [T164b](T164b-planches-recherche-ordinateur.md) | Planches : chercher, et mise en page de l'ordinateur | T164 | à faire |
 | [T165](T165-formulaire-serie-refait.md) | « Nouvelle série » refaite : quand, combien, où, résultat toujours visible | T163, T164, T172 | à faire |
