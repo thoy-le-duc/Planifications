@@ -8,7 +8,7 @@
  */
 import { debutCertain, ecartEnJours, periodeOccupation, type DateCalendaire, type EtapeRealisee, type Id, type Occupation, type QuantiteNotee, type UniteRecolte } from '@planif/core';
 import { noterPlants, type ManqueDensite } from '@planif/core/remplissage';
-import { designes, estSaisie, lundiApres, porte, repartir, sorteGroupe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
+import { designes, estSaisie, lundiApres, repartir, sorteGroupe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
 import { dateEnClair, libellePlantee, type GroupePlanches, type PrecisionDatePlantation } from '@planif/core/plantation';
 import { capitale, nomCulture, noteMalgreAlerte, quantiteAvecUnite, type Culture, type CultureRecoltee, type TacheJour } from '../aujourdhui/calculs.ts';
 import { alerteRecolte } from '../aujourdhui/dar.ts';
@@ -40,7 +40,7 @@ import type { TexteDensite } from '../serie/ApercuRemplissage.tsx';
 import type { SerieAEcrire } from '../serie/ecritures.ts';
 import type { DonneesDictee, SerieAuPlan } from './lecture.ts';
 import { analyserTraitement, avecTraitementsDictes, dosesDe, recoltePermise, traitementDe, type AnalyseTraitement, type DoseLue, type Repartitions, type TraitementLigne, type TraitementMontre } from './traitement.ts';
-import { estArrachage } from './arrachage.ts';
+import { deLaCulture, enTerre, estArrachage, planchesAArracher, toucher, travailDArrachage, type EnTerre } from './arrachage.ts';
 import { convient, especePerenne, memeEspece, porteusesDe, recoltables, recolteDe, type PlancheArrachee, type Recoltable, type RecolteLigne } from './recolte.ts';
 import { analyserTerrain, detailTravail, libelleTache, ressemble, terrainDe, TRAVAUX_CONNUS, type TerrainLigne, type TerrainMontre } from './terrain.ts';
 import type { SaisieEvenement } from '@planif/sync';
@@ -103,6 +103,8 @@ export interface Ligne {
   readonly terrain: TerrainLigne | null;
   /** T182 : où se cherche la culture récoltée ; seulement pour 'recolter'. */
   readonly recolte: RecolteLigne | null;
+  /** T183 : l'arrachage est prouvé par la phrase, ou se touche à la main ; `texte` : ce que la fiche demande. */
+  readonly arrachage?: { readonly prouve: boolean; readonly texte: string };
 }
 
 export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
@@ -147,10 +149,14 @@ const peutEtrePerenne = (d: DonneesDictee, l: Ligne): boolean => estPlantation(d
 const recoltePerenne = (d: DonneesDictee, l: Ligne): boolean => l.action.type === 'recolter' && especePerenne(d, l.especeId);
 
 /** Où une ligne peut se faire : planches et gouttières, et les rangs pour une pérenne ; arracher (T154) : là où la culture est en terre. */
-export const planchesPossibles = (d: DonneesDictee, l: Ligne): readonly PlancheLue[] => l.action.type === 'arracher' ? d.plantables.planches.filter((p) => porte(p, l)) : (peutEtrePerenne(d, l) || recoltePerenne(d, l) || (l.recolte !== null && l.especeId === null) ? d.plantables.planches : d.bib.planches).filter((p) => p.proposee);
+export const planchesPossibles = (d: DonneesDictee, l: Ligne): readonly PlancheLue[] => (peutEtrePerenne(d, l) || recoltePerenne(d, l) || (l.recolte !== null && l.especeId === null) ? d.plantables.planches : d.bib.planches).filter((p) => p.proposee);
 
 /** Les cases à montrer : pour une pérenne récoltée, là où elle est ce jour-là, et ce qui est coché. */
 export function planchesACocher(d: DonneesDictee, l: Ligne, aujourdhui: string): readonly PlancheLue[] {
+  if (estArrachage(l)) {
+    const la = planchesAArracher(d, l, aujourdhui);
+    return d.plantables.planches.filter((p) => la.has(p.id) || l.emplacementIds.includes(p.id));
+  }
   const possibles = planchesPossibles(d, l);
   if (!recoltePerenne(d, l)) return possibles;
   const siennes = porteusesDe(d, l, aujourdhui) ?? new Set<string>();
@@ -221,7 +227,7 @@ export function cocher(d: DonneesDictee, lignes: readonly Ligne[], cle: number, 
     if (change.emplacementIds === undefined) return suite;
     // T182 : des planches cochées, ou plus aucune : ce n'est plus « toute la culture ».
     const recolte = suite.recolte === null ? null : { ...suite.recolte, lieu: 'planches' as const };
-    if (!peutEtrePerenne(d, suite)) return { ...suite, recolte, planchesEnCause: [], groupe: null };
+    if (!peutEtrePerenne(d, suite)) return { ...toucher(d, suite, aujourdhui), recolte, planchesEnCause: [], groupe: null };
     const zoneId = d.plantables.planches.find((p) => p.id === suite.emplacementIds[0])?.zoneId;
     return { ...suite, planchesEnCause: [], groupe: zoneId === undefined ? null : { zoneId, planches: { sorte: 'liste', ids: suite.emplacementIds } } };
   });
@@ -364,7 +370,7 @@ function quandEnClair(l: Ligne, aujourdhui: string, etat: Etat, semis: ModeSemis
   const venir = etat === 'a_venir';
   const lieu = semis === null || semis === true ? '' : LIEUX_SEMIS[semis];
   const verbe =
-    l.terrain !== null && l.action.type !== 'fait' ? (venir ? 'pas encore fait,' : VERBES_TERRAIN[l.action.type as 'irriguer']) : l.action.type === 'traiter' ? (venir ? 'à traiter' : 'traité') : l.action.type === 'arracher' ? (venir ? 'à arracher' : 'arraché') : l.action.type === 'recolter' ? (venir ? 'à récolter' : 'récolté') : l.action.type === 'fait' ? (venir ? 'à faire' : 'fait') : `${semis === null ? (venir ? 'à planter' : 'planté') : venir ? 'à semer' : 'semé'}${lieu}`;
+    l.terrain !== null && l.action.type !== 'fait' ? (venir ? 'pas encore fait,' : VERBES_TERRAIN[l.action.type as 'irriguer']) : l.action.type === 'traiter' ? (venir ? 'à traiter' : 'traité') : estArrachage(l) ? (venir ? 'à arracher' : 'arraché') : l.action.type === 'recolter' ? (venir ? 'à récolter' : 'récolté') : l.action.type === 'fait' ? (venir ? 'à faire' : 'fait') : `${semis === null ? (venir ? 'à planter' : 'planté') : venir ? 'à semer' : 'semé'}${lieu}`;
   return `${verbe} ${jour}${annee}${semaine}`;
 }
 
@@ -423,7 +429,6 @@ interface Partie {
   readonly problemes: readonly ProblemeLigne[];
   readonly alertes?: readonly Alerte[];
   readonly messages?: readonly string[];
-  readonly annonce?: string | undefined;
   readonly semaineLibre?: string | null;
   readonly itineraires?: readonly ItineraireLu[];
   readonly itineraireId?: string | null;
@@ -769,11 +774,6 @@ function travailFait({ d }: ContexteAnalyse, l: Ligne, planches: readonly Planch
     // Rien de prévu là : un travail connu se choisit, et se note en plus.
     const connu = noms.length === 0 && l.cible !== null ? detailTravail(l.cible) : null;
     if (connu !== null && planches.length > 0) return { titre: capitale(l.cible ?? ''), cibles: TRAVAUX_CONNUS.map((x) => ({ cle: x, libelle: capitale(x) })), problemes: [], messages: ['Pas prévu au plan : noté en plus.'], ecritures: [{ sorte: 'terrain', saisie: { type: 'intervention', date: l.date as DateCalendaire, source: 'voix', culture: null, emplacementIds: planches.map((p) => p.emplacement.id), note: null, photos: [], remplaceEvenement: null, detail: connu } }] };
-    // T183 : un arrachage que le plan ne prévoit pas encore ne devient pas un autre travail ; il se note dans Planches.
-    if (estArrachage(l) && planches.length > 0) {
-      const culture = choixCulture(d, l);
-      return { titre: culture === null ? titre : `${titre} : ${libelleCulture(culture)}`, problemes: ['travail_introuvable'], messages: ['Le plan ne prévoit pas encore cet arrachage : notez-le dans Planches (la planche, puis « Arraché ? »), et retirez cette ligne.'], ecritures: [] };
-    }
     return { titre, cibles: noms.length === 0 ? TRAVAUX_CONNUS.map((x) => ({ cle: x, libelle: capitale(x) })) : cibles, problemes: planches.length === 0 ? [] : ['travail_introuvable'], messages: planches.length > 0 && noms.length === 0 ? ['Aucun travail prévu sur ces planches cette semaine.'] : [], ecritures: [] };
   }
   // T157 : un arrachage ne vaut que pour les planches dites ; les autres restent en place, et à arracher.
@@ -781,12 +781,9 @@ function travailFait({ d }: ContexteAnalyse, l: Ligne, planches: readonly Planch
   const entieres = taches.filter((t) => libelleTache(t) === choisi);
   const retenues = entieres.map(partiel);
   const restent = uniques(entieres.filter((t) => t.tache.etape === 'arrachage').flatMap((t) => t.culture.emplacements).filter((e) => !dites.has(e.id)).map((e) => e.code));
-  const arrachees = retenues.filter((t) => t.tache.etape === 'arrachage');
   const ailleurs = uniques(retenues.flatMap((t) => t.culture.emplacements).filter((e) => !dites.has(e.id)).map((e) => e.code));
   return {
     titre: `${titre} : ${uniques(retenues.map((t) => nomCulture(t.culture))).join(', ')}`,
-    // T183 : comme une pérenne.
-    annonce: restent.length > 0 || arrachees.length === 0 ? undefined : `Toute la culture : ${comptePlanches(planches.filter((p) => arrachees.some((t) => t.culture.emplacements.some((e) => e.id === p.id))))}.`,
     cibles: proches.length === 1 ? [] : cibles,
     problemes: [],
     messages: [
@@ -855,43 +852,60 @@ function analyserPlantation({ d, aujourdhui }: ContexteAnalyse, l: Ligne, reserv
 
 // ── Arracher (T154) ──────────────────────────────────────────────────────────────────────────
 
-/** Une ligne d'arrachage : chaque planche nommée, plantation par plantation, et ce qui reste en place. */
+/** Une ligne d'arrachage : chaque planche nommée, ce qui y est en terre (plantation ou série), et ce qui reste en place. */
 function analyserArrachage({ d, aujourdhui }: ContexteAnalyse, l: Ligne): Analyse {
   const planches = l.emplacementIds.flatMap((id) => d.plantables.planches.find((p) => p.id === id) ?? []);
-  const enTerre = (p: PlancheAPlanter): readonly PlantationEnTerre[] => p.enTerre.filter((x) => (l.especeId === null || x.especeIds.includes(l.especeId)) && (l.varieteId === null || x.varieteId === l.varieteId));
+  const ici = (p: PlancheAPlanter): readonly PlantationEnTerre[] => p.enTerre.filter((x) => (l.especeId === null || x.especeIds.includes(l.especeId)) && (l.varieteId === null || x.varieteId === l.varieteId));
+  const series = enTerre(d, l.date > aujourdhui ? aujourdhui : l.date).filter((x) => x.sorte === 'serie' && deLaCulture(d, x, l) && planches.some((p) => x.emplacementIds.has(p.id)));
   const problemes: ProblemeLigne[] = [...l.aCorriger];
   if (planches.length < l.emplacementIds.length) problemes.push('planche_inconnue');
   else if (planches.length === 0 && !problemes.some((p) => PROBLEMES_LIEU.has(p))) problemes.push('emplacement_manquant');
-  else if (planches.some((p) => enTerre(p).length === 0)) problemes.push('rien_a_arracher');
-  if (l.especeId === null && !problemes.some((p) => PROBLEMES_CULTURE.has(p))) problemes.push('culture_manquante');
+  else if (planches.some((p) => ici(p).length === 0 && !series.some((x) => x.emplacementIds.has(p.id)))) problemes.push('rien_a_arracher');
   if (l.varieteId !== null && !d.bib.varietes.some((v) => v.id === l.varieteId)) problemes.push('variete_inconnue');
   if (l.date > aujourdhui) problemes.push('date_future');
-  const touchees = [...new Map(planches.flatMap(enTerre).map((x) => [x.plantationId, x])).values()];
+  const touchees = [...new Map(planches.flatMap(ici).map((x) => [x.plantationId, x])).values()];
+  // Sans culture dite ni touchée, elle se demande ; une planche touchée dit la sienne (`toucher`).
+  if (l.especeId === null && touchees.length + series.length === 0 && !problemes.some((p) => PROBLEMES_CULTURE.has(p))) problemes.push('culture_manquante');
   if (!problemes.some((p) => PROBLEMES_DATE.has(p)) && touchees.some((x) => l.date < x.datePlantation)) problemes.push('avant_plantation');
+  const travaux = series.map((x) => ({ x, tache: travailDArrachage(d, x.id) }));
+  if (travaux.some((t) => t.tache === undefined)) problemes.push('travail_introuvable');
   if (!problemes.some((p) => PROBLEMES_DATE.has(p))) {
     const etat = etatDe(l, aujourdhui);
     if (etat === 'a_dire') problemes.push('fait_a_preciser');
     else if (etat === 'a_venir') problemes.push('pas_encore_fait');
   }
   const siennes = (x: PlantationEnTerre, parmi: readonly PlancheAPlanter[]) => parmi.filter((p) => p.enTerre.some((y) => y.plantationId === x.plantationId));
-  const messages: string[] = [...nombreAutre(l), ...planchesNommees(d, l)];
+  const messages: string[] = [...(l.arrachage === undefined || l.arrachage.texte === '' ? [] : [l.arrachage.texte]), ...nombreAutre(l), ...planchesNommees(d, l)];
   // T183 : arracher tout se voit avant « Valider », avec son compte.
-  const entieres = touchees.length > 0 && touchees.every((x) => siennes(x, planches).length === siennes(x, d.plantables.planches).length);
-  const annonce = !entieres ? undefined : `${touchees.length > 1 ? `Toutes les ${String(touchees.length)} plantations` : 'Toute la plantation'} : ${comptePlanches(planches)}.`;
+  const restentEnSerie = (x: EnTerre): readonly string[] => d.plantables.planches.filter((p) => x.emplacementIds.has(p.id) && !planches.includes(p)).map((p) => p.code);
+  const entieres = touchees.length + series.length > 0 && touchees.every((x) => siennes(x, planches).length === siennes(x, d.plantables.planches).length) && series.every((x) => restentEnSerie(x).length === 0);
+  const quoiEntier = series.length > 0 ? (touchees.length + series.length > 1 ? 'Tout ce qui est en place' : 'Toute la culture') : touchees.length > 1 ? `Toutes les ${String(touchees.length)} plantations` : 'Toute la plantation';
+  const annonce = entieres ? `${quoiEntier} : ${comptePlanches(planches)}.` : undefined;
   for (const x of touchees) {
-    const ici = siennes(x, planches);
-    const reste = siennes(x, d.plantables.planches).length - ici.length;
+    const la = siennes(x, planches);
+    const reste = siennes(x, d.plantables.planches).length - la.length;
     const nom = capitale(libellePlantee(x.datePlantation, x.precisionDate));
-    messages.push(entieres && touchees.length === 1 ? `${nom}.` : `${nom} : ${ici.map((p) => p.code).join(', ')}${reste === 0 ? (entieres ? '.' : ', toute cette plantation.') : ` ; ${reste === 1 ? 'une autre reste' : `${String(reste)} autres restent`} en place.`}`);
+    messages.push(entieres && touchees.length === 1 ? `${nom}.` : `${nom} : ${la.map((p) => p.code).join(', ')}${reste === 0 ? (entieres ? '.' : ', toute cette plantation.') : ` ; ${reste === 1 ? 'une autre reste' : `${String(reste)} autres restent`} en place.`}`);
     if (reste > 0 && x.nombrePlants !== null) messages.push(`Ses ${String(x.nombrePlants)} plants notés restent sur ce qui est en place : corrigez ce nombre dans Planches.`);
+  }
+  for (const { x, tache } of travaux) {
+    const restent = restentEnSerie(x);
+    if (tache === undefined) messages.push(`${nomDuSol(d, x)} : le plan ne prévoit pas encore son arrachage. Notez-le dans Planches (la planche, puis « Arraché ? »), et ne le cochez pas ici.`);
+    else if (restent.length > 0) messages.push(`${nomCulture(tache.culture)} : reste en place sur ${restent.join(', ')}.`);
   }
   if (l.quantite !== null) messages.push(`Quantité dite (${String(l.quantite)}) : elle ne se note pas avec un arrachage.`);
   const { annee } = l.action;
   if (annee !== undefined && annee !== Number(l.date.slice(0, 4)) && touchees.some((x) => Number(x.datePlantation.slice(0, 4)) !== annee)) messages.push(`Vous avez dit ${String(annee)} : vérifiez que ce sont les bonnes planches.`);
   const culture = choixCulture(d, l);
+  const surPlace = uniques([...touchees.map((x) => d.bib.especes.find((e) => x.especeIds.includes(e.id))?.nom ?? ''), ...travaux.map(({ x }) => nomDuSol(d, x))]);
   const restants = uniques(problemes);
+  const ecritures: Ecriture[] = [
+    ...(touchees.length === 0 ? [] : [{ sorte: 'arrachage' as const, arrachages: touchees.map((x) => ({ plantationId: x.plantationId, date: l.date, emplacementIds: siennes(x, planches).map((p) => p.id) })) }]),
+    // T157 : seulement les planches touchées ; les autres restent en place, et à arracher.
+    ...travaux.flatMap(({ tache }) => (tache === undefined ? [] : [{ sorte: 'travail' as const, tache: { ...tache, culture: { ...tache.culture, emplacements: tache.culture.emplacements.filter((e) => l.emplacementIds.includes(e.id)) } } }])),
+  ];
   return {
-    titre: culture === null ? (l.action.dit.variete ?? l.action.dit.espece ?? 'Culture à choisir') : libelleCulture(culture),
+    titre: culture !== null ? libelleCulture(culture) : surPlace.length > 0 ? surPlace.join(', ') : (l.action.dit.variete ?? l.action.dit.espece ?? 'Culture à choisir'),
     quand: quandEnClair(l, aujourdhui, etatDe(l, aujourdhui), null),
     lieu: planches.length === 0 ? (l.action.dit.zone ?? 'Planche à choisir') : lieuPlantation(planches),
     plantation: null,
@@ -904,9 +918,10 @@ function analyserArrachage({ d, aujourdhui }: ContexteAnalyse, l: Ligne): Analys
     itineraireId: null,
     modesSemis: [],
     cibles: [],
-    ecritures: restants.length > 0 ? [] : [{ sorte: 'arrachage', arrachages: touchees.map((x) => ({ plantationId: x.plantationId, date: l.date, emplacementIds: siennes(x, planches).map((p) => p.id) })) }],
+    ecritures: restants.length > 0 ? [] : ecritures,
   };
 }
+const nomDuSol = (d: DonneesDictee, x: EnTerre): string => d.bib.especes.find((e) => e.id === x.especeId)?.nom ?? 'Culture';
 
 // ── Traiter (T143b) ──────────────────────────────────────────────────────────────────────────
 
@@ -989,7 +1004,7 @@ function analyser(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Reservatio
 }
 
 function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Reservation[]): Analyse {
-  if (l.action.type === 'arracher') return analyserArrachage(ctx, l);
+  if (estArrachage(l)) return analyserArrachage(ctx, l);
   if (estPlantation(ctx.d, l)) return analyserPlantation(ctx, l, reservees);
   const { bib } = ctx.d;
   const possibles = planchesPossibles(ctx.d, l);
@@ -1024,7 +1039,6 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
     plantation: null,
     problemes: restants,
     alertes: uniques(partie.alertes ?? []),
-    annonce: partie.annonce,
     messages: uniques([...(l.recolte === null || l.recolte.pasDit.length === 0 ? [] : [`L’assistant l’a ajouté, la phrase ne le dit pas : ${l.recolte.pasDit.join(' ; ')}. Pas retenu.`]), ...(partie.messages ?? []), ...(l.action.jourPasDit === true && l.date === l.action.date ? ['Jour pas dit dans la phrase : vérifiez-le.'] : []), ...nombreAutre(l), ...motsNonNotes(l), ...planchesNommees(ctx.d, l)]),
     semaineLibre: partie.semaineLibre ?? null,
     itineraires: partie.itineraires ?? [],
@@ -1080,7 +1094,7 @@ export function analyserTout(ctx: ContexteAnalyse, lignes: readonly Ligne[]): re
   const connus = lus.length === 0 ? ctx.d.traitements : avecTraitementsDictes(ctx.d.traitements, lus.flatMap(([, t]) => t.delai ?? []));
   const traitees = new Map(lus.map(([l, t]) => [l, traiter(ctx, l, t, connus)]));
   // T182 : « arraché le rang 1 hier, récolté ce matin » : ce rang n'y était plus.
-  const arrachees = lignes.flatMap((l) => (l.action.type !== 'arracher' ? [] : analyserArrachage(ctx, l).ecritures.flatMap((e) => (e.sorte !== 'arrachage' ? [] : e.arrachages.flatMap((a) => a.emplacementIds.map((emplacementId) => ({ plantationId: a.plantationId, emplacementId, date: a.date })))))));
+  const arrachees = lignes.flatMap((l) => (!estArrachage(l) ? [] : analyserArrachage(ctx, l).ecritures.flatMap((e) => (e.sorte !== 'arrachage' ? [] : e.arrachages.flatMap((a) => a.emplacementIds.map((emplacementId) => ({ plantationId: a.plantationId, emplacementId, date: a.date })))))));
   const suite: ContexteAnalyse = { ...ctx, dites: recoltees, arrachees, ...(lus.length === 0 ? {} : { d: { ...ctx.d, traitements: connus } }) };
   return lignes.map((l, i) => {
     const a = traitees.get(l) ?? (l.terrain !== null ? saisir(suite, l, l.terrain, doses) : null) ?? analyser(suite, l, reservees);

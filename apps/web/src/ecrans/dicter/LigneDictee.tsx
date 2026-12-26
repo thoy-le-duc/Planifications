@@ -8,6 +8,7 @@ import { lirePlants } from '../serie/remplissage.ts';
 import { ChampDate } from '../plantation/ChampDate.tsx';
 import { Codes } from '../plantation/Codes.tsx';
 import { estPlantation, jourDeSemaine, planchesACocher, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
+import { estArrachage } from './arrachage.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { ChampsTraitement, type GestesTraitement } from './LigneTraitement.tsx';
 import { Propositions } from './champs.tsx';
@@ -425,7 +426,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
   const enAlerte = bloquee || analyse.alertes.includes('conflit') || analyse.alertes.includes('rotation') || ((type === 'traiter' || terrain) && analyse.alertes.length > 0);
   return (
     <li data-testid="ligne-dictee" data-cle={ligne.cle} data-type={type} data-plantation={analyse.plantation ?? undefined} data-problemes={analyse.problemes.join(' ')} data-alertes={analyse.alertes.join(' ')} className={enAlerte ? 'dicter-ligne dicter-ligne-a-corriger' : 'dicter-ligne'}>
-      <span className="dicter-geste">{VERBES[type]}</span>
+      <span className="dicter-geste">{estArrachage(ligne) ? VERBES.arracher : VERBES[type]}</span>
       <strong className="dicter-titre">{analyse.titre}</strong>
       <span className="dicter-lieu">
         <Codes texte={analyse.lieu} />

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { afterAll, it } from 'vitest';
 import { fermerTout, type Mots } from './test/ferme-perennes.ts';
 import { PHRASES_ARRACHAGE, reponsesFausses as fauxArrachages, TableArrachage } from './test/table-arrachage.ts';
+import { DEMANDES, REPONSES } from './test/table-demandes.ts';
 import { alterees, PHRASES_NEUVES } from './test/table-neuves.ts';
 import { PHRASES_RECOLTES, reponsesFausses as fauxRecoltes, TableRecoltes } from './test/table-recoltes.ts';
 import { ecrit, preparerTableTerrain } from './test/table-terrain.ts';
@@ -25,7 +26,8 @@ it.skipIf(sortie === '')('ce que chaque phrase écrit', async () => {
   };
   const arrachages = await TableArrachage.creer();
   for (const p of PHRASES_ARRACHAGE) for (const [i, m] of [p.juste, ...fauxArrachages(p).map(([, x]) => x)].entries()) noter('arrachages', p.phrase, i === 0, arrachages.lire(p.phrase, m).ecrit, p.attendu, m);
-  for (const p of PHRASES_NEUVES) for (const [i, m] of [p.juste, ...alterees(p)].entries()) noter('neuves', p.phrase, i === 0, arrachages.lire(p.phrase, m).ecrit, p.attendu, m);
+  for (const p of PHRASES_NEUVES) for (const [i, m] of [p.juste, ...alterees(p)].entries()) noter('neuves', p.phrase, i === 0, arrachages.lire(p.phrase, m).ecrit, p.vrai ?? p.attendu, m);
+  for (const [phrase, plus] of DEMANDES) for (const m of REPONSES) noter('demandes', phrase, false, arrachages.lire(phrase, [...plus, ...m]).ecrit, [], [...plus, ...m]);
   for (const champ of ['Asperges', 'Grand champ']) {
     const recoltes = await TableRecoltes.creer(champ);
     for (const p of PHRASES_RECOLTES) for (const [i, m] of [p.juste, ...fauxRecoltes(p, champ).map(([, x]) => x)].entries()) noter(`récoltes, ${champ}`, p.phrase, i === 0, recoltes.lire(p.phrase, m).ecrit, p.demande === undefined ? p.attendu : [], m);

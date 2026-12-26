@@ -34,9 +34,9 @@ const DATE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${QUAND})(?![\p{L}\p{N}])
 const HEURE = /(?<![\p{L}\p{N}])(?:(?:a|vers) )?\d{1,2} ?(?:heures?|h)(?: ?\d{1,2})?(?![\p{L}\p{N}])/gu;
 
 /** Les verbes des saisies, à l'infinitif, sans accent. */
-const INFINITIF = '(?:traiter|pulveriser|arroser|irriguer|fertiliser|epandre|apporter|amender|ouvrir|fermer|refermer|allumer|eteindre|couper|poser|retirer|enlever|derouler|enrouler|mettre|remettre|butter|desherber|pailler|tailler|palisser|effeuiller|eclaircir|arracher)';
-const FUTUR = '(?:traiter|pulveriser|arroser|irriguer|fertiliser|epandr|apporter|amender|ouvrir|fermer|allumer|eteindr|couper|poser|retirer|enlever|derouler|enrouler|mettr|butter|desherber|pailler|tailler|palisser|effeuiller|eclaircir|arracher)(?:ai|a|as|ons|ont|ez)';
-const PARTICIPE = '(?:traite|pulverise|passe|mis|fait|arrose|irrigue|fertilise|epandu|apporte|ouvert|ferme|allume|eteint|coupe|pose|retire|enleve|butte|desherbe|paille|taille|palisse|effeuille|arrache)e?s?';
+const INFINITIF = '(?:traiter|pulveriser|arroser|irriguer|fertiliser|epandre|apporter|amender|ouvrir|fermer|refermer|allumer|eteindre|couper|poser|retirer|enlever|derouler|enrouler|mettre|remettre|butter|desherber|pailler|tailler|palisser|effeuiller|eclaircir|arracher|dessoucher|deraciner)';
+const FUTUR = '(?:traiter|pulveriser|arroser|irriguer|fertiliser|epandr|apporter|amender|ouvrir|fermer|allumer|eteindr|couper|poser|retirer|enlever|derouler|enrouler|mettr|butter|desherber|pailler|tailler|palisser|effeuiller|eclaircir|arracher|dessoucher|deraciner)(?:ai|a|as|ons|ont|ez)';
+const PARTICIPE = '(?:traite|pulverise|passe|mis|fait|arrose|irrigue|fertilise|epandu|apporte|ouvert|ferme|allume|eteint|coupe|pose|retire|enleve|butte|desherbe|paille|taille|palisse|effeuille|arrache|dessouche|deracine)e?s?';
 /** À venir, à faire, ou nié. « J'ai fini de traiter » est fait. */
 const PAS_FAIT = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?:il (?:faut|faudra|faudrait)|faut|faudra|faudrait|(?:je |on |nous )?(?:dois|doit|devons|devrai|devra|devrais|devrait|vais|va|allons|compte|comptons|veux|voudrais)|(?:pense[rsz]?|penser) a|a prevoir|prevoir|prevu|a ${INFINITIF}|${FUTUR}|(?:je |on |nous )?(?:traitons|arrosons|irriguons|ouvrons|fermons|mettons|epandons)|n'(?:ai|a|avons|ont|est|sont) (?:pas|jamais|rien|plus)|(?:pas|jamais|rien|pas encore|plus) (?:ete )?${PARTICIPE}|sans ${INFINITIF}|oublie d(?:e|(?=')))(?![\p{L}\p{N}])`,
@@ -44,8 +44,8 @@ const PAS_FAIT = new RegExp(
 );
 const FAIT = new RegExp(String.raw`(?:fini|termine|viens|vient|venons) (?:de |d')${INFINITIF}`, 'gu');
 /** « Je traite » n'est pas « j'ai traité » : l'accent fait la différence. */
-const PRESENT = /(?<!\p{L})(?:(?:je|on) |j['’])(?:traite|arrose|irrigue|fertilise|épands?|apporte|ouvre|ferme|allume|éteins|éteint|coupe|pose|retire|enlève|mets|met|butte|désherbe|paille|taille|palisse|arrache)(?!\p{L})/giu;
-const ORDRE = new RegExp(String.raw`(?<!(?:la|ma|a la|en|de|d') )(?<!\p{L})(?:${INFINITIF}|traite|arrose|irrigue|ferme|allume|ouvre|eteins|epands|arrache)(?!\p{L})`, 'gu');
+const PRESENT = /(?<!\p{L})(?:(?:je|on) |j['’])(?:traite|arrose|irrigue|fertilise|épands?|apporte|ouvre|ferme|allume|éteins|éteint|coupe|pose|retire|enlève|mets|met|butte|désherbe|paille|taille|palisse|arrache|dessouche|déracine)(?!\p{L})/giu;
+const ORDRE = new RegExp(String.raw`(?<!(?:la|ma|a la|en|de|d') )(?<!\p{L})(?:${INFINITIF}|traite|arrose|irrigue|ferme|allume|ouvre|eteins|epands|arrache|dessouche|deracine)(?!\p{L})`, 'gu');
 const ACCENTUE = /é(?:e?s?)$/iu;
 
 /** Où un jour est dit. */
