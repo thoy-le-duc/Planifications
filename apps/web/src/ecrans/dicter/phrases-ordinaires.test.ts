@@ -4,7 +4,10 @@
  * qui s'écrit est écrit à la main ; ce qui demande un geste de plus est compté.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import type { FermeDictee } from '@planif/core/dictee';
+import { EMPLACEMENT, ESPECE, ZONE } from '../serie/test/ferme-serie.ts';
 import type { BancDicter } from './test/banc.tsx';
+import { FERME_SERVEUR } from './test/ferme-saisies.ts';
 import { attend, ecrit, preparerTableTerrain } from './test/table-terrain.ts';
 import type { Mots } from './test/table-phrases.ts';
 
@@ -105,4 +108,20 @@ it('le coût : les phrases ordinaires en un tap, et justes', () => {
     else expect(e.map((x) => x.quoi.replace(/ «.*$/u, '')).sort(), phrase).toEqual([...attendu].sort());
   }
   expect(demandent.length, `${String(demandent.length)} sur ${String(PHRASES.length)}\n${demandent.join('\n')}`).toBeLessThanOrEqual(Math.floor(PHRASES.length / 10));
+});
+
+/** T182 — la pérenne sans campagne de la ferme (fraises, T2-P03, depuis 2024), telle que le serveur la lit. */
+const AVEC_PERENNE: FermeDictee = {
+  ...FERME_SERVEUR,
+  emplacements: [...FERME_SERVEUR.emplacements, { id: EMPLACEMENT.t2p03, zoneId: ZONE.tunnel2, code: 'T2-P03', occupee: true, especesEnPlace: [ESPECE.fraise] }],
+  especes: FERME_SERVEUR.especes.map((e) => (e.id === ESPECE.fraise ? { ...e, perenne: true } : e)),
+};
+const PERENNES: typeof PHRASES = [
+  ['cueilli 6 barquettes de fraises planche 3 du tunnel 2', [R('fraise', 6, { ...FRAISE, planches: ['3'], unite: 'barquette' })], ['récolte 6 barquette fraises T2-P03']],
+  ['j’ai ramassé 2 kilos de fraises planche 3 du tunnel 2', [R('fraise', 2, { ...FRAISE, planches: ['3'] })], ['récolte 2 kg fraises T2-P03']],
+];
+
+it.each(PERENNES)('T182 : « %s » en un tap', (phrase, modele, attendu) => {
+  expect(attend(phrase, modele, AVEC_PERENNE)).toEqual([]);
+  expect(ecrit(phrase, modele, 0, AVEC_PERENNE)?.map((x) => x.quoi)).toEqual(attendu);
 });
