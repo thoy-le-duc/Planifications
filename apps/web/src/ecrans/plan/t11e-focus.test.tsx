@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * T11e, relecture — focus de l'écran « Planches » dans un DOM simulé (happy-dom), ferme de T07 :
- *   B1  la feuille ouverte par la carte d'alerte rend le focus à la carte (la planche en retard
+ *   B1  la feuille ouverte depuis le bouton des retards (T164, avant : la carte d’alerte) lui rend le focus (la planche en retard
  *       est souvent hors de vue, ou pas dessinée) ;
  *   N1  une ligne qui contient le focus n'est jamais réutilisée pour une autre planche quand on
  *       défile : la barre focalisée reste la même culture (Entrée ouvre ce qu'on voit focalisé).
@@ -88,25 +88,29 @@ async function defilerA(px: number): Promise<void> {
   await laisserFinir(3);
 }
 
-describe('T11e, relecture B1 : la carte d’alerte reprend le focus', () => {
-  it('toucher la carte ouvre le détail ; « Fermer » rend le focus à la carte', async () => {
+/**
+ * T164 : la carte d’alerte est devenue le bouton « N en retard », qui ouvre la liste des cultures en retard ; le détail
+ * s'ouvre depuis la liste. Le focus revient toujours au bouton.
+ */
+describe('T11e, relecture B1 : le bouton des retards reprend le focus', () => {
+  it('bouton, liste, détail ; « Fermer » rend le focus au bouton', async () => {
     await rendreComplet();
-    const carte = q('[data-testid="plan-alerte"]');
-    expect(carte, 'carte d’alerte affichée').not.toBeNull();
-    await act(async () => {
-      carte?.click();
-      await Promise.resolve();
-    });
-    await laisserFinir(3);
+    const bouton = q('[data-testid="plan-alerte"]');
+    expect(bouton, 'bouton des retards affiché').not.toBeNull();
+    const toucher = async (cible: Element | null | undefined) => {
+      await act(async () => {
+        (cible as HTMLElement | null | undefined)?.click();
+        await Promise.resolve();
+      });
+      await laisserFinir(3);
+    };
+    await toucher(bouton);
+    await toucher(q('[role="dialog"] li button'));
     const fermer = [...conteneur.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Fermer');
     expect(fermer, 'détail ouvert').toBeDefined();
-    await act(async () => {
-      fermer?.click();
-      await Promise.resolve();
-    });
-    await laisserFinir(3);
+    await toucher(fermer);
     expect(q('[role="dialog"]')).toBeNull();
-    expect(document.activeElement, 'focus sur la carte d’alerte').toBe(q('[data-testid="plan-alerte"]'));
+    expect(document.activeElement, 'focus sur le bouton des retards').toBe(q('[data-testid="plan-alerte"]'));
   });
 });
 

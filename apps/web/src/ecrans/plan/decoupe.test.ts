@@ -1,31 +1,42 @@
-/** T157 — deux cultures en même temps sur une planche : chaque barre se touche en son milieu. */
+/**
+ * T157, puis T164 (principe 5, « rien ne se cache ») — deux cultures en même temps sur une planche : chaque barre se
+ * touche. Avant T164 elles se dessinaient l'une sur l'autre et une fenêtre découpée dans celle du dessus laissait toucher
+ * celle du dessous ; depuis, elles se partagent la hauteur de la ligne : aucune n'en recouvre une autre.
+ */
 import { describe, expect, it } from 'vitest';
-import { decoupe } from './EcranPlan.tsx';
+import { voies } from './dessin.ts';
 
 const barre = (debutJour: number, finJour: number) => ({ debutJour, finJour });
-const PX = 36 / 7;
-/** Les fenêtres, en px depuis le début de la saison. */
-function fenetres(b: { debutJour: number }, clip: string | null): [number, number][] {
-  if (clip === null) return [];
-  const x = [...clip.matchAll(/([\d.]+)px -2px/g)].map((m) => Number(m[1]) + b.debutJour * PX);
-  return x.flatMap((de, i): [number, number][] => (i % 2 === 0 ? [[de, x[i + 1] ?? de]] : []));
-}
 
-describe('T157 : fenêtre dans la barre du dessus', () => {
-  it('trois cultures (Z13-P01 du jeu T07) : le milieu de chacune est à elle', () => {
-    const l = [barre(224, 307), barre(249, 367), barre(250, 306)];
-    l.forEach((b, i) => {
-      const milieu = ((b.debutJour + b.finJour) / 2) * PX;
-      for (const dessus of l.slice(i + 1)) {
-        if (milieu <= dessus.debutJour * PX || milieu >= dessus.finJour * PX) continue;
-        expect(fenetres(dessus, decoupe(dessus, l.slice(0, l.indexOf(dessus)))).some(([de, a]) => de < milieu && milieu < a), `barre ${String(i)}`).toBe(true);
-      }
-      expect(fenetres(b, decoupe(b, l.slice(0, i))).some(([de, a]) => de < milieu && milieu < a), 'jamais son propre milieu').toBe(false);
+/** Deux barres qui se croisent dans le temps n'ont jamais la même bande de hauteur. */
+function aucunRecouvrement(l: readonly { debutJour: number; finJour: number }[]): void {
+  const v = voies(l);
+  l.forEach((a, i) => {
+    l.forEach((b, j) => {
+      if (i >= j || a.finJour <= b.debutJour || b.finJour <= a.debutJour) return;
+      const [x, y] = [v[i], v[j]];
+      if (x === undefined || y === undefined) throw new Error('voie manquante');
+      expect(x.sur, `barres ${String(i)} et ${String(j)} : même découpage`).toBe(y.sur);
+      expect(x.voie, `barres ${String(i)} et ${String(j)} : bandes distinctes`).not.toBe(y.voie);
     });
   });
-  it('rien dessous, à côté, ou milieux confondus : pas de découpe', () => {
-    expect(decoupe(barre(10, 40), [])).toBeNull();
-    expect(decoupe(barre(10, 40), [barre(0, 12)])).toBeNull();
-    expect(decoupe(barre(10, 40), [barre(9, 41)])).toBeNull();
+}
+
+describe('T164 : les cultures en même temps se partagent la hauteur de la ligne', () => {
+  it('deux cultures qui se croisent : deux bandes', () => {
+    expect(voies([barre(10, 60), barre(40, 90)])).toEqual([{ voie: 0, sur: 2 }, { voie: 1, sur: 2 }]);
+  });
+  it('trois cultures en même temps (Z13-P01 du jeu T07) : trois bandes', () => {
+    const l = [barre(224, 307), barre(249, 367), barre(250, 306)];
+    expect(voies(l).map((v) => v.sur)).toEqual([3, 3, 3]);
+    aucunRecouvrement(l);
+  });
+  it('à la suite, ou seules : toute la hauteur ; la fin de l’une le jour du début de l’autre ne les croise pas', () => {
+    expect(voies([barre(10, 40), barre(40, 70), barre(80, 90)])).toEqual([{ voie: 0, sur: 1 }, { voie: 0, sur: 1 }, { voie: 0, sur: 1 }]);
+  });
+  it('une bande libérée est reprise, et seul le groupe qui se croise est découpé', () => {
+    const l = [barre(0, 30), barre(10, 90), barre(40, 60), barre(200, 260)];
+    expect(voies(l)).toEqual([{ voie: 0, sur: 2 }, { voie: 1, sur: 2 }, { voie: 0, sur: 2 }, { voie: 0, sur: 1 }]);
+    aucunRecouvrement(l);
   });
 });

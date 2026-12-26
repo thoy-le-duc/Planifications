@@ -4,6 +4,7 @@ import { creerPorte, SCHEMA_LOCAL } from '@planif/sync';
 import { creerBaseMemoire } from '../../../packages/sync/src/test/base-memoire.ts';
 import { remplirJeuT07 } from '../../../packages/sync/src/test/jeu-t07.ts';
 import { CLE_SESSION } from '../src/connexion/session.ts';
+import { hautsDesLignes } from '../src/ecrans/plan/dessin.ts';
 import { LIBELLES_COURTS_ATTENDUS, type LigneEmplacementPlan, type ModuleCalculsPlan, type Plan } from '../src/ecrans/plan/test/contrat.ts';
 import { COULEURS, FAMILLES } from '../src/ui/jetons.ts';
 import {
@@ -66,7 +67,7 @@ suivreTemoin();
  *   3. un conflit du jeu (le premier du plan, recalculé sous Node par calculs.ts) est visible
  *      sur sa ligne et nommé (libellé court de sa sorte, relecture C1) ; sa barre a la bordure
  *      --couleur-conflit ; le toucher ouvre le détail qui le nomme (nom long) ;
- *   4. réel plein (fond = bande de la famille), prévu hachuré (repeating-linear-gradient) ;
+ *   4. réel à bord plein, prévu à contour en tirets, tons de la couleur de la famille (T164 ; avant : plein et hachuré) ;
  *   5. semaine courante marquée et visible à l'ouverture (si aujourd'hui est dans la saison) ;
  *   6. changement de saison sans rechargement ;
  *   7. défilement de haut en bas à ~40 px par image, 5 passages : échec si 4 passages ou plus
@@ -386,7 +387,7 @@ test('plan des planches : ferme de T07, hors ligne, CPU ×4', async ({ page, con
     const ligne = plan.lignes[index] as LigneEmplacementPlan;
     await defilement(page).evaluate((el, y) => {
       el.scrollTop = y;
-    }, Math.max(0, index - 2) * H);
+    }, hautsDesLignes(plan.lignes, H)[Math.max(0, index - 2)] ?? 0);
     const el = page.locator(`[data-testid="ligne-plan"][data-id="${ligne.id}"]`);
     await expect(el).toHaveCount(1);
     await el.scrollIntoViewIfNeeded();
@@ -426,12 +427,21 @@ test('plan des planches : ferme de T07, hors ligne, CPU ×4', async ({ page, con
     await expect(detail).toHaveCount(0);
   });
 
-  await test.step('réel plein, prévu hachuré, couleur de la famille', async () => {
+  await test.step('réel bord plein, prévu en tirets, tons de la couleur de la famille', async () => {
     const lire = () =>
       page.getByTestId('barre').evaluateAll((els) =>
         els.map((e) => {
-          const s = getComputedStyle(e);
-          return { etat: e.getAttribute('data-etat'), famille: e.getAttribute('data-famille') ?? '', fond: s.backgroundColor, image: s.backgroundImage };
+          // T164 : la forme de la barre porte les tons (dégradé) ; prévue, son contour en tirets est un masque.
+          const forme = e.querySelector('.barre-forme');
+          if (forme === null) throw new Error('barre sans forme');
+          const contour = getComputedStyle(forme, '::before');
+          return {
+            etat: e.getAttribute('data-etat'),
+            famille: e.getAttribute('data-famille') ?? '',
+            bande: getComputedStyle(e).getPropertyValue('--bande').trim().toUpperCase(),
+            image: getComputedStyle(forme).backgroundImage,
+            tirets: contour.content !== 'none' && contour.maskImage !== 'none',
+          };
         }),
       );
     const reelles = (await lire()).filter((b) => b.etat === 'reel' && b.famille !== '');
@@ -440,17 +450,18 @@ test('plan des planches : ferme de T07, hors ligne, CPU ×4', async ({ page, con
     expect(index, 'une barre prévue dans la saison affichée').toBeGreaterThanOrEqual(0);
     await defilement(page).evaluate((el, y) => {
       el.scrollTop = y;
-    }, Math.max(0, index - 2) * H);
+    }, hautsDesLignes(plan.lignes, H)[Math.max(0, index - 2)] ?? 0);
     await expect(page.locator(`[data-testid="ligne-plan"][data-id="${plan.lignes[index]?.id ?? ''}"]`)).toBeVisible();
     const prevues = (await lire()).filter((b) => b.etat === 'prevu');
     expect(reelles.length, 'barres réelles d’une famille attitrée à l’écran').toBeGreaterThan(0);
     expect(prevues.length, 'barres prévues à l’écran').toBeGreaterThan(0);
     const bandes = FAMILLES as Readonly<Record<string, { readonly bande: string }>>;
-    for (const b of reelles) {
-      expect(b.image, 'réel : plein').toBe('none');
-      expect(b.fond).toBe(rgb(bandes[b.famille]?.bande ?? '#000000'));
+    for (const b of [...reelles, ...prevues.filter((p) => p.famille !== '')]) {
+      expect(b.image, 'tons en dégradé').toContain('linear-gradient');
+      expect(b.bande).toBe((bandes[b.famille]?.bande ?? '').toUpperCase());
     }
-    for (const b of prevues) expect(b.image, 'prévu : hachuré').toContain('repeating-linear-gradient');
+    for (const b of reelles) expect(b.tirets, 'réel : pas de tirets').toBe(false);
+    for (const b of prevues) expect(b.tirets, 'prévu : contour en tirets').toBe(true);
   });
 
   await test.step('changement de saison sans rechargement', async () => {

@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 — L'écran Planches refait (T164)
+
+- **Fait** : paysage de jour et de nuit, cartes par zone avec les mètres libres, barres en trois tons avec le dessin de la culture, « en retard » en bouton. Deux cultures sur une planche : la ligne grandit, au moins 44 px chacune. À l'ouverture de la démo : 5 planches au téléphone (3 avant) et 10 à l'ordinateur, au lieu des 8 et 14 visées, atteintes seulement en défilant.
+- **Décidé** : accord de Théophane le 26 décembre pour deux changements d'essais : position des lignes calculée à leur vraie hauteur, et retrait d'un contrôle fautif ajouté sur la branche. Pendant un défilement rapide, les lignes qui arrivent n'ont pas leur dessin avant l'arrêt. Toucher un peu plus lent (médianes de 18-24 à 21-30 ms, avant ce dernier réglage ; borne 300). Travail écourté faute de crédits : contrôles complets laissés à la CI.
+- **Bloquant** : rien. Recherche et mise en page de l'ordinateur : T164b.
+
 ## 2026-12-26 (soir) — Pause : crédits presque épuisés
 
 - **Fait** : T185 fusionné ; T183b terminé. Aucun nouveau ticket lancé.
