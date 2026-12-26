@@ -324,6 +324,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T172b](T172b-dessin-par-variete.md) | Le dessin de ta variété, et de tes propres espèces — **critique** | T172 | à faire |
 | [T173](T173-photos.md) | Tes photos : une par variété, puis observations et suivi — **critique** | T143d, T172 | à préciser (Q70, à découper) |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
+| [T177](T177-tests-3d-au-hasard.md) | Deux tests de la 3D rouges au hasard, et le script de fusion | — | fait |
 
 **Ordre du 2026-12-25 (accord de Théophane)** : **T161, T163, puis T162 passent en tête**, dès que T157 est fusionné (fichiers communs). T161 et T163 peuvent aller en parallèle ; T162 suit T161 (même écran) ; T174 (finitions de T157) juste après. T172 (les dessins) dès qu'une place est libre : aucun fichier commun. Puis T164 et T165 dès que Théophane a validé les maquettes (l'un après l'autre, avant les autres tickets du formulaire, pour ne pas le refaire deux fois), T168, T166, T167, T169, T170, et T171. T145 et T151 viennent après T166 et T168, dont ils se servent. L'ordre du 24 décembre reprend pour le reste ; la voix et les tickets en cours ne s'arrêtent pas.
 
