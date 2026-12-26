@@ -81,7 +81,7 @@ export const SQL_SERIES = `SELECT ${COLONNES_SERIE}
 
 /** Paramètres : liste JSON des séries, ferme. */
 const SQL_SERIES_PAR_ID = `SELECT ${COLONNES_SERIE}
-  WHERE s.id IN (SELECT value FROM json_each(?)) AND +s.ferme_id = ?`;
+  WHERE s.id IN (SELECT value FROM json_each(?)) AND +s.ferme_id = ? AND s.supprime_le IS NULL AND +s.statut IN ('prevue', 'en_cours')`;
 
 /** Paramètres : ferme, année, jour. */
 const SQL_CAMPAGNES = `SELECT c.id AS cible, c.plantation_id AS plantation, e.nom AS espece, f.nom AS famille, v.nom AS variete, p.espece_id, p.variete_id, c.debut_recolte_prevu AS recolte_du, c.fin_recolte_prevue AS recolte_au FROM campagne c
@@ -100,11 +100,11 @@ const SQL_PLANTATIONS = `SELECT p.id AS cible, p.id AS plantation, e.nom AS espe
 
 /**
  * Une plantation n'a pas de fin prévue. T176 : les planches d'une série à la fin passée sans arrachage rangé sont lues
- * du même coup (`couvre` à 0) : une requête de plus lirait les occupations une seconde fois (0,3 s sur la grande
- * ferme). Paramètres : jour, ferme, jour, jour, jour, jour.
+ * du même coup (leur `fin` avant le jour) : une requête de plus lirait les occupations une seconde fois (0,3 s sur
+ * la grande ferme). Paramètres : ferme, jour, jour, jour, jour.
  */
 const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, coalesce(o.longueur_m, em.longueur_m) AS longueur, em.longueur_m AS planche, em.largeur_m AS largeur, o.reel_au,
-    coalesce(${finOccupationSqlite('o')}, '9999-12-31') >= ? AS couvre
+    coalesce(${finOccupationSqlite('o')}, '9999-12-31') AS fin
   FROM occupation o JOIN emplacement em ON em.id = o.emplacement_id
   WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND em.supprime_le IS NULL
     AND coalesce(o.reel_du, o.prevu_du) <= ? AND (coalesce(${finOccupationSqlite('o')}, '9999-12-31') >= ? OR (o.serie_id IS NOT NULL AND o.reel_au IS NULL))
@@ -123,8 +123,7 @@ interface LigneEmplacement {
   readonly largeur: number | null;
   /** Arrachage noté, sinon null. */
   readonly reel_au: string | null;
-  /** 0 : la fin est passée. */
-  readonly couvre: number;
+  readonly fin: string;
 }
 
 interface LigneCulture {
@@ -152,20 +151,30 @@ const communDe = (l: LigneCulture) => ({
 const nomDe = (espece: string, variete: string | null) => (variete === null || variete === '' ? espece : `${espece} ${variete}`);
 
 /**
- * T176 : parmi les planches à la fin passée, celles des séries encore en terre (règle de « Autre culture »,
- * `seriesEnTerre`), avec leurs lignes et leur mention. Rien n'est lu du journal s'il n'y en a aucune.
+ * T176 : parmi les planches à la fin passée, celles des séries encore en terre, avec leurs lignes et leur mention.
+ * Fin passée depuis un an au plus : la règle de « Autre culture » (`seriesEnTerre`), sur leurs réalisés. Plus
+ * ancienne, sans arrachage rangé : gardée sans relire son journal, qui grossirait d'année en année (dans le doute,
+ * on peut la traiter). Rien n'est lu du journal s'il n'y en a aucune de récente.
  */
-async function lireResteesEnTerre(porte: PorteDonnees, fermeId: string, jour: string, finies: readonly LigneEmplacement[]) {
-  const rien = { series: [], emplacements: [], mentions: new Map<string, string>() };
-  if (finies.length === 0) return rien;
-  const journee = await lireJourneeDeSeries(porte, fermeId, jour, finies.flatMap((e) => e.serie_id ?? []));
-  const enTerre = seriesEnTerre(journee);
-  if (enTerre.length === 0) return rien;
-  const series = await porte.lire<LigneCulture>(SQL_SERIES_PAR_ID, [JSON.stringify(enTerre.map((e) => e.s.id)), fermeId]);
+async function lireResteesEnTerre(porte: PorteDonnees, fermeId: string, jour: string, finies: readonly LigneEmplacement[], couvrants: readonly LigneEmplacement[]) {
+  const ilYaUnAn = `${String(Number(jour.slice(0, 4)) - 1)}${jour.slice(4)}`;
+  const recentes = new Set([...couvrants, ...finies.filter((e) => e.fin >= ilYaUnAn)].flatMap((e) => e.serie_id ?? []));
+  const aJuger = [...new Set(finies.flatMap((e) => (e.serie_id !== null && recentes.has(e.serie_id) ? [e.serie_id] : [])))];
+  /** Par série ancienne : la dernière de ses fins. */
+  const anciennes = new Map<string, string>();
+  for (const e of finies) {
+    if (e.serie_id !== null && !recentes.has(e.serie_id) && e.fin > (anciennes.get(e.serie_id) ?? '')) anciennes.set(e.serie_id, e.fin);
+  }
+  const enTerre = aJuger.length === 0 ? [] : seriesEnTerre(await lireJourneeDeSeries(porte, fermeId, jour, aJuger));
+  const ids = [...enTerre.map((e) => e.s.id), ...anciennes.keys()];
+  const series = ids.length === 0 ? [] : await porte.lire<LigneCulture>(SQL_SERIES_PAR_ID, [JSON.stringify(ids), fermeId]);
   // Arrachée en partie : les seules planches qui restent.
   const restantes = new Set(enTerre.flatMap((e) => e.culture.emplacements.map((p) => `${e.s.id} ${p.id}`)));
-  const emplacements = finies.filter((e) => restantes.has(`${e.serie_id ?? ''} ${e.id}`));
-  const mentions = new Map<string, string>(enTerre.flatMap((e) => (e.finPassee === null ? [] : [[e.s.id, `Fin prévue le ${dateDeFin(e.finPassee, jour)}`] as const])));
+  const emplacements = finies.filter((e) => e.serie_id !== null && (anciennes.has(e.serie_id) || restantes.has(`${e.serie_id} ${e.id}`)));
+  const mentions = new Map<string, string>([
+    ...enTerre.flatMap((e) => (e.finPassee === null ? [] : [[e.s.id, e.finPassee] as const])),
+    ...anciennes,
+  ].map(([id, fin]) => [id, `Fin prévue le ${dateDeFin(fin, jour)}`]));
   return { series, emplacements, mentions };
 }
 
@@ -176,10 +185,10 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
     porte.lire<LigneCulture>(SQL_SERIES, [fermeId, fermeId, jour, jour]),
     porte.lire<LigneCulture & { readonly plantation: string }>(SQL_CAMPAGNES, [fermeId, annee, jour]),
     porte.lire<LigneCulture & { readonly plantation: string }>(SQL_PLANTATIONS, [fermeId, jour, jour, annee]),
-    porte.lire<LigneEmplacement>(SQL_EMPLACEMENTS, [jour, fermeId, jour, jour, jour, jour]),
+    porte.lire<LigneEmplacement>(SQL_EMPLACEMENTS, [fermeId, jour, jour, jour, jour]),
   ]);
-  const couvrants = occupees.filter((e) => e.couvre === 1);
-  const restees = await lireResteesEnTerre(porte, fermeId, jour, occupees.filter((e) => e.couvre !== 1));
+  const couvrants = occupees.filter((e) => e.fin >= jour);
+  const restees = await lireResteesEnTerre(porte, fermeId, jour, occupees.filter((e) => e.fin < jour), couvrants);
   const dejaLa = new Set(couvrantes.map((s) => s.cible));
   const series = [...couvrantes, ...restees.series.filter((s) => !dejaLa.has(s.cible))];
   const parOccupant = new Map<string, LigneEmplacement[]>();

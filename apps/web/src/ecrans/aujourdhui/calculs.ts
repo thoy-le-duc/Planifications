@@ -998,7 +998,7 @@ export function seriesEnTerre(journee: Journee): SerieEnTerre[] {
 
 /**
  * T176 : la journée réduite à ces séries, pour savoir lesquelles sont encore en terre au `jour`
- * (`seriesEnTerre`). Même calcul que la journée ; seul LEUR journal est lu, jamais tout le journal.
+ * (`seriesEnTerre`). Même calcul que la journée, borné à leurs réalisés : jamais tout le journal.
  */
 export async function lireJourneeDeSeries(porte: PorteDonnees, fermeId: string, jour: string, ids: readonly string[]): Promise<Journee> {
   const lire: Lire = (sql, parametres) => porte.lire<Ligne>(sql, parametres);
@@ -1006,12 +1006,17 @@ export async function lireJourneeDeSeries(porte: PorteDonnees, fermeId: string, 
   const series = (await lire(sqlSeriesParId(SERIES_ACTIVES), [demandees, fermeId])).filter((s) => parametresDe(texte(s.id), s.parametres).mode !== null);
   const idsSeries = series.map((s) => texte(s.id));
   const jsonSeries = listeJson(idsSeries);
-  const [noms, occupations, journal] = await Promise.all([
+  // Des centaines de séries oubliées : leur journal n'est pas rapporté ligne à ligne, seules les chaînes
+  // remplacées le sont (les remplacements, puis les saisies qu'ils visent).
+  const [noms, occupations, remplacements] = await Promise.all([
     lireNoms(lire, fermeId, series),
     lireOccupations(lire, fermeId, idsSeries, [], jour),
-    lire(sqlJournalDe('serie_id'), [jsonSeries, fermeId]),
+    lire(`${sqlJournalDe('serie_id')} AND remplace_sorte IS NOT NULL`, [jsonSeries, fermeId]),
   ]);
-  const vigueur = chainesDeCulture(journal);
+  const visees = remplacements.map((l) => texte(l.remplace_evenement_id));
+  const origines = visees.length === 0 ? [] : await lire(`SELECT id, horodatage, remplace_sorte, remplace_evenement_id FROM evenement
+    WHERE id IN (${DANS}) AND +ferme_id = ? AND remplace_sorte IS NULL`, [listeJson(visees), fermeId]);
+  const vigueur = chainesDeCulture([...remplacements, ...origines]);
   const realises = await lire(SQL_REALISES_SERIES, [jsonSeries, fermeId, ...vigueur, jsonSeries, fermeId, ...vigueur]);
   const contexte: ContexteLecture = { fermeId, aujourdhui: jour, vigueur, jsonSeries, series: new Set(idsSeries), campagnes: new Set() };
   return calculerJournee({ series, ...noms, campagnes: [], occupations, realises, interventions: [], recents: [], contexte }, jour);

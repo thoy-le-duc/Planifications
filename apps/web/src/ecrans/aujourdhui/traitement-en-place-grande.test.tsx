@@ -35,7 +35,10 @@ it('60 cultures de plus : toutes finissent par être là, dans l’ordre, les pr
 
   // Les images suivantes sont retenues : on voit ce qui est dessiné au premier affichage.
   const images: FrameRequestCallback[] = [];
-  vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => images.push(f));
+  vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => {
+    images.push(f);
+    return images.length;
+  });
   const conteneur = document.createElement('div');
   document.body.append(conteneur);
   const racine = createRoot(conteneur);
@@ -55,7 +58,9 @@ it('60 cultures de plus : toutes finissent par être là, dans l’ordre, les pr
   await attendre(() => cartes().length === attendues.length, 'toutes les cartes');
   expect(cartes().map((b) => b.dataset.cible)).toEqual(attendues);
   // Les mêmes nœuds : rien n'a été redessiné ni inséré au-dessus de ce que le doigt visait.
-  premieres.forEach((b, i) => expect(cartes()[i]).toBe(b));
+  premieres.forEach((b, i) => {
+    expect(cartes()[i]).toBe(b);
+  });
   act(() => {
     racine.unmount();
   });

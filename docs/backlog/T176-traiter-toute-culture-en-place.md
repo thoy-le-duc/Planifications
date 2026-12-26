@@ -6,7 +6,7 @@ La liste des cultures à traiter (`apps/web/src/ecrans/aujourdhui/traitement/don
 
 ## Règles
 
-1. La liste des traitements garde les mêmes cultures en place que « Autre culture » : fin dépassée sans arrachage noté comprise, avec la mention de sa date de fin. Arrachée, abandonnée ou supprimée : absente. En pépinière : la règle n'ajoute rien ; un plant que la liste proposait déjà (planche réservée, fin pas passée) y reste, car on traite aussi les plants avant plantation. Série arrachée le jour même : gardée ce jour-là (on a pu la traiter le matin), avec la mention « Arrachée aujourd'hui » (ou les seules planches concernées).
+1. La liste des traitements garde les mêmes cultures en place que « Autre culture » : fin dépassée sans arrachage noté comprise, avec la mention de sa date de fin. Arrachée, abandonnée ou supprimée : absente. En pépinière : la règle n'ajoute rien ; un plant que la liste proposait déjà (planche réservée, fin pas passée) y reste, car on traite aussi les plants avant plantation. Série arrachée le jour même : gardée ce jour-là (on a pu la traiter le matin), avec la mention « Arrachée aujourd'hui » (ou les seules planches concernées). Fin passée depuis plus d'un an sans arrachage rangé : gardée sans relire son journal (sinon la saisie ralentit d'année en année), même si rien ne dit qu'elle a été plantée.
 2. La règle de fin reste celle de T157, sans seconde règle.
 3. La voix, à vérifier : même culture, même réponse.
 
