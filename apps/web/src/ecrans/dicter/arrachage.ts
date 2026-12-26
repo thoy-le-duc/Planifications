@@ -211,7 +211,7 @@ export function preparerArrachages(contexte: ContexteArrachage, lignes: readonly
   const texte = lecture.partieDe('arracher', presents, false);
   const seul = texte === phrase || enTeteSimple(phrase.slice(0, lecture.finEnTete()), noms);
   const lue = seul ? comprendreArrachage(texte, noms) : null;
-  const extrait = texte.replace(/[\s,;.]*ø+[\s,;.]*/gu, ' ').trim();
+  const extrait = texte.replace(/[\s,;.’']*ø+[\s,;.’']*/gu, ' ').trim().replace(/^(?:et|puis|ensuite) /u, '');
   const lesDites = new Lecture(texte);
   const dite = (l: Ligne): boolean => l.especeId !== null && (lesDites.nomsDits([nomEspece(d, l.especeId)]).length > 0 || d.bib.varietes.some((v) => v.id === l.varieteId && lesDites.nomsDits([v.nom]).length > 0));
 

@@ -891,7 +891,7 @@ function analyserArrachage({ d, aujourdhui }: ContexteAnalyse, l: Ligne): Analys
   for (const { x, tache } of travaux) {
     const restent = restentEnSerie(x);
     if (tache === undefined) messages.push(`${nomDuSol(d, x)} : le plan ne prévoit pas encore son arrachage. Notez-le dans Planches (la planche, puis « Arraché ? »), et ne le cochez pas ici.`);
-    else if (restent.length > 0) messages.push(`${nomCulture(tache.culture)} : reste en place sur ${restent.join(', ')}.`);
+    else if (restent.length > 0) messages.push(`Reste en place sur ${restent.join(', ')}${travaux.length > 1 ? ` (${nomCulture(tache.culture)})` : ''}.`);
   }
   if (l.quantite !== null) messages.push(`Quantité dite (${String(l.quantite)}) : elle ne se note pas avec un arrachage.`);
   const { annee } = l.action;
