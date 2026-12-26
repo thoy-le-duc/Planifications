@@ -94,7 +94,7 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
     case 'culture_introuvable':
       return 'Rien de tel ne pousse sur ces planches à cette date.';
     case 'culture_a_choisir':
-      return 'Plusieurs cultures sur ces planches : laquelle avez-vous récoltée ?';
+      return 'Choisissez celle que vous avez récoltée.';
     case 'produit_manquant':
       return 'Avec quel produit ?';
     case 'produit_inconnu':
@@ -106,6 +106,7 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
     case 'repartition_a_choisir':
       return type === 'fertiliser' ? 'Au total, ou pour chacun ? Répondez plus haut.' : 'Au total, ou pour chaque culture ? Répondez plus haut.';
     case 'unite_manquante':
+      if (type === 'recolter') return 'En quoi : kilos, bottes, pièces, barquettes ?';
       return type === 'fertiliser' ? 'Quelle unité (kg, t, L…) ?' : 'Quelle unité (kg/ha, L/ha, kg…) ?';
     case 'surface_manquante':
       return 'Quelle surface traitée ?';

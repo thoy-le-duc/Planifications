@@ -16,12 +16,13 @@ import { jourDuTelephone } from '../aujourdhui/jour.ts';
 import { chargerCatalogueParDefaut, useCatalogueEphy } from '../aujourdhui/traitement/catalogue-ephy.ts';
 import { generateur } from '../serie/ecritures.ts';
 import { lireQuantite, type Juger } from '../aujourdhui/quantite.ts';
-import { analyserTout, cocher, inverserCotes, jourDeSemaine, jourMois, lieuCourt, ligneDe, recompter, type Analyse, type DroiteVers, type Ligne } from './analyse.ts';
+import { analyserTout, cocher, inverserCotes, jourDeSemaine, jourMois, lieuCourt, ligneDe, recompter, recompterRecoltes, type Analyse, type DroiteVers, type Ligne } from './analyse.ts';
 import { accordDonne, chacunSonTour, demandeDe, donnerAccord, garderPhrase, oublierPhrase, phrasesGardees, retirerAccord, type PhraseGardee, type StockageDictee } from './attente.ts';
 import { phraseDUnite } from '../hors-sol/convertir.ts';
 import { PlantationChangee, phraseDateRecoltee, phraseRecoltee } from '../plantation/ecritures.ts';
 import { ecrireDictee, EcritureIncertaine, estEcrit } from './ecrire.ts';
-import { lireDonnees, lirePhyto, type DonneesDictee } from './lecture.ts';
+import { lireDonnees, lirePerennesDes, lirePhyto, type DonneesDictee } from './lecture.ts';
+import { joursRecoltes } from './recolte.ts';
 import { preparerReponses, repondre } from './repondre.ts';
 import { QuestionIncomprise, ReponseQuestion, type ReponseAffichee } from './ReponseQuestion.tsx';
 import { LigneDictee } from './LigneDictee.tsx';
@@ -108,7 +109,7 @@ const SANS_REPONSE: DroiteVers = new Map();
 /** Première planche écrite, et son jour (une plantation d'il y a dix ans se regarde aujourd'hui). */
 function aVoir(lignes: readonly Ligne[], analyses: readonly Analyse[], jour: string): PlancheAVoir | null {
   const i = analyses.findIndex((a) => a.ecritures.length > 0);
-  const emplacementId = lignes[i]?.emplacementIds[0];
+  const emplacementId = (analyses[i]?.planches ?? lignes[i]?.emplacementIds)?.[0];
   return emplacementId === undefined ? null : { emplacementId, date: analyses[i]?.plantation == null ? (lignes[i]?.date ?? '') : jour };
 }
 
@@ -243,7 +244,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       const liste = await repondreA(questions, p);
       // T143b : le jour d'un traitement se lit dans la phrase, depuis le jour où elle a été dite.
       const actions = dater(r.actions, p.texte, p.jour);
-      const donnees = actions.length > 0 ? await lireDonnees(porte, fermeId, jour, joursTraites(actions, jour), new Set(actions.map((a) => a.type))) : null;
+      const donnees = actions.length > 0 ? await lireDonnees(porte, fermeId, jour, joursTraites(actions, jour), new Set(actions.map((a) => a.type)), joursRecoltes(actions, jour)) : null;
       // Écran quitté pendant la réponse : la phrase repart à sa réouverture.
       if (!monte.current) return;
       if (liste.length > 0 || incompris) setReponses({ phrase: p, questions, liste, incompris });
@@ -256,7 +257,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       garder({ ...p, automatique: false });
       if (donnees !== null) {
         const cle = () => ++derniereCle.current;
-        const arrivee = preparerLignes(donnees, p.texte, actions.map((a) => ligneDe(a, cle())), jour, cle, p.ici?.id ?? null, p.jour);
+        const arrivee = recompterRecoltes(donnees, preparerLignes(donnees, p.texte, actions.map((a) => ligneDe(a, cle())), jour, cle, p.ici?.id ?? null, p.jour), SANS_REPONSE, jour);
         setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: arrivee, arrivee, repartitions: new Map(), verifies: new Set(), quantites: new Map() });
       } else if (liste.length === 0 && !incompris) setMessage(RIEN_COMPRIS);
     } catch (erreur) {
@@ -354,7 +355,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   const nbEcritures = analyses.reduce((n, a) => n + a.ecritures.length, 0);
 
   function changer(cle: number, change: Partial<Ligne>): void {
-    setProposition((p) => (p === null ? null : { ...p, lignes: cocher(p.donnees, p.lignes, cle, change, p.droiteVers) }));
+    setProposition((p) => (p === null ? null : { ...p, lignes: cocher(p.donnees, p.lignes, cle, change, p.droiteVers, p.jour) }));
   }
   // ── Quantités étonnantes (T162) ────────────────────────────────────────────────────────────
   /** Lectures déjà parties, par proposition. */
@@ -434,6 +435,25 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     });
   }, [manquants, jours]);
 
+  /** T182 : une récolte change de jour, les pérennes en place aussi ; d'ici leur lecture, sa ligne est bloquée. */
+  const joursPerennes = proposition === null ? '' : joursRecoltes(proposition.lignes.map((l) => ({ type: l.action.type, date: l.date })), proposition.jour).filter((j) => proposition.donnees.perennes?.has(j) !== true).join(' ');
+  useEffect(() => {
+    if (joursPerennes === '') return;
+    lirePerennesDes(porte, fermeId, joursPerennes.split(' ')).then(
+      (lues) => {
+        setProposition((p) => {
+          if (p === null) return p;
+          const donnees = { ...p.donnees, perennes: new Map([...(p.donnees.perennes ?? []), ...lues]) };
+          return { ...p, donnees, lignes: recompterRecoltes(donnees, p.lignes, p.droiteVers, p.jour) };
+        });
+      },
+      (erreur: unknown) => {
+        console.error('Dictée : pérennes du jour illisibles', erreur);
+        if (monte.current) setMessage('Les cultures de ce jour n’ont pas pu se lire sur ce téléphone. Choisissez le jour à nouveau.');
+      },
+    );
+  }, [joursPerennes, porte, fermeId]);
+
   /** T142 : la première ligne de chaque zone comptée « à droite » ou « à gauche » porte les réglages de la zone. */
   function cotesDe(l: Ligne) {
     const zoneId = l.groupe?.planches.sorte === 'cote' ? l.groupe.zoneId : null;
@@ -441,13 +461,13 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     return {
       droiteVers: proposition.droiteVers.get(zoneId) ?? null,
       surInverser: () => {
-        setProposition((p) => (p === null ? null : { ...p, lignes: inverserCotes(p.donnees, p.lignes, zoneId, p.droiteVers) }));
+        setProposition((p) => (p === null ? null : { ...p, lignes: inverserCotes(p.donnees, p.lignes, zoneId, p.droiteVers, p.jour) }));
       },
       surDroiteVers: (v: 'nord' | 'sud') => {
         setProposition((p) => {
           if (p === null) return null;
           const droiteVers = new Map(p.droiteVers).set(zoneId, v);
-          return { ...p, droiteVers, lignes: recompter(p.donnees, p.lignes, droiteVers) };
+          return { ...p, droiteVers, lignes: recompter(p.donnees, p.lignes, droiteVers, p.jour) };
         });
       },
     };
@@ -497,7 +517,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       }
     }
     // Le plan a pu changer depuis la proposition (synchro, autre onglet) : on n'écrit que ce qui a été lu à l'écran.
-    const donnees = await lireDonnees(porte, fermeId, jour, joursTraites(aNoter.map((l) => ({ type: l.action.type, date: l.date })), jour), new Set(aNoter.map((l) => l.action.type)));
+    const donnees = await lireDonnees(porte, fermeId, jour, joursTraites(aNoter.map((l) => ({ type: l.action.type, date: l.date })), jour), new Set(aNoter.map((l) => l.action.type)), joursRecoltes(aNoter.map((l) => ({ type: l.action.type, date: l.date })), jour));
     const lire = (d: DonneesDictee): string => JSON.stringify(analyserTout({ d, aujourdhui: jour, ephy, repartitions: reste.repartitions, quantites: reste.quantites }, aNoter));
     if (lire(donnees) !== lire(lues)) {
       setProposition({ phrase: p, gardee, lignes: aNoter, jour, donnees, ...reste });
@@ -825,7 +845,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
           <>
             {aConfirmer.length > 1 && (
               <p data-testid="a-confirmer" className="dicter-reste">
-                {lignes.flatMap((l, i) => (aConfirmer.includes(l.cle) ? [`${analyses[i]?.titre ?? ''} (${lieuCourt(proposition.donnees, l)})`] : [])).join(', ')}
+                {lignes.flatMap((l, i) => (aConfirmer.includes(l.cle) ? [`${analyses[i]?.titre ?? ''} (${lieuCourt(proposition.donnees, l, analyses[i])})`] : [])).join(', ')}
               </p>
             )}
             {aConfirmer.length > 1 && (

@@ -4,6 +4,7 @@
  */
 import { nombre } from './dates.ts';
 import { motsDe } from './noms.ts';
+import type { UniteDictee } from './types.ts';
 
 export interface QuantiteDite {
   /** Les mots de la phrase. */
@@ -172,6 +173,51 @@ export function memeQuantite(a: { readonly valeur: number; readonly unite: strin
 
 export const estSurface = (q: QuantiteDite): boolean => ['m²', 'are', 'ha'].includes(q.unite);
 
+// ── Récolté (T182) ───────────────────────────────────────────────────────────────────────────
+
+/** Une quantité récoltée, en unité de récolte (« 500 grammes » : 0,5 kg) ; `unite` null : un nombre sans unité (« 30 asperges »). */
+export interface RecolteDite {
+  readonly texte: string;
+  readonly valeur: number | null;
+  readonly unite: UniteDictee | null;
+  readonly debut: number;
+  readonly fin: number;
+}
+
+/** Un jour, puis un nombre et rien d'autre : « hier 20 kilos et ce matin 25 ». */
+const APRES_UN_JOUR = String.raw`(?<=(?:hier|avant[- ]hier|aujourd'hui|matin|midi|soir|apres[- ]midi|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche),? )`;
+const COMPTEES: readonly (readonly [UniteDictee, string])[] = [['botte', 'bottes?'], ['barquette', 'barquettes?'], ['piece', 'pieces?']];
+
+/** Ce que la phrase dit avoir récolté, dans l'ordre. Un nombre sans unité ne compte que si aucune quantité n'a la sienne. */
+export function recoltesDites(phrase: string): readonly RecolteDite[] {
+  const dite = plate(phrase);
+  const pesees = quantitesDites(phrase).flatMap((q): readonly RecolteDite[] => {
+    const base = enBase(q.valeur ?? 0, q.unite);
+    return base?.grandeur !== 'masse/' ? [] : [{ texte: q.texte, valeur: q.valeur === null ? null : Number((base.n / 1000).toFixed(9)), unite: 'kg', debut: q.debut, fin: q.fin }];
+  });
+  const lire = (motif: string, unite: UniteDictee | null): readonly RecolteDite[] =>
+    [...dite.matchAll(new RegExp(String.raw`(?<![\p{L}\p{N}.,/])(?<n>${NOMBRE})${motif}`, 'gu'))].map((m) => ({ texte: phrase.slice(m.index, m.index + m[0].length), valeur: lireNombre(m.groups?.n ?? ''), unite, debut: m.index, fin: m.index + m[0].length }));
+  const comptees = COMPTEES.flatMap(([unite, mots]) => lire(` (?:${mots})${FIN}`, unite));
+  const mesurees = [...pesees, ...comptees].sort((a, b) => a.debut - b.debut);
+  // L'unité est celle d'avant.
+  const suites = [...dite.matchAll(new RegExp(String.raw`${APRES_UN_JOUR}(?<n>${NOMBRE})(?= *(?:$|[,.;!?](?!\d)|et${FIN}))`, 'gu'))].flatMap((m): readonly RecolteDite[] => {
+    const avant = mesurees.findLast((q) => q.debut < m.index);
+    return avant === undefined || mesurees.some((q) => q.debut <= m.index && m.index < q.fin) ? [] : [{ texte: phrase.slice(m.index, m.index + m[0].length), valeur: lireNombre(m.groups?.n ?? ''), unite: avant.unite, debut: m.index, fin: m.index + m[0].length }];
+  });
+  const dites = [...mesurees, ...suites].sort((a, b) => a.debut - b.debut);
+  return dites.length > 0 ? dites : lire(String.raw`(?= (?:de |d')?\p{L}{4,})(?! (?:${TOUTES}|${COMPTE})${FIN})`, null);
+}
+
+/** « Les 2 gouttières », « 8 rangs » : combien, et où c'est dit. */
+export const rangsComptes = (phrase: string): readonly { readonly valeur: number; readonly debut: number; readonly fin: number }[] =>
+  [...plate(phrase).matchAll(new RegExp(String.raw`(?<![\p{L}\p{N}.,/])(?<n>${NOMBRE}) (?:rangs|planches|gouttieres)${FIN}(?! (?:\d|de droite|de gauche|a droite|a gauche))`, 'gu'))].map((m) => ({ valeur: lireNombre(m.groups?.n ?? ''), debut: m.index, fin: m.index + m[0].length }));
+
+/** « Les 3 rangs de droite », « trois à gauche » : ce nombre est bien celui des rangs, pas celui des kilos. */
+export function nombreDeRangsDit(phrase: string, nombre: number): boolean {
+  const motif = new RegExp(String.raw`(?<![\p{L}\p{N}.,/])(?<n>${NOMBRE}) (?:(?:rangs?|planches?|gouttieres?|premiers?|premieres?|derniers?|dernieres?|autres)${FIN}|(?:de|a|du cote|sur la) (?:la )?(?:droit|gauche))`, 'gu');
+  return [...plate(phrase).matchAll(motif)].some((m) => lireNombre(m.groups?.n ?? '') === nombre);
+}
+
 // ── Planches nommées ─────────────────────────────────────────────────────────────────────────
 
 export interface PlancheDansPhrase {
@@ -194,6 +240,9 @@ interface Numerotee {
 const PLANCHES: Numerotee = { mot: MOT_PLANCHE, lettre: 'p' };
 /** T143d — les vannes : « vannes 12 à 15 », « V12 ». */
 export const VANNES: Numerotee = { mot: /^(?:vannes?|electrovannes?|secteurs?)$/, lettre: 'v' };
+/** « Le premier rang », « la 2e planche » : le rang 1, la planche 2. Au singulier : « les deux premiers rangs » se comptent. */
+const ORDINAUX: Readonly<Record<string, number>> = { premier: 1, premiere: 1, second: 2, seconde: 2, deuxieme: 2, troisieme: 3, quatrieme: 4, cinquieme: 5, sixieme: 6, septieme: 7, huitieme: 8, neuvieme: 9, dixieme: 10 };
+const ordinal = (mot: string): number | null => ORDINAUX[mot] ?? (/^\d{1,2}(?:er|ere|e|eme)$/.test(mot) ? Number.parseInt(mot, 10) : null);
 const UNITE_SEULE = new RegExp(`^(?:${TOUTES}|metres?|demie?|minutes?|min|mn|heures?|h|fois)$`, 'u');
 const SAUF = /^(?:sauf|excepte|hormis|hors|pas|sans)$/;
 const LIENS_ZONE = new Set(['de', 'du', 'en', 'dans', 'sur', 'la', 'le', 'l', 'a', 'au']);
@@ -229,6 +278,25 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[], quo
   /** Où une liste reprend après sa zone (« 1 et 2 de E1 et 3 de E2 », « la 1 et la 2 ») ; et la zone d'avant. */
   let reprise = null as { readonly ou: number; readonly zone: string | null } | null;
   for (let i = 0; i < mots.length; i++) {
+    const rangDit = quoi === PLANCHES && /^(?:planche|rang|gouttiere)$/.test(mots[i + 1] ?? '') && numeroA(i + 2, true) === null ? ordinal(mots[i] ?? '') : null;
+    if (rangDit !== null) {
+      let k = i + 2;
+      while (LIENS_ZONE.has(mots[k] ?? '') && dansLieu(k) === undefined) k++;
+      const zone = (k > i + 2 ? dansLieu(k) : undefined) ?? lieux.filter((z) => z.fin <= i).sort((a, b) => b.fin - a.fin)[0] ?? lieux.filter((z) => z.debut >= i).sort((a, b) => a.debut - b.debut)[0];
+      const exclue = mots.slice(Math.max(0, i - 2), i).some((m) => SAUF.test(m));
+      dites.push({ numero: rangDit, zone: zone?.nom ?? null, debut: lus[i]?.index ?? 0, fin: finDe(i + 1), ...(exclue ? { exclue: true as const } : {}) });
+      i++;
+      continue;
+    }
+    // « Les trois premiers rangs » : 1, 2 et 3 ; « les 3 premiers à gauche » se comptent depuis ce côté.
+    const premiers = quoi === PLANCHES && /^(?:premiers|premieres)$/.test(mots[i + 1] ?? '') && /^(?:rangs|planches|gouttieres)$/.test(mots[i + 2] ?? '') && !/^(?:droite|gauche)$/.test(mots.slice(i + 3, i + 6).find((m) => !LIENS_ZONE.has(m)) ?? '') ? nombre(mots[i]) : null;
+    if (premiers !== null) {
+      const zone = lieux.filter((z) => z.debut >= i + 3).sort((a, b) => a.debut - b.debut)[0] ?? lieux.filter((z) => z.fin <= i).sort((a, b) => b.fin - a.fin)[0];
+      const exclue = mots.slice(Math.max(0, i - 2), i).some((m) => SAUF.test(m));
+      for (let numero = 1; numero <= premiers; numero++) dites.push({ numero, zone: zone?.nom ?? null, debut: lus[i]?.index ?? 0, fin: finDe(i + 2), ...(exclue ? { exclue: true as const } : {}) });
+      i += 2;
+      continue;
+    }
     const suiteDeListe = reprise?.ou === i ? reprise : null;
     const parMot = quoi.mot.test(mots[i] ?? '');
     // « E1 sauf la 2 » : le mot « planche » n'est pas dit.
