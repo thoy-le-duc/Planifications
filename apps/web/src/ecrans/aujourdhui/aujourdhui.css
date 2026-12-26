@@ -991,8 +991,17 @@
   white-space: nowrap;
 }
 
+/* T185 : jusqu'à deux mille cartes ; passé les 40 premières, le téléphone ne met en page que
+   celles qu'on voit. Les premières gardent leur vraie hauteur : rien ne bouge sous le doigt. */
+.auj-traiter-liste > li:nth-child(n + 41) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 66px;
+  overflow-clip-margin: 16px;
+}
+
 /* T185 : le jour du traitement. */
 .auj-jour {
+  margin-top: 5px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
@@ -1030,7 +1039,7 @@
 }
 
 .auj-jour-choix:focus-visible,
-.auj-jour-choix:focus-within {
+label.auj-jour-choix:focus-within {
   outline: 3px solid var(--couleur-encre);
   outline-offset: 2px;
 }

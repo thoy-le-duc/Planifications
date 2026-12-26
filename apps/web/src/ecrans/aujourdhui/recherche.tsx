@@ -10,14 +10,13 @@ const plat = (t: string): string => t.normalize('NFD').replace(/\p{M}/gu, '').to
 
 interface Planche {
   readonly code: string;
-  readonly zone: string;
 }
 
 /** Un code, avec et sans tiret (« t2-p07 », « t2p07 »). */
 const codeCherche = (code: string): string => plat(`${code} ${code.replaceAll('-', '')}`);
 
 /** Ce que la recherche lit d'une culture. */
-export const rechercheDe = (nom: string, planches: readonly Planche[]): string => [plat(`${nom} ${planches.map((p) => p.zone).join(' ')}`), ...planches.map((p) => codeCherche(p.code))].join(' ');
+export const rechercheDe = (nom: string, planches: readonly (Planche & { readonly zone: string })[]): string => [plat(`${nom} ${planches.map((p) => p.zone).join(' ')}`), ...planches.map((p) => codeCherche(p.code))].join(' ');
 
 /** Les mots tapés ; tous doivent s'y trouver. */
 export const motsCherches = (recherche: string): readonly string[] => plat(recherche).split(/\s+/).filter((m) => m !== '');

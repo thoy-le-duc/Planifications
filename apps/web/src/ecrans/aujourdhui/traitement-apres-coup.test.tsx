@@ -201,6 +201,20 @@ describe('une planche qui n’était pas en place ce jour-là', () => {
   });
 });
 
+describe('la recherche', () => {
+  it('par zone aussi, comme dans « Autre culture » ; elle repart quand on efface', async () => {
+    const [zone] = base.lireDirect<{ nom: string }>('SELECT z.nom FROM zone z JOIN emplacement e ON e.zone_id = z.id WHERE e.id = ?', [EMPLACEMENT.t2p07]);
+    await formulaire(SERIE.tomate);
+    const cases = () => conteneur.querySelectorAll('fieldset input[type="checkbox"][aria-label]').length;
+    const toutes = cases();
+    await remplir(champ('Chercher une culture ou une planche', conteneur), `tomate ${zone?.nom ?? 'zone absente'}`);
+    expect(texte(conteneur)).not.toContain('Aucune culture trouvée.');
+    expect(cases()).toBe(1);
+    await remplir(champ('Chercher une culture ou une planche', conteneur), '');
+    expect(cases()).toBe(toutes);
+  });
+});
+
 describe('d’un jour à l’autre', () => {
   it('une pérenne traitée l’an dernier : la même culture, sans la dire « pas encore plantée »', async () => {
     await formulaire(CAMPAGNE.fraise);
