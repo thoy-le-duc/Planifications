@@ -10,7 +10,7 @@ import { PHRASES_RECOLTES, reponsesFausses, TableRecoltes, type PhraseRecolte } 
 
 /** Erreurs muettes tolérées sur les séries seules, et sur les phrases d’arrachage : à baisser avec T183, jamais à relever. */
 const PLAFOND_SERIES = 80;
-const PLAFOND_ARRACHAGES = 103;
+const PLAFOND_ARRACHAGES = 0;
 
 // La zone porte le nom de la culture, ou non : le mot ne se lit pas pareil.
 describe.each(['Asperges', 'Grand champ'])('zone des asperges : « %s »', (champ) => {
