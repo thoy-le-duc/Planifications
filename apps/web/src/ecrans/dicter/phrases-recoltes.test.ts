@@ -10,6 +10,7 @@ import { PHRASES_RECOLTES, reponsesFausses, TableRecoltes, type PhraseRecolte } 
 
 /** Erreurs muettes tolérées sur les séries seules : à baisser avec T183, jamais à relever. */
 const PLAFOND_SERIES = 80;
+const PLAFOND_ARRACHAGES = 103;
 
 // La zone porte le nom de la culture, ou non : le mot ne se lit pas pareil.
 describe.each(['Asperges', 'Grand champ'])('zone des asperges : « %s »', (champ) => {
@@ -45,9 +46,16 @@ describe.each(['Asperges', 'Grand champ'])('zone des asperges : « %s »', (cham
   };
 
   it('une pérenne dans la phrase : aucune erreur muette', () => {
-    const { essais, erreurs } = muettes(PHRASES_RECOLTES.filter((p) => p.serie !== true));
+    const { essais, erreurs } = muettes(PHRASES_RECOLTES.filter((p) => p.serie !== true && p.arrachage !== true));
     expect(essais).toBeGreaterThan(5_000);
     expect(`${String(erreurs.length)} sur ${String(essais)}\n${erreurs.join('\n')}`).toBe(`0 sur ${String(essais)}\n`);
+  }, 240_000);
+
+  it('une phrase d’arrachage : jamais une récolte ; les arrachages mal rendus, pas plus qu’aujourd’hui (T183)', () => {
+    const { essais, erreurs } = muettes(PHRASES_RECOLTES.filter((p) => p.arrachage === true));
+    expect(essais).toBeGreaterThan(500);
+    expect(erreurs.filter((e) => / (?:kg|botte|piece|barquette) /.test(e.split('\n')[1] ?? ''))).toEqual([]);
+    expect(erreurs.length, erreurs.join('\n')).toBeLessThanOrEqual(PLAFOND_ARRACHAGES);
   }, 240_000);
 
   it('séries seules : pas plus d’erreurs muettes qu’aujourd’hui (T183)', () => {

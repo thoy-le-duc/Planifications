@@ -25,6 +25,8 @@ export interface PhraseRecolte {
   readonly demande?: string;
   /** Aucune pérenne n'est dite : relève de T183. */
   readonly serie?: true;
+  /** La phrase dit un arrachage : ses arrachages mal rendus relèvent de T183. */
+  readonly arrachage?: true;
 }
 
 const R = (espece: string, quantite: number, plus: Mots = {}): Mots => ({ type: 'recolter', espece, quantite, unite: 'kg', temps: 'passe', ...plus });
@@ -54,6 +56,19 @@ export const PHRASES_RECOLTES: readonly PhraseRecolte[] = [
   { phrase: 'ramassé 7 kilos d’asperges sur le premier rang', juste: [R('asperges', 7, { rangs: [1] })], attendu: [`7 kg asperges A-01 ${JOUR}`] },
   { phrase: 'j’ai coupé 8 kilos d’asperges rang 4', juste: [R('asperges', 8, { rangs: [4] })], attendu: [`8 kg asperges A-04 ${JOUR}`] },
   { phrase: 'on a sorti 35 kilos d’asperges', juste: [R('asperges', 35)], attendu: [`35 kg asperges ${A18} ${JOUR}`] },
+  // « Coupé », « sorti », « rentré », « ramené » : la quantité devant, derrière, ou plus loin.
+  { phrase: 'coupé ce matin 8 kilos d’asperges', juste: [R('asperges', 8, { decalageJours: 0 })], attendu: [`8 kg asperges ${A18} ${JOUR}`] },
+  { phrase: 'coupé les asperges, 8 kilos', juste: [R('asperges', 8)], attendu: [`8 kg asperges ${A18} ${JOUR}`] },
+  { phrase: '8 kilos d’asperges coupés hier', juste: [R('asperges', 8, { decalageJours: -1 })], attendu: [`8 kg asperges ${A18} ${HIER}`] },
+  { phrase: 'coupé sur le rang 4 8 kilos d’asperges', juste: [R('asperges', 8, { rangs: [4] })], attendu: [`8 kg asperges A-04 ${JOUR}`] },
+  { phrase: 'sorti hier du verger 12 kilos de kiwis', juste: [R('kiwis', 12, { zone: 'Verger', decalageJours: -1 })], attendu: [`12 kg kiwis ${K14} ${HIER}`] },
+  { phrase: 'les kiwis, rentrés ce matin, 12 kilos', juste: [R('kiwis', 12, { decalageJours: 0 })], attendu: [`12 kg kiwis ${K14} ${JOUR}`] },
+  { phrase: 'on a ramené de la serre 1 6 barquettes de fraises', juste: [R('fraises', 6, { unite: 'barquette', zone: 'Serre 1' })], attendu: [`6 barquette fraises G-01+G-02 ${JOUR}`] },
+  { phrase: 'ramassé hier sur le rang 5 7 kilos d’asperges', juste: [R('asperges', 7, { rangs: [5], decalageJours: -1 })], attendu: [`7 kg asperges A-05 ${HIER}`] },
+  { phrase: 'asperges, 30 kilos', juste: [R('asperges', 30)], attendu: [`30 kg asperges ${A18} ${JOUR}`] },
+  { phrase: 'ramassé 9 kilos d’asperges sur les trois premiers rangs', juste: [R('asperges', 9, { rangs: [1, 2, 3] })], attendu: [`9 kg asperges A-01+A-02+A-03 (délai) ${JOUR}`] },
+  { phrase: 'ramassé 40 kilos d’asperges sur les 8 rangs', juste: [R('asperges', 40, { nombre: 8 })], attendu: [`40 kg asperges ${A18} ${JOUR}`] },
+  { phrase: 'coupé le chauffage de la serre E et ramassé 8 kilos d’asperges rang 4', juste: [{ type: 'abri', zone: 'Serre à légumes E', equipement: 'chauffage', actif: false, temps: 'passe' }, R('asperges', 8, { rangs: [4] })], attendu: [`8 kg asperges A-04 ${JOUR}`, `etat_abri ${JOUR}`] },
   // Plusieurs récoltes.
   { phrase: 'hier 20 kilos d’asperges et ce matin 25', juste: [R('asperges', 20, { decalageJours: -1 }), R('asperges', 25, { decalageJours: 0 })], attendu: [`20 kg asperges ${A18} ${HIER}`, `25 kg asperges ${A18} ${JOUR}`] },
   { phrase: 'ramassé 5 kilos d’asperges sur le rang 1 et 3 kilos sur le rang 4', juste: [R('asperges', 5, { rangs: [1] }), R('asperges', 3, { rangs: [4] })], attendu: [`3 kg asperges A-04 ${JOUR}`, `5 kg asperges A-01 ${JOUR}`] },
@@ -75,6 +90,11 @@ export const PHRASES_RECOLTES: readonly PhraseRecolte[] = [
   { phrase: 'vendu 30 kilos d’asperges', juste: [R('asperges', 30)], attendu: [], demande: 'vendre n’est pas récolter' },
   { phrase: 'jeté 5 kilos de kiwis rang 1', juste: [R('kiwis', 5, { rangs: [1] })], attendu: [], demande: 'jeter n’est pas récolter' },
   { phrase: '5 kilos de tomates ou d’asperges', juste: [R('asperges', 5)], attendu: [], demande: 'deux cultures dites' },
+  { phrase: 'lundi ou lundi prochain, 12 kilos de kiwis', juste: [R('kiwis', 12, { quand: 'lundi' })], attendu: [], demande: 'deux jours dits' },
+  // Arrachages : l'arrachage mal rendu relève de T183, jamais une récolte.
+  { arrachage: true, phrase: 'arraché le rang 4 d’asperges', juste: [{ type: 'arracher', espece: 'asperges', rangs: [4], temps: 'passe' }], attendu: [`arrachage A-04 ${JOUR}`] },
+  { arrachage: true, phrase: 'hier j’ai arraché les 2 rangs de gauche d’asperges', juste: [{ type: 'arracher', espece: 'asperges', cote: 'gauche', nombre: 2, temps: 'passe', decalageJours: -1 }], attendu: [`arrachage A-01+A-02 ${HIER}`] },
+  { arrachage: true, phrase: 'arraché les kiwis', juste: [{ type: 'arracher', espece: 'kiwis', temps: 'passe' }], attendu: [`arrachage K-01+K-02+K-03+K-04 ${JOUR}`] },
   // Séries seules.
   { serie: true, phrase: 'récolté 3 kilos de tomates en E1', juste: [R('tomates', 3, { zone: 'E1' })], attendu: [`3 kg tomates P1+P2 ${JOUR}`] },
   { serie: true, phrase: 'récolté 3 kilos de tomates en E1 planche 1', juste: [R('tomates', 3, { zone: 'E1', planches: ['1'] })], attendu: [`3 kg tomates P1 ${JOUR}`] },
@@ -95,9 +115,16 @@ const lieux = (champ: string): readonly Mots[] => [
   ...[1, 2, 4].map((n) => ({ ...AILLEURS, zone: null, rangs: [n] })),
 ];
 
+/** Le même geste rendu autrement : récolter, arracher, désherber. */
+const autresGestes = (m: Mots): readonly (readonly [string, Mots])[] => [
+  ...(m.type === 'arracher' ? [] : [['geste rendu arracher', { ...m, type: 'arracher', quantite: null, unite: null }], ['geste rendu arracher, quantité gardée', { ...m, type: 'arracher' }]] as const),
+  ...(m.type === 'recolter' ? [] : [2, 4, 8].map((quantite) => [`geste rendu récolter ${String(quantite)}`, { ...m, type: 'recolter', quantite, unite: 'kg', tache: null }] as const)),
+  ...(m.type === 'fait' ? [] : [['geste rendu désherber', { ...m, type: 'fait', tache: 'désherbage', quantite: null, unite: null }]] as const),
+].map(([nom, x]) => [nom, Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null && v !== undefined))]);
+
 function alterations(m: Mots, champ: string): readonly (readonly [string, Mots])[] {
   const change = (nom: string, valeurs: readonly unknown[]): readonly (readonly [string, Mots])[] => valeurs.filter((v) => JSON.stringify(v ?? null) !== JSON.stringify(m[nom] ?? null)).map((v) => [`${nom} ${JSON.stringify(v)}`, { ...m, [nom]: v }]);
-  const q = Number(m.quantite);
+  const q = Number(m.quantite ?? 5);
   const cultures = ['asperges', 'fraises', 'kiwis', 'tomates', 'radis', null];
   return [
     ...change('espece', cultures),
@@ -125,7 +152,8 @@ export const reponsesFausses = ({ juste }: PhraseRecolte, champ: string): readon
   juste.flatMap((m, i): readonly (readonly [string, readonly Mots[]])[] => [
     ...(juste.length > 1 ? [[`geste ${String(i + 1)} oublié`, juste.filter((_, k) => k !== i)] as const] : []),
     ...(m.type === 'recolter' ? AJOUTS.map((x) => [`geste ajouté ${JSON.stringify(x)}`, [...juste, x]] as const) : []),
-    ...(m.type === 'recolter' ? alterations(m, champ).map(([nom, x]) => [`geste ${String(i + 1)} ${nom}`, juste.map((y, k) => (k === i ? x : y))] as const) : []),
+    ...(['recolter', 'arracher', 'fait'].includes(String(m.type)) ? autresGestes(m).map(([nom, x]) => [`geste ${String(i + 1)} ${nom}`, juste.map((y, k) => (k === i ? x : y))] as const) : []),
+    ...(m.type === 'recolter' || (m.type === 'arracher' && juste.length === 1) ? alterations(m, champ).map(([nom, x]) => [`geste ${String(i + 1)} ${nom}`, juste.map((y, k) => (k === i ? x : y))] as const) : []),
   ]);
 
 // ── Ce qui s'écrirait ────────────────────────────────────────────────────────────────────────

@@ -195,6 +195,19 @@ describe('T182, relecture : ce qui passait sans un mot', () => {
     rienDEcrit(b);
   });
 
+  it('« coupé ce matin 8 kilos d’asperges », rendu tomates : rien d’écrit ; rendu juste : rien n’est dit « pas dit »', async () => {
+    const b = await bancPerennes();
+    await serie(b, D.tomate, D.itTomate, D.planches.slice(0, 2));
+    await traitement(b, 1, rangs(2, 2));
+    b.b.remiseAZero();
+    await dicter(b, 'coupé ce matin 8 kilos d’asperges', [recolter('tomates', 8, 'kg', { zone: 'E1' })]);
+    expect(problemes(b)).toContain('culture_manquante');
+    rienDEcrit(b);
+    const c = await proposer('coupé ce matin 8 kilos d’asperges', recolter('asperges', 8));
+    expect(texte(c.ligne())).not.toContain('la phrase ne le dit pas');
+    await enUnTap(c);
+  });
+
   it('« avant-hier », rendu « hier » : avant-hier', async () => {
     const b = await proposer('avant-hier j’ai ramassé 30 kilos de kiwis', recolter('kiwis', 30, 'kg', { quand: 'hier' }));
     await enUnTap(b);
