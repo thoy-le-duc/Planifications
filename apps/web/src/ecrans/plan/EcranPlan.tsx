@@ -1684,7 +1684,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       {detailMontre?.sorte === 'serie' && <DetailSerie ligne={detailMontre.ligne} barre={detailMontre.barre} disparue={plusAuPlan} aujourdhui={jour} surFermer={fermerDetail} surModifier={detailFige ? null : modifierSerie} surGerer={detailFige ? null : gerer} arrachage={detailFige ? null : arrachage} confirmerSuppression={detailFige ? null : confirmerSuppression} recolte={(serieId) =>
         porte === null ? null : (
           <Suspense fallback={null}>
-            <RecolteSerie porte={porte} fermeId={fermeId} serieId={serieId} />
+            <RecolteSerie porte={porte} fermeId={fermeId} serieId={serieId} aujourdhui={jour} />
           </Suspense>
         )} />}
       {detailMontre?.sorte === 'conflits' && <DetailConflits ligne={detailMontre.ligne} disparus={plusAuPlan} surFermer={fermerDetail} />}

@@ -9,7 +9,7 @@ export * from './saisies/serie.ts';
 // Récolte : la quantité qui étonne (T162), pavé et dictée.
 export * from './saisies/quantite-etonnante.ts';
 // Récolte attendue d'une série (T168) : formulaire, fiche, saison, export et question de T162.
-export { arrondiAttendu, attenduDeSerie, avecUnite, enEnviron, lireRendement, metresDeSerie, recolteAttendue, recolteSurPrevu, type QuantiteRecolte, type SerieAttendue } from './planification/recolte-attendue.ts';
+export { arrondiAttendu, attenduDeSerie, avecUnite, enEnviron, lireRendement, metresDeSerie, propositionRendement, recolteAttendue, recolteSurPrevu, type QuantiteRecolte, type SerieAttendue } from './planification/recolte-attendue.ts';
 // Plantations pérennes (T142).
 export { validerOccupationDePlantation, validerPlantation } from './saisies/plantation.ts';
 export * from './saisies/contenants.ts';

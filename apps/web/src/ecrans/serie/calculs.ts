@@ -279,7 +279,7 @@ export function chercherCultures(cultures: readonly ChoixCulture[], recherche: s
 export function itinerairesDe(bib: Bibliotheque, culture: Pick<ChoixCulture, 'especeId' | 'varieteId'>): ItineraireLu[] {
   return bib.itineraires
     .filter((i) => i.especeId === culture.especeId && (i.varieteId === null || i.varieteId === culture.varieteId))
-    .sort((a, b) => (a.varieteId === null ? 1 : 0) - (b.varieteId === null ? 1 : 0) || comparerNoms(a.nom, b.nom) || (a.id < b.id ? -1 : 1));
+    .sort((a, b) => (a.varieteId === null ? 1 : 0) - (b.varieteId === null ? 1 : 0) || (a.commun === true ? 1 : 0) - (b.commun === true ? 1 : 0) || comparerNoms(a.nom, b.nom) || (a.id < b.id ? -1 : 1));
 }
 
 /** La semaine `numero` est-elle dans la période d'usage (qui peut chevaucher l'an) ? */

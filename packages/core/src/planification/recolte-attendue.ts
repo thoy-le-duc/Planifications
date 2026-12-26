@@ -95,3 +95,24 @@ export function recolteSurPrevu(recoltes: readonly QuantiteRecolte[], prevus: re
     return [`${recolte > 0 ? avecUnite(recolte, unite) : 'rien de noté'} sur ${enEnviron(prevu, unite)}`];
   });
 }
+
+export interface Obtenu {
+  readonly rendement: RendementAttendu | null;
+  readonly metres: number | null;
+  readonly plants: number | null;
+  /** Récoltes en vigueur de la série. */
+  readonly recoltes: readonly QuantiteRecolte[];
+}
+
+/**
+ * Le rendement obtenu, à deux chiffres, quand il s'écarte du prévu : ce que l'écran propose de
+ * garder. Null sans rendement, sans récolte dans son unité, ou sans écart à cette précision.
+ */
+export function propositionRendement({ rendement, metres, plants, recoltes }: Obtenu): RendementAttendu | null {
+  if (rendement === null) return null;
+  const taille = rendement.par === 'metre' ? metres : plants;
+  const total = recoltes.reduce((t, r) => (r.unite === rendement.unite ? t + Math.round(r.quantite * 100) : t), 0) / 100;
+  if (taille === null || !(taille > 0) || !(total > 0)) return null;
+  const quantite = Number((total / taille).toPrecision(2));
+  return quantite === Number(rendement.quantite.toPrecision(2)) ? null : { ...rendement, quantite };
+}
