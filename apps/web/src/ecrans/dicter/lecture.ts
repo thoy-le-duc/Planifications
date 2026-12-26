@@ -2,7 +2,7 @@
 import type { Occupation } from '@planif/core';
 import { periodeOccupation } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
-import { lireCulturesEnPlace, lireProduitsUtilisables, type CultureEnPlace as CultureTraitable, type ProduitUtilisable } from '../aujourdhui/traitement/donnees.ts';
+import { lireCulturesEnPlace, lireFiniesAnciennes, lireProduitsUtilisables, type CultureEnPlace as CultureTraitable, type FinieAncienne, type ProduitUtilisable } from '../aujourdhui/traitement/donnees.ts';
 import { calculerJournee, lireJournee, lirePerennes, type Culture, type CultureRecoltee, type TacheJour } from '../aujourdhui/calculs.ts';
 import { lireTraitements, type TraitementsDar } from '../aujourdhui/dar.ts';
 import { lirePlantables, type DonneesPlantation } from '../plantation/donnees.ts';
@@ -51,15 +51,18 @@ export interface DonneesPhyto {
   readonly produits: readonly ProduitUtilisable[];
   /** Noms des fiches archivées de la ferme : un nom dit en partie peut parler d'elles. */
   readonly archives: readonly string[];
+  /** T176 : par jour, les cultures finies depuis plus d'un an, pas proposées : de quoi le dire. */
+  readonly anciennes: ReadonlyMap<string, readonly FinieAncienne[]>;
 }
 
 export async function lirePhyto(porte: PorteDonnees, fermeId: string, jours: readonly string[]): Promise<DonneesPhyto> {
-  const [produits, archivees, ...cultures] = await Promise.all([
+  const [produits, archivees, anciennes, ...cultures] = await Promise.all([
     lireProduitsUtilisables(porte, fermeId),
     porte.lire<{ readonly nom: string }>('SELECT nom_commercial AS nom FROM produit_phyto WHERE ferme_id = ? AND supprime_le IS NOT NULL ORDER BY nom_commercial, id', [fermeId]),
+    Promise.all(jours.map(async (jour) => [jour, await lireFiniesAnciennes(porte, fermeId, jour)] as const)),
     ...jours.map(async (jour) => [jour, await lireCulturesEnPlace(porte, fermeId, jour)] as const),
   ]);
-  return { cultures: new Map(cultures), produits, archives: archivees.map((a) => a.nom) };
+  return { cultures: new Map(cultures), produits, archives: archivees.map((a) => a.nom), anciennes: new Map(anciennes) };
 }
 
 export const lirePerennesDes = async (porte: PorteDonnees, fermeId: string, jours: readonly string[]): Promise<ReadonlyMap<string, readonly CultureRecoltee[]>> => new Map(await Promise.all(jours.map(async (jour) => [jour, await lirePerennes(porte, fermeId, jour)] as const)));

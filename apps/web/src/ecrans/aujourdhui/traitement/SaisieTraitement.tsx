@@ -35,6 +35,7 @@ import {
   annulerLotTraitement,
   ecrireLotTraitement,
   lireCulturesEnPlace,
+  lireFiniesAnciennes,
   lireProduitsUtilisables,
   TraitementPlusEnVigueur,
   TraitementRefuse,
@@ -558,6 +559,23 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
       window.clearTimeout(t);
     };
   }, [lu]);
+  /** T176 : cultures finies depuis plus d'un an, pas proposées ; comptées après l'affichage de la liste. */
+  const [anciennes, setAnciennes] = useState(0);
+  useEffect(() => {
+    if (lu === null) return undefined;
+    let actif = true;
+    lireFiniesAnciennes(porte, fermeId, aujourdhui).then(
+      (l) => {
+        if (actif) setAnciennes(l.length);
+      },
+      (e: unknown) => {
+        console.error('Cultures finies illisibles', e);
+      },
+    );
+    return () => {
+      actif = false;
+    };
+  }, [lu, porte, fermeId, aujourdhui]);
   const avecAmm = lu?.produits.some((p) => p.numeroAmm !== '') === true;
 
   // Le catalogue e-phy n'est chargé que si un produit de la ferme a un N° AMM.
@@ -668,36 +686,43 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
           ) : lu.produits.length === 0 ? (
             <p className="parc-aide">Aucun produit phyto pour l’instant : ajoutez-les dans Ferme › Produits phyto.</p>
           ) : etape.sorte === 'culture' ? (
-            lu.cultures.length === 0 ? (
-              <p className="parc-aide">Aucune culture en place aujourd’hui.</p>
-            ) : (
-              <ul className="parc-liste">
-                {(toutesDessinees ? lu.cultures : lu.cultures.slice(0, PREMIERES_CARTES)).map((c) => (
-                  <li key={c.cibleId}>
-                    <button
-                      type="button"
-                      data-testid="choix-traitement"
-                      data-cible={c.cibleId}
-                      className="parc-ligne"
-                      onClick={() => {
-                        setMessage(null);
-                        setEtape({ sorte: 'formulaire', culture: c });
-                      }}
-                    >
-                      <img {...imageDeCulture(c.espece, c.famille)} loading="lazy" />
-                      <span className="parc-ligne-textes">
-                        <strong>{c.nom}</strong>
-                        <span>{c.emplacements.map((e) => e.code).join(' · ')}</span>
-                        {c.mention !== null && <span className="auj-choix-mention">{c.mention}</span>}
-                      </span>
-                      <span aria-hidden="true" className="parc-chevron">
-                        ›
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )
+            <>
+              {lu.cultures.length === 0 ? (
+                <p className="parc-aide">Aucune culture en place aujourd’hui.</p>
+              ) : (
+                <ul className="parc-liste">
+                  {(toutesDessinees ? lu.cultures : lu.cultures.slice(0, PREMIERES_CARTES)).map((c) => (
+                    <li key={c.cibleId}>
+                      <button
+                        type="button"
+                        data-testid="choix-traitement"
+                        data-cible={c.cibleId}
+                        className="parc-ligne"
+                        onClick={() => {
+                          setMessage(null);
+                          setEtape({ sorte: 'formulaire', culture: c });
+                        }}
+                      >
+                        <img {...imageDeCulture(c.espece, c.famille)} loading="lazy" />
+                        <span className="parc-ligne-textes">
+                          <strong>{c.nom}</strong>
+                          <span>{c.emplacements.map((e) => e.code).join(' · ')}</span>
+                          {c.mention !== null && <span className="auj-choix-mention">{c.mention}</span>}
+                        </span>
+                        <span aria-hidden="true" className="parc-chevron">
+                          ›
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {anciennes > 0 && (
+                <p data-testid="finies-anciennes" className="parc-aide">
+                  {anciennes === 1 ? '1 culture finie depuis plus d’un an : notez son arrachage dans Planches.' : `${String(anciennes)} cultures finies depuis plus d’un an : notez leur arrachage dans Planches.`}
+                </p>
+              )}
+            </>
           ) : etape.sorte === 'formulaire' ? (
             <Formulaire
               culture={etape.culture}
