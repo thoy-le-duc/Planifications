@@ -59,8 +59,13 @@ const TYPES: readonly { readonly valeur: TypeContenu; readonly libelle: string; 
 const ZONE_PROPOSEE = 'Ma ferme';
 /** Colonnes dessinées par tranche à l'étape 3. */
 const TRANCHE_COLONNES = 6;
-/** Valeurs à rapprocher dessinées par tranche à l'étape 4 (chaque ligne porte toutes les cultures, T139). */
-const TRANCHE_DECISIONS = 6;
+/**
+ * Valeurs à rapprocher dessinées par tranche à l’étape 4 (chaque ligne porte toutes les cultures, T139).
+ * T159 : 10 au lieu de 6. Chaque tranche redessine et remet en page toute la liste : à 6, les 100 lignes
+ * arrivaient en 1 s environ (CPU ×4), à 10 en 0,65 s ; à 12, des tâches repassent au-delà de 50 ms.
+ * Les listes sont remplies dès leur apparition : jamais à l’ouverture (peu sûr sur iPhone).
+ */
+const TRANCHE_DECISIONS = 10;
 const CROIX = 'M18 6 6 18M6 6l12 12';
 const CHEVRON = 'M15 18l-6-6 6-6';
 
