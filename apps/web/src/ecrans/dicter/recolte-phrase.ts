@@ -128,7 +128,7 @@ const lieuRendu = (l: Ligne, siennes: ReadonlySet<string>): Lieu => ({ ids: l.ac
 function ecartsDe(d: DonneesDictee, l: Ligne, x: Designee, unite: UniteRecolte | null, jourDicte: string): readonly string[] {
   const { action } = l;
   const [seule] = x.trouvees;
-  const ids = seule?.emplacements.map((e) => e.id as string) ?? [];
+  const ids = seule?.emplacements.map((e) => e.id) ?? [];
   const nommees = action.numerosRendus ?? [];
   const rendu: string[] = [];
   const espece = nomEspece(d, l.especeId) ?? action.dit.espece ?? undefined;
@@ -163,7 +163,7 @@ function suivre(d: DonneesDictee, l: Ligne, x: Designee, { incertain, relue }: {
   const [seule, ...autres] = trouvees;
   const sure = seule !== undefined && autres.length === 0;
   const culture = sure ? seule.culture : undefined;
-  const ids = sure ? d.plantables.planches.filter((p) => seule.emplacements.some((e) => e.id === p.id)).map((p) => p.id as string) : [];
+  const ids = sure ? d.plantables.planches.filter((p) => seule.emplacements.some((e) => e.id === p.id)).map((p) => p.id) : [];
   // « 30 salades » : en pièces, si elles se comptent ainsi.
   const uniteLue = uniteDe(o, x);
   const problemes: readonly ProblemeDictee[] = [
@@ -249,7 +249,7 @@ function ditAvant(d: DonneesDictee, phrase: string, noms: NomsRecolte, o: ObjetR
 function apparier(d: DonneesDictee, lignes: readonly Ligne[], designees: readonly Designee[]): ReadonlyMap<Designee, Ligne> {
   const paires = designees.flatMap((x, i) => lignes.map((l, j) => {
     const espece = nomEspece(d, l.especeId) ?? l.action.dit.espece;
-    const ids = x.trouvees[0]?.emplacements.map((e) => e.id as string) ?? [];
+    const ids = x.trouvees[0]?.emplacements.map((e) => e.id) ?? [];
     const points = (espece != null && x.objet.espece !== null && cleNom(espece) === cleNom(x.objet.espece) ? 8 : 0) + (l.action.quantite === x.objet.quantite ? 4 : 0) + (ids.length > 0 && ids.every((id) => l.emplacementIds.includes(id)) ? 2 : 0) + ((l.action.jourRendu ?? l.date) === x.date ? 1 : 0);
     return { x, l, points, ordre: Math.abs(i - j) };
   })).sort((a, b) => b.points - a.points || a.ordre - b.ordre);
