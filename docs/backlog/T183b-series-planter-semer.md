@@ -46,7 +46,28 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : les quatre lignes du tableau, et un banc pour planter et semer.
-- [ ] `PLAFOND_SERIES` de 80 à 0, ou ce qui reste est expliqué ici.
-- [ ] Aucune récolte écrite sans l'alerte de sa vraie planche.
-- [ ] `scripts/comparer-dictee.sh origin/main` : aucune phrase n'écrit plus faux, aucune phrase juste perdue.
+- [x] Tests rouges d'abord : les quatre lignes du tableau, et un banc de 171 phrases. Planter et semer : **T183c**.
+- [x] `PLAFOND_SERIES` de 80 à 0.
+- [x] Aucune récolte écrite sans l'alerte de sa vraie planche.
+- [x] `scripts/comparer-dictee.sh origin/main` : aucune phrase n'écrit plus faux, aucune phrase ordinaire ni de terrain perdue.
+
+## Décisions (26 décembre)
+
+**La règle** : la phrase décide, l'assistant ne sert plus qu'à reconnaître le geste.
+
+| La phrase | L'assistant | L'écran |
+| --- | --- | --- |
+| comprise en entier | pareil | un tap |
+| comprise en entier | autre chose | la ligne suit la phrase et dit ce que l'assistant avait compris ; « Valider » confirme |
+| un mot pas compris, ou plusieurs cultures possibles | peu importe | rien de coché : on choisit la culture dans une liste, et on relit le mot |
+
+- **Une récolte** : une quantité, et au plus une culture, une zone, des planches et un jour, dans n'importe quel ordre (`packages/core/src/dictee/recolte-grammaire.ts`). Plusieurs récoltes : chacune sa quantité.
+- **« Tomates planche 1 »** sans zone : un tap si une seule planche 1 porte des tomates.
+- **« 30 salades »** : en pièces si l'unité de récolte de la culture est la pièce ; sinon l'unité se demande.
+- **« Récolter 5 kilos », « récolte 5 kilos »** : la ligne est remplie, et l'appli demande « C'est fait ? ».
+- **Un jour dit au milieu de deux récoltes** : le jour de l'autre se demande.
+- **Un geste oublié par l'assistant** (« … et taillé ») bloque : ses mots restent à relire.
+- **« Traité les tomates de E1…, puis récolté 5 kg »** : un tap si une seule culture est dite et que l'assistant l'a comprise ainsi ; sinon demandé.
+- **Les pérennes** gardent la règle de T182 : 20 de ses tests d'écran demandent qu'une réponse fausse bloque. À trancher dans T183c.
+
+**Une phrase juste qui passait en un tap et se demande maintenant** : « une douzaine de salades », et une correction en parlant (« à la serre 1, enfin au jardin »).

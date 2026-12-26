@@ -454,7 +454,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
         </p>
       ))}
       {analyse.messages.map((m) => (
-        <p key={m} className={enAlerte ? 'dicter-alerte' : 'dicter-info'}>
+        <p key={m} className={enAlerte ? 'dicter-alerte' : m === ligne.recolte?.annonce ? 'dicter-annonce' : 'dicter-info'}>
           {m}
         </p>
       ))}
