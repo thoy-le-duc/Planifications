@@ -2,6 +2,24 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 — Récolte attendue, et récolté sur prévu (T168)
+
+- **Fait** : la récolte attendue se lit pendant la saisie d'une série ; le rendement se règle dans l'itinéraire ; « 580 kg sur environ 450 kg » dans la fiche d'une série et par culture (Ferme, « Récolté sur prévu ») ; export `recolte-par-serie.csv` ; en fin de culture, « Garder 3,9 kg/m ? » sur accord et annulable.
+- **Décidé** : rendement inconnu, rien d'inventé ; unités jamais additionnées ; la bibliothèque n'est jamais modifiée (copie « (ma ferme) », proposée d'abord à la saisie).
+- **Bloquant** : rien. À vérifier sur un vrai téléphone ; la bibliothèque ne donne que des kg, à ajuster pour les bottes et les pièces.
+
+## 2026-12-26 (nuit) — Récoltes de pérennes sans campagne (T178)
+
+- **Fait** : supprimer une pérenne ou changer sa date ne laisse plus une récolte sans culture, avec la même réponse sur le téléphone et le serveur ; l'historique garde le nom de la culture après l'arrachage ou une replantation ; la 3D montre la récolte (fraises : le rouge disparaît, puis revient) ; une saisie refusée dit la culture ; « Annuler » une plantation récoltée entre-temps dit pourquoi c'est impossible.
+- **Décidé** : le geste n'est refusé que si une récolte n'aurait plus de culture ; si une autre pérenne était là ce jour-là, la récolte lui reste et l'écran le dit. La première règle refusait dans le doute : abandonnée, une plantation saisie par erreur ne pouvait plus se retirer. Dans l'historique, deux cultures possibles : « culture non reconnue ». Sans campagne, la récolte ouvre la saison dans la 3D ; 14 jours sans récolte la ferment.
+- **Bloquant** : rien. Suite : T181 (arrachage daté avant une récolte par un ancien téléphone, récolte incorrigeable après 7 jours, essais faux). Piste : le stock connaît l'espèce exacte de chaque récolte pesée (point 6 du ticket).
+
+## 2026-12-26 (matin) — Filtres de la 3D : le rouge attrapé en CI, cause toujours non établie (T180)
+
+- **Fait** : la CI (run 51901548395) a montré la panne : première bascule à 274 ms, les suivantes à 45-53, fil principal libre. Le diagnostic mesure maintenant aussi la file de la carte graphique au clic et les images des 600 ms d'avant. Rien ne change dans l'appli.
+- **Décidé** : pas de correction. Sur des vues neuves en local (un cœur, chargé), aucune première bascule au-delà de 116 ms ; file d'une image à l'ouverture (46 à 62 ms) ; aucun état de dessin nouveau au filtre (famille, zone, culture).
+- **Bloquant** : T180 reste ouvert. T178 repasse la CI avec ce diagnostic : sa seule relance permise. Le prochain rouge dira si la file était encore pleine au clic (alors : ne se dire prête qu'une fois la file vidée) ou non (alors : chercher du côté du dessin ou de l'affichage du panneau).
+
 ## 2026-12-26 (nuit) — Filtres de la 3D : une image trop longue (T180, cause non établie)
 
 - **Fait** : quand la mesure des filtres ou de la semaine échoue, l'annotation de la CI porte maintenant le détail de chaque répétition (âge de la vue prête, tâches et images longues, compilations WebGL, ce que la vue annonce de neuf). Rien ne change dans l'appli.

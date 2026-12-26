@@ -147,6 +147,10 @@ type ModulePhyto = Awaited<ReturnType<typeof chargerPhyto>>;
 const chargerEquipe = () => import('./equipe/index.ts');
 type EcranEquipeCharge = Awaited<ReturnType<typeof chargerEquipe>>['EcranEquipe'];
 
+/** « Récolté sur prévu » (T168), chargé à la demande (morceau à part). */
+const chargerRecoltes = () => import('./recoltes/index.ts');
+type EcranRecoltesCharge = Awaited<ReturnType<typeof chargerRecoltes>>['EcranRecoltes'];
+
 /** Accès à la ferme (T124), chargé à la demande (morceau à part). */
 const chargerAcces = () => import('./acces/index.ts');
 interface AccesCharge {
@@ -420,6 +424,20 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
     // Une fois, à l'ouverture de l'écran.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Récolté sur prévu (T168) : chargé au tap, montré avec la porte du contexte.
+  const [EcranRecoltes, setEcranRecoltes] = useState<EcranRecoltesCharge | null>(null);
+  function ouvrirRecoltes(): void {
+    if (!itinerairesPossibles) return;
+    chargerRecoltes().then(
+      (m) => {
+        setEcranRecoltes(() => m.EcranRecoltes);
+      },
+      (e: unknown) => {
+        console.error('Écran des récoltes non chargé', e);
+      },
+    );
+  }
 
   // Équipe (T60) : chargée au tap, montrée avec la porte du contexte.
   const [EcranEquipe, setEcranEquipe] = useState<EcranEquipeCharge | null>(null);
@@ -711,6 +729,27 @@ export default function EcranFerme({ session, baseLocale, surDeconnecte, etatBas
           surImporter={() => {
             setParcellaire(null);
             ouvrirImport();
+          }}
+        />
+      )}
+      <Carte titre="Récoltes">
+        <Ligne
+          nom="Récolté sur prévu"
+          detail="Par culture, pour la saison"
+          signe="›"
+          couleur="var(--couleur-foret)"
+          desactivee={!itinerairesPossibles}
+          surTap={ouvrirRecoltes}
+        />
+      </Carte>
+      {EcranRecoltes !== null && ouverte !== null && (
+        <EcranRecoltes
+          key={ouverte.fermeId}
+          porte={ouverte.porte}
+          fermeId={ouverte.fermeId}
+          aujourdhui={new Date().toLocaleDateString('sv-SE')}
+          surFermer={() => {
+            setEcranRecoltes(null);
           }}
         />
       )}

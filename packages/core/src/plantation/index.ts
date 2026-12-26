@@ -7,6 +7,8 @@
 import { analyserDate, type DateCalendaire } from '../dates/index.ts';
 import { cleNom, designes } from '../dictee/noms.ts';
 import type { PointLocal, PrecisionDatePlantation } from '../domaine/index.ts';
+import type { LigneOutil } from '../outils/donnees.ts';
+import { recoltesDePlantation, type JugementRecoltes } from '../outils/perenne-de-recolte.ts';
 import { DATE_SANS_FIN } from '../planification/occupations.ts';
 import { depuisRepereZone, repereZone } from '../placement/repere.ts';
 
@@ -426,14 +428,29 @@ export type ResultatCorrection =
     }
   | { readonly ok: false; readonly erreur: 'date_invalide' | 'apres_arrachage' }
   | { readonly ok: false; readonly erreur: 'apres_campagne'; readonly annee: number }
-  | { readonly ok: false; readonly erreur: 'apres_recolte'; readonly le: string };
+  /** `sansCulture` (T178) : elle ne dit que ses planches, et n'aurait plus de culture ; sinon, c'est celle d'une de ses campagnes. */
+  | { readonly ok: false; readonly erreur: 'apres_recolte'; readonly le: string; readonly sansCulture?: true };
+
+/** T178 : récoltes en vigueur sans série ni campagne, et occupations des pérennes, sur les planches d'une plantation. */
+export interface SurPlace {
+  readonly recoltes: readonly LigneOutil[];
+  readonly occupations: readonly LigneOutil[];
+}
 
 /** Ce qui a déjà eu lieu sur la plantation : on n'a pas planté après. */
 export interface SuiteDePlantation {
   /** Années de ses campagnes. */
   readonly campagnes?: readonly number[];
-  /** Jours de ses récoltes en vigueur. */
+  /** Jours de ses récoltes en vigueur, notées sur une campagne. */
   readonly recoltes?: readonly string[];
+  /** T178 : les récoltes qui ne disent que leurs planches, et les pérennes de ces planches (`recoltesDePlantation`). */
+  readonly surPlace?: SurPlace;
+}
+
+/** T178 : ce que deviendraient les récoltes de ses planches si la plantation datait de ce jour. */
+export function recoltesSiPlantee(plantationId: string, { recoltes, occupations }: SurPlace = { recoltes: [], occupations: [] }, date: string): JugementRecoltes {
+  const sienne = (o: LigneOutil): boolean => o.plantation_id === plantationId;
+  return recoltesDePlantation(recoltes, occupations.filter(sienne), occupations.map((o) => (sienne(o) ? { ...o, prevu_du: date, reel_du: date } : o)));
 }
 
 /**
@@ -441,7 +458,7 @@ export interface SuiteDePlantation {
  * la date. `aujourdhui` donné : une date corrigée encore à venir n'a pas de début réel, une date passée en a un ;
  * sinon le début réel suit seulement s'il existait. Une date après une campagne ou une récolte est refusée.
  */
-export function corrigerPlantation({ plantation: p, occupations, campagnes = [], recoltes = [] }: PlantationLue & SuiteDePlantation, c: CorrectionPlantation, aujourdhui?: string): ResultatCorrection {
+export function corrigerPlantation({ plantation: p, occupations, campagnes = [], recoltes = [], surPlace }: PlantationLue & SuiteDePlantation, c: CorrectionPlantation, aujourdhui?: string): ResultatCorrection {
   const avant = texteDe(p.date_plantation);
   const date = c.datePlantation ?? avant;
   const precision = c.precisionDate ?? texteOuNul(p.precision_date) ?? 'jour';
@@ -453,8 +470,10 @@ export function corrigerPlantation({ plantation: p, occupations, campagnes = [],
   if (change) {
     const annee = Math.min(...campagnes);
     if (Number(date.slice(0, 4)) > annee) return { ok: false, erreur: 'apres_campagne', annee };
-    const le = [...recoltes].sort()[0];
-    if (le !== undefined && date > le) return { ok: false, erreur: 'apres_recolte', le };
+    const [perdue] = recoltesSiPlantee(texteDe(p.id), surPlace, date).perdues.map((r) => r.date).sort();
+    const [le] = [...recoltes].sort();
+    if (le !== undefined && date > le && (perdue === undefined || le <= perdue)) return { ok: false, erreur: 'apres_recolte', le };
+    if (perdue !== undefined) return { ok: false, erreur: 'apres_recolte', le: perdue, sansCulture: true };
   }
   const reel = (o: LigneLue): string | null => {
     const du = texteOuNul(o.reel_du);

@@ -143,6 +143,8 @@ export interface CultureDePlanche {
   readonly rangsSemes?: number;
   /** T146 : dates des récoltes saisies de cette culture. */
   readonly cueillettes?: readonly DateCalendaire[];
+  /** T178 : pérenne sans campagne en cours, dont les récoltes ont ouvert la saison (`saisonsCueillies`). */
+  readonly saisonOuverte?: true;
 }
 
 export interface EntreePlants {
@@ -227,10 +229,15 @@ const dessineDesFruits = (cle: CleFruit, forme: FormePlant): boolean => cle !== 
 
 function recolteDuJour(culture: CultureDePlanche, jour: DateCalendaire, aujourdhui: DateCalendaire | undefined): { readonly recolte: EtatRecolte; readonly jaunissement: number } {
   const c = culture.croissance;
-  const etatAu = (j: DateCalendaire): EtatRecolte => (c.sorte === 'annuelle' ? recolteA(c.dates, j) : recoltePerenneA(c.entree, j));
+  // T178 : une saison ouverte par les récoltes reste « à récolter » jusqu'au bout, rien n'annonce son déclin.
+  const ouverte = culture.saisonOuverte === true;
+  const etatAu = (j: DateCalendaire): EtatRecolte => {
+    const etat = c.sorte === 'annuelle' ? recolteA(c.dates, j) : recoltePerenneA(c.entree, j);
+    return ouverte && etat.phase === 'fin-de-recolte' ? { ...etat, phase: 'a-recolter' } : etat;
+  };
   return {
     recolte: recolteCueillie(etatAu, culture.cueillettes ?? [], jour, aujourdhui, cleDeFruit(culture.espece) === 'fraise'),
-    jaunissement: c.sorte === 'annuelle' ? jaunissementA(c.dates, jour) : jaunissementPerenneA(c.entree, jour),
+    jaunissement: ouverte ? 0 : c.sorte === 'annuelle' ? jaunissementA(c.dates, jour) : jaunissementPerenneA(c.entree, jour),
   };
 }
 

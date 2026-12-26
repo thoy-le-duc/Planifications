@@ -19,6 +19,7 @@ import { lireQuantite, type Juger } from '../aujourdhui/quantite.ts';
 import { analyserTout, cocher, inverserCotes, jourDeSemaine, jourMois, lieuCourt, ligneDe, recompter, type Analyse, type DroiteVers, type Ligne } from './analyse.ts';
 import { accordDonne, chacunSonTour, demandeDe, donnerAccord, garderPhrase, oublierPhrase, phrasesGardees, retirerAccord, type PhraseGardee, type StockageDictee } from './attente.ts';
 import { phraseDUnite } from '../hors-sol/convertir.ts';
+import { PlantationChangee, phraseDateRecoltee, phraseRecoltee } from '../plantation/ecritures.ts';
 import { ecrireDictee, EcritureIncertaine, estEcrit } from './ecrire.ts';
 import { lireDonnees, lirePhyto, type DonneesDictee } from './lecture.ts';
 import { preparerReponses, repondre } from './repondre.ts';
@@ -475,7 +476,9 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
         setMessage('Ce téléphone n’a pas répondu : impossible de dire si c’est noté. Renvoyez la phrase : elle ne sera pas notée deux fois.');
         return;
       }
-      setMessage('Rien n’a été enregistré : ce téléphone a refusé l’écriture. Relisez les lignes et réessayez.');
+      // T178 : un arrachage dicté avant une récolte déjà notée.
+      const { raison, le } = erreur instanceof PlantationChangee ? erreur : { raison: null, le: null };
+      setMessage(raison === 'avant_recolte' && le !== null ? `Rien n’a été enregistré. ${phraseDateRecoltee(raison, le, aujourdhui())}` : 'Rien n’a été enregistré : ce téléphone a refusé l’écriture. Relisez les lignes et réessayez.');
     } finally {
       validationEnCours.current = false;
       setEcritureEnCours(false);
@@ -541,7 +544,8 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
         console.error('Dictée : annulation impossible', erreur);
         // Une transaction : rien n'est défait, « Annuler » revient.
         setFait(avant);
-        setMessage(phraseDUnite(erreur) ?? 'Annulation impossible pour l’instant : tout est encore noté. Réessayez.');
+        const recoltee = phraseRecoltee(erreur, aujourdhui());
+        setMessage(recoltee !== null ? `Rien n’est annulé. ${recoltee}` : (phraseDUnite(erreur) ?? 'Annulation impossible pour l’instant : tout est encore noté. Réessayez.'));
       },
     );
   }

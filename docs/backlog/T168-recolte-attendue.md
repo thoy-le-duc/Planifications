@@ -17,6 +17,15 @@
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : exemples chiffrés ; plants et mètres ; unité mêlée ; récolte annulée ; rendement absent ; pérenne par campagne.
-- [ ] L'attendu change pendant la saisie de la série, hors ligne.
-- [ ] Export : attendu et récolté par série.
+- [x] Tests rouges d'abord : exemples chiffrés ; plants et mètres ; unité mêlée ; récolte annulée ; rendement absent ; pérenne par campagne.
+- [x] L'attendu change pendant la saisie de la série, hors ligne.
+- [x] Export : attendu et récolté par série.
+
+## Choix faits
+
+- Plants d'une série en planches : ceux dits à la plantation, sinon ceux de la densité sur ses mètres (la question de T162 en profite).
+- Liste de la saison (écran Ferme) : récoltes datées dans la saison ; prévu des séries dont la récolte commence dans la saison, et des pérennes en place (rendement par plant et par an).
+- Pérenne sans paramètres de pérenne : le rendement par plant de son itinéraire vaut par an.
+- Fin de culture : fin de récolte prévue passée ou série terminée ; proposition si l'écart se voit à deux chiffres. D'un itinéraire de la bibliothèque, une copie « (ma ferme) », qui passe devant à la saisie.
+- Export : `recolte-par-serie.csv`.
+- Après relecture : « Jamais plantée » hors du prévu ; mètres comptés à un même moment (sinon « à renseigner ») ; rien à garder après plusieurs unités ; « Annuler » au bandeau ; pérenne d'une saison à cheval : une seule année attendue, l'autre dite à part.
