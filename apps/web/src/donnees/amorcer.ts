@@ -28,6 +28,7 @@
  * packages/sync/src/test/placement-t07.ts), pour e2e/vue-3d-jumeau.e2e.ts.
  *
  * T91 — `?jeu=aujourdhui&date=…&place=1` : la ferme du jour, chaque zone de premier niveau avec un contour (la 3D ne dessine que ce qui est placé ; e2e/vue-3d-plants.e2e.ts).
+ * T185 — `?jeu=aujourdhui&date=…&tardive=1` : la tomate occupe aussi T2-P05, à la fin passée : lue après les cartes (e2e/traitement.e2e.ts).
  * T14b — `?jeu=import` : la ferme de l'import (src/ecrans/import/test/ferme-import.ts, dates fixes).
  * T85 — `?jeu=placement&planches=1` : « Tunnel 1 » a trois planches non placées (e2e/parcelle-planches.e2e.ts).
  * T81 — `?jeu=placement&tunnel=1` : « Tunnel 1 » est une zone de type tunnel (e2e/serre-zone.e2e.ts).
@@ -59,7 +60,8 @@
 import type { BaseLocale } from '@planif/sync';
 import { remplirJeuT07, type JeuT07 } from '../../../../packages/sync/src/test/jeu-t07.ts';
 import { placerJeuT07 } from '../../../../packages/sync/src/test/placement-t07.ts';
-import { ecrireFermeDuJour, fermeDuJour } from '../ecrans/aujourdhui/test/ferme-du-jour.ts';
+import { ajouterJours, type DateCalendaire } from '@planif/core';
+import { ecrireFermeDuJour, EMPLACEMENT, fermeDuJour, SERIE } from '../ecrans/aujourdhui/test/ferme-du-jour.ts';
 import { ecrireGrandeFerme, grandeFerme } from '../ecrans/aujourdhui/test/grande-ferme.ts';
 import { ecrireFermeItineraires, fermeItineraires } from '../ecrans/itineraires/test/ferme-itineraires.ts';
 import { ecrireRefus, REFUS_DU_JEU_TOTAL, refusDuJeu } from '../ecrans/ferme/test/refus.ts';
@@ -132,13 +134,19 @@ async function amorcerT07Place(): Promise<Amorcage> {
  * T13 : la ferme du jour, datée relativement à `date` ('AAAA-MM-JJ'). T22 : `travaux`, la même
  * ferme avec des travaux prévus dans les itinéraires et les séries (?jeu=aujourdhui-travaux).
  */
-async function amorcerAujourdhui(date: string, travaux: boolean, placer = false): Promise<Amorcage> {
+async function amorcerAujourdhui(date: string, travaux: boolean, placer = false, tardive = false): Promise<Amorcage> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`date invalide : « ${date} » (AAAA-MM-JJ attendu)`);
   const options = { travaux };
   const ferme = fermeDuJour(date, options);
   await remplirBase(ferme.utilisateurId, ferme.fermeId, async (base) => {
     await ecrireFermeDuJour(base, date, options);
     if (placer) await donnerUnContourAuxZones(base, ferme.fermeId);
+    if (tardive) {
+      await base.writeTransaction(async (tx) => {
+        const j = (n: number) => ajouterJours(date as DateCalendaire, n);
+        await tx.execute('INSERT INTO occupation (id, ferme_id, emplacement_id, serie_id, longueur_m, position_m, prevu_du, prevu_au) VALUES (?, ?, ?, ?, 30, 0, ?, ?)', ['0192f0c1-1313-7000-8000-00000000f185', ferme.fermeId, EMPLACEMENT.t2p05, SERIE.tomate, j(-90), j(-5)]);
+      });
+    }
   });
   return { utilisateurId: ferme.utilisateurId, fermeId: ferme.fermeId, lignes: ferme.total };
 }
@@ -258,7 +266,7 @@ function amorcer(): Promise<Amorcage> {
   const jeu = parametres.get('jeu');
   if (jeu === null) return amorcerT07();
   if (jeu === 't07-place') return amorcerT07Place();
-  if (jeu === 'aujourdhui') return amorcerAujourdhui(parametres.get('date') ?? '', false, parametres.get('place') === '1');
+  if (jeu === 'aujourdhui') return amorcerAujourdhui(parametres.get('date') ?? '', false, parametres.get('place') === '1', parametres.get('tardive') === '1');
   if (jeu === 'aujourdhui-travaux') return amorcerAujourdhui(parametres.get('date') ?? '', true);
   if (jeu === 'aujourdhui-grande-ferme') return amorcerGrandeFerme(parametres.get('date') ?? '');
   if (jeu === 'serie') return amorcerSerie(parametres.get('grande') === '1');
