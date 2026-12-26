@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 — Récolte attendue, et récolté sur prévu (T168)
+
+- **Fait** : la récolte attendue se lit pendant la saisie d'une série ; le rendement se règle dans l'itinéraire ; « 580 kg sur environ 450 kg » dans la fiche d'une série et par culture (Ferme, « Récolté sur prévu ») ; export `recolte-par-serie.csv` ; en fin de culture, « Garder 3,9 kg/m ? » sur accord et annulable.
+- **Décidé** : rendement inconnu, rien d'inventé ; unités jamais additionnées ; la bibliothèque n'est jamais modifiée (copie « (ma ferme) », proposée d'abord à la saisie).
+- **Bloquant** : rien. À vérifier sur un vrai téléphone ; la bibliothèque ne donne que des kg, à ajuster pour les bottes et les pièces.
+
 ## 2026-12-26 (nuit) — Récoltes de pérennes sans campagne (T178)
 
 - **Fait** : supprimer une pérenne ou changer sa date ne laisse plus une récolte sans culture, avec la même réponse sur le téléphone et le serveur ; l'historique garde le nom de la culture après l'arrachage ou une replantation ; la 3D montre la récolte (fraises : le rouge disparaît, puis revient) ; une saisie refusée dit la culture ; « Annuler » une plantation récoltée entre-temps dit pourquoi c'est impossible.

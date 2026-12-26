@@ -8,7 +8,7 @@
  * serveur (apps/api/src/sync/structure-lignes.ts) : une seule règle, trois endroits qui l'appliquent.
  */
 import { ajouterJours, estDateValide } from '../dates/index.ts';
-import { DISTANCE_MAX_ORIGINE_M } from '../placement/validation.ts';
+import { DISTANCE_MAX_ORIGINE_M } from '../placement/repere.ts';
 
 /** Plafonds d'une vanne : ils arrêtent une faute de frappe, pas une grande ferme. */
 export const PLAFONDS_VANNES = {

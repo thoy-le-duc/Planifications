@@ -11,8 +11,9 @@ import type { Couverture } from './couverture.ts';
 import type { PointLocal, TypeBatiment } from '../domaine/entites.ts';
 import type { GrilleDetail } from './grille-detail.ts';
 
-/** Distance maximale d'un point placé à l'origine du plan (ou au centre de sa zone). */
-export const DISTANCE_MAX_ORIGINE_M = 5_000;
+import { DISTANCE_MAX_ORIGINE_M } from './repere.ts';
+
+export { DISTANCE_MAX_ORIGINE_M };
 export const CONTOUR_SOMMETS_MIN = 3;
 export const CONTOUR_SOMMETS_MAX = 200;
 /** Aire minimale d'un contour, en m². */
