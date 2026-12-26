@@ -13,7 +13,7 @@ export { cleNom, designes, motsDe } from './noms.ts';
 export { dateDictee, lundiApres } from './dates.ts';
 export { apparier, associerDoses, lieuxParProduit, partoutDit, type Mention, zoneEntendue, zonesEntendues } from './ecoute.ts';
 export { dateDeLaPhrase, datesDites, type DateDePhrase } from './date-phrase.ts';
-export { Lecture, lemme, racinesTravail, type Clause, type Geste, type Morceau } from './explication.ts';
+export { gesteDuTravail, Lecture, lemme, racinesTravail, type Clause, type Geste, type Morceau, type NomDit } from './explication.ts';
 export { ditMotAMot, entendu, nomsNonRepris, partiesProduit, proches, rapprocherNom, type Rapprochement } from './rapprochement.ts';
 export { dosesSansUnite, estSurface, partiesDites, memeQuantite, nombreDeRangsDit, planchesDansPhrase, plate, quantitesDites, rangsComptes, recoltesDites, uniteDite, type PlancheDansPhrase, type QuantiteDite, type RecolteDite } from './quantites.ts';
 export * from './terrain.ts';

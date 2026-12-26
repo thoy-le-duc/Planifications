@@ -34,9 +34,9 @@ const DATE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${QUAND})(?![\p{L}\p{N}])
 const HEURE = /(?<![\p{L}\p{N}])(?:(?:a|vers) )?\d{1,2} ?(?:heures?|h)(?: ?\d{1,2})?(?![\p{L}\p{N}])/gu;
 
 /** Les verbes des saisies, à l'infinitif, sans accent. */
-const INFINITIF = '(?:traiter|pulveriser|arroser|irriguer|fertiliser|epandre|apporter|amender|ouvrir|fermer|refermer|allumer|eteindre|couper|poser|retirer|enlever|derouler|enrouler|mettre|remettre|butter|desherber|pailler|tailler|palisser|effeuiller|eclaircir)';
-const FUTUR = '(?:traiter|pulveriser|arroser|irriguer|fertiliser|epandr|apporter|amender|ouvrir|fermer|allumer|eteindr|couper|poser|retirer|enlever|derouler|enrouler|mettr|butter|desherber|pailler|tailler|palisser|effeuiller|eclaircir)(?:ai|a|as|ons|ont|ez)';
-const PARTICIPE = '(?:traite|pulverise|passe|mis|fait|arrose|irrigue|fertilise|epandu|apporte|ouvert|ferme|allume|eteint|coupe|pose|retire|enleve|butte|desherbe|paille|taille|palisse|effeuille)e?s?';
+const INFINITIF = '(?:traiter|pulveriser|arroser|irriguer|fertiliser|epandre|apporter|amender|ouvrir|fermer|refermer|allumer|eteindre|couper|poser|retirer|enlever|derouler|enrouler|mettre|remettre|butter|desherber|pailler|tailler|palisser|effeuiller|eclaircir|arracher)';
+const FUTUR = '(?:traiter|pulveriser|arroser|irriguer|fertiliser|epandr|apporter|amender|ouvrir|fermer|allumer|eteindr|couper|poser|retirer|enlever|derouler|enrouler|mettr|butter|desherber|pailler|tailler|palisser|effeuiller|eclaircir|arracher)(?:ai|a|as|ons|ont|ez)';
+const PARTICIPE = '(?:traite|pulverise|passe|mis|fait|arrose|irrigue|fertilise|epandu|apporte|ouvert|ferme|allume|eteint|coupe|pose|retire|enleve|butte|desherbe|paille|taille|palisse|effeuille|arrache)e?s?';
 /** À venir, à faire, ou nié. « J'ai fini de traiter » est fait. */
 const PAS_FAIT = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?:il (?:faut|faudra|faudrait)|faut|faudra|faudrait|(?:je |on |nous )?(?:dois|doit|devons|devrai|devra|devrais|devrait|vais|va|allons|compte|comptons|veux|voudrais)|(?:pense[rsz]?|penser) a|a prevoir|prevoir|prevu|a ${INFINITIF}|${FUTUR}|(?:je |on |nous )?(?:traitons|arrosons|irriguons|ouvrons|fermons|mettons|epandons)|n'(?:ai|a|avons|ont|est|sont) (?:pas|jamais|rien|plus)|(?:pas|jamais|rien|pas encore|plus) (?:ete )?${PARTICIPE}|sans ${INFINITIF}|oublie d(?:e|(?=')))(?![\p{L}\p{N}])`,
@@ -44,8 +44,8 @@ const PAS_FAIT = new RegExp(
 );
 const FAIT = new RegExp(String.raw`(?:fini|termine|viens|vient|venons) (?:de |d')${INFINITIF}`, 'gu');
 /** « Je traite » n'est pas « j'ai traité » : l'accent fait la différence. */
-const PRESENT = /(?<!\p{L})(?:(?:je|on) |j['’])(?:traite|arrose|irrigue|fertilise|épands?|apporte|ouvre|ferme|allume|éteins|éteint|coupe|pose|retire|enlève|mets|met|butte|désherbe|paille|taille|palisse)(?!\p{L})/giu;
-const ORDRE = new RegExp(String.raw`(?<!(?:la|ma|a la|en|de|d') )(?<!\p{L})(?:${INFINITIF}|traite|arrose|irrigue|ferme|allume|ouvre|eteins|epands)(?!\p{L})`, 'gu');
+const PRESENT = /(?<!\p{L})(?:(?:je|on) |j['’])(?:traite|arrose|irrigue|fertilise|épands?|apporte|ouvre|ferme|allume|éteins|éteint|coupe|pose|retire|enlève|mets|met|butte|désherbe|paille|taille|palisse|arrache)(?!\p{L})/giu;
+const ORDRE = new RegExp(String.raw`(?<!(?:la|ma|a la|en|de|d') )(?<!\p{L})(?:${INFINITIF}|traite|arrose|irrigue|ferme|allume|ouvre|eteins|epands|arrache)(?!\p{L})`, 'gu');
 const ACCENTUE = /é(?:e?s?)$/iu;
 
 /** Où un jour est dit. */
@@ -65,7 +65,7 @@ export function dateDeLaPhrase(phrase: string, aujourdhui: DateCalendaire): Date
   const dits = [...trouvees, ...[...dite.matchAll(HEURE)].map(etendue)].map(({ debut, fin }) => ({ debut, fin }));
   const aide = /j['’]ai|on a |nous avons|(?<!\p{L})(?:a|ont|est|sont|été) /iu.test(phrase);
   const incertain = !aide && [...dite.matchAll(ORDRE)].map(etendue).some((x) => !ACCENTUE.test(phrase.slice(x.debut, x.fin).normalize('NFC')) && ![...faits, ...nies].some((f) => x.debut >= f.debut && x.fin <= f.fin));
-  const passe = /(?<!\p{L})(?:(?:trait|pulv[ée]ris|appliqu|pass|arros|irrigu|fertilis|apport|ferm|allum|coup|pos|retir|enlev|repér|observ|constat|remarqu|butt|désherb|paill|taill|paliss|effeuill)[ée]e?s?|épandu|ouverte?s?|éteinte?s?|vue?s?|mise?s?)(?!\p{L})|j['’]ai|on a |nous avons/iu.test(phrase.normalize('NFC').replace(/(?<!\p{L})(?:traite|traites|passe|applique|arrose|irrigue|ferme|allume|coupe|pose|retire|enleve|butte|paille|taille|palisse|apporte|observe|constate|remarque)(?!\p{L})/giu, ''));
+  const passe = /(?<!\p{L})(?:(?:trait|pulv[ée]ris|appliqu|pass|arros|irrigu|fertilis|apport|ferm|allum|coup|pos|retir|enlev|repér|observ|constat|remarqu|butt|désherb|paill|taill|paliss|effeuill|arrach)[ée]e?s?|épandu|ouverte?s?|éteinte?s?|vue?s?|mise?s?)(?!\p{L})|j['’]ai|on a |nous avons/iu.test(phrase.normalize('NFC').replace(/(?<!\p{L})(?:traite|traites|passe|applique|arrose|irrigue|ferme|allume|coupe|pose|retire|enleve|butte|paille|taille|palisse|apporte|observe|constate|remarque|arrache|arraches)(?!\p{L})/giu, ''));
   const temps = nies.length > 0 ? 'futur' : passe ? 'passe' : null;
   const lues = jours.map((j) => dateDictee({ quand: j.texte, decalageJours: null, temps, dejaFait: true }, aujourdhui));
   // Sans verbe au passé, « lundi » peut être celui qui vient.
