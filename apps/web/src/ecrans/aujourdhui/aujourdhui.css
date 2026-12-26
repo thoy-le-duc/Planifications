@@ -980,3 +980,57 @@
   background: var(--couleur-surface);
   font-weight: 700;
 }
+
+/* T185 : une ligne, toujours là : la planche lue après coup s'y ajoute sans changer la hauteur de la carte. */
+.auj-traiter-planches,
+.auj-traiter-mention {
+  line-height: 20px;
+  height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* T185 : le jour du traitement. */
+.auj-jour {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.auj-jour-choix {
+  position: relative;
+  min-height: 56px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--couleur-secondaire);
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-surface);
+  color: var(--couleur-encre);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.auj-jour-choix[aria-pressed='true'],
+.auj-jour-choisi {
+  border-color: var(--couleur-foret);
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+}
+
+.auj-jour-choix > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.auj-jour-choix:focus-visible,
+.auj-jour-choix:focus-within {
+  outline: 3px solid var(--couleur-encre);
+  outline-offset: 2px;
+}

@@ -60,6 +60,7 @@ import {
   lireTacheCiblee,
   nomCulture,
   quantiteAvecUnite,
+  seriesProposees,
   texteCharge,
   texteDuree,
   type Culture,
@@ -827,6 +828,7 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
     async () => (porte === null || journee === null ? [] : lireEnPlace(porte, fermeId, journee)),
     [porte, fermeId, journee],
   );
+  const compterAnciennes = useCallback(() => (journee === null ? 0 : seriesProposees(journee).oubliees.length), [journee]);
   /** T52 : la saisie d'un traitement, une fois chargée ; ouverte ou non. */
   const [SaisieTraitement, setSaisieTraitement] = useState<SaisieTraitementChargee | null>(null);
   const [traitementOuvert, setTraitementOuvert] = useState(false);
@@ -1583,6 +1585,7 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
           dernieres={journee?.dernieresRecoltes ?? new Map()}
           erreur={erreur}
           enPlace={enPlace}
+          compterAnciennes={compterAnciennes}
           interdiction={interdiction}
           verifierInterdiction={dar === null ? verifierInterdiction : undefined}
           surValider={surValiderRecolte}

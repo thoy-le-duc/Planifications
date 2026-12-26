@@ -6,20 +6,18 @@ import { useEffect, useMemo, useState } from 'react';
 import { imageDeCulture } from '../../ui/cultures.ts';
 import { codesEmplacements, nomCulture, nomFamilleDe, type CultureRecoltee } from './calculs.ts';
 import type { CultureEnPlace } from './en-place.ts';
+import { ChampRecherche, FiniesAnciennes, motsCherches, PAR_PAGE, rechercheDe, trouve } from './recherche.tsx';
 
-/** Cartes dessinées d'un coup : une grande ferme en a des centaines en place. */
-const PAR_PAGE = 40;
-
-const plat = (t: string): string => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('œ', 'oe');
-
-/** Ce que la recherche lit d'une culture ; les codes aussi sans tiret (« t2p07 »). */
-function texteCherche({ culture: c }: CultureEnPlace): string {
-  const codes = c.emplacements.map((e) => e.code);
-  return plat([nomCulture(c), ...c.emplacements.map((e) => e.zone), ...codes, ...codes.map((x) => x.replaceAll('-', ''))].join(' '));
+interface Proprietes {
+  readonly lire: () => Promise<readonly CultureEnPlace[]>;
+  readonly surChoisir: (c: CultureRecoltee) => void;
+  /** T185 : combien ne sont pas proposées, finies depuis plus d'un an. */
+  readonly compterAnciennes?: (() => number) | undefined;
 }
 
-export function AutreCulture({ lire, surChoisir }: { readonly lire: () => Promise<readonly CultureEnPlace[]>; readonly surChoisir: (c: CultureRecoltee) => void }) {
+export function AutreCulture({ lire, surChoisir, compterAnciennes }: Proprietes) {
   const [liste, setListe] = useState<readonly CultureEnPlace[] | null>(null);
+  const [anciennes, setAnciennes] = useState(0);
   const [illisible, setIllisible] = useState(false);
   const [recherche, setRecherche] = useState('');
   const [montrees, setMontrees] = useState(PAR_PAGE);
@@ -28,7 +26,9 @@ export function AutreCulture({ lire, surChoisir }: { readonly lire: () => Promis
     let actif = true;
     lire().then(
       (l) => {
-        if (actif) setListe(l);
+        if (!actif) return;
+        setListe(l);
+        setAnciennes(compterAnciennes?.() ?? 0);
       },
       (e: unknown) => {
         console.error('Cultures en place illisibles', e);
@@ -38,25 +38,20 @@ export function AutreCulture({ lire, surChoisir }: { readonly lire: () => Promis
     return () => {
       actif = false;
     };
-  }, [lire]);
+  }, [lire, compterAnciennes]);
 
-  const indexees = useMemo(() => (liste ?? []).map((x) => ({ x, texte: texteCherche(x) })), [liste]);
-  const mots = plat(recherche).split(/\s+/).filter((m) => m !== '');
-  const trouvees = indexees.filter((i) => mots.every((m) => i.texte.includes(m)));
+  const indexees = useMemo(() => (liste ?? []).map((x) => ({ x, texte: rechercheDe(nomCulture(x.culture), x.culture.emplacements) })), [liste]);
+  const mots = motsCherches(recherche);
+  const trouvees = indexees.filter((i) => trouve(i.texte, mots));
 
   if (illisible) return <p role="alert" className="auj-erreur">Les cultures n’ont pas pu se lire sur ce téléphone.</p>;
   if (liste === null) return <p className="auj-recolte-vide">Lecture des cultures en place…</p>;
   return (
     <>
-      <input
-        type="search"
-        className="auj-autre-recherche"
-        aria-label="Chercher une culture ou une planche"
-        placeholder="Culture ou planche"
-        autoComplete="off"
-        value={recherche}
-        onChange={(e) => {
-          setRecherche(e.target.value);
+      <ChampRecherche
+        valeur={recherche}
+        surChanger={(v) => {
+          setRecherche(v);
           setMontrees(PAR_PAGE);
         }}
       />
@@ -90,6 +85,7 @@ export function AutreCulture({ lire, surChoisir }: { readonly lire: () => Promis
           Voir plus ({trouvees.length - montrees})
         </button>
       )}
+      <FiniesAnciennes combien={anciennes} className="auj-recolte-vide" />
     </>
   );
 }

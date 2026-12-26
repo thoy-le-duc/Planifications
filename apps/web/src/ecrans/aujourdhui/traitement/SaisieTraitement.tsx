@@ -22,15 +22,20 @@
  * communs ; pour chaque culture cochée, ses emplacements, son DAR (règle ci-dessus appliquée à
  * CETTE culture) et sa surface. Le cœur (detailsLotTraitement) juge les DAR, tout ou rien ; un
  * événement par culture, en une transaction ; « Annuler ce traitement » annule tout le lot.
+ *
+ * Le jour (T185) : choisi en haut de la liste, ou dans le formulaire ; les cultures proposées sont celles de CE jour.
+ * Une culture cochée qui n'était pas en place le nouveau jour est dite, ne s'enregistre pas, et revient avec le jour
+ * d'avant ; rien de ce qui est tapé ne se perd.
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
-import { avertissementDose, DAR_MAX_JOURS, detailsLotTraitement, jourMois, surfaceEmplacements } from '@planif/core';
+import { ajouterJours, avertissementDose, DAR_MAX_JOURS, detailsLotTraitement, jourMois, surfaceEmplacements, type DateCalendaire } from '@planif/core';
 import type { CatalogueEphy } from '@planif/core/ephy';
 import { libelleUsage } from '../../ferme/phyto/RechercheEphy.tsx';
 import type { PorteDonnees } from '@planif/sync';
 import '../../parcellaire/parcellaire.css';
-import { imageDeCulture } from '../../../ui/cultures.ts';
 import { annoncerSaisie } from '../cache.ts';
+import { ChampRecherche, FiniesAnciennes, motsCherches, PAR_PAGE, rechercheDe, trouve } from '../recherche.tsx';
+import { CarteCulture } from './CarteCulture.tsx';
 import {
   annulerLotTraitement,
   ecrireLotTraitement,
@@ -44,6 +49,9 @@ import {
   type SaisieDuTraitement,
   type TraitementEcrit,
 } from './donnees.ts';
+import { cleDe, raisonsHorsDate, type CultureVue } from './hors-date.ts';
+import { JourDuTraitement, jourPermis } from './JourDuTraitement.tsx';
+import { joursRecoltes, lireRecoltesNotees, type RecolteNotee } from './recoltes-du-delai.ts';
 import { chargerCatalogueParDefaut, useCatalogueEphy } from './catalogue-ephy.ts';
 import { darPropose, enFrancais, ephyInconnu as usageInconnu, lireJours, lireNombre, libelleProduit, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue, type UsagesCulture } from './regles.ts';
 
@@ -73,8 +81,51 @@ function joursDuLot(texte: string): number | null {
 }
 
 const UNITE_PAR_DEFAUT = 'L/ha';
-/** Cartes dessinées avant le premier affichage : de quoi remplir l'écran. */
-const PREMIERES_CARTES = 40;
+
+/** Les cultures d'un jour, lues en entier (ou telles qu'on a pu les lire). */
+interface CulturesDuJour {
+  readonly jour: string;
+  readonly cultures: readonly CultureEnPlace[];
+}
+
+/** Ce que la recherche lit de chaque culture, calculé une fois par liste. */
+function useRecherche(cultures: readonly CultureEnPlace[]) {
+  const [recherche, setRecherche] = useState('');
+  const [montrees, setMontrees] = useState(PAR_PAGE);
+  /** Dès qu'on a cherché, la liste se dessine par pages. */
+  const [cherche, setCherche] = useState(false);
+  const indexees = useMemo(() => cultures.map((c) => ({ c, texte: rechercheDe(c.nom, c.emplacements) })), [cultures]);
+  const mots = motsCherches(recherche);
+  /** Les cultures trouvées, `limite` au plus, et toujours celles à `garder` ; combien d'autres attendent. */
+  const choisir = (garder: (c: CultureEnPlace) => boolean, limite = montrees) => {
+    const trouvees = new Set(indexees.filter((i) => trouve(i.texte, mots)).map((i) => i.c));
+    const premieres = new Set([...trouvees].slice(0, limite));
+    return { vues: cultures.filter((c) => premieres.has(c) || garder(c)), reste: trouvees.size - premieres.size, aucune: trouvees.size === 0 };
+  };
+  return {
+    recherche,
+    mots,
+    cherche,
+    choisir,
+    changer: (v: string) => {
+      setRecherche(v);
+      setMontrees(PAR_PAGE);
+      setCherche(true);
+    },
+    plus: () => {
+      setMontrees((n) => n + PAR_PAGE);
+    },
+  };
+}
+
+function VoirPlus({ reste, surPlus }: { readonly reste: number; readonly surPlus: () => void }) {
+  if (reste === 0) return null;
+  return (
+    <button type="button" className="auj-autre" onClick={surPlus}>
+      Voir plus ({reste})
+    </button>
+  );
+}
 
 function messageEchec(e: unknown): string {
   if (e instanceof TraitementRefuse) return `Traitement refusé : ${e.message}`;
@@ -98,10 +149,15 @@ interface LigneDuLot {
 }
 
 interface ProprietesFormulaire {
+  readonly porte: PorteDonnees;
+  readonly fermeId: string;
   /** La culture choisie à l'étape 1. */
   readonly culture: CultureEnPlace;
-  /** Toutes les cultures en place ce jour : on peut en cocher plusieurs (T78). */
-  readonly cultures: readonly CultureEnPlace[];
+  /** Le jour du traitement (T185). */
+  readonly jour: string;
+  readonly surJour: (jour: string) => void;
+  /** Les cultures en place : on peut en cocher plusieurs (T78). Celles du jour d'avant tant que celles de `jour` se lisent. */
+  readonly posee: CulturesDuJour;
   readonly produits: readonly ProduitUtilisable[];
   readonly etatCatalogue: EtatCatalogue;
   /** Relance le chargement du catalogue après un échec (bouton « Réessayer »). */
@@ -110,8 +166,9 @@ interface ProprietesFormulaire {
   readonly occupe: boolean;
   /** T176 : les cultures à la fin passée se lisent (encore) : on n'enregistre pas avant. */
   readonly enLecture: boolean;
-  /** T176 : leur lecture a échoué : des planches peuvent manquer. */
-  readonly surRelire: (() => void) | null;
+  /** T176 : leur lecture a échoué (`echec`) : des planches peuvent manquer ; T185, 'jour' : rien n'a pu se lire de ce jour. */
+  readonly echec: 'suite' | 'jour' | null;
+  readonly surRelire: () => void;
   readonly message: string | null;
   /** Une saisie par culture cochée, dans l'ordre ; `dar` : le DAR figé de chacune. */
   readonly surEnregistrer: (lot: readonly { readonly culture: CultureEnPlace; readonly dar: number; readonly saisie: SaisieDuTraitement }[]) => void;
@@ -122,13 +179,27 @@ type ParCulture<T> = Readonly<Record<string, T>>;
 
 const sans = <T,>(r: ParCulture<T>, cle: string): ParCulture<T> => Object.fromEntries(Object.entries(r).filter(([k]) => k !== cle));
 
-function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surReessayer, aujourdhui, occupe, enLecture, surRelire, message, surEnregistrer, surMessage }: ProprietesFormulaire): ReactElement {
+function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, produits, etatCatalogue, surReessayer, aujourdhui, occupe, enLecture, echec, surRelire, message, surEnregistrer, surMessage }: ProprietesFormulaire): ReactElement {
   const id = useId();
-  const [cochees, setCochees] = useState<ReadonlySet<string>>(() => new Set([initiale.cibleId]));
+  const { cultures } = posee;
+  /** Les cultures cochées, par `cleDe`, avec toutes les planches vues : un autre jour, elle ou l'une d'elles peut manquer. */
+  const [cochees, setCochees] = useState<ReadonlyMap<string, CultureVue>>(() => new Map([[cleDe(initiale), { culture: initiale, vueLe: jour }]]));
+  const parCle = useMemo(() => new Map(cultures.map((c) => [cleDe(c), c])), [cultures]);
+  const [derniere, setDerniere] = useState(posee);
+  if (derniere !== posee) {
+    setDerniere(posee);
+    setCochees((avant) => new Map([...avant].map(([cle, vue]) => {
+      const c = parCle.get(cle);
+      if (c === undefined) return [cle, vue];
+      const planches = new Map([...vue.culture.emplacements, ...c.emplacements].map((e) => [e.id, e]));
+      return [cle, { culture: { ...c, emplacements: [...planches.values()] }, vueLe: posee.jour }];
+    })));
+  }
   /** Emplacements DÉCOCHÉS, par culture : une planche lue après coup (« Réessayer ») arrive cochée, jamais oubliée. */
   const [decoches, setDecoches] = useState<ParCulture<ReadonlySet<string>>>({});
   const [produitId, setProduitId] = useState('');
-  const [date, setDate] = useState(aujourdhui);
+  /** Le texte du champ ; `jour` ne prend que les dates permises. */
+  const [date, setDate] = useState(jour);
   const [dose, setDose] = useState('');
   const [unite, setUnite] = useState(UNITE_PAR_DEFAUT);
   const [surfacesSaisies, setSurfacesSaisies] = useState<ParCulture<string>>({});
@@ -138,11 +209,35 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
   const [darsSaisis, setDarsSaisis] = useState<ParCulture<string>>({});
   const [usagesChoisis, setUsagesChoisis] = useState<ParCulture<number>>({});
 
-  /** Les cultures traitées, dans l'ordre de la liste ; la culture d'origine si rien d'autre (jamais vide). */
-  const traitees = useMemo(() => {
-    const t = cultures.filter((c) => cochees.has(c.cibleId));
-    return t.length > 0 ? t : [initiale];
-  }, [cultures, cochees, initiale]);
+  /** Les cultures traitées, dans l'ordre de la liste ; vide si aucune culture cochée n'était en place ce jour-là (T185). */
+  const traitees = useMemo(() => cultures.filter((c) => cochees.has(cleDe(c))), [cultures, cochees]);
+  /** T185 : cochées, mais pas en place le jour choisi : dites, jamais enregistrées. */
+  const absentes = useMemo(() => (posee.jour === jour ? [...cochees].filter(([cle]) => !parCle.has(cle)).map(([, vue]) => vue) : []), [cochees, parCle, posee, jour]);
+  const cleAbsentes = `${jour} ${absentes.map((a) => cleDe(a.culture)).join(' ')}`;
+  const [raisons, setRaisons] = useState<{ readonly cle: string; readonly textes: ReadonlyMap<string, string> }>({ cle: '', textes: new Map() });
+  useEffect(() => {
+    if (absentes.length === 0) return undefined;
+    let actif = true;
+    const poser = (textes: ReadonlyMap<string, string>) => {
+      if (actif) setRaisons({ cle: cleAbsentes, textes });
+    };
+    if (echec !== null) poser(new Map());
+    else
+      raisonsHorsDate(porte, fermeId, jour, absentes).then(poser, (e: unknown) => {
+        console.error('Cultures hors date illisibles', e);
+        poser(new Map());
+      });
+    return () => {
+      actif = false;
+    };
+  }, [porte, fermeId, jour, absentes, cleAbsentes, echec]);
+  const raisonsLues = absentes.length === 0 || raisons.cle === cleAbsentes;
+  /** T185 : les planches cochées d'une culture encore en place, mais pas elles. */
+  const planchesAbsentes = (c: CultureEnPlace): readonly string[] => {
+    const la = new Set(c.emplacements.map((e) => e.id));
+    return (cochees.get(cleDe(c))?.culture.emplacements ?? []).filter((e) => !la.has(e.id) && decoches[cleDe(c)]?.has(e.id) !== true).map((e) => e.code);
+  };
+  const recherche = useRecherche(cultures);
   const lot = traitees.length > 1;
   const produit = produits.find((p) => p.id === produitId) ?? null;
   const catalogue = etatCatalogue.sorte === 'lu' ? etatCatalogue.catalogue : null;
@@ -162,38 +257,40 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
   const valeurDose = lireNombre(dose);
   const avertissement = produit === null || valeurDose === null ? null : avertissementDose({ valeur: valeurDose, unite }, produit.doseMaximale);
 
-  const cochesDe = (c: CultureEnPlace): ReadonlySet<string> => new Set(c.emplacements.map((e) => e.id).filter((e) => decoches[c.cibleId]?.has(e) !== true));
+  const cochesDe = (c: CultureEnPlace): ReadonlySet<string> => new Set(c.emplacements.map((e) => e.id).filter((e) => decoches[cleDe(c)]?.has(e) !== true));
   const emplacementsDe = (c: CultureEnPlace) => c.emplacements.filter((e) => cochesDe(c).has(e.id));
-  const surfaceDe = (c: CultureEnPlace): string => surfacesSaisies[c.cibleId] ?? enFrancais(surfaceEmplacements(emplacementsDe(c)));
+  /** Une surface tapée vaut pour ces planches-là : un autre jour, avec d'autres planches, elle se recalcule. */
+  const cleSurface = (c: CultureEnPlace): string => [cleDe(c), ...emplacementsDe(c).map((e) => e.id)].join(' ');
+  const sansSurfaceSaisie = (avant: ParCulture<string>, c: CultureEnPlace): ParCulture<string> => Object.fromEntries(Object.entries(avant).filter(([k]) => k.split(' ')[0] !== cleDe(c)));
+  const surfaceDe = (c: CultureEnPlace): string => surfacesSaisies[cleSurface(c)] ?? enFrancais(surfaceEmplacements(emplacementsDe(c)));
   const ephyDe = (c: CultureEnPlace): UsagesCulture | null => ephy?.get(c.cibleId) ?? null;
   const darDe = (c: CultureEnPlace): string => {
-    const saisi = darsSaisis[c.cibleId];
+    const saisi = darsSaisis[cleDe(c)];
     return saisi ?? darPropose(produit, ephyInconnu, ephyDe(c));
   };
   const choixUsageDe = (c: CultureEnPlace): boolean => usageAChoisir(ephyDe(c));
 
   function basculerCulture(c: CultureEnPlace): void {
     setCochees((avant) => {
-      const n = new Set(avant);
-      if (n.has(c.cibleId)) n.delete(c.cibleId);
-      else n.add(c.cibleId);
+      const n = new Map(avant);
+      if (!n.delete(cleDe(c))) n.set(cleDe(c), { culture: c, vueLe: posee.jour });
       return n.size === 0 ? avant : n;
     });
     // Recochée : tous ses emplacements, sa surface recalculée, son DAR proposé à nouveau.
-    setDecoches((avant) => sans(avant, c.cibleId));
-    setSurfacesSaisies((avant) => sans(avant, c.cibleId));
-    setDarsSaisis((avant) => sans(avant, c.cibleId));
-    setUsagesChoisis((avant) => sans(avant, c.cibleId));
+    setDecoches((avant) => sans(avant, cleDe(c)));
+    setSurfacesSaisies((avant) => sansSurfaceSaisie(avant, c));
+    setDarsSaisis((avant) => sans(avant, cleDe(c)));
+    setUsagesChoisis((avant) => sans(avant, cleDe(c)));
   }
 
   function basculer(c: CultureEnPlace, e: string): void {
     setDecoches((avant) => {
-      const n = new Set(avant[c.cibleId] ?? []);
+      const n = new Set(avant[cleDe(c)] ?? []);
       if (n.has(e)) n.delete(e);
       else n.add(e);
-      return { ...avant, [c.cibleId]: n };
+      return { ...avant, [cleDe(c)]: n };
     });
-    setSurfacesSaisies((avant) => sans(avant, c.cibleId));
+    setSurfacesSaisies((avant) => sansSurfaceSaisie(avant, c));
   }
 
   function choisirProduit(v: string): void {
@@ -218,6 +315,8 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
             ? 'Indiquez la cible (ravageur ou maladie).'
             : date === '' || date > aujourdhui
               ? 'La date du traitement ne peut pas être après aujourd’hui.'
+              : date !== jour
+                ? 'Indiquez la date du traitement.'
               : sansEmplacement !== undefined
                 ? `Cochez au moins un emplacement traité${lot ? ` pour ${sansEmplacement.nom}` : ''}.`
                 : null;
@@ -226,6 +325,10 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
   function enregistrer(): void {
     if (produit === null) {
       surMessage('Choisissez le produit.');
+      return;
+    }
+    if (traitees.length === 0) {
+      surMessage('Aucune des cultures cochées n’était en place à cette date : changez la date, ou cochez une autre culture.');
       return;
     }
     // Une seule culture : le DAR d'abord, comme avant T78.
@@ -314,7 +417,7 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
    * proposé, sinon null (T79). Nombres comparés : « 01 » vaut 1 j ; un texte qui n'est pas un nombre diffère.
    */
   const autreDarDe = (c: CultureEnPlace): number | null => {
-    const saisi = darsSaisis[c.cibleId]?.trim() ?? '';
+    const saisi = darsSaisis[cleDe(c)]?.trim() ?? '';
     const propose = ephyDe(c)?.dar ?? null;
     return propose !== null && saisi !== '' && (!/^\d+$/.test(saisi) || Number(saisi) !== propose) ? propose : null;
   };
@@ -331,11 +434,11 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
               <input
                 type="radio"
                 name={`${id}-usage-${String(k)}`}
-                checked={usagesChoisis[c.cibleId] === i}
+                checked={usagesChoisis[cleDe(c)] === i}
                 style={{ width: 24, height: 24, flex: 'none' }}
                 onChange={() => {
-                  setUsagesChoisis((avant) => ({ ...avant, [c.cibleId]: i }));
-                  setDarsSaisis((avant) => ({ ...avant, [c.cibleId]: u.dar === null ? '' : String(u.dar) }));
+                  setUsagesChoisis((avant) => ({ ...avant, [cleDe(c)]: i }));
+                  setDarsSaisis((avant) => ({ ...avant, [cleDe(c)]: u.dar === null ? '' : String(u.dar) }));
                 }}
               />
               {libelleUsage(u)}
@@ -362,7 +465,7 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
           autoComplete="off"
           aria-describedby={autreDar === null ? undefined : idAvis}
           value={darDe(c)}
-          onChange={(e) => { const v = e.target.value; setDarsSaisis((avant) => ({ ...avant, [c.cibleId]: v })); }}
+          onChange={(e) => { const v = e.target.value; setDarsSaisis((avant) => ({ ...avant, [cleDe(c)]: v })); }}
         />
         {autreDar !== null && (
           <p id={idAvis} data-testid="avertissement-dar-saisi" data-cible={c.cibleId} className="parc-aide">
@@ -378,8 +481,8 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
       <label className="parc-etiquette" htmlFor={`${id}-surface${cle}`}>
         Surface traitée (m²){suffixe}
       </label>
-      <input id={`${id}-surface${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" value={surfaceDe(c)} onChange={(e) => { const v = e.target.value; setSurfacesSaisies((avant) => ({ ...avant, [c.cibleId]: v })); }} />
-      {surfacesSaisies[c.cibleId] === undefined && sansSurface(emplacementsDe(c)).length > 0 && (
+      <input id={`${id}-surface${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" value={surfaceDe(c)} onChange={(e) => { const v = e.target.value; setSurfacesSaisies((avant) => ({ ...avant, [cleSurface(c)]: v })); }} />
+      {surfacesSaisies[cleSurface(c)] === undefined && sansSurface(emplacementsDe(c)).length > 0 && (
         <p data-testid="surface-incomplete" role="status" className="parc-erreur">
           Surface incomplète : largeur inconnue pour {sansSurface(emplacementsDe(c)).join(', ')}. Corrigez-la avant d’enregistrer.
         </p>
@@ -387,13 +490,45 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
     </div>
   );
 
-  const seule = traitees[0] ?? initiale;
+  /** La culture traitée quand il n'y en a qu'une ; null : aucune ce jour-là. */
+  const seule = lot ? null : (traitees[0] ?? null);
+  const affichees = recherche.choisir((c) => cochees.has(cleDe(c)));
+
+  // T185 : ce qui a déjà été récolté pendant le délai de ce traitement. Le DAR de chacune, s'il est lisible.
+  const aVenir = date !== jour || produit === null ? [] : traitees.flatMap((c) => {
+    const jours = lireJours(darDe(c));
+    if (jours === null) return [];
+    const cultureId = c.cible === null ? null : c.cible.sorte === 'serie' ? c.cible.serieId : c.cible.campagneId;
+    return [{ culture: c, traitement: { date: jour, recolteAutoriseeLe: ajouterJours(jour as DateCalendaire, jours), emplacementIds: emplacementsDe(c).map((e) => e.id), cultureId } }];
+  });
+  const fin = aVenir.reduce((max, a) => (a.traitement.recolteAutoriseeLe > max ? a.traitement.recolteAutoriseeLe : max), jour);
+  const [recoltes, setRecoltes] = useState<{ readonly du: string; readonly notees: readonly RecolteNotee[] | null }>({ du: jour, notees: [] });
+  useEffect(() => {
+    if (fin === jour) return undefined;
+    let actif = true;
+    lireRecoltesNotees(porte, fermeId, jour, fin).then(
+      (notees) => {
+        if (actif) setRecoltes({ du: jour, notees });
+      },
+      (e: unknown) => {
+        console.error('Récoltes déjà notées illisibles', e);
+        if (actif) setRecoltes({ du: jour, notees: null });
+      },
+    );
+    return () => {
+      actif = false;
+    };
+  }, [porte, fermeId, jour, fin]);
+  const recoltees = recoltes.du !== jour || recoltes.notees === null ? [] : aVenir.flatMap(({ culture, traitement }) => {
+    const jours = joursRecoltes(recoltes.notees ?? [], traitement);
+    return jours.length === 0 ? [] : [{ culture, autorisee: traitement.recolteAutoriseeLe, memeJour: jours.includes(jour), apres: jours.filter((j) => j > jour) }];
+  });
 
   return (
     <div className="parc-carte">
-      {surRelire !== null && (
+      {echec !== null && (
         <div role="alert" className="parc-erreur">
-          <p style={{ margin: 0 }}>Les cultures dont la fin est passée n’ont pas pu se lire : des planches peuvent manquer.</p>
+          <p style={{ margin: 0 }}>{echec === 'jour' ? 'Les cultures en place à cette date n’ont pas pu se lire.' : 'Les cultures dont la fin est passée n’ont pas pu se lire : des planches peuvent manquer.'}</p>
           <button type="button" className="parc-bouton-secondaire" onClick={surRelire}>
             Réessayer
           </button>
@@ -404,17 +539,19 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
           Lecture des planches…
         </p>
       )}
-      {cultures.length > 1 && (
+      {cultures.length > (seule === null && !lot ? 0 : 1) && (
         <fieldset className="parc-champ-bloc" style={{ border: 0, margin: 0, padding: 0 }}>
           <legend className="parc-etiquette">Cultures traitées</legend>
+          <ChampRecherche valeur={recherche.recherche} surChanger={recherche.changer} />
+          {affichees.aucune && <p className="parc-aide">Aucune culture trouvée.</p>}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {cultures.map((c, k) => {
+            {affichees.vues.map((c, k) => {
               // Deux cultures de même nom : les planches et la fin les distinguent, à l'œil et au lecteur d'écran.
               const description = [c.emplacements.map((e) => e.code).join(' · '), c.mention ?? ''].filter((x) => x !== '').join(' · ');
               return (
                 <label key={c.cibleId} className="parc-bouton-secondaire" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textAlign: 'left' }}>
                   {/* La dernière culture cochée le reste : un traitement vise au moins une culture. */}
-                  <input type="checkbox" aria-label={c.nom} aria-describedby={description === '' ? undefined : `${id}-culture-${String(k)}`} checked={cochees.has(c.cibleId)} disabled={cochees.has(c.cibleId) && cochees.size === 1} style={{ width: 28, height: 28, flex: 'none' }} onChange={() => { basculerCulture(c); }} />
+                  <input type="checkbox" aria-label={c.nom} aria-describedby={description === '' ? undefined : `${id}-culture-${String(k)}`} checked={cochees.has(cleDe(c))} disabled={cochees.has(cleDe(c)) && traitees.length === 1} style={{ width: 28, height: 28, flex: 'none' }} onChange={() => { basculerCulture(c); }} />
                   <span>
                     {c.nom}
                     {description !== '' && (
@@ -427,9 +564,10 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
               );
             })}
           </div>
+          <VoirPlus reste={affichees.reste} surPlus={recherche.plus} />
         </fieldset>
       )}
-      {!lot && emplacements(seule, 'Emplacements')}
+      {seule !== null && emplacements(seule, 'Emplacements')}
       <div className="parc-champ-bloc">
         <label className="parc-etiquette" htmlFor={`${id}-produit`}>
           Produit
@@ -484,14 +622,14 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
             </div>
           </fieldset>
         ))
-      ) : (
+      ) : seule === null ? null : (
         <>
           {avertissementCulture(seule)}
           {choixUsage(seule, 0)}
         </>
       )}
       <div className="parc-grille">
-        {!lot && champDar(seule, '', '')}
+        {seule !== null && champDar(seule, '', '')}
         <div className="parc-champ-bloc">
           <label className="parc-etiquette" htmlFor={`${id}-dose`}>
             Dose
@@ -504,13 +642,27 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
           </label>
           <input id={`${id}-unite`} className="parc-champ" autoComplete="off" value={unite} onChange={(e) => { setUnite(e.target.value); }} />
         </div>
-        {!lot && champSurface(seule, '', '')}
+        {seule !== null && champSurface(seule, '', '')}
         <div className="parc-champ-bloc">
           <label className="parc-etiquette" htmlFor={`${id}-date`}>
             Date
           </label>
-          <input id={`${id}-date`} className="parc-champ" type="date" max={aujourdhui} value={date} onChange={(e) => { setDate(e.target.value); }} />
+          <input id={`${id}-date`} className="parc-champ" type="date" max={aujourdhui} value={date} onChange={(e) => { const v = e.target.value; setDate(v); if (jourPermis(v, aujourdhui)) surJour(v); }} />
         </div>
+        {(absentes.length > 0 || traitees.some((c) => planchesAbsentes(c).length > 0)) && raisonsLues && (
+          <div role="status" className="parc-large parc-erreur">
+            {absentes.map(({ culture: c }) => (
+              <p key={cleDe(c)} data-testid="hors-date" data-cible={c.cibleId} style={{ margin: 0 }}>
+                <strong>{c.nom}</strong> : {raisons.textes.get(cleDe(c)) ?? 'pas en place à cette date'}. Pas de traitement noté pour elle.
+              </p>
+            ))}
+            {traitees.map((c) => [c, planchesAbsentes(c)] as const).filter(([, codes]) => codes.length > 0).map(([c, codes]) => (
+              <p key={cleDe(c)} data-testid="planches-hors-date" data-cible={c.cibleId} style={{ margin: 0 }}>
+                <strong>{c.nom}</strong> : {codes.join(', ')} pas en place à cette date, {codes.length > 1 ? 'pas notées' : 'pas notée'}.
+              </p>
+            ))}
+          </div>
+        )}
         <div className="parc-champ-bloc parc-large">
           <label className="parc-etiquette" htmlFor={`${id}-cible`}>
             Cible
@@ -534,13 +686,36 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
           {avertissement}
         </p>
       )}
+      {recoltees.length > 0 && (
+        <div role="status" className="parc-erreur">
+          {recoltees.map(({ culture: c, autorisee, memeJour, apres }) => (
+            <p key={cleDe(c)} data-testid="recolte-pendant-delai" data-cible={c.cibleId} style={{ margin: 0 }}>
+              {apres.length > 0 && (
+                <>
+                  <strong>{c.nom}</strong> : récolte déjà notée le {apres.map(jourMois).join(', le ')}, pendant le délai avant récolte (récolte autorisée le {jourMois(autorisee)}). Vérifiez la date avant d’enregistrer.{' '}
+                </>
+              )}
+              {memeJour && (
+                <>
+                  <strong>{c.nom}</strong> : récolte notée le même jour ({jourMois(jour)}). Vérifiez qu’elle a eu lieu avant le traitement.
+                </>
+              )}
+            </p>
+          ))}
+        </div>
+      )}
+      {fin !== jour && recoltes.notees === null && (
+        <p role="status" className="parc-aide">
+          Les récoltes déjà notées n’ont pas pu se lire : vérifiez qu’aucune ne tombe pendant le délai.
+        </p>
+      )}
       {message !== null && (
         <p role="alert" className="parc-erreur">
           {message}
         </p>
       )}
       <div className="parc-actions">
-        <button type="button" className="parc-bouton-principal" disabled={occupe || enLecture} onClick={enregistrer}>
+        <button type="button" className="parc-bouton-principal" disabled={occupe || enLecture || posee.jour !== jour || !raisonsLues} onClick={enregistrer}>
           Enregistrer
         </button>
       </div>
@@ -548,16 +723,26 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
   );
 }
 
+const AUCUNE: readonly CultureEnPlace[] = [];
+
 type Etape =
   | { readonly sorte: 'culture' }
   | { readonly sorte: 'formulaire'; readonly culture: CultureEnPlace }
-  | { readonly sorte: 'enregistre'; readonly culture: CultureEnPlace; readonly lot: readonly LigneDuLot[]; readonly annule: boolean };
+  | { readonly sorte: 'enregistre'; readonly culture: CultureEnPlace; readonly date: string; readonly lot: readonly LigneDuLot[]; readonly annule: boolean };
 
 export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcrit, chargerCatalogue = chargerCatalogueParDefaut }: ProprietesSaisieTraitement): ReactElement {
   const idTitre = useId();
   const titre = useRef<HTMLHeadingElement>(null);
-  /** `premieres` : les cartes telles que montrées d'abord, qui ne changent plus. */
-  const [lu, setLu] = useState<{ readonly cultures: readonly CultureEnPlace[]; readonly premieres: ReadonlyMap<string, CultureEnPlace>; readonly produits: readonly ProduitUtilisable[]; readonly complet: boolean } | null>(null);
+  /** T185 : le jour choisi ; null : aujourd'hui, sans rien toucher. */
+  const [choisi, setChoisi] = useState<string | null>(null);
+  const jour = choisi ?? aujourdhui;
+  const [produits, setProduits] = useState<readonly ProduitUtilisable[] | null>(null);
+  /** `premieres` : les cartes montrées d'abord, et si elles avaient une mention : la suite les complète sans les agrandir. */
+  const [lue, setLu] = useState<(CulturesDuJour & { readonly premieres: ReadonlyMap<string, boolean>; readonly complet: boolean }) | null>(null);
+  /** Jamais la liste d'un jour quitté. */
+  const lu = lue?.jour === jour ? lue : null;
+  /** T185 : la dernière liste sûre, que le formulaire garde pendant qu'un autre jour se lit. */
+  const [posee, setPosee] = useState<CulturesDuJour | null>(null);
   const [echecSuite, setEchecSuite] = useState(false);
   /** « Réessayer » : relit tout. */
   const [essai, setEssai] = useState(0);
@@ -570,7 +755,7 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
   /** T176 : une grande ferme a des centaines de cultures en place : les premières d'abord, le reste juste après. */
   const [toutesDessinees, setToutesDessinees] = useState(false);
   useEffect(() => {
-    if (lu === null) return undefined;
+    if (lue === null) return undefined;
     let t = 0;
     const r = requestAnimationFrame(() => {
       t = window.setTimeout(() => {
@@ -581,14 +766,14 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
       cancelAnimationFrame(r);
       window.clearTimeout(t);
     };
-  }, [lu]);
+  }, [lue]);
   /** T176 : cultures finies depuis plus d'un an, pas proposées ; comptées après l'affichage de la liste. */
   const [anciennes, setAnciennes] = useState(0);
   const complet = lu?.complet === true;
   useEffect(() => {
     if (!complet) return undefined;
     let actif = true;
-    lireFiniesAnciennes(porte, fermeId, aujourdhui).then(
+    lireFiniesAnciennes(porte, fermeId, jour).then(
       (l) => {
         if (actif) setAnciennes(l.length);
       },
@@ -599,29 +784,40 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
     return () => {
       actif = false;
     };
-  }, [complet, porte, fermeId, aujourdhui]);
-  const avecAmm = lu?.produits.some((p) => p.numeroAmm !== '') === true;
+  }, [complet, porte, fermeId, jour]);
+  const avecAmm = produits?.some((p) => p.numeroAmm !== '') === true;
+  const recherche = useRecherche(lu?.cultures ?? AUCUNE);
+
 
   // Le catalogue e-phy n'est chargé que si un produit de la ferme a un N° AMM.
   const { etat: etatCatalogue, reessayer } = useCatalogueEphy(avecAmm, chargerCatalogue);
 
   useEffect(() => {
     titre.current?.focus();
+  }, []);
+
+  useEffect(() => {
     let actif = true;
-    Promise.all([lireCulturesEnDeuxTemps(porte, fermeId, aujourdhui), lireProduitsUtilisables(porte, fermeId)]).then(
-      ([{ courantes, toutes }, produits]) => {
-        const premieres = new Map(courantes.map((c) => [c.cibleId, c]));
+    Promise.all([lireCulturesEnDeuxTemps(porte, fermeId, jour, aujourdhui), lireProduitsUtilisables(porte, fermeId)]).then(
+      ([{ courantes, toutes }, produitsLus]) => {
+        const premieres = new Map(courantes.map((c) => [c.cibleId, c.mention !== null]));
         // Même arrêtée, la suite est attendue : son échec ne doit pas rester sans réponse.
         toutes.then(
           (cultures) => {
-            if (actif) setLu({ cultures, premieres, produits, complet: true });
+            if (!actif) return;
+            setLu((avant) => ({ jour, cultures, premieres: avant?.jour === jour ? avant.premieres : premieres, complet: true }));
+            setPosee({ jour, cultures });
           },
           (e: unknown) => {
             console.error('Cultures à la fin passée illisibles', e);
-            if (actif) setEchecSuite(true);
+            if (!actif) return;
+            setEchecSuite(true);
+            setPosee({ jour, cultures: courantes });
           },
         );
-        if (actif) setLu((avant) => ({ cultures: courantes, premieres: avant?.premieres ?? premieres, produits, complet: false }));
+        if (!actif) return;
+        setProduits(produitsLus);
+        setLu((avant) => ({ jour, cultures: courantes, premieres: avant?.jour === jour ? avant.premieres : premieres, complet: false }));
       },
       (e: unknown) => {
         console.error('Cultures ou produits illisibles', e);
@@ -631,10 +827,23 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
     return () => {
       actif = false;
     };
-  }, [porte, fermeId, aujourdhui, essai]);
+  }, [porte, fermeId, jour, aujourdhui, essai]);
+
+  /** T185 : un autre jour ; ce qui était lu, touché ou dit pour le jour quitté ne vaut plus. */
+  function changerJour(j: string): void {
+    if (j === jour) return;
+    setChoisi(j);
+    setTouchee(null);
+    setEchecSuite(false);
+    setEchecLecture(false);
+    setToutesDessinees(false);
+    setAnciennes(0);
+    setMessage(null);
+  }
 
   function relire(): void {
     setEchecSuite(false);
+    setEchecLecture(false);
     setLu((avant) => (avant === null ? null : { ...avant, complet: false }));
     setEssai((n) => n + 1);
   }
@@ -643,7 +852,11 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
   if (touchee !== null && lu !== null && (lu.complet || echecSuite)) {
     const culture = lu.cultures.find((c) => c.cibleId === touchee);
     setTouchee(null);
-    if (culture !== undefined) setEtape({ sorte: 'formulaire', culture });
+    if (culture !== undefined) {
+      // Le jour ne suit plus le téléphone : passé minuit, la saisie commencée garde le sien.
+      setChoisi(jour);
+      setEtape({ sorte: 'formulaire', culture });
+    }
   }
 
   // La journée suivie ne relit que la culture touchée (un traitement ne change pas ses tâches).
@@ -660,7 +873,7 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
     ).then(
       (ecrits) => {
         setOccupe(false);
-        setEtape({ sorte: 'enregistre', culture, lot: lot.flatMap((l, i) => { const ecrit = ecrits[i]; return ecrit === undefined ? [] : [{ culture: l.culture, dar: l.dar, ecrit }]; }), annule: false });
+        setEtape({ sorte: 'enregistre', culture: lot.some((l) => cleDe(l.culture) === cleDe(culture)) ? culture : (lot[0]?.culture ?? culture), date: jour, lot: lot.flatMap((l, i) => { const ecrit = ecrits[i]; return ecrit === undefined ? [] : [{ culture: l.culture, dar: l.dar, ecrit }]; }), annule: false });
         surEcrit?.();
       },
       (e: unknown) => {
@@ -696,6 +909,7 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
     );
   }
 
+  const cartes = recherche.choisir((c) => c.cibleId === touchee, recherche.cherche ? undefined : toutesDessinees ? Number.POSITIVE_INFINITY : PAR_PAGE);
   const surtitre = etape.sorte === 'culture' ? 'Quelle culture ?' : etape.culture.nom;
 
   return (
@@ -725,76 +939,70 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
           </button>
         </div>
         <div className="parc-corps">
-          {echecLecture ? (
+          {echecLecture && produits === null ? (
             <p role="alert" className="parc-erreur">
               Les cultures ou les produits n’ont pas pu se lire sur ce téléphone. Fermez et réessayez.
             </p>
-          ) : lu === null ? (
+          ) : produits === null ? (
             <p className="parc-aide">Lecture des cultures et des produits…</p>
-          ) : lu.produits.length === 0 ? (
+          ) : produits.length === 0 ? (
             <p className="parc-aide">Aucun produit phyto pour l’instant : ajoutez-les dans Ferme › Produits phyto.</p>
           ) : etape.sorte === 'culture' ? (
             <>
-              {lu.cultures.length === 0 && !lu.complet && !echecSuite ? (
+              <JourDuTraitement jour={jour} aujourdhui={aujourdhui} surChoisir={changerJour} />
+              <ChampRecherche valeur={recherche.recherche} surChanger={recherche.changer} />
+              {echecLecture ? (
+                <p role="alert" className="parc-erreur">
+                  Les cultures en place à cette date n’ont pas pu se lire sur ce téléphone. Fermez et réessayez.
+                </p>
+              ) : lu === null || (lu.cultures.length === 0 && !lu.complet && !echecSuite) ? (
                 <p className="parc-aide">Lecture des cultures…</p>
               ) : lu.cultures.length === 0 ? (
-                <p className="parc-aide">Aucune culture en place aujourd’hui.</p>
+                <p className="parc-aide">{jour === aujourdhui ? 'Aucune culture en place aujourd’hui.' : 'Aucune culture en place ce jour-là.'}</p>
+              ) : cartes.vues.length === 0 ? (
+                <p className="parc-aide">{lu.complet || echecSuite ? 'Aucune culture trouvée.' : 'Lecture des cultures…'}</p>
               ) : (
                 <ul className="parc-liste">
-                  {(toutesDessinees ? lu.cultures : lu.cultures.slice(0, PREMIERES_CARTES)).map((x) => lu.premieres.get(x.cibleId) ?? x).map((c) => (
+                  {cartes.vues.map((c) => (
                     <li key={c.cibleId}>
-                      <button
-                        type="button"
-                        data-testid="choix-traitement"
-                        data-cible={c.cibleId}
-                        className="parc-ligne"
-                        aria-busy={touchee === c.cibleId || undefined}
-                        onClick={() => {
+                      <CarteCulture
+                        culture={c}
+                        mots={recherche.mots}
+                        mentionEnLigne={lu.premieres.get(c.cibleId) === false}
+                        touchee={touchee === c.cibleId}
+                        surToucher={() => {
                           setMessage(null);
                           setTouchee(c.cibleId);
                         }}
-                      >
-                        <img {...imageDeCulture(c.espece, c.famille)} loading="lazy" />
-                        <span className="parc-ligne-textes">
-                          <strong>{c.nom}</strong>
-                          <span>{c.emplacements.map((e) => e.code).join(' · ')}</span>
-                          {c.mention !== null && <span className="auj-choix-mention">{c.mention}</span>}
-                        </span>
-                        <span aria-hidden="true" className="parc-chevron">
-                          ›
-                        </span>
-                        {touchee === c.cibleId && (
-                          <span role="status" className="auj-traiter-attente">
-                            Lecture des planches…
-                          </span>
-                        )}
-                      </button>
+                      />
                     </li>
                   ))}
                 </ul>
               )}
+              <VoirPlus reste={recherche.cherche ? cartes.reste : 0} surPlus={recherche.plus} />
               {echecSuite && (
                 <p role="alert" className="parc-erreur">
                   Les cultures dont la fin est passée n’ont pas pu se lire sur ce téléphone.
                 </p>
               )}
-              {anciennes > 0 && (
-                <p data-testid="finies-anciennes" className="parc-aide">
-                  {anciennes === 1 ? '1 culture finie depuis plus d’un an : notez son arrachage dans Planches.' : `${String(anciennes)} cultures finies depuis plus d’un an : notez leur arrachage dans Planches.`}
-                </p>
-              )}
+              <FiniesAnciennes combien={anciennes} className="parc-aide" />
             </>
           ) : etape.sorte === 'formulaire' ? (
             <Formulaire
+              porte={porte}
+              fermeId={fermeId}
               culture={etape.culture}
-              cultures={lu.cultures}
-              produits={lu.produits}
+              jour={jour}
+              surJour={changerJour}
+              posee={posee ?? { jour: '', cultures: AUCUNE }}
+              produits={produits}
               etatCatalogue={etatCatalogue}
               surReessayer={reessayer}
               aujourdhui={aujourdhui}
               occupe={occupe}
-              enLecture={!lu.complet && !echecSuite}
-              surRelire={echecSuite ? relire : null}
+              enLecture={!complet && !echecSuite && !echecLecture}
+              echec={echecLecture ? 'jour' : echecSuite ? 'suite' : null}
+              surRelire={relire}
               message={message}
               surMessage={setMessage}
               surEnregistrer={(lot) => {
@@ -803,7 +1011,7 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
             />
           ) : (
             <div className="parc-carte" role="status">
-              <strong style={{ fontSize: 20 }}>{etape.annule ? 'Traitement annulé' : 'Traitement noté'}</strong>
+              <strong style={{ fontSize: 20 }}>{etape.annule ? 'Traitement annulé' : `Traitement noté${etape.date === aujourdhui ? '' : ` au ${jourMois(etape.date)}`}`}</strong>
               {!etape.annule &&
                 (etape.lot.length === 1 ? (
                   <span>Récolte autorisée le {jourMois(etape.lot[0]?.ecrit.recolteAutoriseeLe ?? '')}. Enregistré sur le téléphone, envoyé dès que le réseau revient.</span>

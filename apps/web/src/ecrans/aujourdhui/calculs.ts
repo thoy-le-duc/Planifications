@@ -997,6 +997,22 @@ export function seriesEnTerre(journee: Journee): SerieEnTerre[] {
 }
 
 /**
+ * T176 : au-delà, une culture annuelle à la fin passée sans arrachage noté n'est plus en terre : la proposer
+ * encombrerait la liste et ferait risquer de cocher la mauvaise. Une seule limite, à la récolte et aux traitements (T185).
+ */
+const JOURS_FINIE_OUBLIEE = 365;
+/** La plus ancienne fin encore proposée le `jour`. */
+export const limiteFinie = (jour: string): string => ajouterJours(jour as DateCalendaire, -JOURS_FINIE_OUBLIEE);
+
+/** T185 : les séries encore en terre, à proposer ; et celles finies depuis plus d'un an, à compter seulement. */
+export function seriesProposees(journee: Journee): { readonly proposees: readonly SerieEnTerre[]; readonly oubliees: readonly SerieEnTerre[] } {
+  const limite = limiteFinie(journee.aujourdhui);
+  const enTerre = seriesEnTerre(journee);
+  const oubliee = (e: SerieEnTerre) => e.finPassee !== null && e.finPassee < limite;
+  return { proposees: enTerre.filter((e) => !oubliee(e)), oubliees: enTerre.filter(oubliee) };
+}
+
+/**
  * T176 : la journée réduite à ces séries, pour savoir lesquelles sont encore en terre au `jour`
  * (`seriesEnTerre`). Même calcul que la journée, borné à leurs réalisés : jamais tout le journal.
  */
@@ -1018,9 +1034,14 @@ export async function lireJourneeDeSeries(porte: PorteDonnees, fermeId: string, 
     WHERE id IN (${DANS}) AND +ferme_id = ? AND remplace_sorte IS NULL`, [listeJson(visees), fermeId]);
   const vigueur = chainesDeCulture([...remplacements, ...origines]);
   // Au jour d'un traitement noté après coup : ce qui a été fait plus tard n'était pas encore fait.
-  const realises = (await lire(SQL_REALISES_SERIES, [jsonSeries, fermeId, ...vigueur, jsonSeries, fermeId, ...vigueur])).filter((l) => texte(l.date) <= jour);
+  const tousRealises = await lire(SQL_REALISES_SERIES, [jsonSeries, fermeId, ...vigueur, jsonSeries, fermeId, ...vigueur]);
+  const realises = tousRealises.filter((l) => texte(l.date) <= jour);
+  // T185 : sa première mise en place est notée après ce jour : elle n'était pas encore en terre.
+  const misesEnPlace = tousRealises.filter((l) => l.etape === 'plantation' || l.etape === 'semis_direct');
+  const aTemps = new Set(misesEnPlace.filter((l) => texte(l.date) <= jour).map((l) => l.serie_id));
+  const plusTard = new Set(misesEnPlace.filter((l) => !aTemps.has(l.serie_id)).map((l) => texte(l.serie_id)));
   const contexte: ContexteLecture = { fermeId, aujourdhui: jour, vigueur, jsonSeries, series: new Set(idsSeries), campagnes: new Set() };
-  return calculerJournee({ series, ...noms, campagnes: [], occupations, realises, interventions: [], recents: [], contexte }, jour);
+  return calculerJournee({ series: series.filter((s) => !plusTard.has(texte(s.id))), ...noms, campagnes: [], occupations, realises, interventions: [], recents: [], contexte }, jour);
 }
 
 // ── Calcul de la journée ─────────────────────────────────────────────────────────────────────

@@ -9,7 +9,7 @@ import {
   dateCourte,
   lirePerennes,
   nomCulture,
-  seriesEnTerre,
+  seriesProposees,
   dateDeFin,
   type CultureRecoltee,
   type DerniereRecolte,
@@ -50,8 +50,8 @@ function distinguer(liste: readonly CultureEnPlace[], dates: ReadonlyMap<string,
 }
 
 /**
- * T161 : toutes les cultures en place ce jour. Les séries viennent de la journée (`seriesEnTerre`),
- * les pérennes sont lues ici.
+ * T161 : toutes les cultures en place ce jour. Les séries viennent de la journée (`seriesProposees` : T185, pas
+ * celles finies depuis plus d'un an), les pérennes sont lues ici.
  */
 export async function lireEnPlace(porte: PorteDonnees, fermeId: string, journee: Journee): Promise<CultureEnPlace[]> {
   const perennes = await lirePerennes(porte, fermeId, journee.aujourdhui);
@@ -59,7 +59,7 @@ export async function lireEnPlace(porte: PorteDonnees, fermeId: string, journee:
   const liste = new Map<string, CultureEnPlace>();
   /** Par série : de quoi distinguer deux cartes identiques. */
   const dates = new Map<string, string>();
-  for (const { s, r, culture, finPassee } of seriesEnTerre(journee)) {
+  for (const { s, r, culture, finPassee } of seriesProposees(journee).proposees) {
     const direct = s.mode === 'semis_direct';
     const le = r?.miseEnPlace;
     dates.set(s.id, `${le === undefined ? (direct ? 'Semis prévu' : 'Plantation prévue') : direct ? 'Semée' : 'Plantée'} le ${dateCourte(le ?? s.datesPrevues.miseEnPlace)}`);
