@@ -1,4 +1,4 @@
-# T188 — Suites de l'écran Planches refait
+# T189 — Suites de l'écran Planches refait
 
 Relevé à la relecture de T164 (26 décembre). **Dépend de** : T164. Normal. **Périmètre** : `apps/web/src/ecrans/plan/`, `apps/web/e2e/`.
 
