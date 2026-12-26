@@ -30,7 +30,7 @@
 - Un rang arraché la veille dans la même phrase : la récolte se note sur ceux qui restent, et la fiche le dit. Nommé pour la récolte, il bloque.
 - Le même trou pour les séries n'est pas corrigé ici : T183.
 - Relecture critique : une réponse fausse ne choisit plus les règles qui la jugent. Dès qu'une pérenne est rendue, ou dite dans la phrase, toutes les récoltes de la phrase sont relues, séries comprises.
-- Le banc `phrases-recoltes.test.ts` rejoue 173 phrases (dont 114 qui mêlent une récolte et un geste de serre) avec environ 17 600 réponses fausses de l'assistant, pour chacun de deux noms de la zone des asperges.
+- Le banc `phrases-recoltes.test.ts` rejoue 199 phrases (dont 139 à deux gestes, chacun son jour) avec environ 18 500 réponses fausses de l'assistant, pour chacun de deux noms de la zone des asperges.
   **Ce que « zéro » couvre** : les phrases du banc où une pérenne est dite et récoltée. Une réponse où une récolte est changée (culture, lieu, rang, côté, quantité, unité, jour, culture et lieu ensemble), oubliée, inventée ou rendue comme un arrachage ou un désherbage n'écrit rien, ou exactement la phrase : ni récolte fausse, ni arrachage.
   Récolte et geste de serre dans la même phrase : aucun échange de jours, séries comprises.
   **Ce qu'il ne couvre pas** : les récoltes de séries seules (80 erreurs muettes), les arrachages mal rendus depuis une phrase d'arrachage (103, mais jamais une récolte), un arrachage changé dans une phrase qui récolte aussi, les gestes voisins changés sans la récolte, et les phrases que le banc n'a pas. Suite : T183.

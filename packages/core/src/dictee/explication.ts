@@ -223,6 +223,7 @@ export class Lecture {
     const portes = dits.filter((r) => this.gestes === null || this.gestes.has(r.geste) || !dits.some((x) => this.gestes?.has(x.geste) === true && this.clauseA(x.debut) === this.clauseA(r.debut)));
     return portes.filter((r) => !r.faible || !portes.some((x) => !x.faible && this.clauseA(x.debut) === this.clauseA(r.debut)));
   }
+  /** La seule règle qui dit si « coupé », « sorti », « rentré » ou « ramené » est ici une récolte. */
   private recolteDite(m: Mot): boolean {
     if (!RECOLTE_SI_QUANTITE.test(m.mot) || this.gestes?.has('recolter') !== true) return false;
     const verbe = (x: Mot): boolean => VERBES.some((v) => v.motif.test(x.mot));
@@ -336,7 +337,10 @@ export class Lecture {
 
   /** Les verbes sûrs de ces gestes, là où ils sont dits. */
   verbesDits(gestes: ReadonlySet<Geste>): readonly { readonly geste: Geste; readonly texte: string; readonly debut: number; readonly principal: boolean }[] {
-    return this.mots.flatMap((m, i) => VERBES.filter((v) => v.faible !== true && gestes.has(v.geste) && v.motif.test(m.mot)).map((v) => ({ geste: v.geste, texte: this.phrase.slice(m.debut, m.fin), debut: m.debut, principal: this.principal(i) })));
+    return this.mots.flatMap((m, i) => {
+      const dits = this.recolteDite(m) ? (['recolter'] as const) : VERBES.filter((v) => v.faible !== true && v.motif.test(m.mot)).map((v) => v.geste);
+      return dits.filter((geste) => gestes.has(geste)).map((geste) => ({ geste, texte: this.phrase.slice(m.debut, m.fin), debut: m.debut, principal: this.principal(i) }));
+    });
   }
   /** « …, puis récolté », « j'ai planté » : le verbe d'un geste, pas « les asperges plantées en 2019 ». */
   private principal(i: number): boolean {

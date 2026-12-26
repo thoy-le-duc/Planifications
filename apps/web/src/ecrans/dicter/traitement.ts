@@ -1572,7 +1572,10 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
   const exclues = dites.filter((p) => p.exclue === true);
   const estLa = (p: (typeof cochees)[number], numero: number, zone: string | null): boolean => numeroPlanche(p.code) === numero && (zone === null || avecParentes(d, p.zoneId).some((z) => d.bib.zones.get(z) === zone));
   /** « Tomates planche 1 en E1 et 8 kilos d'asperges rang 3 » : la zone d'une autre récolte n'est pas celle du rang. */
-  const pourUneRecolte = (numero: number, debut: number): boolean => perennes.some((l) => planchesDansPhrase(l.recolte?.texte ?? '', nomsZones).some((x) => x.debut === debut && x.numero === numero && codesDes(idsDe(l)).some((p) => estLa(p, numero, x.zone))));
+  const pourUneRecolte = (numero: number, debut: number): boolean =>
+    // « … en E1 puis arraché le rang 1 d'asperges » : de même.
+    lignes.some((l) => l.action.type === 'arracher' && planchesDansPhrase(lecture.partieDe('arracher', presents, false), nomsZones).some((x) => x.debut === debut && x.numero === numero && codesDes(idsDe(l)).some((p) => estLa(p, numero, x.zone)))) ||
+    perennes.some((l) => planchesDansPhrase(l.recolte?.texte ?? '', nomsZones).some((x) => x.debut === debut && x.numero === numero && codesDes(idsDe(l)).some((p) => estLa(p, numero, x.zone))));
   for (const { numero, zone, exclue, debut, fin } of dites) {
     lecture.etendue(debut, fin);
     if (exclue !== true) mention('lieu', `planche:${String(numero)}`, [debut]);
