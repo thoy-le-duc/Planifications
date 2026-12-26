@@ -35,7 +35,7 @@ afterEach(() => {
 });
 const lignes = () => [...conteneur.querySelectorAll<HTMLElement>('[data-testid="ligne-dictee"]')];
 
-async function dicter(actions: readonly Partial<ActionModele>[]): Promise<void> {
+async function dicter(actions: readonly Partial<ActionModele>[], phrase = 'ma phrase'): Promise<void> {
   const f = fermeDicteeAsperges();
   const ferme = { ...f, emplacements: f.emplacements.map((e, i) => ({ ...e, especesEnPlace: i < 5 ? [A.asperge] : [] })) };
   await act(async () => {
@@ -57,7 +57,7 @@ async function dicter(actions: readonly Partial<ActionModele>[]): Promise<void> 
   await unTour();
   const champ = conteneur.querySelector('textarea');
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(champ, 'ma phrase');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(champ, phrase);
     champ?.dispatchEvent(new Event('input', { bubbles: true }));
     await Promise.resolve();
   });
@@ -94,11 +94,22 @@ describe('T154 : arrachage dicté, suites', () => {
     expect(texte(lignes()[0])).toContain('Vous avez dit 3');
   });
 
-  // La dictée ne note une récolte que sur une série ou une campagne : elle garde toujours sa culture. Le jour où elle
-  // saura récolter une pérenne sans campagne, la récolte et l'arrachage d'une même phrase se jugeront ensemble (T181).
-  it('T178 : récolte d’une pérenne sans campagne et arrachage de la veille, même phrase : bloqué, rien d’écrit', async () => {
-    await dicter([{ type: 'recolter', zone: 'Asperges', quantite: 12, unite: 'kg' }, { rangs: [1], decalageJours: -1 }]);
-    expect(lignes().map((l) => l.dataset.problemes === '')).toEqual([false, true]);
+  // T182 : la dictée sait récolter une pérenne sans campagne ; la récolte et l'arrachage d'une même phrase se jugent ensemble.
+  it('T178, T182 : zone récoltée ce matin, rang 1 arraché la veille, même phrase : le rang 1 n’est dans aucune récolte', async () => {
+    await dicter([{ rangs: [1], decalageJours: -1 }, { type: 'recolter', zone: 'Asperges', quantite: 12, unite: 'kg', decalageJours: 0 }], 'hier j’ai arraché le rang 1 d’asperges et ce matin j’ai ramassé 12 kilos d’asperges dans la zone asperges');
+    expect(lignes().map((l) => l.dataset.problemes)).toEqual(['', '']);
+    expect(texte(lignes()[1])).toContain('rangs A-02, A-03, A-04, A-05');
+    expect(texte(lignes()[1])).toMatch(/Arraché avant ce jour.*A-01/);
+    await toucher(bouton('Valider', conteneur));
+    await attendre(() => conteneur.querySelector('[data-testid="bandeau-dictee"]') !== null, 'noté');
+    expect(b.base.lireDirect<Ligne>("SELECT emplacement_ids FROM evenement WHERE type = 'recolte'").map((e) => JSON.parse(String(e.emplacement_ids)) as unknown)).toEqual([A.rangs.slice(1, 5)]);
+    expect(etat()).toEqual(['2026-09-29']);
+  });
+
+  it('T178, T182 : le rang arraché la veille, dit nommément pour la récolte : bloqué, rien d’écrit', async () => {
+    await dicter([{ rangs: [1], decalageJours: -1 }, { type: 'recolter', rangs: [1, 2], quantite: 12, unite: 'kg', decalageJours: 0 }], 'hier j’ai arraché le rang 1 d’asperges et ce matin j’ai ramassé 12 kilos d’asperges sur les rangs 1 et 2');
+    expect(lignes().map((l) => l.dataset.problemes === '')).toEqual([true, false]);
+    expect(texte(lignes()[1])).toContain('A-01');
     expect(desactive(bouton('Valider', conteneur))).toBe(true);
     expect(b.transactions()).toBe(0);
   });

@@ -4,6 +4,7 @@
  */
 import { nombre } from './dates.ts';
 import { motsDe } from './noms.ts';
+import type { UniteDictee } from './types.ts';
 
 export interface QuantiteDite {
   /** Les mots de la phrase. */
@@ -171,6 +172,39 @@ export function memeQuantite(a: { readonly valeur: number; readonly unite: strin
 }
 
 export const estSurface = (q: QuantiteDite): boolean => ['m²', 'are', 'ha'].includes(q.unite);
+
+// ── Récolté (T182) ───────────────────────────────────────────────────────────────────────────
+
+/** Une quantité récoltée, en unité de récolte (« 500 grammes » : 0,5 kg) ; `unite` null : un nombre sans unité (« 30 asperges »). */
+export interface RecolteDite {
+  readonly texte: string;
+  readonly valeur: number | null;
+  readonly unite: UniteDictee | null;
+  readonly debut: number;
+  readonly fin: number;
+}
+
+const COMPTEES: readonly (readonly [UniteDictee, string])[] = [['botte', 'bottes?'], ['barquette', 'barquettes?'], ['piece', 'pieces?']];
+
+/** Ce que la phrase dit avoir récolté, dans l'ordre. Un nombre sans unité ne compte que si aucune quantité n'a la sienne. */
+export function recoltesDites(phrase: string): readonly RecolteDite[] {
+  const dite = plate(phrase);
+  const pesees = quantitesDites(phrase).flatMap((q): readonly RecolteDite[] => {
+    const base = enBase(q.valeur ?? 0, q.unite);
+    return base?.grandeur !== 'masse/' ? [] : [{ texte: q.texte, valeur: q.valeur === null ? null : Number((base.n / 1000).toFixed(9)), unite: 'kg', debut: q.debut, fin: q.fin }];
+  });
+  const lire = (motif: string, unite: UniteDictee | null): readonly RecolteDite[] =>
+    [...dite.matchAll(new RegExp(String.raw`(?<![\p{L}\p{N}.,/])(?<n>${NOMBRE})${motif}`, 'gu'))].map((m) => ({ texte: phrase.slice(m.index, m.index + m[0].length), valeur: lireNombre(m.groups?.n ?? ''), unite, debut: m.index, fin: m.index + m[0].length }));
+  const comptees = COMPTEES.flatMap(([unite, mots]) => lire(` (?:${mots})${FIN}`, unite));
+  const dites = [...pesees, ...comptees].sort((a, b) => a.debut - b.debut);
+  return dites.length > 0 ? dites : lire(String.raw`(?= (?:de |d')?\p{L}{4,})(?! (?:${TOUTES}|${COMPTE})${FIN})`, null);
+}
+
+/** « Les 3 rangs de droite », « trois à gauche » : ce nombre est bien celui des rangs, pas celui des kilos. */
+export function nombreDeRangsDit(phrase: string, nombre: number): boolean {
+  const motif = new RegExp(String.raw`(?<![\p{L}\p{N}.,/])(?<n>${NOMBRE}) (?:(?:rangs?|planches?|gouttieres?|premiers?|premieres?|derniers?|dernieres?|autres)${FIN}|(?:de|a|du cote|sur la) (?:la )?(?:droit|gauche))`, 'gu');
+  return [...plate(phrase).matchAll(motif)].some((m) => lireNombre(m.groups?.n ?? '') === nombre);
+}
 
 // ── Planches nommées ─────────────────────────────────────────────────────────────────────────
 

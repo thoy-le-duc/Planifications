@@ -3,7 +3,7 @@ import type { Occupation } from '@planif/core';
 import { periodeOccupation } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
 import { lireCulturesEnPlace, lireProduitsUtilisables, type CultureEnPlace as CultureTraitable, type ProduitUtilisable } from '../aujourdhui/traitement/donnees.ts';
-import { calculerJournee, lireJournee, type Culture, type TacheJour } from '../aujourdhui/calculs.ts';
+import { calculerJournee, lireJournee, lirePerennes, type Culture, type CultureRecoltee, type TacheJour } from '../aujourdhui/calculs.ts';
 import { lireTraitements, type TraitementsDar } from '../aujourdhui/dar.ts';
 import { lirePlantables, type DonneesPlantation } from '../plantation/donnees.ts';
 import { modeDe, objetJson, type Bibliotheque } from '../serie/calculs.ts';
@@ -33,6 +33,8 @@ export interface DonneesDictee {
   readonly series: ReadonlyMap<string, SerieAuPlan>;
   /** Séries et campagnes par emplacement. */
   readonly enPlace: ReadonlyMap<string, readonly CultureEnPlace[]>;
+  /** T182 : les pérennes en place, par jour de récolte, comme au pavé d'Aujourd'hui (campagne ou non) ; null : pas demandées. */
+  readonly perennes: ReadonlyMap<string, readonly CultureRecoltee[]> | null;
   /** Tâches de la semaine et en retard (semainier). */
   readonly taches: readonly TacheJour[];
   readonly traitements: TraitementsDar;
@@ -60,10 +62,13 @@ export async function lirePhyto(porte: PorteDonnees, fermeId: string, jours: rea
   return { cultures: new Map(cultures), produits, archives: archivees.map((a) => a.nom) };
 }
 
+export const lirePerennesDes = async (porte: PorteDonnees, fermeId: string, jours: readonly string[]): Promise<ReadonlyMap<string, readonly CultureRecoltee[]>> => new Map(await Promise.all(jours.map(async (jour) => [jour, await lirePerennes(porte, fermeId, jour)] as const)));
+
 const texte = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
-export async function lireDonnees(porte: PorteDonnees, fermeId: string, aujourdhui: string, jours: readonly string[] = [], avecTerrain: boolean | ReadonlySet<string> = true): Promise<DonneesDictee> {
-  const [bib, lignes, traitements, phyto, terrain] = await Promise.all([lireBibliotheque(porte, fermeId, aujourdhui), lireJournee(porte, fermeId, aujourdhui, new Date()), lireTraitements(porte, fermeId, aujourdhui), lirePhyto(porte, fermeId, jours), avecTerrain === false ? null : lireTerrain(porte, fermeId, aujourdhui, avecTerrain === true ? null : avecTerrain)]);
+/** `recoltes` : les jours des récoltes. */
+export async function lireDonnees(porte: PorteDonnees, fermeId: string, aujourdhui: string, jours: readonly string[] = [], avecTerrain: boolean | ReadonlySet<string> = true, recoltes: readonly string[] = jours): Promise<DonneesDictee> {
+  const [bib, lignes, traitements, phyto, terrain, perennes] = await Promise.all([lireBibliotheque(porte, fermeId, aujourdhui), lireJournee(porte, fermeId, aujourdhui, new Date()), lireTraitements(porte, fermeId, aujourdhui), lirePhyto(porte, fermeId, jours), avecTerrain === false ? null : lireTerrain(porte, fermeId, aujourdhui, avecTerrain === true ? null : avecTerrain), recoltes.length === 0 ? null : lirePerennesDes(porte, fermeId, recoltes)]);
   const plantables = await lirePlantables(porte, fermeId, aujourdhui, bib);
   const journee = calculerJournee(lignes, aujourdhui);
 
@@ -103,5 +108,5 @@ export async function lireDonnees(porte: PorteDonnees, fermeId: string, aujourdh
       }),
     );
   }
-  return { bib, plantables, series, enPlace, taches: journee.taches, traitements, phyto, terrain };
+  return { bib, plantables, series, enPlace, perennes, taches: journee.taches, traitements, phyto, terrain };
 }

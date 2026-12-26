@@ -8,9 +8,9 @@
  */
 import { debutCertain, ecartEnJours, periodeOccupation, type DateCalendaire, type EtapeRealisee, type Id, type Occupation, type QuantiteNotee, type UniteRecolte } from '@planif/core';
 import { noterPlants, type ManqueDensite } from '@planif/core/remplissage';
-import { cleNom, designes, estSaisie, lundiApres, porte, repartir, sorteGroupe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
+import { designes, estSaisie, lundiApres, porte, repartir, sorteGroupe, type ActionProposee, type ProblemeDictee } from '@planif/core/dictee';
 import { dateEnClair, libellePlantee, type GroupePlanches, type PrecisionDatePlantation } from '@planif/core/plantation';
-import { capitale, nomCulture, quantiteAvecUnite, type Culture, type TacheJour } from '../aujourdhui/calculs.ts';
+import { capitale, nomCulture, noteMalgreAlerte, quantiteAvecUnite, type Culture, type CultureRecoltee, type TacheJour } from '../aujourdhui/calculs.ts';
 import { alerteRecolte } from '../aujourdhui/dar.ts';
 import type { Juger, QuestionPosee } from '../aujourdhui/quantite.ts';
 import {
@@ -40,6 +40,7 @@ import type { TexteDensite } from '../serie/ApercuRemplissage.tsx';
 import type { SerieAEcrire } from '../serie/ecritures.ts';
 import type { DonneesDictee, SerieAuPlan } from './lecture.ts';
 import { analyserTraitement, avecTraitementsDictes, dosesDe, recoltePermise, traitementDe, type AnalyseTraitement, type DoseLue, type Repartitions, type TraitementLigne, type TraitementMontre } from './traitement.ts';
+import { convient, especePerenne, memeEspece, porteusesDe, recoltables, recolteDe, type PlancheArrachee, type Recoltable, type RecolteLigne } from './recolte.ts';
 import { analyserTerrain, detailTravail, libelleTache, ressemble, terrainDe, TRAVAUX_CONNUS, type TerrainLigne, type TerrainMontre } from './terrain.ts';
 import type { SaisieEvenement } from '@planif/sync';
 import type { SaisieDuTraitement } from '../aujourdhui/traitement/donnees.ts';
@@ -69,7 +70,8 @@ export interface Ligne {
   /** Culture récoltée, traitée (T143b) ou travail fait, choisi dans la liste. */
   readonly cible: string | null;
   readonly itineraireId: string | null;
-  readonly recolteAcceptee: boolean;
+  /** « Récoltée quand même » : l'alerte acceptée, telle que lue. Une autre culture, un autre jour ou un traitement de plus la redemandent. */
+  readonly recolteAcceptee: string | null;
   /** T162 : « Oui, c'est ça » déjà répondus (`EtonnementLigne.acceptation` : culture, jour, quantité, unité) ; le reste se demande. */
   readonly quantitesVues: readonly string[];
   /** Réponse à « C'est fait ? » ; null tant qu'elle n'est pas donnée. */
@@ -98,6 +100,8 @@ export interface Ligne {
   readonly traitement: TraitementLigne | null;
   /** T143d : les autres saisies, et un travail que le plan ne prévoit pas. */
   readonly terrain: TerrainLigne | null;
+  /** T182 : où se cherche la culture récoltée ; seulement pour 'recolter'. */
+  readonly recolte: RecolteLigne | null;
 }
 
 export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
@@ -113,7 +117,7 @@ export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
   aCorriger: action.type === 'planter' && action.especeId === null && action.annee !== undefined ? action.problemes.filter((p) => p !== 'date_incomprise') : action.problemes,
   cible: null,
   itineraireId: null,
-  recolteAcceptee: false,
+  recolteAcceptee: null,
   quantitesVues: [],
   reponse: null,
   semis: action.semis == null ? null : action.semis === 'place' ? 'semis_direct' : 'plant_maison',
@@ -129,6 +133,7 @@ export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
   plantsAilleurs: null,
   traitement: traitementDe(action),
   terrain: terrainDe(action),
+  recolte: recolteDe(action),
 });
 
 /** T142 : une espèce pérenne plantée est une plantation, pas une série. */
@@ -137,18 +142,42 @@ export const estPlantation = ({ bib }: DonneesDictee, l: Ligne): boolean => l.ac
 /** Culture pas comprise : une pérenne, peut-être ; ses planches sont cherchées aussi parmi les rangs. */
 const peutEtrePerenne = (d: DonneesDictee, l: Ligne): boolean => estPlantation(d, l) || (l.action.type === 'planter' && l.especeId === null);
 
+/** T182 : une pérenne se récolte aussi sur ses rangs. */
+const recoltePerenne = (d: DonneesDictee, l: Ligne): boolean => l.action.type === 'recolter' && especePerenne(d, l.especeId);
+
 /** Où une ligne peut se faire : planches et gouttières, et les rangs pour une pérenne ; arracher (T154) : là où la culture est en terre. */
-export const planchesPossibles = (d: DonneesDictee, l: Ligne): readonly PlancheLue[] => l.action.type === 'arracher' ? d.plantables.planches.filter((p) => porte(p, l)) : (peutEtrePerenne(d, l) ? d.plantables.planches : d.bib.planches).filter((p) => p.proposee);
+export const planchesPossibles = (d: DonneesDictee, l: Ligne): readonly PlancheLue[] => l.action.type === 'arracher' ? d.plantables.planches.filter((p) => porte(p, l)) : (peutEtrePerenne(d, l) || recoltePerenne(d, l) || (l.recolte !== null && l.especeId === null) ? d.plantables.planches : d.bib.planches).filter((p) => p.proposee);
+
+/** Les cases à montrer : pour une pérenne récoltée, là où elle est ce jour-là, et ce qui est coché. */
+export function planchesACocher(d: DonneesDictee, l: Ligne, aujourdhui: string): readonly PlancheLue[] {
+  const possibles = planchesPossibles(d, l);
+  if (!recoltePerenne(d, l)) return possibles;
+  const siennes = porteusesDe(d, l, aujourdhui) ?? new Set<string>();
+  return siennes.size === 0 ? possibles : possibles.filter((p) => siennes.has(p.id) || l.emplacementIds.includes(p.id));
+}
 
 /** Réponses à la question des rangs est-ouest, par zone. */
 export type DroiteVers = ReadonlyMap<string, 'nord' | 'sud'>;
+
+/** T182 : le jour de la récolte compte (« hier », un rang arraché ce matin était encore là). */
+function porteusesDuGroupe(d: DonneesDictee, l: Ligne, aujourdhui: string): { readonly porteuses?: readonly string[] } {
+  const porteuses = recoltePerenne(d, l) ? porteusesDe(d, l, aujourdhui) : undefined;
+  return porteuses === undefined ? {} : { porteuses: [...porteuses] };
+}
+
+/** Les groupes des récoltes de pérennes, recomptés une fois leur jour lu ; les autres lignes intactes. */
+export function recompterRecoltes(d: DonneesDictee, lignes: readonly Ligne[], droiteVers: DroiteVers, aujourdhui: string): readonly Ligne[] {
+  if (!lignes.some((l) => l.groupe !== null && recoltePerenne(d, l))) return lignes;
+  const recomptees = recompter(d, lignes, droiteVers, aujourdhui);
+  return lignes.map((l, i) => (recoltePerenne(d, l) ? (recomptees[i] ?? l) : l));
+}
 
 /**
  * T142 — les planches de chaque ligne recomptées depuis leurs groupes : culture choisie, après « Inverser », la
  * réponse à la question est-ouest ou des planches cochées, « le reste » suit. Même calcul que le serveur.
  */
-export function recompter(d: DonneesDictee, lignes: readonly Ligne[], droiteVers: DroiteVers): readonly Ligne[] {
-  const avecGroupe = lignes.flatMap((l) => (l.groupe === null ? [] : [{ l, zoneId: l.groupe.zoneId, groupe: l.groupe.planches, sorte: sorteGroupe(l.action.type, l.especeId, estPlantation(d, l)), arrachee: { especeId: l.especeId, varieteId: l.varieteId } }]));
+export function recompter(d: DonneesDictee, lignes: readonly Ligne[], droiteVers: DroiteVers, aujourdhui: string): readonly Ligne[] {
+  const avecGroupe = lignes.flatMap((l) => (l.groupe === null ? [] : [{ l, zoneId: l.groupe.zoneId, groupe: l.groupe.planches, sorte: sorteGroupe(l.action.type, l.especeId, estPlantation(d, l) || recoltePerenne(d, l)), arrachee: { especeId: l.especeId, varieteId: l.varieteId }, ...porteusesDuGroupe(d, l, aujourdhui) }]));
   const vides = avecGroupe.filter(({ groupe: g }) => g.sorte === 'liste' && g.ids.length === 0);
   const comptes = avecGroupe.filter((x) => !vides.includes(x));
   const citees = lignes.filter((l) => !avecGroupe.some((x) => x.l === l)).flatMap((l) => l.emplacementIds);
@@ -162,12 +191,12 @@ export function recompter(d: DonneesDictee, lignes: readonly Ligne[], droiteVers
 }
 
 /** Droite devient gauche, et inversement, dans cette zone. */
-export function inverserCotes(d: DonneesDictee, lignes: readonly Ligne[], zoneId: string, droiteVers: DroiteVers): readonly Ligne[] {
+export function inverserCotes(d: DonneesDictee, lignes: readonly Ligne[], zoneId: string, droiteVers: DroiteVers, aujourdhui: string): readonly Ligne[] {
   const inverses = lignes.map((l): Ligne => {
     const g = l.groupe?.planches;
     return l.groupe?.zoneId !== zoneId || g?.sorte !== 'cote' ? l : { ...l, groupe: { zoneId, planches: { ...g, cote: g.cote === 'droite' ? 'gauche' : 'droite' } } };
   });
-  return recompter(d, inverses, droiteVers);
+  return recompter(d, inverses, droiteVers, aujourdhui);
 }
 
 /** L'année dite suit la culture : une pérenne s'en contente, une série ou une récolte demande le jour. */
@@ -182,20 +211,23 @@ function daterSelonCulture(d: DonneesDictee, l: Ligne): Ligne {
  * Une ligne corrigée. Planches cochées à la main : la plantation devient une liste ; culture changée : le
  * groupe et l'année dits se relisent pour elle. « Le reste » de la zone suit.
  */
-export function cocher(d: DonneesDictee, lignes: readonly Ligne[], cle: number, change: Partial<Ligne>, droiteVers: DroiteVers): readonly Ligne[] {
+export function cocher(d: DonneesDictee, lignes: readonly Ligne[], cle: number, change: Partial<Ligne>, droiteVers: DroiteVers, aujourdhui: string): readonly Ligne[] {
   const changees = lignes.map((l): Ligne => {
     if (l.cle !== cle) return l;
     // Un jour choisi remplace l'année dite.
     const suite: Ligne = { ...l, ...change, ...(change.date === undefined ? {} : { precisionDate: change.precisionDate ?? 'jour', anneeDite: change.precisionDate === 'annee' ? Number(change.date.slice(0, 4)) : null }) };
     if (change.especeId !== undefined) return daterSelonCulture(d, suite);
     if (change.emplacementIds === undefined) return suite;
-    if (!peutEtrePerenne(d, suite)) return { ...suite, planchesEnCause: [], groupe: null };
+    // T182 : des planches cochées, ou plus aucune : ce n'est plus « toute la culture ».
+    const recolte = suite.recolte === null ? null : { ...suite.recolte, lieu: 'planches' as const };
+    if (!peutEtrePerenne(d, suite)) return { ...suite, recolte, planchesEnCause: [], groupe: null };
     const zoneId = d.plantables.planches.find((p) => p.id === suite.emplacementIds[0])?.zoneId;
     return { ...suite, planchesEnCause: [], groupe: zoneId === undefined ? null : { zoneId, planches: { sorte: 'liste', ids: suite.emplacementIds } } };
   });
   // Arracher (T154) : « les 7 de gauche » se compte parmi les planches de cette variété.
   const varieteArrachee = change.varieteId !== undefined && lignes.some((l) => l.cle === cle && l.action.type === 'arracher');
-  return change.emplacementIds === undefined && change.especeId === undefined && !varieteArrachee ? changees : recompter(d, changees, droiteVers);
+  if (change.emplacementIds !== undefined || change.especeId !== undefined || varieteArrachee) return recompter(d, changees, droiteVers, aujourdhui);
+  return change.date === undefined ? changees : recompterRecoltes(d, changees, droiteVers, aujourdhui);
 }
 
 export type Ecriture =
@@ -204,7 +236,7 @@ export type Ecriture =
   /** T154 : une demande par plantation touchée. */
   | { readonly sorte: 'arrachage'; readonly arrachages: readonly DemandeArrachage[] }
   | { readonly sorte: 'fait'; readonly culture: Culture; readonly etape: EtapeRealisee }
-  | { readonly sorte: 'recolte'; readonly culture: Culture; readonly quantite: number; readonly unite: UniteRecolte; readonly note: string | null }
+  | { readonly sorte: 'recolte'; readonly culture: CultureRecoltee; readonly quantite: number; readonly unite: UniteRecolte; readonly note: string | null }
   | { readonly sorte: 'travail'; readonly tache: TacheJour }
   /** T143b ; `jour` : aujourd'hui, le registre refuse une date à venir. */
   | { readonly sorte: 'traitement'; readonly saisie: SaisieDuTraitement; readonly jour: string }
@@ -219,7 +251,7 @@ export interface Choix {
 /** T162 : de quoi lire la référence d'une quantité (`lireQuantite`). */
 export interface ReferenceDemandee {
   readonly cle: string;
-  readonly culture: Culture;
+  readonly culture: CultureRecoltee;
   readonly date: string;
 }
 
@@ -247,6 +279,10 @@ export interface Analyse {
   readonly cibles: readonly Choix[];
   /** Ce que « Valider » écrira ; [] si rien n'est à écrire. */
   readonly ecritures: readonly Ecriture[];
+  /** T182 : les planches d'une récolte de pérenne, telles qu'elles s'écriront. */
+  readonly planches?: readonly string[] | undefined;
+  /** L'alerte d'une récolte sous délai, à accepter telle quelle. */
+  readonly interdite?: string | undefined;
   /** T162 : la culture d'une ligne de récolte, à lire pour juger sa quantité. */
   readonly recolte?: ReferenceDemandee;
   /** T162 : la quantité étonne ; « Oui, c'est ça » tant qu'elle n'est pas acceptée. */
@@ -295,8 +331,6 @@ export const jourMois = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7
 const ECART_PREVU_MAX = 56;
 /** Une étape déjà notée à moins d'une semaine : la même, redite. */
 const ECART_REDITE_MAX = 7;
-/** Récolte ou travail d'une culture dont la fin prévue est passée depuis peu. */
-const APRES_FIN_MAX = 60;
 
 const uniques = <T>(l: readonly T[]): T[] => [...new Set(l)];
 
@@ -313,7 +347,7 @@ export function lieuEnClair(planches: readonly Pick<PlancheLue, 'code' | 'nomZon
 const LIEUX_SEMIS: Readonly<Record<ModeSemis, string>> = { semis_direct: ' en place', plant_maison: ' en pépinière' };
 
 /** Codes des planches d'une ligne : « P3, P4 ». */
-export const lieuCourt = ({ bib }: DonneesDictee, l: Ligne): string => bib.planches.filter((p) => l.emplacementIds.includes(p.id)).map((p) => p.code).join(', ');
+export const lieuCourt = ({ plantables }: DonneesDictee, l: Ligne, a?: Analyse): string => plantables.planches.filter((p) => (a?.planches ?? l.emplacementIds).includes(p.id)).map((p) => p.code).join(', ');
 
 const VERBES_TERRAIN = { irriguer: 'arrosé', fertiliser: 'apporté', abri: 'noté', observer: 'vu' } as const;
 
@@ -349,6 +383,8 @@ export interface ContexteAnalyse {
   readonly quantites?: ReadonlyMap<string, Juger> | undefined;
   /** T162 : quantités que les lignes précédentes noteront déjà, par culture (posé par `analyserTout`). */
   readonly dites?: ReadonlyMap<string, readonly QuantiteNotee[]>;
+  /** T182 : les planches que la même phrase arrache (posé par `analyserTout`). */
+  readonly arrachees?: readonly PlancheArrachee[];
 }
 
 /** Après toute date : une plantation pérenne ne libère pas sa planche. */
@@ -392,6 +428,9 @@ interface Partie {
   readonly titre?: string;
   readonly recolte?: ReferenceDemandee;
   readonly etonnement?: EtonnementLigne | undefined;
+  /** T182 : une pérenne, là où elle se récolte ; [] tant qu'elle est à choisir. */
+  readonly perenne?: Recoltable['emplacements'] | undefined;
+  readonly interdite?: string | undefined;
   /** Semis : son mode, ou `true` tant qu'il n'est pas choisi ; null pour une plantation. */
   readonly semis?: ModeSemis | true | null;
   readonly modesSemis?: readonly ModeSemis[];
@@ -406,9 +445,6 @@ function choixCulture({ bib }: DonneesDictee, l: Ligne): ChoixCulture | null {
   const v = bib.varietes.find((x) => x.id === l.varieteId && x.especeId === e.id);
   return { especeId: e.id, varieteId: v?.id ?? null, nomEspece: e.nom, nomVariete: v?.nom ?? null };
 }
-
-/** T154 : la même espèce, ou une autre du même nom (ferme et bibliothèque) : le serveur n'en retient qu'une. */
-const memeEspece = (c: Culture, especeId: string, nom: string): boolean => c.especeId === especeId || (nom !== '' && cleNom(c.espece) === cleNom(nom));
 
 // ── Planter, semer ───────────────────────────────────────────────────────────────────────────
 
@@ -626,27 +662,52 @@ function lireDensite(t: TexteDensite): DensiteSaisie {
 
 // ── Récolter ─────────────────────────────────────────────────────────────────────────────────
 
-const convient = (d: DonneesDictee, c: Culture, l: Ligne): boolean => (l.especeId === null || memeEspece(c, l.especeId, d.bib.especes.find((e) => e.id === l.especeId)?.nom ?? '')) && (l.varieteId === null || c.varieteId === null || c.varieteId === l.varieteId);
+/** « Asperge (A-01, A-02) » ; deux fois la même culture sur les mêmes planches : l'année de plantation en plus. */
+function choixRecoltes(d: DonneesDictee, trouvees: readonly Recoltable[]): readonly Choix[] {
+  const nom = ({ culture, emplacements }: Recoltable): string => `${nomCulture(culture)}${emplacements.length === 0 ? '' : ` (${emplacements.map((e) => e.code).join(', ')})`}`;
+  const noms = trouvees.map(nom);
+  return trouvees
+    .map((x) => {
+      const libelle = nom(x);
+      const plantee = noms.filter((n) => n === libelle).length < 2 ? undefined : d.plantables.planches.flatMap((p) => p.enTerre).find((p) => p.plantationId === x.culture.plantationId);
+      return { cle: x.culture.cibleId, libelle: plantee === undefined ? libelle : `${libelle}, ${libellePlantee(plantee.datePlantation, plantee.precisionDate)}` };
+    })
+    .sort((a, b) => comparerNoms(a.libelle, b.libelle));
+}
 
-function recolter({ d, quantites, dites: avant }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
-  if (planches.length === 0) return { problemes: [], ecritures: [] };
-  // Sur chaque planche, la dernière culture mise en place avant la récolte.
-  const trouvees = new Map<string, Culture>();
-  for (const p of planches) {
-    const possibles = (d.enPlace.get(p.id) ?? []).filter((c) => convient(d, c.culture, l) && c.du <= l.date && (c.au === null || ecart(c.au, l.date) <= APRES_FIN_MAX));
-    const [derniere] = possibles.sort((a, b) => (a.du < b.du ? 1 : -1));
-    if (derniere !== undefined) trouvees.set(derniere.culture.cibleId, derniere.culture);
+function recolter({ d, aujourdhui, quantites, dites: avant, arrachees }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
+  const lues = recoltables(d, l, aujourdhui, arrachees);
+  if (lues.enLecture) return { problemes: ['cultures_en_lecture'], ecritures: [] };
+  const perenne = lues.perennes.length > 0;
+  if (planches.length === 0 && !perenne) return { problemes: [], ecritures: [] };
+  const trouvees = [...lues.perennes, ...lues.series];
+  const cibles = choixRecoltes(d, trouvees);
+  // T182 : l'assistant avait rendu un lieu que la phrase ne dit pas ; même seule, la culture se choisit.
+  const aChoisir = trouvees.length > 1 || l.recolte?.lieu === 'a_choisir';
+  const choisie = aChoisir ? trouvees.find((x) => x.culture.cibleId === l.cible) : trouvees[0];
+  const messages: string[] = lues.arrachees.length === 0 ? [] : [`Arraché avant ce jour, dans la même phrase : ${lues.arrachees.join(', ')}. Pas compté.`];
+  const problemes: ProblemeLigne[] = [];
+  if (perenne && l.recolte?.lieu === 'planches') {
+    // Une planche nommée qui n'en porte pas ne se tait pas.
+    const vides = planches.filter((p) => !trouvees.some((x) => x.emplacements.some((e) => e.id === p.id))).map((p) => p.code);
+    if (vides.length > 0) {
+      problemes.push('culture_introuvable');
+      messages.push(`Rien à récolter sur ${vides.join(', ')} ce jour-là : décochez ${vides.length === 1 ? 'cette case' : 'ces cases'}.`);
+    }
   }
-  const cibles = [...trouvees.values()].map((c) => ({ cle: c.cibleId, libelle: `${nomCulture(c)} (${c.emplacements.map((e) => e.code).join(', ')})` })).sort((a, b) => comparerNoms(a.libelle, b.libelle));
-  const entiere = trouvees.size === 1 ? [...trouvees.values()][0] : trouvees.get(l.cible ?? '');
-  if (entiere === undefined) return { problemes: [trouvees.size === 0 ? 'culture_introuvable' : 'culture_a_choisir'], cibles, ecritures: [] };
+  if (choisie === undefined) return { problemes: [...problemes, trouvees.length === 0 ? 'culture_introuvable' : 'culture_a_choisir'], messages, cibles, ecritures: [], ...(perenne ? { perenne: [] } : {}) };
   // Seules les planches dites sont notées récoltées (et jugées pour le délai avant récolte).
-  const dites = new Set(planches.map((p) => p.id));
-  const culture = { ...entiere, emplacements: entiere.emplacements.filter((e) => dites.has(e.id)) };
-  // La voix ne vise qu'une série ou une campagne : sa référence ne dépend ni du jour ni des planches dites ; la question reste posée quand on les change.
-  const reference: ReferenceDemandee = { cle: culture.cibleId, culture, date: l.date };
+  const culture: CultureRecoltee = { ...choisie.culture, emplacements: choisie.emplacements };
+  if (perenne && l.recolte?.lieu === 'planches') {
+    const autres = planches.filter((p) => !culture.emplacements.some((e) => e.id === p.id) && trouvees.some((x) => x.emplacements.some((e) => e.id === p.id))).map((p) => p.code);
+    if (autres.length > 0) messages.push(`${autres.join(', ')} : une autre culture, pas comptée ici.`);
+  }
+  if (l.varieteId !== null && culture.varieteId === null && culture.cible?.sorte !== 'serie') messages.push('Variété pas notée sur cette plantation : la récolte se note sans elle.');
+  // La référence d'une série ou d'une campagne ne dépend ni du jour ni des planches dites ; celle d'une pérenne sans campagne, si.
+  const reference: ReferenceDemandee = { cle: culture.cible === null ? `${culture.cibleId}:${l.date}:${culture.emplacements.map((e) => e.id).join()}` : culture.cibleId, culture, date: l.date };
   const interdite = alerteRecolte(d.traitements, culture.emplacements, l.date, culture.cibleId);
   const unite = l.unite ?? culture.unite;
+  const uniteADire = l.recolte?.uniteADire === true && l.unite === null;
   // T162 : la question s'ajoute ; la quantité dite et son unité ne changent pas.
   const posee = l.quantite === null ? null : (quantites?.get(reference.cle)?.(l.quantite, unite, avant?.get(culture.cibleId)) ?? null);
   const acceptation = `${culture.cibleId}:${l.date}:${String(l.quantite)}:${unite}`;
@@ -654,12 +715,19 @@ function recolter({ d, quantites, dites: avant }: ContexteAnalyse, l: Ligne, pla
   return {
     recolte: reference,
     etonnement,
-    titre: l.quantite === null ? nomCulture(culture) : `${nomCulture(culture)} : ${quantiteAvecUnite(l.quantite, unite)}`,
-    cibles: trouvees.size > 1 ? cibles : [],
+    titre: l.quantite === null ? nomCulture(culture) : `${nomCulture(culture)} : ${uniteADire ? String(l.quantite).replace('.', ',') : quantiteAvecUnite(l.quantite, unite)}`,
+    cibles: aChoisir ? cibles : [],
     // Le délai avant récolte d'abord.
-    problemes: [...(interdite !== null && !l.recolteAcceptee ? ['recolte_interdite' as const] : []), ...(etonnement === undefined ? [] : ['quantite_etonnante' as const])],
-    messages: interdite === null ? [] : [interdite],
-    ecritures: l.quantite === null ? [] : [{ sorte: 'recolte', culture, quantite: l.quantite, unite, note: interdite }],
+    problemes: [
+      ...problemes,
+      ...(interdite !== null && l.recolteAcceptee !== interdite ? ['recolte_interdite' as const] : []),
+      ...(uniteADire && l.quantite !== null ? ['unite_manquante' as const] : []),
+      ...(etonnement === undefined ? [] : ['quantite_etonnante' as const]),
+    ],
+    messages: interdite === null ? messages : [interdite, ...messages],
+    ...(interdite === null ? {} : { interdite }),
+    ...(perenne ? { perenne: culture.emplacements } : {}),
+    ecritures: l.quantite === null ? [] : [{ sorte: 'recolte', culture, quantite: l.quantite, unite, note: interdite === null ? null : noteMalgreAlerte(interdite) }],
   };
 }
 
@@ -910,6 +978,8 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
   const enPlace = l.action.type === 'planter' || l.action.type === 'semer';
   // Un traitement est analysé à part, avec toute la phrase (`analyserTout`).
   const partie = PARTIES[l.action.type === 'planter' || l.action.type === 'semer' || l.action.type === 'recolter' ? l.action.type : 'fait'](ctx, l, planches, reservees, etat);
+  // T182 : la culture dit le lieu ; sinon la planche se demande.
+  if (partie.perenne !== undefined && (l.recolte?.lieu === 'partout' || l.recolte?.lieu === 'a_choisir')) problemes.splice(0, problemes.length, ...problemes.filter((p) => !PROBLEMES_LIEU.has(p)));
   problemes.push(...partie.problemes);
   // Le jour d'abord, puis « C'est fait ? ».
   if (!enPlace && l.date > ctx.aujourdhui) problemes.push('date_future');
@@ -918,24 +988,26 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
     if (etat === 'a_dire') problemes.push('fait_a_preciser');
     else if (!enPlace && etat === 'a_venir') problemes.push('pas_encore_fait');
   }
-  // La culture non dite se lit sur la planche quand il n'y en a qu'une.
-  const trouvee = l.action.type === 'recolter' && partie.ecritures.length > 0;
+  // La culture non dite se lit sur la planche quand il n'y en a qu'une ; une pérenne se demande (T182).
+  const trouvee = l.action.type === 'recolter' && partie.perenne === undefined && partie.ecritures.length > 0;
   const restants = uniques(problemes).filter((p) => !(trouvee && p === 'culture_manquante'));
   const culture = choixCulture(ctx.d, l);
   return {
     titre: partie.titre ?? (culture === null ? (l.action.dit.variete ?? l.action.dit.espece ?? 'Culture à choisir') : libelleCulture(culture)),
     quand: quandEnClair(l, ctx.aujourdhui, etat, partie.semis ?? null),
-    lieu: planches.length === 0 ? (l.action.dit.zone ?? 'Planche à choisir') : lieuEnClair(planches),
+    lieu: partie.perenne !== undefined && partie.perenne.length > 0 ? lieuPlantation(partie.perenne.map((e) => ({ code: e.code, nomZone: e.zone, sorte: ctx.d.plantables.planches.find((p) => p.id === e.id)?.sorte ?? 'planche' }))) : planches.length === 0 ? (l.action.dit.zone ?? (partie.perenne === undefined ? 'Planche à choisir' : 'Culture à choisir')) : lieuEnClair(planches),
     plantation: null,
     problemes: restants,
     alertes: uniques(partie.alertes ?? []),
-    messages: uniques([...(partie.messages ?? []), ...(l.action.jourPasDit === true && l.date === l.action.date ? ['Jour pas dit dans la phrase : vérifiez-le.'] : []), ...nombreAutre(l), ...motsNonNotes(l), ...planchesNommees(ctx.d, l)]),
+    messages: uniques([...(l.recolte === null || l.recolte.pasDit.length === 0 ? [] : [`L’assistant l’a ajouté, la phrase ne le dit pas : ${l.recolte.pasDit.join(' ; ')}. Pas retenu.`]), ...(partie.messages ?? []), ...(l.action.jourPasDit === true && l.date === l.action.date ? ['Jour pas dit dans la phrase : vérifiez-le.'] : []), ...nombreAutre(l), ...motsNonNotes(l), ...planchesNommees(ctx.d, l)]),
     semaineLibre: partie.semaineLibre ?? null,
     itineraires: partie.itineraires ?? [],
     itineraireId: partie.itineraireId ?? null,
     modesSemis: partie.modesSemis ?? [],
     cibles: partie.cibles ?? [],
     ...(partie.recolte === undefined ? {} : { recolte: partie.recolte, etonnement: partie.etonnement }),
+    ...(partie.perenne === undefined ? {} : { planches: partie.perenne.map((e) => e.id) }),
+    ...(partie.interdite === undefined ? {} : { interdite: partie.interdite }),
     remplissage: partie.remplissage,
     manqueDensite: partie.manqueDensite,
     aRepartir: partie.aRepartir,
@@ -981,7 +1053,9 @@ export function analyserTout(ctx: ContexteAnalyse, lignes: readonly Ligne[]): re
   const lus = lignes.flatMap((l) => (l.action.type === 'traiter' ? [[l, analyserTraitement(ctx, l, lignes, doses)] as const] : []));
   const connus = lus.length === 0 ? ctx.d.traitements : avecTraitementsDictes(ctx.d.traitements, lus.flatMap(([, t]) => t.delai ?? []));
   const traitees = new Map(lus.map(([l, t]) => [l, traiter(ctx, l, t, connus)]));
-  const suite: ContexteAnalyse = { ...ctx, dites: recoltees, ...(lus.length === 0 ? {} : { d: { ...ctx.d, traitements: connus } }) };
+  // T182 : « arraché le rang 1 hier, récolté ce matin » : ce rang n'y était plus.
+  const arrachees = lignes.flatMap((l) => (l.action.type !== 'arracher' ? [] : analyserArrachage(ctx, l).ecritures.flatMap((e) => (e.sorte !== 'arrachage' ? [] : e.arrachages.flatMap((a) => a.emplacementIds.map((emplacementId) => ({ plantationId: a.plantationId, emplacementId, date: a.date })))))));
+  const suite: ContexteAnalyse = { ...ctx, dites: recoltees, arrachees, ...(lus.length === 0 ? {} : { d: { ...ctx.d, traitements: connus } }) };
   return lignes.map((l, i) => {
     const a = traitees.get(l) ?? (l.terrain !== null ? saisir(suite, l, l.terrain, doses) : null) ?? analyser(suite, l, reservees);
     const faits = a.ecritures.flatMap((e) => cleDuFait(e, l.date));
