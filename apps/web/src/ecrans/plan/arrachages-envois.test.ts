@@ -67,9 +67,9 @@ const statut = () => base.lireDirect<{ statut: string }>('SELECT statut FROM ser
 const enPlace = () => base.lireDirect<{ n: number }>('SELECT count(*) AS n FROM occupation WHERE supprime_le IS NULL')[0]?.n;
 const jamais = (p: PorteDonnees) => arracherEnsemble(p, FERME, JOUR, [], [SERIE_LAITUE]);
 const planter = (p: PorteDonnees) =>
-  p.saisirEvenement({ type: 'realise', date: '2027-04-05', source: 'tap', culture: { sorte: 'serie', serieId: SERIE_LAITUE }, emplacementIds: PLANCHES.slice(0, 1), note: null, photos: [], remplaceEvenement: null, detail: { etape: 'plantation', quantiteReelle: null } } as unknown as SaisieEvenement);
+  p.saisirEvenement({ type: 'realise', date: '2027-04-05', source: 'tap', culture: { sorte: 'serie', serieId: SERIE_LAITUE }, emplacementIds: [], note: null, photos: [], remplaceEvenement: null, detail: { etape: 'plantation', quantiteReelle: null } } as unknown as SaisieEvenement);
 
-it('T174 : prouvée par un seul traitement, notée arrachée puis annulée : ses dates réelles reviennent vides, comme avant', async () => {
+it('T174 : avec un seul traitement noté, notée arrachée puis annulée : ses dates réelles reviennent vides, comme avant', async () => {
   const dates = () => base.lireDirect('SELECT DISTINCT reel_du, reel_au FROM occupation WHERE supprime_le IS NULL');
   await porte().saisirEvenement({ type: 'traitement', date: '2027-05-03', source: 'tap', culture: { sorte: 'serie', serieId: SERIE_LAITUE }, emplacementIds: PLANCHES.slice(0, 2), note: null, photos: [], remplaceEvenement: null, detail: {} } as unknown as SaisieEvenement);
   expect(dates()).toEqual([{ reel_du: null, reel_au: null }]);
@@ -147,7 +147,7 @@ describe('T174 : « Jamais plantée » sur 600 planches', () => {
 
 describe('T174 : « Rétablir la culture » sur 600 planches', () => {
   const retiree = async () => {
-    const r = (await lireRetirees(porte(), FERME))[0];
+    const r = (await lireRetirees(porte(), FERME, JOUR))[0];
     if (r === undefined) throw new Error('rien de signalé');
     return r;
   };
@@ -167,7 +167,7 @@ describe('T174 : « Rétablir la culture » sur 600 planches', () => {
     expect(Math.max(...partis)).toBeLessThanOrEqual(500);
     expect([statut(), enPlace()]).toEqual(['prevue', N]);
     expect(base.lireDirect<{ n: number }>(`SELECT count(*) AS n FROM occupation WHERE reel_du = '2027-04-05'`)[0]?.n).toBe(N);
-    expect(await lireRetirees(porte(), FERME)).toEqual([]);
+    expect(await lireRetirees(porte(), FERME, JOUR)).toEqual([]);
     const retour = await envois(async () => {
       expect(await annuler?.()).toBeNull();
     });

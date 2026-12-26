@@ -23,10 +23,11 @@ import { preparerAbandon, verifierJamaisPlantees } from '../serie/ecritures.ts';
 import { annulerArrachage } from './arrachage-serie.ts';
 import { arracherEnsemble, gesteGarde, type ArrachageDemande } from './arrachages.ts';
 import { chargerPlan, type Plan } from './calculs.ts';
-import { CulturesFinies } from './CulturesFinies.tsx';
+import { CulturesFinies, noteDuGeste } from './CulturesFinies.tsx';
 import { EcranPlan } from './EcranPlan.tsx';
 import { culturesFinies } from './finies.ts';
 import { jamaisPlantee, rangerDejaNotees, trierFinies } from './finies-journal.ts';
+import { lireRetirees, retablirCulture } from './retirees.ts';
 
 const [P1, P2, P3] = [EMPLACEMENT.t2p01, EMPLACEMENT.t2p02, EMPLACEMENT.t2p03];
 const JOUR = '2027-06-20';
@@ -267,44 +268,67 @@ const IRRIGATION = { type: 'irrigation', detail: { secteurIrrigationId: '0192f0c
 const intervention = (categorie: string, plus: object): Detail => ({ type: 'intervention', detail: { type: 'Travail', categorie, outil: null, occurrenceVisee: null, ...plus } }) as unknown as Detail;
 const ENGRAIS = intervention('fertilisation', { produit: 'Orgamine', quantite: { valeur: 2, unite: 'kg' } });
 
-describe('T174 point 4 : ce qui prouve qu’une culture a été plantée', () => {
+/**
+ * Point 4, règle revue à la relecture du 26 décembre : un traitement, une irrigation ou un engrais se notent aussi avant de
+ * planter (pépinière, préparation). C'est un indice, dit sur la ligne, jamais une preuve : les tests d'avant les comptaient
+ * comme preuves, et l'appli écrivait de fausses dates de plantation et d'arrachage.
+ */
+describe('T174 point 4 : un traitement, une irrigation ou un engrais sont un indice, pas une preuve', () => {
   const tri = async () => {
     const t = await trierFinies(porte(), FERME, JOUR, await finies());
-    return { plantees: t.plantees.map((f) => f.serieId), jamais: t.jamais.map((f) => f.serieId) };
+    return { plantees: t.plantees.map((f) => f.serieId), jamais: t.jamais.map((f) => [f.serieId, f.indice?.phrase ?? null]) };
   };
-  const preuves = [['un traitement', TRAITEMENT], ['une irrigation', IRRIGATION], ['un apport d’engrais', ENGRAIS]] as const;
+  const indices = [
+    ['traitement', TRAITEMENT, 'Un traitement est noté le 3 mai'],
+    ['irrigation', IRRIGATION, 'Une irrigation est notée le 3 mai'],
+    ['engrais', ENGRAIS, 'Un engrais est noté le 3 mai'],
+  ] as const;
 
-  it.each(preuves)('%s noté sur la culture : elle est plantée, plus de « rien ne dit qu’elle a été plantée »', async (_, quoi) => {
+  it.each(indices)('%s noté sur la culture : jamais cochée d’avance, dit sur sa ligne, le plus récent', async (_, quoi, phrase) => {
+    await noter(quoi, SERIE_LAITUE, [P1], '2027-03-20');
     await noter(quoi, SERIE_LAITUE, [P2], '2027-05-03');
-    expect(await tri()).toEqual({ plantees: [SERIE_LAITUE], jamais: [] });
-    expect(await jamaisPlantee(porte(), FERME, SERIE_LAITUE, P1), 'sur toute la série').toBe(false);
+    expect(await tri()).toEqual({ plantees: [], jamais: [[SERIE_LAITUE, phrase]] });
+    expect(await jamaisPlantee(porte(), FERME, SERIE_LAITUE, P1), 'la question se pose encore').toBe(true);
   });
 
-  it.each(preuves)('%s annulé ne compte pas', async (_, quoi) => {
+  it.each(indices)('%s annulé : plus rien à en dire', async (_, quoi) => {
     const id = await noter(quoi, SERIE_LAITUE, [P1, P2], '2027-05-03');
     await porte().saisirEvenement(saisie(quoi, SERIE_LAITUE, [P1, P2], '2027-05-03', { sorte: 'annulation', evenementId: id as Id<'Evenement'> }));
-    expect(await tri()).toEqual({ plantees: [], jamais: [SERIE_LAITUE] });
+    expect(await tri()).toEqual({ plantees: [], jamais: [[SERIE_LAITUE, null]] });
   });
 
-  it('ni celui d’une autre culture sur la même planche, ni celui d’une autre ferme', async () => {
+  it('ni celui d’une autre culture sur la même planche, ni celui d’une autre ferme, ni un travail du sol ou un amendement', async () => {
     await chou();
     await noter(TRAITEMENT, CHOU, [P1, P2, P3], '2027-05-03');
     arriver(IRRIGATION, SERIE_LAITUE, [P1, P2], '2027-05-03', AUTRE_FERME);
-    expect((await tri()).jamais).toEqual([SERIE_LAITUE]);
-    expect(await jamaisPlantee(porte(), FERME, SERIE_LAITUE, P1)).toBe(true);
-    expect((await tri()).plantees).toEqual([CHOU]);
-  });
-
-  it('un travail du sol ou un amendement, faits avant de planter, ne prouvent rien', async () => {
     await noter(intervention('travail_sol', {}), SERIE_LAITUE, [P1, P2], '2027-03-20');
     await noter(intervention('amendement', { produit: 'Compost', quantite: { valeur: 100, unite: 'kg' } }), SERIE_LAITUE, [P1, P2], '2027-03-20');
-    expect(await tri()).toEqual({ plantees: [], jamais: [SERIE_LAITUE] });
+    expect(Object.fromEntries((await tri()).jamais)).toEqual({ [SERIE_LAITUE]: null, [CHOU]: 'Un traitement est noté le 3 mai' });
   });
 
-  it('un traitement noté entre la question et la réponse « Jamais plantée » : rien n’est retiré', async () => {
+  it('une plantation notée, elle, prouve : cochée ; et arrivée entre la question et la réponse, rien n’est retiré', async () => {
     await noter(TRAITEMENT, SERIE_LAITUE, [P1, P2], '2027-05-03');
+    await porte().ecrireEnsemble([], verifierJamaisPlantees(FERME, [SERIE_LAITUE]));
+    await noter(PLANTATION, SERIE_LAITUE, [P1, P2]);
+    expect((await tri()).plantees).toEqual([SERIE_LAITUE]);
     await expect(porte().ecrireEnsemble([], verifierJamaisPlantees(FERME, [SERIE_LAITUE]))).rejects.toThrow();
   });
+
+  it('dans la liste : la phrase, les deux réponses ; « Jamais plantée » retire la culture, garde le traitement, et rien ne propose de la rétablir', async () => {
+    await noter(TRAITEMENT, SERIE_LAITUE, [P1, P2], '2027-05-03');
+    await liste();
+    await attendre(() => q('[data-testid="jamais-plantee"]') !== null, 'liste');
+    const ligne = q('[data-testid="jamais-plantee"]');
+    expect(ligne?.textContent).toContain('Un traitement est noté le 3 mai');
+    expect(ligne?.textContent).not.toContain('Rien ne dit');
+    expect(ligne?.querySelectorAll('[aria-pressed="true"]')).toHaveLength(0);
+    expect(bouton('Plantée, arrachée depuis')).toBeDefined();
+    toucher(bouton('Jamais plantée'));
+    toucher(bouton('Retirer 1 culture'));
+    await attendre(() => b.base.lireDirect<{ statut: string }>('SELECT statut FROM serie WHERE id = ?', [SERIE_LAITUE])[0]?.statut === 'abandonnee', 'retirée');
+    expect(b.base.lireDirect('SELECT remplace_sorte FROM evenement WHERE serie_id = ?', [SERIE_LAITUE])).toEqual([{ remplace_sorte: null }]);
+    expect(await lireRetirees(porte(), FERME, JOUR)).toEqual([]);
+  }, 30_000);
 });
 
 describe('T174 point 5 : jamais plus de 500 écritures dans un envoi', () => {
@@ -383,4 +407,90 @@ describe('T174 point 5 : jamais plus de 500 écritures dans un envoi', () => {
     expect(rangees()).toBe(0);
     expect(Math.max(...envois)).toBeLessThanOrEqual(500);
   }, 60_000);
+});
+
+describe('T174, relecture : déjà retirée ailleurs, annulation incomplète', () => {
+  const statut = (id: string) => b.base.lireDirect<{ statut: string }>('SELECT statut FROM serie WHERE id = ?', [id])[0]?.statut;
+  const enTerre = (id: string) => b.base.lireDirect<{ emplacement_id: string }>('SELECT emplacement_id FROM occupation WHERE serie_id = ? AND supprime_le IS NULL ORDER BY emplacement_id', [id]).map((o) => o.emplacement_id);
+
+  it('« Jamais plantée » sur une culture déjà retirée par l’autre téléphone : dit, et le geste d’avant s’annule encore', async () => {
+    await chou();
+    await arracherEnsemble(porte(), FERME, JOUR, [], [CHOU]);
+    const abandon = await preparerAbandon({ porte: porte(), fermeId: FERME, maintenant: () => new Date(`${JOUR}T06:00:00Z`) }, SERIE_LAITUE);
+    for (const o of abandon?.ordres ?? []) b.base.recevoir(o.sql, o.parametres);
+    const fait = await arracherEnsemble(porte(), FERME, JOUR, [], [SERIE_LAITUE]);
+    expect([fait.retirees, fait.dejaRetirees]).toEqual([0, 1]);
+    expect(noteDuGeste(fait)?.titre).toBe('Déjà retirée du plan');
+    expect(await fait.annuler()).toBeNull();
+    expect(statut(SERIE_LAITUE), 'le retrait de l’autre téléphone reste').toBe('abandonnee');
+    const garde = await gesteGarde(porte(), FERME, JOUR);
+    expect(garde?.retirees).toBe(1);
+    expect(await garde?.annuler()).toBeNull();
+    expect([statut(CHOU), statut(SERIE_LAITUE)]).toEqual(['prevue', 'abandonnee']);
+  });
+
+  it('un geste qui échoue sans rien écrire ne fait pas oublier le précédent', async () => {
+    await chou();
+    await arracherEnsemble(porte(), FERME, JOUR, [], [CHOU]);
+    const muette: BaseLocale = { getAll: (sql, p) => b.base.getAll(sql, p), execute: (sql, p) => b.base.execute(sql, p), writeTransaction: () => Promise.reject(new Error('disque plein')), onChange: (g, o) => b.base.onChange(g, o) };
+    await expect(arracherEnsemble(porte(muette), FERME, JOUR, [], [SERIE_LAITUE])).rejects.toThrow('disque plein');
+    expect((await gesteGarde(porte(), FERME, JOUR))?.retirees).toBe(1);
+  });
+
+  it('annulation partielle : une planche changée ailleurs ne revient pas ; plus de bouton, donc plus de promesse', async () => {
+    await arracherEnsemble(porte(), FERME, JOUR, [], [SERIE_LAITUE]);
+    b.base.recevoir(`UPDATE occupation SET supprime_le = '2027-06-20T09:30:00.000Z' WHERE id = ?`, [OCC_P1]);
+    await liste();
+    await attendre(() => bouton('Annuler ce geste') !== undefined, 'geste gardé');
+    toucher(bouton('Annuler ce geste'));
+    await attendre(() => conteneur.textContent.includes('modifié entre-temps') && bouton('Annuler ce geste') === undefined, 'dit, sans bouton');
+    expect(conteneur.textContent).not.toContain('annulable ici');
+    expect(enTerre(SERIE_LAITUE)).toEqual([P2]);
+  }, 30_000);
+});
+
+describe('T174, relecture : « Rétablir la culture »', () => {
+  const retirer = () => arracherEnsemble(porte(), FERME, JOUR, [], [SERIE_LAITUE]);
+  const lue = async () => {
+    const r = (await lireRetirees(porte(), FERME, JOUR))[0];
+    if (r === undefined) throw new Error('rien de signalé');
+    return r;
+  };
+  const enTerre = () => b.base.lireDirect<{ emplacement_id: string }>('SELECT emplacement_id FROM occupation WHERE serie_id = ? AND supprime_le IS NULL ORDER BY emplacement_id', [SERIE_LAITUE]).map((o) => o.emplacement_id);
+
+  it('les planches de la plantation notée reviennent, quelle que soit l’heure du retrait des autres', async () => {
+    await retirer();
+    // Un collègue retire T2-P02 hors ligne, après l'abandon ; la série porte son heure.
+    b.base.recevoir(`UPDATE occupation SET supprime_le = '2027-06-20T10:00:00.000Z' WHERE id = ?`, [OCCUPATION_LAITUE]);
+    b.base.recevoir(`UPDATE serie SET modifie_le = '2027-06-20T10:00:00.000Z' WHERE id = ?`, [SERIE_LAITUE]);
+    arriver(PLANTATION, SERIE_LAITUE, [P1]);
+    const r = await lue();
+    expect([r.reviennent, r.restent]).toEqual([['T2-P01'], ['T2-P02']]);
+    await retablirCulture(porte(), FERME, r);
+    expect(enTerre()).toEqual([P1]);
+  });
+
+  it('planche reprise par une autre culture : dit avant le tap, sans l’interdire', async () => {
+    await retirer();
+    arriver(PLANTATION, SERIE_LAITUE, [P1, P2]);
+    await chou();
+    b.base.recevoir(`UPDATE occupation SET emplacement_id = ?, prevu_du = '2027-06-15', prevu_au = '2027-09-30' WHERE id = ?`, [P1, OCC_CHOU]);
+    await rendre(<EcranPlan porte={porte()} fermeId={FERME} aujourdhui={() => JOUR} />);
+    await attendre(() => q('[data-testid="plantee-retiree"]') !== null, 'signalée');
+    expect(q('[data-testid="plantee-retiree"]')?.textContent).toMatch(/T2-P01 porte maintenant.*Filderkraut/);
+    expect(q('[data-testid="plantee-retiree"]')?.textContent).not.toContain('T2-P02 porte');
+    toucher(bouton('Rétablir la culture'));
+    await attendre(() => enTerre().length === 2, 'rétablie');
+  }, 30_000);
+
+  it('texte court : la saisie en cause et sa date, sans jargon', async () => {
+    await retirer();
+    arriver(PLANTATION, SERIE_LAITUE, [P1, P2], '2027-04-10');
+    await rendre(<EcranPlan porte={porte()} fermeId={FERME} aujourdhui={() => JOUR} />);
+    await attendre(() => q('[data-testid="plantee-retiree"]') !== null, 'signalée');
+    const dit = q('[data-testid="plantee-retiree"] p')?.textContent ?? '';
+    expect(dit).toContain('Plantation notée le 10 avril');
+    expect(dit).not.toMatch(/journal|supprimée|« /);
+    expect(dit.length).toBeLessThan(120);
+  }, 30_000);
 });
