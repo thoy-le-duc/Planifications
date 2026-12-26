@@ -41,7 +41,7 @@ describe('à la voix', () => {
     await douzeKilos();
     await b.proposer(recolter(121));
     await posee();
-    expect(texte(question())).toContain('121 kg de tomates');
+    expect(texte(question())).toContain('121 kg de tomate');
     expect(texte(question())).toContain('c’est bien ça ?');
     expect(problemes(b)).toEqual(['quantite_etonnante']);
     expect(b.bloque()).toBe(true);
@@ -68,13 +68,33 @@ describe('à la voix', () => {
     await posee();
     expect(b.bloque()).toBe(true);
   });
-  it('« Corriger » sans rien changer : plus de question ; une autre quantité la repose, la première non', async () => {
+  it('« Corriger » pour changer le jour ne vaut pas réponse : la question reste posée', async () => {
     await douzeKilos();
     await b.proposer(recolter(121));
     await posee();
     await toucher(bouton('Corriger', b.ligne()));
+    expect(question()).not.toBeNull();
+    await remplir(champ('Jour', b.ligne()), '2026-09-29');
+    expect(question()).not.toBeNull();
+    expect(problemes(b)).toContain('quantite_etonnante');
+    expect(b.bloque()).toBe(true);
+  });
+  it('« Oui » vaut pour ce jour-là : le jour changé, la question revient', async () => {
+    await douzeKilos();
+    await b.proposer(recolter(121));
+    await posee();
+    await toucher(bouton('Oui, c’est ça', b.ligne()));
+    await toucher(bouton('Corriger', b.ligne()));
     expect(question()).toBeNull();
-    expect(problemes(b)).toEqual([]);
+    await remplir(champ('Jour', b.ligne()), '2026-09-29');
+    await posee();
+  });
+  it('quantité changée après « Oui » puis remise : pas de seconde question', async () => {
+    await douzeKilos();
+    await b.proposer(recolter(121));
+    await posee();
+    await toucher(bouton('Oui, c’est ça', b.ligne()));
+    await toucher(bouton('Corriger', b.ligne()));
     await remplir(champ('Quantité', b.ligne()), '1210');
     await posee();
     await remplir(champ('Quantité', b.ligne()), '121');
@@ -82,11 +102,20 @@ describe('à la voix', () => {
     await b.noter();
     expect(notees()).toEqual([121]);
   });
+  it('la même phrase envoyée de nouveau relit la référence : la question se repose', async () => {
+    await douzeKilos();
+    await b.proposer(recolter(121));
+    await posee();
+    await b.ecrire('ma phrase, corrigée');
+    await attendre(() => b.lignes().length === 0, 'proposition retirée');
+    await b.dicter('ma phrase');
+    await posee();
+  });
   it('rendement de la série : 3 kg/m sur 2 × 30 m, 541 kg', async () => {
     await b.b.base.execute('UPDATE serie SET parametres = ? WHERE id = ?', [JSON.stringify({ mode: 'plant_achete', rendementAttendu: { par: 'metre', quantite: 3, unite: 'kg' } }), S.sTomate]);
     await b.proposer(recolter(541));
     await posee();
-    expect(texte(question())).toContain('541 kg de tomates sur 60 m');
+    expect(texte(question())).toContain('541 kg de tomate sur 60 m');
   });
   it('délai avant récolte : répondre à la quantité ne le passe pas', async () => {
     await douzeKilos();

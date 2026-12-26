@@ -175,7 +175,7 @@ describe('règle 2 : 3 kg/m sur 30 m', () => {
     // Une autre quantité après « Corriger » : la question revient, et « Oui » écrit.
     await recolte('2026-07-01', 200, { serie: CAROTTES });
     await peser(CAROTTES, '71');
-    expect(phrase()).toContain('71 kg de carottes sur 30 m : c’est bien ça ?');
+    expect(phrase()).toContain('71 kg de carotte sur 30 m : c’est bien ça ?');
     expect(phrase()).toContain('271 kg');
     expect(nouveaux()).toEqual([]);
     await toucher(bouton('Corriger', recolteOuverte()));
@@ -202,7 +202,7 @@ describe('règle 2 : 3 kg/m sur 30 m', () => {
     await toucher(bouton('Corriger', recolteOuverte()));
     await toucher(bouton('Bottes', recolteOuverte()));
     await valider();
-    expect(phrase()).toContain('71 bottes de carottes');
+    expect(phrase()).toContain('71 bottes de carotte');
     await toucher(bouton('Corriger', recolteOuverte()));
     await toucher(bouton('kg', recolteOuverte()));
     await taper('5');
@@ -220,7 +220,7 @@ describe('règle 2 : 3 kg/m sur 30 m', () => {
   it('… et 401 kg : question', async () => {
     for (const q of [40, 40, 40, 40, 40, 40, 35]) await recolte('2026-07-01', q, { serie: CAROTTES });
     await peser(CAROTTES, '401');
-    expect(phrase()).toContain('401 kg de carottes');
+    expect(phrase()).toContain('401 kg de carotte');
     expect(nouveaux()).toEqual([]);
   });
   it('une récolte annulée ne compte pas', async () => {
@@ -228,6 +228,16 @@ describe('règle 2 : 3 kg/m sur 30 m', () => {
     await peser(CAROTTES, '270');
     await ecrite();
     expect(quantites()).toEqual([270]);
+  });
+});
+
+describe('série déplacée en cours de culture', () => {
+  it('ses mètres ne comptent pas deux fois : 30 m, pas 60', async () => {
+    base.lireDirect('UPDATE occupation SET reel_au = ? WHERE serie_id = ? RETURNING id', ['2026-06-01', CAROTTES]);
+    await inserer('occupation', { id: id(0x110), ferme_id: FERME, emplacement_id: await planche(4), serie_id: CAROTTES, plantation_id: null, evenement_id: null, longueur_m: 30, nombre_places: null, position_m: 0, prevu_du: '2026-05-01', prevu_au: '2026-09-30', reel_du: '2026-06-01', reel_au: null, cree_le: C, modifie_le: C });
+    await recolte('2026-07-01', 200, { serie: CAROTTES });
+    await peser(CAROTTES, '71');
+    expect(phrase()).toContain('71 kg de carotte sur 30 m');
   });
 });
 
@@ -240,7 +250,7 @@ describe('règle 3 : sans rendement, 10 fois la plus grosse', () => {
   it('12 kg au plus : 120,01 kg, question', async () => {
     await recolte('2026-07-01', 12, { serie: SANS_RENDEMENT });
     await peser(SANS_RENDEMENT, '120,01');
-    expect(phrase()).toContain('120,01 kg de carottes sur 30 m : c’est bien ça ?');
+    expect(phrase()).toContain('120,01 kg de carotte sur 30 m : c’est bien ça ?');
     expect(nouveaux()).toEqual([]);
   });
   it('rendement en kg, récolte en bottes : la plus grosse en bottes', async () => {
@@ -250,7 +260,7 @@ describe('règle 3 : sans rendement, 10 fois la plus grosse', () => {
     await toucher(bouton('Bottes', recolteOuverte()));
     await taper('21');
     await valider();
-    expect(phrase()).toContain('21 bottes de carottes');
+    expect(phrase()).toContain('21 bottes de carotte');
   });
   it('aucune référence : aucune question', async () => {
     await recolte('2026-07-01', 1, { serie: CAROTTES });
@@ -273,7 +283,7 @@ describe('pérenne sans campagne : ses planches seules, l’année civile', () =
     await asperges(1.5);
     await recolte('2026-05-01', 100, sur);
     await peser(ASPERGES, '81');
-    expect(phrase()).toContain('81 kg d’asperges sur 40 plants : c’est bien ça ?');
+    expect(phrase()).toContain('81 kg d’asperge sur 40 plants : c’est bien ça ?');
     await toucher(bouton('Oui, c’est ça', recolteOuverte()));
     await ecrite();
     expect(quantites()).toEqual([81]);
@@ -282,7 +292,7 @@ describe('pérenne sans campagne : ses planches seules, l’année civile', () =
     await asperges(null);
     await recolte('2025-05-01', 12, sur);
     await peser(ASPERGES, '121');
-    expect(phrase()).toContain('121 kg d’asperges');
+    expect(phrase()).toContain('121 kg d’asperge');
   });
   it('deux espèces sur la planche : culture ambiguë, aucune question', async () => {
     await asperges(1.5);

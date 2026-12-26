@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { CLE_SESSION } from '../src/connexion/session.ts';
-import { fermeDuJour, SERIE } from '../src/ecrans/aujourdhui/test/ferme-du-jour.ts';
+import { EMPLACEMENT, ESPECE, fermeDuJour, SERIE } from '../src/ecrans/aujourdhui/test/ferme-du-jour.ts';
 import { ralentirCpu, surveillerCsp } from './outils.ts';
 import { suivreTemoin } from './temoin.ts';
 
@@ -121,7 +121,7 @@ test('quantité étonnante hors ligne : question, « Corriger », « Oui, c’es
   await d.getByRole('button', { name: '1', exact: true }).click();
   await d.getByRole('button', { name: 'Valider 81 kg' }).click();
   const q = d.getByRole('alertdialog', { name: 'Quantité à confirmer' });
-  await expect(q.getByTestId('quantite-etonnante')).toContainText('81 kg de tomates sur 30 m : c’est bien ça ?');
+  await expect(q.getByTestId('quantite-etonnante')).toContainText('81 kg de tomate sur 30 m : c’est bien ça ?');
   await verifierCommandes(page, 'question sur la quantité');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await capture(page, '1-question');
@@ -136,4 +136,36 @@ test('quantité étonnante hors ligne : question, « Corriger », « Oui, c’es
   await expect(page.getByTestId('etat-synchro')).toHaveText('Hors ligne · 1 saisie en attente');
 
   expect(await violations()).toEqual([]);
+});
+
+test('à la voix : « Oui, c’est ça » et « Corriger » d’au moins 56 px', async ({ page }) => {
+  test.setTimeout(DELAI_AMORCAGE_MS + 60_000);
+  const aujourdhui = jourLocal(new Date());
+  const ferme = fermeDuJour(aujourdhui);
+  const jeton = ['{"alg":"RS256"}', '{"exp":4102444800}', 'x'].map((p) => Buffer.from(p).toString('base64url')).join('.');
+  const action = { type: 'recolter', dit: { espece: 'tomate', variete: null, zone: null }, especeId: ESPECE.tomate, varieteId: null, emplacementIds: [EMPLACEMENT.t2p07], date: aujourdhui, temps: 'passe', quantite: 81, unite: 'kg', tache: null, problemes: [] };
+  await page.route('**/api/fermes/*/dictee', (route) => route.fulfill({ json: { actions: [action] } }));
+  await page.goto(`/diagnostic/amorcer.html?jeu=aujourdhui&date=${aujourdhui}`);
+  await page.waitForFunction(() => (window as unknown as { __amorcage?: unknown }).__amorcage, undefined, { timeout: DELAI_AMORCAGE_MS });
+  await page.evaluate(
+    ([cle, valeur]) => {
+      localStorage.setItem(cle, valeur);
+    },
+    [CLE_SESSION, JSON.stringify({ utilisateurId: ferme.utilisateurId, email: 'essai@ferme.fr', jetonAcces: jeton, jetonRenouvellement: 'r'.repeat(43) })] as const,
+  );
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/');
+  await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: 60_000 });
+  await page.getByRole('navigation', { name: 'Navigation principale' }).locator('button').filter({ hasText: 'Dicter' }).click();
+  await page.getByRole('button', { name: 'J’accepte' }).click();
+  await page.getByRole('textbox', { name: 'Votre phrase' }).fill('récolté 81 kilos de tomates en T2-P07');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  const ligne = page.getByTestId('ligne-dictee');
+  await expect(ligne.getByTestId('quantite-etonnante')).toContainText('81 kg de tomate');
+  for (const nom of ['Oui, c’est ça', 'Corriger']) {
+    const boite = await ligne.getByRole('button', { name: nom }).boundingBox();
+    expect(boite?.height ?? 0, nom).toBeGreaterThanOrEqual(CIBLE_MIN_PX);
+    expect(boite?.width ?? 0, nom).toBeGreaterThanOrEqual(CIBLE_MIN_PX);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });

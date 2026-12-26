@@ -87,19 +87,20 @@ describe('règle 3 : sans rendement utilisable, au-delà de 10 fois la plus gros
 });
 
 describe('la question', () => {
-  it('« 800 kg de carottes sur 30 m : c’est bien ça ? »', () => {
+  it('« 800 kg de carotte sur 30 m : c’est bien ça ? »', () => {
     const e = juger(800, SERIE);
     if (e === null) throw new Error('question attendue');
     const q = questionQuantite({ quantite: 800, unite: 'kg' }, 'Carotte', SERIE, e);
-    expect(q.question).toBe('800 kg de carottes sur 30 m : c’est bien ça ?');
+    expect(q.question).toBe('800 kg de carotte sur 30 m : c’est bien ça ?');
     expect(q.detail).toBe('Avec elle, 800 kg récoltés, pour 90 kg attendus.');
   });
-  it('élision, pluriels et plants', () => {
+  it('élision, nom au singulier (jamais de pluriel inventé) et plants', () => {
     const ref: ReferenceQuantite = { rendement: null, metres: null, plants: 40, recoltes: [kg(1)] };
     const dite = (espece: string) => questionQuantite({ quantite: 20.5, unite: 'kg' }, espece, ref, { sorte: 'record', plusGrosse: 1 }).question;
-    expect(dite('Asperge')).toBe('20,5 kg d’asperges sur 40 plants : c’est bien ça ?');
-    expect(dite('Chou pointu')).toBe('20,5 kg de choux pointus sur 40 plants : c’est bien ça ?');
-    expect(dite('Pomme de terre')).toBe('20,5 kg de pommes de terre sur 40 plants : c’est bien ça ?');
+    expect(dite('Asperge')).toBe('20,5 kg d’asperge sur 40 plants : c’est bien ça ?');
+    expect(dite('Chou pointu')).toBe('20,5 kg de chou pointu sur 40 plants : c’est bien ça ?');
+    expect(dite('Pomme de terre')).toBe('20,5 kg de pomme de terre sur 40 plants : c’est bien ça ?');
+    expect(dite('Chou-fleur')).toBe('20,5 kg de chou-fleur sur 40 plants : c’est bien ça ?');
     expect(dite('Radis')).toBe('20,5 kg de radis sur 40 plants : c’est bien ça ?');
     expect(questionQuantite({ quantite: 200, unite: 'botte' }, 'Radis', SANS, { sorte: 'record', plusGrosse: 12 })).toEqual({
       question: '200 bottes de radis sur 30 m : c’est bien ça ?',
