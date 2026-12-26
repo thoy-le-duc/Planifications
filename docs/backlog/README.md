@@ -317,8 +317,9 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T179](T179-arrachage-sans-planche.md) | Corriger depuis Planches un arrachage noté sans planche ; plantation arrivée après « Rétablir » — **critique** | T174 | à faire |
 | [T181](T181-recolte-sans-culture.md) | Une récolte ne reste jamais sans culture, ni sans issue (ancien téléphone, après 7 jours, essai) — **critique** | T178 | à faire |
 | [T182](T182-recolter-une-perenne-a-la-voix.md) | Dicter la récolte des asperges, des fraises et des kiwis — **critique** | T178, T162 | à faire |
-| [T164](T164-principes-design-planches.md) | Principes de design, et l'écran Planches refait | T157, T172 | à préciser (accord sur les maquettes) |
-| [T165](T165-formulaire-serie-refait.md) | « Nouvelle série » refaite : quand, combien, où, résultat toujours visible | T163, T164, T172 | à préciser (accord sur les maquettes) |
+| [T164](T164-principes-design-planches.md) | Principes de design, et l'écran Planches refait | T157, T172 | à faire |
+| [T164b](T164b-planches-recherche-ordinateur.md) | Planches : chercher, et mise en page de l'ordinateur | T164 | à faire |
+| [T165](T165-formulaire-serie-refait.md) | « Nouvelle série » refaite : quand, combien, où, résultat toujours visible | T163, T164, T172 | à faire |
 | [T166](T166-series-echelonnees.md) | Semis échelonnés : « 4 fois, tous les 15 jours » | T157, T163 | à faire |
 | [T167](T167-decaler-avant-apres.md) | Décaler une série en voyant l'avant et l'après, et la culture suivante | T157, T163 | à faire |
 | [T168](T168-recolte-attendue.md) | Récolte attendue, et récolté sur prévu | T162, T163 | fait |

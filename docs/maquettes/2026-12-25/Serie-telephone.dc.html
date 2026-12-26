@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Nouvelle série au téléphone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,700;112,800&amp;family=Atkinson+Hyperlegible:wght@400;700&amp;family=IBM+Plex+Mono:wght@500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1F4D3A}a:hover{color:#2C6450}
+button,input{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #E0701F;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; color: #15201A; background: #EEF1E8; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden">
+<header style="position: relative; flex: none; height: 148px; background: linear-gradient(120deg, #CFE3F8, #E7F1DD); overflow: hidden"><span aria-hidden="true" style="position: absolute; right: -48px; top: -26px"><img src="dessins/laitue.svg" alt="" style="display: block; width: 208px; height: 208px; flex: none; "></span>
+<a href="Main.dc.html" aria-label="Fermer" style="position: absolute; left: 14px; top: 14px; width: 48px; height: 48px; border-radius: 24px; background: #FFFFFF; color: #15201A; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M18 6 6 18M6 6l12 12"></path></svg></a>
+<div style="position: absolute; left: 18px; bottom: 12px"><span style="font-size: 15px">Nouvelle série</span><h1 style="margin: 0; font-family: 'Archivo', sans-serif; font-stretch: 112%; font-weight: 800; font-size: 27px; line-height: 1.05">Laitue Batavia</h1><button type="button" style="border: 0; background: none; padding: 0; min-height: 26px; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; color: #1F4D3A; font-weight: 700">Changer de culture</button></div></header>
+<main style="flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 12px 12px 14px; display: flex; flex-direction: column; gap: 12px; scrollbar-width: none">
+<section style="background: #FFFFFF; border-radius: 22px; box-shadow: 0 1px 2px rgba(21,32,26,.05), 0 8px 22px rgba(31,77,58,.06); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px"><h2 style="margin: 0; font-family: 'Archivo', sans-serif; font-stretch: 112%; font-weight: 800; font-weight: 700; font-size: 17px">Quand ?</h2><div style="display: flex; gap: 6px; background: #F1F5ED; border-radius: 20px; padding: 4px"><button type="button" onClick="{{ semisChoisir }}" aria-pressed="{{ semisOn }}" style="flex: 1 1 0; min-width: 0; min-height: 76px; box-sizing: border-box; border-radius: 18px; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 0; background: {{ semisFond }}; color: {{ semisTexte }}"><span style="font-size: 14px">Semis</span><span style="font-size: 18px; font-weight: 700; white-space: nowrap">{{ semisDate }}</span><span style="font-size: 13px">{{ semisAide }}</span></button><button type="button" onClick="{{ plantChoisir }}" aria-pressed="{{ plantOn }}" style="flex: 1 1 0; min-width: 0; min-height: 76px; box-sizing: border-box; border-radius: 18px; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 0; background: {{ plantFond }}; color: {{ plantTexte }}"><span style="font-size: 14px">Plantation</span><span style="font-size: 18px; font-weight: 700; white-space: nowrap">{{ plantDate }}</span><span style="font-size: 13px">{{ plantAide }}</span></button><button type="button" onClick="{{ recChoisir }}" aria-pressed="{{ recOn }}" style="flex: 1 1 0; min-width: 0; min-height: 76px; box-sizing: border-box; border-radius: 18px; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 0; background: {{ recFond }}; color: {{ recTexte }}"><span style="font-size: 14px">Récolte</span><span style="font-size: 18px; font-weight: 700; white-space: nowrap">{{ recDate }}</span><span style="font-size: 13px">{{ recAide }}</span></button></div><div style="display: flex; align-items: center; gap: 10px"><button type="button" onClick="{{ avant }}" aria-label="Une semaine plus tôt" style="width: 60px; height: 60px; flex: none; border: 0; border-radius: 30px; background: #EAF0E5; color: #1F4D3A; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m15 18-6-6 6-6"></path></svg></button><span style="flex: 1 1 0; text-align: center; font-size: 16px; line-height: 1.3"><b style="font-size: 20px">{{ semaine }}</b><br>{{ ancreNom }}</span><button type="button" onClick="{{ apres }}" aria-label="Une semaine plus tard" style="width: 60px; height: 60px; flex: none; border: 0; border-radius: 30px; background: #EAF0E5; color: #1F4D3A; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 18 6-6-6-6"></path></svg></button></div></section>
+<section style="background: #FFFFFF; border-radius: 22px; box-shadow: 0 1px 2px rgba(21,32,26,.05), 0 8px 22px rgba(31,77,58,.06); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px"><h2 style="margin: 0; font-family: 'Archivo', sans-serif; font-stretch: 112%; font-weight: 800; font-weight: 700; font-size: 17px">Combien ?</h2><div style="display: flex; align-items: center; gap: 10px"><button type="button" onClick="{{ moins }}" aria-label="50 plants de moins" style="width: 60px; height: 60px; flex: none; border: 0; border-radius: 30px; background: #EAF0E5; color: #1F4D3A; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path></svg></button><span aria-live="polite" style="flex: 1 1 0; text-align: center"><b style="font-family: 'Archivo', sans-serif; font-stretch: 112%; font-weight: 800; font-size: 36px; line-height: 1">{{ plants }}</b><span style="font-size: 17px"> plants</span></span><button type="button" onClick="{{ plus }}" aria-label="50 plants de plus" style="width: 60px; height: 60px; flex: none; border: 0; border-radius: 30px; background: #EAF0E5; color: #1F4D3A; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 5v14M5 12h14"></path></svg></button></div></section>
+<section style="background: #FFFFFF; border-radius: 22px; box-shadow: 0 1px 2px rgba(21,32,26,.05), 0 8px 22px rgba(31,77,58,.06); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px"><h2 style="margin: 0; font-family: 'Archivo', sans-serif; font-stretch: 112%; font-weight: 800; font-weight: 700; font-size: 17px">Où ?</h2><sc-for list="{{ places }}" as="p" hint-placeholder-count="2"><div style="display: flex; flex-direction: column; gap: 6px"><span style="display: flex; justify-content: space-between; gap: 8px; font-size: 15px"><b style="font-family: IBM Plex Mono, monospace; font-weight: 600">{{ p.code }}</b><span>{{ p.texte }}</span></span><span aria-hidden="true" style="display: block; height: 16px; border-radius: 8px; background: #DDF3E3; overflow: hidden"><i style="display: block; height: 100%; width: {{ p.part }}; border-radius: 8px; background: #4C8ADB"></i></span></div></sc-for><button type="button" style="min-height: 50px; border: 0; border-radius: 18px; background: #EAF0E5; font-weight: 700; font-size: 16px; color: #1F4D3A">Choisir d’autres planches</button></section>
+<section style="background: #FFFFFF; border-radius: 22px; box-shadow: 0 1px 2px rgba(21,32,26,.05), 0 8px 22px rgba(31,77,58,.06); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px"><button type="button" style="min-height: 48px; border: 0; background: none; padding: 0; display: flex; align-items: center; justify-content: space-between; font-size: 16px; font-weight: 700; text-align: left">Répéter tous les 15 jours<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 18 6-6-6-6"></path></svg></button></section>
+</main>
+<footer style="position: relative; background: #1F4D3A; color: #FFFFFF; border-radius: 26px 26px 0 0; padding: 16px 18px 22px; display: flex; flex-direction: column; gap: 14px">
+<div aria-live="polite" style="display: flex; gap: 10px"><span style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column"><b style="font-family: 'Archivo', sans-serif; font-stretch: 112%; font-weight: 800; font-size: 24px; line-height: 1.15; white-space: nowrap">{{ metres }}</b><span style="font-size: 14px; color: #CFE3D4; line-height: 1.25">{{ surPlanches }}</span></span><span style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column"><b style="font-family: 'Archivo', sans-serif; font-stretch: 112%; font-weight: 800; font-size: 24px; line-height: 1.15; white-space: nowrap">{{ recolteCourt }}</b><span style="font-size: 14px; color: #CFE3D4; line-height: 1.25">première récolte</span></span><span style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column"><b style="font-family: 'Archivo', sans-serif; font-stretch: 112%; font-weight: 800; font-size: 24px; line-height: 1.15; white-space: nowrap">{{ kilos }}</b><span style="font-size: 14px; color: #CFE3D4; line-height: 1.25">attendus</span></span></div>
+<sc-if value="{{ trop }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; background: #FFFFFF; color: #8A3F0A; border-radius: 14px; padding: 8px 12px; font-size: 15px; font-weight: 700">{{ tropTexte }}</p></sc-if>
+<button type="button" style="font-family: 'Archivo', sans-serif; font-stretch: 112%; font-weight: 800; font-size: 19px; min-height: 60px; border: 0; border-radius: 22px; background: #9FE0B4; color: #0D241A">Planifier la série</button></footer></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+state = { plants: 500, plantation: 24, ancre: 'plant' };
+renderVals() {
+const { plants, plantation, ancre } = this.state;
+const mois = ['janv.', 'févr.', 'mars', 'avril', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const jour = (s) => { const d = new Date(Date.UTC(2027, 0, 4 + 7 * (s - 1))); return d.getUTCDate() + ' ' + mois[d.getUTCMonth()]; };
+const semaines = { semis: plantation - 4, plant: plantation, rec: plantation + 6 };
+const noms = { semis: 'semis en pépinière', plant: 'plantation', rec: 'première récolte' };
+const out = {};
+for (const k of ['semis', 'plant', 'rec']) {
+  const on = k === ancre;
+  out[k + 'Date'] = jour(semaines[k]);
+  out[k + 'On'] = on;
+  out[k + 'Aide'] = on ? 'tu décides' : 'calculé';
+  out[k + 'Fond'] = on ? '#1F4D3A' : 'transparent';
+  out[k + 'Texte'] = on ? '#FFFFFF' : '#15201A';
+  out[k + 'Choisir'] = () => this.setState({ ancre: k });
+}
+const place = Math.min(plants, 600);
+const p1 = Math.min(place, 300);
+const p2 = place - p1;
+const ligne = (code, n) => ({ code, part: (n / 3) + '%', texte: n === 0 ? '30 m libres' : n + ' plants · ' + (n === 300 ? 'pleine' : (300 - n) / 10 + ' m libres') });
+return Object.assign(out, {
+  plants, semaine: 'Semaine ' + semaines[ancre], ancreNom: noms[ancre],
+  avant: () => this.setState({ plantation: Math.max(23, plantation - 1) }),
+  apres: () => this.setState({ plantation: Math.min(40, plantation + 1) }),
+  moins: () => this.setState({ plants: Math.max(50, plants - 50) }),
+  plus: () => this.setState({ plants: Math.min(900, plants + 50) }),
+  places: [ligne('T1-P03', p1), ligne('T1-P07', p2)],
+  metres: place / 10 + ' m', surPlanches: p2 > 0 ? 'sur 2 planches' : 'sur 1 planche',
+  recolteCourt: jour(semaines.rec), kilos: Math.round(place * 0.35) + ' kg',
+  trop: plants > 600, tropTexte: (plants - 600) + ' plants ne rentrent pas à ces dates.',
+});
+}
+}
+</script>
+</body>
+</html>

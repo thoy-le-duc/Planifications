@@ -2,7 +2,7 @@
 
 **Demande de Théophane (25 décembre).** Suite de T164, mêmes principes.
 
-**Maquettes** : https://claude.ai/artifact/97f5q34GEgTXxZ2NkoJJiL (« Nouvelle série », téléphone et ordinateur). **À préciser : accord de Théophane sur les maquettes.**
+**Maquettes** : https://claude.ai/artifact/97f5q34GEgTXxZ2NkoJJiL (« Nouvelle série », téléphone et ordinateur). **Validées par Théophane le 26 décembre** ; copie dans `docs/maquettes/2026-12-25/`.
 
 **Constat.** Le résultat du calcul est tout en bas du formulaire, et le plan disparaît pendant la saisie. Il y a trois façons de choisir une planche, l'une sous l'autre.
 
