@@ -15,7 +15,7 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 
 ## Découpage (chef d'équipe, 26 décembre)
 
-- **T183, cette livraison : l'arrachage** (règles 1, 3 et 4 appliquées à arracher, et `PLAFOND_ARRACHAGES` à 0). C'est l'erreur la plus grave : une plantation entière en un tap.
+- **T183, cette livraison : l'arrachage** (règles 1, 3 et 4 appliquées à arracher, et `PLAFOND_ARRACHAGES` à 0). **Livrée**. C'est l'erreur la plus grave : une plantation entière en un tap.
 - **T183b, juste après : la récolte des séries**, planter, semer, et le reste de la liste.
 - Règle 2, tranchée : une seule culture possible, elle est prise et montrée ; plusieurs, l'appli demande.
 - **Toute la plantation** : arracher tous les rangs demande que la phrase le dise (« arraché les asperges », « toutes », « tout »), et l'écran l'annonce en toutes lettres avec le nombre de rangs, avant « Valider ».
@@ -51,7 +51,23 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : les quatre lignes du tableau, et l'arrachage au rang oublié.
-- [ ] `PLAFOND_SERIES` (`phrases-recoltes.test.ts`) baisse de 80 à 0, `PLAFOND_ARRACHAGES` de 103 à 0, ou ce qui reste est expliqué ici.
-- [ ] Le banc de phrases reste vert en entier ; les phrases ordinaires de série restent en un tap.
-- [ ] Aucune récolte écrite sans l'alerte de sa vraie planche.
+- [x] Tests rouges d'abord : l'arrachage au rang oublié (les quatre lignes du tableau : T183b).
+- [x] `PLAFOND_ARRACHAGES` de 103 à 0 ; banc d'arrachage (51 phrases, 8 204 réponses fausses) : 949 erreurs muettes à 0.
+- [x] Une phrase juste de série s'arrache en un tap ; aucune phrase ordinaire perdue.
+- [x] Comparaison systématique avec la version d'avant : aucune phrase n'écrit plus faux.
+- [ ] `PLAFOND_SERIES` de 80 à 0, et l'alerte de la vraie planche : **T183b**.
+
+## Décisions (2026-12-26)
+
+- **Une seule règle, pérenne ou série** (`dicter/arrachage.ts`) : pour chaque culture dite arrachée, le code lit dans sa partie de phrase les rangs, le côté, la zone et le jour, cherche ce qui y est en terre, et compare avec les lignes. Différent : l'écran dit ce que la phrase dit, et « Valider » attend.
+- **Un arrachage de série est le geste « arracher »** (`gesteDuTravail`), plus un travail parmi d'autres. C'est ce qui bloquait 7 phrases justes, et mélangeait « désherbé les carottes et arraché les salades ».
+- **Toute la culture** : « les asperges », « toutes », « tout », « les 4 rangs » quand il y en a quatre. « Des asperges », « un rang de kiwis », « un pied de kiwi » se demandent. L'écran annonce « Toute la plantation : 8 rangs. » en évidence.
+- **« On a tout arraché en E1 »** : une ligne par culture en place. Une culture que le plan ne prévoit pas encore d'arracher est montrée et bloque, avec où la noter (Planches, « Arraché ? »).
+- **Le code complète quand la phrase suffit** : « arraché les radis » sans lieu, une seule série possible ; une série rendue comme une pérenne ; « du rang 1 au rang 4 ».
+- **« Enlevé », « retiré »** : l'écran demande si c'est un arrachage, un tap. Pas de liste de verbes à tenir.
+- « Pas arraché », « il faut arracher », « arracher les kiwis » : jamais noté comme fait sans le confirmer, quoi que rende l'assistant.
+- **Comparer deux versions** : `scripts/comparer-dictee.sh <branche>` rejoue tous les bancs avec le code d'ici et celui d'avant (environ 3 minutes), et échoue si une phrase écrit plus faux.
+
+**Phrases qui demandent un geste** : les 10 du banc (deux cultures possibles, « dernier rang », « des », « quelques », « sauf », pas encore fait, « ou », un second rang sans sa culture), et « les asperges et les kiwis rang 1 » (le rang des deux ?).
+
+**Ce que « zéro » ne couvre pas** : les phrases que les bancs n'ont pas, et, dans une phrase qui arrache aussi, la récolte d'une série mal rendue (T183b).

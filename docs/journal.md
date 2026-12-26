@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 — Dicter un arrachage : seulement ce que la phrase dit (T183)
+
+- **Fait** : « arraché le rang 1 d'asperges », rang oublié par l'assistant, n'arrache plus les 8 rangs : l'écran dit la différence et attend. Toute une plantation s'annonce en évidence, « Toute la plantation : 8 rangs. ». Les tomates, radis et salades s'arrachent enfin à la voix en un tap, et « on a tout arraché en E1 » montre une ligne par culture. Banc : 949 erreurs muettes sur 8 204 réponses fausses, puis 0.
+- **Décidé** : « des asperges », « un rang de kiwis » se demandent ; « enlevé » demande si c'est un arrachage. `scripts/comparer-dictee.sh` compare deux versions sur tous les bancs : aucune phrase n'écrit plus faux qu'avant, 21 de plus en un tap.
+- **Bloquant** : rien. Reste T183b (critique) : récolter une série, planter et semer gardent encore ce que l'assistant invente (80 erreurs connues). À essayer à la vraie voix.
+
 ## 2026-12-26 (nuit) — Dicter la récolte des asperges, des fraises et des kiwis (T182)
 
 - **Fait** : « j'ai ramassé 30 kilos d'asperges » se note à la voix en un tap, comme au pavé : mêmes planches, même stock, même délai avant récolte, même « Annuler ». Deux champs d'asperges : l'appli demande lequel. « Les 3 rangs de droite » se comptent parmi les rangs plantés.
