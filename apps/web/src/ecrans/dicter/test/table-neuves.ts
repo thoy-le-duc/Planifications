@@ -111,3 +111,18 @@ export function alterees(x: PhraseArrachage): readonly (readonly Mots[])[] {
   const oubliees = juste.length < 2 ? [] : juste.map((_, i) => juste.filter((_x, k) => k !== i));
   return [...reponsesFausses(x).map(([, m]) => m), ...croisees, ...oubliees];
 }
+
+/** Ce qui s'arrache, planche par planche, avec son jour : deux lignes ou une seule, c'est pareil. */
+export const planchesArrachees = (l: readonly string[]): readonly string[] =>
+  l.flatMap((x) => {
+    const [quoi, ...reste] = x.split(' ');
+    const jour = reste.at(-1) ?? '';
+    return quoi === 'arrachage' ? (reste.at(-2) ?? '').split('+').map((c) => `${c} ${jour}`) : [];
+  }).sort();
+
+export interface PhraseRelecteur {
+  readonly phrase: string;
+  readonly juste: readonly Mots[];
+  readonly vrai: readonly string[];
+}
+export const lirePhrasesRelecteur = (json: string): readonly PhraseRelecteur[] => JSON.parse(json) as readonly PhraseRelecteur[];

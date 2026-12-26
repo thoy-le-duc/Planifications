@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fermerTout } from './test/ferme-perennes.ts';
 import { TableArrachage } from './test/table-arrachage.ts';
-import { alterees, PHRASES_NEUVES } from './test/table-neuves.ts';
+import { alterees, PHRASES_NEUVES, planchesArrachees } from './test/table-neuves.ts';
 
 let table: TableArrachage;
 beforeAll(async () => {
@@ -16,13 +16,7 @@ afterAll(() => {
   fermerTout();
 });
 
-/** Ce qui s'arrache, planche par planche, avec son jour : deux lignes ou une seule, c'est pareil. */
-const arrachages = (l: readonly string[]): string =>
-  JSON.stringify(l.flatMap((x) => {
-    const [quoi, ...reste] = x.split(' ');
-    const jour = reste.at(-1) ?? '';
-    return quoi === 'arrachage' ? (reste.at(-2) ?? '').split('+').map((c) => `${c} ${jour}`) : [];
-  }).sort());
+const arrachages = (l: readonly string[]): string => JSON.stringify(planchesArrachees(l));
 
 describe('T183 : phrases neuves', () => {
   it.each(PHRASES_NEUVES.map((p) => [p.phrase, p] as const))('« %s »', (_, p) => {

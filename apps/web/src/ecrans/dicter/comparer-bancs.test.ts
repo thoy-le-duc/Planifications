@@ -9,7 +9,7 @@ import { afterAll, it } from 'vitest';
 import { fermerTout, type Mots } from './test/ferme-perennes.ts';
 import { PHRASES_ARRACHAGE, reponsesFausses as fauxArrachages, TableArrachage } from './test/table-arrachage.ts';
 import { DEMANDES, REPONSES } from './test/table-demandes.ts';
-import { alterees, PHRASES_NEUVES } from './test/table-neuves.ts';
+import { alterees, lirePhrasesRelecteur, PHRASES_NEUVES, planchesArrachees } from './test/table-neuves.ts';
 import { PHRASES_RECOLTES, reponsesFausses as fauxRecoltes, TableRecoltes } from './test/table-recoltes.ts';
 import { ecrit, preparerTableTerrain } from './test/table-terrain.ts';
 
@@ -27,6 +27,10 @@ it.skipIf(sortie === '')('ce que chaque phrase écrit', async () => {
   const arrachages = await TableArrachage.creer();
   for (const p of PHRASES_ARRACHAGE) for (const [i, m] of [p.juste, ...fauxArrachages(p).map(([, x]) => x)].entries()) noter('arrachages', p.phrase, i === 0, arrachages.lire(p.phrase, m).ecrit, p.attendu, m);
   for (const p of PHRASES_NEUVES) for (const [i, m] of [p.juste, ...alterees(p)].entries()) noter('neuves', p.phrase, i === 0, arrachages.lire(p.phrase, m).ecrit, p.vrai ?? p.attendu, m);
+  for (const p of lirePhrasesRelecteur(readFileSync(join(import.meta.dirname, 'test', 'phrases-relecteur-arrachage.json'), 'utf8'))) for (const [i, m] of [p.juste, ...alterees({ phrase: p.phrase, juste: p.juste, attendu: [] })].entries()) {
+    const { ecrit } = arrachages.lire(p.phrase, m);
+    noter('relecteur, arrachages', p.phrase, i === 0, ecrit === null ? null : planchesArrachees(ecrit), p.vrai, m);
+  }
   for (const [phrase, plus] of DEMANDES) for (const m of REPONSES) noter('demandes', phrase, false, arrachages.lire(phrase, [...plus, ...m]).ecrit, [], [...plus, ...m]);
   for (const champ of ['Asperges', 'Grand champ']) {
     const recoltes = await TableRecoltes.creer(champ);
