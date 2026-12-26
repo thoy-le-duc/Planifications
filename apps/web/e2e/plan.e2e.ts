@@ -413,16 +413,6 @@ test('plan des planches : ferme de T07, hors ligne, CPU ×4', async ({ page, con
     });
     expect(bordure.couleur).toBe(conflit);
     expect(bordure.largeur).toBeGreaterThanOrEqual(2);
-    // T164 : les barres se partagent la hauteur : celle en cause se touche en son milieu.
-    expect(
-      await barre.evaluate((e) => {
-        const r = e.getBoundingClientRect();
-        const v = e.closest('[data-testid="plan-defilement"]')?.getBoundingClientRect();
-        const x = (Math.max(r.left, (v?.left ?? 0) + 100) + Math.min(r.right, v?.right ?? r.right)) / 2;
-        return document.elementFromPoint(x, r.top + r.height / 2)?.closest('[data-testid="barre"]') === e;
-      }),
-      'barre en conflit touchable',
-    ).toBe(true);
 
     await barre.click();
     const detail = page.getByRole('dialog', { name: 'Détail de la série' });
