@@ -20,3 +20,8 @@ pnpm install --frozen-lockfile --prefer-offline
 if [ -x /opt/pw-browsers/chromium ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   echo 'export CHROMIUM_PATH=/opt/pw-browsers/chromium' >> "$CLAUDE_ENV_FILE"
 fi
+
+# Dit d'entrée quels tickets sont déjà commencés par une autre session.
+echo "Tickets en cours :"
+timeout 60 scripts/ticket.sh en-cours 2>&1 || echo "liste inconnue, relancer scripts/ticket.sh en-cours"
+echo "Avant de commencer un ticket : scripts/ticket.sh prendre <Txx>. S'il est déjà commencé, en prendre un autre."
