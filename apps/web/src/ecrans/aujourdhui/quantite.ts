@@ -31,12 +31,12 @@ const json = (v: unknown): unknown => {
 };
 
 /** Récoltes d'un critère indexé (série, campagne), corrections et annulations comprises. */
-const sqlRecoltes = (ou: string) => `SELECT e.id, e.date, e.horodatage, e.remplace_sorte, e.remplace_evenement_id, e.campagne_id, e.emplacement_ids,
+export const sqlRecoltes = (ou: string) => `SELECT e.id, e.date, e.horodatage, e.remplace_sorte, e.remplace_evenement_id, e.serie_id, e.campagne_id, e.emplacement_ids,
     CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.quantite') END AS quantite,
     CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.unite') END AS unite
   FROM evenement e WHERE ${ou} AND e.type = 'recolte'`;
 
-function enVigueurDe(lignes: readonly Ligne[]) {
+export function enVigueurDe(lignes: readonly Ligne[]) {
   return enVigueur(
     lignes.map((l) => ({
       id: texte(l.id),
@@ -53,7 +53,7 @@ const connue = (l: Ligne, dansLeTotal: boolean): RecolteConnue[] => {
   return quantite === null || typeof l.unite !== 'string' ? [] : [{ quantite, unite: l.unite as UniteRecolte, dansLeTotal }];
 };
 
-async function referenceSerie(lire: Lire, fermeId: string, serieId: string): Promise<ReferenceQuantite> {
+export async function referenceSerie(lire: Lire, fermeId: string, serieId: string): Promise<ReferenceQuantite> {
   const [[s], [o], recoltes] = await Promise.all([
     lire('SELECT parametres, longueur_m, nombre_plants FROM serie WHERE id = ? AND ferme_id = ?', [serieId, fermeId]),
     lire('SELECT sum(longueur_m) AS metres FROM occupation WHERE ferme_id = ? AND serie_id = ? AND supprime_le IS NULL', [fermeId, serieId]),

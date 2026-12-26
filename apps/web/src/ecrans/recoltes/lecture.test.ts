@@ -4,9 +4,9 @@
  * Ferme : la ferme du plan (batavia en 2027 ; fraisiers plantés en 2024 sur T2-P03).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { EMPLACEMENT, ESPECE, FERME, PARAMETRES, PLANTATION_FRAISE, SERIE_LAITUE } from '../ecrans/serie/test/ferme-serie.ts';
-import { creerBanc, type Banc } from '../ecrans/serie/test/outils.ts';
-import { lireRecolteSerie, lireRecoltesSaison } from './recoltes.ts';
+import { EMPLACEMENT, ESPECE, FERME, PARAMETRES, PLANTATION_FRAISE, SERIE_LAITUE } from '../serie/test/ferme-serie.ts';
+import { creerBanc, type Banc } from '../serie/test/outils.ts';
+import { lireRecolteSerie, lireRecoltesSaison } from './lecture.ts';
 
 const S2027 = { debut: '2027-01-01', fin: '2027-12-31' };
 let b: Banc;
@@ -103,10 +103,10 @@ describe('T168 : la liste d’une saison', () => {
 
   it('ne lit jamais tout le journal : chaque lecture des événements est bornée', async () => {
     const lues: string[] = [];
-    const espion = { ...b.porte, lire: <T extends Record<string, unknown>>(sql: string, p?: readonly unknown[]) => (lues.push(sql), b.porte.lire<T>(sql, p)) };
+    const espion = { ...b.porte, lire: (sql: string, p?: readonly unknown[]) => (lues.push(sql), b.porte.lire(sql, p)) };
     await recolte({ date: '2027-05-25', quantite: 1 });
     await lireRecoltesSaison(espion, FERME, S2027);
-    const journal = lues.filter((s) => /FROM evenement/.test(s));
+    const journal = lues.filter((s) => s.includes('FROM evenement'));
     expect(journal.length).toBeGreaterThan(0);
     for (const s of journal) expect(s).toMatch(/date BETWEEN \? AND \?|remplace_evenement_id IN|serie_id = \?/);
   });

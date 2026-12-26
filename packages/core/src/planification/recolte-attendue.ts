@@ -75,3 +75,23 @@ export function attenduDeSerie(s: SerieAttendue) {
 
 /** Les mètres occupés, jamais plus que la longueur de la série : déplacée en cours de culture, elle garde son ancienne occupation. */
 export const metresDeSerie = (occupes: number | null, longueur: number | null): number | null => (occupes === null ? longueur : longueur === null ? occupes : Math.min(occupes, longueur));
+
+const ORDRE: readonly UniteRecolte[] = ['kg', 'botte', 'piece', 'barquette'];
+export interface QuantiteRecolte {
+  readonly quantite: number;
+  readonly unite: UniteRecolte;
+}
+
+/**
+ * Récolté sur prévu, une ligne par unité, jamais additionnées entre elles : « 580 kg sur environ
+ * 450 kg ». Sommes en centièmes.
+ */
+export function recolteSurPrevu(recoltes: readonly QuantiteRecolte[], prevus: readonly QuantiteRecolte[]): string[] {
+  const somme = (liste: readonly QuantiteRecolte[], unite: UniteRecolte): number => liste.reduce((t, q) => (q.unite === unite ? t + Math.round(q.quantite * 100) : t), 0) / 100;
+  return ORDRE.flatMap((unite) => {
+    const recolte = somme(recoltes, unite);
+    const prevu = somme(prevus, unite);
+    if (!(prevu > 0)) return recolte > 0 ? [avecUnite(recolte, unite)] : [];
+    return [`${recolte > 0 ? avecUnite(recolte, unite) : 'rien de noté'} sur ${enEnviron(prevu, unite)}`];
+  });
+}
