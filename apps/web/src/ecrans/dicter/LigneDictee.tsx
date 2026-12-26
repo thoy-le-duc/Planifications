@@ -6,8 +6,10 @@ import { comparerNoms, libelleDate } from '../serie/calculs.ts';
 import { ApercuRemplissage, ChampsDensite } from '../serie/ApercuRemplissage.tsx';
 import { lirePlants } from '../serie/remplissage.ts';
 import { ChampDate } from '../plantation/ChampDate.tsx';
+import { comptePlanches } from '../plantation/calculs.ts';
 import { Codes } from '../plantation/Codes.tsx';
 import { estPlantation, jourDeSemaine, planchesACocher, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
+import { estArrachage } from './arrachage.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { ChampsTraitement, type GestesTraitement } from './LigneTraitement.tsx';
 import { Propositions } from './champs.tsx';
@@ -69,6 +71,8 @@ function Planches({ ligne, donnees, aujourdhui, surChange }: Pick<ProprietesLign
   const [choisie, setChoisie] = useState<string | null>(null);
   const dite = ligne.action.dit.zone === null ? [] : designes(ligne.action.dit.zone, zones, true);
   const zoneId = choisie ?? proposees.find((p) => ligne.emplacementIds.includes(p.id))?.zoneId ?? (dite.length === 1 ? dite[0]?.id : undefined) ?? (zones.length === 1 ? zones[0]?.id : undefined) ?? '';
+  // T183 : une fiche à remplir, et tout est arraché.
+  const tout = ligne.arrachage?.prouve === false ? proposees.filter((p) => p.zoneId === zoneId) : [];
   const lieu = { aCorriger: ligne.aCorriger.filter((p) => !PROBLEMES_LIEU.has(p)) };
   return (
     <>
@@ -81,6 +85,18 @@ function Planches({ ligne, donnees, aujourdhui, surChange }: Pick<ProprietesLign
           surChange({ emplacementIds: [] });
         }}
       />
+      {tout.length > 1 && !tout.every((p) => ligne.emplacementIds.includes(p.id)) && (
+        <button
+          type="button"
+          className="dicter-bouton-fin"
+          onClick={() => {
+            const coches = new Set([...ligne.emplacementIds, ...tout.map((p) => p.id)]);
+            surChange({ ...lieu, emplacementIds: proposees.filter((x) => coches.has(x.id)).map((x) => x.id) });
+          }}
+        >
+          Tout : {comptePlanches(tout)}
+        </button>
+      )}
       <div className="dicter-planches">
         {proposees
           .filter((p) => p.zoneId === zoneId)
@@ -425,12 +441,13 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
   const enAlerte = bloquee || analyse.alertes.includes('conflit') || analyse.alertes.includes('rotation') || ((type === 'traiter' || terrain) && analyse.alertes.length > 0);
   return (
     <li data-testid="ligne-dictee" data-cle={ligne.cle} data-type={type} data-plantation={analyse.plantation ?? undefined} data-problemes={analyse.problemes.join(' ')} data-alertes={analyse.alertes.join(' ')} className={enAlerte ? 'dicter-ligne dicter-ligne-a-corriger' : 'dicter-ligne'}>
-      <span className="dicter-geste">{VERBES[type]}</span>
+      <span className="dicter-geste">{estArrachage(ligne) ? VERBES.arracher : VERBES[type]}</span>
       <strong className="dicter-titre">{analyse.titre}</strong>
       <span className="dicter-lieu">
         <Codes texte={analyse.lieu} />
       </span>
       <span className="dicter-quand">{analyse.quand}</span>
+      {analyse.annonce !== undefined && <strong className="dicter-annonce">{analyse.annonce}</strong>}
       {analyse.problemes.map((p) => (
         <p key={p} className="dicter-probleme">
           {(type === 'traiter' || type === 'observer') && p === 'culture_introuvable' ? type === 'traiter' ? 'Pas trouvée en place ce jour-là : choisissez la culture traitée.' : 'Pas trouvée en place là ce jour-là : choisissez la culture, ou « Sans préciser ».' : texteProbleme(p, { ...dit, produit: ligne.action.mots?.produit ?? null, vanne: ligne.terrain?.lu.vanne ?? null }, type)}

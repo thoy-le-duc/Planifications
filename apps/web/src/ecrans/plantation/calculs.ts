@@ -95,6 +95,12 @@ export function lieuPlantation(planches: readonly Pick<PlancheAPlanter, 'nomZone
     .join(' + ');
 }
 
+/** « 8 rangs », « 1 planche », « 2 gouttières ». */
+export function comptePlanches(planches: readonly Pick<PlancheAPlanter, 'sorte'>[]): string {
+  const mot = planches.every((p) => p.sorte === 'rang') ? 'rang' : planches.every((p) => p.sorte === 'gouttiere') ? 'gouttière' : 'planche';
+  return `${String(planches.length)} ${mot}${planches.length > 1 ? 's' : ''}`;
+}
+
 export type PlantationAEcrire = Omit<DemandePlantation, 'fermeId'>;
 
 export function plantationAEcrire(
