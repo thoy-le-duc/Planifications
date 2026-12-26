@@ -8,6 +8,8 @@ import type { Page } from '@playwright/test';
  * T180 — en plus : les images longues selon le navigateur (« long animation frame » : quel script, et à quel moment le rendu commence ;
  * une image longue sans script est une attente de la carte graphique ou un ramasse-miettes), les programmes WebGL compilés ou liés,
  * ce que la vue annonce de neuf (`data-*` de la vue et de la toile : un travail d'ouverture qui arrive) et l'âge de la vue prête.
+ * Et, à chaque clic sur la vue prête, le temps que met la carte graphique à finir ce qu'elle avait déjà reçu (une barrière, qui n'attend
+ * rien et ne demande aucune image), avec les images des 600 ms d'avant : une file encore pleine au clic, ou non.
  */
 interface Releve {
   longues: { debut: number; duree: number }[];
@@ -97,6 +99,30 @@ export async function journaliserImages(page: Page): Promise<void> {
         noter(performance.now(), 0, `${nom}=${valeur}`);
       }
     }).observe(document, { subtree: true, attributes: true, attributeOldValue: true });
+    document.addEventListener(
+      'click',
+      () => {
+        // Vue prête seulement : le contexte de la toile existe, cet appel ne fait que le relire.
+        const toile = document.querySelector<HTMLCanvasElement>('[data-testid="vue-3d"][data-etat="pret"] [data-testid="toile-3d"]');
+        const contexte = toile?.getContext('webgl2');
+        const barriere = contexte?.fenceSync(contexte.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (!contexte || !barriere) return;
+        contexte.flush();
+        const fait = { debut: performance.now(), duree: 0, quoi: 'file graphique au clic, pas encore vide' };
+        releve.faits.push(fait);
+        const voir = (): void => {
+          fait.duree = performance.now() - fait.debut;
+          if (contexte.clientWaitSync(barriere, 0, 0) === contexte.TIMEOUT_EXPIRED) {
+            setTimeout(voir, 4);
+            return;
+          }
+          fait.quoi = 'file graphique du clic vidée';
+          contexte.deleteSync(barriere);
+        };
+        setTimeout(voir, 4);
+      },
+      { capture: true },
+    );
     const natif = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (rappel: FrameRequestCallback): number =>
       natif((t: number) => {
@@ -121,10 +147,10 @@ export async function lireJournalImages(page: Page, depart: number, duree: numbe
       releve.vider();
       const dans = (d: number, long: number): boolean => d + long >= debut && d <= fin;
       const taches = releve.longues.filter((t) => dans(t.debut, t.duree)).map((t) => `${(t.debut - debut).toFixed(0)}+${t.duree.toFixed(0)}`);
-      const images = releve.images.filter((i) => dans(i.debut, i.script)).map((i) => `${(i.debut - debut).toFixed(0)}+${i.script.toFixed(1)}`);
+      const images = releve.images.filter((i) => i.debut + i.script >= debut - 600 && i.debut <= fin).map((i) => `${(i.debut - debut).toFixed(0)}+${i.script.toFixed(1)}`);
       const faits = releve.faits.filter((f) => dans(f.debut, f.duree)).map((f) => `${(f.debut - debut).toFixed(0)}+${f.duree.toFixed(0)} ${f.quoi}`);
       const age = releve.pret === null ? 'jamais' : `depuis ${(debut - releve.pret).toFixed(0)} ms`;
-      return `vue prête ${age} ; tâches longues (début+durée, ms) : ${taches.join(', ') || 'aucune'} ; images (début+script, ms) : ${images.join(', ') || 'aucune'} ; faits : ${faits.slice(0, 40).join(', ') || 'aucun'}`;
+      return `vue prête ${age} ; tâches longues (début+durée, ms) : ${taches.join(', ') || 'aucune'} ; images, dès 600 ms avant (début+script, ms) : ${images.join(', ') || 'aucune'} ; faits : ${faits.slice(0, 40).join(', ') || 'aucun'}`;
     },
     // La tâche qui pose la marque finit après elle : on regarde un peu au-delà.
     [depart, depart + duree + 100] as const,
