@@ -115,6 +115,39 @@ test('traiter à la date d’hier, hors ligne : « Hier », chercher la planche,
 });
 
 /**
+ * T185 — la planche à la fin passée se lit après les premières cartes : elle s'ajoute dans la carte déjà là, sans
+ * changer sa hauteur ni déplacer une carte sous le doigt. Mesuré à chaque changement de la page (téléphone étroit compris).
+ */
+for (const largeur of [412, 320])
+  test(`planche lue après coup, à ${String(largeur)} px : les cartes gardent leur hauteur et leur place`, async ({ page, context }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width: largeur, height: 800 });
+    const date = jourLocal(new Date());
+    await preparerHorsLigne(page, context, 'aujourdhui&tardive=1', date, fermeDuJour(date).utilisateurId);
+    await page.evaluate((tomate) => {
+      const releves: { readonly texte: string; readonly cartes: Record<string, readonly [number, number]> }[] = [];
+      (window as unknown as { __releves: typeof releves }).__releves = releves;
+      new MutationObserver(() => {
+        const cartes = [...document.querySelectorAll<HTMLElement>('[data-testid="choix-traitement"]')];
+        if (cartes.length === 0) return;
+        const texte = cartes.find((c) => c.dataset.cible === tomate)?.textContent ?? '';
+        releves.push({ texte, cartes: Object.fromEntries(cartes.map((c) => [c.dataset.cible ?? '', [c.getBoundingClientRect().top, c.getBoundingClientRect().height] as const])) });
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    }, SERIE.tomate);
+    await page.getByRole('button', { name: 'Traitement', exact: true }).tap();
+    const carte = page.locator(`[data-testid="choix-traitement"][data-cible="${SERIE.tomate}"]`);
+    await expect(carte).toContainText('T2-P05 · T2-P07');
+    const releves = await page.evaluate(() => (window as unknown as { __releves: { texte: string; cartes: Record<string, [number, number]> }[] }).__releves);
+    const [premier] = releves;
+    if (premier === undefined) throw new Error('aucun relevé');
+    // La première image de la liste n'avait pas encore la planche : c'est bien le passage de l'une à l'autre qu'on mesure.
+    expect(premier.texte).toContain('T2-P07');
+    expect(premier.texte).not.toContain('T2-P05');
+    expect(Object.keys(premier.cartes).length).toBeGreaterThan(2);
+    for (const r of releves) for (const [cible, place] of Object.entries(premier.cartes)) expect(r.cartes[cible]).toEqual(place);
+  });
+
+/**
  * T185 — « l'ouverture de la saisie sur la grande ferme ne ralentit pas » : du tap sur « Traitement » à la première
  * carte, CPU ×4, hors ligne, base rouverte à chaque fois, médiane de 5. Mesurée avant T185 à 658 ms (603 à 817) sur la
  * machine du testeur ; borne à 1 s, plus haute valeur sous 1,5 fois.
