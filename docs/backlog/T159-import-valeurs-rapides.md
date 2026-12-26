@@ -10,7 +10,7 @@
 
 - [x] Essai rouge d'abord, 100 valeurs inconnues, CPU ×4 : liste complète en moins de 1 s, aucune tâche au-delà de la borne actuelle de l'import.
 - [ ] La liste s'ouvre avec toutes les cultures au premier tap, au clavier et au lecteur d'écran, sur iPhone comme sur Android.
-- [ ] Aucune borne relevée, aucun essai retiré.
+- [x] Aucune borne relevée, aucun essai retiré.
 
 ## Résultat (26 décembre)
 
