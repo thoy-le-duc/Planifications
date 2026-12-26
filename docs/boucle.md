@@ -50,7 +50,7 @@ Déroulé d'un ticket normal : `developpeur` (tests rouges puis code) → `relec
 - **Relectures (méthode allégée du 2026-12-18)** : ticket normal, **un seul passage** ; ticket critique, une relecture puis une contre-relecture des correctifs, **sans troisième passage** : ce qui reste part dans un ticket de suite noté au journal. Le « jusqu'à zéro faille » est abandonné : il a coûté quatre relectures à T107 pour un agent pas encore branché.
 - **Suivi des PR léger** : le chef vérifie la CI par un point de contrôle programmé plutôt qu'en s'abonnant à chaque événement de la PR.
 - **Tickets petits et bornés** : un ticket = une règle ou un écran ; les cas limites qu'on découvre **hors du périmètre** deviennent des tickets de suite plutôt que d'agrandir le ticket en cours, et les petites demandes d'une même zone sont regroupées en un seul ticket (voir « Fusion »).
-- **Jeux e2e** : lancer `pnpm e2e` ou `pnpm e2e:demo` tels quels ; ne jamais les envelopper dans `scripts/verrou-e2e.sh` (ils prennent déjà le verrou).
+- **Jeux e2e** : lancer `pnpm e2e` ou `pnpm e2e:demo` tels quels ; ne jamais les envelopper dans `scripts/verrou-e2e.sh` (ils prennent déjà le verrou). Hors CI, chaque copie du dépôt a son port ; un serveur qui ne sert pas son build est refusé avant le premier test (T184), et le verrou reste pour les mesures de vitesse.
 - **On ne coupe jamais** : les tests écrits d'abord, la relecture, `pnpm verif` avant la PR.
 - **Choix des modèles** (décision de Théophane, 2026-10-07, rendue mécanique le 2026-10-21) : chaque rôle a son modèle déclaré dans `.claude/agents/` ; aucun sous-agent sans modèle explicite. Les tests restent l'arbitre, quel que soit le modèle.
 

@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 — Les e2e ne testent plus l'appli d'un autre dossier (T184)
+
+- **Fait** : avant le premier test, les e2e demandent au serveur quel dossier il sert et refusent celui d'un autre, sans l'arrêter. Hors CI, un port par copie du dépôt. Rien ne change dans l'appli ni dans le site publié.
+- **Décidé** : c'est `vite preview` qui répond (rien n'est écrit dans le build) ; un build plus vieux que les sources du même dossier n'est pas détecté.
+- **Bloquant** : rien. Une copie du dépôt pas encore à jour de `main` garde le port 4173 et ne vérifie rien.
+
 ## 2026-12-26 (midi) — `main` rouge sur un test trop long (dictée)
 
 - **Fait** : dans `phrases-terrain.test.ts`, « un mot inconnu glissé » devient un cas par phrase ; mêmes 871 vérifications. Rien ne change dans l'appli.
