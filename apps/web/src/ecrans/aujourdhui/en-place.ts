@@ -9,8 +9,8 @@ import {
   dateCourte,
   lirePerennes,
   nomCulture,
-  periodeRecolte,
-  surLesPlanchesRestantes,
+  seriesEnTerre,
+  dateDeFin,
   type CultureRecoltee,
   type DerniereRecolte,
   type Journee,
@@ -50,35 +50,24 @@ function distinguer(liste: readonly CultureEnPlace[], dates: ReadonlyMap<string,
 }
 
 /**
- * T161 : toutes les cultures en place ce jour. Les séries viennent de la journée (en terre et pas
- * arrachées ; plantation pas notée, dès que sa date prévue est arrivée : au champ on récolte souvent
- * sans avoir tout noté) ; ni abandonnée, ni terminée, ni supprimée. Les pérennes sont lues ici.
+ * T161 : toutes les cultures en place ce jour. Les séries viennent de la journée (`seriesEnTerre`),
+ * les pérennes sont lues ici.
  */
 export async function lireEnPlace(porte: PorteDonnees, fermeId: string, journee: Journee): Promise<CultureEnPlace[]> {
   const perennes = await lirePerennes(porte, fermeId, journee.aujourdhui);
-  const base = basesEnPlace.get(journee);
-  if (base === undefined) return [];
-  const { socle, realises } = base;
-  const J = socle.jour;
+  if (!basesEnPlace.has(journee)) return [];
   const liste = new Map<string, CultureEnPlace>();
   /** Par série : de quoi distinguer deux cartes identiques. */
   const dates = new Map<string, string>();
-  for (const s of socle.actives) {
-    const r = realises.series.get(s.id);
-    const culture = socle.cultures.get(s.id);
-    if (culture === undefined || r?.finRecolte !== undefined) continue;
-    const notee = r?.miseEnPlace !== undefined || r?.debutRecolte !== undefined;
-    // Règle 3 : semée en pépinière et pas notée plantée, elle y est encore, même la date passée.
-    if (!notee && (r?.semisPepiniere !== undefined || s.datesPrevues.miseEnPlace > J)) continue;
+  for (const { s, r, culture, finPassee } of seriesEnTerre(journee)) {
     const direct = s.mode === 'semis_direct';
     const le = r?.miseEnPlace;
     dates.set(s.id, `${le === undefined ? (direct ? 'Semis prévu' : 'Plantation prévue') : direct ? 'Semée' : 'Plantée'} le ${dateCourte(le ?? s.datesPrevues.miseEnPlace)}`);
-    const { fin } = periodeRecolte(s, r);
     const mentions = [
-      ...(r?.miseEnPlace === undefined ? [s.mode === 'semis_direct' ? 'Semis pas noté' : 'Plantation pas notée'] : []),
-      ...(fin < J ? [`Fin prévue le ${dateCourte(fin)}${fin.startsWith(J.slice(0, 4)) ? '' : ` ${fin.slice(0, 4)}`}, arrachage pas noté`] : []),
+      ...(le === undefined ? [direct ? 'Semis pas noté' : 'Plantation pas notée'] : []),
+      ...(finPassee === null ? [] : [`Fin prévue le ${dateDeFin(finPassee, journee.aujourdhui)}, arrachage pas noté`]),
     ];
-    liste.set(s.id, { culture: surLesPlanchesRestantes(realises, culture), mention: mentions.length === 0 ? null : mentions.join(' · ') });
+    liste.set(s.id, { culture, mention: mentions.length === 0 ? null : mentions.join(' · ') });
   }
   for (const c of perennes) liste.set(c.cibleId, { culture: c, mention: null });
   // La même culture que dans les récoltes en cours : mêmes planches, donc même délai avant récolte.

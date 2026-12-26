@@ -959,6 +959,70 @@ export async function lireTacheCiblee(porte: PorteDonnees, fermeId: string, aujo
   return journee.taches.find((t) => t.cle === cle) ?? null;
 }
 
+/** T176 : « 7 juin », l'année en plus quand ce n'est pas celle de `jour`. */
+export const dateDeFin = (fin: string, jour: string): string => `${dateCourte(fin)}${fin.startsWith(jour.slice(0, 4)) ? '' : ` ${fin.slice(0, 4)}`}`;
+
+/** Une série encore en terre : ce que « Autre culture » et la saisie d'un traitement (T176) en disent. */
+export interface SerieEnTerre {
+  readonly s: SerieSemainier;
+  readonly r: Partial<Record<EtapeSerie, DateCalendaire>> | undefined;
+  /** Ses planches qui restent. */
+  readonly culture: CultureRecoltee;
+  /** Sa fin de récolte si elle est passée, sinon null. */
+  readonly finPassee: string | null;
+}
+
+/**
+ * LA règle « encore en terre » : en terre et pas arrachée ; plantation pas notée, dès que sa date
+ * prévue est arrivée (au champ on récolte souvent sans avoir tout noté) ; ni abandonnée, ni
+ * terminée, ni supprimée. `journee` doit avoir été calculée ici (`calculerJournee`).
+ */
+export function seriesEnTerre(journee: Journee): SerieEnTerre[] {
+  const base = basesEnPlace.get(journee);
+  if (base === undefined) return [];
+  const { socle, realises } = base;
+  const J = socle.jour;
+  const liste: SerieEnTerre[] = [];
+  for (const s of socle.actives) {
+    const r = realises.series.get(s.id);
+    const culture = socle.cultures.get(s.id);
+    if (culture === undefined || r?.finRecolte !== undefined) continue;
+    const notee = r?.miseEnPlace !== undefined || r?.debutRecolte !== undefined;
+    // Règle 3 : semée en pépinière et pas notée plantée, elle y est encore, même la date passée.
+    if (!notee && (r?.semisPepiniere !== undefined || s.datesPrevues.miseEnPlace > J)) continue;
+    const { fin } = periodeRecolte(s, r);
+    liste.push({ s, r, culture: surLesPlanchesRestantes(realises, culture), finPassee: fin < J ? fin : null });
+  }
+  return liste;
+}
+
+/**
+ * T176 : la journée réduite à ces séries, pour savoir lesquelles sont encore en terre au `jour`
+ * (`seriesEnTerre`). Même calcul que la journée, borné à leurs réalisés : jamais tout le journal.
+ */
+export async function lireJourneeDeSeries(porte: PorteDonnees, fermeId: string, jour: string, ids: readonly string[]): Promise<Journee> {
+  const lire: Lire = (sql, parametres) => porte.lire<Ligne>(sql, parametres);
+  const demandees = listeJson(ids);
+  const series = (await lire(sqlSeriesParId(SERIES_ACTIVES), [demandees, fermeId])).filter((s) => parametresDe(texte(s.id), s.parametres).mode !== null);
+  const idsSeries = series.map((s) => texte(s.id));
+  const jsonSeries = listeJson(idsSeries);
+  // Des centaines de séries oubliées : leur journal n'est pas rapporté ligne à ligne, seules les chaînes
+  // remplacées le sont (les remplacements, puis les saisies qu'ils visent).
+  const [noms, occupations, remplacements] = await Promise.all([
+    lireNoms(lire, fermeId, series),
+    lireOccupations(lire, fermeId, idsSeries, [], jour),
+    lire(`${sqlJournalDe('serie_id')} AND remplace_sorte IS NOT NULL`, [jsonSeries, fermeId]),
+  ]);
+  const visees = remplacements.map((l) => texte(l.remplace_evenement_id));
+  const origines = visees.length === 0 ? [] : await lire(`SELECT id, horodatage, remplace_sorte, remplace_evenement_id FROM evenement
+    WHERE id IN (${DANS}) AND +ferme_id = ? AND remplace_sorte IS NULL`, [listeJson(visees), fermeId]);
+  const vigueur = chainesDeCulture([...remplacements, ...origines]);
+  // Au jour d'un traitement noté après coup : ce qui a été fait plus tard n'était pas encore fait.
+  const realises = (await lire(SQL_REALISES_SERIES, [jsonSeries, fermeId, ...vigueur, jsonSeries, fermeId, ...vigueur])).filter((l) => texte(l.date) <= jour);
+  const contexte: ContexteLecture = { fermeId, aujourdhui: jour, vigueur, jsonSeries, series: new Set(idsSeries), campagnes: new Set() };
+  return calculerJournee({ series, ...noms, campagnes: [], occupations, realises, interventions: [], recents: [], contexte }, jour);
+}
+
 // ── Calcul de la journée ─────────────────────────────────────────────────────────────────────
 
 export const COLLATEUR = new Intl.Collator('fr', { numeric: true });

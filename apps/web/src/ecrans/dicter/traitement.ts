@@ -805,7 +805,7 @@ export function joursTraites(actions: readonly { readonly type: string; readonly
 
 export const culturesDuJour = (d: DonneesDictee, date: string, aujourdhui: string): readonly CultureEnPlace[] | undefined => d.phyto?.cultures.get(jourLu(date, aujourdhui));
 
-export function correspond(d: DonneesDictee, c: CultureEnPlace, l: Ligne): boolean {
+export function correspond(d: DonneesDictee, c: Pick<CultureEnPlace, 'especeId' | 'espece' | 'varieteId'>, l: Ligne): boolean {
   if (l.especeId === null) return true;
   const nom = d.bib.especes.find((e) => e.id === l.especeId)?.nom ?? '';
   const memeEspece = c.especeId === l.especeId || (nom !== '' && cleNom(nom) === cleNom(c.espece));
@@ -1048,6 +1048,11 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
 
   if (cultures === undefined) problemes.push('cultures_en_lecture');
   else if (culture === null && !l.aCorriger.some((p) => PROBLEMES_CULTURE_OU_LIEU.has(p))) problemes.push('culture_introuvable');
+  // T176 : la culture dite est finie depuis plus d'un an : pas proposée, et c'est dit.
+  if (problemes.includes('culture_introuvable') && l.especeId !== null) {
+    const ancienne = d.phyto?.anciennes.get(jourLu(l.date, aujourdhui))?.find((f) => correspond(d, f, l));
+    if (ancienne !== undefined) messages.push(`${ancienne.espece} : culture finie depuis plus d’un an, pas proposée. Notez son arrachage dans Planches.`);
+  }
   const emplacements = emplacementsDe(ctx, l);
   // Un traitement sans planche interdirait la récolte de toute la culture (T69).
   if (culture !== null && culture.emplacements.length > 0 && emplacements.length === 0) problemes.push('emplacement_manquant');

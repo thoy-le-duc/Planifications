@@ -29,11 +29,13 @@ import type { CatalogueEphy } from '@planif/core/ephy';
 import { libelleUsage } from '../../ferme/phyto/RechercheEphy.tsx';
 import type { PorteDonnees } from '@planif/sync';
 import '../../parcellaire/parcellaire.css';
+import { imageDeCulture } from '../../../ui/cultures.ts';
 import { annoncerSaisie } from '../cache.ts';
 import {
   annulerLotTraitement,
   ecrireLotTraitement,
-  lireCulturesEnPlace,
+  lireCulturesEnDeuxTemps,
+  lireFiniesAnciennes,
   lireProduitsUtilisables,
   TraitementPlusEnVigueur,
   TraitementRefuse,
@@ -71,6 +73,8 @@ function joursDuLot(texte: string): number | null {
 }
 
 const UNITE_PAR_DEFAUT = 'L/ha';
+/** Cartes dessinées avant le premier affichage : de quoi remplir l'écran. */
+const PREMIERES_CARTES = 40;
 
 function messageEchec(e: unknown): string {
   if (e instanceof TraitementRefuse) return `Traitement refusé : ${e.message}`;
@@ -104,6 +108,10 @@ interface ProprietesFormulaire {
   readonly surReessayer: () => void;
   readonly aujourdhui: string;
   readonly occupe: boolean;
+  /** T176 : les cultures à la fin passée se lisent (encore) : on n'enregistre pas avant. */
+  readonly enLecture: boolean;
+  /** T176 : leur lecture a échoué : des planches peuvent manquer. */
+  readonly surRelire: (() => void) | null;
   readonly message: string | null;
   /** Une saisie par culture cochée, dans l'ordre ; `dar` : le DAR figé de chacune. */
   readonly surEnregistrer: (lot: readonly { readonly culture: CultureEnPlace; readonly dar: number; readonly saisie: SaisieDuTraitement }[]) => void;
@@ -114,11 +122,11 @@ type ParCulture<T> = Readonly<Record<string, T>>;
 
 const sans = <T,>(r: ParCulture<T>, cle: string): ParCulture<T> => Object.fromEntries(Object.entries(r).filter(([k]) => k !== cle));
 
-function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surReessayer, aujourdhui, occupe, message, surEnregistrer, surMessage }: ProprietesFormulaire): ReactElement {
+function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surReessayer, aujourdhui, occupe, enLecture, surRelire, message, surEnregistrer, surMessage }: ProprietesFormulaire): ReactElement {
   const id = useId();
   const [cochees, setCochees] = useState<ReadonlySet<string>>(() => new Set([initiale.cibleId]));
-  /** Emplacements cochés, par culture. */
-  const [coches, setCoches] = useState<ParCulture<ReadonlySet<string>>>(() => Object.fromEntries(cultures.map((c) => [c.cibleId, new Set(c.emplacements.map((e) => e.id))])));
+  /** Emplacements DÉCOCHÉS, par culture : une planche lue après coup (« Réessayer ») arrive cochée, jamais oubliée. */
+  const [decoches, setDecoches] = useState<ParCulture<ReadonlySet<string>>>({});
   const [produitId, setProduitId] = useState('');
   const [date, setDate] = useState(aujourdhui);
   const [dose, setDose] = useState('');
@@ -154,7 +162,7 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
   const valeurDose = lireNombre(dose);
   const avertissement = produit === null || valeurDose === null ? null : avertissementDose({ valeur: valeurDose, unite }, produit.doseMaximale);
 
-  const cochesDe = (c: CultureEnPlace): ReadonlySet<string> => coches[c.cibleId] ?? new Set<string>();
+  const cochesDe = (c: CultureEnPlace): ReadonlySet<string> => new Set(c.emplacements.map((e) => e.id).filter((e) => decoches[c.cibleId]?.has(e) !== true));
   const emplacementsDe = (c: CultureEnPlace) => c.emplacements.filter((e) => cochesDe(c).has(e.id));
   const surfaceDe = (c: CultureEnPlace): string => surfacesSaisies[c.cibleId] ?? enFrancais(surfaceEmplacements(emplacementsDe(c)));
   const ephyDe = (c: CultureEnPlace): UsagesCulture | null => ephy?.get(c.cibleId) ?? null;
@@ -172,14 +180,14 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
       return n.size === 0 ? avant : n;
     });
     // Recochée : tous ses emplacements, sa surface recalculée, son DAR proposé à nouveau.
-    setCoches((avant) => ({ ...avant, [c.cibleId]: new Set(c.emplacements.map((e) => e.id)) }));
+    setDecoches((avant) => sans(avant, c.cibleId));
     setSurfacesSaisies((avant) => sans(avant, c.cibleId));
     setDarsSaisis((avant) => sans(avant, c.cibleId));
     setUsagesChoisis((avant) => sans(avant, c.cibleId));
   }
 
   function basculer(c: CultureEnPlace, e: string): void {
-    setCoches((avant) => {
+    setDecoches((avant) => {
       const n = new Set(avant[c.cibleId] ?? []);
       if (n.has(e)) n.delete(e);
       else n.add(e);
@@ -383,17 +391,41 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
 
   return (
     <div className="parc-carte">
+      {surRelire !== null && (
+        <div role="alert" className="parc-erreur">
+          <p style={{ margin: 0 }}>Les cultures dont la fin est passée n’ont pas pu se lire : des planches peuvent manquer.</p>
+          <button type="button" className="parc-bouton-secondaire" onClick={surRelire}>
+            Réessayer
+          </button>
+        </div>
+      )}
+      {enLecture && (
+        <p role="status" className="parc-aide">
+          Lecture des planches…
+        </p>
+      )}
       {cultures.length > 1 && (
         <fieldset className="parc-champ-bloc" style={{ border: 0, margin: 0, padding: 0 }}>
           <legend className="parc-etiquette">Cultures traitées</legend>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {cultures.map((c) => (
-              <label key={c.cibleId} className="parc-bouton-secondaire" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                {/* La dernière culture cochée le reste : un traitement vise au moins une culture. */}
-                <input type="checkbox" checked={cochees.has(c.cibleId)} disabled={cochees.has(c.cibleId) && cochees.size === 1} style={{ width: 28, height: 28 }} onChange={() => { basculerCulture(c); }} />
-                {c.nom}
-              </label>
-            ))}
+            {cultures.map((c, k) => {
+              // Deux cultures de même nom : les planches et la fin les distinguent, à l'œil et au lecteur d'écran.
+              const description = [c.emplacements.map((e) => e.code).join(' · '), c.mention ?? ''].filter((x) => x !== '').join(' · ');
+              return (
+                <label key={c.cibleId} className="parc-bouton-secondaire" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textAlign: 'left' }}>
+                  {/* La dernière culture cochée le reste : un traitement vise au moins une culture. */}
+                  <input type="checkbox" aria-label={c.nom} aria-describedby={description === '' ? undefined : `${id}-culture-${String(k)}`} checked={cochees.has(c.cibleId)} disabled={cochees.has(c.cibleId) && cochees.size === 1} style={{ width: 28, height: 28, flex: 'none' }} onChange={() => { basculerCulture(c); }} />
+                  <span>
+                    {c.nom}
+                    {description !== '' && (
+                      <span id={`${id}-culture-${String(k)}`} className="parc-aide" style={{ display: 'block', margin: 0 }}>
+                        {description}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              );
+            })}
           </div>
         </fieldset>
       )}
@@ -508,7 +540,7 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
         </p>
       )}
       <div className="parc-actions">
-        <button type="button" className="parc-bouton-principal" disabled={occupe} onClick={enregistrer}>
+        <button type="button" className="parc-bouton-principal" disabled={occupe || enLecture} onClick={enregistrer}>
           Enregistrer
         </button>
       </div>
@@ -524,11 +556,50 @@ type Etape =
 export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcrit, chargerCatalogue = chargerCatalogueParDefaut }: ProprietesSaisieTraitement): ReactElement {
   const idTitre = useId();
   const titre = useRef<HTMLHeadingElement>(null);
-  const [lu, setLu] = useState<{ readonly cultures: readonly CultureEnPlace[]; readonly produits: readonly ProduitUtilisable[] } | null>(null);
+  /** `premieres` : les cartes telles que montrées d'abord, qui ne changent plus. */
+  const [lu, setLu] = useState<{ readonly cultures: readonly CultureEnPlace[]; readonly premieres: ReadonlyMap<string, CultureEnPlace>; readonly produits: readonly ProduitUtilisable[]; readonly complet: boolean } | null>(null);
+  const [echecSuite, setEchecSuite] = useState(false);
+  /** « Réessayer » : relit tout. */
+  const [essai, setEssai] = useState(0);
+  /** Carte touchée avant la fin des lectures : le formulaire s'ouvrira de lui-même, avec toutes ses planches. */
+  const [touchee, setTouchee] = useState<string | null>(null);
   const [echecLecture, setEchecLecture] = useState(false);
   const [etape, setEtape] = useState<Etape>({ sorte: 'culture' });
   const [occupe, setOccupe] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** T176 : une grande ferme a des centaines de cultures en place : les premières d'abord, le reste juste après. */
+  const [toutesDessinees, setToutesDessinees] = useState(false);
+  useEffect(() => {
+    if (lu === null) return undefined;
+    let t = 0;
+    const r = requestAnimationFrame(() => {
+      t = window.setTimeout(() => {
+        setToutesDessinees(true);
+      }, 0);
+    });
+    return () => {
+      cancelAnimationFrame(r);
+      window.clearTimeout(t);
+    };
+  }, [lu]);
+  /** T176 : cultures finies depuis plus d'un an, pas proposées ; comptées après l'affichage de la liste. */
+  const [anciennes, setAnciennes] = useState(0);
+  const complet = lu?.complet === true;
+  useEffect(() => {
+    if (!complet) return undefined;
+    let actif = true;
+    lireFiniesAnciennes(porte, fermeId, aujourdhui).then(
+      (l) => {
+        if (actif) setAnciennes(l.length);
+      },
+      (e: unknown) => {
+        console.error('Cultures finies illisibles', e);
+      },
+    );
+    return () => {
+      actif = false;
+    };
+  }, [complet, porte, fermeId, aujourdhui]);
   const avecAmm = lu?.produits.some((p) => p.numeroAmm !== '') === true;
 
   // Le catalogue e-phy n'est chargé que si un produit de la ferme a un N° AMM.
@@ -537,9 +608,20 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
   useEffect(() => {
     titre.current?.focus();
     let actif = true;
-    Promise.all([lireCulturesEnPlace(porte, fermeId, aujourdhui), lireProduitsUtilisables(porte, fermeId)]).then(
-      ([cultures, produits]) => {
-        if (actif) setLu({ cultures, produits });
+    Promise.all([lireCulturesEnDeuxTemps(porte, fermeId, aujourdhui), lireProduitsUtilisables(porte, fermeId)]).then(
+      ([{ courantes, toutes }, produits]) => {
+        const premieres = new Map(courantes.map((c) => [c.cibleId, c]));
+        // Même arrêtée, la suite est attendue : son échec ne doit pas rester sans réponse.
+        toutes.then(
+          (cultures) => {
+            if (actif) setLu({ cultures, premieres, produits, complet: true });
+          },
+          (e: unknown) => {
+            console.error('Cultures à la fin passée illisibles', e);
+            if (actif) setEchecSuite(true);
+          },
+        );
+        if (actif) setLu((avant) => ({ cultures: courantes, premieres: avant?.premieres ?? premieres, produits, complet: false }));
       },
       (e: unknown) => {
         console.error('Cultures ou produits illisibles', e);
@@ -549,7 +631,20 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
     return () => {
       actif = false;
     };
-  }, [porte, fermeId, aujourdhui]);
+  }, [porte, fermeId, aujourdhui, essai]);
+
+  function relire(): void {
+    setEchecSuite(false);
+    setLu((avant) => (avant === null ? null : { ...avant, complet: false }));
+    setEssai((n) => n + 1);
+  }
+
+  // La carte touchée s'ouvre dès que ses planches sont sûres, ou que leur lecture a échoué.
+  if (touchee !== null && lu !== null && (lu.complet || echecSuite)) {
+    const culture = lu.cultures.find((c) => c.cibleId === touchee);
+    setTouchee(null);
+    if (culture !== undefined) setEtape({ sorte: 'formulaire', culture });
+  }
 
   // La journée suivie ne relit que la culture touchée (un traitement ne change pas ses tâches).
   const annoncer = (c: Parameters<typeof annoncerSaisie>[2]) => annoncerSaisie(porte, fermeId, c, false);
@@ -639,34 +734,56 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
           ) : lu.produits.length === 0 ? (
             <p className="parc-aide">Aucun produit phyto pour l’instant : ajoutez-les dans Ferme › Produits phyto.</p>
           ) : etape.sorte === 'culture' ? (
-            lu.cultures.length === 0 ? (
-              <p className="parc-aide">Aucune culture en place aujourd’hui.</p>
-            ) : (
-              <ul className="parc-liste">
-                {lu.cultures.map((c) => (
-                  <li key={c.cibleId}>
-                    <button
-                      type="button"
-                      data-testid="choix-traitement"
-                      data-cible={c.cibleId}
-                      className="parc-ligne"
-                      onClick={() => {
-                        setMessage(null);
-                        setEtape({ sorte: 'formulaire', culture: c });
-                      }}
-                    >
-                      <span className="parc-ligne-textes">
-                        <strong>{c.nom}</strong>
-                        <span>{c.emplacements.map((e) => e.code).join(' · ')}</span>
-                      </span>
-                      <span aria-hidden="true" className="parc-chevron">
-                        ›
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )
+            <>
+              {lu.cultures.length === 0 && !lu.complet && !echecSuite ? (
+                <p className="parc-aide">Lecture des cultures…</p>
+              ) : lu.cultures.length === 0 ? (
+                <p className="parc-aide">Aucune culture en place aujourd’hui.</p>
+              ) : (
+                <ul className="parc-liste">
+                  {(toutesDessinees ? lu.cultures : lu.cultures.slice(0, PREMIERES_CARTES)).map((x) => lu.premieres.get(x.cibleId) ?? x).map((c) => (
+                    <li key={c.cibleId}>
+                      <button
+                        type="button"
+                        data-testid="choix-traitement"
+                        data-cible={c.cibleId}
+                        className="parc-ligne"
+                        aria-busy={touchee === c.cibleId || undefined}
+                        onClick={() => {
+                          setMessage(null);
+                          setTouchee(c.cibleId);
+                        }}
+                      >
+                        <img {...imageDeCulture(c.espece, c.famille)} loading="lazy" />
+                        <span className="parc-ligne-textes">
+                          <strong>{c.nom}</strong>
+                          <span>{c.emplacements.map((e) => e.code).join(' · ')}</span>
+                          {c.mention !== null && <span className="auj-choix-mention">{c.mention}</span>}
+                        </span>
+                        <span aria-hidden="true" className="parc-chevron">
+                          ›
+                        </span>
+                        {touchee === c.cibleId && (
+                          <span role="status" className="auj-traiter-attente">
+                            Lecture des planches…
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {echecSuite && (
+                <p role="alert" className="parc-erreur">
+                  Les cultures dont la fin est passée n’ont pas pu se lire sur ce téléphone.
+                </p>
+              )}
+              {anciennes > 0 && (
+                <p data-testid="finies-anciennes" className="parc-aide">
+                  {anciennes === 1 ? '1 culture finie depuis plus d’un an : notez son arrachage dans Planches.' : `${String(anciennes)} cultures finies depuis plus d’un an : notez leur arrachage dans Planches.`}
+                </p>
+              )}
+            </>
           ) : etape.sorte === 'formulaire' ? (
             <Formulaire
               culture={etape.culture}
@@ -676,6 +793,8 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
               surReessayer={reessayer}
               aujourdhui={aujourdhui}
               occupe={occupe}
+              enLecture={!lu.complet && !echecSuite}
+              surRelire={echecSuite ? relire : null}
               message={message}
               surMessage={setMessage}
               surEnregistrer={(lot) => {
