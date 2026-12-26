@@ -22,3 +22,16 @@
 - **Test tel quel, machine partagée** (quatre cœurs, charge 2 à 12) : rouge 1 fois sur 20 avant T168, 9 fois sur 30 sur `main`. L'écart n'est pas expliqué par la mesure CPU : il n'est ni établi ni écarté que la machine en soit la seule cause.
 - Plusieurs tâches mesurées finissent **avant le tap** : la sonde est posée avant lui, alors que le test annonce « du tap au téléchargement ». Laissé tel quel.
 - Quand le test rougit, son message dit maintenant chaque tâche : moment depuis le tap, avancement, scripts et rendu (« Long Animation Frames »). Le prochain rouge en CI dira laquelle viser.
+
+## Classement avant et après le tap (26 décembre, après-midi)
+
+Sonde posée avant l'ouverture de Ferme, `main` et 2c7c1dd8 en alternance, tâches de plus de 50 ms :
+
+| Série | Version | Ouvertures de Ferme | Ouverture | Tap | Export |
+| --- | --- | --- | --- | --- | --- |
+| CPU ×4, 20 passages | 2c7c1dd8 | 60 (20 exports) | 3 (52, 54, 67 ms) | 1 (167 ms) | 0 |
+| CPU ×4, 20 passages | main | 60 (20 exports) | 0 | 0 | 0 |
+| CPU ×6, 10 passages | 2c7c1dd8 | 30 (10 exports) | 0 | 0 | 0 |
+| CPU ×6, 10 passages | main | 30 (10 exports) | 0 | 0 | 1 (123 ms, réception des lignes PowerSync) |
+
+Charge de la machine : 2 à 5 le plus souvent, contre 2 à 12 à la première mesure. **Le 9 sur 30 contre 1 sur 20 ne se reproduit pas** : ni l'ouverture de Ferme ni l'export ne sont plus lents avec T168. L'écran « Récolté sur prévu » (et sa lecture) ne se charge qu'au tap sur sa ligne. Sonde et bornes du test inchangées.
