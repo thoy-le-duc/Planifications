@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 (midi) — `main` rouge sur un test trop long (dictée)
+
+- **Fait** : dans `phrases-terrain.test.ts`, « un mot inconnu glissé » devient un cas par phrase ; mêmes 871 vérifications. Rien ne change dans l'appli.
+- **Décidé** : run 51933245669 pas relancé, ce test ne juge pas une durée. Il enchaînait 41 phrases en 2,4 à 3 s ici, plus de 5 s (délai par défaut) sur une machine de CI lente. Aucun délai relevé.
+- **Bloquant** : rien. À surveiller : `phrases-expliquees.test.ts`, « mot inconnu glissé », 2,4 s ici, même forme.
+
 ## 2026-12-26 (nuit) — Dicter la récolte des asperges, des fraises et des kiwis (T182)
 
 - **Fait** : « j'ai ramassé 30 kilos d'asperges » se note à la voix en un tap, comme au pavé : mêmes planches, même stock, même délai avant récolte, même « Annuler ». Deux champs d'asperges : l'appli demande lequel. « Les 3 rangs de droite » se comptent parmi les rangs plantés.

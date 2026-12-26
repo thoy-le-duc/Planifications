@@ -180,15 +180,13 @@ it('le coût : au moins 9 phrases complètes sur 10 en un tap', () => {
   for (const c of COMPLETES.filter((x) => x.unTap)) expect(attend(c.phrase, c.juste), c.phrase).toEqual([]);
 });
 
-it('un mot inconnu glissé n’importe où bloque, sauf dans une observation qui le garde', () => {
-  for (const c of COMPLETES.filter((x) => !x.juste.some((m) => m.type === 'observer'))) {
-    const mots = c.phrase.split(' ');
-    for (let i = 0; i <= mots.length; i++) {
-      const glissee = [...mots.slice(0, i), 'zorglub', ...mots.slice(i)].join(' ');
-      expect(ecrit(glissee, c.juste), glissee).toBeNull();
-    }
-    for (const suite of [...(c.phrase.includes('14') ? [] : ['et la vanne 14']), 'et les poireaux', 'et au savon', 'et E1 planche 4 aussi', 'et 45 minutes', 'puis traité', 'puis arrosé', 'et le chauffage', 'sauf au bout', 'ou presque', 'et 7 kilos'].filter((x) => !(x === 'puis arrosé' && c.juste.some((m) => m.type === 'irriguer')) && !(x === 'et 45 minutes' && c.phrase.startsWith('3 m³')) && !(x === 'puis traité' && c.juste.some((m) => m.type === 'traiter')))) expect(ecrit(`${c.phrase}, ${suite}`, c.juste), `${c.phrase}, ${suite}`).toBeNull();
+it.each(COMPLETES.filter((x) => !x.juste.some((m) => m.type === 'observer')).map((c) => [c.phrase, c] as const))('un mot inconnu glissé n’importe où bloque, sauf dans une observation qui le garde : « %s »', (_p, c) => {
+  const mots = c.phrase.split(' ');
+  for (let i = 0; i <= mots.length; i++) {
+    const glissee = [...mots.slice(0, i), 'zorglub', ...mots.slice(i)].join(' ');
+    expect(ecrit(glissee, c.juste), glissee).toBeNull();
   }
+  for (const suite of [...(c.phrase.includes('14') ? [] : ['et la vanne 14']), 'et les poireaux', 'et au savon', 'et E1 planche 4 aussi', 'et 45 minutes', 'puis traité', 'puis arrosé', 'et le chauffage', 'sauf au bout', 'ou presque', 'et 7 kilos'].filter((x) => !(x === 'puis arrosé' && c.juste.some((m) => m.type === 'irriguer')) && !(x === 'et 45 minutes' && c.phrase.startsWith('3 m³')) && !(x === 'puis traité' && c.juste.some((m) => m.type === 'traiter')))) expect(ecrit(`${c.phrase}, ${suite}`, c.juste), `${c.phrase}, ${suite}`).toBeNull();
 });
 
 it('T143f : « traité à 2 litres hectare, puis récolté 3 kilos » ne demande plus la dose', () => {
