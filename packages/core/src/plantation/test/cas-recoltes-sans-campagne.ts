@@ -22,7 +22,7 @@ export interface RecolteDeCas {
 export interface Situation {
   readonly nom: string;
   readonly recoltes: readonly RecolteDeCas[];
-  /** Des fraises partagent la planche 'A' depuis le même jour : la récolte n'est pas attribuable à coup sûr. */
+  /** Des fraises partagent la planche 'A' depuis le même jour : la récolte garde une culture sans les asperges. */
   readonly partagee?: true;
   /** La plantation est arrachée ce jour-là (date_arrachage et reel_au). */
   readonly arracheeLe?: string;
@@ -50,7 +50,8 @@ export const CAS_DE_DATE: readonly CasDeDate[] = [
   { nom: 'récolte corrigée à un jour plus tôt : refusée', recoltes: [{ date: '2022-04-10', planche: 'A', corrigeeAu: '2020-04-10' }], nouvelleDate: '2021-01-01', precision: 'annee', acceptee: false },
   { nom: 'récolte d’une série sur la même planche : acceptée', recoltes: [{ ...r2020, serie: true }], nouvelleDate: '2021-01-01', precision: 'annee', acceptee: true },
   { nom: 'récolte d’une autre ferme : acceptée', recoltes: [{ ...r2020, autreFerme: true }], nouvelleDate: '2021-01-01', precision: 'annee', acceptee: true },
-  { nom: 'planche partagée avec une autre pérenne : au moindre doute, refusée', recoltes: [r2020], partagee: true, nouvelleDate: '2021-01-01', precision: 'annee', acceptee: false },
+  // Décision du chef après relecture : la récolte garde une culture, elle ne bloque pas (cas-recoltes-decisions.ts).
+  { nom: 'planche partagée avec une autre pérenne : la récolte lui reste, acceptée', recoltes: [r2020], partagee: true, nouvelleDate: '2021-01-01', precision: 'annee', acceptee: true },
 ];
 
 /** Point 2 : la plantation se supprime-t-elle ? */

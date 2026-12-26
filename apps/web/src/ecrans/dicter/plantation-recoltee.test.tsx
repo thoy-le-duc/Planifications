@@ -95,7 +95,7 @@ it('une récolte arrivée entre-temps : la plantation reste, et le téléphone d
   await toucher(bouton('Annuler', conteneur));
   const message = () => texte(conteneur.querySelector('[data-testid="message-dictee"]'));
   await attendre(() => message() !== '', 'message');
-  expect(message()).toMatch(/Rien n’est annulé.*récolte est notée le 30\/09\/2026/);
+  expect(message()).toMatch(/Rien n’est annulé.*récolte du 30\/09\/2026 n’aurait plus de culture/);
   expect(b.transactions()).toBe(0);
   expect(plantations().map((p) => p.supprime_le)).toEqual([null]);
 });

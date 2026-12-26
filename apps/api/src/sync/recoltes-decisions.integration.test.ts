@@ -1,6 +1,6 @@
 /**
- * T178 — décisions du chef, sur le serveur (vrai Postgres, DATABASE_URL) : plantation connue par l'année seule,
- * suppression dans le doute, récolte annulée par le lot qui supprime. Cas communs avec le téléphone :
+ * T178 — la règle du chef, sur le serveur (vrai Postgres, DATABASE_URL), jugée en fin de lot : après le lot,
+ * chaque récolte a encore une culture. Cas communs avec le téléphone :
  * packages/core/src/plantation/test/cas-recoltes-decisions.ts.
  */
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -77,12 +77,11 @@ decrireAvecBase('T178')('T178 : décisions sur les récoltes sans campagne, sur 
   /** La plantation éprouvée et ses récoltes, comme au téléphone. */
   async function situer(s: SituationDecidee) {
     const planches = { A: await planche(), B: await planche(), C: await planche() };
-    if (s.ancienneArracheeLe !== undefined) await planter(r.fraise, [planches.A], { du: '2015-03-01', au: s.ancienneArracheeLe });
-    const { p, occ } = await planter(r.asperge, [planches.A, planches.B]);
-    if (s.partagee === true) await planter(r.fraise, [planches.A]);
+    if (s.fraises !== undefined) await planter(r.fraise, [planches.A], s.fraises);
+    const { p, occ } = await planter(r.asperge, [planches.A, planches.B], s.plantee === undefined ? {} : { du: s.plantee });
     const notees: Ecriture[] = [];
     for (const x of s.recoltes) {
-      const origine = recolte(x.date, [planches[x.planche]]);
+      const origine = recolte(x.date, s.aussiSurB === true ? [planches[x.planche], planches.B] : [planches[x.planche]]);
       notees.push(origine);
       await accepte([origine]);
       if (s.deplaceeSurC === true) await accepte([recolte(x.date, [planches.C], { remplace_sorte: 'correction', remplace_evenement_id: origine.id })]);
@@ -138,9 +137,49 @@ decrireAvecBase('T178')('T178 : décisions sur les récoltes sans campagne, sur 
     expect(await actives(p, occ)).toEqual(Array(3).fill(!cas.supprimable));
     if (cas.supprimable) return;
     const { message } = (await q(`SELECT message FROM refus_synchro WHERE ligne_id = $1`, [p.id])).rows[0] as { message: string };
-    expect(message).toContain('récolte');
-    expect(message).toContain('s’arrache');
-    expect(message.includes('dans le doute'), message).toBe(cas.doute === true);
+    expect(message).toMatch(/récolte du 10\/05\/2020 n’aurait plus de culture/);
+    expect(message, 'une issue, pas coupée').toMatch(/arrachez la plantation, ou notez d’abord la culture qui était là/);
+  });
+
+  it('deux voisines : ensemble, refusées ; l’une puis l’autre, la seconde seule est refusée', async () => {
+    const { p, occ, planches } = await situer({ nom: '', recoltes: [{ date: '2020-05-10', planche: 'A' }] });
+    const voisine = await planter(r.fraise, [planches.A]);
+    expect(await envoyer(gerant, [...suppression(p, occ), ...suppression(voisine.p, voisine.occ)])).not.toEqual([]);
+    expect(await actives(p, occ)).toEqual([true, true, true]);
+    expect(await actives(voisine.p, voisine.occ)).toEqual([true, true]);
+    await accepte(suppression(p, occ));
+    expect(await envoyer(gerant, suppression(voisine.p, voisine.occ))).not.toEqual([]);
+    expect(await actives(voisine.p, voisine.occ)).toEqual([true, true]);
+  });
+
+  it('une voisine supprimée avant, ou d’une autre ferme, ne garde rien', async () => {
+    const { p, occ, planches } = await situer({ nom: '', recoltes: [] });
+    const voisine = await planter(r.fraise, [planches.A]);
+    await accepte(suppression(voisine.p, voisine.occ));
+    const autre = await creerFerme(base.pool, 'Ferme voisine');
+    const etrangere = randomUUID();
+    await q(`INSERT INTO plantation (id, ferme_id, espece_id, date_plantation) VALUES ($1, $2, $3, '2015-01-01')`, [etrangere, autre, r.fraise]);
+    await q(`INSERT INTO occupation (id, ferme_id, emplacement_id, plantation_id, longueur_m, prevu_du, prevu_au, reel_du) VALUES ($1, $2, $3, $4, 30, '2015-01-01', '9999-12-31', '2015-01-01')`, [randomUUID(), autre, planches.A, etrangere]);
+    await accepte([recolte('2020-05-10', [planches.A])]);
+    expect(await envoyer(gerant, suppression(p, occ))).not.toEqual([]);
+    expect(await actives(p, occ)).toEqual([true, true, true]);
+  });
+
+  it('c : « Arracher une partie » emporte une planche récoltée : la copie ne se supprime pas ; annuler l’arrachage, si', async () => {
+    const { p, occ } = await situer({ nom: '', recoltes: [{ date: '2020-05-10', planche: 'A' }] });
+    const [o] = occ;
+    if (o === undefined) throw new Error('occupation absente');
+    const copie: Ecriture = { op: 'PUT', table: 'plantation', id: randomUUID(), donnees: { ...p.donnees, date_arrachage: '2026-10-01' } };
+    await accepte([copie, patch(o, { plantation_id: copie.id, reel_au: '2026-10-01' })]);
+    expect(await envoyer(gerant, suppression(copie, [o]))).not.toEqual([]);
+    expect(await actives(copie, [o])).toEqual([true, true]);
+    await accepte([patch(o, { plantation_id: p.id, reel_au: null }), patch(copie, { supprime_le: '2026-12-26T07:59:00.000Z' })]);
+    expect(await actives(copie, [o])).toEqual([false, true]);
+  });
+
+  it('e : un ancien téléphone date l’arrachage avant une récolte : accepté comme avant', async () => {
+    const { p, occ } = await situer({ nom: '', recoltes: [{ date: '2020-05-10', planche: 'A' }] });
+    await accepte([patch(p, { date_arrachage: '2020-04-01' }), ...occ.map((o) => patch(o, { reel_au: '2020-04-01' }))]);
   });
 
   it.each(['avant', 'après'])('la récolte annulée dans le même lot, %s la suppression : acceptée', async (place) => {

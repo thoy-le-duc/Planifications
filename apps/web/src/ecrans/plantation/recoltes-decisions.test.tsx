@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * T178 — décisions du chef, au téléphone. Cas communs avec le serveur :
+ * T178 — la règle du chef, au téléphone : après le geste, chaque récolte a encore une culture. Cas communs avec le serveur :
  * packages/core/src/plantation/test/cas-recoltes-decisions.ts. Et « Annuler » : juste après la saisie d'une
  * plantation ou la correction de sa date, une récolte arrivée entre-temps est dite clairement, rien n'est écrit.
  */
@@ -12,7 +12,8 @@ import { A, ajouterAsperges } from '../dicter/test/ferme-asperges.ts';
 import { CREE_LE, FAMILLE, FERME } from '../serie/test/ferme-serie.ts';
 import { attendre, bouton, creerBanc, texte, toucher, unTour, type Banc, type Ligne } from '../serie/test/outils.ts';
 import { EcranPlantation } from './EcranPlantation.tsx';
-import { ordresPlantation, preparerCorrection } from './ecritures.ts';
+import { ordresPlantation, preparerArrachages, preparerCorrection, preparerDateArrachage, preparerSuppression } from './ecritures.ts';
+import { GererPlantation } from './GererPlantation.tsx';
 import { SupprimerPlantation } from './SupprimerPlantation.tsx';
 
 const JOUR = '2026-09-30';
@@ -40,17 +41,17 @@ async function recolte(date: string, planche: string, plus: Record<string, strin
   return id;
 }
 async function situer(s: SituationDecidee): Promise<string> {
-  if (s.ancienneArracheeLe !== undefined) {
-    const ancienne = await planter(FRAISE, [PLANCHE.A], '2015-03-01');
+  if (s.fraises !== undefined) {
+    const { du, au } = s.fraises;
+    const fraises = await planter(FRAISE, [PLANCHE.A], du);
     await b.base.writeTransaction(async (tx) => {
-      await tx.execute('UPDATE plantation SET date_arrachage = ? WHERE id = ?', [s.ancienneArracheeLe, ancienne]);
-      await tx.execute('UPDATE occupation SET reel_au = ? WHERE plantation_id = ?', [s.ancienneArracheeLe, ancienne]);
+      await tx.execute('UPDATE plantation SET date_arrachage = ? WHERE id = ?', [au, fraises]);
+      await tx.execute('UPDATE occupation SET reel_au = ? WHERE plantation_id = ?', [au, fraises]);
     });
   }
-  const id = await planter(A.asperge, [PLANCHE.A, PLANCHE.B]);
-  if (s.partagee === true) await planter(FRAISE, [PLANCHE.A]);
+  const id = await planter(A.asperge, [PLANCHE.A, PLANCHE.B], s.plantee);
   for (const r of s.recoltes) {
-    const origine = await recolte(r.date, PLANCHE[r.planche]);
+    const origine = await recolte(r.date, PLANCHE[r.planche], s.aussiSurB === true ? { emplacement_ids: JSON.stringify([PLANCHE[r.planche], PLANCHE.B]) } : {});
     if (s.deplaceeSurC === true) await recolte(r.date, PLANCHE.C, { remplace_sorte: 'correction', remplace_evenement_id: origine });
   }
   b.remiseAZero();
@@ -94,10 +95,55 @@ describe('T178 : décisions, au téléphone', () => {
     const confirmation = () => conteneur.querySelector('[data-testid="confirmer-suppression"]');
     await attendre(() => confirmation() !== null || alerte() !== null, 'réponse');
     expect(confirmation() !== null).toBe(cas.supprimable);
+    const garde = texte(conteneur.querySelector('[data-testid="recoltes-gardees"]'));
+    if (cas.garde === true) expect(garde).toMatch(/^La récolte du 10 mai 20(19|20) restera notée pour Fraise\.$/);
+    else expect(garde).toBe('');
     if (cas.supprimable) return;
-    expect(texte(alerte())).toMatch(/récolte est notée le \d\d\/\d\d\/\d{4}/);
-    expect(texte(alerte())).toContain('« Arracher »');
-    expect(texte(alerte()).includes('dans le doute')).toBe(cas.doute === true);
+    expect(texte(alerte())).toContain('La récolte du 10/05/2020 n’aurait plus de culture');
+    // Des issues qui marchent pour une vieille récolte : l'historique ne remonte pas si loin.
+    expect(texte(alerte())).toMatch(/« Arracher ».*« Culture pérenne »/);
+    expect(texte(alerte())).not.toContain('historique');
+  });
+
+  it('l’issue marche : l’autre culture notée sur les mêmes planches, la plantation se supprime', async () => {
+    const id = await situer({ nom: '', recoltes: [{ date: '2020-05-10', planche: 'A' }] });
+    await expect(preparerSuppression(b.porte, [id])).rejects.toThrow('culture');
+    await planter(FRAISE, [PLANCHE.A], '2015-03-01');
+    expect((await preparerSuppression(b.porte, [id])).ordres).toHaveLength(3);
+  });
+
+  it('deux voisines supprimées ensemble : refusé ; l’une seule : permis', async () => {
+    const id = await situer({ nom: '', recoltes: [{ date: '2020-05-10', planche: 'A' }] });
+    const fraises = await planter(FRAISE, [PLANCHE.A]);
+    await expect(preparerSuppression(b.porte, [id, fraises])).rejects.toThrow('culture');
+    expect((await preparerSuppression(b.porte, [fraises])).gardees.map((r) => r.espece)).toEqual(['Asperge']);
+  });
+
+  it('b : « Annuler » une date corrigée par erreur, sur une vieille récolte de fraises : permis', async () => {
+    const id = await situer({ nom: '', recoltes: [{ date: '2022-05-10', planche: 'A' }], fraises: { du: '2020-03-01', au: '2026-06-01' }, plantee: '2026-07-01' });
+    const c = await preparerCorrection(b.porte, id, { datePlantation: '2020-01-01', precisionDate: 'annee' }, JOUR);
+    await b.porte.ecrireEnsemble(c.ordres);
+    await b.porte.ecrireEnsemble(await c.retablir());
+    expect(plantations()[0]?.date_plantation).toBe('2026-07-01');
+  });
+
+  it('c : la copie d’« Arracher une partie », planche déjà récoltée : pas supprimée, l’arrachage s’annule', async () => {
+    const id = await situer({ nom: '', recoltes: [{ date: '2020-05-10', planche: 'A' }] });
+    const c = await preparerArrachages(b.porte, [{ plantationId: id, date: '2026-09-01', emplacementIds: [PLANCHE.A] }]);
+    await b.porte.ecrireEnsemble(c.ordres);
+    await expect(preparerSuppression(b.porte, [c.arracheeId ?? ''])).rejects.toThrow('culture');
+    await b.porte.ecrireEnsemble(await c.retablir());
+    expect(plantations().map((p) => p.id)).toEqual([id]);
+  });
+
+  it('e : un arrachage ne se date pas avant une récolte ; le jour même, oui ; une voisine là ce jour-là, oui', async () => {
+    const id = await situer({ nom: '', recoltes: [{ date: '2020-04-02', planche: 'A' }, { date: '2020-05-10', planche: 'A' }] });
+    const arracher = (date: string) => preparerArrachages(b.porte, [{ plantationId: id, date, emplacementIds: [PLANCHE.A, PLANCHE.B] }]);
+    await expect(arracher('2020-04-01')).rejects.toMatchObject({ raison: 'avant_recolte', le: '2020-05-10' });
+    await b.porte.ecrireEnsemble((await arracher('2020-05-10')).ordres);
+    await expect(preparerDateArrachage(b.porte, id, '2020-05-09')).rejects.toMatchObject({ raison: 'avant_recolte', le: '2020-05-10' });
+    await planter(FRAISE, [PLANCHE.A], '2020-01-01');
+    expect((await preparerDateArrachage(b.porte, id, '2020-04-01')).ordres.length).toBeGreaterThan(0);
   });
 
   it('récolte arrivée pendant la confirmation : « Supprimer » n’écrit rien et le dit', async () => {
@@ -111,7 +157,7 @@ describe('T178 : décisions, au téléphone', () => {
     b.remiseAZero();
     await toucher(bouton('Supprimer', conteneur));
     await attendre(() => alerte() !== null, 'alerte');
-    expect(texte(alerte())).toContain('30/09/2026');
+    expect(texte(alerte())).toMatch(/récolte du 30\/09\/2026 n’aurait plus de culture.*historique d’Aujourd’hui/);
     expect(b.transactions()).toBe(0);
     expect(plantations()).toHaveLength(1);
   });
@@ -140,7 +186,7 @@ describe('T178 : décisions, au téléphone', () => {
     b.remiseAZero();
     await toucher(bouton('Annuler', conteneur));
     await attendre(() => alerte() !== null, 'alerte');
-    expect(texte(alerte())).toMatch(/la plantation reste notée\..*récolte est notée le 30\/09\/2026/);
+    expect(texte(alerte())).toMatch(/la plantation reste notée\..*récolte du 30\/09\/2026 n’aurait plus de culture/);
     expect(b.transactions()).toBe(0);
     expect(plantations()).toHaveLength(1);
     expect([...conteneur.querySelectorAll('button')].map(texte)).not.toContain('Annuler');
@@ -152,5 +198,40 @@ describe('T178 : décisions, au téléphone', () => {
     await b.porte.ecrireEnsemble(c.ordres);
     await recolte('2018-04-10', PLANCHE.A);
     await expect(c.retablir()).rejects.toThrow('apres_recolte');
+  });
+
+  it('a : « Annuler » juste après la saisie, sur une planche où des fraises ont été récoltées : permis, et dit', async () => {
+    await situer({ nom: '', recoltes: [], fraises: { du: '2020-03-01', au: '2026-06-01' } });
+    await b.base.writeTransaction((tx) => tx.execute('DELETE FROM plantation WHERE espece_id = ?', [A.asperge]));
+    await b.base.writeTransaction((tx) => tx.execute("DELETE FROM occupation WHERE plantation_id NOT IN (SELECT id FROM plantation)"));
+    await recolte('2026-05-10', PLANCHE.A);
+    const asperges = await planter(A.asperge, [PLANCHE.A], '2026-01-01');
+    const { ordres, gardees } = await preparerSuppression(b.porte, [asperges]);
+    expect(gardees).toMatchObject([{ date: '2026-05-10', espece: 'Fraise' }]);
+    await b.porte.ecrireEnsemble(ordres);
+    expect(plantations()).toEqual([]);
+  });
+
+  it('corriger la date à l’écran : le refus donne une issue ; quand les fraises gardent la récolte, l’écran le dit', async () => {
+    const id = await situer({ nom: '', recoltes: [{ date: '2019-05-10', planche: 'A' }] });
+    const montrer = async () => {
+      await act(async () => {
+        racine.render(<GererPlantation key={numero} porte={b.porte} plantationId={id} action="corriger" aujourdhui={JOUR} surFermer={() => undefined} />);
+        await Promise.resolve();
+      });
+      await attendre(() => conteneur.ownerDocument.querySelector('[data-testid="corriger-plantation"]') !== null, 'formulaire');
+      const c = document.querySelector<HTMLInputElement>('[data-testid="corriger-plantation"] input[type="date"]');
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(c, '2019-07-01');
+        c?.dispatchEvent(new Event('input', { bubbles: true }));
+        await Promise.resolve();
+      });
+      await unTour();
+      return texte(document.body);
+    };
+    expect(await montrer()).toMatch(/récolte du 10\/05\/2019 n’aurait plus de culture\. Mettez une plantation au 10\/05\/2019 au plus tard.*« Culture pérenne »/);
+    await planter(FRAISE, [PLANCHE.A], '2015-03-01');
+    numero += 1;
+    expect(await montrer()).toContain('La récolte du 10 mai 2019 restera notée pour Fraise.');
   });
 });
