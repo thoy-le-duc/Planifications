@@ -18,7 +18,7 @@ import {
 import { ecrireOuConvertir } from '../hors-sol/convertir.ts';
 import type { Culture } from '../aujourdhui/calculs.ts';
 import { ordresSuppression, preparerCreation } from '../serie/ecritures.ts';
-import { ordresPlantation, ordresSuppressionPlantation, preparerArrachages, type Changement, type DemandeArrachage } from '../plantation/ecritures.ts';
+import { ordresPlantation, preparerArrachages, preparerSuppression, type Changement, type DemandeArrachage } from '../plantation/ecritures.ts';
 import { preparerAnnulationTraitements, preparerLotTraitement, type LotPrepare } from '../aujourdhui/traitement/donnees.ts';
 import type { Ecriture } from './analyse.ts';
 import type { Preuve } from './attente.ts';
@@ -135,11 +135,14 @@ async function preparer(porte: PorteDonnees, fermeId: string, lignes: readonly E
 /** Défait tout le lot, en une transaction ; ce qui est déjà défait (ici ou ailleurs) est laissé. */
 async function defaire(porte: PorteDonnees, fermeId: string, fait: Lot): Promise<string | null> {
   const lot = new Lot();
+  // Les récoltes que ce lot annule n'empêchent pas d'annuler la plantation (T178).
+  const annulees = new Set<string>();
   for (const { id, ctx } of fait.saisies) {
     const ev = await evenementDuJournal(ctx, id);
     if (ev === null) continue;
     try {
       lot.ajouterSaisie(ctx, await preparerAnnulation(ctx, ev));
+      annulees.add((await chaineDe((sql, p) => porte.lire(sql, p), fermeId, id)).enVigueur ?? id);
     } catch (e) {
       if (!(e instanceof SaisiePlusEnVigueur)) throw e;
     }
@@ -150,7 +153,7 @@ async function defaire(porte: PorteDonnees, fermeId: string, fait: Lot): Promise
     if (!annulee && enVigueur !== null) lot.ajouterTraitements(await preparerAnnulationTraitements(porte, fermeId, [enVigueur], jour, false), jour);
   }
   for (const id of fait.series) lot.ajouterOrdres(await ordresSuppression({ porte, fermeId, maintenant: () => new Date() }, id));
-  for (const id of fait.plantations) lot.ajouterOrdres(await ordresSuppressionPlantation(porte, id));
+  lot.ajouterOrdres((await preparerSuppression(porte, fait.plantations, { annulees, ...(fait.arrachage === null ? {} : { gestes: fait.arrachage.annulation }) })).ordres);
   if (fait.arrachage !== null) lot.ajouterOrdres(await fait.arrachage.retablir());
   return lot.ecrire(porte);
 }

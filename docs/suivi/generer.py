@@ -20,7 +20,7 @@ def md(s):
     s = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', s)
     s = re.sub(r'`(.+?)`', r'<code>\1</code>', s)
     s = re.sub(r'\[(.+?)\]\((?:[^)]+)\)', r'\1', s)
-    return s
+    return re.sub(r'(https://claude\.ai/\S+)', r'<a href="\1">ouvrir</a>', s)
 
 # --- Tickets ---
 tickets = []
@@ -71,10 +71,15 @@ for n, nom, detail, pct in phases:
 w('</ol></section>')
 
 w('<section aria-labelledby="h-att"><h2 id="h-att">Ce qui t\'attend</h2>')
-if attente:
-    w('<ul class="carte liste">' + ''.join(f'<li><span class="pastille p-attente">{e(q)}</span><span>{md(t)}</span></li>' for q, t, _, _ in attente) + '</ul>')
+# « attente » dans etat.json : ce que Théophane doit faire ou décider, le plus urgent d'abord.
+a_faire = etat.get('attente', [])
+if a_faire:
+    w('<ul class="carte liste">' + ''.join(f'<li><span>{md(t)}</span></li>' for t in a_faire) + '</ul>')
 else:
-    w(f'<p class="carte vide">{md(etat.get("attente", "Aucune question en attente. La boucle avance seule."))}</p>')
+    w('<p class="carte vide">Rien en attente. La boucle avance seule.</p>')
+if attente:
+    w(f'<details><summary>Questions sans réponse écrite dans le registre ({len(attente)})</summary><ul class="carte liste">'
+      + ''.join(f'<li><span class="pastille p-attente">{e(q)}</span><span>{md(t)}</span></li>' for q, t, _, _ in attente) + '</ul></details>')
 w('</section>')
 
 w('<section aria-labelledby="h-vis"><h2 id="h-vis">Ce qu\'on peut déjà voir</h2><div class="visuels">')

@@ -138,6 +138,7 @@
 }
 
 .dicter-message {
+  white-space: pre-line;
   padding: 12px 14px;
   border-left: 8px solid var(--couleur-orange);
   border-radius: var(--rayon-carte);

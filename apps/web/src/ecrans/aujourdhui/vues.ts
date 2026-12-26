@@ -77,11 +77,14 @@ export function libelleEvenement(e: EvenementLu): string {
   }
 }
 
+/** Le nom de la culture d'une saisie, dans une phrase. */
+export const nomDeLaCulture = (h: EntreeHistorique): string => (h.culture !== null ? nomCulture(h.culture) : h.nonReconnue === true ? 'culture non reconnue' : 'culture retirée');
+
 /** Ce que nomme une saisie : « Récolte 12 kg, Tomate Cœur de bœuf, aujourd'hui ». */
 function nomSaisie(h: EntreeHistorique, aujourdhui: string): string {
   const e = h.evenement;
   const quoi = e.detail.type === 'recolte' ? `Récolte ${quantiteAvecUnite(e.detail.quantite, e.detail.unite)}` : libelleEvenement(e);
-  return `${quoi}, ${h.culture === null ? 'culture retirée' : nomCulture(h.culture)}, ${quand(e.date, aujourdhui)}`;
+  return `${quoi}, ${nomDeLaCulture(h)}, ${quand(e.date, aujourdhui)}`;
 }
 
 function detailTache(t: TacheJour, aujourdhui: string): string {
@@ -141,10 +144,11 @@ export function vuesHistorique(entrees: readonly EntreeHistorique[], aujourdhui:
       id: e.id,
       type: e.detail.type,
       quoi: libelleEvenement(e),
-      culture: h.culture === null ? 'Culture retirée' : nomCulture(h.culture),
+      culture: h.culture === null ? capitale(nomDeLaCulture(h)) : nomCulture(h.culture),
       quand: [quand(e.date, aujourdhui), codes].filter((x) => x !== null).join(' · '),
       nom: rang === 0 ? base : `${base} (${String(rang + 1)})`,
-      retiree: h.culture === null,
+      // Non reconnue, elle est bien là : elle s'annule et se redate.
+      retiree: h.culture === null && h.nonReconnue !== true,
     };
   });
 }

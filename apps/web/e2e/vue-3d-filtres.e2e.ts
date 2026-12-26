@@ -248,8 +248,8 @@ test('vue 3D : filtres et légende, grande ferme de T07, ordinateur', async ({ p
     });
     console.log(decrireSerie('vue 3D, changement de filtre', series.filtre, BUDGET_FILTRE_MS));
     const verdict = jugerSerie(series.filtre, BUDGET_FILTRE_MS);
-    if (!verdict.ok) console.log(`vue 3D, changement de filtre en échec, image par image\n${journal.join('\n')}`);
-    expect(verdict.raisons, 'changement de filtre').toEqual([]);
+    // T180 : le détail est dans le message d'échec, seul repris par les annotations de la CI.
+    expect(verdict.raisons, `changement de filtre, image par image\n${journal.join('\n')}`).toEqual([]);
     // 5 bascules depuis « tout » : la famille est décochée, donc des planches sont estompées.
     expect(await caseFamille.isChecked()).toBe(false);
     expect(await nombreAttr(toile(page), 'data-estompes'), 'décocher une famille estompe ses planches').toBeGreaterThan(0);
@@ -374,8 +374,8 @@ test('vue 3D : filtres et légende, grande ferme de T07, ordinateur', async ({ p
     });
     console.log(decrireSerie('vue 3D, changement de semaine avec un filtre actif', series.semaine, 100));
     const verdict = jugerSerie(series.semaine, 100);
-    if (!verdict.ok) console.log(`vue 3D, changement de semaine en échec, image par image\n${journal.join('\n')}`);
-    expect(verdict.raisons, 'changement de semaine').toEqual([]);
+    // T180 : le détail est dans le message d'échec, seul repris par les annotations de la CI.
+    expect(verdict.raisons, `changement de semaine, image par image\n${journal.join('\n')}`).toEqual([]);
   });
 
   expect(await violations(), 'violations de la CSP').toEqual([]);
