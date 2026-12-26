@@ -68,7 +68,7 @@ const etat = () => b.base.lireDirect<Ligne>('SELECT o.emplacement_id, o.reel_au 
 
 describe('T154 : arrachage dicté, suites', () => {
   it('« les 2 de gauche hier, le reste aujourd’hui » : une transaction, et « Annuler » rend tout', async () => {
-    await dicter([{ cote: 'gauche', nombre: 2, decalageJours: -1 }, { reste: true }]);
+    await dicter([{ cote: 'gauche', nombre: 2, decalageJours: -1 }, { reste: true }], 'arraché les 2 rangs d’asperges de gauche hier, le reste aujourd’hui');
     expect(lignes().map((l) => l.dataset.problemes)).toEqual(['', '']);
     expect(texte(lignes()[0])).toContain('300 plants');
     await toucher(bouton('Valider', conteneur));
@@ -89,7 +89,7 @@ describe('T154 : arrachage dicté, suites', () => {
   });
 
   it('« les 3 rangs, 1 et 2 » : les rangs nommés, et le nombre est rappelé', async () => {
-    await dicter([{ rangs: [1, 2], nombre: 3 }]);
+    await dicter([{ rangs: [1, 2], nombre: 3 }], 'arraché les 3 rangs d’asperges, rangs 1 et 2');
     expect(lignes()[0]?.dataset.problemes).toBe('');
     expect(texte(lignes()[0])).toContain('Vous avez dit 3');
   });
@@ -122,7 +122,7 @@ describe('T154 : arrachage dicté, suites', () => {
       ),
     );
     b.remiseAZero();
-    await dicter([{ rangs: [1], decalageJours: -1 }]);
+    await dicter([{ rangs: [1], decalageJours: -1 }], 'hier arraché le rang 1 d’asperges');
     await toucher(bouton('Valider', conteneur));
     const message = () => texte(conteneur.querySelector('[data-testid="message-dictee"]'));
     await attendre(() => message() !== '', 'message');
