@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 (midi) — `main` rouge sur un test trop long (dictée)
+
+- **Fait** : dans `phrases-terrain.test.ts`, « un mot inconnu glissé » devient un cas par phrase ; mêmes 871 vérifications. Rien ne change dans l'appli.
+- **Décidé** : run 51933245669 pas relancé, ce test ne juge pas une durée. Il enchaînait 41 phrases en 2,4 à 3 s ici, plus de 5 s (délai par défaut) sur une machine de CI lente. Aucun délai relevé.
+- **Bloquant** : rien. À surveiller : `phrases-expliquees.test.ts`, « mot inconnu glissé », 2,4 s ici, même forme.
+
 ## 2026-12-26 (matin) — Import plus rapide : essai non fusionné (T159), T176 fait deux fois
 
 - **Fait** : rien de nouveau dans l'appli. T159 : dessiner les lignes par 10 rend la liste de 100 cultures inconnues plus rapide (0,64 à 0,76 s au lieu de 1 s environ), mais avec des à-coups au-delà de 50 ms dans la moitié des séries. T176 : une version complète existait ici quand une autre session a poussé la sienne ; celle de l'autre session est gardée.
