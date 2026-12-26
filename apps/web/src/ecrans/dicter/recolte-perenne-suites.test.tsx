@@ -135,10 +135,23 @@ describe('T182 : plusieurs récoltes dans une phrase', () => {
     rienDEcrit(b);
   });
 
-  it('« récolté les 3 rangs de droite, arraché le reste » : le reste n’est pas ce qui vient d’être récolté', async () => {
+  it('« récolté les 3 rangs de droite, arraché le reste » : la récolte est juste ; « le reste » se demande, rien de coché', async () => {
     const b = await proposer('ce matin récolté 5 kilos d’asperges sur les 3 rangs de droite et arraché le reste des asperges', recolter('asperges', 5, 'kg', { cote: 'droite', nombre: 3 }), { type: 'arracher', espece: 'asperge', reste: true, temps: 'passe', decalageJours: 0 });
-    expect(texte(b.ligne(1))).toContain('A-01, A-02, A-03, A-04, A-05');
-    expect(texte(b.ligne(1))).not.toContain('A-06');
+    // T183 : « reste » se demande.
+    const coches = [...b.ligne(1).querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(coches.length).toBeGreaterThan(0);
+    expect(coches.some((c) => c.checked)).toBe(false);
+    expect(b.bloque()).toBe(true);
+    // La récolte de la même phrase : intacte à l'écran, et écrite telle quelle une fois un rang touché.
+    expect(b.ligne(0).dataset.problemes).toBe('');
+    expect(texte(b.ligne(0))).toMatch(/5 kg/);
+    expect(texte(b.ligne(0))).toContain('A-06, A-07, A-08');
+    const a01 = coches.find((c) => c.getAttribute('aria-label')?.endsWith('A-01') === true);
+    if (a01 === undefined) throw new Error('A-01 absente');
+    await toucher(a01);
+    await b.noter();
+    const recoltes = b.evenements().filter((e) => e.type === 'recolte');
+    expect(recoltes.map((e) => [JSON.parse(String(e.emplacement_ids)) as unknown, (JSON.parse(String(e.detail)) as { quantite: number }).quantite])).toEqual([[rangs(6, 8), 5]]);
   });
 });
 
