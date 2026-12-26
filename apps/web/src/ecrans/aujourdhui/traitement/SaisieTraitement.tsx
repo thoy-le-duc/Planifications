@@ -88,19 +88,21 @@ interface CulturesDuJour {
   readonly cultures: readonly CultureEnPlace[];
 }
 
-/** Ce que la recherche lit de chaque culture, calculé une fois par liste. */
+/** La recherche dans une liste de cultures. Ce qu'elle en lit se calcule à la première frappe, jamais à l'ouverture. */
 function useRecherche(cultures: readonly CultureEnPlace[]) {
   const [recherche, setRecherche] = useState('');
   const [montrees, setMontrees] = useState(PAR_PAGE);
   /** Dès qu'on a cherché, la liste se dessine par pages. */
   const [cherche, setCherche] = useState(false);
-  const indexees = useMemo(() => cultures.map((c) => ({ c, texte: rechercheDe(c.nom, c.emplacements) })), [cultures]);
+  const textes = useMemo(() => (cherche ? new Map(cultures.map((c) => [c, rechercheDe(c.nom, c.emplacements)])) : null), [cultures, cherche]);
   const mots = motsCherches(recherche);
   /** Les cultures trouvées, `limite` au plus, et toujours celles à `garder` ; combien d'autres attendent. */
   const choisir = (garder: (c: CultureEnPlace) => boolean, limite = montrees) => {
-    const trouvees = new Set(indexees.filter((i) => trouve(i.texte, mots)).map((i) => i.c));
-    const premieres = new Set([...trouvees].slice(0, limite));
-    return { vues: cultures.filter((c) => premieres.has(c) || garder(c)), reste: trouvees.size - premieres.size, aucune: trouvees.size === 0 };
+    const trouvees = textes === null || mots.length === 0 ? cultures : cultures.filter((c) => trouve(textes.get(c) ?? '', mots));
+    const aucune = trouvees.length === 0;
+    if (trouvees.length === cultures.length && trouvees.length <= limite) return { vues: cultures, reste: 0, aucune };
+    const premieres = new Set(trouvees.slice(0, limite));
+    return { vues: cultures.filter((c) => premieres.has(c) || garder(c)), reste: trouvees.length - premieres.size, aucune };
   };
   return {
     recherche,

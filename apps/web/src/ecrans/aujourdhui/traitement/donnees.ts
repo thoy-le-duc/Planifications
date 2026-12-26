@@ -108,13 +108,16 @@ const SQL_PLANTATIONS = `SELECT p.id AS cible, p.id AS plantation, e.nom AS espe
  * du même coup (leur `fin` avant le jour) : une requête de plus lirait les occupations une seconde fois (0,3 s sur
  * la grande ferme). Celles finies depuis plus d'un an ne sont pas lues. Paramètres : ferme, jour, jour, limite, jour, jour.
  */
-const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, z.nom AS zone, coalesce(o.longueur_m, em.longueur_m) AS longueur, em.longueur_m AS planche, em.largeur_m AS largeur, o.reel_au,
+const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, em.zone_id AS zone, coalesce(o.longueur_m, em.longueur_m) AS longueur, em.longueur_m AS planche, em.largeur_m AS largeur, o.reel_au,
     coalesce(${finOccupationSqlite('o')}, '9999-12-31') AS fin
-  FROM occupation o JOIN emplacement em ON em.id = o.emplacement_id LEFT JOIN zone z ON z.id = em.zone_id AND z.ferme_id = em.ferme_id
+  FROM occupation o JOIN emplacement em ON em.id = o.emplacement_id
   WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND em.supprime_le IS NULL
     AND coalesce(o.reel_du, o.prevu_du) <= ? AND (coalesce(${finOccupationSqlite('o')}, '9999-12-31') >= ? OR o.serie_id IS NULL
       OR (o.reel_au IS NULL AND ${finOccupationSqlite('o')} >= ?))
     AND em.actif_du <= ? AND (em.actif_au IS NULL OR em.actif_au > ?)`;
+
+/** Lues à part : jointes, elles se reliraient à chaque occupation. */
+const SQL_ZONES = `SELECT id, nom FROM zone WHERE ferme_id = ?`;
 
 const SQL_PRODUITS = `SELECT id, nom_commercial, numero_amm, delai_avant_recolte_jours, dose_maximale, utilisable_en_bio FROM produit_phyto
   WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL ORDER BY nom_commercial, id`;
@@ -124,6 +127,7 @@ interface LigneEmplacement {
   readonly plantation_id: string | null;
   readonly id: string;
   readonly code: string;
+  /** Id de sa zone. */
   readonly zone: string | null;
   readonly longueur: number | null;
   readonly planche: number | null;
@@ -159,20 +163,23 @@ const nomDe = (espece: string, variete: string | null) => (variete === null || v
 
 /**
  * T185 : les séries dont aucune planche ne reste occupée le jour dit (toutes arrachées, ou plantées plus tard) : rien à
- * demander d'elles au journal. Une série sans occupation n'en est pas. Paramètres : ferme, jour, jour.
+ * demander d'elles au journal. Une série sans occupation n'en est pas. `series` : lesquelles. Paramètres : ferme, jour, jour.
  */
-const sqlPlusSurPlace = (ou = '') => `SELECT o.serie_id FROM occupation o WHERE o.ferme_id = ? AND o.serie_id IS NOT NULL AND o.supprime_le IS NULL
+const sqlPlusSurPlace = (series: string, ou = '') => `SELECT o.serie_id FROM occupation o WHERE o.ferme_id = ? AND ${series} AND o.supprime_le IS NULL
       GROUP BY o.serie_id HAVING max(coalesce(o.reel_du, o.prevu_du) <= ? AND coalesce(o.reel_au, '9999-12-31') > ?) = 0${ou}`;
 
-/** T185 : les séries en cours ce jour-là et pas arrachées, d'après leurs seules dates. Paramètres : ferme, jour, limite, ferme, jour, jour. */
+/** Parmi une liste JSON (index ferme_culture, sans relire toutes les occupations). Paramètres : ferme, liste, jour, jour. */
+const SQL_PLUS_SUR_PLACE = sqlPlusSurPlace('o.serie_id IN (SELECT value FROM json_each(?))');
+
+/** T185 : les séries en cours ce jour-là d'après leurs seules dates. Paramètres : ferme, jour, limite. */
 const SQL_SERIES_EN_COURS = `SELECT s.id FROM serie s WHERE s.ferme_id = ? AND s.supprime_le IS NULL AND s.statut IN ('prevue', 'en_cours')
-    AND s.prevu_mise_en_place <= ? AND s.prevu_fin_recolte >= ? AND s.id NOT IN (${sqlPlusSurPlace()})`;
+    AND s.prevu_mise_en_place <= ? AND s.prevu_fin_recolte >= ?`;
 
 /** Celles qu'une occupation couvre encore sont proposées. Paramètres : ferme, jour, limite, ferme, jour, jour, jour, jour. */
 const SQL_FINIES_ANCIENNES = `SELECT s.id AS serie, s.espece_id, e.nom AS espece, s.variete_id FROM serie s JOIN espece e ON e.id = s.espece_id
   WHERE s.ferme_id = ? AND s.supprime_le IS NULL AND s.statut IN ('prevue', 'en_cours')
     AND s.prevu_mise_en_place <= ? AND s.prevu_fin_recolte < ?
-    AND s.id NOT IN (${sqlPlusSurPlace(` OR max(coalesce(o.reel_du, o.prevu_du) <= ? AND ${finOccupationSqlite('o')} >= ?) = 1`)})`;
+    AND s.id NOT IN (${sqlPlusSurPlace('o.serie_id IS NOT NULL', ` OR max(coalesce(o.reel_du, o.prevu_du) <= ? AND ${finOccupationSqlite('o')} >= ?) = 1`)})`;
 
 export interface FinieAncienne {
   readonly serieId: string;
@@ -206,8 +213,12 @@ interface Restees {
  */
 async function lireResteesEnTerre(porte: PorteDonnees, fermeId: string, jour: string, finies: readonly LigneEmplacement[], dejaLa: ReadonlySet<string>): Promise<Restees> {
   const rien = { series: [], emplacements: [], mentions: new Map<string, string>() };
-  const enCours = await porte.lire<{ readonly id: string }>(SQL_SERIES_EN_COURS, [fermeId, jour, limiteFinie(jour), fermeId, jour, jour]);
-  const candidates = [...finies.flatMap((e) => e.serie_id ?? []), ...enCours.map((s) => s.id).filter((s) => !dejaLa.has(s))];
+  const enCours = await porte.lire<{ readonly id: string }>(SQL_SERIES_EN_COURS, [fermeId, jour, limiteFinie(jour)]);
+  const deFinies = new Set(finies.map((e) => e.serie_id));
+  const sansPlanche = enCours.map((s) => s.id).filter((s) => !dejaLa.has(s) && !deFinies.has(s));
+  const parties = sansPlanche.length === 0 ? [] : await porte.lire<{ readonly serie_id: string }>(SQL_PLUS_SUR_PLACE, [fermeId, JSON.stringify(sansPlanche), jour, jour]);
+  const plusLa = new Set(parties.map((p) => p.serie_id));
+  const candidates = [...finies.flatMap((e) => e.serie_id ?? []), ...sansPlanche.filter((s) => !plusLa.has(s))];
   if (candidates.length === 0) return rien;
   const enTerre = seriesProposees(await lireJourneeDeSeries(porte, fermeId, jour, candidates)).proposees;
   if (enTerre.length === 0) return rien;
@@ -237,12 +248,14 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
  */
 export async function lireCulturesEnDeuxTemps(porte: PorteDonnees, fermeId: string, jour: string, aujourdhui: string): Promise<CulturesEnDeuxTemps> {
   const annee = Number(jour.slice(0, 4));
-  const [couvrantes, campagnes, plantations, occupees] = await Promise.all([
+  const [couvrantes, campagnes, plantations, occupees, zones] = await Promise.all([
     porte.lire<LigneCulture>(SQL_SERIES, [fermeId, fermeId, jour, jour]),
     porte.lire<LigneCulture & { readonly plantation: string }>(SQL_CAMPAGNES, [fermeId, annee, jour, jour]),
     porte.lire<LigneCulture & { readonly plantation: string }>(SQL_PLANTATIONS, [fermeId, jour, jour, annee]),
     porte.lire<LigneEmplacement>(SQL_EMPLACEMENTS, [fermeId, jour, jour, limiteFinie(jour), jour, jour]),
+    porte.lire<{ readonly id: string; readonly nom: string }>(SQL_ZONES, [fermeId]),
   ]);
+  const nomsZones = new Map(zones.map((z) => [z.id, z.nom]));
   const couvrants = occupees.filter((e) => e.fin >= jour);
   const finies = occupees.filter((e) => e.serie_id !== null && e.fin < jour);
   /** La liste avec, ou sans, ce que `restees` ajoute. */
@@ -261,7 +274,7 @@ export async function lireCulturesEnDeuxTemps(porte: PorteDonnees, fermeId: stri
       // T144 : deux morceaux d'une même planche s'additionnent, au centimètre ; sans dépasser la planche.
       const dejaPris = vus.get(e.id)?.longueurM ?? 0;
       const longueurM = Math.round((dejaPris + (e.longueur ?? 0)) * 100) / 100;
-      vus.set(e.id, { id: e.id, code: e.code, zone: e.zone ?? '', longueurM: dejaPris === 0 || e.planche === null ? longueurM : Math.max(dejaPris, Math.min(longueurM, e.planche)), largeurM: e.largeur });
+      vus.set(e.id, { id: e.id, code: e.code, zone: nomsZones.get(e.zone ?? '') ?? '', longueurM: dejaPris === 0 || e.planche === null ? longueurM : Math.max(dejaPris, Math.min(longueurM, e.planche)), largeurM: e.largeur });
     }
     return [...vus.values()].sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true }));
   };
