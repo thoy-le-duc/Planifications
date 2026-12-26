@@ -67,6 +67,8 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
       return 'Sur quelle planche ?';
     case 'quantite_manquante':
       return 'Combien avez-vous récolté ?';
+    case 'quantite_a_choisir':
+      return 'Quelle quantité ?';
     case 'date_ambigue':
       return `Quel jour voulez-vous dire${dit.quand == null ? '' : ` par${cite(dit.quand)}`} ?`;
     case 'date_passee':
