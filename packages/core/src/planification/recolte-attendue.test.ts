@@ -1,0 +1,74 @@
+/** T168 — récolte attendue d'une série : rendement × mètres ou × plants, d'après son instantané. Jamais zéro ni une valeur inventée. */
+import { describe, expect, it } from 'vitest';
+import { attenduDeSerie, enEnviron, recolteAttendue } from './recolte-attendue.ts';
+import { quantiteEtonnante } from '../saisies/quantite-etonnante.ts';
+
+const parMetre = (quantite: number) => ({ par: 'metre' as const, quantite, unite: 'kg' as const });
+const parPlant = (quantite: number) => ({ par: 'plant' as const, quantite, unite: 'kg' as const });
+const DENSITE = { facon: 'ecartement', rangsParPlanche: 2, ecartementSurRangCm: 50 };
+const instantane = (rendementAttendu: unknown, plus: object = {}) => ({ mode: 'plant_achete', densite: DENSITE, margeSecurite: 10, rendementAttendu, ...plus });
+
+describe('recolteAttendue', () => {
+  it('3 kg/m sur 50 m : 150 kg', () => {
+    expect(recolteAttendue(parMetre(3), 50, null)).toEqual({ quantite: 150, unite: 'kg' });
+  });
+  it('3 kg/plant pour 60 plants : 180 kg', () => {
+    expect(recolteAttendue(parPlant(3), null, 60)).toEqual({ quantite: 180, unite: 'kg' });
+  });
+  it('en entiers : 0,1 kg/m sur 3 m fait 0,3 kg', () => {
+    expect(recolteAttendue(parMetre(0.1), 3, null)?.quantite).toBe(0.3);
+  });
+  it('rendement absent, mètres ou plants manquants : rien, jamais zéro', () => {
+    expect(recolteAttendue(null, 50, 60)).toBeNull();
+    expect(recolteAttendue(parMetre(3), null, 60)).toBeNull();
+    expect(recolteAttendue(parPlant(3), 50, null)).toBeNull();
+    expect(recolteAttendue(parMetre(3), 0, null)).toBeNull();
+  });
+});
+
+describe('attenduDeSerie (instantané)', () => {
+  it('par mètre', () => {
+    expect(attenduDeSerie({ parametres: instantane(parMetre(3)), metres: 50, nombrePlants: null }).attendu).toEqual({ quantite: 150, unite: 'kg' });
+  });
+  it('par plant, plants portés par la série : 60 plants, 180 kg', () => {
+    expect(attenduDeSerie({ parametres: instantane(parPlant(3)), metres: null, nombrePlants: 60 }).attendu?.quantite).toBe(180);
+  });
+  it('par plant sur planches : les plants viennent de la densité (2 rangs, 50 cm, 15 m : 60 plants)', () => {
+    const a = attenduDeSerie({ parametres: instantane(parPlant(3)), metres: 15, nombrePlants: null });
+    expect(a.plants).toBe(60);
+    expect(a.attendu?.quantite).toBe(180);
+  });
+  it('les plants dits à la plantation passent avant la densité, sans ceux restés sans place', () => {
+    const p = instantane(parPlant(3), { plantsNotes: { nombre: 50, sansPlace: 10 } });
+    expect(attenduDeSerie({ parametres: p, metres: 15, nombrePlants: null }).attendu?.quantite).toBe(120);
+  });
+  it('semis à la volée : aucun nombre de plants inventé', () => {
+    const p = { mode: 'semis_direct', densite: { facon: 'volee', largeurSemeeCm: 80, doseGParM2: 2 }, rendementAttendu: parPlant(3) };
+    const a = attenduDeSerie({ parametres: p, metres: 15, nombrePlants: null });
+    expect(a.plants).toBeNull();
+    expect(a.attendu).toBeNull();
+  });
+  it('rendement absent ou illisible : aucun', () => {
+    for (const r of [null, undefined, { par: 'metre', quantite: 0, unite: 'kg' }, { par: 'metre', quantite: 3, unite: 'caisse' }, 'x']) {
+      expect(attenduDeSerie({ parametres: instantane(r), metres: 50, nombrePlants: null })).toMatchObject({ rendement: null, attendu: null });
+    }
+    expect(attenduDeSerie({ parametres: 'x', metres: 50, nombrePlants: null }).attendu).toBeNull();
+  });
+});
+
+describe('une seule règle avec la question de T162', () => {
+  it('le seuil de la question part du même attendu', () => {
+    const ref = { rendement: parMetre(3), metres: 30, plants: null, recoltes: [] };
+    expect(recolteAttendue(ref.rendement, ref.metres, ref.plants)?.quantite).toBe(90);
+    expect(quantiteEtonnante({ quantite: 271, unite: 'kg' }, ref)).toMatchObject({ attendu: 90 });
+  });
+});
+
+describe('enEnviron', () => {
+  it('arrondit et dit « environ »', () => {
+    expect(enEnviron(150.4, 'kg')).toBe('environ 150 kg');
+    expect(enEnviron(9.34, 'kg')).toBe('environ 9,3 kg');
+    expect(enEnviron(120, 'botte')).toBe('environ 120 bottes');
+    expect(enEnviron(0.3, 'kg')).toBe('environ 0,3 kg');
+  });
+});
