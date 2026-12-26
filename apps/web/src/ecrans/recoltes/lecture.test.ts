@@ -112,3 +112,30 @@ describe('T168 : la liste d’une saison', () => {
     for (const s of journal) expect(s).toMatch(/date BETWEEN \? AND \?|remplace_evenement_id IN|serie_id = \?/);
   });
 });
+
+describe('T168 : relecture', () => {
+  it('« Jamais plantée » : hors du prévu, ses récoltes notées comptées', async () => {
+    await rendement({ par: 'metre', quantite: 3, unite: 'kg' });
+    await b.base.execute("UPDATE serie SET statut = 'abandonnee' WHERE id = ?", [SERIE_LAITUE]);
+    expect((await culture(ESPECE.batavia))?.lignes ?? []).toEqual([]);
+    await recolte({ date: '2027-05-25', quantite: 5 });
+    expect(await culture(ESPECE.batavia)).toMatchObject({ lignes: ['5 kg'], sansRendement: 0 });
+    expect((await lireRecolteSerie(b.porte, FERME, SERIE_LAITUE)).lignes).toEqual(['5 kg']);
+  });
+
+  it('saison à cheval : la pérenne est attendue une année, les récoltes de l’autre année dites à part', async () => {
+    await b.base.execute(
+      `INSERT INTO itineraire (id, ferme_id, espece_id, variete_id, nom, mode, parametres, cree_le, modifie_le, supprime_le) VALUES (?, ?, ?, NULL, 'Fraise', 'plant_achete', ?, '2027-01-01', '2027-01-01', NULL)`,
+      ['0192f0c1-1680-7000-8000-0000000000aa', FERME, ESPECE.fraise, JSON.stringify({ mode: 'plant_achete', perenne: { anneesAvantPremiereRecolte: 1, periodeRecolteAnnuelle: { semaineDebut: 18, semaineFin: 28 }, rendementParPlantParAn: { par: 'plant', quantite: 0.5, unite: 'kg' } } })],
+    );
+    const planches = [EMPLACEMENT.t2p03];
+    await recolte({ date: '2026-10-15', quantite: 7, serie: null, planches });
+    await recolte({ date: '2027-05-10', quantite: 30, serie: null, planches });
+    expect((await culture(ESPECE.fraise, { debut: '2026-10-01', fin: '2027-09-30' }))?.lignes).toEqual(['30 kg sur environ 100 kg', '7 kg récoltés en 2026']);
+  });
+
+  it('chaque culture dit sa famille, pour son dessin', async () => {
+    await recolte({ date: '2027-05-25', quantite: 5 });
+    expect(await culture(ESPECE.batavia)).toMatchObject({ famille: 'Astéracées' });
+  });
+});

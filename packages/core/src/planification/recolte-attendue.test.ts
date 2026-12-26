@@ -1,6 +1,6 @@
 /** T168 — récolte attendue d'une série : rendement × mètres ou × plants, d'après son instantané. Jamais zéro ni une valeur inventée. */
 import { describe, expect, it } from 'vitest';
-import { attenduDeSerie, enEnviron, propositionRendement, recolteAttendue, recolteSurPrevu } from './recolte-attendue.ts';
+import { attenduDeSerie, enEnviron, metresDeSerie, propositionRendement, recolteAttendue, recolteSurPrevu } from './recolte-attendue.ts';
 import { quantiteEtonnante, rendementPerenne } from '../saisies/quantite-etonnante.ts';
 
 const parMetre = (quantite: number) => ({ par: 'metre' as const, quantite, unite: 'kg' as const });
@@ -112,5 +112,30 @@ describe('proposition en fin de culture', () => {
     expect(obtenu(50, 'botte')).toBeNull();
     expect(propositionRendement({ rendement: metre, metres: 30, plants: null, recoltes: [] })).toBeNull();
     expect(propositionRendement({ rendement: null, metres: 30, plants: null, recoltes: [{ quantite: 5, unite: 'kg' }] })).toBeNull();
+  });
+});
+
+describe('mètres d’une série : ceux occupés à un même moment', () => {
+  const o = (du: string, au: string | null, metres = 30) => ({ metres, du, au });
+  it('deux planches en même temps : 60 m', () => {
+    expect(metresDeSerie([o('2027-04-01', '2027-07-01'), o('2027-04-01', '2027-07-01')], null)).toBe(60);
+  });
+  it('déplacée le 1er juin (l’ancienne libérée ce jour-là) : 30 m, pas 60', () => {
+    expect(metresDeSerie([o('2027-04-01', '2027-06-01'), o('2027-06-01', '2027-07-01')], null)).toBe(30);
+  });
+  it('recouvrement à des dates différentes, sans longueur de série : on ne sait pas', () => {
+    expect(metresDeSerie([o('2027-04-01', '2027-07-01'), o('2027-06-01', '2027-07-01')], null)).toBeNull();
+  });
+  it('la longueur de la série borne toujours', () => {
+    expect(metresDeSerie([o('2027-04-01', '2027-07-01'), o('2027-06-01', '2027-07-01')], 30)).toBe(30);
+    expect(metresDeSerie([], 30)).toBe(30);
+    expect(metresDeSerie([], null)).toBeNull();
+  });
+});
+
+describe('proposition : plusieurs unités récoltées', () => {
+  it('100 kg et 20 bottes : rien n’est proposé, le chiffre serait faux', () => {
+    const recoltes = [{ quantite: 100, unite: 'kg' as const }, { quantite: 20, unite: 'botte' as const }];
+    expect(propositionRendement({ rendement: parMetre(3), metres: 30, plants: null, recoltes })).toBeNull();
   });
 });

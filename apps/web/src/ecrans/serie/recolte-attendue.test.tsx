@@ -82,3 +82,15 @@ describe('T168 : récolte attendue dans le formulaire de série', () => {
     await attendreLigne(/environ 90 kg.*à ajuster chez toi/);
   });
 });
+
+describe('T168 : par plant, sans planche choisie', () => {
+  it('le rendement par plant se lit, puis le total dès que les plants sont dits', async () => {
+    await regler({ par: 'plant', quantite: 0.6, unite: 'kg' });
+    await ouvrirBatavia();
+    const retirer = formulaire().querySelector<HTMLElement>('[aria-label="Retirer T2-P01"]');
+    if (retirer !== null) await toucher(retirer);
+    await attendreLigne(/environ 0,6 kg par plant/);
+    await remplir(champ('Nombre de plants', formulaire()), '60');
+    await attendreLigne(/environ 36 kg/);
+  });
+});

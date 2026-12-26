@@ -55,28 +55,50 @@ describe('T168 : à l’écran', () => {
 });
 
 describe('T168 : la proposition à l’écran', () => {
-  it('« Garder 3,9 kg/m ? » n’écrit qu’après le tap, et s’annule', async () => {
+  const preparer = async () => {
     await b.base.execute(
       `INSERT INTO evenement (id, ferme_id, type, date, horodatage, source, serie_id, emplacement_ids, detail) VALUES ('0192f0c1-1680-7000-8000-000000000001', ?, 'recolte', '2027-06-01', '2027-06-01T08:00:00.000Z', 'tactile', ?, '[]', '{"quantite":117,"unite":"kg"}')`,
       [FERME, SERIE_LAITUE],
     );
     await b.base.execute('UPDATE itineraire SET parametres = (SELECT parametres FROM serie WHERE id = ?) WHERE id = (SELECT itineraire_id FROM serie WHERE id = ?)', [SERIE_LAITUE, SERIE_LAITUE]);
+  };
+  const lu = () => b.base.lireDirect<{ parametres: string }>('SELECT parametres FROM itineraire WHERE id = (SELECT itineraire_id FROM serie WHERE id = ?)', [SERIE_LAITUE])[0]?.parametres ?? '';
+  const bouton = (t: string) => [...conteneur.querySelectorAll('button')].find((x) => x.textContent.trim() === t);
+  const toucher = (e: HTMLElement | undefined) => {
+    if (e === undefined) throw new Error('rien à toucher');
+    act(() => {
+      e.click();
+    });
+  };
+
+  it('« Garder » n’écrit qu’après le tap ; « Annuler » reste offert après la fermeture de la fiche', async () => {
+    await preparer();
     await act(async () => {
-      racine.render(<RecolteSerie porte={b.porte} fermeId={FERME} serieId={SERIE_LAITUE} aujourdhui="2027-07-01" />);
+      racine.render(<EcranPlan porte={b.porte} fermeId={FERME} aujourdhui={() => '2027-07-01'} />);
       await Promise.resolve();
     });
-    const bouton = (t: string) => [...conteneur.querySelectorAll('button')].find((x) => x.textContent.trim() === t);
+    const barre = () => [...conteneur.querySelectorAll<HTMLElement>('[data-testid="barre"]')].find((x) => texte(x).includes('Batavia'));
+    await attendre(() => barre() !== undefined, 'barre');
+    toucher(barre());
     await attendre(() => texte(conteneur).includes('Garder 3,9 kg/m pour l’an prochain ?'), 'proposition');
-    const lu = () => b.base.lireDirect<{ parametres: string }>('SELECT parametres FROM itineraire WHERE id = (SELECT itineraire_id FROM serie WHERE id = ?)', [SERIE_LAITUE])[0]?.parametres ?? '';
     expect(lu()).toContain('"quantite":3,');
-    act(() => {
-      bouton('Garder')?.click();
-    });
+    toucher(bouton('Garder'));
     await attendre(() => lu().includes('"quantite":3.9'), 'écrit après accord');
-    await attendre(() => bouton('Annuler') !== undefined, 'annulable');
-    act(() => {
-      bouton('Annuler')?.click();
-    });
+    const bandeau = () => conteneur.querySelector<HTMLElement>('[data-testid="saisie-annulable"]');
+    await attendre(() => bandeau() !== null, 'bandeau');
+    expect(conteneur.querySelector('[role="dialog"]'), 'la fiche est fermée').toBeNull();
+    toucher(bouton('Annuler'));
     await attendre(() => lu().includes('"quantite":3,'), 'annulé');
+  });
+
+  it('série plus au plan (ou lecture seule) : pas de « Garder »', async () => {
+    await preparer();
+    await act(async () => {
+      racine.render(<RecolteSerie porte={b.porte} fermeId={FERME} serieId={SERIE_LAITUE} aujourdhui="2027-07-01" surGarde={null} />);
+      await Promise.resolve();
+    });
+    await attendre(() => texte(conteneur).includes('117 kg'), 'récolte lue');
+    await new Promise((f) => setTimeout(f, 50));
+    expect(bouton('Garder')).toBeUndefined();
   });
 });

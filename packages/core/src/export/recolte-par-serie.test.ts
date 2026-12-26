@@ -71,3 +71,20 @@ describe('T168 : recolte-par-serie.csv', () => {
     ]);
   });
 });
+
+describe('T168 : série « Jamais plantée »', () => {
+  it('attendu vide, ses récoltes notées restent', () => {
+    const fichiers = m.construireExport({
+      fermeId: FERME,
+      genereLe: LE,
+      tables: {
+        ferme: [{ id: FERME, nom: 'Jardins' }],
+        espece: [{ id: ESPECE, ferme_id: null, nom: 'Tomate' }],
+        serie: [{ ...serie(A, { par: 'metre', quantite: 3, unite: 'kg' }), statut: 'abandonnee' }],
+        evenement: [recolte(1, A, 7)],
+      },
+    });
+    const f = fichiers.find((x) => x.chemin === 'recolte-par-serie.csv');
+    expect(objetsCsv(lireCsv(f?.contenu ?? '')).map((x) => [x.unite, x.attendu, x.recolte])).toEqual([['kg', '', '7']]);
+  });
+});
