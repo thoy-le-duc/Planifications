@@ -50,6 +50,22 @@ describe('règle 2 : total, saisie comprise, au-delà de 3 fois l’attendu', ()
   });
 });
 
+describe('règle 2 précisée : on demande quand CETTE saisie franchit le seuil', () => {
+  /** 90 kg attendus, 275 kg déjà notés, plus grosse cueillette 40 kg. */
+  const depassee = { ...SERIE, recoltes: [kg(40), kg(40), kg(40), kg(40), kg(40), kg(40), kg(35)] };
+  it('total déjà au-delà : 45 kg rien, 400 kg rien, 401 kg question (règle 3)', () => {
+    expect(juger(45, depassee)).toBeNull();
+    expect(juger(400, depassee)).toBeNull();
+    expect(juger(401, depassee)).toEqual({ sorte: 'record', plusGrosse: 40 });
+  });
+  it('total d’avant à 270 kg tout juste : la saisie qui franchit demande', () => {
+    expect(juger(0.01, { ...SERIE, recoltes: [kg(270)] })).toEqual({ sorte: 'attendu', total: 270.01, attendu: 90 });
+  });
+  it('franchi par une ligne précédente de la même dictée : règle 3 de même', () => {
+    expect(quantiteEtonnante({ quantite: 45, unite: 'kg' }, { ...SERIE, recoltes: [kg(40)] }, [{ quantite: 250, unite: 'kg' }])).toBeNull();
+  });
+});
+
 describe('règle 3 : sans rendement utilisable, au-delà de 10 fois la plus grosse', () => {
   const ref = { ...SANS, recoltes: [kg(12), kg(3)] };
   it('12 kg au plus : 120 kg rien, 120,01 kg question', () => {

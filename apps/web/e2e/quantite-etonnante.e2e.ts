@@ -128,10 +128,11 @@ test('quantité étonnante hors ligne : question, « Corriger », « Oui, c’es
   await q.getByRole('button', { name: 'Corriger' }).click();
   await expect(q).toHaveCount(0);
   await expect(d.getByTestId('quantite')).toHaveText('81');
-  await d.getByRole('button', { name: 'Valider 81 kg' }).click();
+  await d.getByRole('button', { name: '2', exact: true }).click();
+  await d.getByRole('button', { name: 'Valider 812 kg' }).click();
   await q.getByRole('button', { name: 'Oui, c’est ça' }).click();
   await expect(d).toHaveCount(0);
-  await expect(page.getByTestId('saisie-annulable')).toContainText('81 kg');
+  await expect(page.getByTestId('saisie-annulable')).toContainText('812 kg');
   await expect(page.getByTestId('etat-synchro')).toHaveText('Hors ligne · 1 saisie en attente');
 
   expect(await violations()).toEqual([]);

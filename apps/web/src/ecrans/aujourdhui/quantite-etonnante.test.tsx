@@ -170,6 +170,7 @@ describe('règle 2 : 3 kg/m sur 30 m', () => {
     expect(quantites()).toEqual([70]);
   });
   it('271 kg : question ; « Corriger » garde le pavé, « Oui, c’est ça » écrit sans redemander', async () => {
+    // Une autre quantité après « Corriger » : la question revient, et « Oui » écrit.
     await recolte('2026-07-01', 200, { serie: CAROTTES });
     await peser(CAROTTES, '71');
     expect(phrase()).toContain('71 kg de carottes sur 30 m : c’est bien ça ?');
@@ -178,10 +179,47 @@ describe('règle 2 : 3 kg/m sur 30 m', () => {
     await toucher(bouton('Corriger', recolteOuverte()));
     expect(question()).toBeNull();
     expect(recolteOuverte().querySelector('[data-testid="quantite"]')?.textContent).toBe('71');
+    await taper('1');
     await valider();
     await toucher(bouton('Oui, c’est ça', recolteOuverte()));
     await ecrite();
+    expect(quantites()).toEqual([711]);
+  });
+  it('après « Corriger », la même quantité revalidée s’écrit sans redemander', async () => {
+    await recolte('2026-07-01', 200, { serie: CAROTTES });
+    await peser(CAROTTES, '71');
+    await toucher(bouton('Corriger', recolteOuverte()));
+    await valider();
+    await ecrite();
     expect(quantites()).toEqual([71]);
+  });
+  it('quantité changée puis remise : pas de seconde question ; unité changée : elle revient', async () => {
+    await recolte('2026-07-01', 2, { serie: CAROTTES, unite: 'botte' });
+    await recolte('2026-07-01', 200, { serie: CAROTTES });
+    await peser(CAROTTES, '71');
+    await toucher(bouton('Corriger', recolteOuverte()));
+    await toucher(bouton('Bottes', recolteOuverte()));
+    await valider();
+    expect(phrase()).toContain('71 bottes de carottes');
+    await toucher(bouton('Corriger', recolteOuverte()));
+    await toucher(bouton('kg', recolteOuverte()));
+    await taper('5');
+    await toucher(bouton('Effacer', recolteOuverte()));
+    await valider();
+    await ecrite();
+    expect(quantites()).toEqual([71]);
+  });
+  it('90 kg attendus, 275 déjà notés, au plus 40 : 45 kg sans question', async () => {
+    for (const q of [40, 40, 40, 40, 40, 40, 35]) await recolte('2026-07-01', q, { serie: CAROTTES });
+    await peser(CAROTTES, '45');
+    await ecrite();
+    expect(quantites()).toEqual([45]);
+  });
+  it('… et 401 kg : question', async () => {
+    for (const q of [40, 40, 40, 40, 40, 40, 35]) await recolte('2026-07-01', q, { serie: CAROTTES });
+    await peser(CAROTTES, '401');
+    expect(phrase()).toContain('401 kg de carottes');
+    expect(nouveaux()).toEqual([]);
   });
   it('une récolte annulée ne compte pas', async () => {
     await recolte('2026-07-01', 500, { serie: CAROTTES, annule: true });
@@ -277,6 +315,19 @@ describe('délai avant récolte et quantité : un seul écran, le délai d’abo
     await ecrite();
     expect(nouveaux()).toHaveLength(1);
     expect(nouveaux()[0]?.note).toContain('Récolte confirmée malgré l’alerte');
+  });
+  it('après « Corriger », le délai se redemande, la question de quantité non', async () => {
+    await ouvrir(CAROTTES);
+    await lue();
+    await attendre(() => recolteOuverte().querySelector('[data-testid="alerte-dar"]') !== null, 'délai lu');
+    await taper('800');
+    await valider();
+    await toucher(bouton('Corriger', recolteOuverte()));
+    await valider();
+    expect(confirmation()).toHaveLength(1);
+    expect(texte(confirmation()[0])).toContain('Récolte interdite');
+    expect(question()).toBeNull();
+    expect(nouveaux()).toEqual([]);
   });
   it('délai sans quantité étonnante : la confirmation d’avant', async () => {
     await peser(CAROTTES, '5');

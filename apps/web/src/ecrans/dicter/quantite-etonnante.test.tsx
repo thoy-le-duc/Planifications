@@ -68,6 +68,20 @@ describe('à la voix', () => {
     await posee();
     expect(b.bloque()).toBe(true);
   });
+  it('« Corriger » sans rien changer : plus de question ; une autre quantité la repose, la première non', async () => {
+    await douzeKilos();
+    await b.proposer(recolter(121));
+    await posee();
+    await toucher(bouton('Corriger', b.ligne()));
+    expect(question()).toBeNull();
+    expect(problemes(b)).toEqual([]);
+    await remplir(champ('Quantité', b.ligne()), '1210');
+    await posee();
+    await remplir(champ('Quantité', b.ligne()), '121');
+    expect(question()).toBeNull();
+    await b.noter();
+    expect(notees()).toEqual([121]);
+  });
   it('rendement de la série : 3 kg/m sur 2 × 30 m, 541 kg', async () => {
     await b.b.base.execute('UPDATE serie SET parametres = ? WHERE id = ?', [JSON.stringify({ mode: 'plant_achete', rendementAttendu: { par: 'metre', quantite: 3, unite: 'kg' } }), S.sTomate]);
     await b.proposer(recolter(541));
