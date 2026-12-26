@@ -394,6 +394,8 @@ describe('T15 : exporterFerme, depuis la base locale, ferme de T07', () => {
       'registre-phyto.csv',
       // T54 : le cahier de fertilisation (packages/core/src/export/cahier-fertilisation.test.ts).
       'cahier-fertilisation.csv',
+      // T168 : la récolte par série (packages/core/src/export/recolte-par-serie.test.ts).
+      'recolte-par-serie.csv',
       ...Object.keys(TABLES_EXPORTEES).map((t) => `${t}.csv`),
       ...[...TABLES_BIBLIOTHEQUE].map((t) => `bibliotheque/${t}.csv`),
     ].sort();

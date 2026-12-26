@@ -11,7 +11,8 @@
  *
  * Contrat détaillé : ./test/contrat.ts.
  */
-import { CAHIER_FERTILISATION, REGISTRE_PHYTO, TABLES_EXPORTEES, type DescriptionTable, type TypeExport } from './tables.ts';
+import { CAHIER_FERTILISATION, RECOLTE_PAR_SERIE, REGISTRE_PHYTO, TABLES_EXPORTEES, type DescriptionTable, type TypeExport } from './tables.ts';
+import { COLONNES_RECOLTE, lignesRecolteParSerie } from './recolte-par-serie.ts';
 import { lignesCahierFertilisationParPaquets, TABLES_CAHIER_FERTILISATION, type LigneLocaleFertilisation } from '../npk/index.ts';
 import { ligneCsvRegistre, lignesRegistrePhytoParPaquets, TABLES_REGISTRE_PHYTO, type LigneLocaleRegistre } from '../phyto/index.ts';
 import { annulable, dateDos, EN_VOL, lancerEntree, partiesZip, verifierAnnulation, type Compressee, type Compresseur, type EntreeLancee, type MorceauZip, type SignalAnnulation } from './zip.ts';
@@ -260,6 +261,17 @@ function* lignesCahier(tables: Readonly<Record<string, readonly LigneLocaleFerti
   return yield* lignesCahierFertilisationParPaquets(tables, fermeId);
 }
 
+// ── Récolte par série (T168) ─────────────────────────────────────────────────────────────────
+
+/** Juste après le cahier, avant bibliotheque/. */
+const CHEMIN_RECOLTE = 'recolte-par-serie.csv';
+
+function reduitePourRecolte(nom: string, l: LigneLocale): LigneLocale {
+  const r: Record<string, ValeurLocale> = {};
+  for (const c of COLONNES_RECOLTE[nom] ?? []) r[c] = l[c] ?? null;
+  return r;
+}
+
 // ── Producteurs ──────────────────────────────────────────────────────────────────────────────
 
 /** CSV d'une table, sans le BOM, en morceaux d'environ `MORCEAU` caractères. */
@@ -408,6 +420,7 @@ function lisezmoi(nomFerme: string, genereLe: string): string {
   }
   bloc(CHEMIN_REGISTRE, REGISTRE_PHYTO, 'Calculé à l’export : pour le contrôle (registre phytosanitaire, contrôle bio), filtrez la colonne bio.');
   bloc(CHEMIN_CAHIER, CAHIER_FERTILISATION, 'Calculé à l’export : le cahier d’enregistrement des apports (zone vulnérable nitrates, contrôle bio).');
+  bloc(CHEMIN_RECOLTE, RECOLTE_PAR_SERIE, 'Calculé à l’export : pour comparer ce qui était attendu et ce qui a été récolté.');
   for (const [nom, d] of biblio) bloc(`bibliotheque/${nom}.csv`, d, 'Bibliothèque de référence commune (ferme_id vide).');
   return l.join(FIN) + FIN;
 }
@@ -441,6 +454,9 @@ function* planifier(brute: EntreeExport): Generator<void, Plan, undefined> {
   const cahier = yield* lignesCahier(entree.tables, fermeId);
   const csvCahier: FichierPrevu = { chemin: CHEMIN_CAHIER, bom: true, lignes: cahier.length, produire: (c) => csv(CAHIER_FERTILISATION, cahier, c) };
 
+  const recoltes = yield* lignesRecolteParSerie(entree.tables, fermeId);
+  const csvRecolte: FichierPrevu = { chemin: CHEMIN_RECOLTE, bom: true, lignes: recoltes.length, produire: (c) => csv(RECOLTE_PAR_SERIE, recoltes, c) };
+
   const nomFerme = entree.tables.ferme?.find((l) => l.id === fermeId)?.nom;
   const titre = typeof nomFerme === 'string' && nomFerme.trim() !== '' ? nomFerme : fermeId;
   const fichiers: FichierPrevu[] = [
@@ -456,6 +472,7 @@ function* planifier(brute: EntreeExport): Generator<void, Plan, undefined> {
     ...csvFerme,
     csvRegistre,
     csvCahier,
+    csvRecolte,
     ...csvBiblio,
   ];
   return { fichiers, lignes };
@@ -625,11 +642,14 @@ export function creerConstructeurArchive(options: OptionsConstructeurArchive): C
   // registre phyto (T52), cahier de fertilisation (T54), bibliotheque/.
   const placeRegistre = 2 + nTables;
   const placeCahier = placeRegistre + 1;
-  const entrees: (EntreeLancee | undefined)[] = Array.from({ length: 2 + nTables + 2 + nBiblio }, () => undefined);
+  const placeRecolte = placeCahier + 1;
+  const entrees: (EntreeLancee | undefined)[] = Array.from({ length: 2 + nTables + 3 + nBiblio }, () => undefined);
   /** T52 : ce que le registre phyto lit des tables, gardé jusqu'à la fin (colonnes utiles seulement). */
   const pourRegistre: Record<string, LigneLocaleRegistre[]> = {};
   /** T54 : de même pour le cahier de fertilisation. */
   const pourCahier: Record<string, LigneLocaleFertilisation[]> = {};
+  /** T168 : de même pour la récolte par série. */
+  const pourRecolte: Record<string, LigneLocale[]> = {};
   const lignes: Record<string, number> = {};
   const membres = new Set<unknown>();
   const bibliotheques: TableRepartie[] = [];
@@ -817,6 +837,19 @@ export function creerConstructeurArchive(options: OptionsConstructeurArchive): C
       }
       pourCahier[nom] = gardees;
     }
+    if (COLONNES_RECOLTE[nom] !== undefined) {
+      // Événements : les récoltes seules ; bibliothèque comprise (noms des espèces).
+      const gardees: LigneLocale[] = [];
+      for (const source of d.bibliotheque ? [t.ferme, t.bibliotheque] : [t.ferme]) {
+        for (let i = 0; i < source.length; i++) {
+          if (i % PAQUET_LIGNES === PAQUET_LIGNES - 1) await peutEtreRendre();
+          const l = source[i];
+          if (l === undefined || (nom === 'evenement' && l.type !== 'recolte')) continue;
+          gardees.push(reduitePourRecolte(nom, l));
+        }
+      }
+      pourRecolte[nom] = gardees;
+    }
     lignes[nom] = t.ferme.length;
     if (d.bibliotheque) {
       lignes[`bibliotheque/${nom}`] = t.bibliotheque.length;
@@ -830,7 +863,7 @@ export function creerConstructeurArchive(options: OptionsConstructeurArchive): C
     const attendues: Promise<unknown>[] = [plusTard(Promise.race([ecrites[k]?.promesse, j.travail]))];
     attendues.push(lue(await lancer(2 + k, `${nom}.csv`, flux(true, csv(d, t.ferme, compteur)))));
     if (d.bibliotheque) {
-      const place = placeCahier + 1 + bibliotheques.length - 1;
+      const place = placeRecolte + 1 + bibliotheques.length - 1;
       attendues.push(lue(await lancer(place, `bibliotheque/${nom}.csv`, flux(true, csv(d, t.bibliotheque, compteur)))));
     }
     await Promise.all(attendues);
@@ -869,6 +902,16 @@ export function creerConstructeurArchive(options: OptionsConstructeurArchive): C
     const cahier = etapeCahier.value;
     for (const nom of Object.keys(pourCahier)) Reflect.deleteProperty(pourCahier, nom);
     const rc = await lancer(placeCahier, CHEMIN_CAHIER, flux(true, csv(CAHIER_FERTILISATION, cahier, { lignes: 0 })));
+    // T168 : la récolte par série, de même.
+    const calculRecolte = lignesRecolteParSerie(pourRecolte, fermeId);
+    let etapeRecolte = calculRecolte.next();
+    while (etapeRecolte.done !== true) {
+      await peutEtreRendre();
+      etapeRecolte = calculRecolte.next();
+    }
+    const recoltes = etapeRecolte.value;
+    for (const nom of Object.keys(pourRecolte)) Reflect.deleteProperty(pourRecolte, nom);
+    const rr = await lancer(placeRecolte, CHEMIN_RECOLTE, flux(true, csv(RECOLTE_PAR_SERIE, recoltes, { lignes: 0 })));
     const titre = typeof nomFerme === 'string' && nomFerme.trim() !== '' ? nomFerme : fermeId;
     const l = await lancer(
       1,
@@ -880,7 +923,7 @@ export function creerConstructeurArchive(options: OptionsConstructeurArchive): C
         })(),
       ),
     );
-    await Promise.all([lue(j), lue(l), lue(r), lue(rc)]);
+    await Promise.all([lue(j), lue(l), lue(r), lue(rc), lue(rr)]);
     verifierArret();
     const compressees: Compressee[] = [];
     for (const e of entrees) {

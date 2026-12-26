@@ -490,3 +490,21 @@ export const CAHIER_FERTILISATION: DescriptionTable = /* @__PURE__ */ (() => ({
     k2o_kg_ha: reel('potasse K2O apportée, en kg par hectare'),
   },
 }))();
+
+/**
+ * T168 : recolte-par-serie.csv, l'attendu et le récolté de chaque série (./recolte-par-serie.ts).
+ * Ce n'est pas une table : il n'est ni dans ferme.json ni dans `lignes`.
+ */
+export const RECOLTE_PAR_SERIE: DescriptionTable = /* @__PURE__ */ (() => ({
+  description:
+    'Récolte attendue et récoltée de chaque série : une ligne par série et par unité (les unités ne s’additionnent pas). L’attendu vient du rendement de la série × ses mètres ou ses plants : un ordre de grandeur. Calculé depuis serie.csv, occupation.csv et evenement.csv.',
+  bibliotheque: false,
+  colonnes: {
+    serie_id: texte('série (voir serie.csv)'),
+    culture: texte('culture (espèce et variété)'),
+    debut_recolte_prevu: date('début de récolte prévu (AAAA-MM-JJ)'),
+    unite: texte('unité : kg, botte, piece ou barquette ; vide sans rendement ni récolte'),
+    attendu: reel('récolte attendue ; vide si le rendement est inconnu'),
+    recolte: reel('total des récoltes en vigueur ; vide si aucune'),
+  },
+}))();
