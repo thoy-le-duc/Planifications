@@ -285,6 +285,8 @@
 .plan-ligne-zone {
   --carte: max(6px, calc(var(--ligne, 48px) - 36px));
   display: flex;
+  /* Au-dessus du repère de la semaine courante : il ne barre pas le nom ni les mètres libres. */
+  z-index: 2;
   background: var(--couleur-fond);
   box-shadow: none;
 }
