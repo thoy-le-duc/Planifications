@@ -17,6 +17,7 @@ import { creerPorte, SCHEMA_LOCAL, type PorteDonnees } from '@planif/sync';
 import type { Id } from '@planif/core';
 import { creerBaseMemoire, type BaseMemoire } from '../../../../../packages/sync/src/test/base-memoire.ts';
 import { LIBELLES_COURTS_ATTENDUS, type LigneEmplacementPlan, type ModuleEcranPlan, type Plan } from './test/contrat.ts';
+import { hautsDesLignes } from './dessin.ts';
 import { E11B, FERME, O11B, SAISONS, remplirFermeT11b, type ModuleCalculsT11b } from './test/contrat-t11b.ts';
 
 const CHEMIN_ECRAN = './index.ts';
@@ -104,6 +105,12 @@ async function rendre(): Promise<void> {
   expect(lignesDom().length, 'lignes du plan affichées').toBeGreaterThan(0);
 }
 
+/** T164 : le haut de la ligne de rang `rang` : les lignes n'ont plus toutes la même hauteur. */
+const hautDe = (rang: number): number => {
+  const hauts = hautsDesLignes(plan.lignes, calculs.HAUTEUR_LIGNE_PX);
+  return hauts[Math.min(rang, hauts.length - 1)] ?? 0;
+};
+
 async function defilerA(px: number): Promise<void> {
   await act(async () => {
     const d = defilement();
@@ -119,7 +126,7 @@ async function allerALaLigne(id: string): Promise<HTMLElement> {
   const index = indexDe(id);
   expect(index, `ligne ${id} dans le plan`).toBeGreaterThanOrEqual(0);
   for (let k = 0; k < 200; k++) {
-    await defilerA(Math.max(0, index - 2) * calculs.HAUTEUR_LIGNE_PX);
+    await defilerA(hautDe(Math.max(0, index - 2)));
     const el = ligneDom(id);
     if (el !== undefined) return el;
     await laisserFinir(1);
@@ -305,9 +312,9 @@ describe('T11b règle 4 : le focus revient à ce qui a ouvert la feuille', () =>
     const ancienne = barreDom(O11B.tripleA);
     await toucher(ancienne);
     // La feuille est ouverte : on fait défiler le plan sous elle, la ligne quitte le DOM, puis revient.
-    await defilerA((plan.lignes.length - 1) * calculs.HAUTEUR_LIGNE_PX);
+    await defilerA(hautDe(plan.lignes.length - 1));
     expect(ligneDom(E11B.triple), 'ligne retirée du DOM par la virtualisation').toBeUndefined();
-    await defilerA(Math.max(0, indexDe(E11B.triple) - 2) * calculs.HAUTEUR_LIGNE_PX);
+    await defilerA(hautDe(Math.max(0, indexDe(E11B.triple) - 2)));
     const nouvelle = barreDom(O11B.tripleA);
     expect(nouvelle, 'barre remise dans le DOM').not.toBeNull();
     expect(nouvelle, 'c’est une nouvelle barre, pas l’ancienne').not.toBe(ancienne);

@@ -17,6 +17,7 @@ import type { Id } from '@planif/core';
 import { creerBaseMemoire, type BaseMemoire } from '../../../../../packages/sync/src/test/base-memoire.ts';
 import { remplirJeuT07, type JeuT07 } from '../../../../../packages/sync/src/test/jeu-t07.ts';
 import { COULEURS, FAMILLES } from '../../ui/jetons.ts';
+import { hautsDesLignes } from './dessin.ts';
 import { LIBELLES_COURTS_ATTENDUS, type LigneEmplacementPlan, type ModuleCalculsPlan, type ModuleEcranPlan, type Plan, type SaisonPlan } from './test/contrat.ts';
 
 /** Chemins tenus dans des variables : le typage ne dépend pas des modules pas encore écrits. */
@@ -95,6 +96,12 @@ function defilement(): HTMLElement {
   return d;
 }
 
+/** T164 : le haut de la ligne de rang `rang` : les lignes n'ont plus toutes la même hauteur. */
+const hautDe = (rang: number): number => {
+  const hauts = hautsDesLignes(plan2026.lignes, calculs.HAUTEUR_LIGNE_PX);
+  return hauts[Math.min(rang, hauts.length - 1)] ?? 0;
+};
+
 async function defilerA(px: number): Promise<void> {
   await act(async () => {
     const d = defilement();
@@ -118,7 +125,7 @@ describe('T11 : écran Planches, ferme de T07 (430 lignes)', () => {
     expect(hautes[0]?.dataset.sorte).toBe('zone');
     expect(hautes[0]?.dataset.id).toBe(plan2026.lignes[0]?.id);
 
-    await defilerA(430 * calculs.HAUTEUR_LIGNE_PX);
+    await defilerA(hautDe(430));
     const basses = lignesDom();
     expect(basses.length).toBeGreaterThan(0);
     expect(basses.length).toBeLessThan(60);
@@ -163,7 +170,7 @@ describe('T11 : écran Planches, ferme de T07 (430 lignes)', () => {
     const index = plan2026.lignes.findIndex((l) => l.sorte === 'emplacement' && l.conflits.length > 0);
     expect(index, 'le jeu de T07 a au moins un conflit en 2026').toBeGreaterThanOrEqual(0);
     const ligne = plan2026.lignes[index] as LigneEmplacementPlan;
-    await defilerA(Math.max(0, index - 2) * calculs.HAUTEUR_LIGNE_PX);
+    await defilerA(hautDe(Math.max(0, index - 2)));
     const el = lignesDom().find((l) => l.dataset.id === ligne.id);
     expect(el, `ligne ${ligne.code} dessinée`).toBeDefined();
     expect(el?.dataset.conflit).toBe('oui');
@@ -231,7 +238,7 @@ describe('T11 : écran Planches, ferme de T07 (430 lignes)', () => {
     await rendre();
     const index = plan2026.lignes.findIndex((l) => l.sorte === 'emplacement' && l.conflits.length > 0);
     const ligne = plan2026.lignes[index] as LigneEmplacementPlan;
-    await defilerA(Math.max(0, index - 2) * calculs.HAUTEUR_LIGNE_PX);
+    await defilerA(hautDe(Math.max(0, index - 2)));
     const cible = ligne.barres.find((b) => b.enConflit);
     expect(cible).toBeDefined();
     const el = conteneur.querySelector<HTMLElement>(`[data-testid="barre"][data-occupation="${cible?.occupationId ?? ''}"]`);
@@ -280,7 +287,7 @@ describe('T11 : écran Planches, ferme de T07 (430 lignes)', () => {
     const ligne = plan2026.lignes[index];
     const cible = ligne === undefined ? undefined : aVenir(ligne);
     expect(cible, 'le jeu a une série à venir').toBeDefined();
-    await defilerA(Math.max(0, index - 2) * calculs.HAUTEUR_LIGNE_PX);
+    await defilerA(hautDe(Math.max(0, index - 2)));
     await act(async () => {
       conteneur.querySelector<HTMLElement>(`[data-testid="barre"][data-occupation="${cible?.occupationId ?? ''}"]`)?.click();
       await Promise.resolve();

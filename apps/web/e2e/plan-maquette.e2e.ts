@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { LigneEmplacementPlan, LigneZonePlan, Plan } from '../src/ecrans/plan/test/contrat.ts';
 import { COULEURS } from '../src/ui/jetons.ts';
+import { hautsDesLignes } from '../src/ecrans/plan/dessin.ts';
 import { installerAvecBase, navigation, onglet, planAttendu } from './plan-performances-outils.ts';
 
 /**
@@ -156,7 +157,7 @@ test('toucher une puce amène sa zone en haut du plan ; défiler jusqu’à une 
   const index = plan.lignes.findIndex((l) => l.sorte === 'zone' && l.id === sixieme.id);
   await vue(page).evaluate((el, y) => {
     el.scrollTop = y;
-  }, index * H + 1);
+  }, (hautsDesLignes(plan.lignes, H)[index] ?? 0) + 1);
   await expect(puceActive(page)).toHaveText([sixieme.nom]);
 });
 
@@ -167,7 +168,7 @@ test('en-tête de zone : son nom, « zone · N planches · L m » pour le lecteu
   const index = plan.lignes.findIndex((l) => l.sorte === 'zone' && l.id === sixieme.id);
   await vue(page).evaluate((el, y) => {
     el.scrollTop = y;
-  }, index * H + 1);
+  }, (hautsDesLignes(plan.lignes, H)[index] ?? 0) + 1);
   await expect(puceActive(page)).toHaveText([sixieme.nom]);
   const entete = page.locator(`[data-testid="ligne-plan"][data-sorte="zone"][data-id="${sixieme.id}"]`);
   await expect(entete).toContainText(sixieme.nom);

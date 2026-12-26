@@ -4,6 +4,7 @@ import { creerPorte, SCHEMA_LOCAL } from '@planif/sync';
 import { creerBaseMemoire } from '../../../packages/sync/src/test/base-memoire.ts';
 import { remplirJeuT07 } from '../../../packages/sync/src/test/jeu-t07.ts';
 import { CLE_SESSION } from '../src/connexion/session.ts';
+import { hautsDesLignes } from '../src/ecrans/plan/dessin.ts';
 import { LIBELLES_COURTS_ATTENDUS, type LigneEmplacementPlan, type ModuleCalculsPlan, type Plan } from '../src/ecrans/plan/test/contrat.ts';
 import { COULEURS, FAMILLES } from '../src/ui/jetons.ts';
 import {
@@ -386,7 +387,7 @@ test('plan des planches : ferme de T07, hors ligne, CPU ×4', async ({ page, con
     const ligne = plan.lignes[index] as LigneEmplacementPlan;
     await defilement(page).evaluate((el, y) => {
       el.scrollTop = y;
-    }, Math.max(0, index - 2) * H);
+    }, hautsDesLignes(plan.lignes, H)[Math.max(0, index - 2)] ?? 0);
     const el = page.locator(`[data-testid="ligne-plan"][data-id="${ligne.id}"]`);
     await expect(el).toHaveCount(1);
     await el.scrollIntoViewIfNeeded();
@@ -459,7 +460,7 @@ test('plan des planches : ferme de T07, hors ligne, CPU ×4', async ({ page, con
     expect(index, 'une barre prévue dans la saison affichée').toBeGreaterThanOrEqual(0);
     await defilement(page).evaluate((el, y) => {
       el.scrollTop = y;
-    }, Math.max(0, index - 2) * H);
+    }, hautsDesLignes(plan.lignes, H)[Math.max(0, index - 2)] ?? 0);
     await expect(page.locator(`[data-testid="ligne-plan"][data-id="${plan.lignes[index]?.id ?? ''}"]`)).toBeVisible();
     const prevues = (await lire()).filter((b) => b.etat === 'prevu');
     expect(reelles.length, 'barres réelles d’une famille attitrée à l’écran').toBeGreaterThan(0);

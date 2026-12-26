@@ -12,7 +12,7 @@ import type { Id } from '@planif/core';
 import { creerBaseMemoire, type BaseMemoire } from '../../../../../packages/sync/src/test/base-memoire.ts';
 import { remplirJeuT07, type JeuT07 } from '../../../../../packages/sync/src/test/jeu-t07.ts';
 import { chargerPlan, chargerSaisons, saisonParDefaut, type LigneEmplacementPlan, type Plan } from './calculs.ts';
-import { metresLibres, retards } from './dessin.ts';
+import { hautsDesLignes, metresLibres, retards } from './dessin.ts';
 import { EcranPlan } from './EcranPlan.tsx';
 
 const AUJOURDHUI = '2026-09-30';
@@ -84,7 +84,7 @@ async function allerALaLigne(index: number): Promise<HTMLElement> {
   await act(async () => {
     const d = q('[data-testid="plan-defilement"]');
     if (d === null) throw new Error('plan absent');
-    d.scrollTop = Math.max(0, index - 2) * 48;
+    d.scrollTop = hautsDesLignes(plan.lignes, 48)[Math.max(0, index - 2)] ?? 0;
     d.dispatchEvent(new Event('scroll'));
     await Promise.resolve();
   });

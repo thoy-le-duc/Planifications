@@ -28,6 +28,7 @@ import type { Id } from '@planif/core';
 import { creerBaseMemoire, type BaseMemoire } from '../../../../../packages/sync/src/test/base-memoire.ts';
 import { remplirJeuT07, type JeuT07 } from '../../../../../packages/sync/src/test/jeu-t07.ts';
 import { LIBELLES_COURTS_ATTENDUS, type LigneEmplacementPlan, type ModuleCalculsPlan, type ModuleEcranPlan, type Plan, type SaisonPlan, type SorteConflit } from './test/contrat.ts';
+import { hautsDesLignes } from './dessin.ts';
 
 /** Chemins tenus dans des variables : le typage ne dépend pas des modules pas encore écrits. */
 const CHEMIN_ECRAN = './index.ts';
@@ -153,6 +154,12 @@ async function rendre(): Promise<void> {
   expect(lignesDom().length, 'lignes du plan affichées').toBeGreaterThan(0);
 }
 
+/** T164 : le haut de la ligne de rang `rang` : les lignes n'ont plus toutes la même hauteur. */
+const hautDe = (rang: number): number => {
+  const hauts = hautsDesLignes(plan.lignes, calculs.HAUTEUR_LIGNE_PX);
+  return hauts[Math.min(rang, hauts.length - 1)] ?? 0;
+};
+
 async function defilerA(px: number): Promise<void> {
   await act(async () => {
     const d = defilement();
@@ -167,7 +174,7 @@ async function defilerA(px: number): Promise<void> {
 async function allerALaLigne(index: number): Promise<HTMLElement> {
   const id = plan.lignes[index]?.id ?? '';
   for (let k = 0; k < 200; k++) {
-    await defilerA(Math.max(0, index - 2) * calculs.HAUTEUR_LIGNE_PX);
+    await defilerA(hautDe(Math.max(0, index - 2)));
     const el = ligneDom(id);
     if (el !== undefined) return el;
     await laisserFinir(1);
