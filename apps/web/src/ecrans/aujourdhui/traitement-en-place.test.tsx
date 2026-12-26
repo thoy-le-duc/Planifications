@@ -14,7 +14,7 @@ import { repondre } from '../dicter/repondre.ts';
 import { calculerJournee, lireJournee } from './calculs.ts';
 import { lireEnPlace } from './en-place.ts';
 import type { ModuleEcranAujourdhui } from './test/contrat.ts';
-import { CAMPAGNE, ecrireFermeDuJour, ESPECE, FERME, SERIE, UTILISATEUR } from './test/ferme-du-jour.ts';
+import { CAMPAGNE, ecrireFermeDuJour, ESPECE, FERME, PLANTATION, SERIE, UTILISATEUR } from './test/ferme-du-jour.ts';
 import { ecrireTraitement, lireCulturesEnPlace } from './traitement/donnees.ts';
 import { attendre, bouton, champ, dialogue, dialogueOuEchec, liste, remplir, texte, toucher } from '../itineraires/test/outils.ts';
 
@@ -456,5 +456,29 @@ describe('le journal : des années d’oublis ne ralentissent pas la saisie', ()
     const annulation = { ...note, id: id(0x7f1), horodatage: '2026-07-02T07:00:00.000Z', remplace_sorte: 'annulation', remplace_evenement_id: note?.id ?? '' };
     await inserer('evenement', annulation);
     expect(await idsATraiter()).toContain(S.finie);
+  });
+});
+
+describe('pérennes arrachées planche par planche, et traitement daté d’avant un arrachage', () => {
+  it('toutes les planches arrachées, malgré la campagne de l’année : absente ; la veille, elle y est', async () => {
+    await base.execute('UPDATE occupation SET prevu_au = ? WHERE plantation_id = ?', ['2026-07-01', PLANTATION.fraise]);
+    expect(await idsATraiter()).not.toContain(CAMPAGNE.fraise);
+    expect((await culture(CAMPAGNE.fraise, '2026-06-30'))?.emplacements).toHaveLength(1);
+  });
+
+  it('kiwis arrachés planche par planche : absents, avec ou sans campagne', async () => {
+    await base.execute('UPDATE occupation SET prevu_au = ? WHERE plantation_id = ?', ['2026-07-01', KIWI]);
+    expect(await idsATraiter()).not.toContain(KIWI);
+    expect(await idsATraiter('2026-06-30')).toContain(KIWI);
+  });
+
+  it('pérenne arrachée : toujours là pour un traitement daté d’avant', async () => {
+    expect(await idsATraiter('2026-01-15')).toContain(KIWI_ARRACHE);
+  });
+
+  it('arrachage noté au seul journal (avant T157), daté après le traitement : la culture y est', async () => {
+    await evenement(S.finie, 'realise', '2026-07-01', [PLANCHE(3)], { etape: 'arrachage', quantiteReelle: null });
+    expect(await idsATraiter('2026-06-15')).toContain(S.finie);
+    expect(await idsATraiter()).not.toContain(S.finie);
   });
 });
