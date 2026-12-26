@@ -2,11 +2,11 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
-## 2026-12-26 (soir) — Une seule session de travail à la fois
+## 2026-12-26 (soir) — Jamais deux sessions sur le même ticket
 
-- **Fait** : `scripts/verrou-session.sh`. Une session le prend avant de coder ; si une autre travaille, elle ne commence rien et le dit. Chaque session en ligne affiche l'état du verrou à l'ouverture. Rien ne change dans l'appli.
-- **Décidé** : demande de Théophane après T176, codé deux fois. Un commit de moins de 2 h d'une autre session suffit à bloquer, même sans verrou ; la réservation expire après 6 h. Travailler à plusieurs reste possible, seulement s'il le demande (`forcer`).
-- **Bloquant** : rien. Limite : une session déjà ouverte avant cette règle ne prend pas le verrou, mais ses commits la signalent.
+- **Fait** : `scripts/ticket.sh`. Avant de commencer un ticket, une session vérifie que personne ne l'a commencé et le note pour les autres ; à l'ouverture, chaque session en ligne affiche les tickets en cours. Rien ne change dans l'appli.
+- **Décidé** : demande de Théophane après T176, codé deux fois. Plusieurs sessions peuvent travailler ensemble, sur des tickets différents. Une branche de ticket pas fusionnée compte aussi, même sans réservation. Après 12 h, le ticket peut être repris, en continuant ce qui existe.
+- **Bloquant** : rien. Une session ouverte avant cette règle ne réserve pas, mais ses branches la signalent.
 
 ## 2026-12-26 — L'export fige l'écran un instant (T186, cause non établie)
 

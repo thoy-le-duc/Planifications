@@ -81,7 +81,7 @@ Décision de Théophane (2026-10-05) : chaque semaine, la boucle laisse **au moi
 - **Aucun nouveau ticket du mardi 10 h au mercredi 10 h** : les sessions de ce créneau surveillent et fusionnent seulement les PR déjà ouvertes.
 - **Jauge donnée par Théophane** : elle prime sur le compte de tickets. Si elle dépasse 70 % avant mardi, plus de nouveau ticket jusqu'au mercredi 10 h. Dernière valeur connue : **remise à zéro, jeudi 17 décembre 2026** (« on a été remis à 0 »). Valeur précédente : **20 % le lundi 19 octobre 2026** (semaine du mercredi 14 octobre 10 h). Semaine du mercredi 21 octobre 10 h : aucune jauge connue, la demander à Théophane après 30 tickets. Repère précédent : 34 % le vendredi 9 octobre 2026 à 12 h 40 (25 tickets faits depuis le mercredi 7 octobre à 10 h).
 - **Économies systématiques** : agents Sonnet pour les tickets normaux (voir « L'équipe ») ; une session sans ticket s'arrête après la surveillance des PR, sans relancer d'agent.
-- **Fréquence** : une tâche planifiée à 7 h 17 (heure de Paris), dans une session neuve ; Théophane peut aussi lancer un ticket à la main dans une session ouverte. Si une session déborde sur la suivante, la règle des 6 h de `docs/demarrage.md` évite de prendre deux fois le même ticket.
+- **Fréquence** : une tâche planifiée à 7 h 17 (heure de Paris), dans une session neuve ; Théophane peut aussi lancer un ticket à la main dans une session ouverte. Si une session déborde sur la suivante, `scripts/ticket.sh` (`docs/demarrage.md`) évite de prendre deux fois le même ticket.
 
 ## Statuts des tickets
 

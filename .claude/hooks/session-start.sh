@@ -21,6 +21,7 @@ if [ -x /opt/pw-browsers/chromium ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   echo 'export CHROMIUM_PATH=/opt/pw-browsers/chromium' >> "$CLAUDE_ENV_FILE"
 fi
 
-# Une seule session de travail à la fois : dit d'entrée si une autre est en cours (n'empêche pas de discuter).
-echo "Verrou de session : $(timeout 60 scripts/verrou-session.sh etat 2>&1 || echo 'état inconnu, relancer scripts/verrou-session.sh etat')"
-echo "Avant de coder ou de prendre un ticket : scripts/verrou-session.sh prendre. Si OCCUPÉ, ne rien commencer."
+# Dit d'entrée quels tickets sont déjà commencés par une autre session.
+echo "Tickets en cours :"
+timeout 60 scripts/ticket.sh en-cours 2>&1 || echo "liste inconnue, relancer scripts/ticket.sh en-cours"
+echo "Avant de commencer un ticket : scripts/ticket.sh prendre <Txx>. S'il est déjà commencé, en prendre un autre."

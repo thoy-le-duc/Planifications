@@ -2,15 +2,6 @@
 
 Chaque session part de zéro : rien n'est gardé d'une session à l'autre, tout ce qui compte est dans le dépôt. Lis ce fichier, puis `CLAUDE.md`. Le détail est dans `docs/boucle.md`.
 
-## Avant tout : une seule session à la fois
-
-Demande de Théophane du 2026-12-26 (« avant de lancer une session, il faut vérifier qu'elle n'est pas lancée »). Vaut pour la boucle comme pour une session ouverte à la main.
-
-1. **Première commande, avant tout travail : `scripts/verrou-session.sh prendre`.** Code 3 (« OCCUPÉ ») : une autre session travaille. **S'arrêter là** : aucun ticket, aucune branche, aucun agent, aucune fusion. La boucle fait seulement le contrôle des sauvegardes (point 5 ci-dessous) et prévient Théophane en une ligne ; une session ouverte par lui le lui dit et attend sa réponse.
-2. La relancer **avant chaque ticket** : elle prolonge la réservation, qui expire après 6 h.
-3. **En fin de session : `scripts/verrou-session.sh rendre`**, une fois les fusions terminées.
-4. `forcer` : seulement si Théophane demande, dans la session en cours, de travailler en même temps qu'une autre. Jamais de sa propre initiative.
-
 ## Où trouver l'état
 
 1. `docs/backlog/README.md` : **source de vérité** des statuts (« à faire », « en revue », « fait ») et de l'ordre de priorité.
@@ -24,7 +15,11 @@ Demande de Théophane du 2026-12-26 (« avant de lancer une session, il faut vé
 - PR ouvertes d'abord (CI rouge, conflit, commentaire de Théophane), puis **3 tickets au plus**, dont **2 en parallèle au plus**, indépendants (ni dépendance ni fichier commun).
 - **Pause du mardi 10 h au mercredi 10 h** (heure de Paris) : aucun nouveau ticket, on surveille et on fusionne seulement.
 - **Budget** : avant tout nouveau ticket, la section « Budget » de `docs/boucle.md` (dernière jauge donnée par Théophane ; au-delà de 70 % avant mardi, aucun nouveau ticket).
-- **Une seule session par ticket** : avant de prendre un ticket, `git fetch origin` et regarder les branches `ticket/<Txx>…`. Une branche **sans PR** dont le dernier commit date de **moins de 6 h**, ou qui pointe sur le même commit que `main`, appartient à une autre session en cours : prendre un autre ticket. Dès qu'il choisit un ticket, le chef pousse sa branche (`git push -u origin ticket/…`) avant de lancer les agents.
+- **Jamais deux sessions sur le même ticket** (demande de Théophane, 2026-12-26). Plusieurs sessions peuvent travailler en même temps, sur des tickets différents. Vaut pour la boucle comme pour une session ouverte à la main :
+  - **avant de choisir**, `scripts/ticket.sh en-cours` : ce qui est déjà commencé, et des tickets sans fichier commun avec eux ;
+  - **avant de commencer**, `scripts/ticket.sh prendre <Txx>` : il vérifie et note le ticket pour les autres sessions. Refusé (code 3) : en prendre un autre. « Laissé en plan » : lire la branche existante, puis `reprendre <Txx>` pour la continuer. Un ticket qu'on vient d'écrire se réserve pareil ;
+  - pousser ensuite la branche `ticket/<Txx>-…` (`git push -u origin ticket/…`) avant de lancer les agents ;
+  - **à la fin** (fusionné ou abandonné), `scripts/ticket.sh rendre <Txx>`. Une réservation de plus de 12 h ne bloque plus.
 - **Méthode allégée** (décision de Théophane du 2026-12-18 : « on consomme un nombre de jetons inimaginable pour un résultat pas si convaincant ») :
   - **Chaque ticket change quelque chose que Théophane voit dans l'appli** (écran, 3D, donnée affichée), sauf correction de bug. Pas de ticket « moteur seul » : le cœur et son écran vont dans le même ticket, base et synchro comprises s'il le faut. Un ticket qui ne peut pas aboutir à l'écran se redécoupe avant de commencer, pas en cours de route.
   - **Ticket normal : un seul passage de relecture.** Le développeur corrige, sans contre-relecture.
@@ -67,7 +62,7 @@ CI rouge : le chef **n'appelle jamais `mcp__github__get_job_logs`** lui-même ; 
 2. Trois lignes par ticket en tête de `docs/journal.md` (fait, décidé, bloquant).
 3. `docs/suivi/etat.json` à jour, page de suivi régénérée et republiée (`docs/boucle.md`, point 8).
 4. Nettoyage : `git worktree remove` de chaque `/home/user/wt-*`.
-5. `scripts/verrou-session.sh rendre`, en tout dernier.
+5. `scripts/ticket.sh rendre <Txx>` pour chaque ticket pris.
 
 ## Échéances
 
