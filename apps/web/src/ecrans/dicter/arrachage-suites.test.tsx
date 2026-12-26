@@ -93,4 +93,29 @@ describe('T154 : arrachage dicté, suites', () => {
     expect(lignes()[0]?.dataset.problemes).toBe('');
     expect(texte(lignes()[0])).toContain('Vous avez dit 3');
   });
+
+  // La dictée ne note une récolte que sur une série ou une campagne : elle garde toujours sa culture. Le jour où elle
+  // saura récolter une pérenne sans campagne, la récolte et l'arrachage d'une même phrase se jugeront ensemble (T181).
+  it('T178 : récolte d’une pérenne sans campagne et arrachage de la veille, même phrase : bloqué, rien d’écrit', async () => {
+    await dicter([{ type: 'recolter', zone: 'Asperges', quantite: 12, unite: 'kg' }, { rangs: [1], decalageJours: -1 }]);
+    expect(lignes().map((l) => l.dataset.problemes === '')).toEqual([false, true]);
+    expect(desactive(bouton('Valider', conteneur))).toBe(true);
+    expect(b.transactions()).toBe(0);
+  });
+
+  it('T178 : arrachage dicté avant une récolte déjà notée : refusé, avec une issue par ligne', async () => {
+    await b.base.writeTransaction((tx) =>
+      tx.execute(
+        `INSERT INTO evenement (id, ferme_id, type, date, horodatage, serie_id, campagne_id, emplacement_ids, detail) VALUES ('0192f0c1-0178-7000-8000-000000000001', ?, 'recolte', ?, '2026-09-30T07:00:00.000Z', NULL, NULL, ?, '{"quantite":12,"unite":"kg"}')`,
+        [FERME, JOUR, JSON.stringify([A.rangs[0]])],
+      ),
+    );
+    b.remiseAZero();
+    await dicter([{ rangs: [1], decalageJours: -1 }]);
+    await toucher(bouton('Valider', conteneur));
+    const message = () => texte(conteneur.querySelector('[data-testid="message-dictee"]'));
+    await attendre(() => message() !== '', 'message');
+    expect(message()).toMatch(/Rien n’a été enregistré\..*récolte du 30\/09\/2026.*Si la date est fausse : choisissez le 30\/09\/2026 ou après/);
+    expect(b.transactions()).toBe(0);
+  });
 });

@@ -37,6 +37,7 @@ import {
   resteAArracher,
 } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
+import { cultureDesPlanches, perennesDesPlanches } from '@planif/core/perenne-de-recolte';
 import { CHAINES } from '@planif/sync/fait-unique';
 import { comparerSaisies, instantHorodatage } from '@planif/sync/horodatage';
 import { cleFamille } from '../plan/calculs.ts';
@@ -84,6 +85,8 @@ export interface CultureRecoltee {
   readonly famille: BandeFamille | null;
   /** Emplacements des occupations non supprimées, triés (zone, code). */
   readonly emplacements: readonly EmplacementConcerne[];
+  /** La plantation d'une pérenne (`lirePerennes`). */
+  readonly plantationId?: string;
 }
 
 /** Série ou campagne, telle que l'écran la montre et l'écrit. */
@@ -121,6 +124,8 @@ export interface TacheJour {
 export interface EntreeHistorique {
   readonly evenement: EvenementLu;
   readonly culture: CultureRecoltee | null;
+  /** T178 : deux cultures possibles ce jour-là sur ses planches : dit comme tel, jamais deviné. */
+  readonly nonReconnue?: true;
 }
 
 export interface DerniereRecolte {
@@ -440,7 +445,7 @@ const SQL_CHAINES = `${CHAINES}SELECT json_group_array(origine) AS origines,
  * (horodatage, puis id), à défaut l'origine (jamais remplacée). Le semainier (premières dates,
  * interventions) et l'historique s'en servent tous deux.
  */
-const EN_VIGUEUR = `((e.remplace_sorte IS NULL AND e.id NOT IN (SELECT value FROM json_each(?)))
+export const EN_VIGUEUR = `((e.remplace_sorte IS NULL AND e.id NOT IN (SELECT value FROM json_each(?)))
     OR (e.remplace_sorte = 'correction' AND e.id IN (SELECT value FROM json_each(?))))`;
 
 /**
@@ -549,6 +554,8 @@ export interface LignesJournee {
   readonly recents: readonly Ligne[];
   /** T161 : pérennes sans campagne, lues seulement quand l'historique porte une récolte sans culture. */
   readonly perennes?: readonly CultureRecoltee[];
+  /** T178 : ce qui a été, ou est, planté sur les planches de ces récoltes (`SQL_PERENNES_DES_PLANCHES`). */
+  readonly occupationsPerennes?: readonly Ligne[];
   /** Ce qu'il faut pour relire ensuite quelques cultures seulement (`lireCultures`, T13c). */
   readonly contexte: ContexteLecture;
 }
@@ -696,8 +703,11 @@ export async function lireJournee(
     .filter((l) => dansLaFenetre(l, bornes))
     .map(ligneRecente);
   // T161 : une récolte sans série ni campagne est celle d'une pérenne sans campagne : nommée par ses planches.
-  const sansCulture = recents.some((l) => l.type === 'recolte' && texteOuNul(l.serie_id) === null && texteOuNul(l.campagne_id) === null);
-  const perennes = sansCulture ? { perennes: await lirePerennes(porte, fermeId, aujourdhui) } : {};
+  const sansCulture = recents.filter((l) => l.type === 'recolte' && texteOuNul(l.serie_id) === null && texteOuNul(l.campagne_id) === null);
+  const perennes =
+    sansCulture.length === 0
+      ? {}
+      : { perennes: await lirePerennes(porte, fermeId, aujourdhui), occupationsPerennes: await lire(SQL_PERENNES_DES_PLANCHES, [listeJson(sansCulture.flatMap((l) => listeTextes(l.emplacement_ids))), fermeId]) };
   // Historique : les cultures terminées ou passées qu'il nomme, lues en plus (rarement).
   const connues = new Set([...idsSeries, ...idsCampagnes]);
   const autresSeries = [...new Set(recents.map((l) => texte(l.serie_id)).filter((x) => x !== '' && !connues.has(x)))];
@@ -733,6 +743,18 @@ const SQL_CAMPAGNES_DE = `SELECT id, plantation_id, annee, debut_recolte_prevu, 
   WHERE ferme_id = ? AND supprime_le IS NULL AND plantation_id IN (${DANS}) ORDER BY annee, id`;
 const SQL_OCCUPATIONS_PERENNES = `SELECT o.plantation_id, o.emplacement_id, ${finOccupationSqlite('o')} AS fin FROM occupation o
   WHERE o.ferme_id = ? AND o.serie_id IS NULL AND o.plantation_id IN (${DANS}) AND o.supprime_le IS NULL`;
+
+/** T178 : les pérennes de ces planches, passées et présentes, avec leur nom : l'historique lit celle du jour de la récolte. */
+const SQL_PERENNES_DES_PLANCHES = `SELECT o.plantation_id, o.emplacement_id, o.prevu_du, ${finOccupationSqlite('o')} AS prevu_au, o.reel_du, o.reel_au,
+    p.espece_id, p.variete_id, e.nom AS espece, e.unite_recolte, f.nom AS famille, v.nom AS variete, em.code, z.nom AS zone
+  FROM occupation o
+  JOIN plantation p ON p.id = o.plantation_id AND p.ferme_id = o.ferme_id AND p.supprime_le IS NULL
+  LEFT JOIN espece e ON e.id = p.espece_id AND (e.ferme_id = p.ferme_id OR e.ferme_id IS NULL)
+  LEFT JOIN famille f ON f.id = e.famille_id AND (f.ferme_id = p.ferme_id OR f.ferme_id IS NULL)
+  LEFT JOIN variete v ON v.id = p.variete_id AND (v.ferme_id = p.ferme_id OR v.ferme_id IS NULL)
+  LEFT JOIN emplacement em ON em.id = o.emplacement_id AND em.ferme_id = o.ferme_id
+  LEFT JOIN zone z ON z.id = em.zone_id AND z.ferme_id = em.ferme_id
+  WHERE o.emplacement_id IN (${DANS}) AND +o.ferme_id = ? AND o.supprime_le IS NULL ORDER BY o.id`;
 
 /**
  * La campagne sur laquelle s'écrit une récolte d'une pérenne ce jour-là : celle dont la fenêtre est
@@ -781,6 +803,7 @@ export async function lirePerennes(porte: PorteDonnees, fermeId: string, jour: s
       unite: unite(p.unite_recolte),
       famille: bandeFamille(texteOuNul(p.famille)),
       emplacements: trierEmplacements([...siennes.values()]),
+      plantationId: id,
     };
     cultures.push(noterFamille(perenne, texteOuNul(p.famille)));
   }
@@ -788,7 +811,7 @@ export async function lirePerennes(porte: PorteDonnees, fermeId: string, jour: s
 }
 
 /** Chaînes du journal : [origines, gagnants] en JSON, pour `EN_VIGUEUR`. */
-async function lireChaines(lire: Lire, fermeId: string): Promise<readonly [string, string]> {
+export async function lireChaines(lire: Lire, fermeId: string): Promise<readonly [string, string]> {
   const [chaines] = await lire(SQL_CHAINES, [fermeId]);
   return [texte(chaines?.origines) || '[]', texte(chaines?.gagnants) || '[]'];
 }
@@ -1049,8 +1072,9 @@ export interface Socle {
    * final des récoltes en cours, comme le tri stable de la liste lue dans cet ordre.
    */
   readonly rangs: ReadonlyMap<string, number>;
-  /** T161 : culture d'une pérenne sans campagne, par planche (historique). */
-  readonly parPlanche: ReadonlyMap<string, readonly CultureRecoltee[]>;
+  /** T161, T178 : pour nommer une récolte qui ne dit que ses planches : les pérennes en place, par plantation, et leurs occupations, passées comprises. */
+  readonly perennes: ReadonlyMap<string, CultureRecoltee>;
+  readonly occupationsPerennes: readonly Ligne[];
 }
 
 /** Réalisés (premières dates) et interventions en vigueur, au format du semainier. */
@@ -1186,9 +1210,8 @@ function socleDe(lignes: LignesJournee, aujourdhui: string): Socle {
   const rangs = new Map<string, number>();
   for (const [i, s] of actives.entries()) if (!rangs.has(s.id)) rangs.set(s.id, i);
   for (const [i, c] of listeCampagnes.entries()) if (!rangs.has(c.semainier.id)) rangs.set(c.semainier.id, actives.length + i);
-  const parPlanche = new Map<string, CultureRecoltee[]>();
-  for (const c of lignes.perennes ?? []) for (const e of c.emplacements) ajouterA(parPlanche, e.id.toLowerCase(), c);
-  return { aujourdhui, jour: J, semaine: semaineIso(J), cultures, series, campagnes, actives, listeCampagnes, rangs, parPlanche };
+  const perennes = new Map((lignes.perennes ?? []).map((c) => [c.plantationId ?? '', c]));
+  return { aujourdhui, jour: J, semaine: semaineIso(J), cultures, series, campagnes, actives, listeCampagnes, rangs, perennes, occupationsPerennes: lignes.occupationsPerennes ?? [] };
 }
 
 /**
@@ -1299,12 +1322,39 @@ function inserer<T>(liste: T[], x: T, avant: (a: T, b: T) => boolean): void {
   liste.splice(bas, 0, x);
 }
 
-/** La culture d'une saisie : sa série ou sa campagne ; sinon (T161) la pérenne de ses planches. */
+/** Les pérennes qui étaient sur les planches d'une récolte, le jour de la récolte (T178). */
+const perennesDe = (socle: Socle, e: EvenementLu): readonly Ligne[] => perennesDesPlanches(e.date, e.planches ?? [], socle.occupationsPerennes);
+
+/** La culture d'une saisie : sa série ou sa campagne ; sinon (T161) la pérenne de ses planches ce jour-là. */
 function cultureDe(socle: Socle, e: EvenementLu): CultureRecoltee | null {
   const id = e.serieId ?? e.campagneId;
   if (id !== null) return socle.cultures.get(id) ?? null;
-  const trouvees = (e.planches ?? []).flatMap((p) => socle.parPlanche.get(p.toLowerCase()) ?? []);
-  return new Set(trouvees.map((c) => c.especeId)).size === 1 ? (trouvees[0] ?? null) : null;
+  const deduite = cultureDesPlanches(e.date, e.planches ?? [], socle.occupationsPerennes);
+  const siennes = perennesDe(socle, e);
+  const [l] = siennes;
+  if (deduite === null || l === undefined) return null;
+  const variete = deduite.varieteId === null ? null : texteOuNul(l.variete);
+  // Encore en place : la culture de l'écran, avec sa campagne et toutes ses planches.
+  const enPlace = socle.perennes.get(texte(l.plantation_id));
+  if (enPlace !== undefined) return enPlace.varieteId === deduite.varieteId ? enPlace : noterFamille({ ...enPlace, varieteId: deduite.varieteId, variete }, nomFamilleDe(enPlace));
+  const planches = new Map(siennes.map((o) => [texte(o.emplacement_id), { id: texte(o.emplacement_id) as Id<'Emplacement'>, code: texte(o.code), zone: texte(o.zone) }]));
+  const passee: CultureRecoltee = {
+    cible: null,
+    cibleId: texte(l.plantation_id),
+    especeId: deduite.especeId,
+    varieteId: deduite.varieteId,
+    espece: texte(l.espece) || 'Culture',
+    variete,
+    unite: unite(l.unite_recolte),
+    famille: bandeFamille(texteOuNul(l.famille)),
+    emplacements: trierEmplacements([...planches.values()]),
+  };
+  return noterFamille(passee, texteOuNul(l.famille));
+}
+
+function entreeHistorique(socle: Socle, evenement: EvenementLu): EntreeHistorique {
+  const culture = cultureDe(socle, evenement);
+  return culture === null && perennesDe(socle, evenement).length > 0 ? { evenement, culture, nonReconnue: true } : { evenement, culture };
 }
 
 /** T157 : après un arrachage en partie, seules les planches qui restent se récoltent. */
@@ -1429,7 +1479,7 @@ export function calculerEtat(lignes: LignesJournee, aujourdhui: string): EtatJou
 
   const historique: EntreeHistorique[] = vigueur
     .sort((a, b) => comparerSaisies(b, a))
-    .map((evenement) => ({ evenement, culture: cultureDe(socle, evenement) }));
+    .map((evenement) => entreeHistorique(socle, evenement));
 
   const journee: Journee = { aujourdhui, semaine: socle.semaine.semaine, taches, recoltesEnCours, historique, cultures: socle.cultures, dernieresRecoltes };
   basesEnPlace.set(journee, { socle, realises });
@@ -1512,7 +1562,7 @@ export function recalculerCultures(etat: EtatJournee, lues: LignesCultures): Eta
   const vigueur = vigueurDe(lues.recents);
   const historique = j.historique.filter((h) => !cibles.has(h.evenement.serieId ?? h.evenement.campagneId ?? ''));
   for (const evenement of vigueur) {
-    inserer(historique, { evenement, culture: cultureDe(socle, evenement) }, (a, b) => avantDansHistorique(a.evenement, b.evenement));
+    inserer(historique, entreeHistorique(socle, evenement), (a, b) => avantDansHistorique(a.evenement, b.evenement));
   }
   const dernieresRecoltes = new Map(j.dernieresRecoltes);
   for (const id of cibles) dernieresRecoltes.delete(id);

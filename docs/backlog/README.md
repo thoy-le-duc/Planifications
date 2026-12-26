@@ -313,8 +313,10 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T174](T174-arrachages-finitions.md) | Arrachages et « Jamais plantée » : finitions — **critique** | T157 | fait |
 | [T175](T175-premiere-proposition-voix.md) | La première phrase dictée répond plus vite | T143d, T157 | à faire |
 | [T176](T176-traiter-toute-culture-en-place.md) | Traiter : toute culture en place se choisit, même après sa fin prévue | T161 | à faire |
-| [T178](T178-recoltes-de-perennes-sans-campagne.md) | Récoltes de pérennes sans campagne : serveur, historique, 3D — **critique** | T161 | à faire |
+| [T178](T178-recoltes-de-perennes-sans-campagne.md) | Récoltes de pérennes sans campagne : serveur, historique, 3D — **critique** | T161 | fait |
 | [T179](T179-arrachage-sans-planche.md) | Corriger depuis Planches un arrachage noté sans planche ; plantation arrivée après « Rétablir » — **critique** | T174 | à faire |
+| [T181](T181-recolte-sans-culture.md) | Une récolte ne reste jamais sans culture, ni sans issue (ancien téléphone, après 7 jours, essai) — **critique** | T178 | à faire |
+| [T182](T182-recolter-une-perenne-a-la-voix.md) | Dicter la récolte des asperges, des fraises et des kiwis — **critique** | T178, T162 | à faire |
 | [T164](T164-principes-design-planches.md) | Principes de design, et l'écran Planches refait | T157, T172 | à préciser (accord sur les maquettes) |
 | [T165](T165-formulaire-serie-refait.md) | « Nouvelle série » refaite : quand, combien, où, résultat toujours visible | T163, T164, T172 | à préciser (accord sur les maquettes) |
 | [T166](T166-series-echelonnees.md) | Semis échelonnés : « 4 fois, tous les 15 jours » | T157, T163 | à faire |

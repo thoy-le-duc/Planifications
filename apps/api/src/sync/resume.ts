@@ -10,11 +10,14 @@
  *   campagne désignée appartient à la ferme de l'événement ET que l'utilisateur est membre accepté
  *   de cette ferme au moment du lot (décision du chef, règle la plus stricte) : jamais le nom d'une
  *   culture d'une autre ferme, même désignée par un id valide.
+ * - T178 : une récolte sans série ni campagne prend le nom de la pérenne de ses planches ce jour-là, sous la
+ *   même condition ; deux espèces possibles : CULTURE_NON_RECONNUE.
  * - Une série (ou campagne) supprimée de sa propre ferme garde son nom dans le résumé : voulu,
  *   pour que le maraîcher reconnaisse la saisie refusée.
  * - Quantité d'une récolte : seulement un nombre fini, positif ou nul et au plus QUANTITE_MAX_RESUME.
  */
 import { estDateValide, type DateCalendaire, type TypeEvenement, type UniteRecolte } from '@planif/core';
+import { cultureDesPlanches, parPlanche, perennesDesPlanches } from '@planif/core/perenne-de-recolte';
 import { sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { estUuid } from '../auth/jetons.ts';
@@ -108,6 +111,58 @@ export interface EcritureAResumer {
   readonly donnees: Readonly<Record<string, unknown>> | null;
 }
 
+/** T178 : plusieurs cultures possibles sur les planches de la récolte, ce jour-là. */
+export const CULTURE_NON_RECONNUE = 'culture non reconnue';
+/** Planches lues au plus pour nommer une récolte ; au-delà (jamais un vrai téléphone), pas de culture. */
+const PLANCHES_MAX_RESUME = 200;
+
+/** Planches reçues (texte JSON ou liste) ; aucune si l'une est illisible ou s'il y en a trop. */
+function planchesRecues(v: unknown): readonly string[] {
+  let liste: unknown = v;
+  if (typeof v === 'string') {
+    try {
+      liste = JSON.parse(v);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(liste) || liste.length > PLANCHES_MAX_RESUME) return [];
+  const ids = liste.map(uuidOuNul);
+  return ids.every((id) => id !== null) ? ids : [];
+}
+
+/** T178 : la culture des récoltes qui ne disent que leurs planches, seulement dans la ferme de l'événement et parmi `fermes`. */
+async function nommerParPlanches(db: Pick<NodePgDatabase, 'execute'>, ecritures: readonly EcritureAResumer[], fermes: ReadonlySet<string>, resumes: ResumeSaisie[]): Promise<ResumeSaisie[]> {
+  const visees = ecritures.map(({ donnees: d }, i) => {
+    const ferme = uuidOuNul(d?.ferme_id);
+    const date = resumes[i]?.saisieDate ?? null;
+    if (d === null || resumes[i]?.saisieType !== 'recolte' || date === null || ferme === null || !fermes.has(ferme) || d.serie_id != null || d.campagne_id != null) return null;
+    return { ferme, date, planches: planchesRecues(d.emplacement_ids) };
+  });
+  const planches = [...new Set(visees.flatMap((v) => v?.planches ?? []))];
+  if (planches.length === 0) return resumes;
+  const { rows } = await db.execute<Readonly<Record<'ferme_id' | 'plantation_id' | 'emplacement_id' | 'prevu_du' | 'prevu_au' | 'reel_du' | 'reel_au' | 'espece_id' | 'variete_id' | 'espece' | 'variete', string | null>>>(sql`
+    SELECT o.ferme_id::text AS ferme_id, o.plantation_id::text AS plantation_id, o.emplacement_id::text AS emplacement_id,
+           o.prevu_du::text AS prevu_du, o.prevu_au::text AS prevu_au, o.reel_du::text AS reel_du, o.reel_au::text AS reel_au,
+           p.espece_id::text AS espece_id, p.variete_id::text AS variete_id, es.nom AS espece, v.nom AS variete
+    FROM occupation o
+    JOIN plantation p ON p.id = o.plantation_id AND p.ferme_id = o.ferme_id AND p.supprime_le IS NULL
+    JOIN espece es ON es.id = p.espece_id AND (es.ferme_id = p.ferme_id OR es.ferme_id IS NULL)
+    LEFT JOIN variete v ON v.id = p.variete_id AND (v.ferme_id = p.ferme_id OR v.ferme_id IS NULL)
+    WHERE o.emplacement_id = ANY(${sql.param(planches)}::uuid[]) AND o.ferme_id = ANY(${sql.param([...fermes])}::uuid[]) AND o.supprime_le IS NULL`);
+  const surPlanches = parPlanche(rows);
+  return resumes.map((resume, i) => {
+    const v = visees[i] ?? null;
+    if (v === null) return resume;
+    const siennes = surPlanches(v.planches).filter((o) => o.ferme_id === v.ferme);
+    const [enPlace] = perennesDesPlanches(v.date, v.planches, siennes);
+    if (enPlace === undefined) return resume;
+    const culture = cultureDesPlanches(v.date, v.planches, siennes);
+    const nom = culture === null ? CULTURE_NON_RECONNUE : [enPlace.espece, culture.varieteId === null ? null : enPlace.variete].filter((x) => x !== null).join(' ');
+    return { ...resume, saisieCulture: nettoyerCulture(nom) };
+  });
+}
+
 /**
  * Résumés des écritures `ecritures` (même ordre) : un événement seulement (les autres tables, et
  * des données absentes, donnent RESUME_VIDE). `fermes` : fermes dont l'utilisateur est membre
@@ -119,7 +174,7 @@ export async function resumerSaisies(
   ecritures: readonly EcritureAResumer[],
   fermes: ReadonlySet<string>,
 ): Promise<ResumeSaisie[]> {
-  const recus = ecritures.map((e) => (e.table === 'evenement' && e.donnees !== null ? resumeRecu(e.donnees) : RESUME_VIDE));
+  const recus = await nommerParPlanches(db, ecritures, fermes, ecritures.map((e) => (e.table === 'evenement' && e.donnees !== null ? resumeRecu(e.donnees) : RESUME_VIDE)));
   const designations = ecritures.map((e): Designation | null => {
     if (e.table !== 'evenement' || e.donnees === null) return null;
     const ferme = uuidOuNul(e.donnees.ferme_id);
