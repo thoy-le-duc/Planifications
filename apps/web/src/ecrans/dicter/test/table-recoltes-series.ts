@@ -6,6 +6,7 @@
  * ── Les trois classes, à la main ────────────────────────────────────────────────────────────
  *  - « un tap » (`tap`) : réponse juste, « Valider » seul écrit `attendu`, sans parler de l'assistant.
  *    Réponse fausse : rien ne s'écrit, ou exactement `attendu` ; jamais autre chose.
+ *    Seule la quantité diffère : deux boutons, celle de la phrase et celle de l'assistant, rien de choisi.
  *  - « un tap de confirmation » : la même phrase, claire, quand l'assistant s'est trompé. Une seule récolte et rien
  *    d'autre : la fiche se remplit avec ce que dit la phrase (culture, planche, quantité, unité, jour), l'écart est
  *    annoncé sur la ligne, et « Valider » reste actif.
@@ -288,6 +289,9 @@ export const PHRASES: readonly PhraseSerie[] = [
   demander('pesée d’autre chose', 'les tomates ont 12 feuilles', tom(12)),
 ];
 
+/** Les phrases du relecteur, au même format. */
+export const lirePhrasesSeries = (json: string): readonly PhraseSerie[] => JSON.parse(json) as readonly PhraseSerie[];
+
 // ── Les réponses fausses ─────────────────────────────────────────────────────────────────────
 
 const CULTURES = ['tomate', 'radis', 'salade', 'carotte', 'courgette', 'haricot', 'chou'] as const;
@@ -383,14 +387,15 @@ export class TableSeries {
   }
 
   /** Comme l'écran, sans rien toucher que « Récoltée quand même » : le délai est alors dit dans ce qui s'écrit. */
-  lire(phrase: string, modele: readonly Mots[]): Lu {
+  lire(phrase: string, modele: readonly Mots[], garderLaPhrase = false): Lu {
     const { d } = this;
     const r = verifierProposition(JSON.parse(JSON.stringify({ actions: modele })), this.ferme, { aujourdhui: JOUR, ici: null });
     if (!r.ok) return { ecrit: null, pourquoi: ['hors schéma'], annonces: [] };
     let cle = 0;
     const arrivee: readonly Ligne[] = recompterRecoltes(d, preparerLignes(d, phrase, dater(r.actions, phrase, JOUR).map((a) => ligneDe(a, ++cle)), JOUR, () => ++cle), new Map(), JOUR);
     const premieres = analyserTout({ d, aujourdhui: JOUR }, arrivee);
-    const lignes = arrivee.map((l, i) => ({ ...l, recolteAcceptee: premieres[i]?.interdite ?? null }));
+    // « 9 kg » ou « 90 kg » : le bouton de ce que dit la phrase.
+    const lignes = arrivee.map((l, i) => ({ ...l, recolteAcceptee: premieres[i]?.interdite ?? null, ...(garderLaPhrase && l.recolte?.auChoix !== undefined ? { quantite: l.recolte.auChoix.phrase } : {}) }));
     const analyses = analyserTout({ d, aujourdhui: JOUR }, lignes);
     const ecarts = ecartsDe(d, phrase, lignes, analyses.map((a) => a.traitement), { arrivee, questions: [], aujourdhui: JOUR });
     const annonces = analyses.flatMap((a) => a.messages).filter((x) => /assistant/i.test(x));
@@ -426,7 +431,14 @@ export class TableSeries {
       if (p.classe === 'demander' || x !== attendu) fautes.push(`MUETTE · ${nom} : ${ecrit.join(' ; ')}`);
     }
     for (const [nom, modele] of aConfirmer(p)) {
-      const { ecrit, annonces, pourquoi } = this.lire(p.phrase, modele);
+      // Seule la quantité diffère : la transcription peut avoir tort, elle se choisit ; celle de la phrase est proposée.
+      const auChoix = nom.startsWith('quantité');
+      if (auChoix && this.lire(p.phrase, modele).ecrit !== null) fautes.push(`CHOISIR · ${nom} : s’écrit sans choix`);
+      const { ecrit, annonces, pourquoi } = this.lire(p.phrase, modele, auChoix);
+      if (auChoix) {
+        if (JSON.stringify(ecrit) !== attendu) fautes.push(`CHOISIR · ${nom} : ${ecrit === null ? pourquoi.join(' ; ') : ecrit.join(' ; ')}`);
+        continue;
+      }
       if (JSON.stringify(ecrit) !== attendu) fautes.push(`CONFIRMER · ${nom} : la fiche doit dire la phrase, ${ecrit === null ? `bloquée (${pourquoi.join(' ; ')})` : `écrit ${ecrit.join(' ; ')}`}`);
       else if (annonces.length === 0) fautes.push(`CONFIRMER · ${nom} : écart pas annoncé`);
     }

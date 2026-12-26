@@ -97,7 +97,7 @@ describe('T105 : deux dictées au micro sans réseau', () => {
     expect(b.demandes.map((d) => d.aujourdhui)).toEqual([RECOLTE, '2027-05-26']);
   });
 
-  it('phrase reprise puis complétée au micro : elle remplace la gardée', async () => {
+  it('phrase reprise puis complétée au micro d’un autre jour : elle remplace la gardée', async () => {
     await parler('ce matin récolté 10 kilos de batavia');
     await b.envoyer();
     await toucher(bouton('Reprendre', b.un('phrase-gardee') ?? b.conteneur));
@@ -108,6 +108,19 @@ describe('T105 : deux dictées au micro sans réseau', () => {
     expect(gardees()).toEqual([]);
     await b.noter();
     expect(stock()).toBe(15);
+  });
+  it('phrase reprise puis complétée au micro : elle remplace la gardée, et les deux quantités se demandent', async () => {
+    await parler('récolté 10 kilos de batavia');
+    await b.envoyer();
+    await toucher(bouton('Reprendre', b.un('phrase-gardee') ?? b.conteneur));
+    await parler('et 5 kilos');
+    b.repondre = (d) => recoltes(d.texte);
+    await b.envoyer();
+    await attendre(() => b.lignes().length === 2, 'proposition');
+    expect(gardees()).toEqual([]);
+    // La même culture, au même endroit, le même jour : deux récoltes, ou une correction ? Rien ne s'écrit sans le dire.
+    expect(b.bloque()).toBe(true);
+    expect(stock()).toBe(0);
   });
 });
 

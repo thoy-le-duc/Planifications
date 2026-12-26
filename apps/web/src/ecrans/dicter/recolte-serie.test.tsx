@@ -145,13 +145,15 @@ describe('le délai avant récolte suit les planches réellement écrites', () =
 });
 
 describe('la fiche de confirmation', () => {
-  it('quantité : la phrase dit 3, l’assistant 30 ; « Valider » écrit 3', async () => {
+  it.each([['3 kg', 3], ['30 kg', 30]])('quantité : la phrase dit 3, l’assistant 30 ; deux boutons, rien de choisi, « %s » s’écrit', async (nom, voulue) => {
     const b = await banc();
     await dire(b, 'récolté 3 kilos de tomates en E1', tomates(30));
-    expect(ligne(b)).toMatch(/(?<!\d)3 kg/);
-    expect(ligne(b)).toMatch(/assistant.*30/i);
+    expect(problemes(b)).toEqual(['quantite_a_choisir']);
+    rienSansGeste(b);
+    await toucher(bouton(nom, b.ligne()));
+    await patienter(30);
     await unTap(b);
-    expect(recoltes(b)).toMatchObject([{ detail: { quantite: 3, unite: 'kg' } }]);
+    expect(recoltes(b)).toMatchObject([{ detail: { quantite: voulue, unite: 'kg' } }]);
   });
 
   it('jour : « hier », rendu aujourd’hui : hier, et l’écart est dit', async () => {

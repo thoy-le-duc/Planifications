@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** T183b — quand la phrase ne suffit pas : ce que la fiche demande se fait en un ou deux taps, jamais une impasse. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { bouton, liste, patienter, remplir, texte, toucher } from '../serie/test/outils.ts';
+import { bouton, champ, liste, patienter, remplir, texte, toucher } from '../serie/test/outils.ts';
 import type { BancDicter } from './test/banc.tsx';
 import { D } from './test/ferme-dictee.ts';
 import { bancSeries, fermeSeries, R } from './test/ferme-recoltes-series.ts';
@@ -36,12 +36,11 @@ describe('T183b : la phrase ne suffit pas', () => {
     expect(recoltes(b)).toMatchObject([{ emplacement_ids: [D.planches[3]], detail: { quantite: 3, unite: 'kg' } }]);
   });
 
-  it('« environ 30 kilos de tomates » : la culture, et le mot à relire', async () => {
+  it('« environ 30 kilos de tomates » : un seul choix, un bouton, puis « Valider »', async () => {
     const b = await dire('environ 30 kilos de tomates', recolter('tomate', 30));
     expect(texte(b.conteneur)).toContain('« environ »');
-    await choisir(b, 'Culture récoltée', 'Tomate');
-    expect(b.bloque()).toBe(true);
-    await toucher(bouton('J’ai relu, rien d’autre à noter', b.conteneur));
+    await toucher(bouton('Oui, Tomate Cœur de pigeon (P1, P2) : 30 kg', b.ligne()));
+    await patienter(30);
     await b.noter();
     expect(recoltes(b)).toMatchObject([{ detail: { quantite: 30, unite: 'kg' } }]);
   });
@@ -72,6 +71,31 @@ describe('T183b : la phrase ne suffit pas', () => {
     expect(texte(b.ligne())).toMatch(/assistant.*Tomate/);
     await b.noter();
     expect(recoltes(b)).toMatchObject([{ emplacement_ids: [R.s01] }]);
+  });
+
+  it('un seul choix, et un geste tu à côté : le bouton ne le fait pas oublier', async () => {
+    const b = await dire('environ 5 kilos de tomates en E1 et ébourgeonné', recolter('tomate', 5, 'kg', { zone: 'E1' }));
+    await toucher(bouton('Oui, Tomate Cœur de pigeon (P1, P2) : 5 kg', b.ligne()));
+    await patienter(30);
+    expect(b.bloque()).toBe(true);
+    expect(texte(b.conteneur)).toContain('ébourgeonné');
+  });
+
+  it('« Corriger » : « La ligne suit votre phrase » s’en va dès qu’elle ne la suit plus', async () => {
+    const b = await dire('récolté 3 kilos de tomates en E1 planche 1', recolter('tomate', 3, 'kg', { zone: 'E1', planches: ['2'] }));
+    expect(texte(b.ligne())).toContain('suit votre phrase');
+    await toucher(bouton('Corriger', b.ligne()));
+    await remplir(champ('Quantité', b.ligne()), '4');
+    expect(texte(b.ligne())).not.toContain('suit votre phrase');
+    await remplir(champ('Quantité', b.ligne()), '3');
+    expect(texte(b.ligne())).toContain('suit votre phrase');
+  });
+
+  it('« 12 laitues » : une seule salade dans la ferme, elle est prise, et c’est dit', async () => {
+    const b = await dire('coupé 12 laitues', recolter('laitue', 12, 'piece'));
+    expect(texte(b.ligne())).toContain('Laitue : notée sur Salade');
+    await b.noter();
+    expect(recoltes(b)).toMatchObject([{ emplacement_ids: [R.j[1], R.j[2]], detail: { quantite: 12, unite: 'piece' } }]);
   });
 
   it('« 30 carottes » : l’unité se demande, elles se comptent en kilos', async () => {
