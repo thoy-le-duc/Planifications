@@ -57,7 +57,7 @@ describe('T172 — liste de récolte', () => {
   }, nomFamille);
 
   it('chaque culture a son dessin, ou celui de sa famille, et son nom écrit', () => {
-    const hote = monter(<Recolte culture={null} recoltesEnCours={[culture('a', 'Courgette', 'Cucurbitacées'), culture('b', 'Pâtisson', 'Cucurbitacées')]} dernieres={new Map()} surValider={() => undefined} surFermer={() => undefined} />);
+    const hote = monter(<Recolte culture={null} recoltesEnCours={[culture('a', 'Courgette', 'Cucurbitacées'), culture('b', 'Pâtisson', 'Cucurbitacées')]} dernieres={new Map()} enPlace={() => Promise.resolve([])} surValider={() => undefined} surFermer={() => undefined} />);
     const choix = [...hote.querySelectorAll('[data-testid="choix-recolte"]')];
     expect(choix.map((c) => c.querySelector('img')?.getAttribute('src'))).toEqual(['/cultures/courgette.svg', '/cultures/famille-cucurbitacees.svg']);
     expect(choix.map((c) => c.textContent)).toEqual(['Courgette', 'Pâtisson']);

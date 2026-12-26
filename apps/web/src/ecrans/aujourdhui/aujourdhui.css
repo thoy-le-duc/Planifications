@@ -929,3 +929,32 @@
   font-weight: 700;
   font-size: 17px;
 }
+
+/* T161 : « Autre culture ». */
+.auj-autre {
+  flex-shrink: 0;
+  min-height: 56px;
+  border: 2px solid var(--couleur-encre);
+  border-radius: var(--rayon-carte);
+  background: transparent;
+  color: var(--couleur-encre);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.auj-autre-recherche {
+  flex-shrink: 0;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 14px;
+  border: 2px solid var(--couleur-secondaire);
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-surface);
+  color: var(--couleur-encre);
+  font-size: 18px;
+}
+
+.auj-choix-mention {
+  font-size: 14px;
+  font-weight: 700;
+}

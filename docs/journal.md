@@ -2,6 +2,18 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 (nuit) — Deux tests de la 3D rouges au hasard (T177)
+
+- **Fait** : « À prévoir » touché pendant que l'image se dessine recadre toujours la vue (vrai défaut, visible sur un téléphone lent) ; le tracé des chemins se calcule environ 40 % plus vite, même dessin ; le script de fusion ne confond plus deux branches.
+- **Décidé** : une mesure rouge deux fois dans la même soirée ne se relance plus, elle se répare, avant les autres fusions.
+- **Bloquant** : rien. `vue-3d-soleil.e2e.ts` reste fragile sur la machine de la boucle, `main` compris ; vert dans la CI.
+
+## 2026-12-25 (nuit) — Récolter toute culture en place (T161)
+
+- **Fait** : « Autre culture » au pavé de récolte (recherche par nom ou planche, dessins), même délai avant récolte planche par planche ; la période de récolte suit un retard de plantation jusqu'à sa fin ; voix et MCP comptent les récoltes des pérennes sans campagne.
+- **Décidé** : planter ou récolter tôt ne raccourcit pas la période ; une pérenne sans campagne s'écrit avec ses planches seules, et ce que les planches ne disent pas est dit « non reconnu », jamais « aucune récolte ».
+- **Bloquant** : rien. Suites : T176 (liste des traitements), T178 (serveur, historique et 3D pour les pérennes sans campagne, critique).
+
 ## 2026-12-25 (nuit) — Ne plus perdre une série commencée (T163)
 
 - **Fait** : « Nouvelle série » garde la saisie au fil de la frappe, par compte et par ferme, 7 jours ; à la réouverture, « Reprise de ta saisie de 14 h 05 » et « Repartir de zéro ». Fermer une modification non enregistrée demande « Garder mes changements ? ».
@@ -11,7 +23,7 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 ## 2026-12-25 (jour et soir) — Tout dicter, la place réelle (T143b, T160, T143d, T157)
 
 - **Fait** : dicter un traitement (T143b), puis irrigation, engrais, serre, observation, travail, mêlés dans une phrase (T143d) ; la fiche ouverte dans Planches ne se referme plus toute seule (T160) ; la place suit les dates réelles, « Arraché ? », « Jamais plantée », et la liste des cultures finies (T157).
-- **Décidé** : à la voix, une valeur n'est gardée que si la phrase la dit, chaque mot est expliqué ou bloque, et chaque geste ne lit que son morceau. Le banc d'essai du relecteur (239 phrases, 1 686 réponses altérées) est dans le dépôt : toute évolution de la dictée le passe. Les dates réelles se rangent à l'écriture, jamais relues dans le journal par un écran. Relances permises, une fois chacune : Troisième relance : `main` becd7328 (run 51793917324), T143b ne touche que la dictée : `vue-3d-deroule.e2e.ts` 56,3 ms pour 50. T143d : vue-3d-camera.e2e.ts 110,6 ms pour 100 (témoin 55 à 250 ms), relancée une fois par le développeur, verte ensuite.
+- **Décidé** : à la voix, une valeur n'est gardée que si la phrase la dit, chaque mot est expliqué ou bloque, et chaque geste ne lit que son morceau. Le banc d'essai du relecteur (239 phrases, 1 686 réponses altérées) est dans le dépôt : toute évolution de la dictée le passe. Les dates réelles se rangent à l'écriture, jamais relues dans le journal par un écran. Relances permises, une fois chacune : `main` becd7328 (run 51793917324), T143b ne touche que la dictée : `vue-3d-deroule.e2e.ts` 56,3 ms pour 50. T143d : vue-3d-camera.e2e.ts 110,6 ms pour 100 (témoin 55 à 250 ms), relancée une fois par le développeur, verte ensuite.
 - **Bloquant** : T157b (rattraper l'historique) attend l'accord de Théophane et une sauvegarde faite juste avant ; ses réglages manquent toujours (étape 10 de `docs/mise-en-ligne.md`). La marge de poids de la 3D est d'une dizaine d'octets : le prochain ajout devra alléger d'abord.
 
 ## 2026-12-25 (soir) — Un dessin par culture (T172)

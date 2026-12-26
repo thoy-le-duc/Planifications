@@ -10,6 +10,7 @@ import { enService, placeLibre, presente, type PlaceLibre } from '../planificati
 import type { TacheSemainier } from '../planification/semainier.ts';
 import { avecUnite, comparerNoms, enumerer, incomprise, jourCourt, nomCulture, nomPlanche, parleDeTraitement, plafonner, quandDit, type ContexteOutil, type Demande, type PlanLu, type ReponseOutil } from './demande.ts';
 import { listeTextes, maillonDeLigne, nombreOuNul, occupationDeLigne, saisieDeLigne, texte, texteOuNul, traitementNote, type LigneOutil, type LignesTaches, type OccupationNotee } from './donnees.ts';
+import { sansCulture } from './perenne-de-recolte.ts';
 import { recoltePossible, type ReponseRecolte } from './recolte-possible.ts';
 import { tachesDeLaPeriode } from './taches.ts';
 
@@ -232,16 +233,25 @@ function sommes(recoltes: readonly RecolteLue[]): string {
   );
 }
 
+/** T161 : récolte sans série ni campagne dont les planches ne disent pas l'espèce. */
+const inconnue = (l: LigneOutil): boolean => sansCulture(l) && texteOuNul(l.espece_id) === null;
+
+/** T161 : pour une variété demandée, une telle récolte de son espèce dont les planches ne disent pas la variété. */
+const sansVariete = (d: Demande, l: LigneOutil): boolean => sansCulture(l) && texteOuNul(l.variete_id) === null && d.culture?.especesDeVariete?.has(texte(l.espece_id)) === true;
+
 export function totalRecolte(d: Demande, donnees: DonneesOutils): ReponseOutil {
   const { plan } = donnees;
   const enVigueur = enVigueurDesTraitements((donnees.recoltes ?? []).map((l) => ({ ...maillonDeLigne(l), l }))).filter(
-    (r) => r.date >= d.periode.du && r.date <= d.periode.au && (d.culture?.correspond(texteOuNul(r.l.espece_id), texteOuNul(r.l.variete_id)) ?? true),
+    (r) => r.date >= d.periode.du && r.date <= d.periode.au && (inconnue(r.l) || sansVariete(d, r.l) || (d.culture?.correspond(texteOuNul(r.l.espece_id), texteOuNul(r.l.variete_id)) ?? true)),
   );
   const lues: RecolteLue[] = [];
   let illisibles = 0;
   /** Pour une zone : récolté en partie ailleurs, ou sans planche notée. Pas partagé au hasard : dit à part. */
   const aCheval: RecolteLue[] = [];
   const sansPlanche: RecolteLue[] = [];
+  /** T161 : pour une culture demandée, peut-être la sienne : jamais passé sous silence. */
+  const sansEspece: RecolteLue[] = [];
+  const varieteInconnue: (RecolteLue & { readonly espece: string })[] = [];
   const vises = d.lieu === null ? null : new Set<string>(d.lieu.emplacements.map((e) => e.id));
   for (const { date, l } of enVigueur) {
     const ou = listeTextes(l.emplacement_ids);
@@ -250,10 +260,19 @@ export function totalRecolte(d: Demande, donnees: DonneesOutils): ReponseOutil {
     const quantite = nombreOuNul(l.quantite);
     const unite = texte(l.unite);
     if (quantite === null || !Number.isFinite(quantite) || !Object.hasOwn(UNITES, unite)) illisibles += 1;
-    else dans.push({ date, unite, quantite, culture: nomCulture(plan, texteOuNul(l.espece_id), texteOuNul(l.variete_id)) });
+    else if (inconnue(l) && d.culture !== null) sansEspece.push({ date, unite, quantite, culture: '' });
+    else if (sansVariete(d, l)) varieteInconnue.push({ date, unite, quantite, culture: '', espece: nomCulture(plan, texteOuNul(l.espece_id), null) });
+    else dans.push({ date, unite, quantite, culture: inconnue(l) ? 'Sans culture reconnue' : nomCulture(plan, texteOuNul(l.espece_id), texteOuNul(l.variete_id)) });
   }
   const quoi = `${d.culture?.nom ?? 'Toutes cultures'}, ${d.lieu?.nom ?? 'toute la ferme'}, ${quandDit(d)}`;
+  const [premiere] = varieteInconnue;
+  const nonReconnu =
+    [
+      ...(sansEspece.length === 0 ? [] : [`${sommes(sansEspece)} notés sans culture reconnue`]),
+      ...(premiere === undefined ? [] : [`${sommes(varieteInconnue)} de ${premiere.espece} notés sans variété reconnue`]),
+    ].join(', ') || null;
   const signaler = [
+    ...(nonReconnu === null || lues.length === 0 ? [] : [`${nonReconnu} : pas dans ce total.`]),
     ...(aCheval.length === 0 ? [] : [`${sommes(aCheval)} en partie ailleurs : pas dans ce total.`]),
     ...(sansPlanche.length === 0 ? [] : [`${sommes(sansPlanche)} sans planche notée : pas dans ce total.`]),
     ...(illisibles === 0 ? [] : [`${pluriel(illisibles, 'récolte n’a', 'récoltes n’ont')} pas de quantité lisible : pas dans ce total.`]),
@@ -261,7 +280,7 @@ export function totalRecolte(d: Demande, donnees: DonneesOutils): ReponseOutil {
   const base = { compris: true, date: d.periode.du };
   const planches = new Set(enVigueur.flatMap((r) => listeTextes(r.l.emplacement_ids)));
   const emplacementIds = plan.emplacements.filter((e) => planches.has(e.id) && (vises === null || vises.has(e.id))).map((e) => e.id);
-  if (lues.length === 0) return { ...base, phrase: `${quoi} : aucune récolte notée.`, detail: signaler, emplacementIds };
+  if (lues.length === 0) return { ...base, phrase: `${quoi} : ${nonReconnu ?? 'aucune récolte notée'}.`, detail: signaler, emplacementIds };
   const grouper = (cle: (r: RecolteLue) => string) => {
     const groupes = new Map<string, RecolteLue[]>();
     for (const r of lues) groupes.set(cle(r), [...(groupes.get(cle(r)) ?? []), r]);
