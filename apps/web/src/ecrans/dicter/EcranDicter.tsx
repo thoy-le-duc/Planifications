@@ -15,6 +15,7 @@ import { BoutonPrincipal } from '../../ui/elements.tsx';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
 import { chargerCatalogueParDefaut, useCatalogueEphy } from '../aujourdhui/traitement/catalogue-ephy.ts';
 import { generateur } from '../serie/ecritures.ts';
+import { lireQuantite, type Juger } from '../aujourdhui/quantite.ts';
 import { analyserTout, cocher, inverserCotes, jourDeSemaine, jourMois, lieuCourt, ligneDe, recompter, type Analyse, type DroiteVers, type Ligne } from './analyse.ts';
 import { accordDonne, chacunSonTour, demandeDe, donnerAccord, garderPhrase, oublierPhrase, phrasesGardees, retirerAccord, type PhraseGardee, type StockageDictee } from './attente.ts';
 import { phraseDUnite } from '../hors-sol/convertir.ts';
@@ -87,6 +88,8 @@ interface Proposition {
   readonly repartitions: Repartitions;
   /** T143b : écarts avec la phrase, vérifiés d'un tap. */
   readonly verifies: ReadonlySet<string>;
+  /** T162 : de quoi juger les quantités récoltées, lu une fois par culture de la proposition. */
+  readonly quantites: ReadonlyMap<string, Juger>;
 }
 
 /** T143 : ce qui répond aux questions de la dernière phrase envoyée. */
@@ -254,7 +257,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
       if (donnees !== null) {
         const cle = () => ++derniereCle.current;
         const arrivee = preparerLignes(donnees, p.texte, actions.map((a) => ligneDe(a, cle())), jour, cle, p.ici?.id ?? null, p.jour);
-        setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: arrivee, arrivee, repartitions: new Map(), verifies: new Set() });
+        setProposition({ phrase: p, gardee, donnees, jour, droiteVers: SANS_REPONSE, lignes: arrivee, arrivee, repartitions: new Map(), verifies: new Set(), quantites: new Map() });
       } else if (liste.length === 0 && !incompris) setMessage(RIEN_COMPRIS);
     } catch (erreur) {
       console.error('Dictée : proposition illisible sur ce téléphone', erreur);
@@ -342,7 +345,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   // T143b : e-phy n'est lu que si un produit de la proposition a un N° AMM.
   const [besoinEphy, setBesoinEphy] = useState(false);
   const { etat: ephy, reessayer } = useCatalogueEphy(besoinEphy, chargerCatalogue);
-  const analyses = useMemo(() => (proposition === null ? [] : analyserTout({ d: proposition.donnees, aujourdhui: proposition.jour, ephy, repartitions: proposition.repartitions }, proposition.lignes)), [proposition, ephy]);
+  const analyses = useMemo(() => (proposition === null ? [] : analyserTout({ d: proposition.donnees, aujourdhui: proposition.jour, ephy, repartitions: proposition.repartitions, quantites: proposition.quantites }, proposition.lignes)), [proposition, ephy]);
   if (!besoinEphy && analyses.some((a) => a.traitement !== undefined && a.traitement.ephy !== 'inutile')) setBesoinEphy(true);
   const lignes = proposition?.lignes ?? [];
   const bloquees = analyses.filter((a) => a.problemes.length > 0).length;
@@ -353,6 +356,28 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
   function changer(cle: number, change: Partial<Ligne>): void {
     setProposition((p) => (p === null ? null : { ...p, lignes: cocher(p.donnees, p.lignes, cle, change, p.droiteVers) }));
   }
+  // ── Quantités étonnantes (T162) ────────────────────────────────────────────────────────────
+  /** Lectures déjà parties, par proposition. */
+  const lectures = useRef(new WeakMap<PhraseGardee, Set<string>>());
+  useEffect(() => {
+    if (proposition === null) return;
+    const { phrase: p, quantites } = proposition;
+    const parties = lectures.current.get(p) ?? new Set<string>();
+    lectures.current.set(p, parties);
+    for (const { recolte } of analyses) {
+      if (recolte === undefined || quantites.has(recolte.cle) || parties.has(recolte.cle)) continue;
+      parties.add(recolte.cle);
+      lireQuantite(porte, fermeId, recolte.culture, recolte.date).then(
+        (juger) => {
+          setProposition((x) => (x?.phrase !== p ? x : { ...x, quantites: new Map(x.quantites).set(recolte.cle, juger) }));
+        },
+        (e: unknown) => {
+          // Illisible : la récolte se note sans question.
+          console.error('Dictée : quantité, références illisibles', e);
+        },
+      );
+    }
+  }, [analyses, proposition, porte, fermeId]);
   // ── Traitements (T143b) ────────────────────────────────────────────────────────────────────
 
   const partages = [...new Map(analyses.flatMap((a) => partageDe(a) ?? []).map((p) => [p.lot, p])).values()];
@@ -473,7 +498,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     }
     // Le plan a pu changer depuis la proposition (synchro, autre onglet) : on n'écrit que ce qui a été lu à l'écran.
     const donnees = await lireDonnees(porte, fermeId, jour, joursTraites(aNoter.map((l) => ({ type: l.action.type, date: l.date })), jour), new Set(aNoter.map((l) => l.action.type)));
-    const lire = (d: DonneesDictee): string => JSON.stringify(analyserTout({ d, aujourdhui: jour, ephy, repartitions: reste.repartitions }, aNoter));
+    const lire = (d: DonneesDictee): string => JSON.stringify(analyserTout({ d, aujourdhui: jour, ephy, repartitions: reste.repartitions, quantites: reste.quantites }, aNoter));
     if (lire(donnees) !== lire(lues)) {
       setProposition({ phrase: p, gardee, lignes: aNoter, jour, donnees, ...reste });
       setMessage('Le plan vient de changer : relisez les lignes, puis validez.');

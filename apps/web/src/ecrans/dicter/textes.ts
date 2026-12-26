@@ -147,6 +147,8 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
       return 'Tous les plants ne rentrent pas : ajoutez une planche avec « Corriger », ou plantez ce qui rentre.';
     case 'aucune_place':
       return 'Aucun plant ne rentre sur ces planches à ces dates : changez le jour ou les planches.';
+    case 'quantite_etonnante':
+      return 'Quantité à confirmer.';
     case 'recolte_interdite':
       return 'Délai avant récolte pas encore passé.';
   }

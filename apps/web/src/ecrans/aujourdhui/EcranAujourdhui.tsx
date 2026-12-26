@@ -84,6 +84,8 @@ import type { ProprietesSaisieTraitement } from './traitement/index.ts';
 
 /** T52 : le suivi des délais avant récolte, chargé une fois la journée relue (morceau à part). */
 const chargerDar = () => import('./dar.ts');
+/** T162 : la question sur une quantité étonnante, chargée avec la culture du pavé. */
+const chargerQuantite = () => import('./quantite.ts');
 type AlerteDar = Awaited<ReturnType<typeof chargerDar>>['alerteRecolte'];
 
 /** T52 : la saisie d'un traitement, chargée au tap (morceau à part). */
@@ -795,6 +797,17 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
   const interdiction = useCallback(
     (c: CultureRecoltee): string | null => (dar === null ? null : dar.alerte(dar.t, c.emplacements, jour, c.cibleId)),
     [dar, jour],
+  );
+  // Le morceau prêt d'avance : au pavé, seule la lecture reste à faire.
+  useEffect(() => {
+    if (suiviDar) void chargerQuantite().catch(() => undefined);
+  }, [suiviDar]);
+  const lireQuantite = useCallback(
+    async (c: CultureRecoltee) => {
+      if (porte === null) throw new Error('base pas encore ouverte');
+      return (await chargerQuantite()).lireQuantite(porte, fermeId, c, jour);
+    },
+    [porte, fermeId, jour],
   );
   /**
    * T52 (règle 4) : suivi pas encore prêt (morceau en chargement, première lecture en cours) :
@@ -1573,6 +1586,7 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
           interdiction={interdiction}
           verifierInterdiction={dar === null ? verifierInterdiction : undefined}
           surValider={surValiderRecolte}
+          lireQuantite={lireQuantite}
           surFermer={() => {
             setDialogue(null);
           }}

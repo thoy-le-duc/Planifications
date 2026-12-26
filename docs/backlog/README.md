@@ -308,7 +308,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T139](T139-import-tache-longue.md) | Import d'une ferme complète sans à-coup (rouge isolé en CI) | rien | fait |
 | [T159](T159-import-valeurs-rapides.md) | Import : cent cultures inconnues, la liste entière plus vite (suite de T139) | T139 | à faire |
 | [T161](T161-recolter-toute-culture-en-place.md) | Récolter : toute culture en place se choisit, la fin suit le retard | T157 | fait |
-| [T162](T162-quantite-etonnante.md) | Récolte : une question quand la quantité étonne | T161 | à faire |
+| [T162](T162-quantite-etonnante.md) | Récolte : une question quand la quantité étonne | T161 | fait |
 | [T163](T163-brouillon-de-serie.md) | Ne plus perdre une série commencée | T157 | fait |
 | [T174](T174-arrachages-finitions.md) | Arrachages et « Jamais plantée » : finitions — **critique** | T157 | fait |
 | [T175](T175-premiere-proposition-voix.md) | La première phrase dictée répond plus vite | T143d, T157 | à faire |
@@ -330,6 +330,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T173](T173-photos.md) | Tes photos : une par variété, puis observations et suivi — **critique** | T143d, T172 | à préciser (Q70, à découper) |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 | [T177](T177-tests-3d-au-hasard.md) | Deux tests de la 3D rouges au hasard, et le script de fusion | — | fait |
+| [T180](T180-filtres-3d-a-coup.md) | Filtres de la 3D : une image trop longue de temps en temps | — | en cours |
 
 **Ordre du 2026-12-25 (accord de Théophane)** : **T161, T163, puis T162 passent en tête**, dès que T157 est fusionné (fichiers communs). T161 et T163 peuvent aller en parallèle ; T162 suit T161 (même écran) ; T174 (finitions de T157) juste après. T172 (les dessins) dès qu'une place est libre : aucun fichier commun. Puis T164 et T165 dès que Théophane a validé les maquettes (l'un après l'autre, avant les autres tickets du formulaire, pour ne pas le refaire deux fois), T168, T166, T167, T169, T170, et T171. T145 et T151 viennent après T166 et T168, dont ils se servent. L'ordre du 24 décembre reprend pour le reste ; la voix et les tickets en cours ne s'arrêtent pas.
 

@@ -6,6 +6,8 @@ export * from './domaine/index.ts';
 export * from './saisies/index.ts';
 export * from './saisies/stock.ts';
 export * from './saisies/serie.ts';
+// Récolte : la quantité qui étonne (T162), pavé et dictée.
+export * from './saisies/quantite-etonnante.ts';
 // Plantations pérennes (T142).
 export { validerOccupationDePlantation, validerPlantation } from './saisies/plantation.ts';
 export * from './saisies/contenants.ts';
