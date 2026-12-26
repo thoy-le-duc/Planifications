@@ -904,11 +904,16 @@ export function creerConstructeurArchive(options: OptionsConstructeurArchive): C
     const rc = await lancer(placeCahier, CHEMIN_CAHIER, flux(true, csv(CAHIER_FERTILISATION, cahier, { lignes: 0 })));
     // T168 : la récolte par série, de même.
     const calculRecolte = lignesRecolteParSerie(pourRecolte, fermeId);
+    // Une vraie tâche à chaque paquet, sans attendre la fin de la tranche : ce calcul vient après le
+    // registre et le cahier, au tas le plus haut, où un ramasse-miettes s'ajoute à la tranche.
+    await rendeur.rendre();
     let etapeRecolte = calculRecolte.next();
     while (etapeRecolte.done !== true) {
-      await peutEtreRendre();
+      verifierAnnulation(signal);
+      await rendeur.rendre();
       etapeRecolte = calculRecolte.next();
     }
+    tranche = Date.now();
     const recoltes = etapeRecolte.value;
     for (const nom of Object.keys(pourRecolte)) Reflect.deleteProperty(pourRecolte, nom);
     const rr = await lancer(placeRecolte, CHEMIN_RECOLTE, flux(true, csv(RECOLTE_PAR_SERIE, recoltes, { lignes: 0 })));
