@@ -214,6 +214,8 @@ export const rangsComptes = (phrase: string): readonly { readonly valeur: number
 
 /** « Les 3 rangs de droite », « trois à gauche » : ce nombre est bien celui des rangs, pas celui des kilos. */
 export function nombreDeRangsDit(phrase: string, nombre: number): boolean {
+  // « Le rang de droite » : un seul.
+  if (nombre === 1 && /(?<!\p{L})(?:le|la|l') ?(?:rang|planche|gouttiere) (?:de|a) (?:la )?(?:droite|gauche)(?!\p{L})/u.test(plate(phrase))) return true;
   const motif = new RegExp(String.raw`(?<![\p{L}\p{N}.,/])(?<n>${NOMBRE}) (?:(?:rangs?|planches?|gouttieres?|premiers?|premieres?|derniers?|dernieres?|autres)${FIN}|(?:de|a|du cote|sur la) (?:la )?(?:droit|gauche))`, 'gu');
   return [...plate(phrase).matchAll(motif)].some((m) => lireNombre(m.groups?.n ?? '') === nombre);
 }
@@ -319,7 +321,10 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[], quo
       const lien = mots[j] ?? '';
       if (!['et', 'puis', ',', 'a', 'au', '-', '+', '&'].includes(lien)) break;
       plage = lien === '-' || lien === 'a' || lien === 'au';
-      const k = lien === ',' && mots[j + 1] === 'et' ? j + 2 : j + 1;
+      let k = lien === ',' && mots[j + 1] === 'et' ? j + 2 : j + 1;
+      // « Du rang 1 au rang 4 », « de la planche 2 à la planche 5 » : le mot est redit.
+      const redit = /^(?:la|le)$/.test(mots[k] ?? '') ? k + 1 : k;
+      if (plage && quoi.mot.test(mots[redit] ?? '')) k = redit + 1;
       n = numeroA(k, false);
       if (n !== null) j = k;
     }

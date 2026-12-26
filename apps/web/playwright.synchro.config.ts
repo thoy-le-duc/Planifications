@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
 /**
@@ -42,6 +43,9 @@ export default defineConfig({
   },
   ...(servicesPresents && process.env.SYNCHRO_BASE_URL === undefined
     ? {
+        // T184 : la page reprise d'un serveur ouvert doit être celle de ce dossier.
+        globalSetup: './scripts/serveur-e2e.ts',
+        metadata: { dossierServi: resolve(import.meta.dirname, 'dist-synchro'), variablePort: 'E2E_PORT_PAGE' },
         webServer: {
           command: `pnpm exec vite build --outDir dist-synchro && node scripts/build-essais.ts --depuis dist-synchro --vers dist-synchro && pnpm exec vite preview --outDir dist-synchro --port ${String(portPage)} --strictPort`,
           url: baseURL,

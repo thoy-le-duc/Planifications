@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { baliseCsp, type OptionsCsp } from './scripts/csp.ts';
 import { MANIFESTE } from './scripts/manifeste.ts';
+import { identiteDuDossierServi } from './scripts/serveur-e2e.ts';
 
 /**
  * Pages de mesure (T07) et de diagnostic (T10) : hors navigation, hors service worker, jamais
@@ -450,6 +451,8 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       react(),
+      // T184 : `vite preview` dit quel dossier il sert, pour les e2e. Sans effet sur le build.
+      identiteDuDossierServi(),
       interopCommonJs3d(),
       prechargement.plugin,
       // Hors-ligne d'abord : le service worker met toute l'appli en cache dès la première visite.
