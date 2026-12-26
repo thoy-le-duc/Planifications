@@ -57,17 +57,30 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 - [x] Comparaison systématique avec la version d'avant : aucune phrase n'écrit plus faux.
 - [ ] `PLAFOND_SERIES` de 80 à 0, et l'alerte de la vraie planche : **T183b**.
 
-## Décisions (2026-12-26)
+## Décisions (2026-12-26, après relecture)
 
-- **Une seule règle, pérenne ou série** (`dicter/arrachage.ts`) : pour chaque culture dite arrachée, le code lit dans sa partie de phrase les rangs, le côté, la zone et le jour, cherche ce qui y est en terre, et compare avec les lignes. Différent : l'écran dit ce que la phrase dit, et « Valider » attend.
-- **Un arrachage de série est le geste « arracher »** (`gesteDuTravail`), plus un travail parmi d'autres. C'est ce qui bloquait 7 phrases justes, et mélangeait « désherbé les carottes et arraché les salades ».
-- **Toute la culture** : « les asperges », « toutes », « tout », « les 4 rangs » quand il y en a quatre. « Des asperges », « un rang de kiwis », « un pied de kiwi » se demandent. L'écran annonce « Toute la plantation : 8 rangs. » en évidence.
-- **« On a tout arraché en E1 »** : une ligne par culture en place. Une culture que le plan ne prévoit pas encore d'arracher est montrée et bloque, avec où la noter (Planches, « Arraché ? »).
-- **Le code complète quand la phrase suffit** : « arraché les radis » sans lieu, une seule série possible ; une série rendue comme une pérenne ; « du rang 1 au rang 4 ».
-- **« Enlevé », « retiré »** : l'écran demande si c'est un arrachage, un tap. Pas de liste de verbes à tenir.
-- « Pas arraché », « il faut arracher », « arracher les kiwis » : jamais noté comme fait sans le confirmer, quoi que rende l'assistant.
-- **Comparer deux versions** : `scripts/comparer-dictee.sh <branche>` rejoue tous les bancs avec le code d'ici et celui d'avant (environ 3 minutes), et échoue si une phrase écrit plus faux.
+**Principe : prouver, ou demander.** La première version cherchait les tournures dangereuses, et en oubliait : la relecture a trouvé 668 réponses fausses écrites en silence. Un arrachage ne s'écrit maintenant en un tap que si trois choses sont vraies : chaque mot de sa partie de phrase est compris (`packages/core/src/dictee/arrachage-grammaire.ts`), le code trouve ce qu'elle désigne en terre, et la réponse de l'assistant est la même (`dicter/arrachage.ts`). Sinon la fiche s'ouvre sans rien de coché ; on touche ce qui est arraché, puis « Valider ».
 
-**Phrases qui demandent un geste** : les 10 du banc (deux cultures possibles, « dernier rang », « des », « quelques », « sauf », pas encore fait, « ou », un second rang sans sa culture), et « les asperges et les kiwis rang 1 » (le rang des deux ?).
+**La grammaire** (jour et lieu facultatifs partout, plusieurs objets reliés par « et » ou une virgule) :
 
-**Ce que « zéro » ne couvre pas** : les phrases que les bancs n'ont pas, et, dans une phrase qui arrache aussi, la récolte d'une série mal rendue (T183b).
+| Forme | Exemple |
+| --- | --- |
+| « arraché » + les CULTURE | arraché les asperges ; arraché tous les rangs de kiwis |
+| « arraché » + les CULTURE + rangs ou côté | arraché les asperges rangs 4 à 6 |
+| « arraché » + rangs ou côté + de CULTURE | arraché les 3 rangs de droite d'asperges |
+| les CULTURE + « (sont, tout) arrachés » | les kiwis, tout arraché ce matin |
+| « tout arraché » + lieu, ou + les CULTURE | on a tout arraché en E1 |
+| « arraché » + planches + zone | arraché la planche 3 en E1 |
+
+- Une culture sans lieu dit n'est prise que si elle n'est que dans une zone. Plusieurs jours dits : chacun le sien, sinon le jour se demande.
+- **Tout autre mot fait demander** : quantité, partie, reste, négation, doute, article non défini, mot inconnu, rang sans culture, « tout » sans lieu. Il n'y a pas de liste de mots interdits.
+- Une phrase lue de deux façons se demande aussi.
+- Une culture dite et oubliée par l'assistant ouvre sa fiche, vide. Une culture inventée se retire.
+- Une plantation ou une série se touchent dans la même fiche, même sans culture dite. Toute une plantation touchée s'annonce : « Toute la plantation : 8 rangs. »
+- Le côté est compté par le code sur le plan ; des rangs pas placés se touchent.
+- Les bancs : un cas par phrase ; les phrases qui se demandent sont dans `test/table-demandes.ts`, sans limite.
+- **Comparer deux versions** : `scripts/comparer-dictee.sh <branche>` (4 minutes environ).
+
+**Phrases en un tap avant, qui se touchent maintenant** : « fini d'arracher les kiwis », « arrachage des kiwis », « asperges arrachées, rangs 1 et 2 », « tomates E1 arrachées » (sans « les »), « arraché le reste des asperges », « arraché les 2 rangs de gauche et les 3 de droite d'asperges », « enlevé les kiwis », et un côté quand les rangs ne sont pas placés sur le plan.
+
+**Ce que « zéro » ne couvre pas** : dans une phrase qui arrache aussi, la récolte d'une série mal rendue (T183b).

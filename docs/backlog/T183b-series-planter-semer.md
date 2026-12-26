@@ -28,7 +28,7 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
   - quantité ou unité changée quand elle se compte (« 6 bottes » s'écrit 60, ou en pièces) : seuls les kilos sont relus ;
   - récolte inventée en plus, ou oubliée quand elle se compte en bottes.
 - **La règle des pérennes ne s'étend pas telle quelle** : essai du relecteur de T182, 36 réponses fausses sur 414 passent encore, et 16 tests cassent, dont beaucoup dictent une phrase factice (« ma phrase ») : à réécrire avec de vraies phrases.
-- **De quoi partir** : `dicter/arrachage.ts` (T183) lit déjà, culture par culture, les planches, le côté, la zone et le jour dits, et compare avec ce qui est en terre. C'est la lecture à partager, pas à recopier. `planchesNommees` arrive pour toute récolte depuis T182.
+- **De quoi partir** : pour l'arrachage, T183 a changé de principe (une petite grammaire où chaque mot a son sens, sinon demander) après 668 erreurs trouvées en relecture sur l'approche inverse. Récolter est plus fréquent et moins grave : à trancher, la même grammaire (`arrachage-grammaire.ts`) élargie aux quantités, ou la relecture mot à mot de T182. `planchesNommees` arrive pour toute récolte depuis T182.
 - **Dans une phrase qui arrache aussi**, la récolte d'une série mal rendue n'est relue que mot à mot : même trou que seule. Exemple hors arrachage : « enlevé les feuilles des tomates en E1 », rendu 2 kilos de tomates, s'écrit.
 - **Un geste sans récolte rendu en récolte** : « ramené le tracteur », rendu 5 kilos de tomates en E1, s'écrit.
 - **Deux jours pour une récolte** : « ramassé 12 kilos de kiwis lundi et mardi », rendu lundi, s'écrit lundi sans question.

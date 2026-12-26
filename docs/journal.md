@@ -2,11 +2,11 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
-## 2026-12-26 — Dicter un arrachage : seulement ce que la phrase dit (T183)
+## 2026-12-26 — Dicter un arrachage : prouvé, ou demandé (T183)
 
-- **Fait** : « arraché le rang 1 d'asperges », rang oublié par l'assistant, n'arrache plus les 8 rangs : l'écran dit la différence et attend. Toute une plantation s'annonce en évidence, « Toute la plantation : 8 rangs. ». Les tomates, radis et salades s'arrachent enfin à la voix en un tap, et « on a tout arraché en E1 » montre une ligne par culture. Banc : 949 erreurs muettes sur 8 204 réponses fausses, puis 0.
-- **Décidé** : « des asperges », « un rang de kiwis » se demandent ; « enlevé » demande si c'est un arrachage. `scripts/comparer-dictee.sh` compare deux versions sur tous les bancs : aucune phrase n'écrit plus faux qu'avant, 21 de plus en un tap.
-- **Bloquant** : rien. Reste T183b (critique) : récolter une série, planter et semer gardent encore ce que l'assistant invente (80 erreurs connues). À essayer à la vraie voix.
+- **Fait** : un arrachage dicté ne s'écrit en un tap que si l'appli comprend chaque mot et retrouve la même chose que l'assistant. Sinon la fiche s'ouvre sans rien de coché : on touche les rangs, puis « Valider ». Toute une plantation s'annonce, « Toute la plantation : 8 rangs. ». Tomates, radis et salades s'arrachent enfin à la voix, et « on a tout arraché en E1 » montre une ligne par culture.
+- **Décidé** : la relecture avait trouvé des arrachages faux en silence (« arraché les kiwis, il reste un rang » arrachait tout) ; on n'essaie plus de deviner les tournures dangereuses, on n'accepte que les formes comprises. « Des asperges », « un rang », « le reste », « enlevé », un rang sans culture : on touche. Un geste de plus vaut mieux qu'une planche perdue.
+- **Bloquant** : rien. Reste T183b (critique) : récolter une série, planter et semer gardent encore ce que l'assistant invente. À essayer à la vraie voix.
 
 ## 2026-12-26 (midi) — `main` rouge sur un test trop long (dictée)
 
