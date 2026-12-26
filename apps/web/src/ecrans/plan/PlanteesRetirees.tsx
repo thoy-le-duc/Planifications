@@ -1,20 +1,31 @@
 /**
- * T174 — en tête de Planches : une culture retirée par « Jamais plantée » que le journal dit plantée. Une à la fois, avec
+ * T174 — en tête de Planches : une culture retirée par « Jamais plantée » et pourtant notée plantée. Une à la fois, avec
  * ce que « Rétablir la culture » rendra, et ne rendra pas. Chargé seulement si la ferme a des cultures abandonnées.
  */
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
 import { phraseDUnite } from '../hors-sol/convertir.ts';
 import type { ArrachageNote } from './arrachage-serie.ts';
-import { lireRetirees, manqueDit, planchesEnClair, retablirCulture, SQL_RETIREES, type CultureRetiree } from './retirees.ts';
+import { lireRetirees, planchesEnClair, retablirCulture, SQL_RETIREES, type CultureRetiree } from './retirees.ts';
 
 export interface ProprietesPlanteesRetirees {
   readonly porte: PorteDonnees;
   readonly fermeId: string;
+  readonly aujourdhui: string;
   readonly surNote: (note: ArrachageNote) => void;
 }
 
-export function PlanteesRetirees({ porte, fermeId, surNote }: ProprietesPlanteesRetirees) {
+/** Un code ne se coupe pas en fin de ligne (« T2- / P01 »). */
+const Codes = ({ codes }: { readonly codes: readonly string[] }) =>
+  planchesEnClair(codes)
+    .split(/(?<=, )/)
+    .map((c) => (
+      <span key={c} className="plan-code">
+        {c}
+      </span>
+    ));
+
+export function PlanteesRetirees({ porte, fermeId, aujourdhui, surNote }: ProprietesPlanteesRetirees) {
   const [retirees, setRetirees] = useState<readonly CultureRetiree[]>([]);
   const [occupe, setOccupe] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -22,7 +33,7 @@ export function PlanteesRetirees({ porte, fermeId, surNote }: ProprietesPlantees
     let lecture = 0;
     const arreter = porte.surveiller({ sql: SQL_RETIREES, parametres: [fermeId], tables: ['serie', 'evenement', 'occupation', 'emplacement'] }, () => {
       const celle = ++lecture;
-      lireRetirees(porte, fermeId).then(
+      lireRetirees(porte, fermeId, aujourdhui).then(
         (l) => {
           if (celle === lecture) setRetirees(l);
         },
@@ -35,7 +46,7 @@ export function PlanteesRetirees({ porte, fermeId, surNote }: ProprietesPlantees
       lecture = -1;
       arreter();
     };
-  }, [porte, fermeId]);
+  }, [porte, fermeId, aujourdhui]);
 
   const c = retirees[0];
   if (c === undefined) return null;
@@ -56,10 +67,28 @@ export function PlanteesRetirees({ porte, fermeId, surNote }: ProprietesPlantees
   return (
     <div data-testid="plantee-retiree" className="plan-finies plan-retiree" data-saisie-en-cours={occupe ? 'oui' : undefined}>
       <p>
-        <strong>{c.libelle}</strong> : retirée du plan (« Jamais plantée »), mais le journal dit qu’elle a été plantée.{' '}
-        {c.reviennent.length === 0 ? 'Rétablie, elle n’aurait plus de planche.' : `Elle retrouverait ${planchesEnClair(c.reviennent)}.`}
-        {manqueDit(c.restent, false)}
-        {autres > 0 && ` Et ${String(autres)} autre${autres > 1 ? 's' : ''} culture${autres > 1 ? 's' : ''} dans ce cas.`}
+        <strong>{c.libelle}</strong>, retirée. {c.preuve}.{' '}
+        {c.reviennent.length === 0 ? (
+          'Aucune planche à lui rendre.'
+        ) : (
+          <>
+            Revient sur <Codes codes={c.reviennent} />
+            {c.restent.length > 0 && (
+              <>
+                , pas sur <Codes codes={c.restent} />
+              </>
+            )}
+            .
+          </>
+        )}
+        {c.reprises.slice(0, 2).map((r) => (
+          <Fragment key={`${r.code}|${r.par}`}>
+            {' '}
+            <Codes codes={[r.code]} /> porte maintenant : {r.par}.
+          </Fragment>
+        ))}
+        {c.reprises.length > 2 && ` Et ${String(c.reprises.length - 2)} autres planches reprises.`}
+        {autres > 0 && ` Encore ${String(autres)} culture${autres > 1 ? 's' : ''} dans ce cas.`}
       </p>
       <button type="button" disabled={occupe} onClick={rendre}>
         Rétablir la culture

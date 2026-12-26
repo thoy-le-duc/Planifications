@@ -14,7 +14,7 @@ import { instantHorodatage } from '@planif/sync/horodatage';
 import { entreeAnnulable, lireEtatSerie, lireModificationsOccupations, type EtatSerie, type Modification } from './donnees.ts';
 import { dire, ecrireOuConvertir, type Converti } from '../hors-sol/convertir.ts';
 import { etatSerieValide } from '../../donnees/etat-serie.ts';
-import { seriesPlantees } from '../plan/preuves.ts';
+import { preuvesDePlantation, seriesPlantees, type PreuveDePlantation } from '../plan/preuves.ts';
 
 /** Une ligne refusée par les règles du serveur : jamais écrite. */
 export class SerieRefusee extends Error {
@@ -366,26 +366,40 @@ export interface Retablissement {
   readonly reviennent: readonly string[];
   /** Emplacements qu'elle a eus et ne retrouve pas : retirés avant, ou supprimés de la ferme depuis. */
   readonly restent: readonly string[];
+  /** La saisie qui dit la culture plantée. */
+  readonly preuve: PreuveDePlantation;
   readonly ecriture: EcritureSerie;
 }
 
 /**
  * Prépare le retour d'une culture retirée par « Jamais plantée », ici ou sur un autre téléphone, d'après la base seule :
- * les planches retirées ensemble, au plus près de la dernière modification de la série (son abandon), reviennent à ses
- * dates ; une planche retirée à un autre moment, non. Le journal n'est pas touché. Null : plus rien à rétablir dans cette ferme.
+ * les planches que la plantation notée nomme reviennent, aux dates de la série. Si elle n'en nomme aucune de la série :
+ * celles retirées ensemble, au plus près de la dernière modification de la série (son abandon). Le journal n'est pas
+ * touché. Null : plus rien à rétablir dans cette ferme, ou aucune saisie ne dit la culture plantée.
  */
 export async function preparerRetablissement(ctx: Pick<ContexteEcriture, 'porte' | 'fermeId'>, serieId: string): Promise<Retablissement | null> {
   const etat = await lireEtatSerie(ctx.porte, serieId);
   if (etat?.serie.ferme_id !== ctx.fermeId || etat.serie.statut !== 'abandonnee' || (etat.serie.supprime_le ?? null) !== null) return null;
+  const preuve = (await preuvesDePlantation((sql, p) => ctx.porte.lire(sql, p), ctx.fermeId, [serieId])).get(serieId);
+  if (preuve === undefined) return null;
   const siennes = etat.occupations.filter((o) => o.ferme_id === ctx.fermeId);
   const retirees = siennes.filter((o) => o.supprime_le !== null);
   // Au plus près, pas égal : au retour du serveur, la série porte l'heure de l'envoi, ses planches celle du geste.
   const ecart = (o: Ligne): number => Math.abs(instantHorodatage(o.supprime_le) - instantHorodatage(etat.serie.modifie_le));
   const abandon = retirees.reduce<Ligne | null>((pres, o) => (pres === null || ecart(o) < ecart(pres) ? o : pres), null)?.supprime_le;
+  const plantees = new Set(preuve.planches.map((id) => id.toLowerCase()));
+  const estPlantee = (o: Ligne): boolean => plantees.has(String(o.emplacement_id).toLowerCase());
+  // Retirée puis remise plus tôt, une planche a plusieurs lignes : la dernière retirée, ou ses morceaux retirés ensemble (T144).
+  const derniereDe = new Map<string, number>();
+  for (const o of retirees) derniereDe.set(String(o.emplacement_id), Math.max(derniereDe.get(String(o.emplacement_id)) ?? 0, instantHorodatage(o.supprime_le)));
+  const occupees = new Set(siennes.filter((o) => o.supprime_le === null).map((o) => String(o.emplacement_id)));
+  const revient = siennes.some(estPlantee)
+    ? (o: Ligne) => estPlantee(o) && !occupees.has(String(o.emplacement_id)) && instantHorodatage(o.supprime_le) === derniereDe.get(String(o.emplacement_id))
+    : (o: Ligne) => instantHorodatage(o.supprime_le) === instantHorodatage(abandon);
   const vivants = new Set(
     (await ctx.porte.lire<{ readonly id: string }>('SELECT id FROM emplacement WHERE id IN (SELECT value FROM json_each(?)) AND +ferme_id = ? AND supprime_le IS NULL', [JSON.stringify(siennes.map((o) => o.emplacement_id)), ctx.fermeId])).map((l) => l.id),
   );
-  const rendues = retirees.filter((o) => instantHorodatage(o.supprime_le) === instantHorodatage(abandon) && vivants.has(String(o.emplacement_id)));
+  const rendues = retirees.filter((o) => revient(o) && vivants.has(String(o.emplacement_id)));
   // Déjà revenues : un essai coupé entre deux envois.
   const reviennent = new Set([...siennes.filter((o) => o.supprime_le === null), ...rendues].map((o) => String(o.emplacement_id)));
   const { serie } = etat;
@@ -394,7 +408,7 @@ export async function preparerRetablissement(ctx: Pick<ContexteEcriture, 'porte'
     // En dernier : coupé entre deux envois, elle est encore signalée, et le même geste finit.
     trace('serie', serie, { statut: 'prevue' }),
   ].filter((t) => t !== null);
-  return { serieId, reviennent: [...reviennent], restent: [...new Set(retirees.map((o) => String(o.emplacement_id)))].filter((id) => !reviennent.has(id)), ecriture: { serieId, lignes } };
+  return { serieId, reviennent: [...reviennent], restent: [...new Set(retirees.map((o) => String(o.emplacement_id)))].filter((id) => !reviennent.has(id)), preuve, ecriture: { serieId, lignes } };
 }
 
 /** Écrit ce retour, relu à l'instant ; rend de quoi l'annuler, et ce qui a dû être converti (T152). */

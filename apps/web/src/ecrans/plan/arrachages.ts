@@ -29,6 +29,8 @@ export interface ArrachagesNotes {
   /** Planches des cultures notées ou retirées, et celles où plus rien n'est, ni peut-être encore, ce jour-là. */
   readonly planches: number;
   readonly libres: number;
+  /** Demandées « Jamais plantée », et déjà retirées, ici ou sur un autre téléphone : rien n'est écrit pour elles. */
+  readonly dejaRetirees: number;
   /** Pas notées : un arrachage de la série est déjà au journal, sans dire la planche (T174). */
   readonly ecartees?: readonly { readonly serieId: string; readonly libelle: string }[];
   readonly annuler: () => Promise<string | null>;
@@ -207,7 +209,9 @@ async function defaireGeste(porte: PorteDonnees, fermeId: string, aujourdhui: st
     laisse = dit;
     restent.push(r);
   }
-  garder(fermeId, restent.length === 0 ? null : { le, saisies: [], retirees: restent });
+  // Gardé seulement s'il reste vraiment de quoi recommencer.
+  const encore = await encoreLa(porte, fermeId, { saisies: [], retirees: restent });
+  garder(fermeId, encore.retirees + encore.enPartie === 0 ? null : { le, saisies: [], retirees: restent });
   return laisse;
 }
 
@@ -215,14 +219,18 @@ async function defaireGeste(porte: PorteDonnees, fermeId: string, aujourdhui: st
 export async function arracherEnsemble(porte: PorteDonnees, fermeId: string, aujourdhui: string, demandes: readonly ArrachageDemande[], jamaisPlantees: readonly string[] = []): Promise<ArrachagesNotes> {
   const notees: SaisieNotee[] = [];
   // Un retrait coupé la dernière fois se reprend, ou reste annulable avec ce geste-ci : ses planches ne s'oublient pas.
-  const avant = gesteLu(fermeId)?.retirees ?? [];
+  const precedent = gesteLu(fermeId);
+  const avant = precedent?.retirees ?? [];
   const coupes = await retireesEnPartie(porte, fermeId, avant);
   const retraits = new Map(avant.flatMap((r) => (coupes.has(r.serieId) ? [[r.serieId, r] as const] : [])));
   const faites: string[] = [];
   const planches = new Set<string>();
   const cultures = new Set<ArrachageDemande>();
   const ecartees = new Map<string, string>();
-  const annuler = (): Promise<string | null> => defaireGeste(porte, fermeId, aujourdhui, { le: aujourdhui, saisies: notees, retirees: [...retraits.values()] });
+  let dejaRetirees = 0;
+  let ecrit = false;
+  // Rien d'écrit : rien à annuler, et le geste d'avant reste gardé.
+  const annuler = async (): Promise<string | null> => (ecrit ? defaireGeste(porte, fermeId, aujourdhui, { le: aujourdhui, saisies: notees, retirees: [...retraits.values()] }) : null);
   /** Avant d'écrire : ce qui n'aura pas été écrit ne se retrouvera pas en base, et ne s'annulera pas. */
   const annoncer = (saisies: readonly SaisieNotee[], series: readonly EcritureSerie[]): void => {
     garder(fermeId, { le: aujourdhui, saisies: [...notees, ...saisies], retirees: [...new Map([...retraits, ...series.map((r) => [r.serieId, r] as const)]).values()] });
@@ -248,6 +256,7 @@ export async function arracherEnsemble(porte: PorteDonnees, fermeId: string, auj
             annoncer(lot, []);
             // Une seule vérification rendue par la porte suffit : elle contrôle ensuite chaque saisie d'après ce qui est écrit.
             await porte.ecrireEnsemble(saisies.flatMap((s) => s.ordres), saisies[0]?.verification);
+            ecrit = true;
           }
           for (const s of saisies) {
             cultures.add(s.demande);
@@ -262,7 +271,8 @@ export async function arracherEnsemble(porte: PorteDonnees, fermeId: string, auj
     const abandons = [];
     for (const id of new Set(jamaisPlantees)) {
       const a = await preparerAbandon(contexteSerie(porte, fermeId), id, retraits.get(id));
-      if (a !== null) abandons.push(a);
+      if (a === null || a.ordres.length === 0) dejaRetirees++;
+      else abandons.push(a);
     }
     for (const paquet of paquets(abandons, (a) => a.ordres.length)) {
       const ecritures = paquet.map((a) => a.ecriture);
@@ -270,6 +280,7 @@ export async function arracherEnsemble(porte: PorteDonnees, fermeId: string, auj
       // Une série de plus de planches qu'un envoi n'en porte part en plusieurs ; à défaire dès le premier.
       for (const [k, ordres] of decouper(paquet.flatMap((a) => a.ordres), PAR_ENVOI).entries()) {
         await porte.ecrireEnsemble(ordres, verifierJamaisPlantees(fermeId, ecritures.map((e) => e.serieId)));
+        ecrit = true;
         if (k === 0) for (const r of ecritures) retraits.set(r.serieId, r);
       }
       faites.push(...ecritures.map((r) => r.serieId));
@@ -277,7 +288,10 @@ export async function arracherEnsemble(porte: PorteDonnees, fermeId: string, auj
   } catch (e) {
     // Rien ne reste à moitié : ce qui était déjà parti s'annule. Impossible aussi : dit tel quel, et gardé pour plus tard.
     const laisse = await annuler().catch(() => 'pas annulé');
-    if (laisse === null) throw e;
+    if (laisse === null) {
+      garder(fermeId, precedent);
+      throw e;
+    }
     const reste = await encoreLa(porte, fermeId, { saisies: notees, retirees: [...retraits.values()] }).catch(() => ({ notes: notees.length, retirees: faites.length, enPartie: 0 }));
     throw new GesteCoupe(reste, e);
   }
@@ -285,7 +299,7 @@ export async function arracherEnsemble(porte: PorteDonnees, fermeId: string, auj
     const siennes = await porte.lire<{ readonly id: string }>('SELECT DISTINCT emplacement_id AS id FROM occupation WHERE serie_id IN (SELECT value FROM json_each(?)) AND ferme_id = ?', [JSON.stringify(faites), fermeId]);
     for (const p of siennes) planches.add(p.id);
   }
-  return { notes: cultures.size, retirees: faites.length, planches: planches.size, libres: await planchesLibres(porte, fermeId, aujourdhui, [...planches]), ecartees: [...ecartees].map(([serieId, libelle]) => ({ serieId, libelle })), annuler };
+  return { notes: cultures.size, retirees: faites.length, dejaRetirees, planches: planches.size, libres: await planchesLibres(porte, fermeId, aujourdhui, [...planches]), ecartees: [...ecartees].map(([serieId, libelle]) => ({ serieId, libelle })), annuler };
 }
 
 /** Annule ces saisies : en un envoi celles que rien n'a touchées depuis, une par une les autres. */

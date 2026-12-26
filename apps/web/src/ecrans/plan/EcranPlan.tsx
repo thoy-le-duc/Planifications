@@ -104,7 +104,7 @@ const EcranPlantation = lazy(() => import('../plantation/index.ts'));
 const ArrachageNote = lazy(() => import('./ArrachageNote.tsx').then((m) => ({ default: m.ArrachageNote })));
 /** T157 : la liste des cultures finies dont l'arrachage n'est pas noté. Pas `lazy` : React retient 300 ms ce qui suit une attente affichée (T174). */
 type ListeFinies = typeof import('./CulturesFinies.tsx').CulturesFinies;
-/** T174 : une culture retirée par « Jamais plantée », que le journal dit plantée. */
+/** T174 : une culture retirée par « Jamais plantée », notée plantée par ailleurs. */
 const PlanteesRetirees = lazy(() => import('./PlanteesRetirees.tsx').then((m) => ({ default: m.PlanteesRetirees })));
 const SupprimerPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.SupprimerPlantation })));
 const GererPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.GererPlantation })));
@@ -1222,8 +1222,11 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       const barre = ligne?.sorte !== 'emplacement' ? undefined : [...ligne.barres, ligne.encore, ...(ligne.encoreAussi ?? [])].find((b) => b?.serieId === p.serieId);
       const douteuse = barre?.aVerifier === true && barre.au !== null ? { ...p, du: barre.du, fin: barre.au } : null;
       const agir = async (): Promise<void> => {
-        if (douteuse !== null && (await (await import('./finies-journal.ts')).jamaisPlantee(porte, fermeId, p.serieId, p.plancheId))) setJamaisNotee(douteuse);
-        else direNote(await (await import('./arrachage-serie.ts')).arracherPlanche(porte, fermeId, aujourdhui(), p), `${p.libelle} · ${p.code} : l’arrachage était déjà noté.`);
+        const journal = douteuse === null ? null : await import('./finies-journal.ts');
+        if (douteuse !== null && (await journal?.jamaisPlantee(porte, fermeId, p.serieId, p.plancheId)) === true) {
+          const indice = await journal?.indiceDe(porte, fermeId, aujourdhui(), p.serieId);
+          setJamaisNotee({ ...douteuse, ...(indice === undefined ? {} : { indice }) });
+        } else direNote(await (await import('./arrachage-serie.ts')).arracherPlanche(porte, fermeId, aujourdhui(), p), `${p.libelle} · ${p.code} : l’arrachage était déjà noté.`);
       };
       agir().catch((erreur: unknown) => {
         console.error('Arrachage non noté', erreur);
@@ -1540,7 +1543,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       )}
       {!en3d && abandonnees && porte !== null && !lectureSeule && (
         <Suspense fallback={null}>
-          <PlanteesRetirees porte={porte} fermeId={fermeId} surNote={direRetablie} />
+          <PlanteesRetirees porte={porte} fermeId={fermeId} aujourdhui={jour} surNote={direRetablie} />
         </Suspense>
       )}
       <div className="plan-outils">

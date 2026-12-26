@@ -9,13 +9,15 @@ import type { PorteDonnees } from '@planif/sync';
 import { lireSaisies, ordresDeRangement } from '@planif/sync/dates-reelles';
 import { versEmplacement, versOccupation, type LigneLocale } from './calculs.ts';
 import type { CultureFinie } from './finies.ts';
-import { seriesPlantees } from './preuves.ts';
+import { indicesDePlantation, seriesPlantees, type IndiceDePlantation } from './preuves.ts';
 
 const lire = (porte: PorteDonnees) => <T,>(sql: string, parametres?: readonly unknown[]): Promise<T[]> => porte.lire<T>(sql, parametres);
 
 export interface FinieDatee extends CultureFinie {
   /** Arrachage proposé : la fin prévue, ou la dernière récolte si elle est venue après. */
   readonly date: string;
+  /** Pas une preuve de plantation, mais à dire (./preuves.ts). */
+  readonly indice?: IndiceDePlantation;
 }
 export interface FiniesTriees {
   readonly plantees: readonly FinieDatee[];
@@ -56,8 +58,7 @@ async function lireSuivi(porte: PorteDonnees, fermeId: string, cultures: readonl
 
 export async function trierFinies(porte: PorteDonnees, fermeId: string, aujourdhui: string, finies: readonly CultureFinie[]): Promise<FiniesTriees> {
   const { suivi, sansPlanche } = await lireSuivi(porte, fermeId, finies);
-  // Mise en place, récolte ou arrachage : déjà lus. Le reste des preuves se cherche pour les seules séries sans aucun d'eux.
-  const autres = await seriesPlantees(lire(porte), fermeId, [...new Set(finies.filter((f) => f.planches.every((p) => suivi.get(cleDe(f.serieId, p.id))?.plantee !== true)).map((f) => f.serieId))]);
+  const indices = await indicesDePlantation(lire(porte), fermeId, aujourdhui, [...new Set(finies.filter((f) => f.planches.every((p) => suivi.get(cleDe(f.serieId, p.id))?.plantee !== true)).map((f) => f.serieId))]);
   const plantees: FinieDatee[] = [];
   const jamais: FinieDatee[] = [];
   const dejaNotees: CultureFinie[] = [];
@@ -76,7 +77,9 @@ export async function trierFinies(porte: PorteDonnees, fermeId: string, aujourdh
       const r = de(p)?.derniereRecolte ?? '';
       return r > max && r <= aujourdhui ? r : max;
     }, f.fin);
-    (autres.has(f.serieId) || reste.some((p) => de(p)?.plantee === true) ? plantees : jamais).push({ ...f, planches: reste, date });
+    const indice = indices.get(f.serieId);
+    if (reste.some((p) => de(p)?.plantee === true)) plantees.push({ ...f, planches: reste, date });
+    else jamais.push({ ...f, planches: reste, date, ...(indice === undefined ? {} : { indice }) });
   }
   return { plantees, jamais, dejaNotees, ecartees };
 }
@@ -85,6 +88,9 @@ export async function trierFinies(porte: PorteDonnees, fermeId: string, aujourdh
 export const jamaisPlantee: (porte: PorteDonnees, fermeId: string, serieId: string, plancheId: string) => Promise<boolean> = async (porte, fermeId, serieId) =>
   // Quelle que soit la planche touchée : la preuve vaut pour toute la série.
   !(await seriesPlantees(lire(porte), fermeId, [serieId])).has(serieId);
+
+/** Ce qu'une saisie laisse penser de cette série, faute de preuve (T174). */
+export const indiceDe = async (porte: PorteDonnees, fermeId: string, aujourdhui: string, serieId: string): Promise<IndiceDePlantation | undefined> => (await indicesDePlantation(lire(porte), fermeId, aujourdhui, [serieId])).get(serieId);
 
 /** Séries lues à la fois. */
 const SERIES_PAR_LECTURE = 40;

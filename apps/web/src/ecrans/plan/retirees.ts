@@ -1,12 +1,13 @@
 /**
- * T174 — une culture retirée par « Jamais plantée », et que le journal dit pourtant plantée : un collègue l'avait noté hors
+ * T174 — une culture retirée par « Jamais plantée », et pourtant notée plantée (./preuves.ts : une preuve, pas un indice) : un collègue l'avait noté hors
  * ligne, sa saisie est arrivée ensuite. Rien ne se corrige seul : l'écran le signale, « Rétablir la culture » la rend au
  * plan, avec les dates réelles de la saisie, et s'annule. Seules les séries abandonnées sont regardées, par leur index.
  */
 import type { PorteDonnees } from '@planif/sync';
 import type { ContexteEcriture } from '../serie/ecritures.ts';
 import type { ArrachageNote } from './arrachage-serie.ts';
-import { seriesPlantees } from './preuves.ts';
+import { jourDit } from '../../ui/jour-dit.ts';
+import { seriesPlantees, type PreuveDePlantation } from './preuves.ts';
 
 export interface CultureRetiree {
   readonly serieId: string;
@@ -14,6 +15,10 @@ export interface CultureRetiree {
   /** Codes des emplacements : ceux qu'elle retrouverait, et ceux qu'elle a eus et ne retrouverait pas. */
   readonly reviennent: readonly string[];
   readonly restent: readonly string[];
+  /** « Plantation notée le 10 septembre ». */
+  readonly preuve: string;
+  /** Planches de `reviennent` où une autre culture est maintenant, ou sera avant la fin de celle-ci. */
+  readonly reprises: readonly { readonly code: string; readonly par: string }[];
 }
 
 /** Séries abandonnées de cette ferme qui ont au moins une saisie. Paramètre : la ferme. */
@@ -24,17 +29,33 @@ export const SQL_RETIREES = `SELECT s.id FROM serie s WHERE s.ferme_id = ? AND s
 const series = () => import('../serie/ecritures.ts');
 const contexte = (porte: PorteDonnees, fermeId: string): ContexteEcriture => ({ porte, fermeId, maintenant: () => new Date() });
 
-async function decrire(porte: PorteDonnees, fermeId: string, serieId: string, r: { readonly reviennent: readonly string[]; readonly restent: readonly string[] }): Promise<CultureRetiree> {
-  const [noms, emplacements] = await Promise.all([
+async function decrire(porte: PorteDonnees, fermeId: string, aujourdhui: string, serieId: string, r: { readonly reviennent: readonly string[]; readonly restent: readonly string[]; readonly preuve: PreuveDePlantation }): Promise<CultureRetiree> {
+  const [noms, emplacements, autres] = await Promise.all([
     porte.lire<{ readonly espece: string | null; readonly variete: string | null }>('SELECT e.nom AS espece, v.nom AS variete FROM serie s LEFT JOIN espece e ON e.id = s.espece_id LEFT JOIN variete v ON v.id = s.variete_id WHERE s.id = ? AND +s.ferme_id = ?', [serieId, fermeId]),
     porte.lire<{ readonly id: string; readonly code: string }>('SELECT id, code FROM emplacement WHERE id IN (SELECT value FROM json_each(?)) AND +ferme_id = ?', [JSON.stringify([...r.reviennent, ...r.restent]), fermeId]),
+    porte.lire<{ readonly emplacement_id: string; readonly espece: string | null; readonly variete: string | null }>(
+      `SELECT DISTINCT o.emplacement_id, e.nom AS espece, v.nom AS variete FROM occupation o JOIN serie moi ON moi.id = ?1
+         LEFT JOIN serie s ON s.id = o.serie_id LEFT JOIN plantation p ON p.id = o.plantation_id
+         LEFT JOIN espece e ON e.id = coalesce(s.espece_id, p.espece_id) LEFT JOIN variete v ON v.id = coalesce(s.variete_id, p.variete_id)
+       WHERE o.emplacement_id IN (SELECT value FROM json_each(?2)) AND +o.ferme_id = ?3 AND o.supprime_le IS NULL AND o.serie_id IS NOT ?1
+         AND coalesce(o.reel_du, o.prevu_du) <= max(moi.prevu_fin_recolte, ?4) AND coalesce(o.reel_au, o.prevu_au, '9999') > max(moi.prevu_mise_en_place, ?4)`,
+      [serieId, JSON.stringify(r.reviennent), fermeId, aujourdhui],
+    ),
   ]);
   const code = new Map(emplacements.map((e) => [e.id, e.code]));
   const codes = (ids: readonly string[]) => ids.flatMap((id) => code.get(id) ?? []).sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
-  return { serieId, libelle: [noms[0]?.espece ?? 'Culture', noms[0]?.variete ?? ''].join(' ').trim(), reviennent: codes(r.reviennent), restent: codes(r.restent) };
+  const nom = (l: { readonly espece: string | null; readonly variete: string | null } | undefined): string => [l?.espece ?? 'une autre culture', l?.variete ?? ''].join(' ').trim();
+  return {
+    serieId,
+    libelle: nom(noms[0]),
+    reviennent: codes(r.reviennent),
+    restent: codes(r.restent),
+    preuve: `${r.preuve.quoi} le ${jourDit(r.preuve.date, aujourdhui)}`,
+    reprises: autres.map((o) => ({ code: code.get(o.emplacement_id) ?? '', par: nom(o) })).sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true })),
+  };
 }
 
-export async function lireRetirees(porte: PorteDonnees, fermeId: string): Promise<readonly CultureRetiree[]> {
+export async function lireRetirees(porte: PorteDonnees, fermeId: string, aujourdhui: string): Promise<readonly CultureRetiree[]> {
   const ids = (await porte.lire<{ readonly id: string }>(SQL_RETIREES, [fermeId])).map((l) => l.id);
   const plantees = await seriesPlantees((sql, p) => porte.lire(sql, p), fermeId, ids);
   if (plantees.size === 0) return [];
@@ -42,27 +63,22 @@ export async function lireRetirees(porte: PorteDonnees, fermeId: string): Promis
   const lues: CultureRetiree[] = [];
   for (const id of plantees) {
     const r = await preparerRetablissement({ porte, fermeId }, id);
-    if (r !== null) lues.push(await decrire(porte, fermeId, id, r));
+    if (r !== null) lues.push(await decrire(porte, fermeId, aujourdhui, id, r));
   }
   return lues.sort((a, b) => a.libelle.localeCompare(b.libelle, 'fr') || (a.serieId < b.serieId ? -1 : 1));
 }
 
-const PLANCHES_DITES = 6;
-export const planchesEnClair = (codes: readonly string[]): string => (codes.length > PLANCHES_DITES ? `${codes.slice(0, PLANCHES_DITES).join(', ')} et ${String(codes.length - PLANCHES_DITES)} autres` : codes.join(', '));
-
-/** Ce qui manquerait, ou manque, au retour ; vide : tout est revenu. */
-export const manqueDit = (restent: readonly string[], fait: boolean): string =>
-  restent.length === 0 ? '' : ` ${planchesEnClair(restent)}, retirée${restent.length > 1 ? 's' : ''} avant ou supprimée${restent.length > 1 ? 's' : ''}, ${fait ? `n’${restent.length > 1 ? 'ont' : 'a'} pas été rendue${restent.length > 1 ? 's' : ''}` : `ne reviendr${restent.length > 1 ? 'ont' : 'a'} pas`}.`;
+const PLANCHES_DITES = 4;
+export const planchesEnClair = (codes: readonly string[]): string => (codes.length > PLANCHES_DITES + 1 ? `${codes.slice(0, PLANCHES_DITES).join(', ')} et ${String(codes.length - PLANCHES_DITES)} autres` : codes.join(', '));
 
 /** Refusée (`SerieRefusee`) : rien n'est écrit, et le message dit pourquoi. */
 export async function retablirCulture(porte: PorteDonnees, fermeId: string, c: CultureRetiree): Promise<ArrachageNote> {
   const { defaireSerie, retablir } = await series();
   const ctx = contexte(porte, fermeId);
-  const { ecriture, converti, ...r } = await retablir(ctx, c.serieId);
-  const { reviennent, restent } = await decrire(porte, fermeId, c.serieId, r);
+  const { ecriture, converti } = await retablir(ctx, c.serieId);
   return {
     titre: 'Culture rétablie',
-    texte: `${c.libelle}${reviennent.length === 0 ? ', sans planche' : ` · ${planchesEnClair(reviennent)}`}.${manqueDit(restent, true)}${converti === undefined ? '' : ` ${converti}.`}`,
+    texte: [`${c.libelle} · ${c.reviennent.length === 0 ? 'sans planche' : planchesEnClair(c.reviennent)}.`, ...(c.restent.length === 0 ? [] : [`Pas remise sur ${planchesEnClair(c.restent)}.`]), ...(converti === undefined ? [] : [`${converti}.`])].join(' '),
     annuler: async () => {
       const dit = await defaireSerie(ctx, ecriture);
       return typeof dit === 'string' ? dit : null;

@@ -42,8 +42,11 @@ export function gesteDit(notes: number, retirees: number, enPartie = 0): string 
 export function noteDuGeste(fait: ArrachagesNotes, devant = ''): ArrachageNote | null {
   const noms = (fait.ecartees ?? []).map((e) => e.libelle).join(', ');
   const ecartees = noms === '' ? '' : `${noms} : pas noté, un arrachage l’est déjà sans dire quelles planches.`;
-  if (fait.notes + fait.retirees === 0) return ecartees === '' ? null : { titre: 'Rien de noté', texte: ecartees, annuler: fait.annuler, rienDeNouveau: true };
-  return { titre: gesteDit(fait.notes, fait.retirees), texte: `${devant}${libresDites(fait)}${ecartees === '' ? '' : ` ${ecartees}`}`, annuler: fait.annuler };
+  const deja = fait.dejaRetirees;
+  const retirees = deja === 0 ? '' : `${compte(deja, 'culture')} déjà retirée${pluriel(deja)}, ici ou sur un autre téléphone.`;
+  const suite = [ecartees, retirees].filter((x) => x !== '').join(' ');
+  if (fait.notes + fait.retirees === 0) return suite === '' ? null : { titre: ecartees === '' ? 'Déjà retirée du plan' : 'Rien de noté', texte: `${devant}${suite}`, annuler: fait.annuler, rienDeNouveau: true };
+  return { titre: gesteDit(fait.notes, fait.retirees), texte: `${devant}${libresDites(fait)}${suite === '' ? '' : ` ${suite}`}`, annuler: fait.annuler };
 }
 
 /** Ce qui est libre aujourd'hui, compté sur le plan une fois le geste écrit ; jamais supposé. */
@@ -66,6 +69,8 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
   const [ouverte, setOuverte] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** Ce que la dernière annulation n'a pas pu rendre. */
+  const [incomplet, setIncomplet] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let actif = true;
@@ -129,6 +134,7 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
     if (occupe) return;
     setOccupe(true);
     setMessage(null);
+    setIncomplet(null);
     action()
       .catch((erreur: unknown) => {
         console.error('Geste groupé en échec', erreur);
@@ -177,7 +183,7 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
                 async () => {
                   // Ce qui n'a pas pu revenir est dit, et le geste reste là (T174).
                   const laisse = await garde.annuler();
-                  if (laisse !== null) setMessage(`Annulation incomplète : ${laisse}. Le geste reste annulable ici.`);
+                  if (laisse !== null) setIncomplet(laisse);
                 },
                 () => 'L’annulation n’est pas allée au bout : réessayez.',
               );
@@ -289,13 +295,14 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
         {jamais.length > 0 && (
           <section>
             <h3>Plantation jamais notée</h3>
-            <p>Rien ne dit que ces cultures ont été plantées. Sans réponse, elles restent telles quelles.</p>
+            <p>Sans réponse, ces cultures restent telles quelles.</p>
             <ul>
               {jamais.map((f) => (
                 <li key={f.cle} data-testid="jamais-plantee" className="plan-finies-jamais">
                   <span>
                     <strong>{f.libelle}</strong>
                     <span>{planchesDites(f.planches)}</span>
+                    <span>{f.indice?.phrase ?? 'Rien ne dit qu’elle a été plantée'}</span>
                   </span>
                   <span role="group" aria-label={f.libelle}>
                     {(['jamais', 'plantee'] as const).map((r) => (
@@ -319,6 +326,8 @@ export function CulturesFinies({ porte, fermeId, aujourdhui, finies, zoneId, sur
         )}
       </div>
       {message !== null && <p role="alert">{message}</p>}
+      {/* La promesse suit le bouton : tous deux d'après le geste relu en base. */}
+      {incomplet !== null && <p role="alert">{`Annulation incomplète : ${incomplet}.${garde === null ? '' : ' Le geste reste annulable ici.'}`}</p>}
       {plantees.length + jamais.length > 0 && (
         <button type="button" className="plan-modifier plan-arrache" disabled={occupe || actions === ''} onClick={noter}>
           {occupe ? 'Enregistrement…' : actions === '' ? 'Noter' : actions}

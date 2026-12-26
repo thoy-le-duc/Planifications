@@ -9,12 +9,13 @@ import { arracherEnsemble, GesteCoupe } from './arrachages.ts';
 import type { ArrachageNote, PlancheDeSerie } from './arrachage-serie.ts';
 import { gesteDit, noteDuGeste } from './CulturesFinies.tsx';
 import type { CultureFinie } from './finies.ts';
+import type { FinieDatee } from './finies-journal.ts';
 
 export interface ProprietesPlantationJamaisNotee {
   readonly porte: PorteDonnees;
   readonly fermeId: string;
   readonly aujourdhui: string;
-  readonly culture: PlancheDeSerie & Pick<CultureFinie, 'du' | 'fin'>;
+  readonly culture: PlancheDeSerie & Pick<CultureFinie, 'du' | 'fin'> & Pick<FinieDatee, 'indice'>;
   readonly surNote: (note: ArrachageNote | null) => void;
 }
 
@@ -43,8 +44,9 @@ export function PlantationJamaisNotee({ porte, fermeId, aujourdhui, culture, sur
   return (
     <div className="plan-finies-corps plan-arrachage" data-saisie-en-cours={occupe ? 'oui' : undefined}>
       <p>
-        <strong>{culture.libelle}</strong> · {culture.code} : rien ne dit qu’elle a été plantée.
+        <strong>{culture.libelle}</strong> · {culture.code} : {culture.indice === undefined ? 'rien ne dit qu’elle a été plantée.' : 'plantation jamais notée.'}
       </p>
+      {culture.indice !== undefined && <p>{culture.indice.phrase}.</p>}
       <button
         type="button"
         className="plan-modifier"
