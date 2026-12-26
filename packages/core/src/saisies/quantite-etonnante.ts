@@ -93,9 +93,13 @@ export interface ItineraireLu {
 
 const objet = (v: unknown): Readonly<Record<string, unknown>> => (typeof v === 'object' && v !== null ? (v as Readonly<Record<string, unknown>>) : {});
 
-/** Le rendement d'une pérenne : par plant et par an (`perenne.rendementParPlantParAn`). */
+/**
+ * Le rendement d'une pérenne : par plant et par an (`perenne.rendementParPlantParAn`). T168 : sans
+ * paramètres de pérenne, le rendement par plant réglé dans son itinéraire vaut par an.
+ */
 function rendementLu(parametres: unknown): RendementAttendu | null {
-  const r = lireRendement(objet(objet(parametres).perenne).rendementParPlantParAn);
+  const { perenne, rendementAttendu } = objet(parametres);
+  const r = lireRendement(typeof perenne === 'object' && perenne !== null ? objet(perenne).rendementParPlantParAn : rendementAttendu);
   return r?.par === 'plant' ? r : null;
 }
 

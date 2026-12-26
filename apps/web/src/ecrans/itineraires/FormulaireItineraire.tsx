@@ -7,7 +7,7 @@
  * itinéraire qui a des séries à venir demande d'abord « Appliquer aux N séries à venir ? ».
  */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
-import { CATEGORIES_AVEC_PRODUIT, ECRITURES_MAX_PAR_LOT, type DispositionRangs, type FaconDensite, type ModeItineraire, type RepereTravail } from '@planif/core';
+import { CATEGORIES_AVEC_PRODUIT, ECRITURES_MAX_PAR_LOT, type DispositionRangs, type FaconDensite, type ModeItineraire, type RepereTravail, type UniteRecolte } from '@planif/core';
 import {
   apercu,
   CATEGORIES,
@@ -120,6 +120,12 @@ const DISPOSITIONS: readonly { readonly valeur: DispositionRangs; readonly libel
 ];
 /** Au-delà, le schéma n'est plus dessiné (des milliers de points pour rien). */
 const RANGS_SCHEMA_MAX = 24;
+const UNITES: readonly { readonly valeur: UniteRecolte; readonly libelle: string }[] = [
+  { valeur: 'kg', libelle: 'kg' },
+  { valeur: 'botte', libelle: 'bottes' },
+  { valeur: 'piece', libelle: 'pièces' },
+  { valeur: 'barquette', libelle: 'barquettes' },
+];
 const ETAPES: readonly { readonly cle: 'semisPepiniere' | 'miseEnPlace' | 'debutRecolte' | 'finRecolte'; readonly libelle: string }[] = [
   { cle: 'semisPepiniere', libelle: 'Semis' },
   { cle: 'miseEnPlace', libelle: 'Mise en place' },
@@ -579,6 +585,9 @@ export function FormulaireItineraire({ depart, especes, types, largeurPlancheCm,
   const ecartEquivalent = ecarts === null ? null : texteEcartEquivalent(ecarts);
   const avertissementEcart = ecarts === null ? null : texteAvertissementEcart(ecarts);
 
+  /** T168 : une pérenne se compte par plant et par an (une plantation n'a pas de mètres à elle). */
+  const perenne = especes.find((e) => e.id === (especeImposee ?? saisie.especeId))?.perenne === true;
+
   const calcul = useMemo(() => apercu(saisie, base.periodeUsage, aujourdhui), [saisie, base, aujourdhui]);
 
   /** La ligne à écrire, validée par le cœur ; ou ce qui manque. */
@@ -586,7 +595,7 @@ export function FormulaireItineraire({ depart, especes, types, largeurPlancheCm,
     if (lectureSeule) return null;
     if (saisie.nom.trim() === '') return { ok: false as const, message: 'Donne un nom à l’itinéraire.' };
     if (saisie.especeId === '') return { ok: false as const, message: 'Choisis la culture.' };
-    const p = parametresDe(base, saisie);
+    const p = parametresDe(base, perenne ? { ...saisie, rendementPar: 'plant' } : saisie);
     if (!p.ok) return p;
     const ligne: Ligne = {
       id,
@@ -598,7 +607,7 @@ export function FormulaireItineraire({ depart, especes, types, largeurPlancheCm,
       parametres: JSON.stringify(p.valeur),
     };
     return ligneValidee(ligne, types);
-  }, [lectureSeule, saisie, base, id, ctx.fermeId, origine, especeImposee, types]);
+  }, [lectureSeule, saisie, base, id, ctx.fermeId, origine, especeImposee, types, perenne]);
 
   function changer(f: (s: Saisie) => Saisie): void {
     setErreur(null);
@@ -1005,6 +1014,55 @@ export function FormulaireItineraire({ depart, especes, types, largeurPlancheCm,
                 {avertissementEcart}
               </p>
             )}
+          </section>
+
+          <section className="itin-carte">
+            <span className="itin-etiquette itin-titre-carte">Récolte attendue</span>
+            <div className="itin-grille">
+              <Champ
+                libelle="Rendement attendu"
+                valeur={saisie.rendement}
+                desactive={lectureSeule}
+                mode="decimal"
+                surChanger={(v) => {
+                  changer((s) => ({ ...s, rendement: v }));
+                }}
+              />
+              <Liste
+                libelle="Unité de récolte"
+                valeur={saisie.rendementUnite}
+                desactive={lectureSeule}
+                surChanger={(v) => {
+                  changer((s) => ({ ...s, rendementUnite: UNITES.find((u) => u.valeur === v)?.valeur ?? 'kg' }));
+                }}
+              >
+                {UNITES.map((u) => (
+                  <option key={u.valeur} value={u.valeur}>
+                    {u.libelle}
+                  </option>
+                ))}
+              </Liste>
+              {!perenne && (
+                <Liste
+                  libelle="Rendement par"
+                  valeur={saisie.rendementPar}
+                  desactive={lectureSeule}
+                  large
+                  surChanger={(v) => {
+                    changer((s) => ({ ...s, rendementPar: v === 'plant' ? 'plant' : 'metre' }));
+                  }}
+                >
+                  <option value="metre">mètre de planche</option>
+                  <option value="plant">plant</option>
+                </Liste>
+              )}
+            </div>
+            <p data-testid="aide-rendement" className="itin-aide">
+              {perenne && 'Par plant et par an. '}
+              {depart.sorte === 'lecture' || depart.sorte === 'adaptation'
+                ? 'Valeur de la bibliothèque : un ordre de grandeur, à ajuster chez toi.'
+                : 'Vide : « rendement à renseigner ». Les séries déjà prévues gardent le leur, sauf si tu les mets à jour.'}
+            </p>
           </section>
 
           <section aria-labelledby={idTravaux} className="itin-carte">
