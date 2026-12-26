@@ -2,6 +2,18 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 (soir) — Pause : crédits presque épuisés
+
+- **Fait** : T185 fusionné ; T183b terminé. Aucun nouveau ticket lancé.
+- **Décidé** : T180 en pause. Cause trouvée (CI, run 51992996255) : l'animation envoie des images plus vite que la carte graphique ne les dessine, 277 ms de retard au clic. Début de correction sur `ticket/T180-filtres-3d-a-coup` (bbe83db6), **non vérifié, ne pas fusionner** : une seule image en vol. Retirer `e2e/zz-file.e2e.ts` à la reprise. Reste aussi « la remontée va au bout » (`vue-3d-allee.e2e.ts:238`, run 51973766861).
+- **Bloquant** : aucune sauvegarde de production (étape 10 de `docs/mise-en-ligne.md`). À la reprise : T180, T188, T183c, T187, T181. L'écran Planches (T164) est dans une autre session.
+
+## 2026-12-26 — Dicter une récolte : la ligne suit votre phrase (T183b)
+
+- **Fait** : « 3 kilos de tomates » s'écrit enfin en un tap, sans dire où, quand les tomates ne sont qu'à un endroit. Si l'assistant comprend de travers (autre planche, autre culture, 30 au lieu de 3), la ligne suit ce que vous avez dit et l'annonce. Le délai avant récolte se juge sur les planches réellement écrites.
+- **Décidé** : un mot pas compris (« environ », « une douzaine », « jeté », des caisses) ne coche rien : un bouton s'il n'y a qu'un choix, sinon une liste. Une fourchette (« dix douze kilos ») se demande. Si seule la quantité diffère, « 9 kg » et « 90 kg » se proposent, sans rien choisir à votre place. Asperges, fraises et kiwis gardent leur règle : une réponse fausse y bloque encore.
+- **Bloquant** : rien. Reste T183c (critique) : planter, semer et les gestes de serre. À essayer à la vraie voix.
+
 ## 2026-12-26 (soir) — Jamais deux sessions sur le même ticket
 
 - **Fait** : `scripts/ticket.sh`. Avant de commencer un ticket, une session vérifie que personne ne l'a commencé et le note pour les autres ; à l'ouverture, chaque session en ligne affiche les tickets en cours. Rien ne change dans l'appli.
