@@ -1,6 +1,6 @@
 /** T168 — récolte attendue d'une série : rendement × mètres ou × plants, d'après son instantané. Jamais zéro ni une valeur inventée. */
 import { describe, expect, it } from 'vitest';
-import { attenduDeSerie, enEnviron, recolteAttendue } from './recolte-attendue.ts';
+import { attenduDeSerie, enEnviron, recolteAttendue, recolteSurPrevu } from './recolte-attendue.ts';
 import { quantiteEtonnante, rendementPerenne } from '../saisies/quantite-etonnante.ts';
 
 const parMetre = (quantite: number) => ({ par: 'metre' as const, quantite, unite: 'kg' as const });
@@ -81,5 +81,21 @@ describe('pérenne : le rendement réglé dans l’itinéraire', () => {
   it('un rendement au mètre ne vaut pas pour une plantation ; deux qui divergent : aucun', () => {
     expect(rendementPerenne([itineraire(instantane(parMetre(3)))], null)).toBeNull();
     expect(rendementPerenne([itineraire(instantane(parPlant(3))), itineraire(instantane(parPlant(4)))], null)).toBeNull();
+  });
+});
+
+describe('récolté sur prévu', () => {
+  const kg = (quantite: number) => ({ quantite, unite: 'kg' as const });
+  const bottes = (quantite: number) => ({ quantite, unite: 'botte' as const });
+  it('« 580 kg sur environ 450 kg » : deux séries prévues, les récoltes additionnées en centièmes', () => {
+    expect(recolteSurPrevu([kg(500), kg(79.9), kg(0.1)], [kg(200), kg(250)])).toEqual(['580 kg sur environ 450 kg']);
+  });
+  it('unités différentes jamais additionnées', () => {
+    expect(recolteSurPrevu([kg(100), bottes(12)], [kg(90)])).toEqual(['100 kg sur environ 90 kg', '12 bottes']);
+    expect(recolteSurPrevu([bottes(12)], [kg(90)])).toEqual(['rien de noté sur environ 90 kg', '12 bottes']);
+  });
+  it('sans prévu : le récolté seul ; rien de rien : aucune ligne', () => {
+    expect(recolteSurPrevu([kg(12)], [])).toEqual(['12 kg']);
+    expect(recolteSurPrevu([], [])).toEqual([]);
   });
 });
