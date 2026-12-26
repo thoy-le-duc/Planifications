@@ -62,8 +62,14 @@ test('un rang oublié bloque ; toute la plantation s’annonce avec ses 8 rangs 
   await noter();
   plantes = 8;
   await dicter('arraché le rang 1 d’asperges', [{ type: 'arracher', espece: 'asperges', temps: 'passe' }]);
-  await expect(page.getByTestId('a-verifier')).toContainText('la phrase dit A-01, la ligne arrache A-01, A-02');
+  // Rien de coché : on touche le rang, puis « Valider ».
+  await expect(ligne).toContainText('La phrase dit A-01');
   await expect(valider).toBeDisabled();
+  await expect(ligne.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await capture(page, 'a-toucher');
+  await ligne.getByRole('checkbox', { name: 'Asperges A-01' }).check();
+  await expect(ligne).toContainText('7 autres restent');
+  await expect(valider).toBeEnabled();
   await page.getByRole('button', { name: 'Abandonner' }).click();
 
   await dicter('ce matin j’ai arraché les asperges', [{ type: 'arracher', espece: 'asperges', decalageJours: 0, temps: 'passe' }]);

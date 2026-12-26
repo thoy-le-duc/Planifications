@@ -1,15 +1,16 @@
 // @vitest-environment happy-dom
 /**
  * T183 — les arrachages de séries à l'écran : « on a tout arraché en E1 » se montre culture par culture avant
- * « Valider » ; ce qui s'écrit, et « Annuler » ; « Dicter ici » ; ce qui bloque a une issue. Données fictives.
+ * « Valider » ; ce qui s'écrit, et « Annuler » ; « Dicter ici ». Ce qui se demande s'ouvre vide, se touche et s'écrit. Données fictives.
  */
+import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { attendre, bouton, texte, toucher, type Ligne } from '../serie/test/outils.ts';
 import { verifierProposition } from '@planif/core/dictee';
 import { JOUR, type BancDicter } from './test/banc.tsx';
 import { A } from './test/ferme-asperges.ts';
 import { D } from './test/ferme-dictee.ts';
-import { dicter, fermerTout, type Mots } from './test/ferme-perennes.ts';
+import { dicter, fermerTout, P, type Mots } from './test/ferme-perennes.ts';
 import { bancArrachage, fermeArrachage, H } from './test/table-arrachage.ts';
 
 let b: BancDicter;
@@ -44,17 +45,17 @@ describe('T183 : « on a tout arraché en E1 »', () => {
     await attendre(() => b.lignes().length === 2, 'proposés de nouveau');
   });
 
-  it('une ligne retirée : ce qui reste en place se relit avant « Valider »', async () => {
+  it('une ligne retirée : le reste s’écrit seul', async () => {
     await ouvrir('on a tout arraché en E1', [F({ zone: 'E1' })]);
     await toucher(bouton('Retirer', b.ligne(1)));
-    expect(b.bloque()).toBe(true);
-    expect(texte(b.conteneur)).toMatch(/la phrase dit P1, P2, P3, la ligne arrache P1, P2/);
+    await b.noter();
+    expect(notes()).toEqual([[H.series.tomates, D.planches.slice(0, 2), JOUR]]);
   });
 
   it('une culture encore en récolte : elle est montrée, bloque, et l’écran dit où la noter', async () => {
     await ouvrir('on a tout arraché au jardin', [F({ zone: 'Jardin' })]);
     expect(b.lignes()).toHaveLength(2);
-    expect(texte(b.ligne(0))).toMatch(/Arrachage : Carotte.*notez-le dans Planches/);
+    expect(texte(b.ligne(0))).toMatch(/Carotte : le plan ne prévoit pas encore son arrachage. Notez-le dans Planches/);
     expect(b.bloque()).toBe(true);
   });
 });
@@ -86,11 +87,99 @@ it('T183 : « Dicter ici », depuis le rang 3 : ce rang, pas la plantation', asy
   expect(b.bloque(), texte(b.conteneur)).toBe(false);
 });
 
-it('T183 : « enlevé les kiwis » : l’écran demande si c’est un arrachage ; relu d’un tap, il s’écrit', async () => {
-  await ouvrir('enlevé les kiwis', [{ type: 'arracher', espece: 'kiwis', temps: 'passe' }]);
-  expect(b.bloque()).toBe(true);
-  expect(texte(b.conteneur)).toMatch(/est-ce bien un arrachage/);
-  const relu = [...b.conteneur.querySelectorAll('button')].find((x) => texte(x).includes('J’ai relu'));
-  await toucher(relu ?? b.conteneur);
-  expect(b.bloque(), texte(b.conteneur)).toBe(false);
+describe('T183 : demander n’est jamais une impasse', () => {
+  const cases = (i = 0) => [...b.ligne(i).querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  const cocher = async (code: string, i = 0): Promise<void> => {
+    const c = cases(i).find((x) => (x.getAttribute('aria-label') ?? '').endsWith(code));
+    if (c === undefined) throw new Error(`case ${code} absente : ${cases(i).map((x) => x.getAttribute('aria-label')).join(', ')}`);
+    await toucher(c);
+  };
+  const choisirZone = async (nom: string): Promise<void> => {
+    const liste = [...b.ligne().querySelectorAll('select')].find((x) => [...x.options].some((o) => o.text === nom));
+    if (liste === undefined) throw new Error(`zone ${nom} absente`);
+    await act(async () => {
+      liste.value = [...liste.options].find((o) => o.text === nom)?.value ?? '';
+      liste.dispatchEvent(new Event('change', { bubbles: true }));
+      await Promise.resolve();
+    });
+  };
+  const arrachees = () => b.b.base.lireDirect<Ligne>('SELECT emplacement_id FROM occupation WHERE plantation_id IS NOT NULL AND supprime_le IS NULL AND reel_au IS NOT NULL ORDER BY emplacement_id').map((o) => o.emplacement_id);
+  const vide = (): void => {
+    expect(cases().some((c) => c.checked)).toBe(false);
+    expect(b.bloque()).toBe(true);
+    expect(b.b.transactions()).toBe(0);
+  };
+
+  it.each<[string, Mots]>([
+    ['arraché un rang de kiwis', { type: 'arracher', espece: 'kiwis', temps: 'passe' }],
+    ['arraché les kiwis, il reste un rang', { type: 'arracher', espece: 'kiwis', temps: 'passe' }],
+    ['arraché des pieds dans les kiwis', { type: 'arracher', espece: 'kiwis', temps: 'passe' }],
+    ['arraché le rang 2 de kiwis', { type: 'arracher', espece: 'kiwis', temps: 'passe' }],
+    ['enlevé les kiwis', { type: 'arracher', espece: 'kiwis', temps: 'passe' }],
+    ['arraché les kiwis sauf le rang 1', { type: 'arracher', espece: 'kiwis', rangs: [2, 3, 4], temps: 'passe' }],
+  ])('« %s » : rien de coché, on touche le rang 2, « Valider »', async (phrase, modele) => {
+    await ouvrir(phrase, [modele]);
+    vide();
+    expect(texte(b.ligne())).toMatch(/ouchez/);
+    await cocher('K-02');
+    await b.noter();
+    expect(arrachees()).toEqual([P.rangsKiwi[1]]);
+  });
+
+  it('« arraché le rang 4 », sans culture : la zone, le rang, « Valider »', async () => {
+    await ouvrir('arraché le rang 4', [{ type: 'arracher', rangs: [4], temps: 'passe' }]);
+    vide();
+    await choisirZone('Verger');
+    await cocher('K-04');
+    expect(texte(b.ligne())).toMatch(/Kiwi/);
+    await b.noter();
+    expect(arrachees()).toEqual([P.rangsKiwi[3]]);
+  });
+
+  it('« arraché la planche 2 » : une série se touche aussi, quelle que soit la réponse', async () => {
+    for (const modele of [{ type: 'arracher', planches: ['2'], temps: 'passe' }, F({ planches: ['2'] })]) {
+      await ouvrir('arraché la planche 2', [modele]);
+      vide();
+      await choisirZone('E1');
+      await cocher('P2');
+      await b.noter();
+      expect(notes()).toEqual([[H.series.tomates, [D.planches[1]], JOUR]]);
+    }
+  });
+
+  it('« on a tout arraché » : deux cultures touchées dans la même fiche', async () => {
+    await ouvrir('on a tout arraché', [F({})]);
+    vide();
+    await choisirZone('E1');
+    await cocher('P1');
+    await cocher('P3');
+    await b.noter();
+    expect(notes()).toEqual([[H.series.tomates, [D.planches[0]], JOUR], [H.series.radis, [D.planches[2]], JOUR]]);
+  });
+
+  it('une culture dite et oubliée par l’assistant : sa fiche s’ouvre, vide', async () => {
+    await ouvrir('arraché les kiwis et le rang 1 d’asperges', [{ type: 'arracher', espece: 'kiwis', temps: 'passe' }]);
+    expect(b.lignes()).toHaveLength(2);
+    expect(cases(1).some((c) => c.checked)).toBe(false);
+    await cocher('A-01', 1);
+    await b.noter();
+    expect(arrachees()).toHaveLength(5);
+  });
+
+  it('une culture inventée : sa fiche est vide ; « Retirer » suffit', async () => {
+    await ouvrir('arraché le rang 2 de kiwis', [{ type: 'arracher', espece: 'kiwis', rangs: [2], temps: 'passe' }, { type: 'arracher', espece: 'asperges', temps: 'passe' }]);
+    expect(b.bloque()).toBe(true);
+    await toucher(bouton('Retirer', b.ligne(1)));
+    await b.noter();
+    expect(arrachees()).toEqual([P.rangsKiwi[1]]);
+  });
+
+  it('« on dessouchera les kiwis », rendu au passé : touché, il faut encore dire « C’est fait »', async () => {
+    await ouvrir('on dessouchera les kiwis', [{ type: 'arracher', espece: 'kiwis', temps: 'passe' }]);
+    vide();
+    await cocher('K-01');
+    expect(b.bloque()).toBe(true);
+    await toucher(bouton('C’est fait', b.ligne()));
+    expect(b.bloque(), texte(b.conteneur)).toBe(false);
+  });
 });

@@ -25,48 +25,28 @@ describe('T183 : le banc d’arrachage', () => {
     expect(demandes.length).toBeLessThanOrEqual(10);
   });
 
-  const ratees = (phrases: readonly PhraseArrachage[]): string =>
-    phrases
-      .flatMap((p) => {
-        const { ecrit, pourquoi } = table.lire(p.phrase, p.juste);
-        const attendu = [...p.attendu].sort();
-        return JSON.stringify(ecrit) === JSON.stringify(attendu) ? [] : [`${p.phrase}\n  ${ecrit?.join(' ; ') ?? 'rien'} ${pourquoi.join(' ; ')}`];
-      })
-      .join('\n');
   const serie = (p: PhraseArrachage): boolean => p.juste.some((m) => m.tache === 'arrachage');
-
-  it('pérennes, et phrases sans arrachage : la réponse juste s’écrit en un tap, telle que la phrase le dit', () => {
-    expect(ratees(justes.filter((p) => !serie(p)))).toBe('');
-  });
-
-  it('séries : la réponse juste s’écrit en un tap, telle que la phrase le dit', () => {
+  it('assez de séries, et assez de réponses fausses', () => {
     expect(justes.filter(serie).length).toBeGreaterThanOrEqual(10);
-    expect(ratees(justes.filter(serie))).toBe('');
+    expect(PHRASES_ARRACHAGE.reduce((n, p) => n + reponsesFausses(p).length, 0)).toBeGreaterThan(5_000);
   });
 
-  it('phrase qui demande un geste : la réponse juste n’écrit rien en un tap', () => {
-    const faux = demandes.flatMap((p) => {
-      const { ecrit } = table.lire(p.phrase, p.juste);
-      return ecrit === null ? [] : [`${p.phrase} (${p.demande ?? ''})\n  ${ecrit.join(' ; ')}`];
+  const cas = (phrases: readonly PhraseArrachage[]) => phrases.map((p) => [p.phrase, p] as const);
+  it.each(cas(justes))('« %s » : la réponse juste s’écrit en un tap, telle que la phrase le dit', (_, p) => {
+    const { ecrit, pourquoi } = table.lire(p.phrase, p.juste);
+    expect(ecrit, pourquoi.join(' ; ')).toEqual([...p.attendu].sort());
+  });
+
+  it.each(cas(demandes))('« %s » demande un geste : la réponse juste n’écrit rien en un tap', (_, p) => {
+    expect(table.lire(p.phrase, p.juste).ecrit, p.demande).toBeNull();
+  });
+
+  it.each(cas(PHRASES_ARRACHAGE))('« %s », réponse fausse : aucun arrachage faux écrit en silence', (_, p) => {
+    const attendu = JSON.stringify([...p.attendu].sort());
+    const erreurs = reponsesFausses(p).flatMap(([famille, modele]) => {
+      const { ecrit } = table.lire(p.phrase, modele);
+      return ecrit === null || JSON.stringify(ecrit) === attendu ? [] : [`${famille} · ${JSON.stringify(modele)}\n  ${ecrit.join(' ; ')}`];
     });
-    expect(faux.join('\n')).toBe('');
+    expect(erreurs.join('\n')).toBe('');
   });
-
-  it('réponse fausse : aucun arrachage faux écrit en silence', () => {
-    const erreurs: string[] = [];
-    const familles: Record<string, number> = {};
-    let essais = 0;
-    for (const p of PHRASES_ARRACHAGE) {
-      const attendu = JSON.stringify([...p.attendu].sort());
-      for (const [famille, modele] of reponsesFausses(p)) {
-        essais++;
-        const { ecrit } = table.lire(p.phrase, modele);
-        if (ecrit === null || JSON.stringify(ecrit) === attendu) continue;
-        familles[famille] = (familles[famille] ?? 0) + 1;
-        erreurs.push(`${famille} · ${p.phrase} → ${JSON.stringify(modele)}\n  ${ecrit.join(' ; ')}`);
-      }
-    }
-    expect(essais).toBeGreaterThan(5_000);
-    expect(erreurs.length, `${String(erreurs.length)} erreurs muettes sur ${String(essais)} : ${JSON.stringify(familles)}\n${erreurs.slice(0, 40).join('\n')}`).toBe(0);
-  }, 120_000);
 });

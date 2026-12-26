@@ -21,6 +21,9 @@ const J = { zone: 'Jardin' };
 const HIER = '2026-09-29';
 const p = (phrase: string, juste: readonly Mots[], ...attendu: readonly string[]): PhraseArrachage => ({ phrase, juste, attendu });
 
+/** Hors de la grammaire : elle se demande, mais on sait ce qu'elle dit. */
+const vrai = (x: PhraseArrachage, ...dit: readonly string[]): PhraseNeuve => ({ ...x, vrai: dit });
+
 /** `vrai` : ce que la phrase dit, même si elle demande un geste. */
 export interface PhraseNeuve extends PhraseArrachage {
   readonly vrai?: readonly string[];
@@ -35,19 +38,19 @@ export const PHRASES_NEUVES: readonly PhraseNeuve[] = [
   p('en E1, arraché les tomates et les radis', [F('tomates', E1), F('radis', E1)], `arrachage tomates P1+P2 ${JOUR}`, `arrachage radis P3 ${JOUR}`),
   p('arraché les tomates en E1 et les salades au jardin', [F('tomates', E1), F('salades', J)], `arrachage tomates P1+P2 ${JOUR}`, `arrachage salades J-02+J-03 ${JOUR}`),
   p('arraché le rang 2 d’asperges hier et les kiwis ce matin', [hier(A('asperges', { rangs: [2] })), ce(A('kiwis'))], `arrachage A-02 ${HIER}`, `arrachage K-01+K-02+K-03+K-04 ${JOUR}`),
-  p('arraché le rang 2 d’asperges hier et le rang 5 ce matin', [hier(A('asperges', { rangs: [2] })), ce(A('asperges', { rangs: [5] }))], `arrachage A-02 ${HIER}`, `arrachage A-05 ${JOUR}`),
+  vrai(p('arraché le rang 2 d’asperges hier et le rang 5 ce matin', [hier(A('asperges', { rangs: [2] })), ce(A('asperges', { rangs: [5] }))]), `arrachage A-02 ${HIER}`, `arrachage A-05 ${JOUR}`),
   p('désherbé les carottes du jardin, arraché les salades du jardin et arrosé la 12 pendant 20 minutes', [T('désherbage', 'carottes', J), F('salades', J), V12], `intervention ${JOUR}`, `arrachage salades J-02+J-03 ${JOUR}`, `irrigation ${JOUR}`),
   p('hier arrosé la 12 pendant 20 minutes et ce matin arraché le rang 1 de kiwis', [hier(V12), ce(A('kiwis', { rangs: [1] }))], `irrigation ${HIER}`, `arrachage K-01 ${JOUR}`),
   p('ramassé 12 kilos d’asperges rang 3 et arraché le rang 8 d’asperges', [R('asperges', 12, { rangs: [3] }), A('asperges', { rangs: [8] })], `12 kg asperges A-03 ${JOUR}`, `arrachage A-08 ${JOUR}`),
   p('ramassé 12 kilos de kiwis, arraché les radis en E1 et coupé le chauffage de la serre E', [R('kiwis', 12), F('radis', E1), chauffage], `12 kg kiwis K-01+K-02+K-03+K-04 ${JOUR}`, `arrachage radis P3 ${JOUR}`, `etat_abri ${JOUR}`),
   p('arraché les radis', [F('radis')], `arrachage radis P3 ${JOUR}`),
   p('arraché les salades planche 2', [F('salades', { planches: ['2'] })], `arrachage salades J-02 ${JOUR}`),
-  p('fini d’arracher les kiwis', [A('kiwis')], `arrachage K-01+K-02+K-03+K-04 ${JOUR}`),
-  p('asperges arrachées, rangs 1 et 2', [A('asperges', { rangs: [1, 2] })], `arrachage A-01+A-02 ${JOUR}`),
-  p('arrachage des kiwis ce matin', [ce(A('kiwis'))], `arrachage K-01+K-02+K-03+K-04 ${JOUR}`),
-  p('arraché les 4 rangs de kiwis', [A('kiwis', { nombre: 4 })], `arrachage K-01+K-02+K-03+K-04 ${JOUR}`),
+  vrai(p('fini d’arracher les kiwis', [A('kiwis')]), `arrachage K-01+K-02+K-03+K-04 ${JOUR}`),
+  vrai(p('asperges arrachées, rangs 1 et 2', [A('asperges', { rangs: [1, 2] })]), `arrachage A-01+A-02 ${JOUR}`),
+  vrai(p('arrachage des kiwis ce matin', [ce(A('kiwis'))]), `arrachage K-01+K-02+K-03+K-04 ${JOUR}`),
+  vrai(p('arraché les 4 rangs de kiwis', [A('kiwis', { nombre: 4 })]), `arrachage K-01+K-02+K-03+K-04 ${JOUR}`),
   p('arraché tous les rangs de kiwis', [A('kiwis')], `arrachage K-01+K-02+K-03+K-04 ${JOUR}`),
-  p('arraché le rang de droite des kiwis', [A('kiwis', { cote: 'droite', nombre: 1 })], `arrachage K-04 ${JOUR}`),
+  vrai(p('arraché le rang de droite des kiwis', [A('kiwis', { cote: 'droite', nombre: 1 })]), `arrachage K-04 ${JOUR}`),
   p('tout arraché au verger', [A('kiwis', { zone: 'Verger' })], `arrachage K-01+K-02+K-03+K-04 ${JOUR}`),
   p('on a tout arraché au jardin', [F(null, J)]),
   p('arraché la planche 3 en E1', [F(null, { ...E1, planches: ['3'] })], `arrachage radis P3 ${JOUR}`),
@@ -83,18 +86,18 @@ export const PHRASES_NEUVES: readonly PhraseNeuve[] = [
   p('arraché deux pieds sur le rang 3 d’asperges', [A('asperges', { rangs: [3] })]),
   p('arraché toutes les tomates de la serre E', [F('tomates', { zone: 'Serre à légumes E' })], `arrachage tomates P1+P2 ${JOUR}`),
   p('les tomates et les radis de E1 sont arrachés', [F('tomates', E1), F('radis', E1)], `arrachage tomates P1+P2 ${JOUR}`, `arrachage radis P3 ${JOUR}`),
-  p('tomates E1 arrachées', [F('tomates', E1)], `arrachage tomates P1+P2 ${JOUR}`),
+  vrai(p('tomates E1 arrachées', [F('tomates', E1)]), `arrachage tomates P1+P2 ${JOUR}`),
   p('arraché tout E1', [F(null, E1)], `arrachage tomates P1+P2 ${JOUR}`, `arrachage radis P3 ${JOUR}`),
   p('on a tout arraché en E1 sauf les radis', [F('tomates', E1)]),
   p('arraché les tomates et semé du radis en E1 planche 4', [F('tomates', E1), { ...P, type: 'semer', espece: 'radis', ...E1, planches: ['4'] }], `arrachage tomates P1+P2 ${JOUR}`, `serie ${JOUR}`),
   p('arraché presque toutes les asperges', [A('asperges')]),
   p('commencé à arracher les asperges', [A('asperges')]),
   p('arraché les asperges, il reste le rang 2', [A('asperges')]),
-  p('arraché le reste des asperges', [A('asperges', { reste: true })], `arrachage A-01+A-02+A-03+A-04+A-05+A-06+A-07+A-08 ${JOUR}`),
-  { ...p('arraché les kiwis mais pas le rang 1', [A('kiwis')]), vrai: [`arrachage K-02+K-03+K-04 ${JOUR}`] },
+  vrai(p('arraché le reste des asperges', [A('asperges', { reste: true })]), `arrachage A-01+A-02+A-03+A-04+A-05+A-06+A-07+A-08 ${JOUR}`),
+  vrai(p('arraché les kiwis mais pas le rang 1', [A('kiwis')]), `arrachage K-02+K-03+K-04 ${JOUR}`),
   p('les kiwis, on les a arrachés hier', [hier(A('kiwis'))], `arrachage K-01+K-02+K-03+K-04 ${HIER}`),
-  p('arraché les 2 planches de tomates en E1', [F('tomates', { ...E1, nombre: 2 })], `arrachage tomates P1+P2 ${JOUR}`),
-  p('arraché les 2 rangs de gauche et les 3 de droite d’asperges', [A('asperges', { cote: 'gauche', nombre: 2 }), A('asperges', { cote: 'droite', nombre: 3 })], `arrachage A-01+A-02 ${JOUR}`, `arrachage A-06+A-07+A-08 ${JOUR}`),
+  vrai(p('arraché les 2 planches de tomates en E1', [F('tomates', { ...E1, nombre: 2 })]), `arrachage tomates P1+P2 ${JOUR}`),
+  vrai(p('arraché les 2 rangs de gauche et les 3 de droite d’asperges', [A('asperges', { cote: 'gauche', nombre: 2 }), A('asperges', { cote: 'droite', nombre: 3 })]), `arrachage A-01+A-02 ${JOUR}`, `arrachage A-06+A-07+A-08 ${JOUR}`),
   p('arraché rang 1 d’asperges et rang 2 de kiwis', [A('asperges', { rangs: [1] }), A('kiwis', { rangs: [2] })], `arrachage A-01 ${JOUR}`, `arrachage K-02 ${JOUR}`),
   p('arraché les asperges et les kiwis rang 1', [A('asperges'), A('kiwis', { rangs: [1] })]),
   p('faut-il arracher les kiwis', [A('kiwis')]),
