@@ -413,14 +413,20 @@ function* reseauDe(lignes: readonly LigneVoie[], e: EntreeCirculation): Generato
   const bouts = segments.map(({ a, b }, i): readonly [Bout, Bout] => [{ n: noeuds.ajouter(a.x, a.z, i, 0), joint: false }, { n: noeuds.ajouter(b.x, b.z, i, 1), joint: false }]);
   /** Les bouts du segment `j` posés sur le segment `i` (jonction en T, ou bout à bout) s'y raccordent. */
   const poserBouts = (i: number, j: number): void => {
-    const { a, b } = el(segments, i);
-    const { a: c, b: d } = el(segments, j);
+    const si = segments[i];
+    const sj = segments[j];
+    if (si === undefined || sj === undefined) return;
+    const { a, b } = si;
+    const { a: c, b: d } = sj;
     const [rx, rz] = [b.x - a.x, b.z - a.z];
     const l2 = rx * rx + rz * rz;
     for (let k = 0; k < 2; k += 1) {
       const p = k === 0 ? c : d;
       const t = Math.min(1, Math.max(0, ((p.x - a.x) * rx + (p.z - a.z) * rz) / l2));
-      if (Math.hypot(p.x - a.x - rx * t, p.z - a.z - rz * t) > TOLERANCE_NOEUD_M) continue;
+      const ex = p.x - a.x - rx * t;
+      const ez = p.z - a.z - rz * t;
+      // Un seul écart trop grand suffit : la racine (chère) n'est calculée que de près.
+      if (Math.abs(ex) > TOLERANCE_NOEUD_M || Math.abs(ez) > TOLERANCE_NOEUD_M || Math.hypot(ex, ez) > TOLERANCE_NOEUD_M) continue;
       noeuds.ajouter(p.x, p.z, j, k, i, t);
       (k === 0 ? el(bouts, j)[0] : el(bouts, j)[1]).joint = true;
       parent[racine(i)] = racine(j);
@@ -428,8 +434,11 @@ function* reseauDe(lignes: readonly LigneVoie[], e: EntreeCirculation): Generato
   };
   /** Deux segments qui se croisent franchement partagent un nœud. */
   const croiser = (i: number, j: number): void => {
-    const { a, b } = el(segments, i);
-    const { a: c, b: d } = el(segments, j);
+    const si = segments[i];
+    const sj = segments[j];
+    if (si === undefined || sj === undefined) return;
+    const { a, b } = si;
+    const { a: c, b: d } = sj;
     const [rx, rz, sx, sz] = [b.x - a.x, b.z - a.z, d.x - c.x, d.z - c.z];
     const den = rx * sz - rz * sx;
     if (Math.abs(den) < 1e-9) return;
@@ -446,8 +455,8 @@ function* reseauDe(lignes: readonly LigneVoie[], e: EntreeCirculation): Generato
   for (const [k, p] of boites.entries()) {
     if (k % 64 === 63) yield;
     for (let m = k + 1; m < boites.length; m += 1) {
-      const q = el(boites, m);
-      if (q.x0 > p.x1) break;
+      const q = boites[m];
+      if (q === undefined || q.x0 > p.x1) break;
       if (q.z0 > p.z1 || q.z1 < p.z0) continue;
       poserBouts(p.i, q.i);
       poserBouts(q.i, p.i);
@@ -484,9 +493,10 @@ function grapheDe(reseau: Reseau): Graphe {
     if (el(seg2, n) >= 0) el(chaines, el(seg2, n)).push(n);
   }
   const [rang1, rang2] = [new Int32Array(seg1.length), new Int32Array(seg1.length)];
+  const t = new Float64Array(seg1.length);
   chaines.forEach((chaine, i) => {
-    const t = (n: number): number => (seg1[n] === i ? (t1[n] ?? 0) : (t2[n] ?? 0));
-    chaine.sort((p, q) => t(p) - t(q));
+    for (const n of chaine) t[n] = (seg1[n] === i ? t1[n] : t2[n]) ?? 0;
+    chaine.sort((p, q) => (t[p] ?? 0) - (t[q] ?? 0));
     for (let k = 0; k < chaine.length; k += 1) {
       const n = el(chaine, k);
       if (seg1[n] === i) rang1[n] = k;
@@ -496,6 +506,12 @@ function grapheDe(reseau: Reseau): Graphe {
   return { reseau, chaines, rang1, rang2 };
 }
 
+/**
+ * T177 : le tas et la recherche lisent leurs nombres par `nb`, non par `el` : appelé sur des tableaux de toutes sortes, `el` coûte à
+ * la machine virtuelle. Les indices y sont bornés par la boucle qui les fait.
+ */
+const nb = (t: readonly number[], i: number): number => t[i] ?? 0;
+
 /** Un tas binaire : le plus petit poids d'abord. */
 class Tas {
   private readonly noeuds: number[] = [];
@@ -504,9 +520,9 @@ class Tas {
     let i = this.noeuds.length;
     while (i > 0) {
       const haut = (i - 1) >> 1;
-      if (el(this.poids, haut) <= p) break;
-      this.noeuds[i] = el(this.noeuds, haut);
-      this.poids[i] = el(this.poids, haut);
+      if (nb(this.poids, haut) <= p) break;
+      this.noeuds[i] = nb(this.noeuds, haut);
+      this.poids[i] = nb(this.poids, haut);
       i = haut;
     }
     this.noeuds[i] = n;
@@ -522,10 +538,10 @@ class Tas {
     for (;;) {
       let bas = 2 * i + 1;
       if (bas >= taille) break;
-      if (bas + 1 < taille && el(this.poids, bas + 1) < el(this.poids, bas)) bas += 1;
-      if (el(this.poids, bas) >= p) break;
-      this.noeuds[i] = el(this.noeuds, bas);
-      this.poids[i] = el(this.poids, bas);
+      if (bas + 1 < taille && nb(this.poids, bas + 1) < nb(this.poids, bas)) bas += 1;
+      if (nb(this.poids, bas) >= p) break;
+      this.noeuds[i] = nb(this.noeuds, bas);
+      this.poids[i] = nb(this.poids, bas);
       i = bas;
     }
     this.noeuds[i] = n;
@@ -548,16 +564,16 @@ function plusCourt(g: Graphe, depart: number, arrivee: number): Etape[] | null {
   tas.ajouter(depart, 0);
   /** Les voisins de `u` sur un segment : le nœud d'avant et celui d'après. */
   const voir = (u: number, segment: number, rang: number): void => {
-    const chaine = el(g.chaines, segment);
+    const chaine = g.chaines[segment] ?? [];
     for (let k = rang - 1; k <= rang + 1; k += 2) {
       const n = chaine[k];
       if (n === undefined || fait[n] === 1) continue;
-      const d = (dist[u] ?? 0) + Math.hypot(el(x, n) - el(x, u), el(z, n) - el(z, u));
+      const d = (dist[u] ?? 0) + Math.hypot(nb(x, n) - nb(x, u), nb(z, n) - nb(z, u));
       if (d >= (dist[n] ?? 0) - 1e-9) continue;
       dist[n] = d;
       depuis[n] = u;
-      voies[n] = el(segments, segment).voie;
-      tas.ajouter(n, d + Math.hypot(el(x, n) - bx, el(z, n) - bz));
+      voies[n] = segments[segment]?.voie ?? 0;
+      tas.ajouter(n, d + Math.hypot(nb(x, n) - bx, nb(z, n) - bz));
     }
   };
   for (let u = tas.retirer(); u !== undefined && u !== arrivee; u = tas.retirer()) {

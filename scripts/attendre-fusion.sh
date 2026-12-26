@@ -10,7 +10,7 @@ tete=$(timeout 50 gh api "repos/$depot/pulls/$pr" --jq '"\(.state) \(.base.ref) 
 git fetch -q origin "$branche"; sha=$(git rev-parse "origin/$branche"); echo "$sha"
 r=""; id=""
 for _ in $(seq 1 60); do
-  id=$(timeout 50 gh api "repos/$depot/actions/runs?head_sha=$sha" --jq '[.workflow_runs[]|select(.name=="CI")][0].id' || true)
+  id=$(timeout 50 gh api "repos/$depot/actions/runs?head_sha=$sha&branch=$branche" --jq '[.workflow_runs[]|select(.name=="CI")][0].id' || true)
   if [ -n "$id" ] && [ "$id" != "null" ]; then
     r=$(timeout 50 gh api "repos/$depot/actions/runs/$id/jobs?per_page=50" --jq '[.jobs[]|select(.name=="CI verte")][0]|"\(.status) \(.conclusion)"' || true)
     case "$r" in completed*) echo "$r"; break ;; esac

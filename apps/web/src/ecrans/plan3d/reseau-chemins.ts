@@ -46,8 +46,8 @@ export function lignesDe(chemins: readonly CheminScene[]): LigneVoie[] {
 export function plusProche(p: PointScene, points: readonly PointScene[]): { readonly d: number; readonly q: PointScene } {
   let [d2, qx, qz] = [Infinity, p.x, p.z];
   for (let i = 0; i + 1 < points.length; i += 1) {
-    const a = el(points, i);
-    const b = el(points, i + 1);
+    const a = points[i] ?? p;
+    const b = points[i + 1] ?? p;
     const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
     const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / l2));
     const x = a.x + (b.x - a.x) * t;
@@ -65,8 +65,18 @@ const RACCORD_M = 3;
 export function raccord(p: PointScene, autres: readonly LigneVoie[]): { readonly d: number; readonly q: PointScene; readonly ligne: LigneVoie } | null {
   let meilleur: { d: number; q: PointScene; ligne: LigneVoie } | null = null;
   for (const ligne of autres) {
+    // T177 : d'abord écarter, sans rien allouer, une ligne dont chaque segment est à plus de `bord` en x ou en z : elle ne peut pas raccorder.
+    const bord = ligne.largeur / 2 + RACCORD_M;
+    const pts = ligne.points;
+    let loin = true;
+    for (let i = 1; loin && i < pts.length; i += 1) {
+      const a = pts[i - 1] ?? p;
+      const b = pts[i] ?? p;
+      loin = (a.x - p.x > bord && b.x - p.x > bord) || (p.x - a.x > bord && p.x - b.x > bord) || (a.z - p.z > bord && b.z - p.z > bord) || (p.z - a.z > bord && p.z - b.z > bord);
+    }
+    if (loin) continue;
     const k = plusProche(p, ligne.points);
-    if (k.d < ligne.largeur / 2 + RACCORD_M && (meilleur === null || k.d < meilleur.d)) meilleur = { ...k, ligne };
+    if (k.d < bord && (meilleur === null || k.d < meilleur.d)) meilleur = { ...k, ligne };
   }
   return meilleur;
 }

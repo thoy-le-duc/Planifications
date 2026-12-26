@@ -171,9 +171,9 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
   // Pas à pied : ouvrir le panneau ne fait pas quitter l'allée (T122c).
   const aCadrer = useRef(false);
   useEffect(() => {
-    // Refermé, quel que soit le chemin (✕, Échap, les mois) : plus rien à cadrer.
-    if (!prevoir) aCadrer.current = false;
-    if (!aCadrer.current || donnees === null) return;
+    // Panneau fermé, quel que soit le chemin (✕, Échap, les mois) : rien à cadrer. On n'efface pas la demande ici (T177) : un
+    // effet en retard d'un rendu d'avant le tap, passé après lui, la perdrait. Seul le bouton la pose, à chaque ouverture.
+    if (!prevoir || !aCadrer.current || donnees === null) return;
     aCadrer.current = false;
     if (toileRef.current?.dataset.aPied !== 'oui' && window.matchMedia('(max-width: 1023px)').matches) cadrer(toutes);
   });
