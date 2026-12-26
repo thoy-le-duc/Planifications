@@ -256,6 +256,23 @@ function placesSurRangs(densite: DensiteEcartement, longueurCm: number): number 
   return versNombre(produit(placesParRang, densite.rangsParPlanche));
 }
 
+/**
+ * T168 — les plants que la densité met sur cette longueur (cm), lue de l'instantané sans confiance.
+ * Null quand elle ne le dit pas : semis à la volée ou au mètre, contenants (des pains, pas des cm).
+ */
+export function plantsEnPlace(parametres: Readonly<Record<string, unknown>>, longueurCm: number): number | null {
+  const densite = parametres.densite as Partial<DensiteEcartement> | null | undefined;
+  if (densite?.facon !== 'ecartement') return null;
+  try {
+    const places = placesSurRangs(densite as DensiteEcartement, longueurCm);
+    const parMotte = parametres.mode === 'plant_maison' && typeof parametres.plantsParMotte === 'number' ? parametres.plantsParMotte : 1;
+    const plants = places * parMotte;
+    return Number.isSafeInteger(plants) && plants > 0 ? plants : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Poids en dixièmes de gramme : ⌈graines × mg pour mille ÷ 100 000⌉. */
 function poidsSemencesDg(graines: number, pmgMg: number): number {
   return diviserArrondiHaut(produit(graines, pmgMg), 100_000n);

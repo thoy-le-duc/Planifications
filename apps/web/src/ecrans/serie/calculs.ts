@@ -71,6 +71,8 @@ export interface ItineraireLu {
   readonly especeId: string;
   readonly varieteId: string | null;
   readonly nom: string;
+  /** T168 : de la bibliothèque commune (ferme_id nul) : son rendement n'est qu'un ordre de grandeur. */
+  readonly commun?: boolean;
   /** L'instantané tel qu'il est rangé (texte JSON) : la série le recopie sans y toucher. */
   readonly parametresTexte: string;
 }

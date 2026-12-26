@@ -4,6 +4,7 @@
  * sans rendement utilisable ni récolte déjà notée, aucune question.
  */
 import type { RendementAttendu, UniteRecolte } from '../domaine/index.ts';
+import { attenduFin, avecUnite, lireRendement, nombreEnClair, UNITE_FINE } from '../planification/recolte-attendue.ts';
 
 /** Valeurs de départ, à ajuster avec Théophane après usage : trop de questions, plus personne ne les lit. */
 export const SEUILS_QUANTITE = {
@@ -37,15 +38,14 @@ export type Etonnement =
   | { readonly sorte: 'record'; readonly plusGrosse: number };
 
 const centiemes = (n: number): number => Math.round(n * 100);
-/** Un rendement peut avoir plus de deux décimales (0,125 kg par plant). */
-const FIN = 10_000;
+/** Un centième de quantité, en unités fines de l'attendu (T168). */
+const FIN = UNITE_FINE / 100;
 
 /** `enPlus` : quantités pas encore écrites qui comptent dans le total (autres lignes d'une même dictée). */
 export function quantiteEtonnante(saisie: QuantiteNotee, ref: ReferenceQuantite, enPlus: readonly QuantiteNotee[] = []): Etonnement | null {
   const memes = ref.recoltes.filter((r) => r.unite === saisie.unite);
   const { rendement } = ref;
-  const taille = rendement?.unite !== saisie.unite ? null : rendement.par === 'metre' ? ref.metres : ref.plants;
-  const attendu = rendement === null || taille === null ? 0 : Math.round(rendement.quantite * FIN) * centiemes(taille);
+  const attendu = rendement?.unite === saisie.unite ? attenduFin(rendement, ref.metres, ref.plants) : 0;
   if (attendu > 0) {
     const avant = [...memes.filter((r) => r.dansLeTotal), ...enPlus.filter((r) => r.unite === saisie.unite)].reduce((s, r) => s + centiemes(r.quantite), 0);
     const total = avant + centiemes(saisie.quantite);
@@ -59,9 +59,6 @@ export function quantiteEtonnante(saisie: QuantiteNotee, ref: ReferenceQuantite,
 
 // ── La question ──────────────────────────────────────────────────────────────────────────────
 
-const UNITES: Readonly<Record<UniteRecolte, readonly [string, string]>> = { kg: ['kg', 'kg'], botte: ['botte', 'bottes'], piece: ['pièce', 'pièces'], barquette: ['barquette', 'barquettes'] };
-const avecUnite = (n: number, unite: UniteRecolte): string => `${String(Math.round(n * 100) / 100).replace('.', ',')} ${UNITES[unite][n >= 2 ? 1 : 0]}`;
-
 /**
  * « de carotte », « d’asperge », « de chou-fleur » : le nom tel qu'il est, au singulier. Le dépôt n'a
  * pas de règle de pluriel pour les noms d'espèce, et un pluriel deviné se trompe vite.
@@ -74,7 +71,7 @@ function deLEspece(espece: string): string {
 /** « 800 kg de carotte sur 30 m : c’est bien ça ? », et pourquoi on le demande. */
 export function questionQuantite(saisie: QuantiteNotee, espece: string, ref: ReferenceQuantite, e: Etonnement): { readonly question: string; readonly detail: string } {
   const plants = ref.plants === null ? null : `${String(ref.plants)} plants`;
-  const metres = ref.metres === null ? null : `${String(Math.round(ref.metres * 100) / 100).replace('.', ',')} m`;
+  const metres = ref.metres === null ? null : `${nombreEnClair(ref.metres)} m`;
   const sur = ref.rendement?.par === 'plant' ? (plants ?? metres) : (metres ?? plants);
   return {
     question: `${avecUnite(saisie.quantite, saisie.unite)} ${deLEspece(espece)}${sur === null ? '' : ` sur ${sur}`} : c’est bien ça ?`,
@@ -96,10 +93,10 @@ export interface ItineraireLu {
 
 const objet = (v: unknown): Readonly<Record<string, unknown>> => (typeof v === 'object' && v !== null ? (v as Readonly<Record<string, unknown>>) : {});
 
+/** Le rendement d'une pérenne : par plant et par an (`perenne.rendementParPlantParAn`). */
 function rendementLu(parametres: unknown): RendementAttendu | null {
-  const { par, quantite, unite } = objet(objet(objet(parametres).perenne).rendementParPlantParAn);
-  if (par !== 'plant' || typeof quantite !== 'number' || !(quantite > 0) || typeof unite !== 'string' || !Object.hasOwn(UNITES, unite)) return null;
-  return { par, quantite, unite: unite as UniteRecolte };
+  const r = lireRendement(objet(objet(parametres).perenne).rendementParPlantParAn);
+  return r?.par === 'plant' ? r : null;
 }
 
 /**

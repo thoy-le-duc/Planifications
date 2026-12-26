@@ -42,7 +42,7 @@ async function ouvrirBatavia(): Promise<void> {
     racine.render(<FormulaireSerie porte={b.porte} fermeId={FERME} depart={{ sorte: 'creation', emplacementId: EMPLACEMENT.t2p01, semaine: '2027-W14' }} surFermer={() => undefined} aujourdhui={() => AUJOURDHUI} maintenant={() => MAINTENANT} />);
     await Promise.resolve();
   });
-  await attendre(() => dialogueOuEchec('Nouvelle série') !== undefined && aChamp('Culture', formulaire()), 'formulaire prêt');
+  await attendre(() => document.querySelector('[role="dialog"]') !== null && aChamp('Culture', formulaire()), 'formulaire prêt');
   await remplir(champ('Culture', formulaire()), 'bat');
   const choix = () => [...formulaire().querySelectorAll<HTMLElement>('[data-testid="choix-culture"]')].find((c) => c.dataset.espece === ESPECE.batavia);
   await attendre(() => choix() !== undefined, 'batavia proposée');
