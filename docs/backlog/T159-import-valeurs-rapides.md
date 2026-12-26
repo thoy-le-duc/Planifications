@@ -8,6 +8,13 @@
 
 ## Critères d'acceptation
 
-- [ ] Essai rouge d'abord, 100 valeurs inconnues, CPU ×4 : liste complète en moins de 1 s, aucune tâche au-delà de la borne actuelle de l'import.
+- [x] Essai rouge d'abord, 100 valeurs inconnues, CPU ×4 : liste complète en moins de 1 s, aucune tâche au-delà de la borne actuelle de l'import.
 - [ ] La liste s'ouvre avec toutes les cultures au premier tap, au clavier et au lecteur d'écran, sur iPhone comme sur Android.
 - [ ] Aucune borne relevée, aucun essai retiré.
+
+## Résultat (26 décembre)
+
+- **Mesure.** 100 cultures inconnues, CPU ×4 : sans les options des cultures, la liste arrive en 0,42 s au lieu de 1 s. Ce sont les 4 300 options qui coûtent, côté navigateur (style, mise en page) plus que côté React : les copier d'un modèle ne gagne presque rien.
+- **Fait.** Les lignes sont dessinées par 10 au lieu de 6 : 0,55 à 0,79 s (médianes) au lieu de 0,88 à 1,10 s. Les listes restent remplies dès leur apparition ; la piste « remplir à l'ouverture » est écartée (peu sûre sur iPhone).
+- **Tâches longues** : médiane le plus souvent à 0, des tâches isolées de 50 à 73 ms avant comme après ; sur une machine chargée, la médiane a dépassé 50 ms (52 à 57 ms) dans quelques séries.
+- **Critère 2, pas vérifié sur appareil** : l'essai montre que chaque liste est complète dès son apparition, se choisit au clavier et expose toutes les cultures à l'accessibilité (Chromium). Ni iPhone (WebKit), ni Android réel, ni VoiceOver ou TalkBack essayés. La liste déroulante elle-même n'a pas changé.
