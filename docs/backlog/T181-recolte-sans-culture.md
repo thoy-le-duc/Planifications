@@ -25,3 +25,5 @@
 - [ ] Récolte annulée ou corrigée entre-temps par un collègue : dit, rien d'écrit deux fois.
 - [ ] Une autre ferme ne voit ni ne change rien.
 - [ ] Aucune migration sans accord ; aucun budget relevé.
+
+**Aussi, repéré sur les captures de T178** : les messages citent le bouton « Culture pérenne », qui s'appelle « Pérenne » au téléphone. Dire le nom affiché.
