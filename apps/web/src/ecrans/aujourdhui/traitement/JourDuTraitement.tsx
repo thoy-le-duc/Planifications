@@ -16,6 +16,8 @@ export function JourDuTraitement({ jour, aujourdhui, surChoisir }: Proprietes) {
   const autre = jour !== aujourdhui && jour !== hier;
   /** Ce que porte le champ pendant la frappe, sinon null : une date vide ou à venir n'est jamais retenue. */
   const [saisi, setSaisi] = useState<string | null>(null);
+  /** Une date à venir tapée : refusée, et c'est dit jusqu'au prochain choix. */
+  const [refus, setRefus] = useState<string | null>(null);
   const bouton = (libelle: string, valeur: string) => (
     <button
       type="button"
@@ -23,6 +25,7 @@ export function JourDuTraitement({ jour, aujourdhui, surChoisir }: Proprietes) {
       aria-pressed={jour === valeur}
       onClick={() => {
         setSaisi(null);
+        setRefus(null);
         surChoisir(valeur);
       }}
     >
@@ -51,6 +54,7 @@ export function JourDuTraitement({ jour, aujourdhui, surChoisir }: Proprietes) {
           onChange={(e) => {
             const v = e.target.value;
             setSaisi(v);
+            setRefus(v > aujourdhui && estDateValide(v) ? v : null);
             if (jourPermis(v, aujourdhui)) surChoisir(v);
           }}
           onBlur={() => {
@@ -58,6 +62,11 @@ export function JourDuTraitement({ jour, aujourdhui, surChoisir }: Proprietes) {
           }}
         />
       </label>
+      {refus !== null && (
+        <p data-testid="jour-refuse" role="alert" className="parc-erreur auj-jour-refus">
+          Le {jourMois(refus)} est à venir : un traitement se note une fois fait.
+        </p>
+      )}
     </div>
   );
 }

@@ -180,6 +180,19 @@ interface ProprietesFormulaire {
   readonly surMessage: (m: string | null) => void;
 }
 
+/** Une culture cochée, et le jour où elle l'a été : ses planches de ce jour-là sont celles qu'on a choisies. */
+interface CultureCochee extends CultureVue {
+  readonly choisieLe: string;
+}
+
+/** Une surface tapée, et les planches cochées à ce moment-là. */
+interface SurfaceTapee {
+  readonly texte: string;
+  readonly planches: string;
+}
+
+const AUCUN: ReadonlySet<string> = new Set();
+
 type ParCulture<T> = Readonly<Record<string, T>>;
 
 const sans = <T,>(r: ParCulture<T>, cle: string): ParCulture<T> => Object.fromEntries(Object.entries(r).filter(([k]) => k !== cle));
@@ -188,26 +201,38 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
   const id = useId();
   const { cultures } = posee;
   /** Les cultures cochées, par `cleDe`, avec toutes les planches vues : un autre jour, elle ou l'une d'elles peut manquer. */
-  const [cochees, setCochees] = useState<ReadonlyMap<string, CultureVue>>(() => new Map([[cleDe(initiale), { culture: initiale, vueLe: jour }]]));
+  const [cochees, setCochees] = useState<ReadonlyMap<string, CultureCochee>>(() => new Map([[cleDe(initiale), { culture: initiale, vueLe: jour, choisieLe: jour }]]));
+  /** Emplacements DÉCOCHÉS, par culture : une planche lue après coup (« Réessayer ») arrive cochée, jamais oubliée. */
+  const [decoches, setDecoches] = useState<ParCulture<ReadonlySet<string>>>({});
+  /** T185 : planches de plus un autre jour que celui du choix, pas encore touchées : décochées, et c'est dit. */
+  const [enPlus, setEnPlus] = useState<ParCulture<ReadonlySet<string>>>({});
   const parCle = useMemo(() => new Map(cultures.map((c) => [cleDe(c), c])), [cultures]);
   const [derniere, setDerniere] = useState(posee);
   if (derniere !== posee) {
     setDerniere(posee);
-    setCochees((avant) => new Map([...avant].map(([cle, vue]) => {
+    const suivantes = new Map(cochees);
+    const plus = new Map<string, ReadonlySet<string>>();
+    for (const [cle, vue] of cochees) {
       const c = parCle.get(cle);
-      if (c === undefined) return [cle, vue];
-      const planches = new Map([...vue.culture.emplacements, ...c.emplacements].map((e) => [e.id, e]));
-      return [cle, { culture: { ...c, emplacements: [...planches.values()] }, vueLe: posee.jour }];
-    })));
+      if (c === undefined) continue;
+      const connues = new Set(vue.culture.emplacements.map((e) => e.id));
+      const nouvelles = c.emplacements.filter((e) => !connues.has(e.id));
+      suivantes.set(cle, { ...vue, culture: { ...c, emplacements: [...new Map([...vue.culture.emplacements, ...c.emplacements].map((e) => [e.id, e])).values()] }, vueLe: posee.jour });
+      if (nouvelles.length > 0 && posee.jour !== vue.choisieLe) plus.set(cle, new Set(nouvelles.map((e) => e.id)));
+    }
+    setCochees(suivantes);
+    if (plus.size > 0) {
+      const ajouter = (avant: ParCulture<ReadonlySet<string>>) => ({ ...avant, ...Object.fromEntries([...plus].map(([cle, ids]) => [cle, new Set([...(avant[cle] ?? AUCUN), ...ids])])) });
+      setDecoches(ajouter);
+      setEnPlus(ajouter);
+    }
   }
-  /** Emplacements DÉCOCHÉS, par culture : une planche lue après coup (« Réessayer ») arrive cochée, jamais oubliée. */
-  const [decoches, setDecoches] = useState<ParCulture<ReadonlySet<string>>>({});
   const [produitId, setProduitId] = useState('');
   /** Le texte du champ ; `jour` ne prend que les dates permises. */
   const [date, setDate] = useState(jour);
   const [dose, setDose] = useState('');
   const [unite, setUnite] = useState(UNITE_PAR_DEFAUT);
-  const [surfacesSaisies, setSurfacesSaisies] = useState<ParCulture<string>>({});
+  const [surfacesSaisies, setSurfacesSaisies] = useState<ParCulture<SurfaceTapee>>({});
   const [cible, setCible] = useState('');
   const [operateur, setOperateur] = useState('');
   /** DAR tapé ou choisi, par culture ; absent : la proposition (e-phy de CETTE culture, ou fiche du produit). */
@@ -264,10 +289,21 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
 
   const cochesDe = (c: CultureEnPlace): ReadonlySet<string> => new Set(c.emplacements.map((e) => e.id).filter((e) => decoches[cleDe(c)]?.has(e) !== true));
   const emplacementsDe = (c: CultureEnPlace) => c.emplacements.filter((e) => cochesDe(c).has(e.id));
-  /** Une surface tapée vaut pour ces planches-là : un autre jour, avec d'autres planches, elle se recalcule. */
-  const cleSurface = (c: CultureEnPlace): string => [cleDe(c), ...emplacementsDe(c).map((e) => e.id)].join(' ');
-  const sansSurfaceSaisie = (avant: ParCulture<string>, c: CultureEnPlace): ParCulture<string> => Object.fromEntries(Object.entries(avant).filter(([k]) => k.split(' ')[0] !== cleDe(c)));
-  const surfaceDe = (c: CultureEnPlace): string => surfacesSaisies[cleSurface(c)] ?? enFrancais(surfaceEmplacements(emplacementsDe(c)));
+  const planchesDe = (c: CultureEnPlace): string => emplacementsDe(c).map((e) => e.id).join(' ');
+  const surfaceCalculee = (c: CultureEnPlace): string => enFrancais(surfaceEmplacements(emplacementsDe(c)));
+  /** Une surface tapée n'est jamais remplacée. */
+  const surfaceDe = (c: CultureEnPlace): string => surfacesSaisies[cleDe(c)]?.texte ?? surfaceCalculee(c);
+  /** T185 : tapée pour d'autres planches que celles cochées maintenant : l'écart à dire, sinon null. */
+  const surfaceGardee = (c: CultureEnPlace): string | null => {
+    const tapee = surfacesSaisies[cleDe(c)];
+    if (tapee === undefined || tapee.planches === planchesDe(c)) return null;
+    const valeur = lireNombre(tapee.texte);
+    if (valeur === null || enFrancais(valeur) === surfaceCalculee(c)) return null;
+    // Une largeur inconnue : le calcul serait faux.
+    return sansSurface(emplacementsDe(c)).length > 0 ? `Surface : ${enFrancais(valeur)} m² gardés ; les planches cochées ont changé.` : `Surface : ${enFrancais(valeur)} m² gardés, ${surfaceCalculee(c)} m² pour les planches cochées.`;
+  };
+  /** T185 : les planches de plus de ce jour-là, pas encore cochées ni refusées. */
+  const planchesEnPlus = (c: CultureEnPlace): readonly string[] => c.emplacements.filter((e) => enPlus[cleDe(c)]?.has(e.id) === true).map((e) => e.code);
   const ephyDe = (c: CultureEnPlace): UsagesCulture | null => ephy?.get(c.cibleId) ?? null;
   const darDe = (c: CultureEnPlace): string => {
     const saisi = darsSaisis[cleDe(c)];
@@ -278,12 +314,13 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
   function basculerCulture(c: CultureEnPlace): void {
     setCochees((avant) => {
       const n = new Map(avant);
-      if (!n.delete(cleDe(c))) n.set(cleDe(c), { culture: c, vueLe: posee.jour });
+      if (!n.delete(cleDe(c))) n.set(cleDe(c), { culture: c, vueLe: posee.jour, choisieLe: posee.jour });
       return n.size === 0 ? avant : n;
     });
     // Recochée : tous ses emplacements, sa surface recalculée, son DAR proposé à nouveau.
     setDecoches((avant) => sans(avant, cleDe(c)));
-    setSurfacesSaisies((avant) => sansSurfaceSaisie(avant, c));
+    setEnPlus((avant) => sans(avant, cleDe(c)));
+    setSurfacesSaisies((avant) => sans(avant, cleDe(c)));
     setDarsSaisis((avant) => sans(avant, cleDe(c)));
     setUsagesChoisis((avant) => sans(avant, cleDe(c)));
   }
@@ -295,7 +332,7 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
       else n.add(e);
       return { ...avant, [cleDe(c)]: n };
     });
-    setSurfacesSaisies((avant) => sansSurfaceSaisie(avant, c));
+    setEnPlus((avant) => ({ ...avant, [cleDe(c)]: new Set([...(avant[cleDe(c)] ?? AUCUN)].filter((x) => x !== e)) }));
   }
 
   function choisirProduit(v: string): void {
@@ -486,8 +523,13 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
       <label className="parc-etiquette" htmlFor={`${id}-surface${cle}`}>
         Surface traitée (m²){suffixe}
       </label>
-      <input id={`${id}-surface${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" value={surfaceDe(c)} onChange={(e) => { const v = e.target.value; setSurfacesSaisies((avant) => ({ ...avant, [cleSurface(c)]: v })); }} />
-      {surfacesSaisies[cleSurface(c)] === undefined && sansSurface(emplacementsDe(c)).length > 0 && (
+      <input id={`${id}-surface${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" value={surfaceDe(c)} onChange={(e) => { const v = e.target.value; setSurfacesSaisies((avant) => ({ ...avant, [cleDe(c)]: { texte: v, planches: planchesDe(c) } })); }} />
+      {surfaceGardee(c) !== null && (
+        <p data-testid="surface-gardee" data-cible={c.cibleId} role="status" className="parc-aide">
+          {surfaceGardee(c)}
+        </p>
+      )}
+      {surfacesSaisies[cleDe(c)] === undefined && sansSurface(emplacementsDe(c)).length > 0 && (
         <p data-testid="surface-incomplete" role="status" className="parc-erreur">
           Surface incomplète : largeur inconnue pour {sansSurface(emplacementsDe(c)).join(', ')}. Corrigez-la avant d’enregistrer.
         </p>
@@ -507,24 +549,27 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
     return [{ culture: c, traitement: { date: jour, recolteAutoriseeLe: ajouterJours(jour as DateCalendaire, jours), emplacementIds: emplacementsDe(c).map((e) => e.id), cultureId } }];
   });
   const fin = aVenir.reduce((max, a) => (a.traitement.recolteAutoriseeLe > max ? a.traitement.recolteAutoriseeLe : max), jour);
-  const [recoltes, setRecoltes] = useState<{ readonly du: string; readonly notees: readonly RecolteNotee[] | null }>({ du: jour, notees: [] });
+  const [recoltes, setRecoltes] = useState<{ readonly cle: string; readonly notees: readonly RecolteNotee[] | null }>({ cle: '', notees: [] });
+  /** Ces jours-là : sans délai, rien à lire. « Enregistrer » attend que ce soit lu, ou en échec. */
+  const cleRecoltes = `${jour} ${fin}`;
+  const recoltesEnLecture = fin !== jour && recoltes.cle !== cleRecoltes;
   useEffect(() => {
     if (fin === jour) return undefined;
     let actif = true;
     lireRecoltesNotees(porte, fermeId, jour, fin).then(
       (notees) => {
-        if (actif) setRecoltes({ du: jour, notees });
+        if (actif) setRecoltes({ cle: cleRecoltes, notees });
       },
       (e: unknown) => {
         console.error('Récoltes déjà notées illisibles', e);
-        if (actif) setRecoltes({ du: jour, notees: null });
+        if (actif) setRecoltes({ cle: cleRecoltes, notees: null });
       },
     );
     return () => {
       actif = false;
     };
-  }, [porte, fermeId, jour, fin]);
-  const recoltees = recoltes.du !== jour || recoltes.notees === null ? [] : aVenir.flatMap(({ culture, traitement }) => {
+  }, [porte, fermeId, jour, fin, cleRecoltes]);
+  const recoltees = fin === jour || recoltesEnLecture || recoltes.notees === null ? [] : aVenir.flatMap(({ culture, traitement }) => {
     const jours = joursRecoltes(recoltes.notees ?? [], traitement);
     return jours.length === 0 ? [] : [{ culture, autorisee: traitement.recolteAutoriseeLe, memeJour: jours.includes(jour), apres: jours.filter((j) => j > jour) }];
   });
@@ -658,12 +703,21 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
           <div role="status" className="parc-large parc-erreur">
             {absentes.map(({ culture: c }) => (
               <p key={cleDe(c)} data-testid="hors-date" data-cible={c.cibleId} style={{ margin: 0 }}>
-                <strong>{c.nom}</strong> : {raisons.textes.get(cleDe(c)) ?? 'pas en place à cette date'}. Pas de traitement noté pour elle.
+                <strong>{c.nom}</strong> : {raisons.textes.get(cleDe(c)) ?? (echec === null ? 'pas en place à cette date' : 'n’a pas pu être lue')}. Pas de traitement noté pour elle.
               </p>
             ))}
             {traitees.map((c) => [c, planchesAbsentes(c)] as const).filter(([, codes]) => codes.length > 0).map(([c, codes]) => (
               <p key={cleDe(c)} data-testid="planches-hors-date" data-cible={c.cibleId} style={{ margin: 0 }}>
-                <strong>{c.nom}</strong> : {codes.join(', ')} pas en place à cette date, {codes.length > 1 ? 'pas notées' : 'pas notée'}.
+                <strong>{c.nom}</strong> : {codes.join(', ')} {echec === null ? 'pas en place à cette date' : codes.length > 1 ? 'n’ont pas pu être lues' : 'n’a pas pu être lue'}, {codes.length > 1 ? 'pas notées' : 'pas notée'}.
+              </p>
+            ))}
+          </div>
+        )}
+        {traitees.some((c) => planchesEnPlus(c).length > 0) && (
+          <div role="status" className="parc-large parc-erreur">
+            {traitees.map((c) => [c, planchesEnPlus(c)] as const).filter(([, codes]) => codes.length > 0).map(([c, codes]) => (
+              <p key={cleDe(c)} data-testid="planches-en-plus" data-cible={c.cibleId} style={{ margin: 0 }}>
+                <strong>{c.nom}</strong> : {codes.length > 1 ? `${codes.join(', ')} étaient aussi en place ce jour-là. Cochez-les si elles ont été traitées.` : `${codes.join('')} était aussi en place ce jour-là. Cochez-la si elle a été traitée.`}
               </p>
             ))}
           </div>
@@ -709,7 +763,7 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
           ))}
         </div>
       )}
-      {fin !== jour && recoltes.notees === null && (
+      {fin !== jour && !recoltesEnLecture && recoltes.notees === null && (
         <p role="status" className="parc-aide">
           Les récoltes déjà notées n’ont pas pu se lire : vérifiez qu’aucune ne tombe pendant le délai.
         </p>
@@ -720,9 +774,14 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
         </p>
       )}
       <div className="parc-actions">
-        <button type="button" className="parc-bouton-principal" disabled={occupe || enLecture || posee.jour !== jour || !raisonsLues} onClick={enregistrer}>
+        <button type="button" className="parc-bouton-principal" disabled={occupe || enLecture || posee.jour !== jour || !raisonsLues || recoltesEnLecture} onClick={enregistrer}>
           Enregistrer
         </button>
+        {recoltesEnLecture && (
+          <p role="status" className="parc-aide" style={{ flexBasis: '100%' }}>
+            Lecture des récoltes…
+          </p>
+        )}
       </div>
     </div>
   );
