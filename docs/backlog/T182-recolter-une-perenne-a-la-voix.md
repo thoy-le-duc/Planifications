@@ -2,7 +2,7 @@
 
 **Constat (26 décembre, T178).** À la voix, une récolte ne s'écrit que sur une série ou une campagne. L'appli ne crée pas de campagne : « J'ai récolté 30 kg d'asperges » reste donc bloqué, alors que le pavé l'accepte depuis T161.
 
-**Dépend de** : T178, T162. **Critique** : écrit une récolte (stock, délai avant récolte). **Périmètre** : `apps/web/src/ecrans/dicter/`, `packages/core/src/outils/`.
+**Dépend de** : T178, T162. **Critique** : écrit une récolte (stock, délai avant récolte). **Périmètre** : `apps/web/src/ecrans/dicter/`, `packages/core/src/dictee/`.
 
 ## Règles
 
@@ -15,6 +15,17 @@
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : asperges, fraises hors-sol, kiwis ; une et plusieurs plantations ; sous délai ; arrachée ; ambigu.
-- [ ] Le banc de phrases reste vert, et gagne des phrases de récolte de pérennes.
-- [ ] Le même résultat qu'au pavé, à l'octet près, dans le journal et le stock.
+- [x] Tests rouges d'abord : asperges, fraises hors-sol, kiwis ; une et plusieurs plantations ; sous délai ; arrachée ; ambigu.
+- [x] Le banc de phrases reste vert, et gagne des phrases de récolte de pérennes.
+- [x] Le même résultat qu'au pavé, à l'octet près, dans le journal et le stock.
+
+## Décisions (2026-12-26)
+
+- Les pérennes en place viennent de `lirePerennes`, celle du pavé, lue pour le jour de chaque récolte, puis relue à « Valider ». Même culture, mêmes planches, même campagne s'il y en a une.
+- Plusieurs cultures possibles, séries comprises : « Culture récoltée » reste vide jusqu'au choix.
+- « Les 3 rangs de droite » se comptent parmi les rangs qui portent cette culture ce jour-là.
+- Une planche, un côté, une culture, une quantité ou une unité que la phrase ne dit pas n'est pas gardée, et bloque. Une zone ajoutée par l'assistant s'oublie : la récolte se cherche comme si aucun lieu n'était dit.
+- Une quantité dite pour deux récoltes (« 30 kilos d'asperges et de kiwis ») n'est donnée à aucune.
+- « Récoltée quand même » vaut pour l'alerte affichée. Une autre culture, un autre jour ou un traitement de plus la redemandent, pour les séries aussi.
+- Un rang arraché la veille dans la même phrase : la récolte se note sur ceux qui restent, et la fiche le dit. Nommé pour la récolte, il bloque.
+- Le même trou pour les séries n'est pas corrigé ici : T183.
