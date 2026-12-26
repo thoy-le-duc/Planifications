@@ -1,7 +1,7 @@
 /** T168 — récolte attendue d'une série : rendement × mètres ou × plants, d'après son instantané. Jamais zéro ni une valeur inventée. */
 import { describe, expect, it } from 'vitest';
 import { attenduDeSerie, enEnviron, recolteAttendue } from './recolte-attendue.ts';
-import { quantiteEtonnante } from '../saisies/quantite-etonnante.ts';
+import { quantiteEtonnante, rendementPerenne } from '../saisies/quantite-etonnante.ts';
 
 const parMetre = (quantite: number) => ({ par: 'metre' as const, quantite, unite: 'kg' as const });
 const parPlant = (quantite: number) => ({ par: 'plant' as const, quantite, unite: 'kg' as const });
@@ -70,5 +70,16 @@ describe('enEnviron', () => {
     expect(enEnviron(9.34, 'kg')).toBe('environ 9,3 kg');
     expect(enEnviron(120, 'botte')).toBe('environ 120 bottes');
     expect(enEnviron(0.3, 'kg')).toBe('environ 0,3 kg');
+  });
+});
+
+describe('pérenne : le rendement réglé dans l’itinéraire', () => {
+  const itineraire = (parametres: unknown, deLaFerme = true) => ({ deLaFerme, varieteId: null, parametres });
+  it('sans paramètres de pérenne, un rendement par plant de l’itinéraire vaut par an', () => {
+    expect(rendementPerenne([itineraire(instantane(parPlant(3)))], null)).toEqual(parPlant(3));
+  });
+  it('un rendement au mètre ne vaut pas pour une plantation ; deux qui divergent : aucun', () => {
+    expect(rendementPerenne([itineraire(instantane(parMetre(3)))], null)).toBeNull();
+    expect(rendementPerenne([itineraire(instantane(parPlant(3))), itineraire(instantane(parPlant(4)))], null)).toBeNull();
   });
 });
