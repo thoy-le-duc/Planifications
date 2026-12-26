@@ -7,7 +7,7 @@
  */
 import { finOccupationSqlite, type DateCalendaire } from '@planif/core';
 import { bornesCueillies, campagneEnCours, profilEffectif, saisonsCueillies, type DatesCroissance, type EntreePerenne, type ProfilCroissance, type SaisonCueillie } from '@planif/core/croissance';
-import { cultureDesPlanches, perennesDesPlanches } from '@planif/core/perenne-de-recolte';
+import { cultureDesPlanches, parPlanche, perennesDesPlanches } from '@planif/core/perenne-de-recolte';
 import { avecDensiteNotee } from '@planif/core/remplissage';
 import type { PorteDonnees } from '@planif/sync';
 import { enVigueur, listeTextes } from '../aujourdhui/calculs.ts';
@@ -145,13 +145,15 @@ function cueillettesPar(recoltes: readonly LigneLocale[], perennes: readonly Lig
     return { id: String(r.id), horodatage: String(r.horodatage), remplaceSorte: sorte, remplaceEvenementId: texteOuNul(r.remplace_evenement_id), ligne: r };
   });
   const par = new Map<string, Cueillette[]>();
+  const surPlanches = parPlanche(perennes);
   for (const { ligne } of enVigueur(lues)) {
     const date = dateOuNulle(ligne.date);
     if (date === null) continue;
     const emplacements = texteOuNul(ligne.emplacement_ids) ?? '[]';
     const culture = texteOuNul(ligne.serie_id) ?? texteOuNul(ligne.campagne_id);
     const planches = culture === null ? listeTextes(emplacements) : [];
-    const cles = culture !== null ? [culture] : cultureDesPlanches(date, planches, perennes) === null ? [] : perennesDesPlanches(date, planches, perennes).map((o) => String(o.id));
+    const enPlace = perennesDesPlanches(date, planches, surPlanches(planches));
+    const cles = culture !== null ? [culture] : cultureDesPlanches(date, planches, enPlace) === null ? [] : enPlace.map((o) => String(o.id));
     for (const cle of cles) {
       const liste = par.get(cle) ?? [];
       liste.push({ date, emplacements });

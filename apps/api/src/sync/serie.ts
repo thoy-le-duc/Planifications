@@ -32,7 +32,6 @@ import {
   type Serie,
   type SorteEmplacement,
 } from '@planif/core';
-import { recoltesNotees } from '@planif/core/plantation';
 import { modification, SORTES_EMPLACEMENT } from '@planif/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { estUuid } from '../auth/jetons.ts';
@@ -50,7 +49,7 @@ import type { Refus } from './motifs.ts';
 import { rangerDatesReelles, sansDatesReelles } from './dates-reelles.ts';
 import { aucunesPositions, noterPosition, verifierPositionsFinDeLot, type SuiviPositions } from './position.ts';
 import { aucunHorsSol, changeDUnite, noterOccupation, PRECISION_PLACE_DE_PLANTATION, type SuiviHorsSol } from './hors-sol.ts';
-import { lireRecoltesDePlanches } from './recoltes-de-planches.ts';
+import { recoltePerdue } from './recoltes-de-planches.ts';
 import { visibleParLaFerme, type TransactionDb } from './references.ts';
 import { TABLES_STRUCTURE } from './structure-lignes.ts';
 
@@ -119,8 +118,10 @@ export interface SeriesTouchees {
   readonly plantations: Map<string, number>;
   /** T142 : plantations dont une occupation est supprimée par le lot : elles doivent l'être aussi. */
   readonly planchesRetirees: Map<string, number>;
-  /** T178 : plantations supprimées par le lot : aucune récolte en vigueur ne doit rester sur leurs planches. */
-  readonly plantationsSupprimees: Map<string, number>;
+  /** T178 : plantations supprimées ou redatées par le lot : leurs récoltes doivent garder une culture (`recoltePerdue`). */
+  readonly recoltesAJuger: Map<string, { readonly index: number; readonly geste: 'suppression' | 'date' }>;
+  /** T178 : les occupations d'avant le lot, par identifiant ; null : créée par lui. */
+  readonly occupationsAvant: Map<string, Ligne | null>;
   /** T154 : plantations dont une planche est partie, arrachée : elles gardent les autres, et restent. */
   readonly separees: Map<string, number>;
   /** T157 : séries dont les dates réelles se recalculent en fin de lot (dates-reelles.ts) : un réalisé, une récolte ou une occupation les touche. */
@@ -130,7 +131,7 @@ export interface SeriesTouchees {
   /** T144 : occupations écrites avec leur position sur la planche, à revoir (position.ts). */
   readonly positions: SuiviPositions;
 }
-export const aucuneTouchee = (): SeriesTouchees => ({ series: new Map(), plantations: new Map(), planchesRetirees: new Map(), plantationsSupprimees: new Map(), separees: new Map(), aRanger: new Set(), horsSol: aucunHorsSol(), positions: aucunesPositions() });
+export const aucuneTouchee = (): SeriesTouchees => ({ series: new Map(), plantations: new Map(), planchesRetirees: new Map(), recoltesAJuger: new Map(), occupationsAvant: new Map(), separees: new Map(), aRanger: new Set(), horsSol: aucunHorsSol(), positions: aucunesPositions() });
 
 type Ligne = Readonly<Record<string, unknown>>;
 
@@ -139,8 +140,12 @@ const invalide = (precision: string, fermeId: string | null): Refus => ({ motif:
 const PRECISION_SERIE_ILLISIBLE = 'la série enregistrée est illisible';
 const PRECISION_PLANTATION_ILLISIBLE = 'la plantation enregistrée est illisible';
 
-const PRECISION_DEJA_RECOLTEE = 'une récolte est notée sur ses planches : la plantation s’arrache, elle ne se supprime pas';
-const PRECISION_RECOLTE_PARTAGEE = 'une récolte est notée sur ses planches, avec deux cultures ce jour-là : dans le doute, la plantation s’arrache, elle ne se supprime pas';
+/** Ce qui reste possible est dit en entier par l'écran ; ici, l'essentiel (refus_synchro : 200 caractères). */
+const recolteSansCulture = (date: string, geste: 'suppression' | 'date'): string => {
+  const [annee, mois, jour] = date.split('-');
+  const suite = geste === 'suppression' ? 'arrachez la plantation, ou notez d’abord la culture qui était là' : 'choisissez une date plus tôt, ou notez d’abord la culture qui était là';
+  return `la récolte du ${String(jour)}/${String(mois)}/${String(annee)} n’aurait plus de culture : ${suite}`;
+};
 
 /** Statuts d'une série qui retient sa place et sa culture (T10s : structure.ts en tient compte pour une suppression). */
 const STATUTS_ACTIFS: ReadonlySet<string> = new Set(['prevue', 'en_cours']);
@@ -463,6 +468,7 @@ async function creer(
   touchees[touchee.sorte].set(touchee.id, index);
   if (e.table === 'occupation') {
     if (touchee.sorte === 'series') touchees.aRanger.add(touchee.id);
+    touchees.occupationsAvant.set(valeur.id, null);
     noterOccupation(touchees.horsSol, ligne, null, ctx.jourServeur(), { index, fermeId });
     noterPosition(touchees.positions, valeur.id, e.donnees, { index, fermeId });
   }
@@ -483,19 +489,16 @@ async function aUneCampagne(tx: TransactionDb, plantationId: string, fermeId: st
   return r.rows.length > 0;
 }
 
-/** Ce que la règle des récoltes lit d'une plantation (T178). */
-const reperes = (p: Ligne) => ({ id: String(p.id), espece_id: String(p.espece_id), date_plantation: String(p.date_plantation), precision_date: String(p.precision_date) });
-
-/** T154 : une campagne d'une année avant celle de `date`, ou une récolte en vigueur avant `date` ? `plantation` : telle qu'avant le lot. */
-async function dejaCultivee(tx: TransactionDb, plantation: Ligne, fermeId: string, date: string): Promise<boolean> {
+/** T154 : une campagne d'une année avant celle de `date`, ou une récolte en vigueur avant `date` ? */
+async function dejaCultivee(tx: TransactionDb, plantationId: string, fermeId: string, date: string): Promise<boolean> {
   const r = await tx.execute(
     sql`SELECT 1 FROM campagne c
-        WHERE c.plantation_id = ${String(plantation.id)}::uuid AND c.ferme_id = ${fermeId}::uuid AND c.supprime_le IS NULL
+        WHERE c.plantation_id = ${plantationId}::uuid AND c.ferme_id = ${fermeId}::uuid AND c.supprime_le IS NULL
           AND (c.annee < ${Number(date.slice(0, 4))} OR EXISTS (
             SELECT 1 FROM evenements_en_vigueur v WHERE v.campagne_id = c.id AND v.ferme_id = c.ferme_id AND v.type = 'recolte' AND v.date < ${date}::date))
         LIMIT 1`,
   );
-  return r.rows.length > 0 || recoltesNotees(await lireRecoltesDePlanches(tx, reperes(plantation), fermeId, false), date).length > 0;
+  return r.rows.length > 0;
 }
 
 /**
@@ -582,8 +585,8 @@ async function modifier(
     return invalide('cette plantation a une campagne de récolte : elle s’arrache, elle ne se supprime pas', fermeId);
   }
 
-  // T154 : on n'a pas planté après une campagne ou une récolte déjà notée ; T178 : ni après une récolte qui ne dit que ses planches.
-  if (e.table === 'plantation' && ligne.date_plantation !== avant.date_plantation && (await dejaCultivee(tx, avant, fermeId, String(ligne.date_plantation)))) {
+  // T154 : on n'a pas planté après une campagne ou une récolte déjà notée ; T178 : une récolte qui ne dit que ses planches se juge en fin de lot.
+  if (e.table === 'plantation' && ligne.date_plantation !== avant.date_plantation && (await dejaCultivee(tx, valeur.id, fermeId, String(ligne.date_plantation)))) {
     return invalide('cette date de plantation vient après une campagne ou une récolte déjà notée', fermeId);
   }
 
@@ -628,7 +631,8 @@ async function modifier(
     noterOccupation(touchees.horsSol, ligne, avant, ctx.jourServeur(), { index, fermeId });
     noterPosition(touchees.positions, valeur.id, e.donnees, { index, fermeId });
   }
-  if (suppression && e.table === 'plantation') touchees.plantationsSupprimees.set(valeur.id, index);
+  if (e.table === 'plantation' && (suppression || ligne.date_plantation !== avant.date_plantation)) touchees.recoltesAJuger.set(valeur.id, { index, geste: suppression ? 'suppression' : 'date' });
+  if (e.table === 'occupation' && !touchees.occupationsAvant.has(valeur.id)) touchees.occupationsAvant.set(valeur.id, avant);
   if (suppression && e.table === 'occupation' && touchee.sorte === 'plantations') touchees.planchesRetirees.set(touchee.id, index);
   // Une occupation déplacée vers une autre série laisse l'ancienne à revérifier aussi.
   if (e.table === 'occupation' && typeof avant.serie_id === 'string') touchees.series.set(avant.serie_id, index);
@@ -801,11 +805,12 @@ async function verifierPlantationsFinDeLot(tx: TransactionDb, touchees: SeriesTo
     if (occupations.rows.length > 0 && plantation.valeur.supprimeLe !== null) {
       return { index, refus: invalide('la plantation est supprimée mais occupe encore un emplacement', fermeId) };
     }
-    // T178 : jugée en fin de lot, planches retirées avant ou après, récoltes annulées par le même lot comprises.
-    const supprimee = touchees.plantationsSupprimees.get(plantationId);
-    if (supprimee !== undefined && plantation.valeur.supprimeLe !== null) {
-      const recoltes = await lireRecoltesDePlanches(tx, reperes(ligne), fermeId, true);
-      if (recoltes.length > 0) return { index: supprimee, refus: invalide(recoltes[0]?.partagee === true ? PRECISION_RECOLTE_PARTAGEE : PRECISION_DEJA_RECOLTEE, fermeId) };
+    // T178 : jugée sur l'état que laisse tout le lot : voisine supprimée avec elle, récolte annulée, ordre des écritures.
+    const aJuger = touchees.recoltesAJuger.get(plantationId);
+    if (aJuger !== undefined) {
+      const siennes = [...touchees.occupationsAvant.values()].filter((o) => o !== null).filter((o) => o.plantation_id === plantationId && o.supprime_le == null);
+      const perdue = await recoltePerdue(tx, siennes, fermeId);
+      if (perdue !== null) return { index: aJuger.index, refus: invalide(recolteSansCulture(perdue, aJuger.geste), fermeId) };
     }
     const retiree = touchees.planchesRetirees.get(plantationId);
     if (retiree !== undefined && plantation.valeur.supprimeLe === null) {

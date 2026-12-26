@@ -15,7 +15,7 @@ import { conflitsPlantation, ERREURS_CHOIX, lieuPlantation, nonPlacees, peutEtre
 import { ChampDate } from './ChampDate.tsx';
 import { Codes } from './Codes.tsx';
 import { lirePlantables, type DonneesPlantation } from './donnees.ts';
-import { APRES_RECOLTE, ordresPlantation, ordresSuppressionPlantation, phraseRecoltee } from './ecritures.ts';
+import { ordresPlantation, phraseGardees, phraseRecoltee, preparerSuppression } from './ecritures.ts';
 import '../serie/serie.css';
 import './plantation.css';
 import { DessinCulture } from '../../ui/DessinCulture.tsx';
@@ -111,14 +111,15 @@ export function EcranPlantation({ porte, fermeId, emplacementId, aujourdhui = jo
   async function annuler(id: string): Promise<void> {
     setOccupe(true);
     try {
-      await porte.ecrireEnsemble(await ordresSuppressionPlantation(porte, id));
-      autre('Annulé : rien n’est planté.');
+      const { ordres, gardees } = await preparerSuppression(porte, [id]);
+      await porte.ecrireEnsemble(ordres);
+      autre(['Annulé : rien n’est planté.', phraseGardees(gardees, jour)].filter((x) => x !== null).join(' '));
     } catch (erreur) {
       console.error('Plantation : annulation impossible', erreur);
-      const recoltee = phraseRecoltee(erreur);
+      const recoltee = phraseRecoltee(erreur, jour);
       // Déjà récoltée (T178) : réessayer n'y changerait rien.
       if (recoltee !== null) setFait((f) => (f === null ? null : { ...f, annulable: false }));
-      setMessage(recoltee === null ? 'Annulation impossible pour l’instant : la plantation est encore notée. Réessayez.' : `Pas annulé, la plantation reste notée. ${recoltee} ${APRES_RECOLTE}`);
+      setMessage(recoltee === null ? 'Annulation impossible pour l’instant : la plantation est encore notée. Réessayez.' : `Pas annulé, la plantation reste notée. ${recoltee}`);
     } finally {
       setOccupe(false);
     }

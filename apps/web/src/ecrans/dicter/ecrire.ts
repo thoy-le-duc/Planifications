@@ -18,7 +18,7 @@ import {
 import { ecrireOuConvertir } from '../hors-sol/convertir.ts';
 import type { Culture } from '../aujourdhui/calculs.ts';
 import { ordresSuppression, preparerCreation } from '../serie/ecritures.ts';
-import { ordresPlantation, ordresSuppressionPlantation, preparerArrachages, type Changement, type DemandeArrachage } from '../plantation/ecritures.ts';
+import { ordresPlantation, preparerArrachages, preparerSuppression, type Changement, type DemandeArrachage } from '../plantation/ecritures.ts';
 import { preparerAnnulationTraitements, preparerLotTraitement, type LotPrepare } from '../aujourdhui/traitement/donnees.ts';
 import type { Ecriture } from './analyse.ts';
 import type { Preuve } from './attente.ts';
@@ -153,7 +153,7 @@ async function defaire(porte: PorteDonnees, fermeId: string, fait: Lot): Promise
     if (!annulee && enVigueur !== null) lot.ajouterTraitements(await preparerAnnulationTraitements(porte, fermeId, [enVigueur], jour, false), jour);
   }
   for (const id of fait.series) lot.ajouterOrdres(await ordresSuppression({ porte, fermeId, maintenant: () => new Date() }, id));
-  for (const id of fait.plantations) lot.ajouterOrdres(await ordresSuppressionPlantation(porte, id, annulees));
+  lot.ajouterOrdres((await preparerSuppression(porte, fait.plantations, { annulees, ...(fait.arrachage === null ? {} : { gestes: fait.arrachage.annulation }) })).ordres);
   if (fait.arrachage !== null) lot.ajouterOrdres(await fait.arrachage.retablir());
   return lot.ecrire(porte);
 }

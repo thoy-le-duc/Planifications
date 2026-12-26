@@ -7,7 +7,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { arracherPlantation, corrigerDateArrachage, corrigerPlantation, dateEnClair, libellePlantee, type DatePlantation, type ResultatCorrection, type SuiteDePlantation } from '@planif/core/plantation';
+import { arracherPlantation, corrigerDateArrachage, corrigerPlantation, dateEnClair, libellePlantee, recoltesSiPlantee, type DatePlantation, type ResultatCorrection, type SuiteDePlantation } from '@planif/core/plantation';
 import type { PorteDonnees } from '@planif/sync';
 import { jourDuTelephone } from '../aujourdhui/jour.ts';
 import { dire, ecrireOuConvertir, phraseDUnite, type Converti } from '../hors-sol/convertir.ts';
@@ -20,6 +20,9 @@ import { lirePlantables, type PlancheAPlanter } from './donnees.ts';
 import {
   lireEtat,
   lireSuite,
+  nommer,
+  phraseDateRecoltee,
+  phraseGardees,
   PlantationChangee,
   preparerAnnulationArrachage,
   preparerArrachages,
@@ -155,15 +158,19 @@ const MESSAGES: Readonly<Record<PlantationChangee['raison'], string>> = {
   apres_arrachage: 'La plantation ne peut pas venir après son arrachage.',
   apres_campagne: 'La plantation ne peut pas venir après une campagne déjà notée.',
   apres_recolte: 'La plantation ne peut pas venir après une récolte déjà notée.',
+  avant_recolte: 'L’arrachage ne peut pas venir avant une récolte déjà notée.',
   pas_arrachee: 'Cette plantation n’est pas arrachée : fermez, puis rouvrez.',
   introuvable: 'Cette plantation n’existe plus : fermez cet écran.',
   changee: 'La plantation a changé entre-temps.',
 };
 
+/** La raison d'une écriture refusée, avec l'issue quand c'est une récolte (T178). */
+const raisonDite = ({ raison, le }: PlantationChangee, jour: string): string => ((raison === 'apres_recolte' || raison === 'avant_recolte') && le !== null ? phraseDateRecoltee(raison, le, jour) : MESSAGES[raison]);
+
 /** La raison du refus, avec ce qui bloque. */
-function refusCorrection(r: Extract<ResultatCorrection, { ok: false }>): string {
+function refusCorrection(r: Extract<ResultatCorrection, { ok: false }>, jour: string): string {
   if (r.erreur === 'apres_campagne') return `Impossible : la campagne ${String(r.annee)} de cette plantation est déjà notée, elle était plantée avant.`;
-  if (r.erreur === 'apres_recolte') return `Impossible : une récolte est déjà notée le ${dateEnClair(r.le, 'jour')}, elle était plantée avant.`;
+  if (r.erreur === 'apres_recolte') return r.sansCulture === true ? phraseDateRecoltee(r.erreur, r.le, jour) : `Impossible : une récolte de cette plantation est notée le ${dateEnClair(r.le, 'jour')}. Mettez une plantation ce jour-là au plus tard.`;
   return MESSAGES[r.erreur];
 }
 
@@ -221,7 +228,7 @@ export function GererPlantation({ porte, plantationId, action, aujourdhui, surFe
       else setFait({ ...f, annulable: true });
     } catch (erreur) {
       console.error('Plantation non modifiée', erreur);
-      setMessage(`Rien n’a été enregistré. ${erreur instanceof PlantationChangee ? MESSAGES[erreur.raison] : (phraseDUnite(erreur) ?? 'Ce téléphone a refusé l’écriture : relisez et réessayez.')}`);
+      setMessage(`Rien n’a été enregistré. ${erreur instanceof PlantationChangee ? raisonDite(erreur, jour) : (phraseDUnite(erreur) ?? 'Ce téléphone a refusé l’écriture : relisez et réessayez.')}`);
     } finally {
       setOccupe(false);
     }
@@ -234,8 +241,7 @@ export function GererPlantation({ porte, plantationId, action, aujourdhui, surFe
       setFait({ ...f, titre: 'Annulé', texte: autre === null ? 'tout est comme avant.' : autre.converti, annulable: false });
     } catch (erreur) {
       console.error('Plantation : annulation impossible', erreur);
-      const pourquoi = erreur instanceof PlantationChangee && erreur.raison === 'apres_recolte' ? 'une récolte a été notée avant la date à remettre' : 'la plantation a changé depuis';
-      setMessage(erreur instanceof PlantationChangee ? `Annulation impossible : ${pourquoi}. Rien n’a été défait.` : (phraseDUnite(erreur) ?? 'Annulation impossible pour l’instant : c’est encore noté. Réessayez.'));
+      setMessage(erreur instanceof PlantationChangee ? (erreur.le === null ? 'Annulation impossible : la plantation a changé depuis. Rien n’a été défait.' : `Rien n’a été défait. ${raisonDite(erreur, jour)}`) : (phraseDUnite(erreur) ?? 'Annulation impossible pour l’instant : c’est encore noté. Réessayez.'));
     } finally {
       setOccupe(false);
     }
@@ -381,14 +387,15 @@ function Corriger({ lu, jour, occupe, alerte, surFermer, surEnregistrer }: Propr
     date === null
       ? 'Donnez l’année de plantation (cette année ou avant), ou le jour exact s’il est à venir.'
       : essai?.ok === false
-        ? refusCorrection(essai)
+        ? refusCorrection(essai, jour)
         : !plantsLus
           ? 'Le nombre de plants est un nombre entier.'
           : identique
             ? 'Rien n’est changé pour l’instant.'
             : refusAutre?.r.ok === false
-              ? `${codesDe(refusAutre.x)} : ${refusCorrection(refusAutre.r)}`
+              ? `${codesDe(refusAutre.x)} : ${refusCorrection(refusAutre.r, jour)}`
               : null;
+  const gardees = date === null || date.datePlantation === depart.datePlantation || essai?.ok !== true ? null : phraseGardees(nommer(recoltesSiPlantee(String(p.id), lu.suite.surPlace, date.datePlantation).gardees, lu.suite.surPlace.occupations), jour);
   const conflits = useMemo(() => (date === null || p.date_arrachage != null ? [] : conflitsPlantation(lu.autour, date.datePlantation, date.precisionDate, jour)), [lu, p, date, jour]);
   const nom = date === null ? null : `${nomDe(lu, varieteId, date.datePlantation, date.precisionDate, jour)}${nombrePlants === null ? '' : `, ${String(nombrePlants)} plants`}`;
   return (
@@ -468,6 +475,11 @@ function Corriger({ lu, jour, occupe, alerte, surFermer, surEnregistrer }: Propr
           <p className="plantation-lieu">
             <Codes texte={lieuPlantation(lu.planches)} />
           </p>
+          {gardees !== null && (
+            <p data-testid="recoltes-gardees" className="serie-aide">
+              {gardees}
+            </p>
+          )}
           {conflits.length > 0 && (
             <p data-testid="conflits-plantation" className="serie-erreur">
               {conflits.join(' ')}

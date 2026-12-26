@@ -1,7 +1,8 @@
 /**
  * T142 — « Supprimer cette plantation » (détail de Planches), pour une erreur de saisie : la confirmation
- * nomme la culture et toutes ses planches ; annulable. Une plantation qui a une campagne, ou (T178) une récolte
- * notée sur ses planches, n'est pas une erreur de saisie : elle ne se supprime pas ici.
+ * nomme la culture et toutes ses planches ; annulable. Une plantation qui a une campagne n'est pas une
+ * erreur de saisie : elle ne se supprime pas ici. T178 : ni si une récolte n'aurait plus de culture ; quand une
+ * autre pérenne était là ce jour-là, la récolte lui reste, et la confirmation le dit.
  */
 import { useEffect, useState } from 'react';
 import type { PorteDonnees } from '@planif/sync';
@@ -9,7 +10,7 @@ import { dire, ecrireOuConvertir, type Converti } from '../hors-sol/convertir.ts
 import { lireBibliotheque } from '../serie/donnees.ts';
 import { lieuPlantation } from './calculs.ts';
 import { lirePlantables } from './donnees.ts';
-import { APRES_RECOLTE, phraseRecoltee, preparerSuppression } from './ecritures.ts';
+import { phraseGardees, phraseRecoltee, preparerSuppression } from './ecritures.ts';
 
 export interface ProprietesSupprimerPlantation {
   readonly porte: PorteDonnees;
@@ -30,6 +31,7 @@ async function lireLieu(porte: PorteDonnees, fermeId: string, plantationId: stri
 
 export function SupprimerPlantation({ porte, fermeId, plantationId, nom, aujourdhui, surSupprimee, surGarder }: ProprietesSupprimerPlantation) {
   const [lieu, setLieu] = useState<string | null>(null);
+  const [gardees, setGardees] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
   useEffect(() => {
@@ -38,7 +40,8 @@ export function SupprimerPlantation({ porte, fermeId, plantationId, nom, aujourd
       .lire('SELECT id FROM campagne WHERE plantation_id = ? AND supprime_le IS NULL LIMIT 1', [plantationId])
       .then(async (campagnes) => {
         if (campagnes.length > 0) return null;
-        await preparerSuppression(porte, plantationId);
+        const suppression = await preparerSuppression(porte, [plantationId]);
+        if (actif) setGardees(phraseGardees(suppression.gardees, aujourdhui));
         return lireLieu(porte, fermeId, plantationId, aujourdhui);
       })
       .then(
@@ -48,9 +51,9 @@ export function SupprimerPlantation({ porte, fermeId, plantationId, nom, aujourd
           else setLieu(l);
         },
         (erreur: unknown) => {
-          const recoltee = phraseRecoltee(erreur);
+          const recoltee = phraseRecoltee(erreur, aujourdhui);
           if (recoltee !== null) {
-            if (actif) setMessage(`${recoltee} ${APRES_RECOLTE}`);
+            if (actif) setMessage(recoltee);
             return;
           }
           console.error('Plantation : planches illisibles', erreur);
@@ -66,14 +69,14 @@ export function SupprimerPlantation({ porte, fermeId, plantationId, nom, aujourd
     setMessage(null);
     let retablir: Awaited<ReturnType<typeof preparerSuppression>>['retablir'];
     try {
-      const suppression = await preparerSuppression(porte, plantationId);
+      const suppression = await preparerSuppression(porte, [plantationId]);
       await porte.ecrireEnsemble(suppression.ordres);
       retablir = suppression.retablir;
     } catch (erreur) {
       console.error('Plantation : suppression impossible', erreur);
-      const recoltee = phraseRecoltee(erreur);
+      const recoltee = phraseRecoltee(erreur, aujourdhui);
       if (recoltee !== null) setLieu(null);
-      setMessage(recoltee === null ? 'Rien n’a été supprimé : ce téléphone a refusé l’écriture. Réessayez.' : `${recoltee} ${APRES_RECOLTE}`);
+      setMessage(recoltee ?? 'Rien n’a été supprimé : ce téléphone a refusé l’écriture. Réessayez.');
       setOccupe(false);
       return;
     }
@@ -94,6 +97,7 @@ export function SupprimerPlantation({ porte, fermeId, plantationId, nom, aujourd
           <p>
             Supprimer <strong>{nom}</strong> ? {lieu === '' ? 'Elle n’a plus de planche en service.' : `Ces planches seront libérées : ${lieu}.`}
           </p>
+          {gardees !== null && <p data-testid="recoltes-gardees">{gardees}</p>}
           <button
             type="button"
             className="plan-modifier plan-supprimer"

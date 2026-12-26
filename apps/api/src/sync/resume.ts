@@ -17,7 +17,7 @@
  * - Quantité d'une récolte : seulement un nombre fini, positif ou nul et au plus QUANTITE_MAX_RESUME.
  */
 import { estDateValide, type DateCalendaire, type TypeEvenement, type UniteRecolte } from '@planif/core';
-import { cultureDesPlanches, perennesDesPlanches } from '@planif/core/perenne-de-recolte';
+import { cultureDesPlanches, parPlanche, perennesDesPlanches } from '@planif/core/perenne-de-recolte';
 import { sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { estUuid } from '../auth/jetons.ts';
@@ -150,10 +150,11 @@ async function nommerParPlanches(db: Pick<NodePgDatabase, 'execute'>, ecritures:
     JOIN espece es ON es.id = p.espece_id AND (es.ferme_id = p.ferme_id OR es.ferme_id IS NULL)
     LEFT JOIN variete v ON v.id = p.variete_id AND (v.ferme_id = p.ferme_id OR v.ferme_id IS NULL)
     WHERE o.emplacement_id = ANY(${sql.param(planches)}::uuid[]) AND o.ferme_id = ANY(${sql.param([...fermes])}::uuid[]) AND o.supprime_le IS NULL`);
+  const surPlanches = parPlanche(rows);
   return resumes.map((resume, i) => {
     const v = visees[i] ?? null;
     if (v === null) return resume;
-    const siennes = rows.filter((o) => o.ferme_id === v.ferme);
+    const siennes = surPlanches(v.planches).filter((o) => o.ferme_id === v.ferme);
     const [enPlace] = perennesDesPlanches(v.date, v.planches, siennes);
     if (enPlace === undefined) return resume;
     const culture = cultureDesPlanches(v.date, v.planches, siennes);

@@ -7,6 +7,8 @@
 import { ajouterJours, type DateCalendaire } from '../dates/index.ts';
 import { listeTextes, texte, texteOuNul, type LecteurOutils, type LigneOutil } from './donnees.ts';
 
+export type { LigneOutil } from './donnees.ts';
+
 export interface CultureDeduite {
   readonly especeId: string;
   /** Null aussi quand les planches portent plusieurs variétés de l'espèce. */
@@ -48,49 +50,59 @@ export async function completerRecoltes(recoltes: readonly LigneOutil[], lecteur
   });
 }
 
-/** Une récolte sans série ni campagne qui est, ou peut être, celle d'une plantation. */
-export interface RecolteDePlantation {
+/** Les occupations rangées par planche : nommer des milliers de récoltes sans relire toute la ferme pour chacune (T178). */
+export function parPlanche<L extends LigneOutil>(occupations: readonly L[]): (planches: readonly string[]) => readonly L[] {
+  const index = new Map<string, L[]>();
+  for (const o of occupations) {
+    const planche = texte(o.emplacement_id).toLowerCase();
+    const siennes = index.get(planche);
+    if (siennes === undefined) index.set(planche, [o]);
+    else siennes.push(o);
+  }
+  return (planches) => [...new Set(planches.map((p) => p.toLowerCase()))].flatMap((p) => index.get(p) ?? []);
+}
+
+/** Une récolte sans série ni campagne qu'un geste sur une plantation concerne. */
+export interface RecolteJugee {
   readonly id: string;
   readonly date: string;
-  /** Une autre espèce pérenne était aussi sur la planche ce jour-là : elle est peut-être la sienne. */
-  readonly partagee: boolean;
-  /** Le dernier jour où elle a pu être plantée d'après cette récolte ; null : la récolte n'en dit rien. */
-  readonly planteeAuPlusTard: string | null;
+  /** L'espèce à laquelle elle reviendra après le geste ; null : aucune, ou plusieurs possibles. */
+  readonly especeId: string | null;
+}
+
+/** Ce que devient, après le geste, chaque récolte des planches qu'il change. */
+export interface JugementRecoltes {
+  /** Une de ses planches n'aurait plus aucune pérenne ce jour-là : le geste est refusé. */
+  readonly perdues: readonly RecolteJugee[];
+  /** Une autre pérenne était en place aussi : la récolte lui reste. */
+  readonly gardees: readonly RecolteJugee[];
 }
 
 /**
- * T178 — les récoltes en vigueur, sans série ni campagne, qui comptent pour cette plantation : sur une de ses
- * planches, de sa date de plantation au jour de son arrachage. Au moindre doute, elles comptent. La même
- * réponse décide au téléphone et sur le serveur si elle se supprime et si sa date se corrige.
+ * T178 — LA règle pour supprimer une plantation, changer sa date ou celle de son arrachage, au téléphone comme
+ * sur le serveur : après le geste, chaque récolte en vigueur a encore une culture. Seules les planches que le
+ * geste découvre ce jour-là comptent : une récolte qui n'avait déjà plus de culture ne bloque rien. Ni
+ * horloge, ni date de saisie : une plantation ajoutée par erreur sur la planche d'une autre se retire toujours.
  *
- * Plantée « en 2019 », sans le jour : une récolte de 2019 a pu avoir lieu avant ou après la plantation. Elle
- * n'empêche qu'une plantation d'une année suivante, et rien du tout quand une autre pérenne, arrachée la même
- * année et pas après elle, était encore là : c'est la récolte de l'ancienne culture.
- *
- * `plantation` : id, espece_id, date_plantation (AVANT correction), precision_date. `recoltes` : id, date,
- * emplacement_ids (texte JSON). `occupations` : toutes celles des pérennes sur ses planches, elle comprise.
+ * `recoltes` : en vigueur, sans série ni campagne ; id, date, emplacement_ids (texte JSON). `avant` : les
+ * occupations changées par le geste, telles qu'elles étaient. `apres` : toutes celles des pérennes non
+ * supprimées de ces planches, telles que le geste les laisse.
  */
-export function recoltesDePlantation(plantation: LigneOutil, recoltes: readonly LigneOutil[], occupations: readonly LigneOutil[]): readonly RecolteDePlantation[] {
-  const plantee = texte(plantation.date_plantation);
-  const finDAnnee = `${plantee.slice(0, 4)}-12-31`;
-  // Sa date fait foi : dans un lot, ses planches portent parfois déjà la date corrigée.
-  const siennes = occupations.filter((o) => o.plantation_id === plantation.id).map((o) => ({ ...o, prevu_du: plantee, reel_du: plantee }));
-  const autres = occupations.filter((o) => o.plantation_id !== plantation.id);
-  return recoltes.flatMap((r): RecolteDePlantation[] => {
+export function recoltesDePlantation(recoltes: readonly LigneOutil[], avant: readonly LigneOutil[], apres: readonly LigneOutil[]): JugementRecoltes {
+  const [surAvant, surApres] = [parPlanche(avant), parPlanche(apres)];
+  const planche = (o: LigneOutil): string => texte(o.emplacement_id).toLowerCase();
+  const perdues: RecolteJugee[] = [];
+  const gardees: RecolteJugee[] = [];
+  for (const r of recoltes) {
     const date = texte(r.date);
     const planches = listeTextes(r.emplacement_ids);
-    const [sienne] = perennesDesPlanches(date, planches, siennes);
-    if (sienne === undefined) return [];
-    const voisines = perennesDesPlanches(date, planches, autres);
-    const anneeSeule = plantation.precision_date === 'annee' && date <= finDAnnee;
-    const ancienne = anneeSeule && voisines.some((o) => fin(o) <= finDAnnee && fin(o) < fin(sienne));
-    return [
-      {
-        id: texte(r.id),
-        date,
-        partagee: voisines.some((o) => o.espece_id !== plantation.espece_id),
-        planteeAuPlusTard: ancienne ? null : anneeSeule ? finDAnnee : date,
-      },
-    ];
-  });
+    const quittees = perennesDesPlanches(date, planches, surAvant(planches));
+    if (quittees.length === 0) continue;
+    const restent = perennesDesPlanches(date, planches, surApres(planches));
+    // Elle est toujours là ce jour-là, sur les mêmes planches : rien ne change pour cette récolte.
+    if (quittees.every((q) => restent.some((o) => o.plantation_id === q.plantation_id && planche(o) === planche(q)))) continue;
+    const jugee = { id: texte(r.id), date, especeId: cultureDesPlanches(date, planches, restent)?.especeId ?? null };
+    (quittees.every((q) => restent.some((o) => planche(o) === planche(q))) ? gardees : perdues).push(jugee);
+  }
+  return { perdues, gardees };
 }

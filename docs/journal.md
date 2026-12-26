@@ -4,9 +4,9 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 
 ## 2026-12-26 (nuit) — Récoltes de pérennes sans campagne (T178)
 
-- **Fait** : une pérenne déjà récoltée ne se supprime plus et sa date de plantation ne passe plus après la récolte, avec la même réponse sur le téléphone et le serveur ; l'historique garde le nom de la culture après l'arrachage ou une replantation ; la 3D montre la récolte (fraises : le rouge disparaît, puis revient) ; une saisie refusée dit la culture ; « Annuler » une plantation récoltée entre-temps dit pourquoi c'est impossible.
-- **Décidé** : deux cultures sur la planche ce jour-là, rien n'est deviné : « culture non reconnue », et la suppression est refusée. Sans campagne, la récolte ouvre la saison dans la 3D ; 14 jours sans récolte la ferment.
-- **Bloquant** : rien. Piste laissée de côté : le stock connaît l'espèce exacte de chaque récolte pesée (point 6 du ticket).
+- **Fait** : supprimer une pérenne ou changer sa date ne laisse plus une récolte sans culture, avec la même réponse sur le téléphone et le serveur ; l'historique garde le nom de la culture après l'arrachage ou une replantation ; la 3D montre la récolte (fraises : le rouge disparaît, puis revient) ; une saisie refusée dit la culture ; « Annuler » une plantation récoltée entre-temps dit pourquoi c'est impossible.
+- **Décidé** : le geste n'est refusé que si une récolte n'aurait plus de culture ; si une autre pérenne était là ce jour-là, la récolte lui reste et l'écran le dit. La première règle refusait dans le doute : abandonnée, une plantation saisie par erreur ne pouvait plus se retirer. Dans l'historique, deux cultures possibles : « culture non reconnue ». Sans campagne, la récolte ouvre la saison dans la 3D ; 14 jours sans récolte la ferment.
+- **Bloquant** : rien. À suivre : le serveur accepte encore un arrachage daté avant une récolte (anciens téléphones) ; le stock connaît l'espèce exacte de chaque récolte pesée (point 6 du ticket).
 
 ## 2026-12-26 (nuit) — Arrachages et « Jamais plantée » : finitions (T174)
 
