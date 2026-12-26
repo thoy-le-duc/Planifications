@@ -16,16 +16,19 @@
   background: linear-gradient(var(--couleur-entete) 0 96px, var(--couleur-fond) 96px);
 }
 
-/* T164 : l'en-tête de Planches, au plus serré, le titre et l'état de la synchro sur une rangée. */
+/* T164 : l'en-tête de Planches, au plus serré, le titre et l'état de la synchro sur une rangée. Il garde son vert ; le
+   paysage (.plan-decor) se peint par-dessus ce fond, sous son titre. */
 .coquille-plan > .entete {
-  --couleur-foret: transparent;
-  position: relative;
-  z-index: 1;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--espace-m);
   padding: 8px 14px 0;
+}
+
+.coquille-plan > .entete > * {
+  position: relative;
+  z-index: 1;
 }
 
 /* T164 : le paysage, image de fond chargée après le plan (data-decor), sombre à gauche sous le titre. */
@@ -1387,7 +1390,6 @@
     flex-direction: row;
     align-items: center;
     gap: var(--espace-l);
-    padding-right: 340px;
   }
 
   .plan-tete .plan-puces {
@@ -1407,16 +1409,16 @@
     height: 100px;
   }
 
-  .plan-bas-actions {
+  .coquille-contenu > .plan:first-child > .plan-decor + .plan-tete {
+    padding-right: 340px;
+  }
+
+  .coquille-contenu > .plan:first-child > .plan-decor + .plan-tete ~ .plan-bas .plan-bas-actions {
     position: absolute;
     z-index: 2;
     top: 48px;
     right: 14px;
     width: 320px;
-  }
-
-  .plan-bas-actions > button {
-    min-height: 48px;
   }
 }
 
@@ -1544,4 +1546,13 @@
   font-family: var(--police-titre);
   font-weight: 700;
   font-size: 18px;
+}
+
+/* T113 : au téléphone, la 3D prend l'écran : ni rangées de l'en-tête, ni actions du plan. */
+@media (max-width: 1023px) {
+  .plan:has(> .plan3d) > .plan-tete,
+  .plan:has(> .plan3d) > .plan-bas,
+  .plan:has(> .plan3d) > .plan-decor {
+    display: none;
+  }
 }
