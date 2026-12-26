@@ -5,11 +5,11 @@ import { bouton, champ, liste, patienter, remplir, texte, toucher } from '../ser
 import type { BancDicter } from './test/banc.tsx';
 import { D } from './test/ferme-dictee.ts';
 import { bancSeries, fermeSeries, R } from './test/ferme-recoltes-series.ts';
-import { ESPECE, FERME, SAISON } from '../serie/test/ferme-serie.ts';
+import { FAMILLE, FERME, SAISON } from '../serie/test/ferme-serie.ts';
 import { ajouterLigne, ecrits, problemes } from './test/ferme-saisies.ts';
 import { dicter, recolter, type Mots } from './test/ferme-perennes.ts';
 
-const SERIE = '0192f0c1-1835-7000-8000-000000000001';
+const id = (n: number): string => `0192f0c1-1835-7000-8000-${String(n).padStart(12, '0')}`;
 const bancs: BancDicter[] = [];
 afterEach(() => {
   for (const b of bancs.splice(0)) b.fermer();
@@ -100,19 +100,72 @@ describe('T183b : la phrase ne suffit pas', () => {
     expect(recoltes(b)).toMatchObject([{ emplacement_ids: [R.j[1], R.j[2]], detail: { quantite: 12, unite: 'piece' } }]);
   });
 
-  it('deux sortes de salades en place : « salades » se demande, « batavias » suffit', async () => {
-    for (const [phrase, juste] of [['coupé 12 salades', null], ['coupé 12 batavias', D.planches[2]]] as const) {
-      const b = await bancSeries([]);
-      bancs.push(b);
-      await ajouterLigne(b, 'serie', { id: SERIE, ferme_id: FERME, saison_id: SAISON.s2026, espece_id: ESPECE.batavia, variete_id: null, itineraire_id: D.itTomate, parametres: JSON.stringify({ mode: 'plant_achete' }), ancre_type: 'plantation', ancre_date: '2026-08-01', prevu_mise_en_place: '2026-08-01', prevu_debut_recolte: '2026-09-01', prevu_fin_recolte: '2026-11-30', longueur_m: 30, statut: 'en_cours' });
-      await ajouterLigne(b, 'occupation', { id: SERIE.replace(/1$/, '2'), ferme_id: FERME, emplacement_id: D.planches[2], serie_id: SERIE, longueur_m: 30, prevu_du: '2026-08-01', prevu_au: '2026-11-30' });
-      b.b.remiseAZero();
-      await dicter(b, phrase, [recolter('salade', 12, 'piece')], fermeSeries());
-      expect(b.bloque()).toBe(juste === null);
-      if (juste === null) continue;
-      await b.noter();
-      expect(recoltes(b)).toMatchObject([{ emplacement_ids: [juste] }]);
-    }
+  /** Une série de plus, en E1 planche 3, d'une espèce de ce nom et de cette famille. */
+  async function avecSerie(nom: string, famille: string = FAMILLE.asteracees): Promise<BancDicter> {
+    const b = await bancSeries([]);
+    bancs.push(b);
+    await ajouterLigne(b, 'espece', { id: id(9), ferme_id: FERME, famille_id: famille, nom, categorie: 'legume', perenne: 0, unite_recolte: 'piece' });
+    await ajouterLigne(b, 'serie', { id: id(1), ferme_id: FERME, saison_id: SAISON.s2026, espece_id: id(9), variete_id: null, itineraire_id: D.itTomate, parametres: JSON.stringify({ mode: 'plant_achete' }), ancre_type: 'plantation', ancre_date: '2026-08-01', prevu_mise_en_place: '2026-08-01', prevu_debut_recolte: '2026-09-01', prevu_fin_recolte: '2026-11-30', longueur_m: 30, statut: 'en_cours' });
+    await ajouterLigne(b, 'occupation', { id: id(2), ferme_id: FERME, emplacement_id: D.planches[2], serie_id: id(1), longueur_m: 30, prevu_du: '2026-08-01', prevu_au: '2026-11-30' });
+    b.b.remiseAZero();
+    return b;
+  }
+
+  it.each([['Chicorée frisée'], ['Scarole'], ['Laitue pommée'], ['Batavia'], ['Roquette', FAMILLE.valerianacees], ['Pissenlit']] as const)('« coupé 24 salades », Salade et %s en place : laquelle ?', async (nom, famille?: string) => {
+    const b = await avecSerie(nom, famille);
+    await dicter(b, 'coupé 24 salades', [recolter('salade', 24, 'piece')], fermeSeries());
+    expect(b.bloque()).toBe(true);
+    await choisir(b, 'Culture récoltée', nom);
+    await b.noter();
+    expect(recoltes(b)).toMatchObject([{ emplacement_ids: [D.planches[2]], detail: { quantite: 24 } }]);
+  });
+
+  it('un artichaut n’est pas une salade ; « batavias » dit la batavia', async () => {
+    const b = await avecSerie('Artichaut');
+    await dicter(b, 'coupé 24 salades', [recolter('salade', 24, 'piece')], fermeSeries());
+    await b.noter();
+    expect(recoltes(b)).toMatchObject([{ emplacement_ids: [R.j[1], R.j[2]] }]);
+    const c = await avecSerie('Batavia');
+    await dicter(c, 'coupé 12 batavias', [recolter('salade', 12, 'piece')], fermeSeries());
+    await c.noter();
+    expect(recoltes(c)).toMatchObject([{ emplacement_ids: [D.planches[2]] }]);
+  });
+
+  it.each(['jeté 5 kilos de haricots', 'vendu 5 kilos de haricots', 'acheté 5 kilos de haricots', 'récolté 5 kilos de haricots l’année dernière', 'le voisin a récolté 5 kilos de haricots', 'récolté 5 kilos de haricots pour le voisin'])('« %s » : le bouton n’efface pas ces mots', async (phrase) => {
+    const b = await dire(phrase, recolter('haricot', 5));
+    await toucher(bouton('Oui, Haricot (T2-P01) : 5 kg', b.ligne()));
+    await patienter(30);
+    expect(b.bloque()).toBe(true);
+    expect(bouton('J’ai relu, rien d’autre à noter', b.conteneur)).toBeDefined();
+  });
+
+  it.each(['on n’a pas récolté les 5 kilos de haricots', 'si on récolte 5 kilos de haricots', 'on va récolter 5 kilos de haricots'])('« %s » : même relu, « C’est fait ? »', async (phrase) => {
+    const b = await dire(phrase, recolter('haricot', 5));
+    await toucher(bouton('Oui, Haricot (T2-P01) : 5 kg', b.ligne()));
+    await toucher(bouton('J’ai relu, rien d’autre à noter', b.conteneur));
+    await patienter(30);
+    expect(problemes(b)).toEqual(['fait_a_preciser']);
+  });
+
+  it.each(['environ', 'à peu près', 'presque', 'une bonne'])('« %s » : le bouton suffit', async (mot) => {
+    const b = await dire(mot === 'une bonne' ? 'récolté une bonne botte de radis' : `récolté ${mot} 5 bottes de radis`, recolter('radis', mot === 'une bonne' ? 1 : 5, 'botte'));
+    if (mot === 'une bonne') await remplir(champ('Quantité', b.ligne()), '1');
+    const oui = [...b.ligne().querySelectorAll('button')].find((x) => x.textContent.startsWith('Oui, Radis'));
+    if (oui === undefined) throw new Error('bouton absent');
+    await toucher(oui);
+    await patienter(30);
+    expect(b.bloque()).toBe(false);
+  });
+
+  it('« 12 kilos de tomates et de haricots » : la quantité de chacune reste vide', async () => {
+    const b = await dire('récolté 12 kilos de tomates et de haricots', recolter('tomate', 12), recolter('haricot', 12));
+    for (const i of [0, 1]) expect(champ('Quantité', b.ligne(i)).value).toBe('');
+  });
+
+  it('« sur la dernière planche » : les planches se cochent, toute la culture ne se propose pas', async () => {
+    const b = await dire('récolté 5 kilos de tomates sur la dernière planche', recolter('tomate', 5));
+    expect(problemes(b)).toEqual(['emplacement_manquant']);
+    expect(texte(b.ligne())).not.toContain('Oui,');
   });
 
   it('« 30 carottes » : l’unité se demande, elles se comptent en kilos', async () => {

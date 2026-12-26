@@ -40,7 +40,7 @@ it.skipIf(sortie === '')('ce que chaque phrase écrit', async () => {
   }
   const series = await TableSeries.creer();
   for (const p of [...PHRASES_SERIES, ...PHRASES_NEUVES_SERIES]) for (const [i, m] of [p.juste, ...[...fauxSeries(p), ...aConfirmer(p)].map(([, x]) => x)].entries()) noter('récoltes de séries', p.phrase, i === 0, series.lire(p.phrase, m).ecrit, p.attendu, m);
-  for (const p of lirePhrasesSeries(readFileSync(join(import.meta.dirname, 'test', 'phrases-relecteur-recoltes.json'), 'utf8'))) {
+  for (const p of ['phrases-relecteur-recoltes.json', 'phrases-relecteur-recoltes-2.json'].flatMap((nom) => lirePhrasesSeries(readFileSync(join(import.meta.dirname, 'test', nom), 'utf8')))) {
     // Seules les récoltes sont attendues dans ces phrases.
     const recoltes = (x: readonly string[] | null): readonly string[] | null => x?.filter((t) => /^\d/.test(t)) ?? null;
     for (const [i, m] of [p.juste, ...[...fauxSeries(p), ...aConfirmer(p)].map(([, x]) => x)].entries()) noter('relecteur, récoltes', p.phrase, i === 0, recoltes(series.lire(p.phrase, m).ecrit), p.classe === 'demander' ? [] : p.attendu, m);
