@@ -62,19 +62,16 @@ export function quantiteEtonnante(saisie: QuantiteNotee, ref: ReferenceQuantite,
 const UNITES: Readonly<Record<UniteRecolte, readonly [string, string]>> = { kg: ['kg', 'kg'], botte: ['botte', 'bottes'], piece: ['pièce', 'pièces'], barquette: ['barquette', 'barquettes'] };
 const avecUnite = (n: number, unite: UniteRecolte): string => `${String(Math.round(n * 100) / 100).replace('.', ',')} ${UNITES[unite][n >= 2 ? 1 : 0]}`;
 
-/** Noms qui restent au singulier (« 8 kg de persil »). */
-const SANS_PLURIEL = ['persil', 'mâche', 'roquette', 'ciboulette', 'coriandre', 'basilic', 'oseille', 'rhubarbe', 'ail', 'cresson', 'pourpier', 'thym', 'romarin', 'menthe', 'mesclun'];
-const plurielDuMot = (m: string): string => (SANS_PLURIEL.includes(m) || /[sxz]$/.test(m) ? m : m === 'chou' || /(au|eu)$/.test(m) ? `${m}x` : `${m}s`);
-
-/** « de carottes », « d’asperges », « de choux pointus », « de pommes de terre ». */
+/**
+ * « de carotte », « d’asperge », « de chou-fleur » : le nom tel qu'il est, au singulier. Le dépôt n'a
+ * pas de règle de pluriel pour les noms d'espèce, et un pluriel deviné se trompe vite.
+ */
 function deLEspece(espece: string): string {
-  const mots = espece.trim().toLocaleLowerCase('fr').split(' ');
-  const fin = mots.findIndex((m) => m === 'de' || m === 'à' || m.startsWith('d’') || m.startsWith("d'"));
-  const nom = mots.map((m, i) => (fin === -1 || i < fin ? plurielDuMot(m) : m)).join(' ');
+  const nom = espece.trim().toLocaleLowerCase('fr');
   return /^[aàâeéèêiîoôuûœ]/.test(nom) ? `d’${nom}` : `de ${nom}`;
 }
 
-/** « 800 kg de carottes sur 30 m : c’est bien ça ? », et pourquoi on le demande. */
+/** « 800 kg de carotte sur 30 m : c’est bien ça ? », et pourquoi on le demande. */
 export function questionQuantite(saisie: QuantiteNotee, espece: string, ref: ReferenceQuantite, e: Etonnement): { readonly question: string; readonly detail: string } {
   const plants = ref.plants === null ? null : `${String(ref.plants)} plants`;
   const metres = ref.metres === null ? null : `${String(Math.round(ref.metres * 100) / 100).replace('.', ',')} m`;

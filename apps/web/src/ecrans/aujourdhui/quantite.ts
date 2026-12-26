@@ -53,6 +53,12 @@ const connue = (l: Ligne, dansLeTotal: boolean): RecolteConnue[] => {
   return quantite === null || typeof l.unite !== 'string' ? [] : [{ quantite, unite: l.unite as UniteRecolte, dansLeTotal }];
 };
 
+/**
+ * Les mètres occupés, jamais plus que la longueur de la série : déplacée en cours de culture, elle
+ * garde son ancienne occupation à côté de la nouvelle.
+ */
+const metresOccupes = (occupes: number | null, serie: number | null): number | null => (occupes === null ? serie : serie === null ? occupes : Math.min(occupes, serie));
+
 async function referenceSerie(lire: Lire, fermeId: string, serieId: string): Promise<ReferenceQuantite> {
   const [[s], [o], recoltes] = await Promise.all([
     lire('SELECT parametres, longueur_m, nombre_plants FROM serie WHERE id = ? AND ferme_id = ?', [serieId, fermeId]),
@@ -62,7 +68,7 @@ async function referenceSerie(lire: Lire, fermeId: string, serieId: string): Pro
   const parametres = json(s?.parametres) as { rendementAttendu?: RendementAttendu | null } | null;
   return {
     rendement: parametres?.rendementAttendu ?? null,
-    metres: nombreOuNul(o?.metres) ?? nombreOuNul(s?.longueur_m),
+    metres: metresOccupes(nombreOuNul(o?.metres), nombreOuNul(s?.longueur_m)),
     plants: nombreOuNul(s?.nombre_plants),
     recoltes: enVigueurDe(recoltes).flatMap((l) => connue(l, true)),
   };

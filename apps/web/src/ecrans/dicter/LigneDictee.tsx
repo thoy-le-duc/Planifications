@@ -185,10 +185,6 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
     setEntamees((e) => new Set([...e, c]));
   };
   const enCorrection = ouverte || entamees.size > 0;
-  /** T162 : la question posée sur la quantité est vue : la même saisie ne se redemande pas. */
-  const voirQuantite = () => {
-    if (analyse.etonnement !== undefined) surChange({ quantitesVues: [...ligne.quantitesVues, analyse.etonnement.acceptation] });
-  };
   const [saisie, setSaisie] = useState(ligne.quantite === null ? '' : String(ligne.quantite).replace('.', ','));
   const idQuantite = useId();
   const [saisiePlants, setSaisiePlants] = useState(ligne.plants === null ? '' : String(ligne.plants));
@@ -524,9 +520,9 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
           </div>
           <button
             type="button"
-            className="dicter-bouton-fin"
+            className="dicter-bouton-fin dicter-bouton-question"
             onClick={() => {
-              voirQuantite();
+              surChange({ quantitesVues: [...ligne.quantitesVues, analyse.etonnement?.acceptation ?? ''] });
             }}
           >
             Oui, c’est ça
@@ -539,7 +535,6 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
           type="button"
           aria-expanded={enCorrection}
           onClick={() => {
-            if (!enCorrection) voirQuantite();
             setOuverte(!enCorrection);
             setEntamees(new Set());
           }}

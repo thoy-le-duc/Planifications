@@ -11,7 +11,7 @@
    **Précision (relecture)** : on demande quand **cette saisie fait franchir** le seuil (total d'avant ≤ 3 fois l'attendu, total avec elle > 3 fois). Si le total d'avant dépassait déjà, la règle 3 s'applique à la saisie. Exemple : 90 kg attendus, 275 kg déjà notés, plus grosse cueillette 40 kg → 45 kg : rien ; 401 kg : question.
 3. Sans rendement utilisable (absent, ou autre unité que la récolte) : on compare à la plus grosse récolte déjà notée de cette culture, dans la même unité. Question au-delà de 10 fois. Exemple : 12 kg au plus → question à partir de 120,01 kg. Ni l'un ni l'autre : aucune question, rien n'est inventé.
 4. Récoltes annulées ou corrigées : seules comptent celles en vigueur. Comparaisons en entiers (centièmes), jamais en virgule flottante.
-5. **Jamais un refus.** « 800 kg de carottes sur 30 m : c'est bien ça ? » avec « Oui, c'est ça » et « Corriger ». Corriger garde le pavé et la quantité. Pas de seconde question pour la même saisie (même quantité, unité et culture, après « Corriger » comme après « Oui ») ; le délai avant récolte, lui, se redemande toujours.
+5. **Jamais un refus.** « 800 kg de carotte sur 30 m : c'est bien ça ? » avec « Oui, c'est ça » et « Corriger ». Corriger garde le pavé et la quantité. Pas de seconde question pour la même saisie (même quantité, unité et culture, après « Corriger » comme après « Oui ») ; le délai avant récolte, lui, se redemande toujours.
 6. Un délai avant récolte passe d'abord ; les deux questions tiennent dans un seul écran de confirmation.
 7. Hors ligne, et sans ralentir « Valider » : si le total n'est pas lisible, la récolte s'écrit sans question.
 

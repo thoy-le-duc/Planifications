@@ -112,7 +112,7 @@ describe('à la voix', () => {
     await posee();
   });
   it('rendement de la série : 3 kg/m sur 2 × 30 m, 541 kg', async () => {
-    await b.b.base.execute('UPDATE serie SET parametres = ? WHERE id = ?', [JSON.stringify({ mode: 'plant_achete', rendementAttendu: { par: 'metre', quantite: 3, unite: 'kg' } }), S.sTomate]);
+    await b.b.base.execute('UPDATE serie SET parametres = ?, longueur_m = 60 WHERE id = ?', [JSON.stringify({ mode: 'plant_achete', rendementAttendu: { par: 'metre', quantite: 3, unite: 'kg' } }), S.sTomate]);
     await b.proposer(recolter(541));
     await posee();
     expect(texte(question())).toContain('541 kg de tomate sur 60 m');

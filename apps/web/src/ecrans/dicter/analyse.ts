@@ -70,7 +70,7 @@ export interface Ligne {
   readonly cible: string | null;
   readonly itineraireId: string | null;
   readonly recolteAcceptee: boolean;
-  /** T162 : quantités déjà vues (« Oui, c'est ça » ou « Corriger ») : `EtonnementLigne.acceptation` ; une autre se demande. */
+  /** T162 : « Oui, c'est ça » déjà répondus (`EtonnementLigne.acceptation` : culture, jour, quantité, unité) ; le reste se demande. */
   readonly quantitesVues: readonly string[];
   /** Réponse à « C'est fait ? » ; null tant qu'elle n'est pas donnée. */
   readonly reponse: 'fait' | 'pas_encore' | null;
@@ -643,12 +643,13 @@ function recolter({ d, quantites, dites: avant }: ContexteAnalyse, l: Ligne, pla
   // Seules les planches dites sont notées récoltées (et jugées pour le délai avant récolte).
   const dites = new Set(planches.map((p) => p.id));
   const culture = { ...entiere, emplacements: entiere.emplacements.filter((e) => dites.has(e.id)) };
-  const reference: ReferenceDemandee = { cle: [culture.cibleId, l.date, ...culture.emplacements.map((e) => e.id)].join('|'), culture, date: l.date };
+  // La voix ne vise qu'une série ou une campagne : sa référence ne dépend ni du jour ni des planches dites ; la question reste posée quand on les change.
+  const reference: ReferenceDemandee = { cle: culture.cibleId, culture, date: l.date };
   const interdite = alerteRecolte(d.traitements, culture.emplacements, l.date, culture.cibleId);
   const unite = l.unite ?? culture.unite;
   // T162 : la question s'ajoute ; la quantité dite et son unité ne changent pas.
   const posee = l.quantite === null ? null : (quantites?.get(reference.cle)?.(l.quantite, unite, avant?.get(culture.cibleId)) ?? null);
-  const acceptation = `${culture.cibleId}:${String(l.quantite)}:${unite}`;
+  const acceptation = `${culture.cibleId}:${l.date}:${String(l.quantite)}:${unite}`;
   const etonnement = posee === null || l.quantitesVues.includes(acceptation) ? undefined : { ...posee, acceptation };
   return {
     recolte: reference,
