@@ -102,8 +102,10 @@ const FormulaireSerie = lazy(chargerFormulaire);
 const EcranPlantation = lazy(() => import('../plantation/index.ts'));
 /** T157 : dater ou annuler un arrachage noté. */
 const ArrachageNote = lazy(() => import('./ArrachageNote.tsx').then((m) => ({ default: m.ArrachageNote })));
-/** T157 : la liste des cultures finies dont l'arrachage n'est pas noté. */
-const CulturesFinies = lazy(() => import('./CulturesFinies.tsx').then((m) => ({ default: m.CulturesFinies })));
+/** T157 : la liste des cultures finies dont l'arrachage n'est pas noté. Pas `lazy` : React retient 300 ms ce qui suit une attente affichée (T174). */
+type ListeFinies = typeof import('./CulturesFinies.tsx').CulturesFinies;
+/** T174 : une culture retirée par « Jamais plantée », notée plantée par ailleurs. */
+const PlanteesRetirees = lazy(() => import('./PlanteesRetirees.tsx').then((m) => ({ default: m.PlanteesRetirees })));
 const SupprimerPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.SupprimerPlantation })));
 const GererPlantation = lazy(() => import('../plantation/index.ts').then((m) => ({ default: m.GererPlantation })));
 /** T157 : « Arraché ? » sur une culture que rien ne dit plantée. */
@@ -477,6 +479,13 @@ function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifie
   const serieId = barre.serieId;
   // T157 : un arrachage daté d'après aujourd'hui n'est pas fait.
   const arrachee = barre.arracheeLe !== undefined && barre.arracheeLe <= aujourdhui;
+  // T174 : arrachée pendant que la feuille est ouverte, « Arraché ? » n'a plus de sens ; sa place reste, rien ne bouge.
+  const aArracher = !arrachee && barre.du <= aujourdhui;
+  const [placeArrache, setPlaceArrache] = useState(aArracher);
+  if (aArracher && !placeArrache) setPlaceArrache(true);
+  const plantationEnPlace = barre.etat === 'reel' && barre.au === null;
+  const [placeArracher, setPlaceArracher] = useState(plantationEnPlace);
+  if (plantationEnPlace && !placeArracher) setPlaceArracher(true);
   const [aSupprimer, setASupprimer] = useState(false);
   const gerer = (action: ActionPlantation) =>
     surGerer === null
@@ -486,12 +495,12 @@ function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifie
         };
   const actions =
     serieId !== null ? (
-      <>
-        {!arrachee && barre.du <= aujourdhui && (
+      <div className="plan-actions">
+        {placeArrache && (
           <Action
             genre=" plan-arrache"
             surTap={
-              arrachage === null
+              arrachage === null || !aArracher
                 ? null
                 : () => {
                     arrachage.surArracher(ligne, barre);
@@ -501,7 +510,6 @@ function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifie
             Arraché ?
           </Action>
         )}
-        {arrachage !== null && (arrachee || barre.du <= aujourdhui) && arrachage.note(ligne, barre)}
         <Action
           surTap={
             surModifier === null
@@ -513,19 +521,20 @@ function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifie
         >
           Modifier la série
         </Action>
-      </>
+        {arrachage !== null && (arrachee || barre.du <= aujourdhui) && arrachage.note(ligne, barre)}
+      </div>
     ) : barre.plantationId === null ? undefined : aSupprimer && confirmerSuppression !== null ? (
       confirmerSuppression(barre, () => {
         setASupprimer(false);
       })
     ) : (
-      <>
+      <div className="plan-actions">
         <div className="plan-gerer">
           <Action surTap={gerer('corriger')}>Corriger</Action>
-          {barre.etat === 'reel' && barre.au === null && <Action surTap={gerer('arracher')}>Arracher</Action>}
+          {placeArracher && <Action surTap={plantationEnPlace ? gerer('arracher') : null}>Arracher</Action>}
         </div>
         {barre.au !== null && (
-          <div className="plan-gerer">
+          <div className="plan-gerer plan-arrive">
             <Action surTap={gerer('annuler-arrachage')}>Annuler l’arrachage</Action>
             <Action surTap={gerer('dater-arrachage')}>Corriger la date d’arrachage</Action>
           </div>
@@ -541,7 +550,7 @@ function DetailSerie({ ligne, barre, disparue, aujourdhui, surFermer, surModifie
         >
           Supprimer cette plantation
         </Action>
-      </>
+      </div>
     );
   return (
     <Feuille titre={barre.plantationId === null ? 'Détail de la série' : 'Détail de la plantation'} avis={disparue ? 'Cette culture n’est plus au plan : supprimée ou déplacée ailleurs.' : ''} surFermer={surFermer} actions={actions}>
@@ -853,6 +862,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const [formulaire, setFormulaire] = useState<DepartSerie | null>(() => (serieAuDepart && porte !== null ? { sorte: 'creation' } : null));
   const [plantation, setPlantation] = useState(false);
   const [listeFinies, setListeFinies] = useState(false);
+  const [CulturesFinies, setCulturesFinies] = useState<ListeFinies | null>(null);
   const [aGerer, setAGerer] = useState<{ readonly plantationId: string; readonly action: ActionPlantation } | null>(null);
   const [annulable, setAnnulable] = useState<(SaisieSerieAnnulable & { readonly titre?: string; readonly numero: number }) | null>(null);
   const numeroAnnulable = useRef(0);
@@ -1197,6 +1207,16 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       setAnnulable({ ...note, numero: numeroAnnulable.current });
     }
   }, []);
+  const direRetablie = useCallback((note: NoteFaite) => { direNote(note, ''); }, [direNote]);
+  /** T174 : la ferme a des cultures abandonnées : le journal dira si l'une a été plantée. Regardé une fois le plan complet. */
+  const [abandonnees, setAbandonnees] = useState(false);
+  const planComplet = lu?.complet === true;
+  useEffect(() => {
+    if (porte === null || !planComplet) return undefined;
+    return porte.surveiller({ sql: "SELECT 1 FROM serie WHERE ferme_id = ? AND statut = 'abandonnee' AND supprime_le IS NULL LIMIT 1", parametres: [fermeId], tables: ['serie'] }, (l) => {
+      setAbandonnees(l.length > 0);
+    });
+  }, [porte, fermeId, planComplet]);
   /** T157 : culture finie que rien ne dit plantée : « Arraché ? » demande d'abord. */
   const [jamaisNotee, setJamaisNotee] = useState<ProprietesPlantationJamaisNotee['culture'] | null>(null);
   /** T157 : « Arraché ? » : un tap, daté du jour, dix secondes pour annuler ; la date se corrige ensuite dans le détail. */
@@ -1209,8 +1229,11 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       const barre = ligne?.sorte !== 'emplacement' ? undefined : [...ligne.barres, ligne.encore, ...(ligne.encoreAussi ?? [])].find((b) => b?.serieId === p.serieId);
       const douteuse = barre?.aVerifier === true && barre.au !== null ? { ...p, du: barre.du, fin: barre.au } : null;
       const agir = async (): Promise<void> => {
-        if (douteuse !== null && (await (await import('./finies-journal.ts')).jamaisPlantee(porte, fermeId, p.serieId, p.plancheId))) setJamaisNotee(douteuse);
-        else direNote(await (await import('./arrachage-serie.ts')).arracherPlanche(porte, fermeId, aujourdhui(), p), `${p.libelle} · ${p.code} : l’arrachage était déjà noté.`);
+        const journal = douteuse === null ? null : await import('./finies-journal.ts');
+        if (douteuse !== null && (await journal?.jamaisPlantee(porte, fermeId, p.serieId, p.plancheId)) === true) {
+          const indice = await journal?.indiceDe(porte, fermeId, aujourdhui(), p.serieId);
+          setJamaisNotee({ ...douteuse, ...(indice === undefined ? {} : { indice }) });
+        } else direNote(await (await import('./arrachage-serie.ts')).arracherPlanche(porte, fermeId, aujourdhui(), p), `${p.libelle} · ${p.code} : l’arrachage était déjà noté.`);
       };
       agir().catch((erreur: unknown) => {
         console.error('Arrachage non noté', erreur);
@@ -1224,6 +1247,16 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   }, []);
   const ouvrirFinies = useCallback(() => {
     setListeFinies(true);
+    import('./CulturesFinies.tsx').then(
+      (m) => {
+        setCulturesFinies(() => m.CulturesFinies);
+      },
+      (erreur: unknown) => {
+        console.error('Liste des cultures finies non chargée', erreur);
+        setListeFinies(false);
+        setEchecAnnulation({ titre: 'La liste ne s’ouvre pas', texte: 'Réessayez avec du réseau.' });
+      },
+    );
   }, []);
   const fermerFinies = useCallback(() => {
     setListeFinies(false);
@@ -1619,6 +1652,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           )}
         </div>
       </div>
+      {/* T174 : lu après le plan, il prend sa hauteur au bas du plan : au-dessus, il pousserait les boutons sous le doigt. */}
+      {!en3d && abandonnees && porte !== null && !lectureSeule && (
+        <Suspense fallback={null}>
+          <PlanteesRetirees porte={porte} fermeId={fermeId} aujourdhui={jour} surNote={direRetablie} />
+        </Suspense>
+      )}
       {!en3d && (
         <div className="plan-bas">
           <Legende aVerifier={finies.length > 0} />
@@ -1641,7 +1680,9 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       {detailMontre?.sorte === 'conflits' && <DetailConflits ligne={detailMontre.ligne} disparus={plusAuPlan} surFermer={fermerDetail} />}
       {listeFinies && porte !== null && !lectureSeule && (
         <Feuille titre="Cultures finies, arrachage pas noté" surFermer={fermerFinies}>
-          <Suspense fallback={null}>
+          {CulturesFinies === null ? (
+            <p role="status">Lecture de vos saisies…</p>
+          ) : (
             <CulturesFinies
               porte={porte}
               fermeId={fermeId}
@@ -1653,7 +1694,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
                 direNote(note, 'Ces arrachages l’étaient déjà. Une récolte notée après ? Touchez la culture pour corriger la date.');
               }}
             />
-          </Suspense>
+          )}
         </Feuille>
       )}
       {jamaisNotee !== null && porte !== null && (

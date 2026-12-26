@@ -23,6 +23,13 @@ export async function etatOccupations(lire: Lire, fermeId: string): Promise<Etat
   return new Map(lignes.map((l) => [l.id, l]));
 }
 
+/** Occupations changées depuis `avant`. */
+export async function occupationsChangees(lire: Lire, fermeId: string, avant: EtatOccupations): Promise<number> {
+  let n = 0;
+  for (const [id, l] of await etatOccupations(lire, fermeId)) if (avant.get(id)?.etat !== l.etat) n++;
+  return n;
+}
+
 /** Séries des occupations écrites par la transaction : d'après `ps_crud` au-delà de `depuis`, ou par comparaison avec `avant`. */
 export async function seriesDesOccupations(lire: Lire, fermeId: string, repere: { readonly crud: number } | { readonly avant: EtatOccupations }): Promise<readonly string[]> {
   if ('avant' in repere) {
