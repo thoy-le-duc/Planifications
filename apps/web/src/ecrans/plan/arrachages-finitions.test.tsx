@@ -531,3 +531,34 @@ describe('T174, relecture : « Rétablir la culture »', () => {
     expect(dit.length).toBeLessThan(120);
   }, 30_000);
 });
+
+describe('T174 : rien de ce qui arrive après coup ne pousse un bouton', () => {
+  it('arrachée ailleurs, feuille ouverte : « Arraché ? » n’a plus de sens et s’efface, sa place reste', async () => {
+    await noter(PLANTATION, SERIE_LAITUE, [P1, P2]);
+    await rendre(<EcranPlan porte={porte()} fermeId={FERME} aujourdhui={() => JOUR} />);
+    await attendre(() => q(`[data-occupation="${OCC_P1}"]`) !== null && q('[data-testid="cultures-finies"]') !== null, 'plan');
+    toucher(q(`[data-occupation="${OCC_P1}"]`));
+    const places = () => tous('.plan-detail .plan-modifier').map((x) => [x.textContent, x.getAttribute('aria-hidden')]);
+    expect(places()).toEqual([
+      ['Arraché ?', null],
+      ['Modifier la série', null],
+    ]);
+    b.base.recevoir(`UPDATE occupation SET reel_au = '2027-06-10' WHERE id = ?`, [OCC_P1]);
+    await attendre(() => tous('.plan-detail .plan-modifier').length === 3, 'arrachage lu');
+    expect(places()).toEqual([
+      ['Arraché ?', 'true'],
+      ['Modifier la série', null],
+      ['Annuler l’arrachage', null],
+    ]);
+  }, 30_000);
+
+  it('« Rétablir la culture » arrive sous le plan, jamais au-dessus des boutons de la page', async () => {
+    await arracherEnsemble(porte(), FERME, JOUR, [], [SERIE_LAITUE]);
+    arriver(PLANTATION, SERIE_LAITUE, [P1, P2]);
+    await rendre(<EcranPlan porte={porte()} fermeId={FERME} aujourdhui={() => JOUR} />);
+    await attendre(() => q('[data-testid="plantee-retiree"]') !== null, 'signalée');
+    const apres = (sel: string) => q('[data-testid="plantee-retiree"]')?.compareDocumentPosition(q(sel) as Node);
+    expect(apres('.plan-outils')).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    expect(apres('[data-testid="plan-defilement"]')).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+  }, 30_000);
+});
