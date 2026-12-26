@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 — Récolte attendue, et récolté sur prévu (T168)
+
+- **Fait** : la récolte attendue se lit pendant la saisie d'une série ; le rendement se règle dans l'itinéraire ; « 580 kg sur environ 450 kg » dans la fiche d'une série et par culture (Ferme, « Récolté sur prévu ») ; export `recolte-par-serie.csv` ; en fin de culture, « Garder 3,9 kg/m ? » sur accord et annulable.
+- **Décidé** : rendement inconnu, rien d'inventé ; unités jamais additionnées ; la bibliothèque n'est jamais modifiée (copie « (ma ferme) », proposée d'abord à la saisie).
+- **Bloquant** : rien. À vérifier sur un vrai téléphone ; la bibliothèque ne donne que des kg, à ajuster pour les bottes et les pièces.
+
 ## 2026-12-26 (nuit) — Une question quand la quantité étonne (T162)
 
 - **Fait** : au pavé comme à la voix, une virgule oubliée ou un zéro de trop pose « c’est bien ça ? » (jamais un refus) ; le délai avant récolte passe d’abord, dans le même écran.

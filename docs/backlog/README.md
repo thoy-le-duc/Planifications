@@ -319,7 +319,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T165](T165-formulaire-serie-refait.md) | « Nouvelle série » refaite : quand, combien, où, résultat toujours visible | T163, T164, T172 | à préciser (accord sur les maquettes) |
 | [T166](T166-series-echelonnees.md) | Semis échelonnés : « 4 fois, tous les 15 jours » | T157, T163 | à faire |
 | [T167](T167-decaler-avant-apres.md) | Décaler une série en voyant l'avant et l'après, et la culture suivante | T157, T163 | à faire |
-| [T168](T168-recolte-attendue.md) | Récolte attendue, et récolté sur prévu | T162, T163 | à faire |
+| [T168](T168-recolte-attendue.md) | Récolte attendue, et récolté sur prévu | T162, T163 | fait |
 | [T169](T169-trois-niveaux-alerte.md) | Trois niveaux d'alerte : impossible, risqué, bon à savoir | T157, T162 | à faire |
 | [T170](T170-semaines-a-venir.md) | Les semaines à venir, et leurs heures | durées : Q69 | à faire |
 | [T171](T171-copier-une-saison.md) | Copier une saison, conflits et rotation annoncés — **critique** | T157, T167, T169 | à faire |

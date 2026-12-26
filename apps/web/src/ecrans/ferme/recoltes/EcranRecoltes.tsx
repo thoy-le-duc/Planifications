@@ -72,7 +72,7 @@ export function EcranRecoltes({ porte, fermeId, aujourdhui, surFermer }: Proprie
           <select
             id={idSaison}
             value={id ?? ''}
-            style={{ minHeight: 48 }}
+            className="parc-champ"
             onChange={(e) => {
               setChoisie(e.target.value);
             }}

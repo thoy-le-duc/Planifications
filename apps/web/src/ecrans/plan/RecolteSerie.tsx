@@ -11,8 +11,6 @@ export interface ProprietesRecolteSerie {
   readonly aujourdhui: string;
 }
 
-const BOUTON = { minHeight: 48, padding: '0 20px' } as const;
-
 /** « Garder 3,9 kg/m pour l'an prochain ? » : rien ne s'écrit sans le tap, et le tap s'annule. */
 function Proposer({ porte, fermeId, serieId, aujourdhui }: ProprietesRecolteSerie) {
   const [proposition, setProposition] = useState<Proposition | null>(null);
@@ -55,7 +53,7 @@ function Proposer({ porte, fermeId, serieId, aujourdhui }: ProprietesRecolteSeri
           {garde.texte}{' '}
           <button
             type="button"
-            style={BOUTON}
+            className="plan-modifier"
             disabled={occupe}
             onClick={() => {
               faire(async () => {
@@ -73,7 +71,7 @@ function Proposer({ porte, fermeId, serieId, aujourdhui }: ProprietesRecolteSeri
           {proposition.texte}{' '}
           <button
             type="button"
-            style={BOUTON}
+            className="plan-modifier"
             disabled={occupe}
             onClick={() => {
               faire(async () => {
