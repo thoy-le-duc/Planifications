@@ -9,15 +9,15 @@ export interface ProprietesRecolteSerie {
   readonly fermeId: string;
   readonly serieId: string;
   readonly aujourdhui: string;
+  /** Le rendement vient d'être gardé : l'écran offre « Annuler ». Null : la série n'est pas modifiable ici. */
+  readonly surGarde: ((garde: Garde) => void) | null;
 }
 
-/** « Garder 3,9 kg/m pour l'an prochain ? » : rien ne s'écrit sans le tap, et le tap s'annule. */
-function Proposer({ porte, fermeId, serieId, aujourdhui }: ProprietesRecolteSerie) {
+/** « Garder 3,9 kg/m pour l'an prochain ? » : rien ne s'écrit sans le tap ; « Annuler » est au bandeau. */
+function Proposer({ porte, fermeId, serieId, aujourdhui, surGarde }: ProprietesRecolteSerie & { readonly surGarde: (garde: Garde) => void }) {
   const [proposition, setProposition] = useState<Proposition | null>(null);
-  const [garde, setGarde] = useState<Garde | null>(null);
   const [echec, setEchec] = useState(false);
   const [occupe, setOccupe] = useState(false);
-  const [tour, setTour] = useState(0);
   useEffect(() => {
     let actif = true;
     lireProposition(porte, fermeId, serieId, aujourdhui).then(
@@ -31,58 +31,23 @@ function Proposer({ porte, fermeId, serieId, aujourdhui }: ProprietesRecolteSeri
     return () => {
       actif = false;
     };
-  }, [porte, fermeId, serieId, aujourdhui, tour]);
-
-  const faire = (action: () => Promise<void>) => {
+  }, [porte, fermeId, serieId, aujourdhui]);
+  if (proposition === null) return null;
+  const garder = () => {
     setOccupe(true);
     setEchec(false);
-    action()
-      .catch((e: unknown) => {
-        console.error('Rendement non enregistré', e);
-        setEchec(true);
-      })
-      .finally(() => {
-        setOccupe(false);
-      });
+    garderRendement({ porte, fermeId, maintenant: () => new Date() }, proposition, aujourdhui).then(surGarde, (e: unknown) => {
+      console.error('Rendement non enregistré', e);
+      setEchec(true);
+      setOccupe(false);
+    });
   };
-  const ctx = { porte, fermeId, maintenant: () => new Date() };
   return (
     <>
-      {garde !== null ? (
-        <p>
-          {garde.texte}{' '}
-          <button
-            type="button"
-            className="plan-modifier"
-            disabled={occupe}
-            onClick={() => {
-              faire(async () => {
-                await garde.annuler();
-                setGarde(null);
-                setTour((n) => n + 1);
-              });
-            }}
-          >
-            Annuler
-          </button>
-        </p>
-      ) : proposition === null ? null : (
-        <p>
-          {proposition.texte}{' '}
-          <button
-            type="button"
-            className="plan-modifier"
-            disabled={occupe}
-            onClick={() => {
-              faire(async () => {
-                setGarde(await garderRendement(ctx, proposition, aujourdhui));
-              });
-            }}
-          >
-            Garder
-          </button>
-        </p>
-      )}
+      <p>{proposition.texte}</p>
+      <button type="button" className="plan-garder" disabled={occupe} onClick={garder}>
+        Garder
+      </button>
       {echec && <p role="alert">Rien n’a été enregistré.</p>}
     </>
   );
@@ -113,7 +78,7 @@ export default function RecolteSerie(props: ProprietesRecolteSerie) {
         {lue.lignes.length === 0 ? 'rien de noté' : lue.lignes.join(' · ')}
       </p>
       {lue.sansRendement && <p>Attendu : rendement à renseigner dans l’itinéraire.</p>}
-      <Proposer {...props} />
+      {props.surGarde !== null && <Proposer {...props} surGarde={props.surGarde} />}
     </div>
   );
 }

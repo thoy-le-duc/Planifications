@@ -5,7 +5,7 @@
  */
 import type { UniteRecolte } from '../domaine/index.ts';
 import { enVigueurDesTraitements as enVigueur } from '../phyto/index.ts';
-import { attenduDeSerie, metresDeSerie } from '../planification/recolte-attendue.ts';
+import { attenduDeSerie, metresDeSerie, occupationDeSerie, type OccupationDeSerie } from '../planification/recolte-attendue.ts';
 
 import type { ValeurLocale as Valeur } from './index.ts';
 type Ligne = Readonly<Record<string, Valeur>>;
@@ -13,8 +13,8 @@ type Tables = Readonly<Record<string, readonly Ligne[] | undefined>>;
 
 /** Ce qui est lu de chaque table (le reste ne sert pas : moins de mémoire). */
 export const COLONNES_RECOLTE: Readonly<Record<string, readonly string[]>> = {
-  serie: ['id', 'ferme_id', 'espece_id', 'variete_id', 'parametres', 'prevu_debut_recolte', 'longueur_m', 'nombre_plants', 'supprime_le'],
-  occupation: ['ferme_id', 'serie_id', 'longueur_m', 'supprime_le'],
+  serie: ['id', 'ferme_id', 'espece_id', 'variete_id', 'parametres', 'prevu_debut_recolte', 'longueur_m', 'nombre_plants', 'statut', 'supprime_le'],
+  occupation: ['ferme_id', 'serie_id', 'longueur_m', 'prevu_du', 'prevu_au', 'reel_du', 'reel_au', 'supprime_le'],
   evenement: ['id', 'ferme_id', 'type', 'serie_id', 'horodatage', 'remplace_sorte', 'remplace_evenement_id', 'detail'],
   espece: ['id', 'ferme_id', 'nom'],
   variete: ['id', 'ferme_id', 'nom'],
@@ -38,10 +38,12 @@ export function* lignesRecolteParSerie(tables: Tables, fermeId: string): Generat
   const especes = noms('espece');
   const varietes = noms('variete');
 
-  const occupes = new Map<string, number>();
+  const occupes = new Map<string, OccupationDeSerie[]>();
   for (const o of deLaFerme(tables, 'occupation', fermeId)) {
-    const m = nombre(o.longueur_m);
-    if (o.supprime_le == null && m !== null) occupes.set(chaine(o.serie_id), (occupes.get(chaine(o.serie_id)) ?? 0) + m);
+    if (o.supprime_le != null) continue;
+    const siennes = occupes.get(chaine(o.serie_id));
+    if (siennes === undefined) occupes.set(chaine(o.serie_id), [occupationDeSerie(o)]);
+    else siennes.push(occupationDeSerie(o));
   }
 
   const recoltes = enVigueur(
@@ -71,7 +73,9 @@ export function* lignesRecolteParSerie(tables: Tables, fermeId: string): Generat
     if (i % PAQUET === PAQUET - 1) yield;
     if (s.supprime_le != null) continue;
     const id = chaine(s.id);
-    const { attendu } = attenduDeSerie({ parametres: json(s.parametres), metres: metresDeSerie(occupes.get(id) ?? null, nombre(s.longueur_m)), nombrePlants: nombre(s.nombre_plants) });
+    const prevu = attenduDeSerie({ parametres: json(s.parametres), metres: metresDeSerie(occupes.get(id) ?? [], nombre(s.longueur_m)), nombrePlants: nombre(s.nombre_plants) });
+    // « Jamais plantée » : plus rien n'en est attendu ; ses récoltes notées restent.
+    const attendu = s.statut === 'abandonnee' ? null : prevu.attendu;
     const recolte = parSerie.get(id);
     const commun = {
       serie_id: id,

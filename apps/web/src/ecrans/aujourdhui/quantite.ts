@@ -2,7 +2,7 @@
  * T162 — de quoi juger une quantité récoltée : lu à l'ouverture du pavé (ou à la proposition d'une
  * dictée), pour la seule culture concernée. La règle et la question sont celles du cœur.
  */
-import { attenduDeSerie, metresDeSerie, questionQuantite, quantiteEtonnante, rendementPerenne, type QuantiteNotee, type RecolteConnue, type ReferenceQuantite, type UniteRecolte } from '@planif/core';
+import { attenduDeSerie, metresDeSerie, occupationDeSerie, questionQuantite, quantiteEtonnante, rendementPerenne, type QuantiteNotee, type RecolteConnue, type ReferenceQuantite, type UniteRecolte } from '@planif/core';
 import type { LigneOutil } from '@planif/core/outils';
 import { cultureDesPlanches } from '@planif/core/perenne-de-recolte';
 import type { PorteDonnees } from '@planif/sync';
@@ -54,14 +54,16 @@ const connue = (l: Ligne, dansLeTotal: boolean): RecolteConnue[] => {
 };
 
 export async function referenceSerie(lire: Lire, fermeId: string, serieId: string): Promise<ReferenceQuantite> {
-  const [[s], [o], recoltes] = await Promise.all([
+  const [[s], occupations, recoltes, jamaisPlantee] = await Promise.all([
     lire('SELECT parametres, longueur_m, nombre_plants FROM serie WHERE id = ? AND ferme_id = ?', [serieId, fermeId]),
-    lire('SELECT sum(longueur_m) AS metres FROM occupation WHERE ferme_id = ? AND serie_id = ? AND supprime_le IS NULL', [fermeId, serieId]),
+    lire('SELECT longueur_m, prevu_du, prevu_au, reel_du, reel_au FROM occupation WHERE ferme_id = ? AND serie_id = ? AND supprime_le IS NULL', [fermeId, serieId]),
     lire(sqlRecoltes('e.serie_id = ? AND e.ferme_id = ?'), [serieId, fermeId]),
+    lire("SELECT id FROM serie WHERE id = ? AND ferme_id = ? AND statut = 'abandonnee'", [serieId, fermeId]),
   ]);
-  const { rendement, metres, plants } = attenduDeSerie({ parametres: json(s?.parametres), metres: metresDeSerie(nombreOuNul(o?.metres), nombreOuNul(s?.longueur_m)), nombrePlants: nombreOuNul(s?.nombre_plants) });
+  const { rendement, metres, plants } = attenduDeSerie({ parametres: json(s?.parametres), metres: metresDeSerie(occupations.map(occupationDeSerie), nombreOuNul(s?.longueur_m)), nombrePlants: nombreOuNul(s?.nombre_plants) });
   return {
-    rendement,
+    // « Jamais plantée » (T168) : plus rien n'en est attendu.
+    rendement: jamaisPlantee.length > 0 ? null : rendement,
     metres,
     plants,
     recoltes: enVigueurDe(recoltes).flatMap((l) => connue(l, true)),

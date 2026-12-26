@@ -1236,3 +1236,18 @@
     animation: none;
   }
 }
+
+/* T168 : « Garder », sous sa question ; sa classe à lui, pour ne pas compter parmi les actions de la feuille. */
+.plan-garder {
+  align-self: flex-start;
+  min-height: 56px;
+  margin-top: 4px;
+  padding: 0 24px;
+  border: 2px solid var(--couleur-foret);
+  border-radius: var(--rayon-bouton);
+  background: var(--couleur-surface);
+  color: var(--couleur-foret);
+  font-family: var(--police-titre);
+  font-weight: 700;
+  font-size: 18px;
+}

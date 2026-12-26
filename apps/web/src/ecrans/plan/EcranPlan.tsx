@@ -1451,6 +1451,12 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const gerer = (barre: BarrePlan, action: ActionPlantation): void => {
     if (barre.plantationId !== null) setAGerer({ plantationId: barre.plantationId, action });
   };
+  /** T168 : « Annuler » au bandeau, qui reste après la fiche. */
+  const rendementGarde = (garde: { readonly texte: string; annuler(): Promise<string | null> }): void => {
+    fermerDetail();
+    numeroAnnulable.current++;
+    setAnnulable({ titre: 'Rendement gardé', texte: garde.texte, annuler: () => garde.annuler(), numero: numeroAnnulable.current });
+  };
   const arrachage: ProprietesDetailSerie['arrachage'] =
     porte === null || lectureSeule
       ? null
@@ -1684,7 +1690,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       {detailMontre?.sorte === 'serie' && <DetailSerie ligne={detailMontre.ligne} barre={detailMontre.barre} disparue={plusAuPlan} aujourdhui={jour} surFermer={fermerDetail} surModifier={detailFige ? null : modifierSerie} surGerer={detailFige ? null : gerer} arrachage={detailFige ? null : arrachage} confirmerSuppression={detailFige ? null : confirmerSuppression} recolte={(serieId) =>
         porte === null ? null : (
           <Suspense fallback={null}>
-            <RecolteSerie porte={porte} fermeId={fermeId} serieId={serieId} aujourdhui={jour} />
+            <RecolteSerie porte={porte} fermeId={fermeId} serieId={serieId} aujourdhui={jour} surGarde={detailFige ? null : rendementGarde} />
           </Suspense>
         )} />}
       {detailMontre?.sorte === 'conflits' && <DetailConflits ligne={detailMontre.ligne} disparus={plusAuPlan} surFermer={fermerDetail} />}

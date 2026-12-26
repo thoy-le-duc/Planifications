@@ -3,6 +3,7 @@ import { useEffect, useId, useState, type ReactElement } from 'react';
 import type { PorteDonnees } from '@planif/sync';
 import { lireRecoltesSaison, type BilanSaison } from '../../recoltes/lecture.ts';
 import '../../parcellaire/parcellaire.css';
+import { DessinCulture } from '../../../ui/DessinCulture.tsx';
 import { Feuille } from '../phyto/Feuille.tsx';
 
 export interface ProprietesEcranRecoltes {
@@ -96,7 +97,9 @@ export function EcranRecoltes({ porte, fermeId, aujourdhui, surFermer }: Proprie
           {bilan.cultures.length === 0 && <p>Rien de prévu ni de récolté sur cette saison.</p>}
           <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 12 }}>
             {bilan.cultures.map((c) => (
-              <li key={c.cle} data-testid="recolte-culture">
+              <li key={c.cle} data-testid="recolte-culture" style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                <DessinCulture espece={c.nom} famille={c.famille} />
+                <div>
                 <strong style={{ display: 'block' }}>{c.nom}</strong>
                 {c.lignes.map((l) => (
                   <span key={l} style={{ display: 'block' }}>
@@ -108,6 +111,7 @@ export function EcranRecoltes({ porte, fermeId, aujourdhui, surFermer }: Proprie
                     Rendement à renseigner{c.lignes.length > 0 ? ` : ${String(c.sansRendement)} culture${c.sansRendement > 1 ? 's' : ''} pas comptée${c.sansRendement > 1 ? 's' : ''} dans le prévu` : ''}.
                   </span>
                 )}
+                </div>
               </li>
             ))}
           </ul>

@@ -697,14 +697,21 @@ export function FormulaireSerie({
 
   /** T168 : la récolte attendue, sur l'instantané tel qu'il serait écrit ; une phrase, ou null. */
   function recolteAttendueDe(c: Calcul): string | null {
-    if (saisie?.culture == null || saisie.parametresTexte === null || saisie.emplacements.length === 0) return null;
-    const ecrit = objetJson(parametresAEcrire(saisie.parametresTexte, c));
+    if (saisie?.culture == null || saisie.parametresTexte === null) return null;
+    const sansPlace = saisie.emplacements.length === 0;
+    const ecrit = objetJson(sansPlace ? saisie.parametresTexte : parametresAEcrire(saisie.parametresTexte, c));
     const gardes = placesInchangees(c) && typeof etat?.serie.nombre_plants === 'number' ? etat.serie.nombre_plants : null;
-    const a = attenduDeSerie({ parametres: ecrit, metres: c.longueurTotale > 0 ? c.longueurTotale : null, nombrePlants: c.remplissage !== null && c.remplissage.plants > 0 ? c.remplissage.plants : (gardes ?? c.nombrePlants) });
+    const dits = lirePlants(saisie.plants);
+    // Sans planche : les plants dits suffisent à un rendement par plant.
+    const nombrePlants = sansPlace
+      ? dits === null || Number.isNaN(dits) ? null : dits
+      : c.remplissage !== null && c.remplissage.plants > 0 ? c.remplissage.plants : (gardes ?? c.nombrePlants);
+    const a = attenduDeSerie({ parametres: ecrit, metres: c.longueurTotale > 0 ? c.longueurTotale : null, nombrePlants });
     if (a.rendement === null) return 'Récolte attendue : rendement à renseigner dans l’itinéraire.';
-    if (a.attendu === null) return `Récolte attendue : ${a.rendement.par === 'plant' ? 'nombre de plants' : 'longueur'} inconnu${a.rendement.par === 'plant' ? '' : 'e'}.`;
-    const commun = bib?.itineraires.find((i) => i.id === saisie.itineraireId)?.commun === true;
-    return `Récolte attendue : ${enEnviron(a.attendu.quantite, a.attendu.unite)}.${commun ? ' Ordre de grandeur de la bibliothèque, à ajuster chez toi.' : ''}`;
+    const commun = bib?.itineraires.find((i) => i.id === saisie.itineraireId)?.commun === true ? ' Ordre de grandeur de la bibliothèque, à ajuster chez toi.' : '';
+    if (a.attendu !== null) return `Récolte attendue : ${enEnviron(a.attendu.quantite, a.attendu.unite)}.${commun}`;
+    if (sansPlace) return a.rendement.par === 'plant' ? `Récolte attendue : ${enEnviron(a.rendement.quantite, a.rendement.unite)} par plant.${commun}` : null;
+    return `Récolte attendue : ${a.rendement.par === 'plant' ? 'nombre de plants inconnu' : 'longueur inconnue'}.`;
   }
 
   function aEcrire(rotation: string | null | undefined, calcul: Calcul | null): SerieAEcrire | null {

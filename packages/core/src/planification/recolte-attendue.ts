@@ -73,8 +73,37 @@ export function attenduDeSerie(s: SerieAttendue) {
   return { rendement, metres: s.metres, plants, attendu: recolteAttendue(rendement, s.metres, plants) };
 }
 
-/** Les mètres occupés, jamais plus que la longueur de la série : déplacée en cours de culture, elle garde son ancienne occupation. */
-export const metresDeSerie = (occupes: number | null, longueur: number | null): number | null => (occupes === null ? longueur : longueur === null ? occupes : Math.min(occupes, longueur));
+/** Une occupation d'une série, pour ses mètres : de `du` (compris) à `au` (le jour où elle se libère). */
+export interface OccupationDeSerie {
+  readonly metres: number | null;
+  readonly du: string;
+  readonly au: string | null;
+}
+
+/** La ligne `occupation` telle qu'elle est rangée : les dates réelles priment. */
+export function occupationDeSerie(l: Readonly<Record<string, unknown>>): OccupationDeSerie {
+  const texte = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+  return { metres: typeof l.longueur_m === 'number' ? l.longueur_m : null, du: texte(l.reel_du) ?? texte(l.prevu_du) ?? '', au: texte(l.reel_au) ?? texte(l.prevu_au) };
+}
+
+/**
+ * Les mètres d'une série : ceux occupés à un même moment (déplacée, elle garde son ancienne
+ * occupation), jamais plus que sa longueur. Sans longueur, des occupations qui se recouvrent sans
+ * avoir commencé ensemble ne disent pas s'il s'agit d'un déplacement : on ne sait pas (null),
+ * plutôt que de compter deux fois.
+ */
+export function metresDeSerie(occupations: readonly OccupationDeSerie[], longueur: number | null): number | null {
+  const mesurees = occupations.filter((o) => o.metres !== null);
+  let max = 0;
+  let douteux = false;
+  for (const { du } of mesurees) {
+    const ensemble = mesurees.filter((o) => o.du <= du && (o.au === null || du < o.au || o.du === du));
+    max = Math.max(max, ensemble.reduce((t, o) => t + Math.round((o.metres ?? 0) * 100), 0) / 100);
+    if (new Set(ensemble.map((o) => o.du)).size > 1) douteux = true;
+  }
+  if (longueur !== null) return max > 0 ? Math.min(max, longueur) : longueur;
+  return max > 0 && !douteux ? max : null;
+}
 
 const ORDRE: readonly UniteRecolte[] = ['kg', 'botte', 'piece', 'barquette'];
 export interface QuantiteRecolte {
@@ -109,7 +138,8 @@ export interface Obtenu {
  * garder. Null sans rendement, sans récolte dans son unité, ou sans écart à cette précision.
  */
 export function propositionRendement({ rendement, metres, plants, recoltes }: Obtenu): RendementAttendu | null {
-  if (rendement === null) return null;
+  // Récoltée en plusieurs unités : le total dans l'une ne dit pas ce que la série a donné.
+  if (rendement === null || recoltes.some((r) => r.unite !== rendement.unite)) return null;
   const taille = rendement.par === 'metre' ? metres : plants;
   const total = recoltes.reduce((t, r) => (r.unite === rendement.unite ? t + Math.round(r.quantite * 100) : t), 0) / 100;
   if (taille === null || !(taille > 0) || !(total > 0)) return null;

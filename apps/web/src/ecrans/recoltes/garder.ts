@@ -25,7 +25,7 @@ const chaine = (v: unknown): string => (typeof v === 'string' ? v : '');
 export async function lireProposition(porte: PorteDonnees, fermeId: string, serieId: string, aujourdhui: string): Promise<Proposition | null> {
   const [s] = await porte.lire<Ligne>('SELECT itineraire_id, statut, prevu_fin_recolte FROM serie WHERE id = ? AND ferme_id = ? AND supprime_le IS NULL', [serieId, fermeId]);
   // Fin de culture : la fin de récolte prévue est passée, ou la série est terminée.
-  if (s === undefined || !(s.statut === 'terminee' || chaine(s.prevu_fin_recolte) < aujourdhui)) return null;
+  if (s === undefined || s.statut === 'abandonnee' || !(s.statut === 'terminee' || chaine(s.prevu_fin_recolte) < aujourdhui)) return null;
   const ref = await referenceSerie((sql, p) => porte.lire<Ligne>(sql, p), fermeId, serieId);
   const rendement = propositionRendement({ rendement: ref.rendement, metres: ref.metres, plants: ref.plants, recoltes: ref.recoltes });
   if (rendement === null) return null;
@@ -46,7 +46,7 @@ export async function lireProposition(porte: PorteDonnees, fermeId: string, seri
 
 export interface Garde {
   readonly texte: string;
-  annuler(): Promise<unknown>;
+  annuler(): Promise<string | null>;
 }
 
 export async function garderRendement(ctx: ContexteEcriture, p: Proposition, aujourdhui: string): Promise<Garde> {

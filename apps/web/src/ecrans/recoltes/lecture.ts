@@ -4,7 +4,7 @@
  * pérenne), le récolté des récoltes en vigueur, dans chaque unité à part. Toutes les lectures du
  * journal sont bornées : par série, par période, ou par remplacement.
  */
-import { attenduDeSerie, metresDeSerie, recolteAttendue, recolteSurPrevu, rendementPerenne, type QuantiteRecolte } from '@planif/core';
+import { attenduDeSerie, lundiDeSemaine, metresDeSerie, occupationDeSerie, recolteAttendue, recolteSurPrevu, rendementPerenne, type QuantiteRecolte } from '@planif/core';
 import type { LigneOutil } from '@planif/core/outils';
 import { cultureDesPlanches } from '@planif/core/perenne-de-recolte';
 import type { PorteDonnees } from '@planif/sync';
@@ -41,6 +41,8 @@ export interface BilanCulture {
   /** Identifiant de l'espèce. */
   readonly cle: string;
   readonly nom: string;
+  /** Famille botanique, pour le dessin. */
+  readonly famille: string | null;
   readonly lignes: readonly string[];
   /** Séries ou plantations prévues sans rendement utilisable : pas comptées dans le prévu. */
   readonly sansRendement: number;
@@ -78,8 +80,8 @@ export async function lireRecoltesSaison(porte: PorteDonnees, fermeId: string, p
   const [recoltes, series, plantations] = await Promise.all([
     recoltesDeLaPeriode(lire, fermeId, periode),
     // Une série compte dans la saison où sa récolte commence.
-    lire('SELECT id, espece_id, parametres, longueur_m, nombre_plants FROM serie WHERE ferme_id = ? AND supprime_le IS NULL AND prevu_debut_recolte BETWEEN ? AND ?', [fermeId, debut, fin]),
-    lire('SELECT id, espece_id, variete_id, nombre_plants, date_plantation FROM plantation WHERE ferme_id = ? AND supprime_le IS NULL AND date_plantation <= ? AND (date_arrachage IS NULL OR date_arrachage >= ?)', [fermeId, fin, debut]),
+    lire("SELECT id, espece_id, parametres, longueur_m, nombre_plants FROM serie WHERE ferme_id = ? AND supprime_le IS NULL AND statut IS NOT 'abandonnee' AND prevu_debut_recolte BETWEEN ? AND ?", [fermeId, debut, fin]),
+    lire('SELECT id, espece_id, variete_id, nombre_plants, date_plantation, date_arrachage FROM plantation WHERE ferme_id = ? AND supprime_le IS NULL AND date_plantation <= ? AND (date_arrachage IS NULL OR date_arrachage >= ?)', [fermeId, fin, debut]),
   ]);
   const ids = (l: readonly Ligne[], colonne = 'id') => listeJson(l.map((x) => texte(x[colonne])));
   const autresSeries = recoltes.filter((l) => texteOuNul(l.serie_id) !== null && !series.some((s) => s.id === l.serie_id));
@@ -87,7 +89,7 @@ export async function lireRecoltesSaison(porte: PorteDonnees, fermeId: string, p
   const planches = listeJson(sansCible.flatMap((l) => listeTextes(l.emplacement_ids)));
   const especesPlantees = listeJson(plantations.map((p) => texte(p.espece_id)));
   const [occupes, desAutres, campagnes, occupations, itineraires] = await Promise.all([
-    lire(`SELECT serie_id, sum(longueur_m) AS metres FROM occupation WHERE ferme_id = ? AND serie_id IN (${DANS}) AND supprime_le IS NULL GROUP BY serie_id`, [fermeId, ids(series)]),
+    lire(`SELECT serie_id, longueur_m, prevu_du, prevu_au, reel_du, reel_au FROM occupation WHERE ferme_id = ? AND serie_id IN (${DANS}) AND supprime_le IS NULL`, [fermeId, ids(series)]),
     lire(`SELECT id, espece_id FROM serie WHERE id IN (${DANS}) AND +ferme_id = ?`, [ids(autresSeries, 'serie_id'), fermeId]),
     lire(`SELECT c.id, p.espece_id FROM campagne c JOIN plantation p ON p.id = c.plantation_id AND p.ferme_id = c.ferme_id WHERE c.id IN (${DANS}) AND +c.ferme_id = ?`, [ids(recoltes, 'campagne_id'), fermeId]),
     sansCible.length === 0
@@ -114,20 +116,12 @@ export async function lireRecoltesSaison(porte: PorteDonnees, fermeId: string, p
     else de(espece).prevus.push(attendu);
   };
 
-  const metres = new Map(occupes.map((o) => [texte(o.serie_id), nombreOuNul(o.metres)]));
   for (const s of series) {
-    const ref = { parametres: json(s.parametres), metres: metresDeSerie(metres.get(texte(s.id)) ?? null, nombreOuNul(s.longueur_m)), nombrePlants: nombreOuNul(s.nombre_plants) };
+    const siennes = occupes.filter((o) => o.serie_id === s.id).map(occupationDeSerie);
+    const ref = { parametres: json(s.parametres), metres: metresDeSerie(siennes, nombreOuNul(s.longueur_m)), nombrePlants: nombreOuNul(s.nombre_plants) };
     prevoir(texte(s.espece_id), attenduDeSerie(ref).attendu);
   }
-  // Pérennes : rendement par plant et par an.
-  for (const p of plantations) {
-    const siens = itineraires.filter((i) => i.espece_id === p.espece_id).map((i) => ({ deLaFerme: i.ferme_id !== null, varieteId: texteOuNul(i.variete_id), parametres: json(i.parametres) }));
-    if (anneesAvantRecolte(siens) > Number(fin.slice(0, 4)) - Number(texte(p.date_plantation).slice(0, 4))) continue;
-    prevoir(texte(p.espece_id), recolteAttendue(rendementPerenne(siens, texteOuNul(p.variete_id)), null, nombreOuNul(p.nombre_plants)));
-  }
-
-  let douteuses = 0;
-  for (const l of recoltes) {
+  const culturesDesRecoltes = recoltes.map((l) => {
     const serie = texteOuNul(l.serie_id);
     const campagne = texteOuNul(l.campagne_id);
     const espece =
@@ -136,19 +130,74 @@ export async function lireRecoltesSaison(porte: PorteDonnees, fermeId: string, p
         : campagne !== null
           ? especeDeCampagne.get(campagne)
           : cultureDesPlanches(texte(l.date), listeTextes(l.emplacement_ids), occupations as LigneOutil[])?.especeId;
-    const quantite = nombreOuNul(l.quantite);
-    if (espece === undefined || espece === '' || quantite === null) douteuses++;
-    else de(espece).recoltes.push({ quantite, unite: texte(l.unite) as QuantiteRecolte['unite'] });
+    return { l, espece, perenne: serie === null };
+  });
+
+  // Pérennes : rendement par plant et par an, d'une seule année : celle où la récolte tombe dans la saison.
+  const annees = new Map<string, number>();
+  for (const p of plantations) {
+    const espece = texte(p.espece_id);
+    const siens = itineraires.filter((i) => i.espece_id === p.espece_id).map((i) => ({ deLaFerme: i.ferme_id !== null, varieteId: texteOuNul(i.variete_id), parametres: json(i.parametres) }));
+    const annee = annees.get(espece) ?? anneeDeRecolte(siens, periode, culturesDesRecoltes.filter((r) => r.perenne && r.espece === espece).map((r) => texte(r.l.date)));
+    annees.set(espece, annee);
+    const arrachee = texteOuNul(p.date_arrachage);
+    const plantee = Number(texte(p.date_plantation).slice(0, 4));
+    if (plantee > annee || (arrachee !== null && Number(arrachee.slice(0, 4)) < annee) || anneesAvantRecolte(siens) > annee - plantee) continue;
+    prevoir(espece, recolteAttendue(rendementPerenne(siens, texteOuNul(p.variete_id)), null, nombreOuNul(p.nombre_plants)));
   }
 
-  const noms = await lire(`SELECT id, nom FROM espece WHERE id IN (${DANS})`, [listeJson(parCulture.keys())]);
-  const nom = new Map(noms.map((e) => [texte(e.id), texte(e.nom)]));
+  let douteuses = 0;
+  /** Récoltes de pérennes d'une autre année que l'attendu : dites à part. */
+  const aPart = new Map<string, Map<number, QuantiteRecolte[]>>();
+  for (const { l, espece, perenne } of culturesDesRecoltes) {
+    const quantite = nombreOuNul(l.quantite);
+    if (espece === undefined || espece === '' || quantite === null) {
+      douteuses++;
+      continue;
+    }
+    const q = { quantite, unite: texte(l.unite) as QuantiteRecolte['unite'] };
+    const annee = Number(texte(l.date).slice(0, 4));
+    const c = de(espece);
+    if (perenne && annees.has(espece) && annees.get(espece) !== annee) {
+      const autres = aPart.get(espece) ?? new Map<number, QuantiteRecolte[]>();
+      aPart.set(espece, autres.set(annee, [...(autres.get(annee) ?? []), q]));
+    } else c.recoltes.push(q);
+  }
+
+  const noms = await lire(`SELECT e.id, e.nom, f.nom AS famille FROM espece e LEFT JOIN famille f ON f.id = e.famille_id WHERE e.id IN (${DANS})`, [listeJson(parCulture.keys())]);
+  const especes = new Map(noms.map((e) => [texte(e.id), e]));
+  const lignesAPart = (espece: string): string[] => [...(aPart.get(espece) ?? [])].sort(([a], [b]) => a - b).flatMap(([annee, qs]) => recolteSurPrevu(qs, []).map((x) => `${x} récoltés en ${String(annee)}`));
   return {
     cultures: [...parCulture]
-      .map(([cle, c]) => ({ cle, nom: nom.get(cle) ?? 'Culture inconnue', lignes: recolteSurPrevu(c.recoltes, c.prevus), sansRendement: c.sansRendement }))
+      .map(([cle, c]) => {
+        const e = especes.get(cle);
+        return { cle, nom: texteOuNul(e?.nom) ?? 'Culture inconnue', famille: texteOuNul(e?.famille), lignes: [...recolteSurPrevu(c.recoltes, c.prevus), ...lignesAPart(cle)], sansRendement: c.sansRendement };
+      })
       .sort((a, b) => a.nom.localeCompare(b.nom, 'fr')),
     douteuses,
   };
+}
+
+/**
+ * L'année civile dont l'attendu d'une pérenne vaut pour cette saison : celle où sa période de
+ * récolte commence dans la saison ; sans période connue, celle de sa dernière récolte notée, sinon
+ * celle de la fin de saison.
+ */
+function anneeDeRecolte(itineraires: readonly { readonly parametres: unknown }[], { debut, fin }: Periode, dates: readonly string[]): number {
+  const semaine = itineraires
+    .map((i) => (i.parametres as { perenne?: { periodeRecolteAnnuelle?: { semaineDebut?: unknown } } | null } | null)?.perenne?.periodeRecolteAnnuelle?.semaineDebut)
+    .find((s): s is number => typeof s === 'number');
+  if (semaine !== undefined) {
+    for (let annee = Number(debut.slice(0, 4)); annee <= Number(fin.slice(0, 4)); annee++) {
+      try {
+        const lundi = lundiDeSemaine(annee, semaine);
+        if (debut <= lundi && lundi <= fin) return annee;
+      } catch {
+        // Semaine 53 d'une année qui n'en a que 52.
+      }
+    }
+  }
+  return Number(([...dates].sort().at(-1) ?? fin).slice(0, 4));
 }
 
 /** Années avant la première récolte, quand un itinéraire de la pérenne le dit ; sinon 0. */
