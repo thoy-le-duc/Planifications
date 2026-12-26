@@ -4,6 +4,7 @@
  * Ferme : la ferme du plan (batavia en 2027 ; fraisiers plantés en 2024 sur T2-P03).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { PorteDonnees } from '@planif/sync';
 import { EMPLACEMENT, ESPECE, FERME, PARAMETRES, PLANTATION_FRAISE, SERIE_LAITUE } from '../serie/test/ferme-serie.ts';
 import { creerBanc, type Banc } from '../serie/test/outils.ts';
 import { lireRecolteSerie, lireRecoltesSaison } from './lecture.ts';
@@ -103,7 +104,7 @@ describe('T168 : la liste d’une saison', () => {
 
   it('ne lit jamais tout le journal : chaque lecture des événements est bornée', async () => {
     const lues: string[] = [];
-    const espion = { ...b.porte, lire: (sql: string, p?: readonly unknown[]) => (lues.push(sql), b.porte.lire(sql, p)) };
+    const espion = { ...b.porte, lire: (sql: string, p?: readonly unknown[]) => (lues.push(sql), b.porte.lire(sql, p)) } as unknown as PorteDonnees;
     await recolte({ date: '2027-05-25', quantite: 1 });
     await lireRecoltesSaison(espion, FERME, S2027);
     const journal = lues.filter((s) => s.includes('FROM evenement'));
