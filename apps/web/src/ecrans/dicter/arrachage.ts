@@ -7,11 +7,10 @@
  * Une pérenne (geste « arracher ») et une série (son travail prévu « arrachage ») suivent la même règle.
  */
 import type { DateCalendaire } from '@planif/core';
-import { cleNom, comprendreArrachage, dateDeLaPhrase, dateDictee, enTeteSimple, gesteDuTravail, Lecture, numeroPlanche, repartir, type ActionProposee, type Geste, type NomsArrachage, type ObjetArrache, type PhraseArrachage, type ProblemeDictee } from '@planif/core/dictee';
+import { cleNom, comprendreArrachage, dateDeLaPhrase, dateDictee, enTeteSimple, gesteDuTravail, Lecture, lemme, motsDe, numeroPlanche, planchesDansPhrase, repartir, zonesEntendues, type ActionProposee, type Geste, type NomsArrachage, type ObjetArrache, type PhraseArrachage, type ProblemeDictee } from '@planif/core/dictee';
 import type { TacheJour } from '../aujourdhui/calculs.ts';
 import type { Ligne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
-import { TRAVAUX_CONNUS } from './terrain.ts';
 import { codesDe, dansLaZone } from './traitement.ts';
 
 /** Le geste que dit la phrase pour cette action : l'arrachage d'une série, rendu comme un travail, est un arrachage. */
@@ -109,6 +108,7 @@ function designer({ d, ici }: ContexteArrachage, o: ObjetArrache, sol: readonly 
     const [partie] = repartir([{ zoneId, groupe: { sorte: 'cote', ...o.cote }, sorte: 'recolter', porteuses: la.map((p) => p.id) }], d.plantables.planches);
     return partie?.probleme !== null ? rien('Le côté ne se compte pas ici.', partie?.probleme ?? null) : { occupants, ids: new Set(partie.emplacementIds), probleme: null, pourquoi: '' };
   }
+  if (o.compte !== null && o.compte !== la.length) return rien(`${quoi} : ${String(la.length)} en place, pas ${String(o.compte)}.`);
   if (o.numeros === null) return { occupants, ids: new Set(la.map((p) => p.id)), probleme: null, pourquoi: '' };
   const parNumero = o.numeros.map((n) => ({ n, siennes: la.filter((p) => numeroPlanche(p.code) === n) }));
   const absentes = parNumero.filter((x) => x.siennes.length === 0).map((x) => x.n);
@@ -153,8 +153,9 @@ function attendre(contexte: ContexteArrachage, lue: PhraseArrachage, texte: stri
       const x = de(nomEspece(d, occupant.especeId));
       if (o.variete !== null && occupant.varieteId !== null) x.varietes.add(occupant.varieteId);
       x.occupants.set(occupant.id, occupant);
-      // La même planche dite deux fois, à deux jours : on ne sait plus.
-      for (const id of siennes) x.jours.set(id, x.jours.has(id) && x.jours.get(id) !== jour ? null : jour);
+      // La même planche dite deux fois (« les 3 de gauche et les 3 de droite », et il y en a cinq) : on ne sait plus.
+      if (siennes.some((id) => x.jours.has(id))) x.pourquoi = `${x.espece} : une planche dite deux fois.`;
+      for (const id of siennes) x.jours.set(id, jour);
     }
   }
   return [...parCulture.values()];
@@ -167,11 +168,11 @@ const DE_LA_CULTURE: ReadonlySet<ProblemeDictee> = new Set<ProblemeDictee>(['cul
 const sansCle = (a: ActionProposee, ...cles: readonly string[]): ActionProposee => Object.fromEntries(Object.entries(a).filter(([k]) => !cles.includes(k))) as unknown as ActionProposee;
 
 /** Rien de coché : la ligne garde sa culture si la phrase la dit, et tout ce qui était signalé. */
-function demander(l: Ligne, dite: boolean, texte: string): Ligne {
+function demander(l: Ligne, dite: boolean, texte: string, compris = true): Ligne {
   const culture = dite ? { especeId: l.especeId, varieteId: l.varieteId } : { especeId: null, varieteId: null };
   const aCorriger = [...l.aCorriger, ...(l.aCorriger.some((p) => DU_LIEU.has(p)) ? [] : ['emplacement_manquant' as const]), ...(culture.especeId === null && !l.aCorriger.some((p) => DE_LA_CULTURE.has(p)) ? ['culture_manquante' as const] : [])];
   const dit = { ...l.action.dit, zone: null, ...(dite ? {} : { espece: null, variete: null }) };
-  return { ...l, ...culture, emplacementIds: [], groupe: null, aCorriger, arrachage: { prouve: false, texte }, action: { ...sansCle(l.action, 'groupe', 'nombreDit'), ...culture, dit, emplacementIds: [] } };
+  return { ...l, ...culture, emplacementIds: [], groupe: null, aCorriger, arrachage: { prouve: false, compris, texte }, action: { ...sansCle(l.action, 'groupe', 'nombreDit'), ...culture, dit, emplacementIds: [] } };
 }
 
 /** La phrase prouve ces planches et cette culture : ce que le serveur ne savait pas dire du lieu et de la culture tombe. */
@@ -182,7 +183,7 @@ function prouver(l: Ligne, x: Attendue, sorte: EnTerre['sorte'], ids: readonly s
   // « Inverser droite et gauche » reste possible.
   const garde = l.groupe?.planches.sorte === 'cote' ? { groupe: l.groupe } : { groupe: null };
   return {
-    ...l, ...quoi, ...garde, cle, planchesEnCause: [], aCorriger: problemes, arrachage: { prouve: true, texte: '' },
+    ...l, ...quoi, ...garde, cle, planchesEnCause: [], aCorriger: problemes, arrachage: { prouve: true, compris: true, texte: '' },
     action: { ...(garde.groupe === null ? sansCle(l.action, 'groupe', 'planchesEnCause') : l.action), ...quoi, problemes, ...(sorte === 'plantation' ? { type: 'arracher', tache: null } : { type: 'fait', tache: 'arrachage' }) },
   };
 }
@@ -217,7 +218,7 @@ export function preparerArrachages(contexte: ContexteArrachage, lignes: readonly
 
   if (lue === null) {
     const pourquoi = lecture.verbesDits(new Set(['arracher'])).length === 0 ? 'La phrase ne dit pas « arraché ». Si c’en est un, touchez' : `« ${extrait} » : touchez`;
-    return lignes.map((l) => (siennes.includes(l) ? demander(l, dite(l), `${pourquoi} ce qui est arraché, puis « Valider ».`) : l));
+    return lignes.map((l) => (siennes.includes(l) ? demander(l, dite(l), `${pourquoi} ce qui est arraché, puis « Valider ».`, false) : l));
   }
 
   const attendues = attendre(contexte, lue, texte, sol);
@@ -261,7 +262,7 @@ export function preparerArrachages(contexte: ContexteArrachage, lignes: readonly
     // Le côté dit est celui rendu, mais il ne se compte pas : la question du serveur, telle quelle.
     const cote = lue.objets.find((o) => o.espece !== null && cleNom(o.espece) === cleNom(x.espece))?.cote;
     if (x.probleme !== null && ses.length === 1 && une?.groupe?.planches.sorte === 'cote' && une.groupe.planches.cote === cote?.cote && une.groupe.planches.nombre === cote.nombre && une.aCorriger.includes(x.probleme)) {
-      remplacees.set(une, [{ ...une, arrachage: { prouve: true, texte: '' } }]);
+      remplacees.set(une, [{ ...une, arrachage: { prouve: true, compris: true, texte: '' } }]);
       continue;
     }
     const attendu = [...x.jours.keys()];
@@ -295,20 +296,41 @@ export function toucher(d: DonneesDictee, l: Ligne, aujourdhui: string): Ligne {
 
 // ── Relire ───────────────────────────────────────────────────────────────────────────────────
 
+/** Les mots d'un arrachage : une part, un reste, une planche. Aucun ne nomme un autre geste. */
+const DE_LA_FICHE = new Set(['rang', 'rangs', 'planche', 'planches', 'gouttiere', 'gouttieres', 'pied', 'pieds', 'plant', 'plants', 'champ', 'parcelle', 'plantation', 'zone', 'tout', 'toute', 'tous', 'toutes', 'entier', 'entiere', 'reste', 'restent', 'restant', 'autre', 'autres', 'moitie', 'tiers', 'partie', 'bout', 'debut', 'milieu', 'quelques', 'plusieurs', 'sauf', 'hormis', 'moins', 'seulement', 'juste', 'presque', 'premier', 'premiers', 'dernier', 'derniers', 'droite', 'gauche', 'cote', 'sont', 'ete', 'pas', 'encore', 'fini']);
+const NOMBRES = /^(?:\d{1,2}|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)$/;
+
 /**
- * Coche les mots de la partie d'arrachage : chacun a été compris, ou la fiche le montre et demande. Pas ceux d'un autre
- * travail, ni une culture qu'aucune ligne ne porte : rien de dit ne se perd.
+ * Coche les mots que l'arrachage explique. Compris par la grammaire : tous. Sinon la fiche n'explique que les siens :
+ * le verbe, sa culture, les planches, le lieu, le jour. Tout autre mot (« et mis du soufre ») reste à relire, même une
+ * fois les planches touchées : un geste oublié par l'assistant ne se perd pas.
  */
 export function cocherArrachages({ d, lecture, presents }: Pick<ContexteArrachage, 'd' | 'lecture' | 'presents'>, toutes: readonly Ligne[], quantiteDite: boolean): void {
   const jugees = toutes.filter((l) => estArrachage(l) && l.arrachage !== undefined);
+  const sansVerbe = lecture.verbesDits(new Set(['arracher'])).length === 0;
   // « 5 kilos d'asperges », rendu comme un arrachage : la quantité reste à relire.
-  if (jugees.length === 0 || (quantiteDite && lecture.verbesDits(new Set(['arracher'])).length === 0)) return;
+  if (jugees.length === 0 || (quantiteDite && sansVerbe)) return;
   const texte = lecture.partieDe('arracher', presents, false);
   const siens = new Lecture(texte);
+  const couvrir = (xs: readonly { readonly debut: number; readonly fin: number }[]): void => {
+    for (const x of xs) lecture.etendue(x.debut, x.fin);
+  };
+  if (jugees.every((l) => l.arrachage?.compris === true)) {
+    couvrir(siens.mots.filter((m) => !/^ø+$/.test(m.mot)));
+    return;
+  }
   const portees = new Set(toutes.flatMap((l) => (l.especeId === null ? [] : [cleNom(nomEspece(d, l.especeId))])));
-  const perdus = [
-    ...siens.travauxDits(TRAVAUX_CONNUS).map((x) => ({ debut: x.debut, fin: x.debut + x.texte.length })),
-    ...(jugees.some((l) => l.arrachage?.prouve === false) ? siens.nomsDits([...new Set(d.bib.especes.map((e) => e.nom))]).filter((x) => !portees.has(cleNom(x.nom))) : []),
-  ];
-  for (const m of siens.mots) if (!/^ø+$/.test(m.mot) && !perdus.some((x) => m.debut >= x.debut && m.fin <= x.fin)) lecture.etendue(m.debut, m.fin);
+  const zones = [...d.bib.zones.values()];
+  const especes = [...new Set(d.bib.especes.map((e) => e.nom))];
+  couvrir(siens.nomsDits([...especes, ...zones]).filter((x) => !especes.includes(x.nom) || portees.has(cleNom(x.nom))));
+  const motsDeZones = new Set(zonesEntendues(texte, zones).flatMap((z) => motsDe(z)).filter((m) => /\p{L}/u.test(m) && !especes.some((e) => lemme(motsDe(e)[0] ?? '') === lemme(m))));
+  couvrir(planchesDansPhrase(texte, zones));
+  siens.mots.forEach((m, i) => {
+    const suivant = siens.mots[i + 1]?.mot ?? '';
+    // « 2 rangs », « deux pieds » ; « la 12 » n'est pas un compte de rangs.
+    const compte = NOMBRES.test(m.mot) && /^(?:rangs?|planches?|gouttieres?|pieds?|plants?|premiers|derniers)$/.test(suivant);
+    // « Enlevé les kiwis » : la fiche demande déjà si c'est un arrachage.
+    const verbe = sansVerbe && /^(?:enlev|retir|vir)ee?s?$/.test(m.mot) && siens.nomsDits(especes).some((c) => c.debut > m.debut && siens.mots.filter((x) => x.debut >= m.fin && x.debut < c.debut).every((x) => DE_LA_FICHE.has(x.mot) || /^(?:les?|la|l|d|des?|du|un|\d+)$/.test(x.mot)));
+    if (DE_LA_FICHE.has(m.mot) || motsDeZones.has(m.mot) || compte || verbe) lecture.etendue(m.debut, m.fin);
+  });
 }

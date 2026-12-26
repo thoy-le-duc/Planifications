@@ -104,7 +104,7 @@ export interface Ligne {
   /** T182 : où se cherche la culture récoltée ; seulement pour 'recolter'. */
   readonly recolte: RecolteLigne | null;
   /** T183 : l'arrachage est prouvé par la phrase, ou se touche à la main ; `texte` : ce que la fiche demande. */
-  readonly arrachage?: { readonly prouve: boolean; readonly texte: string };
+  readonly arrachage?: { readonly prouve: boolean; /** Chaque mot de sa partie de phrase a son sens. */ readonly compris: boolean; readonly texte: string };
 }
 
 export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({

@@ -1611,6 +1611,8 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
   }
 
   for (const e of ecartsTerrain({ d, phrase, lecture, presents, lignes, toutes })) ajouter(e.cle, e.texte, e.ajouts);
+  // Un geste dit et oublié à côté d'un arrachage : comme dans une phrase sans saisie.
+  if (toutes.some(estArrachage)) for (const e of oublies(d, phrase, contexte)) ajouter(e.cle, e.texte, e.ajouts);
 
   const retenus = new Set(traitees.map(({ montre }) => montre?.produitId));
   for (const { texte, debut } of lecture.reste()) ajouter(`mot:${String(debut)}:${texte}`, `Pas compris : « ${texte} ».`, pour(ajoutsPour(d, texte, enPlace, retenus), debut));

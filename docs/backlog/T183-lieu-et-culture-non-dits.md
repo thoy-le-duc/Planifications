@@ -61,19 +61,22 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 
 **Principe : prouver, ou demander.** La première version cherchait les tournures dangereuses, et en oubliait : la relecture a trouvé 668 réponses fausses écrites en silence. Un arrachage ne s'écrit maintenant en un tap que si trois choses sont vraies : chaque mot de sa partie de phrase est compris (`packages/core/src/dictee/arrachage-grammaire.ts`), le code trouve ce qu'elle désigne en terre, et la réponse de l'assistant est la même (`dicter/arrachage.ts`). Sinon la fiche s'ouvre sans rien de coché ; on touche ce qui est arraché, puis « Valider ».
 
-**La grammaire** (jour et lieu facultatifs partout, plusieurs objets reliés par « et » ou une virgule) :
+**La grammaire** (« fini d'arracher » vaut « arraché » ; jour et lieu facultatifs partout, plusieurs objets reliés par « et » ou une virgule) :
 
 | Forme | Exemple |
 | --- | --- |
 | « arraché » + les CULTURE | arraché les asperges ; arraché tous les rangs de kiwis |
 | « arraché » + les CULTURE + rangs ou côté | arraché les asperges rangs 4 à 6 |
-| « arraché » + rangs ou côté + de CULTURE | arraché les 3 rangs de droite d'asperges |
+| « arraché » + rangs ou côté + de CULTURE | arraché les 3 rangs de droite d'asperges ; le rang 1 et le rang 2 d'asperges |
+| « arraché » + les N rangs de CULTURE, s'il y en a N | arraché les 8 rangs d'asperges |
 | les CULTURE + « (sont, tout) arrachés » | les kiwis, tout arraché ce matin |
 | « tout arraché » + lieu, ou + les CULTURE | on a tout arraché en E1 |
 | « arraché » + planches + zone | arraché la planche 3 en E1 |
 
 - Une culture sans lieu dit n'est prise que si elle n'est que dans une zone. Plusieurs jours dits : chacun le sien, sinon le jour se demande.
 - **Tout autre mot fait demander** : quantité, partie, reste, négation, doute, article non défini, mot inconnu, rang sans culture, « tout » sans lieu. Il n'y a pas de liste de mots interdits.
+- **Un autre geste oublié par l'assistant ne se perd pas** : une fiche à remplir n'explique que ses propres mots (verbe, culture, planches, lieu, jour). « … et mis du soufre » reste à relire, même un rang touché.
+- Sur une fiche à remplir, « Tout : 8 rangs » coche tout d'un tap.
 - Une phrase lue de deux façons se demande aussi.
 - Une culture dite et oubliée par l'assistant ouvre sa fiche, vide. Une culture inventée se retire.
 - Une plantation ou une série se touchent dans la même fiche, même sans culture dite. Toute une plantation touchée s'annonce : « Toute la plantation : 8 rangs. »
@@ -81,6 +84,6 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 - Les bancs : un cas par phrase ; les phrases qui se demandent sont dans `test/table-demandes.ts`, sans limite.
 - **Comparer deux versions** : `scripts/comparer-dictee.sh <branche>` (4 minutes environ).
 
-**Phrases en un tap avant, qui se touchent maintenant** : « fini d'arracher les kiwis », « arrachage des kiwis », « asperges arrachées, rangs 1 et 2 », « tomates E1 arrachées » (sans « les »), « arraché le reste des asperges », « arraché les 2 rangs de gauche et les 3 de droite d'asperges », « enlevé les kiwis », et un côté quand les rangs ne sont pas placés sur le plan.
+**Phrases en un tap avant, qui se touchent maintenant** : « arrachage des kiwis », « asperges arrachées, rangs 1 et 2 », « tomates E1 arrachées » (sans « les »), « arraché le reste des asperges », « enlevé les kiwis », et un côté quand les rangs ne sont pas placés sur le plan.
 
 **Ce que « zéro » ne couvre pas** : dans une phrase qui arrache aussi, la récolte d'une série mal rendue (T183b).

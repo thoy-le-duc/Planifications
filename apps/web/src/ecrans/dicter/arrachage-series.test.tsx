@@ -174,6 +174,26 @@ describe('T183 : demander n’est jamais une impasse', () => {
     expect(arrachees()).toEqual([P.rangsKiwi[1]]);
   });
 
+  it('« Tout » : un tap coche tous les rangs, et l’annonce les compte', async () => {
+    await ouvrir('arraché des asperges', [{ type: 'arracher', espece: 'asperges', temps: 'passe' }]);
+    vide();
+    await toucher(bouton('Tout : 8 rangs', b.ligne()));
+    expect(cases().every((c) => c.checked)).toBe(true);
+    expect(texte(b.ligne())).toMatch(/Toute la plantation : 8 rangs\./);
+    expect([...b.ligne().querySelectorAll('button')].some((x) => texte(x).startsWith('Tout :'))).toBe(false);
+    await b.noter();
+    expect(arrachees()).toHaveLength(8);
+  });
+
+  it('« … et mis du soufre », oublié par l’assistant : un rang touché ne suffit pas, il faut avoir relu', async () => {
+    await ouvrir('arraché un rang de kiwis et mis du soufre', [{ type: 'arracher', espece: 'kiwis', temps: 'passe' }]);
+    await cocher('K-02');
+    expect(b.bloque()).toBe(true);
+    expect(texte(b.un('a-verifier'))).toMatch(/soufre/);
+    await toucher(bouton('J’ai relu, rien d’autre à noter', b.conteneur));
+    expect(b.bloque()).toBe(false);
+  });
+
   it('« on dessouchera les kiwis », rendu au passé : touché, il faut encore dire « C’est fait »', async () => {
     await ouvrir('on dessouchera les kiwis', [{ type: 'arracher', espece: 'kiwis', temps: 'passe' }]);
     vide();

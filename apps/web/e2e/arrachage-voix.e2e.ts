@@ -70,6 +70,8 @@ test('un rang oublié bloque ; toute la plantation s’annonce avec ses 8 rangs 
   await ligne.getByRole('checkbox', { name: 'Asperges A-01' }).check();
   await expect(ligne).toContainText('7 autres restent');
   await expect(valider).toBeEnabled();
+  await ligne.getByRole('button', { name: 'Tout : 8 rangs' }).click();
+  await expect(ligne).toContainText('Toute la plantation : 8 rangs.');
   await page.getByRole('button', { name: 'Abandonner' }).click();
 
   await dicter('ce matin j’ai arraché les asperges', [{ type: 'arracher', espece: 'asperges', decalageJours: 0, temps: 'passe' }]);

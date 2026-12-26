@@ -10,7 +10,7 @@ const NOMS = {
 /** « Asperge 4,5,6 @Jardin [hier] », un objet par morceau ; null : pas compris. */
 const lire = (phrase: string): string | null => {
   const lue = comprendreArrachage(phrase, NOMS);
-  return lue === null ? null : lue.objets.map((o) => [o.espece ?? 'TOUT', o.variete, o.numeros?.join(','), o.cote === null ? null : `${String(o.cote.nombre)} ${o.cote.cote}`, o.zone === null ? null : `@${o.zone}`, o.jour === null ? null : `[${phrase.slice(o.jour.debut, o.jour.fin)}]`].filter((x) => x != null).join(' ')).join(' + ');
+  return lue === null ? null : lue.objets.map((o) => [o.espece ?? 'TOUT', o.variete, o.numeros?.join(','), o.cote === null ? null : `${String(o.cote.nombre)} ${o.cote.cote}`, o.compte === null ? null : `les ${String(o.compte)}`, o.zone === null ? null : `@${o.zone}`, o.jour === null ? null : `[${phrase.slice(o.jour.debut, o.jour.fin)}]`].filter((x) => x != null).join(' ')).join(' + ');
 };
 
 describe('compris', () => {
@@ -36,6 +36,15 @@ describe('compris', () => {
     ['arraché les trois rangs de droite d’asperges', 'Asperge 3 droite'],
     ['arraché les 3 rangs d’asperges de droite', 'Asperge 3 droite'],
     ['arraché le rang de droite des kiwis', 'Kiwi 1 droite'],
+    ['arraché les 3 rangs d’asperges à droite', 'Asperge 3 droite'],
+    ['arraché les 2 rangs de gauche et les 3 de droite d’asperges', 'Asperge 2 gauche + Asperge 3 droite'],
+    ['arraché les 8 rangs d’asperges', 'Asperge les 8'],
+    ['arraché le rang 1 et le rang 2 d’asperges', 'Asperge 1 + Asperge 2'],
+    ['arraché les kiwis rang 1 et le rang 2 d’asperges', 'Kiwi 1 + Asperge 2'],
+    ['arraché les kiwis et le rang 1 et le rang 2 d’asperges hier', 'Kiwi [hier] + Asperge 1 [hier] + Asperge 2 [hier]'],
+    ['arraché les salades de la planche 3', 'Salade 3'],
+    ['fini d’arracher les kiwis', 'Kiwi'],
+    ['j’ai fini d’arracher les tomates en E1', 'Tomate @E1'],
     ['arraché la gouttière 1 de fraises dans la serre 1 avant-hier', 'Fraise 1 @Serre 1 [avant-hier]'],
     ['arraché les fraises gouttière 2 de la serre 1', 'Fraise 2 @Serre 1'],
     ['arraché la planche 3 en E1', 'TOUT 3 @E1'],
@@ -61,7 +70,7 @@ describe('pas compris : l’écran demande', () => {
   it.each([
     // Une quantité, une partie, un reste, une négation, un doute.
     'arraché des asperges', 'arraché un rang d’asperges', 'arraché deux rangs de kiwis', 'arraché quelques rangs d’asperges', 'arraché un pied de kiwi', 'arraché des pieds dans les kiwis', 'arraché des pieds de kiwis',
-    'arraché les kiwis, 2 rangs', 'arraché les 2 rangs de kiwis', 'arraché la moitié des asperges', 'arraché presque toutes les asperges', 'arraché une partie des kiwis', 'arraché 10 mètres du rang 3 d’asperges', 'arraché le bout du rang 3 d’asperges',
+    'arraché les kiwis, 2 rangs', 'arraché la moitié des asperges', 'arraché presque toutes les asperges', 'arraché une partie des kiwis', 'arraché 10 mètres du rang 3 d’asperges', 'arraché le bout du rang 3 d’asperges',
     'arraché les kiwis, il reste un rang', 'arraché les asperges, il reste le rang 2', 'arraché le reste des asperges', 'arraché les 2 rangs d’asperges de gauche hier, le reste aujourd’hui', 'arraché les autres kiwis',
     'arraché les asperges sauf le rang 2', 'arraché les kiwis mais pas le rang 1', 'arraché les kiwis pas les asperges', 'je n’ai pas arraché les kiwis', 'les kiwis, pas encore arrachés', 'arraché les kiwis ou les asperges', 'arraché les kiwis je crois',
     // Dit à part.
@@ -69,6 +78,7 @@ describe('pas compris : l’écran demande', () => {
     // Sans article défini, sans culture, sans lieu.
     'arraché asperges', 'arraché asperges et kiwis rang 1', 'arraché la planche 2', 'arraché le rang 4', 'on a tout arraché', 'tout arraché', 'arraché', 'arraché en E1', 'tomates E1 arrachées', 'arraché la tomate',
     // Un rang à qui ?
+    'arraché le rang à droite des kiwis', 'arraché les 2 rangs à gauche d’asperges', 'arraché les 2 rangs d’asperges à droite des kiwis', 'arraché les asperges à droite du verger', 'pas fini d’arracher les kiwis',
     'arraché les asperges et les kiwis rang 1', 'arraché le rang 2 d’asperges et le rang 5', 'arraché le rang 1 d’asperges et le 3', 'arraché les kiwis et le rang 4',
     'arraché le dernier rang d’asperges', 'arraché un rang sur deux d’asperges', 'arraché les rangs pairs d’asperges', 'arraché les asperges à partir du rang 5', 'arraché les asperges entre le rang 2 et le rang 5', 'arraché les rangs 6 à 4 d’asperges',
     'arraché les 3 premiers rangs de droite d’asperges', 'arraché les rangs 1 et 2 à droite',

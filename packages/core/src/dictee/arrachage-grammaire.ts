@@ -4,14 +4,15 @@
  * cherche pas les tournures dangereuses (« un rang », « sauf », « il reste ») : elles n'y sont pas, c'est tout. Pur.
  *
  * Une proposition, jour et lieu facultatifs partout :
- *   « (j'ai) arraché » + un ou plusieurs OBJETS            arraché les radis en E1 et le rang 4 d'asperges hier
+ *   « (j'ai) arraché », « fini d'arracher » + un ou plusieurs OBJETS            arraché les radis en E1 et le rang 4 d'asperges hier
  *   OBJETS + « (sont, tout) arrachés »                     les kiwis, tout arraché ce matin
  *   « (on a) tout arraché », avec un lieu ou une culture   on a tout arraché en E1 ; on a tout arraché, les kiwis
  *   « arraché » + des planches et leur zone                arraché la planche 3 en E1
  * Un OBJET :
  *   les CULTURE                    toute la culture (aussi « tous les rangs de », « les plants de », « le champ de »)
  *   les CULTURE + rangs ou côté    les asperges rangs 4 à 6
- *   rangs ou côté + de CULTURE     le rang 4 d'asperges ; les 3 rangs de droite d'asperges
+ *   rangs ou côté + de CULTURE     le rang 4 d'asperges ; le rang 1 et le rang 2 d'asperges ; les 3 rangs de droite d'asperges
+ *   les N rangs de CULTURE         toute la culture, si elle en a N
  */
 import { datesDites } from './date-phrase.ts';
 import { nombre } from './dates.ts';
@@ -39,6 +40,8 @@ export interface ObjetArrache {
   readonly variete: string | null;
   readonly numeros: readonly number[] | null;
   readonly cote: { readonly cote: 'droite' | 'gauche'; readonly nombre: number } | null;
+  /** « Les 8 rangs d'asperges » : il doit y en avoir autant. */
+  readonly compte: number | null;
   readonly zone: string | null;
   /** null : aucun jour, ou on ne sait pas lequel (`jours` en dit). */
   readonly jour: JourDit | null;
@@ -70,22 +73,25 @@ const NOMS = '(?:rangs|planches|gouttieres)';
 const LISTE = String.raw`${N}${ICI}(?: ?(?:a|au|-) ?${N}${ICI})?(?:(?: ?, ?(?:et )?| et )${N}${ICI}(?: ?(?:a|au|-) ?${N}${ICI})?)*`;
 const ORDINAUX = ['premier', 'premiere', 'deuxieme', 'second', 'seconde', 'troisieme', 'quatrieme', 'cinquieme', 'sixieme', 'septieme', 'huitieme', 'neuvieme', 'dixieme'];
 const RANG_ORDINAL: Readonly<Record<string, number>> = { premier: 1, premiere: 1, deuxieme: 2, second: 2, seconde: 2, troisieme: 3, quatrieme: 4, cinquieme: 5, sixieme: 6, septieme: 7, huitieme: 8, neuvieme: 9, dixieme: 10 };
-const DEVANT = String.raw`(?:(?:du |sur (?:le |la |les |l')?|(?:tout |toute )?(?:le |la |les |l')))?`;
+const DEVANT = String.raw`(?:(?:du |de la |de l'|sur (?:le |la |les |l')?|(?:tout |toute )?(?:le |la |les |l')))?`;
 const colle = (motif: string): RegExp => new RegExp(motif + ICI, 'uy');
 
 const PLAGE = colle(`(?:du |de la |de l')${NOM} (?<de>${N}) (?:au |a la |a l'|a )(?:${NOM} )?(?<a>${N})`);
 const LISTES = colle(`${DEVANT}${NOM} (?<liste>${LISTE})`);
 const ORDINAL = colle(`(?:le |la |du |sur le |sur la )(?<ordinal>${ORDINAUX.join('|')}|\\d{1,2}(?:er|ere|e|eme)) (?:rang|planche|gouttiere)`);
 const PREMIERS = colle(`les (?<nombre>${N}) (?:premiers|premieres) ${NOMS}`);
-const COTE = colle(`les (?<nombre>${N}) ${NOMS} (?:de |a |du cote )(?<cote>droit|droite|gauche)`);
-const UN_COTE = colle(`(?:le rang|la planche|la gouttiere) (?:de |a )(?<cote>droite|gauche)`);
+/** « Le rang à droite des kiwis » n'est pas un rang de kiwis : « à droite » suivi de « de » n'est pas compris. */
+const VERS_COTE = "(?:(?:de |du cote )(?<cote>droit|droite|gauche)|a (?<vers>droite|gauche)(?! (?:de|des|du)(?![\\p{L}\\p{N}])| d'))";
+const COTE = colle(`les (?<nombre>${N}) (?:${NOMS} )?${VERS_COTE}`);
+const UN_COTE = colle(`(?:le rang|la planche|la gouttiere) ${VERS_COTE}`);
 const COMPTE = colle(`les (?<nombre>${N}) ${NOMS}`);
-const VERS = colle('(?:de |a |du cote )(?<cote>droit|droite|gauche)');
+const VERS = colle(VERS_COTE);
 const ENTIERS = '(?:rangs|plants|pieds|planches|gouttieres)';
 const CHAMP = '(?:tout le champ|toute la parcelle|toute la plantation|le champ|la parcelle|la plantation)';
 const LES = colle(`(?:(?:tous |toutes )?(?:les|mes|nos)(?: ${ENTIERS} (?:de|des))?|${CHAMP} (?:de|des))`);
 const LES_APOSTROPHE = new RegExp(`(?:(?:tous |toutes )?(?:les|mes|nos) ${ENTIERS}|${CHAMP}) d'`, 'uy');
 const AUX = colle("(?:j'ai|j'avais|(?:je les|je l') ?ai|(?:on|on les) a|on l'a|nous (?:les )?avons|(?:ils |elles )?(?:sont|ont ete)|est|a ete)");
+const FINI = colle("(?:fini|termine) d'(?:arracher|dessoucher)|fini de deraciner");
 const VERBE = colle('(?:arrach|dessouch|deracin)ee?s?');
 const ET = colle('(?:et puis|ainsi que|et|puis|ensuite)');
 const RIEN = colle('(?:bonjour|merci|voila)');
@@ -146,7 +152,7 @@ function decouper(texte: string, noms: NomsArrachage): readonly Morceau[] | null
     motif.lastIndex = i;
     return motif.exec(dite);
   };
-  const cote = (m: RegExpExecArray): 'droite' | 'gauche' => (m.groups?.cote === 'gauche' ? 'gauche' : 'droite');
+  const cote = (m: RegExpExecArray): 'droite' | 'gauche' => ((m.groups?.cote ?? m.groups?.vers) === 'gauche' ? 'gauche' : 'droite');
 
   const morceaux: Morceau[] = [];
   let i = 0;
@@ -201,6 +207,8 @@ function decouper(texte: string, noms: NomsArrachage): readonly Morceau[] | null
       if (les !== null) return de('les', les);
       const aux = lire(AUX, debut);
       if (aux !== null) return de('aux', aux);
+      const fini = lire(FINI, debut);
+      if (fini !== null) return de('verbe', fini);
       const verbe = lire(VERBE, debut);
       if (verbe !== null) {
         // « Arrache les kiwis » est un ordre ; « j'ai arrache », un accent oublié.
@@ -224,7 +232,7 @@ function decouper(texte: string, noms: NomsArrachage): readonly Morceau[] | null
 // ── Les formes ───────────────────────────────────────────────────────────────────────────────
 
 const TETE = '(?:[zj]s?)*';
-const OBJET = '(?:dc[zj]*(?:[pk][zj]*)?|[pk]e?c[zj]*|recg[zj]*)';
+const OBJET = '(?:dc[zj]*(?:[pk][zj]*)?|(?:p(?:sp)*|k(?:sk)*)e?c[zj]*|rec(?:g|)[zj]*)';
 const LISTE_OBJETS = `${OBJET}(?:s${OBJET})*`;
 const FORMES: readonly { readonly nom: 'objets' | 'tout_ici' | 'tout_culture' | 'planches'; readonly motif: RegExp }[] = [
   { nom: 'objets', motif: new RegExp(`^(?<tete>${TETE}a?[zj]*v[zj]*)(?<objets>${LISTE_OBJETS})(?<fin>)$`) },
@@ -246,6 +254,16 @@ const seul = (parmi: readonly Morceau[], ...sortes: readonly Sorte[]): Morceau |
   return siens.length > 1 ? undefined : (siens[0] ?? null);
 };
 
+/** Toutes les façons de couper une liste en objets : « le rang 1 et le rang 2 d'asperges » n'en est qu'un. */
+function enObjets(morceaux: readonly Morceau[]): readonly (readonly (readonly Morceau[])[])[] {
+  const entier = new RegExp(`^${OBJET}$`);
+  const lettres = morceaux.map((m) => LETTRES[m.sorte]).join('');
+  return [
+    ...(entier.test(lettres) ? [[morceaux]] : []),
+    ...morceaux.flatMap((m, i) => (m.sorte === 'et' && entier.test(lettres.slice(0, i)) ? enObjets(morceaux.slice(i + 1)).map((suite) => [morceaux.slice(0, i), ...suite]) : [])),
+  ];
+}
+
 /** Une proposition entière, ou null. */
 function proposition(morceaux: readonly Morceau[], jours: number): readonly Lue[] {
   const lettres = morceaux.map((m) => LETTRES[m.sorte]).join('');
@@ -260,36 +278,36 @@ function proposition(morceaux: readonly Morceau[], jours: number): readonly Lue[
     if (zoneCommune === undefined || jourCommun === undefined) return [];
     if (nom === 'tout_ici' || nom === 'planches') {
       if (zoneCommune === null) return [];
-      return [{ objets: [{ espece: null, variete: null, numeros: communs.find((m) => m.sorte === 'planches')?.numeros ?? null, cote: null, zone: zoneCommune.nom ?? null, jour: jourCommun }] }];
+      return [{ objets: [{ espece: null, variete: null, numeros: communs.find((m) => m.sorte === 'planches')?.numeros ?? null, cote: null, compte: null, zone: zoneCommune.nom ?? null, jour: jourCommun }] }];
     }
-    // Un objet par culture.
-    const parties: Morceau[][] = [[]];
-    for (const m of morceaux.slice(debut, fin)) {
-      if (m.sorte === 'et') parties.push([]);
-      else parties.at(-1)?.push(m);
-    }
+    return enObjets(morceaux.slice(debut, fin)).flatMap((parties): readonly Lue[] => {
     const jourDuDernier = parties.slice(0, -1).every((p) => !p.some((m) => m.sorte === 'jour')) ? (parties.at(-1)?.find((m) => m.sorte === 'jour') ?? null) : null;
-    const objets = parties.flatMap((p, i): readonly ObjetArrache[] => {
+    const objets = parties.map((p, i): readonly ObjetArrache[] | null => {
       const culture = p.find((m) => m.sorte === 'culture');
-      const lieu = p.find((m) => ['planches', 'cote', 'rangs'].includes(m.sorte));
+      const lieux = p.filter((m) => m.sorte === 'planches' || m.sorte === 'cote' || m.sorte === 'rangs');
+      const [lieu] = lieux;
       const zone = seul([...p, ...communs], 'zone');
       const jour = seul([...p, ...communs], 'jour');
       // « Les asperges et les kiwis rang 1 » : le rang 1 des deux ?
       const suivante = parties[i + 1];
       const vague = lieu === undefined && zone === null && suivante?.[0]?.sorte === 'les' && suivante.some((m) => m.sorte === 'planches' || m.sorte === 'cote');
-      if (culture?.nom === undefined || zone === undefined || jour === undefined || vague) return [];
-      const vers = p.find((m) => m.sorte === 'vers')?.cote ?? lieu?.cote;
-      return [{
-        espece: culture.nom,
-        variete: culture.variete ?? null,
-        numeros: lieu?.numeros ?? null,
-        cote: vers === undefined || lieu?.nombre === undefined ? null : { cote: vers, nombre: lieu.nombre },
+      const espece = culture?.nom;
+      if (espece === undefined || zone === undefined || jour === undefined || vague) return null;
+      const vers = p.find((m) => m.sorte === 'vers')?.cote;
+      // « Les 2 rangs de gauche et les 3 de droite d'asperges » : deux objets de la même culture.
+      return (lieux.length === 0 ? [null] : lieux).map((x) => ({
+        espece,
+        variete: culture?.variete ?? null,
+        numeros: x?.numeros ?? null,
+        cote: x?.nombre === undefined || (x.cote ?? vers) === undefined ? null : { cote: x.cote ?? vers ?? 'droite', nombre: x.nombre },
+        compte: x?.sorte === 'rangs' && vers === undefined ? (x.nombre ?? null) : null,
         zone: zone?.nom ?? null,
         // « Les kiwis et les asperges hier » : un seul jour, à la fin, vaut pour tous.
         jour: jour ?? (jours === 1 ? jourDuDernier : null),
-      }];
+      }));
     });
-    return objets.length === parties.length ? [{ objets }] : [];
+    return objets.includes(null) ? [] : [{ objets: objets.flatMap((x) => x ?? []) }];
+    });
   });
 }
 
