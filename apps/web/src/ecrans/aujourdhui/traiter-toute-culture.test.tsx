@@ -51,6 +51,8 @@ let racine: Root;
 
 beforeAll(async () => {
   ecran = (await import(/* @vite-ignore */ CHEMIN_ECRAN)) as ModuleEcranAujourdhui;
+  // Le dialogue se charge à la demande : son premier chargement peut dépasser l'attente bornée de l'essai.
+  await import('./traitement/index.ts');
 });
 
 async function ecrire(sql: string, parametres: readonly unknown[]): Promise<void> {
@@ -216,7 +218,9 @@ describe('critère 2 : le délai avant récolte du traitement ainsi noté bloque
     const choix = () => dialogue('Traitement')?.querySelector<HTMLElement>(`[data-testid="choix-traitement"][data-cible="${S.finie}"]`) ?? null;
     await attendre(() => choix() !== null, 'culture proposée au traitement');
     expect(texte(choix())).toContain(MENTION);
-    await toucher(choix() as HTMLElement);
+    const choisie = choix();
+    if (choisie === null) throw new Error('culture absente');
+    await toucher(choisie);
     await attendre(() => dialogueOuEchec('Traitement').querySelector('select') !== null, 'formulaire du traitement');
     const d = dialogueOuEchec('Traitement');
     await remplir(liste('Produit', d), BOUILLIE);
@@ -231,7 +235,9 @@ describe('critère 2 : le délai avant récolte du traitement ainsi noté bloque
     await toucher(bouton(/^Autre culture/, dialogueOuEchec('Récolte')));
     const carte = () => dialogueOuEchec('Récolte').querySelector<HTMLElement>(`[data-testid="choix-culture"][data-cible="${S.finie}"]`);
     await attendre(() => carte() !== null, 'liste « Autre culture »');
-    await toucher(carte() as HTMLElement);
+    const aRecolter = carte();
+    if (aRecolter === null) throw new Error('culture absente');
+    await toucher(aRecolter);
     const alerte = () => dialogueOuEchec('Récolte').querySelector('[data-testid="alerte-dar"]');
     await attendre(() => alerte() !== null, 'alerte');
     expect(texte(alerte())).toBe('Récolte interdite jusqu’au 18/07 (Bouillie bordelaise, traité le 15/07)');
