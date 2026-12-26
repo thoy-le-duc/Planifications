@@ -14,6 +14,7 @@ Chaque session part de zéro : rien n'est gardé d'une session à l'autre, tout 
 
 - PR ouvertes d'abord (CI rouge, conflit, commentaire de Théophane), puis **3 tickets au plus**, dont **2 en parallèle au plus**, indépendants (ni dépendance ni fichier commun).
 - **Pause du mardi 10 h au mercredi 10 h** (heure de Paris) : aucun nouveau ticket, on surveille et on fusionne seulement.
+- **Jusqu'au mercredi 30 décembre 2026, 10 h (Paris) : aucun nouveau ticket, aucun agent.** Crédits de la semaine presque épuisés (Théophane, 26 décembre). Contrôler les sauvegardes et les PR ouvertes, puis s'arrêter.
 - **Budget** : avant tout nouveau ticket, la section « Budget » de `docs/boucle.md` (dernière jauge donnée par Théophane ; au-delà de 70 % avant mardi, aucun nouveau ticket).
 - **Jamais deux sessions sur le même ticket** (demande de Théophane, 2026-12-26). Plusieurs sessions peuvent travailler en même temps, sur des tickets différents. Vaut pour la boucle comme pour une session ouverte à la main :
   - **avant de choisir**, `scripts/ticket.sh en-cours` : ce qui est déjà commencé, et des tickets sans fichier commun avec eux ;
