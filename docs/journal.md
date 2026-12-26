@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 — Traiter au bon jour, et chercher la culture (T185)
+
+- **Fait** : « Aujourd'hui », « Hier » ou « Autre jour » en haut de la liste des cultures à traiter ; la liste est celle de ce jour, le délai avant récolte aussi. On y cherche par nom ou par planche, comme à la récolte. Une culture finie depuis plus d'un an n'est plus proposée à la récolte non plus, et la liste le dit. Si une récolte a déjà été notée pendant le délai, l'écran le dit avant d'enregistrer.
+- **Décidé** : changer la date garde ce qui est tapé ; une culture ou une planche pas en place ce jour-là est dite et ne s'enregistre pas, elle revient avec le jour d'avant. Rien n'est bloqué par une récolte déjà notée ; notée le même jour, l'écran demande de vérifier l'ordre. Une série sans planche se traite aussi avant sa fin. Deux tests changés : la carte T176 gagne sa planche tardive sans bouger (e2e), et un compte d'événements faux du testeur.
+- **Bloquant** : rien. Grande ferme, CPU ×4, 10 ouvertures alternées, machine chargée : première carte 0,76 s contre 0,80 s avant, liste complète 1,39 s contre 1,58 s. À essayer sur un vrai téléphone. À la voix, la récolte déjà notée n'est pas encore dite : T187.
+
 ## 2026-12-26 — L'export fige l'écran un instant (T186, cause non établie)
 
 - **Fait** : le test de l'export en arrière-plan dit, quand il rougit, d'où vient la tâche longue (moment, avancement, scripts, rendu). Rien ne change dans l'appli.
