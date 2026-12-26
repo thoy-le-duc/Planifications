@@ -46,9 +46,15 @@ describe.each(['Asperges', 'Grand champ'])('zone des asperges : « %s »', (cham
   };
 
   it('une pérenne dans la phrase : aucune erreur muette', () => {
-    const { essais, erreurs } = muettes(PHRASES_RECOLTES.filter((p) => p.serie !== true && p.arrachage !== true));
+    const { essais, erreurs } = muettes(PHRASES_RECOLTES.filter((p) => p.serie !== true && p.arrachage !== true && p.serre !== true));
     expect(essais).toBeGreaterThan(5_000);
     expect(`${String(erreurs.length)} sur ${String(essais)}\n${erreurs.join('\n')}`).toBe(`0 sur ${String(essais)}\n`);
+  }, 240_000);
+
+  it('récolte et geste de serre, chacun son jour : aucune erreur muette, séries comprises', () => {
+    const { essais, erreurs } = muettes(PHRASES_RECOLTES.filter((p) => p.serre === true));
+    expect(essais).toBeGreaterThan(1_500);
+    expect(erreurs.join('\n')).toBe('');
   }, 240_000);
 
   it('une phrase d’arrachage : jamais une récolte ; les arrachages mal rendus, pas plus qu’aujourd’hui (T183)', () => {

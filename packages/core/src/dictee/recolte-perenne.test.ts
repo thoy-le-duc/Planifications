@@ -95,4 +95,18 @@ describe('T182 : quantités récoltées dites', () => {
     expect(geste('coupé le chauffage, 8 kilos d’asperges')).toBeNull();
     expect(new Lecture('vendu 8 kilos d’asperges', new Set(['recolter'])).ou('recolter')).toBeNull();
   });
+
+  it.each(['coupé', 'sorti', 'rentré', 'ramené'].flatMap((v) => ['le chauffage', 'l’eau', 'le voile', 'les ouvrants', 'les portes', 'la lumière', 'le tracteur'].map((o) => `${v} ${o}`)))('« récolté 5 kilos… et %s » : une seule récolte, dans les deux ordres', (geste) => {
+    const debuts = (t: string) => {
+      const l = new Lecture(t, new Set(['recolter', 'abri']));
+      return [l.partieDe('recolter', new Set(['recolter', 'abri'])), l.ou('recolter')];
+    };
+    const [partie, ou] = debuts(`récolté 5 kilos de tomates en E1 et ${geste} de la serre E`);
+    expect(ou).toBe(0);
+    if (!geste.endsWith('tracteur')) {
+      const apres = `${geste} de la serre E et récolté 5 kilos de tomates`;
+      expect(debuts(apres)[1]).toBe(apres.indexOf('récolté'));
+    }
+    if (/chauffage|voile|ouvrants|portes/.test(geste) && geste.startsWith('coupé')) expect(partie).not.toContain('serre');
+  });
 });
