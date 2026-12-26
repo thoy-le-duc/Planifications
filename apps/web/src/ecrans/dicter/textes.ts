@@ -94,7 +94,7 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
     case 'culture_introuvable':
       return 'Rien de tel ne pousse sur ces planches à cette date.';
     case 'culture_a_choisir':
-      return 'Quelle culture avez-vous récoltée ? Choisissez-la.';
+      return 'Choisissez celle que vous avez récoltée.';
     case 'produit_manquant':
       return 'Avec quel produit ?';
     case 'produit_inconnu':

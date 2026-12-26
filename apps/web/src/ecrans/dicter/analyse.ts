@@ -675,6 +675,13 @@ function choixRecoltes(d: DonneesDictee, trouvees: readonly Recoltable[]): reado
     .sort((a, b) => comparerNoms(a.libelle, b.libelle));
 }
 
+/** La quantité dite reste montrée pendant qu'on choisit la culture. */
+function titreAChoisir(d: DonneesDictee, l: Ligne): { readonly titre?: string } {
+  const culture = choixCulture(d, l);
+  if (culture === null || l.quantite === null) return {};
+  return { titre: `${libelleCulture(culture)} : ${l.unite === null ? String(l.quantite).replace('.', ',') : quantiteAvecUnite(l.quantite, l.unite)}` };
+}
+
 function recolter({ d, aujourdhui, quantites, dites: avant, arrachees }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
   const lues = recoltables(d, l, aujourdhui, arrachees);
   if (lues.enLecture) return { problemes: ['cultures_en_lecture'], ecritures: [] };
@@ -695,7 +702,7 @@ function recolter({ d, aujourdhui, quantites, dites: avant, arrachees }: Context
       messages.push(`Rien à récolter sur ${vides.join(', ')} ce jour-là : décochez ${vides.length === 1 ? 'cette case' : 'ces cases'}.`);
     }
   }
-  if (choisie === undefined) return { problemes: [...problemes, trouvees.length === 0 ? 'culture_introuvable' : 'culture_a_choisir'], messages, cibles, ecritures: [], ...(perenne ? { perenne: [] } : {}) };
+  if (choisie === undefined) return { problemes: [...problemes, trouvees.length === 0 ? 'culture_introuvable' : 'culture_a_choisir'], messages, cibles, ecritures: [], ...(perenne ? { perenne: [], ...titreAChoisir(d, l) } : {}) };
   // Seules les planches dites sont notées récoltées (et jugées pour le délai avant récolte).
   const culture: CultureRecoltee = { ...choisie.culture, emplacements: choisie.emplacements };
   if (perenne && l.recolte?.lieu === 'planches') {
@@ -995,7 +1002,7 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
   return {
     titre: partie.titre ?? (culture === null ? (l.action.dit.variete ?? l.action.dit.espece ?? 'Culture à choisir') : libelleCulture(culture)),
     quand: quandEnClair(l, ctx.aujourdhui, etat, partie.semis ?? null),
-    lieu: partie.perenne !== undefined && partie.perenne.length > 0 ? lieuPlantation(partie.perenne.map((e) => ({ code: e.code, nomZone: e.zone, sorte: ctx.d.plantables.planches.find((p) => p.id === e.id)?.sorte ?? 'planche' }))) : planches.length === 0 ? (l.action.dit.zone ?? (partie.perenne === undefined ? 'Planche à choisir' : 'Culture à choisir')) : lieuEnClair(planches),
+    lieu: partie.perenne !== undefined && partie.perenne.length > 0 ? lieuPlantation(partie.perenne.map((e) => ({ code: e.code, nomZone: e.zone, sorte: ctx.d.plantables.planches.find((p) => p.id === e.id)?.sorte ?? 'planche' }))) : planches.length === 0 ? (l.action.dit.zone ?? (partie.perenne === undefined ? 'Planche à choisir' : (partie.cibles ?? []).length > 1 ? `${String(partie.cibles?.length)} cultures possibles` : 'Lieu à confirmer')) : lieuEnClair(planches),
     plantation: null,
     problemes: restants,
     alertes: uniques(partie.alertes ?? []),

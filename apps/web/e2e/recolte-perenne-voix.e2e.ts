@@ -79,6 +79,7 @@ test('« 30 kilos d’asperges » : une plantation, un tap ; deux plantations, o
   await dicter('ce matin j’ai ramassé 30 kilos d’asperges', recolte);
   await expect(ligne).toHaveAttribute('data-problemes', 'culture_a_choisir');
   await expect(valider).toBeDisabled();
+  await expect(ligne).toContainText('Asperge : 30 kg');
   const culture = ligne.getByLabel('Culture récoltée');
   await expect(culture).toHaveValue('');
   expect((await culture.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
