@@ -12,6 +12,6 @@ La liste des cultures à traiter (`apps/web/src/ecrans/aujourdhui/traitement/don
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : fin prévue le 7 juin, pas d'arrachage noté, traitement le 15 juillet : la culture est proposée ; arrachée le 1er juillet : absente.
-- [ ] Le délai avant récolte du traitement ainsi noté bloque la récolte par « Autre culture ».
+- [x] Tests rouges d'abord : fin prévue le 7 juin, pas d'arrachage noté, traitement le 15 juillet : la culture est proposée ; arrachée le 1er juillet : absente.
+- [x] Le délai avant récolte du traitement ainsi noté bloque la récolte par « Autre culture ».
 - [ ] L'ouverture de la saisie d'un traitement sur la grande ferme ne ralentit pas.

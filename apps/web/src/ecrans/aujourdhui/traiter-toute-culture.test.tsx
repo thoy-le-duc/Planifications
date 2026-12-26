@@ -211,6 +211,21 @@ async function rendre(): Promise<void> {
   await attendre(() => conteneur.querySelector('[data-testid="tache"]') !== null, 'tâches affichées');
 }
 
+describe('ouverture : les fins dépassées se montrent par pages', () => {
+  it('45 de plus : les cultures dans leurs dates toutes, 40 à la fin dépassée, puis « Voir plus »', async () => {
+    for (let k = 0; k < 45; k++) await serie({ sid: id(0x900 + k), variete: `Vieille ${String(k)}`, planches: [100 + k], miseEnPlace: '2026-03-01', fin: '2026-06-07', plantee: '2026-03-01' });
+    const toutes = [...(await traitables()).values()];
+    const finies = toutes.filter((c) => c.mention !== null).length;
+    await rendre();
+    await toucher(bouton('Traitement', conteneur));
+    const boutons = () => [...(dialogue('Traitement')?.querySelectorAll<HTMLElement>('[data-testid="choix-traitement"]') ?? [])];
+    await attendre(() => boutons().length > 0, 'liste des cultures');
+    expect(boutons()).toHaveLength(toutes.length - finies + 40);
+    await toucher(bouton(`Voir plus (${String(finies - 40)})`, dialogueOuEchec('Traitement')));
+    expect(boutons()).toHaveLength(toutes.length);
+  });
+});
+
 describe('critère 2 : le délai avant récolte du traitement ainsi noté bloque « Autre culture »', () => {
   it('traiter la culture à la fin dépassée, puis la récolter : interdit jusqu’au 18/07', async () => {
     await rendre();
