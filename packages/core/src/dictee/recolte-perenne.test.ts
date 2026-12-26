@@ -27,6 +27,8 @@ describe('T182 : les planches d’une récolte de pérenne', () => {
     ['aucun lieu : le téléphone cherchera', {}, [], ['emplacement_manquant']],
     ['rang nommé, une seule zone la porte', { rangs: [2] }, ['A-02'], []],
     ['rang qui ne porte rien : rendu, l’écran le dira', { rangs: [5] }, ['A-05'], []],
+    ['« sur les 4 rangs », et il y en a quatre : le téléphone cherchera', { nombre: 4 }, [], ['emplacement_manquant']],
+    ['« sur les 3 rangs », il y en a quatre', { nombre: 3 }, [], ['planche_ambigue']],
     ['rang qui n’existe pas', { rangs: [9] }, [], ['planche_inconnue']],
     ['les 2 de droite, parmi ceux plantés', { cote: 'droite', nombre: 2 }, ['A-03', 'A-04'], []],
     ['fraises, les 1 gouttières de la serre : toutes', { espece: 'fraises', zone: 'Serre 1', nombre: 1 }, ['G-01'], []],
@@ -72,12 +74,13 @@ describe('T182 : quantités récoltées dites', () => {
     expect([nombreDeRangsDit('les 4 premiers à gauche', 4), nombreDeRangsDit('les 2 de droite', 2)]).toEqual([true, true]);
   });
 
-  it('« le premier rang », « la 2e planche » : leur numéro ; « les deux premiers rangs » : non', () => {
+  it('« le premier rang », « la 2e planche » : leur numéro ; « les deux premiers rangs » : 1 et 2', () => {
     const lus = (t: string) => planchesDansPhrase(t, ['Serre 1']).map((p) => [p.numero, p.zone, p.exclue === true]);
     expect(lus('ramassé sur le premier rang')).toEqual([[1, null, false]]);
     expect(lus('sur la 2e planche de la serre 1')).toEqual([[2, 'Serre 1', false]]);
     expect(lus('tout sauf le troisième rang')).toEqual([[3, null, true]]);
-    expect(lus('les deux premiers rangs')).toEqual([]);
+    expect(lus('les deux premiers rangs')).toEqual([[1, null, false], [2, null, false]]);
+    expect(lus('les 3 premiers rangs à gauche')).toEqual([]);
   });
   it('« les 2 gouttières » se comptent ; « les 3 rangs de droite » se cherchent ailleurs', () => {
     expect(rangsComptes('sur les 2 gouttières de la serre 1').map((x) => x.valeur)).toEqual([2]);
@@ -86,7 +89,10 @@ describe('T182 : quantités récoltées dites', () => {
   it('« coupé 8 kilos » est une récolte ; « coupé le chauffage », non', () => {
     const geste = (t: string) => new Lecture(t, new Set(['recolter', 'abri'])).ou('recolter');
     expect(geste('coupé 8 kilos d’asperges')).toBe(0);
+    expect(geste('coupé ce matin sur le rang 4 8 kilos d’asperges')).toBe(0);
+    expect(geste('8 kilos d’asperges, coupées hier')).toBe(20);
     expect(geste('coupé le chauffage')).toBeNull();
+    expect(geste('coupé le chauffage, 8 kilos d’asperges')).toBeNull();
     expect(new Lecture('vendu 8 kilos d’asperges', new Set(['recolter'])).ou('recolter')).toBeNull();
   });
 });

@@ -288,6 +288,15 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[], quo
       i++;
       continue;
     }
+    // « Les trois premiers rangs » : 1, 2 et 3 ; « les 3 premiers à gauche » se comptent depuis ce côté.
+    const premiers = quoi === PLANCHES && /^(?:premiers|premieres)$/.test(mots[i + 1] ?? '') && /^(?:rangs|planches|gouttieres)$/.test(mots[i + 2] ?? '') && !/^(?:droite|gauche)$/.test(mots.slice(i + 3, i + 6).find((m) => !LIENS_ZONE.has(m)) ?? '') ? nombre(mots[i]) : null;
+    if (premiers !== null) {
+      const zone = lieux.filter((z) => z.debut >= i + 3).sort((a, b) => a.debut - b.debut)[0] ?? lieux.filter((z) => z.fin <= i).sort((a, b) => b.fin - a.fin)[0];
+      const exclue = mots.slice(Math.max(0, i - 2), i).some((m) => SAUF.test(m));
+      for (let numero = 1; numero <= premiers; numero++) dites.push({ numero, zone: zone?.nom ?? null, debut: lus[i]?.index ?? 0, fin: finDe(i + 2), ...(exclue ? { exclue: true as const } : {}) });
+      i += 2;
+      continue;
+    }
     const suiteDeListe = reprise?.ou === i ? reprise : null;
     const parMot = quoi.mot.test(mots[i] ?? '');
     // « E1 sauf la 2 » : le mot « planche » n'est pas dit.

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fermerTout } from './test/ferme-perennes.ts';
 import { PHRASES_RECOLTES, reponsesFausses, TableRecoltes, type PhraseRecolte } from './test/table-recoltes.ts';
 
-/** Erreurs muettes tolérées sur les séries seules : à baisser avec T183, jamais à relever. */
+/** Erreurs muettes tolérées sur les séries seules, et sur les phrases d’arrachage : à baisser avec T183, jamais à relever. */
 const PLAFOND_SERIES = 80;
 const PLAFOND_ARRACHAGES = 103;
 

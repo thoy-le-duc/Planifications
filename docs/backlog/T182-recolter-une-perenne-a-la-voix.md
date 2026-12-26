@@ -30,5 +30,8 @@
 - Un rang arraché la veille dans la même phrase : la récolte se note sur ceux qui restent, et la fiche le dit. Nommé pour la récolte, il bloque.
 - Le même trou pour les séries n'est pas corrigé ici : T183.
 - Relecture critique : une réponse fausse ne choisit plus les règles qui la jugent. Dès qu'une pérenne est rendue, ou dite dans la phrase, toutes les récoltes de la phrase sont relues, séries comprises.
-- Le banc `phrases-recoltes.test.ts` altère chaque réponse juste de toutes les façons. Avec une pérenne : zéro erreur muette. Séries seules : 80, à faire baisser avec T183.
-- « Vendu » et « jeté » ne sont pas des récoltes : ils bloquent. « Coupé », « sorti », « rentré », « ramené » en sont une juste devant une quantité récoltée.
+- Le banc `phrases-recoltes.test.ts` rejoue 59 phrases avec environ 15 800 réponses fausses de l'assistant, pour chacun de deux noms de la zone des asperges.
+  **Ce que « zéro » couvre** : les phrases du banc où une pérenne est dite et récoltée. Une réponse où une récolte est changée (culture, lieu, rang, côté, quantité, unité, jour, culture et lieu ensemble), oubliée, inventée ou rendue comme un arrachage ou un désherbage n'écrit rien, ou exactement la phrase : ni récolte fausse, ni arrachage.
+  **Ce qu'il ne couvre pas** : les récoltes de séries seules (80 erreurs muettes), les arrachages mal rendus depuis une phrase d'arrachage (103, mais jamais une récolte), un arrachage changé dans une phrase qui récolte aussi, les gestes voisins changés sans la récolte, et les phrases que le banc n'a pas. Suite : T183.
+- « Vendu » et « jeté » ne sont pas des récoltes : ils bloquent. « Coupé », « sorti », « rentré », « ramené » en sont une quand la phrase a une quantité récoltée, avant ou après, sans autre geste entre les deux.
+- « Lundi ou lundi prochain » : deux jours dits, l'appli demande lequel.

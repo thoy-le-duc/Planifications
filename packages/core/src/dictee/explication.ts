@@ -41,8 +41,12 @@ const VERBES: readonly { readonly geste: Geste; readonly motif: RegExp; readonly
   { geste: 'abri', faible: true, motif: /^(?:ouvert|ouverte|ouverts|ouvertes|ouvrir|entrouvert\p{L}*|(?:re)?ferm(?:e|es|ee|ees|er)|allum(?:e|ee|es|ees|er)|et(?:eint|einte|eints|eindre)|coup(?:e|ee|es|er))$/u },
 ];
 
-/** « Coupé 8 kilos », « sorti 35 kilos » : devant une quantité récoltée, c'est une récolte ; « coupé le chauffage » n'en est pas une. */
-const RECOLTE_SI_QUANTITE = /^(?:coup|sorti|rentr|ramen)(?:e|ee|es|ees|s)?$/;
+/**
+ * « Coupé ce matin 8 kilos », « les kiwis, rentrés hier, 12 kilos » : ces verbes disent une récolte quand la phrase a une
+ * quantité récoltée et qu'aucun autre geste ne les en sépare. « Coupé le chauffage » n'en est pas une.
+ */
+const RECOLTE_SI_QUANTITE = /^(?:coup(?:e|ee|es|ees)|sorti(?:e|s|es)?|rentr(?:e|ee|es|ees)|ramen(?:e|ee|es|ees))$/;
+const PAS_UNE_RECOLTE = /^(?:chauffages?|eau|vannes?|irrigation|arrosage|ouvrants?|portes?|voiles?|lumieres?|courant|electricite)$/;
 
 /** « désherbage » → desherb ; « éclaircissage » → eclairciss, eclairci : le travail se dit aussi par son verbe. */
 export const racinesTravail = (nom: string): readonly string[] =>
@@ -220,7 +224,11 @@ export class Lecture {
     return portes.filter((r) => !r.faible || !portes.some((x) => !x.faible && this.clauseA(x.debut) === this.clauseA(r.debut)));
   }
   private recolteDite(m: Mot): boolean {
-    return RECOLTE_SI_QUANTITE.test(m.mot) && this.gestes?.has('recolter') === true && recoltesDites(this.phrase).some((q) => q.unite !== null && q.debut === m.fin + 1);
+    return RECOLTE_SI_QUANTITE.test(m.mot) && this.gestes?.has('recolter') === true && recoltesDites(this.phrase).some((q) => {
+      const [debut, fin] = q.debut > m.fin ? [m.fin, q.debut] : [q.fin, m.debut];
+      const entre = this.mots.filter((x) => x.debut >= debut && x.fin <= fin);
+      return q.unite !== null && !/[.;!?](?!\d)/.test(this.phrase.slice(debut, fin)) && !entre.some((x) => PAS_UNE_RECOLTE.test(x.mot) || VERBES.some((v) => v.motif.test(x.mot)));
+    });
   }
   private clauseA(position: number): Clause | undefined {
     return this.clauses.findLast((c) => c.debut <= position);

@@ -188,9 +188,10 @@ const sansLieu = (a: ActionProposee): ActionProposee => Object.fromEntries(Objec
 
 /**
  * Une récolte de pérenne n'est préremplie que de ce que la phrase dit : culture, variété, quantité, unité, lieu.
- * `partie` : ce que la phrase dit des récoltes, sans les autres gestes.
+ * `partie` : ce que la phrase dit des récoltes, sans les autres gestes ; `phrase` : tout, au cas où un verbe serait mal
+ * compris.
  */
-export function entendreRecoltes(d: DonneesDictee, partie: string, lignes: readonly Ligne[], aujourdhui: string, ici: string | null): readonly Ligne[] {
+export function entendreRecoltes(d: DonneesDictee, phrase: string, partie: string, lignes: readonly Ligne[], aujourdhui: string, ici: string | null): readonly Ligne[] {
   if (d.perennes === null) return lignes;
   const recoltes = lignes.filter((l) => l.recolte !== null);
   const dites = recoltesDites(partie);
@@ -208,11 +209,12 @@ export function entendreRecoltes(d: DonneesDictee, partie: string, lignes: reado
   };
   // Une pérenne rendue, ou dite dans la phrase : une réponse fausse ne choisit pas les règles qui la jugent.
   const noms = [...new Set([...d.perennes.values()].flat().flatMap((c) => [c.espece, ...(c.variete === null ? [] : [c.variete])]))];
-  if (nomsNonRepris(partie, [], noms).length === 0 && !recoltes.some(enTerre)) return lignes;
-  return lignes.map((l) => (l.recolte === null ? l : entendreUne(d, l, l.recolte, { partie, texte: partieDe(d, partie, l, recoltes), dites, partagee: partagee(l), aujourdhui, ici })));
+  if (nomsNonRepris(phrase, [], noms).length === 0 && !recoltes.some(enTerre)) return lignes;
+  return lignes.map((l) => (l.recolte === null ? l : entendreUne(d, l, l.recolte, { phrase, partie, texte: partieDe(d, partie, l, recoltes), dites, partagee: partagee(l), aujourdhui, ici })));
 }
 
 interface Entendue {
+  readonly phrase: string;
   readonly partie: string;
   readonly texte: string;
   readonly dites: readonly RecolteDite[];
@@ -221,7 +223,7 @@ interface Entendue {
   readonly ici: string | null;
 }
 
-function entendreUne(d: DonneesDictee, l: Ligne, recolte: RecolteLigne, { partie, texte, dites, partagee, aujourdhui, ici }: Entendue): Ligne {
+function entendreUne(d: DonneesDictee, l: Ligne, recolte: RecolteLigne, { phrase, partie, texte, dites, partagee, aujourdhui, ici }: Entendue): Ligne {
   const { dit, quantite, unite } = l.action;
   const pasDit: string[] = [];
   let aCorriger = [...l.aCorriger];
@@ -230,7 +232,9 @@ function entendreUne(d: DonneesDictee, l: Ligne, recolte: RecolteLigne, { partie
   };
 
   // La culture et la variété.
-  const nomme = (x: string | null | undefined): boolean => x != null && x !== '' && entendu(x, partie).texte !== '';
+  // Aucune culture dans sa partie de phrase : elle est dite avec le reste (« les asperges, … »), et `lignesMelees` juge le partage.
+  const ou = nomsNonRepris(partie, [], [...d.bib.especes, ...d.bib.varietes].map((x) => x.nom)).length > 0 ? partie : phrase;
+  const nomme = (x: string | null | undefined): boolean => x != null && x !== '' && entendu(x, ou).texte !== '';
   const espece = d.bib.especes.find((e) => e.id === l.especeId)?.nom;
   const variete = d.bib.varietes.find((v) => v.id === l.varieteId)?.nom;
   const varieteDite = nomme(variete) || (l.varieteId === null && nomme(dit.variete));

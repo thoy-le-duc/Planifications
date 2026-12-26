@@ -261,6 +261,8 @@ function verifierRecolte(a: ActionModele, c: Culture, ferme: FermeDictee, sansRa
   const tout = groupeDit(a) === 'incomplet' && (a.cote ?? null) === null && !planches && !rangs && a.reste !== true;
   const siennesLa = tout ? verifierAction({ ...a, nombre: null }, c, { ...ferme, emplacements: porteuses }, contexte, true) : null;
   if (siennesLa !== null && siennesLa.problemes.length === 0 && siennesLa.emplacementIds.length === a.nombre) return siennesLa;
+  // « Sur les 8 rangs », et la ferme en a huit : toute la culture ; le téléphone la cherche, et recompte.
+  if (tout && dit(a.zone) === null && contexte.ici === null && porteuses.length === a.nombre) return verifierAction({ ...a, nombre: null }, c, ferme, contexte, true);
   const groupe = groupeDit(a) !== null;
   const zones = [...new Set(porteuses.map((e) => e.zoneId))];
   const ici = contexte.ici ?? (!planches && (rangs || groupe) && zones.length === 1 ? (zones[0] ?? null) : null);

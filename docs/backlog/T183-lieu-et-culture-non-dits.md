@@ -24,16 +24,23 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 
 - **La règle des pérennes ne s'étend pas telle quelle.** Essai du relecteur, sur toutes les récoltes : 36 réponses fausses passent encore sur 414, et 16 tests cassent, dont beaucoup dictent une phrase factice (« ma phrase ») : à réécrire avec une vraie phrase.
 - Il faut aussi `planchesNommees` (le serveur l'envoie pour toute récolte depuis T182) et la relecture mot à mot de `ecartsDe` (`dicter/traitement.ts`), qui ne lit aujourd'hui une récolte que si une pérenne est en jeu.
-- **Arracher aussi** : « arraché le rang 1 d'asperges », rang oublié par le modèle, arrache les 8 rangs en un tap. À traiter en premier : une plantation entière.
+- **Arracher aussi** : « arraché le rang 1 d'asperges », rang oublié par le modèle, arrache les 8 rangs en un tap. À traiter en premier : une plantation entière. Le banc en compte 103, sur trois phrases d'arrachage :
+  - rang, planche ou côté changé (« le rang 4 » arrache A-05, ou les trois de droite) ;
+  - rang oublié, ou zone entière rendue : toute la plantation ;
+  - culture changée : « le rang 4 d'asperges » arrache K-04 ;
+  - lieu inventé (« arraché les kiwis » n'en arrache qu'un rang).
+  Un arrachage rendu comme une récolte ou un désherbage est déjà bloqué. À ajouter au banc : l'arrachage changé dans une phrase qui récolte aussi.
 - **Les 80 erreurs muettes du banc**, sur les six phrases de série de `test/table-recoltes.ts` :
   - planche changée, ajoutée ou oubliée (« planche 1 » s'écrit sur P2, ou sur P1 et P2) ;
   - culture oubliée ou changée, avec son lieu : l'appli écrit ce qui pousse là (« tomates en E1 », rendu sans culture au tunnel 2, écrit des fraises) ;
   - quantité ou unité changée quand elle se compte (« 6 bottes » s'écrit 60, ou en pièces) : seuls les kilos sont relus ;
   - récolte inventée en plus, ou oubliée quand elle se compte en bottes.
 
+- **Phrases justes qui demandent encore un geste** : « sur le dernier rang » (lequel est le dernier dépend du sens du champ), « les asperges ont donné 30 kilos » (« on a donné 30 kilos » est un don), « environ 30 kilos », « 40 kilos au total ».
+
 ## Critères d'acceptation
 
 - [ ] Tests rouges d'abord : les quatre lignes du tableau, et l'arrachage au rang oublié.
-- [ ] `PLAFOND_SERIES` (`phrases-recoltes.test.ts`) baisse de 80 à 0, ou ce qui reste est expliqué ici.
+- [ ] `PLAFOND_SERIES` (`phrases-recoltes.test.ts`) baisse de 80 à 0, `PLAFOND_ARRACHAGES` de 103 à 0, ou ce qui reste est expliqué ici.
 - [ ] Le banc de phrases reste vert en entier ; les phrases ordinaires de série restent en un tap.
 - [ ] Aucune récolte écrite sans l'alerte de sa vraie planche.
