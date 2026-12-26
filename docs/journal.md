@@ -8,6 +8,12 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 - **Décidé** : même règle que « Autre culture » ; les plants en pépinière déjà proposés restent (on les traite aussi). Grande ferme : 40 cartes d'abord, les autres juste après ; le témoin « à l'heure » de T157 pour le traitement a changé avec la règle.
 - **Bloquant** : rien. Sur la grande ferme (1 860 cultures, CPU ×4, machine chargée) : première carte vers 0,49 s au lieu de 1,26 s, liste complète vers 1,5 s au lieu de 1,3 s. À vérifier sur un vrai téléphone. Après relecture : au-delà de 365 jours, une culture finie n'est plus proposée (comptée en bas de liste, dite à la voix) ; les fins passées s'ajoutent en bas, après les autres. Cinq ans et 500 oublis, CPU ×4, 8 premières ouvertures alternées (machine chargée) : médiane 4,0 s contre 4,6 s sur main (suite : T185).
 
+## 2026-12-26 (midi) — `main` rouge sur un test trop long (dictée)
+
+- **Fait** : dans `phrases-terrain.test.ts`, « un mot inconnu glissé » devient un cas par phrase ; mêmes 871 vérifications. Rien ne change dans l'appli.
+- **Décidé** : run 51933245669 pas relancé, ce test ne juge pas une durée. Il enchaînait 41 phrases en 2,4 à 3 s ici, plus de 5 s (délai par défaut) sur une machine de CI lente. Aucun délai relevé.
+- **Bloquant** : rien. À surveiller : `phrases-expliquees.test.ts`, « mot inconnu glissé », 2,4 s ici, même forme.
+
 ## 2026-12-26 (nuit) — Dicter la récolte des asperges, des fraises et des kiwis (T182)
 
 - **Fait** : « j'ai ramassé 30 kilos d'asperges » se note à la voix en un tap, comme au pavé : mêmes planches, même stock, même délai avant récolte, même « Annuler ». Deux champs d'asperges : l'appli demande lequel. « Les 3 rangs de droite » se comptent parmi les rangs plantés.
