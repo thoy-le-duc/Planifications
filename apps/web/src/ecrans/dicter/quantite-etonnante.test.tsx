@@ -41,8 +41,8 @@ describe('à la voix', () => {
     await douzeKilos();
     await b.proposer(recolter(121));
     await posee();
-    expect(texte(question() as Element)).toContain('121 kg de tomates');
-    expect(texte(question() as Element)).toContain('c’est bien ça ?');
+    expect(texte(question())).toContain('121 kg de tomates');
+    expect(texte(question())).toContain('c’est bien ça ?');
     expect(problemes(b)).toEqual(['quantite_etonnante']);
     expect(b.bloque()).toBe(true);
     await toucher(bouton('Oui, c’est ça', b.ligne()));
@@ -72,7 +72,7 @@ describe('à la voix', () => {
     await b.b.base.execute('UPDATE serie SET parametres = ? WHERE id = ?', [JSON.stringify({ mode: 'plant_achete', rendementAttendu: { par: 'metre', quantite: 3, unite: 'kg' } }), S.sTomate]);
     await b.proposer(recolter(541));
     await posee();
-    expect(texte(question() as Element)).toContain('541 kg de tomates sur 60 m');
+    expect(texte(question())).toContain('541 kg de tomates sur 60 m');
   });
   it('délai avant récolte : répondre à la quantité ne le passe pas', async () => {
     await douzeKilos();

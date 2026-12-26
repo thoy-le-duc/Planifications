@@ -588,3 +588,10 @@
 .dicter-corrections:empty {
   display: none;
 }
+
+/* T162 : « 800 kg de carottes sur 30 m : c’est bien ça ? » */
+.dicter-question-quantite {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-s);
+}

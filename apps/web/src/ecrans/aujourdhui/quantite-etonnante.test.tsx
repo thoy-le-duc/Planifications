@@ -144,7 +144,8 @@ async function ouvrir(cible: string): Promise<void> {
   await toucher(bouton(/^Autre culture/, recolteOuverte()));
   const carte = () => recolteOuverte().querySelector<HTMLElement>(`[data-testid="choix-culture"][data-cible="${cible}"]`);
   await attendre(() => carte() !== null, 'culture proposée');
-  await toucher(carte() as HTMLElement);
+  const proposee = carte();
+  if (proposee !== null) await toucher(proposee);
 }
 const lue = () => attendre(() => recolteOuverte().dataset.quantite === 'lue', 'référence lue');
 async function taper(chiffres: string): Promise<void> {
@@ -267,10 +268,10 @@ describe('délai avant récolte et quantité : un seul écran, le délai d’abo
     await taper('800');
     await valider();
     expect(confirmation()).toHaveLength(1);
-    const t = texte(confirmation()[0] as Element).replace(/\s+/g, ' ');
+    const t = texte(confirmation()[0]).replace(/\s+/g, ' ');
     expect(t.indexOf('Récolte interdite')).toBeGreaterThanOrEqual(0);
     expect(t.indexOf('Récolte interdite')).toBeLessThan(t.indexOf('c’est bien ça ?'));
-    expect([...(confirmation()[0] as Element).querySelectorAll('button')].map((b) => texte(b))).toEqual(['Récolter quand même', 'Corriger', 'Ne pas récolter']);
+    expect([...(confirmation()[0]?.querySelectorAll('button') ?? [])].map((b) => texte(b))).toEqual(['Récolter quand même', 'Corriger', 'Ne pas récolter']);
     expect(nouveaux()).toEqual([]);
     await toucher(bouton('Récolter quand même', recolteOuverte()));
     await ecrite();
@@ -288,7 +289,7 @@ describe('règle 7 : jamais un « Valider » retenu', () => {
   it('référence illisible : la récolte s’écrit sans question', async () => {
     const lire = porte.lire.bind(porte);
     // La lecture du rendement de la série échoue.
-    porte.lire = ((sql: string, p?: readonly unknown[]) => (sql.includes('SELECT parametres, longueur_m, nombre_plants FROM serie') ? Promise.reject(new Error('base muette')) : lire(sql, p))) as PorteDonnees['lire'];
+    porte.lire = ((sql: string, p?: readonly unknown[]) => (sql.includes('SELECT parametres, longueur_m, nombre_plants FROM serie') ? Promise.reject(new Error('base muette')) : lire(sql, p)));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await ouvrir(CAROTTES);
     await taper('800');
@@ -298,7 +299,7 @@ describe('règle 7 : jamais un « Valider » retenu', () => {
   });
   it('référence pas encore lue : de même', async () => {
     const lire = porte.lire.bind(porte);
-    porte.lire = ((sql: string, p?: readonly unknown[]) => (sql.includes('SELECT parametres, longueur_m, nombre_plants FROM serie') ? new Promise<never>(() => undefined) : lire(sql, p))) as PorteDonnees['lire'];
+    porte.lire = ((sql: string, p?: readonly unknown[]) => (sql.includes('SELECT parametres, longueur_m, nombre_plants FROM serie') ? new Promise<never>(() => undefined) : lire(sql, p)));
     await ouvrir(CAROTTES);
     await taper('800');
     await valider();

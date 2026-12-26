@@ -18,6 +18,6 @@ Les seuils (3 et 10) sont des valeurs de départ, réunies en un seul endroit : 
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : les exemples chiffrés des règles 2 et 3, à la limite exacte ; unité différente ; récolte annulée ; pérenne ; aucune référence.
-- [ ] Au pavé et à la voix, même règle, même question.
-- [ ] e2e au téléphone : question, « Corriger », puis « Oui, c'est ça ».
+- [x] Tests rouges d'abord : les exemples chiffrés des règles 2 et 3, à la limite exacte ; unité différente ; récolte annulée ; pérenne ; aucune référence.
+- [x] Au pavé et à la voix, même règle, même question.
+- [x] e2e au téléphone : question, « Corriger », puis « Oui, c'est ça ».

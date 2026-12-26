@@ -512,6 +512,23 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
           Récoltée quand même
         </button>
       )}
+      {analyse.etonnement !== undefined && (
+        <>
+          <div data-testid="quantite-etonnante" className="dicter-question-quantite">
+            <strong>{analyse.etonnement.question}</strong>
+            <span>{analyse.etonnement.detail}</span>
+          </div>
+          <button
+            type="button"
+            className="dicter-bouton-fin"
+            onClick={() => {
+              surChange({ quantiteAcceptee: analyse.etonnement?.acceptation ?? null });
+            }}
+          >
+            Oui, c’est ça
+          </button>
+        </>
+      )}
       {corrections.length > 0 && <div className="dicter-corrections">{corrections}</div>}
       <div className="dicter-ligne-actions">
         <button
