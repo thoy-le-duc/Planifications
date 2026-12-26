@@ -75,11 +75,22 @@ describe('T157 : plantée 5 jours en retard, la fin suit partout', () => {
     plantee('2027-04-10');
     expect(await enPlace(), 'plantée le 10/04 : là jusqu’au 12/06').toBe(true);
   });
-  it.each(ENDROITS)('%s : témoin, plantée à l’heure ou arrachée, elle n’y est plus', async (_endroit, enPlace) => {
+  // T176 : un traitement vise ce qui est encore en terre, fin passée comprise : son témoin est à part.
+  it.each(ENDROITS.filter(([nom]) => !nom.startsWith('traitement')))('%s : témoin, plantée à l’heure ou arrachée, elle n’y est plus', async (_endroit, enPlace) => {
     plantee('2027-04-05');
     expect(await enPlace(), 'à l’heure').toBe(false);
     plantee('2027-04-10', '2027-06-08');
     expect(await enPlace(), 'en retard, mais arrachée la veille').toBe(false);
+  });
+
+  it('traitement : témoin, à l’heure elle reste, sa fin du 07/06 dite ; arrachée, elle n’y est plus (T176)', async () => {
+    const laitue = async () => (await lireCulturesEnPlace(porte, FERME, JOUR)).find((x) => x.cibleId === SERIE_LAITUE);
+    plantee('2027-04-05');
+    expect((await laitue())?.mention).toBe('Fin prévue le 7 juin');
+    plantee('2027-04-10');
+    expect((await laitue())?.mention, 'en retard : sa fin a suivi, pas dépassée').toBeNull();
+    plantee('2027-04-10', '2027-06-08');
+    expect(await laitue()).toBeUndefined();
   });
 
   it('traitement : arrachée d’une planche sur deux, la culture reste dans la liste, sur l’autre', async () => {

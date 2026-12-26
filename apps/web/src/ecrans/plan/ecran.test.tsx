@@ -227,7 +227,7 @@ describe('T11 : écran Planches, ferme de T07 (430 lignes)', () => {
     expect(window.location.href).toBe(adresse);
   });
 
-  it('toucher une barre ouvre le détail de la série, en lecture seule ; « Fermer » le ferme', async () => {
+  it('toucher une barre ouvre le détail de la série, en lecture seule ; « Fermer » le ferme', { timeout: 30_000 }, async () => {
     await rendre();
     const index = plan2026.lignes.findIndex((l) => l.sorte === 'emplacement' && l.conflits.length > 0);
     const ligne = plan2026.lignes[index] as LigneEmplacementPlan;
@@ -253,10 +253,15 @@ describe('T11 : écran Planches, ferme de T07 (430 lignes)', () => {
     for (const c of ligne.conflits.filter((x) => x.occupations.includes(cible.occupationId))) expect(detail.textContent).toContain(c.nom);
     // Lecture seule : ni champ, ni autre bouton que « Fermer »… sauf, depuis T12, « Modifier la
     // série » pour une barre de série (qui ouvre le formulaire de T12) ; jamais pour une
-    // plantation (décision du chef, T12) ; et, depuis T157, « Arraché ? » pour une série en terre.
+    // plantation (décision du chef, T12) ; depuis T157, « Arraché ? » pour une série en terre ; depuis T168,
+    // « Garder » le rendement obtenu (rien ne s'écrit sans ce tap).
     expect(detail.querySelectorAll('input, select, textarea, [contenteditable="true"]')).toHaveLength(0);
-    const boutons = [...detail.querySelectorAll<HTMLElement>('button, [role="button"]')];
-    const attendus = cible.serieId !== null ? [...(cible.du <= AUJOURDHUI ? ['Arraché ?'] : []), 'Fermer', 'Modifier la série'] : ['Fermer'];
+    // T168 : « Garder » (le rendement) arrive après le morceau du récolté sur prévu et deux lectures, l'une après
+    // l'autre : on l'attend avant de dresser la liste, sinon elle dépend de la vitesse de la machine.
+    const lire = (): HTMLElement[] => [...detail.querySelectorAll<HTMLElement>('button, [role="button"]')];
+    if (cible.serieId !== null) for (let k = 0; k < 2000 && !lire().some((b) => b.textContent.trim() === 'Garder'); k++) await laisserFinir(1);
+    const boutons = lire();
+    const attendus = cible.serieId !== null ? [...(cible.du <= AUJOURDHUI ? ['Arraché ?'] : []), 'Fermer', 'Garder', 'Modifier la série'] : ['Fermer'];
     expect(boutons.map((b) => b.textContent.trim()).sort()).toEqual(attendus.sort());
     const fermer = boutons.find((b) => b.textContent.trim() === 'Fermer');
 

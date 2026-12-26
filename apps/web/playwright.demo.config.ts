@@ -1,12 +1,14 @@
+import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { portDuJeu } from './scripts/serveur-e2e.ts';
 
 /**
  * T25 — e2e de la démo en ligne (e2e/demo.e2e.ts), sur `dist-demo/` (`pnpm build:demo`) servi par
  * `vite preview`, à part de `pnpm e2e` (qui sert `dist-essais/` et ignore demo.e2e.ts).
- * Port : E2E_PORT_DEMO, sinon 4175 (4173 : pnpm e2e ; 14174 : pnpm e2e:synchro).
+ * Port : E2E_PORT_DEMO ; sinon 4175 en CI, et en local un port propre à ce dossier (T184).
  */
 const executablePath = process.env.CHROMIUM_PATH;
-const port = process.env.E2E_PORT_DEMO ?? '4175';
+const port = String(portDuJeu('demo', import.meta.dirname, process.env));
 // T27b : vue-3d-filtres.e2e.ts a un test pour la démo (il ne tourne que si E2E_DEMO=1) ; ses autres tests visent la grande ferme de T07.
 process.env.E2E_DEMO = '1';
 
@@ -26,6 +28,8 @@ export default defineConfig({
   // T37c : vue-3d-liste-lecteur.e2e.ts (panneau replié : la liste des planches reste dans l’arbre d’accessibilité).
   grepInvert: /grande ferme de T07|ferme sans placement/,
   workers: 1,
+  globalSetup: './scripts/serveur-e2e.ts',
+  metadata: { dossierServi: resolve(import.meta.dirname, 'dist-demo'), variablePort: 'E2E_PORT_DEMO' },
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? 'github' : 'list',
   use: {

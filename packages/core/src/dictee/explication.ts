@@ -34,7 +34,7 @@ const VERBES: readonly { readonly geste: Geste; readonly motif: RegExp; readonly
   { geste: 'recolter', motif: /^(?:recolt|cueill|ramass)/ },
   { geste: 'planter', motif: /^(?:plante|plantee|plantes|plantees|planter|plantation|repique|repiquee|repiquees)$/ },
   { geste: 'semer', motif: /^(?:seme|semee|semees|semes|semer|semis)$/ },
-  { geste: 'arracher', motif: /^arrach/ },
+  { geste: 'arracher', motif: /^(?:arrach|dessouch|deracin)/ },
   { geste: 'irriguer', motif: /^(?:arros(?:e|es|ee|ees|er|age|ages)|irrigu(?:e|es|ee|ees|er)|irrigations?|fertirrig\p{L}*|fertigations?)$/u },
   { geste: 'fertiliser', motif: /^(?:epand(?:u|us|ue|ues|re|age)|apport(?:e|es|ee|ees|er|s)?|fertilis\p{L}*|amend\p{L}*)$/u },
   { geste: 'observer', motif: /^(?:vu|vus|vue|vues|observ(?:e|es|ee|ees|er|ation)|constat(?:e|es|ee|er)|remarqu(?:e|ee|er)|reper(?:e|es|ee|ees|er))$/ },
@@ -47,6 +47,9 @@ const VERBES: readonly { readonly geste: Geste; readonly motif: RegExp; readonly
  */
 const RECOLTE_SI_QUANTITE = /^(?:coup(?:e|ee|es|ees)|sorti(?:e|s|es)?|rentr(?:e|ee|es|ees)|ramen(?:e|ee|es|ees))$/;
 const PAS_UNE_RECOLTE = /^(?:chauffages?|eau|vannes?|irrigation|arrosage|ouvrants?|portes?|voiles?|lumieres?|lampes?|aerations?|toits?|laterale?s?|lateraux|pignons?|courant|electricite)$/;
+
+/** Un travail dont le nom dit un arrachage (« arrachage ») est le geste que dit « arraché », comme pour une pérenne ; le reste est un travail. */
+export const gesteDuTravail = (nom: string | null): 'arracher' | 'fait' => (motsDe(nom ?? '').some((m) => VERBES.some((v) => v.geste === 'arracher' && v.motif.test(m))) ? 'arracher' : 'fait');
 
 /** « désherbage » → desherb ; « éclaircissage » → eclairciss, eclairci : le travail se dit aussi par son verbe. */
 export const racinesTravail = (nom: string): readonly string[] =>
@@ -88,6 +91,13 @@ interface JourDevant {
 }
 /** Entre un jour et son verbe : « hier j'ai récolté ». */
 const AUXILIAIRES = new Set(['j', 'je', 'ai', 'a', 'on', 'nous', 'avons', 'aussi', 'encore', 'et', 'puis']);
+
+/** Un nom de la ferme, là où la phrase le dit. */
+export interface NomDit {
+  readonly nom: string;
+  readonly debut: number;
+  readonly fin: number;
+}
 
 export interface Morceau {
   /** Les mots de la phrase, avec la liaison qui les précède. */
@@ -137,6 +147,24 @@ export class Lecture {
       }
     }
     return ou;
+  }
+
+  /** Où ces noms sont dits en entier, sans rien cocher ; le plus long d'abord, et à égalité le premier de la liste : chaque mot n'est qu'à un nom. */
+  nomsDits(noms: readonly string[]): readonly NomDit[] {
+    const pris = this.mots.map(() => false);
+    const dits: NomDit[] = [];
+    for (const { nom, voulu } of noms.map((x) => ({ nom: x, voulu: motsDe(x).map(cle).join('') })).filter((x) => x.voulu.length >= 2).sort((a, b) => b.voulu.length - a.voulu.length)) {
+      for (let i = 0; i < this.mots.length; i++) {
+        let suite = '';
+        for (let j = i; j < this.mots.length && pris[j] === false && suite.length < voulu.length; j++) {
+          suite += this.mots[j]?.cle ?? '';
+          if (suite !== voulu) continue;
+          pris.fill(true, i, j + 1);
+          dits.push({ nom, debut: this.mots[i]?.debut ?? 0, fin: this.mots[j]?.fin ?? 0 });
+        }
+      }
+    }
+    return dits.sort((a, b) => a.debut - b.debut);
   }
 
   /** Coche la plus longue suite de mots de ce nom, dite une fois (« bouillie bordelaise » pour « Bouillie bordelaise RSR »). Rend sa position, ou null. */
@@ -215,8 +243,7 @@ export class Lecture {
         const travail = this.taches.some((t) => m.mot.startsWith(t) && (t.length >= 6 || FORMES.test(m.mot.slice(t.length))));
         const verbe = VERBES.find((v) => v.motif.test(m.mot));
         if (this.recolteDite(m)) return [{ geste: 'recolter', debut: m.debut, faible: false }];
-        // « Arraché les tomates », rendu comme un travail « arrachage » : c'est lui, pas un autre geste.
-        if (verbe !== undefined && !(travail && verbe.geste === 'arracher' && this.gestes?.has('arracher') === false)) return [{ geste: verbe.geste, debut: m.debut, faible: verbe.faible === true }];
+        if (verbe !== undefined) return [{ geste: verbe.geste, debut: m.debut, faible: verbe.faible === true }];
         return travail ? [{ geste: 'fait', debut: m.debut, faible: false }] : [];
       }),
     ].sort((a, b) => a.debut - b.debut);

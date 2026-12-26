@@ -224,6 +224,13 @@
   text-transform: uppercase;
 }
 
+/* T183 : toute une culture s'arrache ; elle ne se lit pas comme un détail. */
+.dicter-annonce {
+  display: block;
+  margin-top: 6px;
+  color: var(--couleur-texte-orange);
+}
+
 .dicter .dicter-probleme {
   margin-top: 6px;
   font-weight: 700;

@@ -419,7 +419,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     if (!monte.current) return;
     setProposition((p) => {
       if (p === null) return p;
-      const donnees = { ...p.donnees, phyto: { ...phyto, cultures: new Map([...(p.donnees.phyto?.cultures ?? []), ...phyto.cultures]) } };
+      const donnees = { ...p.donnees, phyto: { ...phyto, cultures: new Map([...(p.donnees.phyto?.cultures ?? []), ...phyto.cultures]), anciennes: new Map([...(p.donnees.phyto?.anciennes ?? []), ...phyto.anciennes]) } };
       return { ...p, donnees, lignes: eclater(donnees, p.lignes.map((l) => (l.terrain !== null && l.emplacementIds.length === 0 ? placer(donnees, l, p.jour) : l)), p.jour, () => ++derniereCle.current) };
     });
   }
