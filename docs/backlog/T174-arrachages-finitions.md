@@ -11,4 +11,4 @@
 
 ## Critères d'acceptation
 
-- [ ] Un test rouge par point.
+- [x] Un test rouge par point.

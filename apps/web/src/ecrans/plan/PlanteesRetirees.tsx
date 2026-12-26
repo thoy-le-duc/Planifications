@@ -73,18 +73,18 @@ export function PlanteesRetirees({ porte, fermeId, aujourdhui, surNote }: Propri
         ) : (
           <>
             Revient sur <Codes codes={c.reviennent} />
-            {c.restent.length > 0 && (
-              <>
-                , pas sur <Codes codes={c.restent} />
-              </>
-            )}
+            {c.raisons.map((x) => (
+              <Fragment key={x.raison}>
+                , pas sur <Codes codes={x.codes} />, {x.raison}
+              </Fragment>
+            ))}
             .
           </>
         )}
         {c.reprises.slice(0, 2).map((r) => (
           <Fragment key={`${r.code}|${r.par}`}>
             {' '}
-            <Codes codes={[r.code]} /> porte maintenant : {r.par}.
+            <Codes codes={[r.code]} /> {r.aPartirDu === null ? `porte maintenant : ${r.par}` : `est prévue pour : ${r.par} à partir du ${r.aPartirDu}`}.
           </Fragment>
         ))}
         {c.reprises.length > 2 && ` Et ${String(c.reprises.length - 2)} autres planches reprises.`}

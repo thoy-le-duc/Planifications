@@ -328,7 +328,7 @@ export async function modifierSerie(ctx: ContexteEcriture, serieId: string, s: S
 
 // ── Jamais plantée (T157) ────────────────────────────────────────────────────────────────────
 
-/** Une plantation, une récolte, un traitement… vient d'être noté : elle a existé, rien n'est retiré. */
+/** Une mise en place, une récolte ou un arrachage vient d'être noté : elle a existé, rien n'est retiré. Un traitement n'en est pas la preuve. */
 export class SeriePlantee extends Error {}
 
 /**
@@ -359,13 +359,16 @@ export const verifierJamaisPlantees =
     if ((await seriesPlantees(lire, fermeId, serieIds)).size > 0) throw new SeriePlantee('une de ces cultures vient d’être notée en terre');
   };
 
+/** Pourquoi une planche ne revient pas : plus dans la ferme ; la plantation notée en nomme d'autres ; retirée à un autre moment. */
+export type RaisonDeRester = 'supprimee' | 'pas_plantee' | 'retiree_avant';
+
 /** Ce que « Rétablir la culture » rendrait (T174), dit avant de le faire. */
 export interface Retablissement {
   readonly serieId: string;
   /** Emplacements que la culture retrouve. */
   readonly reviennent: readonly string[];
   /** Emplacements qu'elle a eus et ne retrouve pas : retirés avant, ou supprimés de la ferme depuis. */
-  readonly restent: readonly string[];
+  readonly restent: readonly { readonly emplacementId: string; readonly raison: RaisonDeRester }[];
   /** La saisie qui dit la culture plantée. */
   readonly preuve: PreuveDePlantation;
   readonly ecriture: EcritureSerie;
@@ -373,8 +376,8 @@ export interface Retablissement {
 
 /**
  * Prépare le retour d'une culture retirée par « Jamais plantée », ici ou sur un autre téléphone, d'après la base seule :
- * les planches que la plantation notée nomme reviennent, aux dates de la série. Si elle n'en nomme aucune de la série :
- * celles retirées ensemble, au plus près de la dernière modification de la série (son abandon). Le journal n'est pas
+ * les planches que la plantation notée nomme reviennent, aux dates de la série. Si une mise en place n'en nomme aucune, ou
+ * aucune de la série : aussi celles retirées ensemble, au plus près de la dernière modification de la série (son abandon). Le journal n'est pas
  * touché. Null : plus rien à rétablir dans cette ferme, ou aucune saisie ne dit la culture plantée.
  */
 export async function preparerRetablissement(ctx: Pick<ContexteEcriture, 'porte' | 'fermeId'>, serieId: string): Promise<Retablissement | null> {
@@ -393,9 +396,9 @@ export async function preparerRetablissement(ctx: Pick<ContexteEcriture, 'porte'
   const derniereDe = new Map<string, number>();
   for (const o of retirees) derniereDe.set(String(o.emplacement_id), Math.max(derniereDe.get(String(o.emplacement_id)) ?? 0, instantHorodatage(o.supprime_le)));
   const occupees = new Set(siennes.filter((o) => o.supprime_le === null).map((o) => String(o.emplacement_id)));
-  const revient = siennes.some(estPlantee)
-    ? (o: Ligne) => estPlantee(o) && !occupees.has(String(o.emplacement_id)) && instantHorodatage(o.supprime_le) === derniereDe.get(String(o.emplacement_id))
-    : (o: Ligne) => instantHorodatage(o.supprime_le) === instantHorodatage(abandon);
+  const toutes = preuve.touteLaSerie || !siennes.some(estPlantee);
+  const revient = (o: Ligne): boolean =>
+    (toutes && instantHorodatage(o.supprime_le) === instantHorodatage(abandon)) || (estPlantee(o) && !occupees.has(String(o.emplacement_id)) && instantHorodatage(o.supprime_le) === derniereDe.get(String(o.emplacement_id)));
   const vivants = new Set(
     (await ctx.porte.lire<{ readonly id: string }>('SELECT id FROM emplacement WHERE id IN (SELECT value FROM json_each(?)) AND +ferme_id = ? AND supprime_le IS NULL', [JSON.stringify(siennes.map((o) => o.emplacement_id)), ctx.fermeId])).map((l) => l.id),
   );
@@ -408,7 +411,10 @@ export async function preparerRetablissement(ctx: Pick<ContexteEcriture, 'porte'
     // En dernier : coupé entre deux envois, elle est encore signalée, et le même geste finit.
     trace('serie', serie, { statut: 'prevue' }),
   ].filter((t) => t !== null);
-  return { serieId, reviennent: [...reviennent], restent: [...new Set(retirees.map((o) => String(o.emplacement_id)))].filter((id) => !reviennent.has(id)), preuve, ecriture: { serieId, lignes } };
+  const restent = [...new Set(retirees.map((o) => String(o.emplacement_id)))].flatMap((emplacementId) =>
+    reviennent.has(emplacementId) ? [] : [{ emplacementId, raison: !vivants.has(emplacementId) ? ('supprimee' as const) : toutes ? ('retiree_avant' as const) : ('pas_plantee' as const) }],
+  );
+  return { serieId, reviennent: [...reviennent], restent, preuve, ecriture: { serieId, lignes } };
 }
 
 /** Écrit ce retour, relu à l'instant ; rend de quoi l'annuler, et ce qui a dû être converti (T152). */

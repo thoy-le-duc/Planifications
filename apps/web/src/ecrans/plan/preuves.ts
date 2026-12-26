@@ -43,8 +43,10 @@ export interface PreuveDePlantation {
   /** « Plantation notée le ». */
   readonly quoi: string;
   readonly date: string;
-  /** Les planches que les mises en place nomment ; vide : aucune, ou pas de mise en place. */
+  /** Les planches que les mises en place nomment. */
   readonly planches: readonly string[];
+  /** Une mise en place n'en nomme aucune : elle vaut pour toute la série. De même sans mise en place notée. */
+  readonly touteLaSerie: boolean;
 }
 
 const estPose = (l: LigneSaisie): boolean => l.type === 'realise' && (l.precision === 'plantation' || l.precision === 'semis_direct');
@@ -70,7 +72,7 @@ export async function preuvesDePlantation(lire: Lire, fermeId: string, serieIds:
   for (const [serieId, lignes] of parSerie) {
     const poses = lignes.filter(estPose);
     const premiere = (poses.length > 0 ? poses : lignes).reduce((a, b) => (b.date < a.date ? b : a));
-    preuves.set(serieId, { quoi: QUOI[premiere.precision ?? ''] ?? 'Récolte notée', date: premiere.date, planches: [...new Set(poses.flatMap(planchesDe))] });
+    preuves.set(serieId, { quoi: QUOI[premiere.precision ?? ''] ?? 'Récolte notée', date: premiere.date, planches: [...new Set(poses.flatMap(planchesDe))], touteLaSerie: poses.length === 0 || poses.some((l) => planchesDe(l).length === 0) });
   }
   return preuves;
 }

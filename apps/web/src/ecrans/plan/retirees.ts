@@ -4,10 +4,10 @@
  * plan, avec les dates réelles de la saisie, et s'annule. Seules les séries abandonnées sont regardées, par leur index.
  */
 import type { PorteDonnees } from '@planif/sync';
-import type { ContexteEcriture } from '../serie/ecritures.ts';
+import type { ContexteEcriture, RaisonDeRester, Retablissement } from '../serie/ecritures.ts';
 import type { ArrachageNote } from './arrachage-serie.ts';
 import { jourDit } from '../../ui/jour-dit.ts';
-import { seriesPlantees, type PreuveDePlantation } from './preuves.ts';
+import { seriesPlantees } from './preuves.ts';
 
 export interface CultureRetiree {
   readonly serieId: string;
@@ -15,10 +15,12 @@ export interface CultureRetiree {
   /** Codes des emplacements : ceux qu'elle retrouverait, et ceux qu'elle a eus et ne retrouverait pas. */
   readonly reviennent: readonly string[];
   readonly restent: readonly string[];
+  /** Les mêmes, par raison : « retirée avant ». */
+  readonly raisons: readonly { readonly codes: readonly string[]; readonly raison: string }[];
   /** « Plantation notée le 10 septembre ». */
   readonly preuve: string;
-  /** Planches de `reviennent` où une autre culture est maintenant, ou sera avant la fin de celle-ci. */
-  readonly reprises: readonly { readonly code: string; readonly par: string }[];
+  /** Planches de `reviennent` où une autre culture est aujourd'hui, ou est prévue avant la fin de celle-ci (`aPartirDu` : « 1er juillet »). */
+  readonly reprises: readonly { readonly code: string; readonly par: string; readonly aPartirDu: string | null }[];
 }
 
 /** Séries abandonnées de cette ferme qui ont au moins une saisie. Paramètre : la ferme. */
@@ -29,12 +31,18 @@ export const SQL_RETIREES = `SELECT s.id FROM serie s WHERE s.ferme_id = ? AND s
 const series = () => import('../serie/ecritures.ts');
 const contexte = (porte: PorteDonnees, fermeId: string): ContexteEcriture => ({ porte, fermeId, maintenant: () => new Date() });
 
-async function decrire(porte: PorteDonnees, fermeId: string, aujourdhui: string, serieId: string, r: { readonly reviennent: readonly string[]; readonly restent: readonly string[]; readonly preuve: PreuveDePlantation }): Promise<CultureRetiree> {
+const RAISONS: readonly (readonly [RaisonDeRester, string, string])[] = [
+  ['pas_plantee', 'pas notée plantée', 'pas notées plantées'],
+  ['retiree_avant', 'retirée avant', 'retirées avant'],
+  ['supprimee', 'plus dans la ferme', 'plus dans la ferme'],
+];
+
+async function decrire(porte: PorteDonnees, fermeId: string, aujourdhui: string, serieId: string, r: Retablissement): Promise<CultureRetiree> {
   const [noms, emplacements, autres] = await Promise.all([
     porte.lire<{ readonly espece: string | null; readonly variete: string | null }>('SELECT e.nom AS espece, v.nom AS variete FROM serie s LEFT JOIN espece e ON e.id = s.espece_id LEFT JOIN variete v ON v.id = s.variete_id WHERE s.id = ? AND +s.ferme_id = ?', [serieId, fermeId]),
-    porte.lire<{ readonly id: string; readonly code: string }>('SELECT id, code FROM emplacement WHERE id IN (SELECT value FROM json_each(?)) AND +ferme_id = ?', [JSON.stringify([...r.reviennent, ...r.restent]), fermeId]),
-    porte.lire<{ readonly emplacement_id: string; readonly espece: string | null; readonly variete: string | null }>(
-      `SELECT DISTINCT o.emplacement_id, e.nom AS espece, v.nom AS variete FROM occupation o JOIN serie moi ON moi.id = ?1
+    porte.lire<{ readonly id: string; readonly code: string }>('SELECT id, code FROM emplacement WHERE id IN (SELECT value FROM json_each(?)) AND +ferme_id = ?', [JSON.stringify([...r.reviennent, ...r.restent.map((x) => x.emplacementId)]), fermeId]),
+    porte.lire<{ readonly emplacement_id: string; readonly du: string; readonly espece: string | null; readonly variete: string | null }>(
+      `SELECT DISTINCT o.emplacement_id, coalesce(o.reel_du, o.prevu_du) AS du, e.nom AS espece, v.nom AS variete FROM occupation o JOIN serie moi ON moi.id = ?1
          LEFT JOIN serie s ON s.id = o.serie_id LEFT JOIN plantation p ON p.id = o.plantation_id
          LEFT JOIN espece e ON e.id = coalesce(s.espece_id, p.espece_id) LEFT JOIN variete v ON v.id = coalesce(s.variete_id, p.variete_id)
        WHERE o.emplacement_id IN (SELECT value FROM json_each(?2)) AND +o.ferme_id = ?3 AND o.supprime_le IS NULL AND o.serie_id IS NOT ?1
@@ -49,9 +57,13 @@ async function decrire(porte: PorteDonnees, fermeId: string, aujourdhui: string,
     serieId,
     libelle: nom(noms[0]),
     reviennent: codes(r.reviennent),
-    restent: codes(r.restent),
+    restent: codes(r.restent.map((x) => x.emplacementId)),
+    raisons: RAISONS.flatMap(([raison, une, plusieurs]) => {
+      const siens = codes(r.restent.flatMap((x) => (x.raison === raison ? [x.emplacementId] : [])));
+      return siens.length === 0 ? [] : [{ codes: siens, raison: siens.length > 1 ? plusieurs : une }];
+    }),
     preuve: `${r.preuve.quoi} le ${jourDit(r.preuve.date, aujourdhui)}`,
-    reprises: autres.map((o) => ({ code: code.get(o.emplacement_id) ?? '', par: nom(o) })).sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true })),
+    reprises: autres.map((o) => ({ code: code.get(o.emplacement_id) ?? '', par: nom(o), aPartirDu: o.du > aujourdhui ? jourDit(o.du, aujourdhui) : null })).sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true })),
   };
 }
 
@@ -78,7 +90,7 @@ export async function retablirCulture(porte: PorteDonnees, fermeId: string, c: C
   const { ecriture, converti } = await retablir(ctx, c.serieId);
   return {
     titre: 'Culture rétablie',
-    texte: [`${c.libelle} · ${c.reviennent.length === 0 ? 'sans planche' : planchesEnClair(c.reviennent)}.`, ...(c.restent.length === 0 ? [] : [`Pas remise sur ${planchesEnClair(c.restent)}.`]), ...(converti === undefined ? [] : [`${converti}.`])].join(' '),
+    texte: [`${c.libelle} · ${c.reviennent.length === 0 ? 'sans planche' : planchesEnClair(c.reviennent)}.`, ...c.raisons.map((x) => `Pas remise sur ${planchesEnClair(x.codes)}, ${x.raison}.`), ...(converti === undefined ? [] : [`${converti}.`])].join(' '),
     annuler: async () => {
       const dit = await defaireSerie(ctx, ecriture);
       return typeof dit === 'string' ? dit : null;

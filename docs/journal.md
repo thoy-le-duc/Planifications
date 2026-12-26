@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 (nuit) — Arrachages et « Jamais plantée » : finitions (T174)
+
+- **Fait** : un arrachage noté sans planche n'empêche plus de noter les autres, sa culture est nommée ; « Annuler ce geste » dit ce qui a changé entre-temps et garde le geste ; une culture retirée mais notée plantée par un collègue se signale dans Planches, avec « Rétablir la culture » ; aucun envoi ne dépasse 500 écritures, et un geste coupé se reprend ou s'annule ; la liste d'une zone s'ouvre en 0,17 s au lieu de 0,43 s sur la grande ferme.
+- **Décidé** : seules une mise en place, une récolte ou un arrachage prouvent qu'une culture a été plantée. Un traitement, une irrigation ou un engrais sont un indice, dit sur la ligne, sans rien cocher. La première règle les comptait comme preuves : abandonnée, car ils se notent aussi en pépinière ou avant de planter, et l'appli aurait écrit de fausses dates.
+- **Bloquant** : rien. Suite : T179 (corriger un arrachage sans planche depuis Planches ; plantation arrivée après « Rétablir »), critique.
+
 ## 2026-12-26 (nuit) — Deux tests de la 3D rouges au hasard (T177)
 
 - **Fait** : « À prévoir » touché pendant que l'image se dessine recadre toujours la vue (vrai défaut, visible sur un téléphone lent) ; le tracé des chemins se calcule environ 40 % plus vite, même dessin ; le script de fusion ne confond plus deux branches.
