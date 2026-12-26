@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { creerPorte, SCHEMA_LOCAL } from '@planif/sync';
 import type { Id } from '@planif/core';
-import { creerBasePowerSync } from './test/base-powersync.ts';
+import { creerBasePowerSync, type SchemaJson } from './test/base-powersync.ts';
 import { lireQuantite } from './quantite.ts';
 
 const id = (n: number) => `0192f0c1-6263-7000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -18,7 +18,7 @@ const ESPECE = id(6);
 
 describe('référence d’une pérenne sans campagne', () => {
   it('ne ramène que les récoltes de ses planches, sans parcourir le journal', async () => {
-    const base = creerBasePowerSync(SCHEMA_LOCAL.toJSON());
+    const base = creerBasePowerSync(SCHEMA_LOCAL.toJSON() as SchemaJson);
     const inserer = (table: string, l: Readonly<Record<string, string | number | null>>) => {
       base.recevoir(`INSERT INTO ${table} (${Object.keys(l).join(', ')}) VALUES (${Object.keys(l).map(() => '?').join(', ')})`, Object.values(l));
     };

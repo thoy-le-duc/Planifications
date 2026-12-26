@@ -70,8 +70,8 @@ export interface Ligne {
   readonly cible: string | null;
   readonly itineraireId: string | null;
   readonly recolteAcceptee: boolean;
-  /** T162 : « Oui, c'est ça », pour cette quantité-là (`EtonnementLigne.acceptation`) ; une autre se redemande. */
-  readonly quantiteAcceptee: string | null;
+  /** T162 : quantités déjà vues (« Oui, c'est ça » ou « Corriger ») : `EtonnementLigne.acceptation` ; une autre se demande. */
+  readonly quantitesVues: readonly string[];
   /** Réponse à « C'est fait ? » ; null tant qu'elle n'est pas donnée. */
   readonly reponse: 'fait' | 'pas_encore' | null;
   /** Semis en place ou en pépinière : dit, ou choisi. */
@@ -114,7 +114,7 @@ export const ligneDe = (action: ActionProposee, cle: number): Ligne => ({
   cible: null,
   itineraireId: null,
   recolteAcceptee: false,
-  quantiteAcceptee: null,
+  quantitesVues: [],
   reponse: null,
   semis: action.semis == null ? null : action.semis === 'place' ? 'semis_direct' : 'plant_maison',
   seriePrevue: null,
@@ -649,7 +649,7 @@ function recolter({ d, quantites, dites: avant }: ContexteAnalyse, l: Ligne, pla
   // T162 : la question s'ajoute ; la quantité dite et son unité ne changent pas.
   const posee = l.quantite === null ? null : (quantites?.get(reference.cle)?.(l.quantite, unite, avant?.get(culture.cibleId)) ?? null);
   const acceptation = `${culture.cibleId}:${String(l.quantite)}:${unite}`;
-  const etonnement = posee === null || l.quantiteAcceptee === acceptation ? undefined : { ...posee, acceptation };
+  const etonnement = posee === null || l.quantitesVues.includes(acceptation) ? undefined : { ...posee, acceptation };
   return {
     recolte: reference,
     etonnement,

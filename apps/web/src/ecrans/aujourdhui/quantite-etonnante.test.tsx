@@ -43,6 +43,8 @@ let racine: Root;
 
 beforeAll(async () => {
   ecran = (await import(/* @vite-ignore */ CHEMIN_ECRAN)) as ModuleEcranAujourdhui;
+  // Le morceau que l'écran charge à la demande : transformé avant le premier test, dont l'attente est courte.
+  await import('./quantite.ts');
 });
 
 interface LigneEvenement {

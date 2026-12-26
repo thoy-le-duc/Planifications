@@ -7,9 +7,9 @@ import type { RendementAttendu, UniteRecolte } from '../domaine/index.ts';
 
 /** Valeurs de départ, à ajuster avec Théophane après usage : trop de questions, plus personne ne les lit. */
 export const SEUILS_QUANTITE = {
-  /** Total récolté, saisie comprise : question au-delà de tant de fois l'attendu. */
+  /** Question quand la saisie fait passer le total au-delà de tant de fois l'attendu. */
   foisAttendu: 3,
-  /** Sans rendement : question au-delà de tant de fois la plus grosse récolte notée. */
+  /** Sans rendement, ou total déjà au-delà : question au-delà de tant de fois la plus grosse récolte notée. */
   foisPlusGrosse: 10,
 } as const;
 
@@ -47,8 +47,11 @@ export function quantiteEtonnante(saisie: QuantiteNotee, ref: ReferenceQuantite,
   const taille = rendement?.unite !== saisie.unite ? null : rendement.par === 'metre' ? ref.metres : ref.plants;
   const attendu = rendement === null || taille === null ? 0 : Math.round(rendement.quantite * FIN) * centiemes(taille);
   if (attendu > 0) {
-    const total = [saisie, ...memes.filter((r) => r.dansLeTotal), ...enPlus.filter((r) => r.unite === saisie.unite)].reduce((s, r) => s + centiemes(r.quantite), 0);
-    return total * FIN > SEUILS_QUANTITE.foisAttendu * attendu ? { sorte: 'attendu', total: total / 100, attendu: attendu / (FIN * 100) } : null;
+    const avant = [...memes.filter((r) => r.dansLeTotal), ...enPlus.filter((r) => r.unite === saisie.unite)].reduce((s, r) => s + centiemes(r.quantite), 0);
+    const total = avant + centiemes(saisie.quantite);
+    const depasse = (n: number) => n * FIN > SEUILS_QUANTITE.foisAttendu * attendu;
+    // Total déjà au-delà (et donc déjà confirmé) : redemander à chaque cueillette lasserait ; règle 3.
+    if (!depasse(avant)) return depasse(total) ? { sorte: 'attendu', total: total / 100, attendu: attendu / (FIN * 100) } : null;
   }
   const plusGrosse = memes.reduce((m, r) => Math.max(m, centiemes(r.quantite)), 0);
   return plusGrosse > 0 && centiemes(saisie.quantite) > SEUILS_QUANTITE.foisPlusGrosse * plusGrosse ? { sorte: 'record', plusGrosse: plusGrosse / 100 } : null;

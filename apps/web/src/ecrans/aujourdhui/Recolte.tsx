@@ -163,7 +163,15 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
     };
   }, [recoltee, occupe, lireQuantite]);
   const juger = reference !== null && reference.culture === recoltee ? reference.juger : null;
-  const etonnement = juger === null || quantite <= 0 ? null : juger(quantite, unite);
+  /** T162 : quantités déjà vues (« Corriger », « Oui ») : la même saisie ne se redemande pas. */
+  const [vues, setVues] = useState<ReadonlySet<string>>(() => new Set());
+  const cleSaisie = (q: number, u: UniteRecolte) => `${culture?.cibleId ?? ''}:${String(q)}:${u}`;
+  const demander = (j: Juger | null, q: number, u: UniteRecolte) => (j === null || q <= 0 || vues.has(cleSaisie(q, u)) ? null : j(q, u));
+  const etonnement = demander(juger, quantite, unite);
+  const fermerConfirmation = () => {
+    if (etonnement !== null) setVues((x) => new Set([...x, cleSaisie(quantite, unite)]));
+    setAConfirmer(false);
+  };
   const valider = () => {
     if (recoltee === null || quantite <= 0 || occupe || verification) return;
     if (alerte !== null) {
@@ -183,7 +191,7 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
         (a) => {
           setVerification(false);
           if (a !== null) confirmer(a);
-          else if (juger?.(q, u) != null) setAConfirmer(true);
+          else if (demander(juger, q, u) !== null) setAConfirmer(true);
           else surValider(c, q, u, null);
         },
         (e: unknown) => {
@@ -202,7 +210,7 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
     surValider(recoltee, quantite, unite, null);
   };
   const ouiCEstCa = () => {
-    setAConfirmer(false);
+    fermerConfirmation();
     if (recoltee !== null && quantite > 0 && !occupe && alerte === null) surValider(recoltee, quantite, unite, null);
   };
   const recolterQuandMeme = () => {
@@ -433,7 +441,7 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
                     {alerte !== null ? 'Récolter quand même' : 'Oui, c’est ça'}
                   </button>
                   {etonnement !== null && (
-                    <button type="button" className="auj-confirmation-non" onClick={() => { setAConfirmer(false); }}>
+                    <button type="button" className="auj-confirmation-non" onClick={fermerConfirmation}>
                       Corriger
                     </button>
                   )}

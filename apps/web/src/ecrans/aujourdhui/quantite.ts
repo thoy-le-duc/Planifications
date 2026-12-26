@@ -99,8 +99,12 @@ async function referencePerenne(lire: Lire, fermeId: string, culture: CultureRec
   if (campagneId === null && !deLEspece(date, culture.emplacements.map((e) => e.id))) return null;
   const [desCampagnes, sansCampagne] = await Promise.all([
     campagnes.length === 0 ? [] : lire(sqlRecoltes(`e.campagne_id IN (${DANS}) AND +e.ferme_id = ?`), [listeJson(campagnes.map((c) => texte(c.id))), fermeId]),
-    // Index de la série : les seules récoltes sans série depuis la plantation.
-    lire(sqlRecoltes('e.serie_id IS NULL AND e.ferme_id = ? AND e.date >= ? AND e.campagne_id IS NULL'), [fermeId, texte(p.date_plantation)]),
+    // Index de la série (sans série, ferme, type, date depuis la plantation), puis ses seules planches.
+    lire(
+      sqlRecoltes(`e.serie_id IS NULL AND e.ferme_id = ? AND e.date >= ? AND e.campagne_id IS NULL
+        AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(e.emplacement_ids) THEN e.emplacement_ids END) WHERE value IN (${DANS}))`),
+      [fermeId, texte(p.date_plantation), listeJson(planches)],
+    ),
   ]);
   const surElle = sansCampagne.filter((l) => {
     const ou = listeTextes(l.emplacement_ids);
