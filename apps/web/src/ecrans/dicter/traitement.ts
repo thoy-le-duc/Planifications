@@ -226,7 +226,7 @@ export function dater(actions: readonly ActionProposee[], phrase: string, jourDi
     if (a.type === 'observer') return daterUne(a, jourObserve(phrase, lecture, presents, jour));
     const parts = partieDuGeste(lecture, a.type, presents);
     const lu = jourDuGeste(phrase, parts, jour, a.type, lecture);
-    return estSaisie(a.type) ? daterUne(a, lu) : daterAuPlan(a, parts.partie, phrase, lu, jour);
+    return estSaisie(a.type) ? daterUne(a, lu) : daterAuPlan(a, datesDites(parts.propre).length > 0 ? parts.propre : parts.partie, phrase, lu, jour);
   })));
 }
 
@@ -275,6 +275,7 @@ function joursDeChacune(phrase: string, lecture: Lecture, presents: ReadonlySet<
  * Récolte, plantation, semis, travail prévu : le jour rendu par le modèle n'est gardé que si ses mots sont dits pour CE
  * geste. Sinon il se relit dans la phrase ; aucun jour dit, et le modèle en donne un autre qu'aujourd'hui : demandé.
  */
+/* `partie` : là où ce geste dit son jour ; l'en-tête (« hier coupé le chauffage, et… ») seulement s'il n'en dit pas. */
 function daterAuPlan(a: ActionProposee, partie: string, phrase: string, lu: DateDePhrase, jour: DateCalendaire): ActionProposee {
   // Deux mots, aucun geste, aucun nombre : rien à relire.
   if (motsDe(phrase).length < 3 && !/\d/.test(phrase) && new Lecture(phrase).nombreDeGestes() === 0) return a;

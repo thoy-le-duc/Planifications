@@ -123,6 +123,10 @@ export const PHRASES_RECOLTES: readonly PhraseRecolte[] = [
   { arrachage: true, phrase: 'hier j’ai arraché les 2 rangs de gauche d’asperges', juste: [{ type: 'arracher', espece: 'asperges', cote: 'gauche', nombre: 2, temps: 'passe', decalageJours: -1 }], attendu: [`arrachage A-01+A-02 ${HIER}`] },
   { arrachage: true, phrase: 'arraché les kiwis', juste: [{ type: 'arracher', espece: 'kiwis', temps: 'passe' }], attendu: [`arrachage K-01+K-02+K-03+K-04 ${JOUR}`] },
   ...avecLaSerre(false),
+  // Ce que l'appli ne note pas se dit, et ne prend pas la date de la récolte.
+  ...['coupé l’eau', 'fermé l’eau', 'coupé la lumière', 'allumé la lumière', 'rentré le tracteur', 'sorti le tracteur', 'ramené les caisses', 'rentré le voile', 'sorti le voile'].flatMap((geste): readonly PhraseRecolte[] =>
+    [`ce matin récolté 5 kilos d’asperges rang 4 et hier ${geste}`, `hier ${geste} et ce matin récolté 5 kilos d’asperges rang 4`].map((phrase) => ({ phrase, serre: true, juste: [R('asperges', 5, { rangs: [4], decalageJours: 0 })], attendu: [], demande: 'un geste que l’appli ne note pas' })),
+  ),
   // Séries seules.
   ...avecLaSerre(true),
   { serie: true, phrase: 'récolté 3 kilos de tomates en E1', juste: [R('tomates', 3, { zone: 'E1' })], attendu: [`3 kg tomates P1+P2 ${JOUR}`] },
@@ -182,7 +186,7 @@ export const reponsesFausses = ({ juste, serre }: PhraseRecolte, champ: string):
     ...(juste.length === 2 && juste[0]?.decalageJours !== juste[1]?.decalageJours ? [['jours échangés', juste.map((m, i) => ({ ...m, decalageJours: juste[1 - i]?.decalageJours ?? null }))] as const] : []),
     ...juste.flatMap((m, i): readonly (readonly [string, readonly Mots[]])[] => [
     ...(juste.length > 1 ? [[`geste ${String(i + 1)} oublié`, juste.filter((_, k) => k !== i)] as const] : []),
-    ...(m.type === 'recolter' ? AJOUTS.map((x) => [`geste ajouté ${JSON.stringify(x)}`, [...juste, x]] as const) : []),
+    ...(m.type === 'recolter' && serre !== true ? AJOUTS.map((x) => [`geste ajouté ${JSON.stringify(x)}`, [...juste, x]] as const) : []),
     ...(m.type === 'abri' ? [null, 0, -1, -2].filter((x) => x !== (m.decalageJours ?? null)).map((x) => [`geste de serre décalé de ${String(x)}`, juste.map((y, k) => (k === i ? { ...y, decalageJours: x } : y))] as const) : []),
     ...(['recolter', 'arracher', 'fait'].includes(String(m.type)) ? autresGestes(m).map(([nom, x]) => [`geste ${String(i + 1)} ${nom}`, juste.map((y, k) => (k === i ? x : y))] as const) : []),
     ...(m.type === 'recolter' || (m.type === 'arracher' && juste.length === 1) ? alterations(m, champ).filter(([nom]) => serre !== true || /^(?:decalageJours|quand) /.test(nom)).map(([nom, x]) => [`geste ${String(i + 1)} ${nom}`, juste.map((y, k) => (k === i ? x : y))] as const) : []),

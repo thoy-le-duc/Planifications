@@ -46,7 +46,7 @@ const VERBES: readonly { readonly geste: Geste; readonly motif: RegExp; readonly
  * quantité récoltée et qu'aucun autre geste ne les en sépare. « Coupé le chauffage » n'en est pas une.
  */
 const RECOLTE_SI_QUANTITE = /^(?:coup(?:e|ee|es|ees)|sorti(?:e|s|es)?|rentr(?:e|ee|es|ees)|ramen(?:e|ee|es|ees))$/;
-const PAS_UNE_RECOLTE = /^(?:chauffages?|eau|vannes?|irrigation|arrosage|ouvrants?|portes?|voiles?|lumieres?|courant|electricite)$/;
+const PAS_UNE_RECOLTE = /^(?:chauffages?|eau|vannes?|irrigation|arrosage|ouvrants?|portes?|voiles?|lumieres?|lampes?|aerations?|toits?|laterale?s?|lateraux|pignons?|courant|electricite)$/;
 
 /** « désherbage » → desherb ; « éclaircissage » → eclairciss, eclairci : le travail se dit aussi par son verbe. */
 export const racinesTravail = (nom: string): readonly string[] =>
@@ -224,9 +224,17 @@ export class Lecture {
     return portes.filter((r) => !r.faible || !portes.some((x) => !x.faible && this.clauseA(x.debut) === this.clauseA(r.debut)));
   }
   private recolteDite(m: Mot): boolean {
-    return RECOLTE_SI_QUANTITE.test(m.mot) && this.gestes?.has('recolter') === true && recoltesDites(this.phrase).some((q) => {
+    if (!RECOLTE_SI_QUANTITE.test(m.mot) || this.gestes?.has('recolter') !== true) return false;
+    const verbe = (x: Mot): boolean => VERBES.some((v) => v.motif.test(x.mot));
+    // « … et coupé hier soir le chauffage » : ce qu'il touche, jusqu'au verbe suivant ou au point.
+    const suite = this.mots.slice(this.mots.indexOf(m) + 1);
+    const fin = suite.findIndex((x) => verbe(x) || /[.;!?](?!\d)/.test(this.phrase.slice(m.fin, x.debut)));
+    if ((fin < 0 ? suite : suite.slice(0, fin)).some((x) => PAS_UNE_RECOLTE.test(x.mot))) return false;
+    return recoltesDites(this.phrase).some((q) => {
       const [debut, fin] = q.debut > m.fin ? [m.fin, q.debut] : [q.fin, m.debut];
       const entre = this.mots.filter((x) => x.debut >= debut && x.fin <= fin);
+      // « Récolté 5 kilos… et rentré le tracteur » : la quantité a déjà son verbe.
+      if (q.fin <= m.debut && VERBES.some((v) => v.geste === 'recolter' && this.mots.some((x) => x.debut < q.debut && v.motif.test(x.mot) && !this.mots.some((y) => y.debut > x.debut && y.debut < q.debut && verbe(y))))) return false;
       return q.unite !== null && !/[.;!?](?!\d)/.test(this.phrase.slice(debut, fin)) && !entre.some((x) => PAS_UNE_RECOLTE.test(x.mot) || VERBES.some((v) => v.motif.test(x.mot)));
     });
   }

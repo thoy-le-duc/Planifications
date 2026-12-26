@@ -36,6 +36,8 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
   - quantité ou unité changée quand elle se compte (« 6 bottes » s'écrit 60, ou en pièces) : seuls les kilos sont relus ;
   - récolte inventée en plus, ou oubliée quand elle se compte en bottes.
 
+- **Deux jours pour une récolte** : « ramassé 12 kilos de kiwis lundi et mardi », rendu lundi, s'écrit lundi sans question.
+- **Un geste sans récolte rendu en récolte** : « ramené le tracteur », rendu 5 kilos de tomates en E1, s'écrit.
 - **Phrases justes qui demandent encore un geste** : « sur le dernier rang » (lequel est le dernier dépend du sens du champ), « les asperges ont donné 30 kilos » (« on a donné 30 kilos » est un don), « environ 30 kilos », « 40 kilos au total ».
 
 ## Critères d'acceptation

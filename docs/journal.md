@@ -6,7 +6,7 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 
 - **Fait** : « j'ai ramassé 30 kilos d'asperges » se note à la voix en un tap, comme au pavé : mêmes planches, même stock, même délai avant récolte, même « Annuler ». Deux champs d'asperges : l'appli demande lequel. « Les 3 rangs de droite » se comptent parmi les rangs plantés.
 - **Décidé** : une planche, une culture, une quantité ou une unité que la phrase ne dit pas n'est jamais gardée. « Récoltée quand même » ne vaut que pour l'alerte affichée : autre culture, autre jour ou nouveau traitement, elle se redemande.
-- **Bloquant** : rien. Même trou trouvé pour les séries, pas corrigé ici : « 3 kilos de tomates planche 1 » peut s'écrire sur la planche 2 si l'assistant se trompe (T183, critique). À essayer à la vraie voix. Un banc de 15 800 réponses fausses garde ces règles : aucune récolte fausse avec une pérenne ; restent 80 erreurs sur les séries seules et 103 sur les arrachages dictés (T183).
+- **Bloquant** : rien. Même trou trouvé pour les séries, pas corrigé ici : « 3 kilos de tomates planche 1 » peut s'écrire sur la planche 2 si l'assistant se trompe (T183, critique). À essayer à la vraie voix. Un banc de 17 600 réponses fausses garde ces règles : aucune récolte fausse avec une pérenne ; restent 80 erreurs sur les séries seules et 103 sur les arrachages dictés (T183).
 
 ## 2026-12-26 — Récolte attendue, et récolté sur prévu (T168)
 
