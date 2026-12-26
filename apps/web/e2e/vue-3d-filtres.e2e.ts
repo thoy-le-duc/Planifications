@@ -378,6 +378,32 @@ test('vue 3D : filtres et légende, grande ferme de T07, ordinateur', async ({ p
     expect(verdict.raisons, `changement de semaine, image par image\n${journal.join('\n')}`).toEqual([]);
   });
 
+  await test.step('T180 : la carte graphique en retard, les véhicules n’envoient pas d’image de plus ; rattrapée, ils repartent', async () => {
+    const rendus = () => nombreAttr(toile(page), 'data-rendus');
+    // Un geste relance les véhicules (ils s’arrêtent 10 s après le dernier).
+    await page.keyboard.press('Shift');
+    await expect(toile(page)).toHaveAttribute('data-animation', 'active');
+    // La carte ne finit plus aucune image : toute barrière reste en attente.
+    await page.evaluate(() => {
+      const gl = WebGL2RenderingContext.prototype;
+      const lire = gl.getSyncParameter;
+      (window as unknown as { __retard?: () => void }).__retard = () => {
+        gl.getSyncParameter = lire;
+      };
+      gl.getSyncParameter = function (this: WebGL2RenderingContext, barriere: WebGLSync, nom: number): unknown {
+        return nom === this.SYNC_STATUS ? this.UNSIGNALED : (lire.call(this, barriere, nom) as unknown);
+      };
+    });
+    const avant = await rendus();
+    // Fenêtre d’observation, pas une synchronisation : on compte ce qui est envoyé en 3 s.
+    await page.waitForTimeout(3_000);
+    // Au plus une image par seconde (le garde-fou), plus celle déjà demandée ; sans retenue, des dizaines.
+    expect((await rendus()) - avant, 'images envoyées à une carte en retard').toBeLessThanOrEqual(5);
+    await page.evaluate(() => (window as unknown as { __retard?: () => void }).__retard?.());
+    const rattrapee = await rendus();
+    await expect.poll(rendus, { message: 'les véhicules repartent' }).toBeGreaterThan(rattrapee + 10);
+  });
+
   expect(await violations(), 'violations de la CSP').toEqual([]);
 });
 
