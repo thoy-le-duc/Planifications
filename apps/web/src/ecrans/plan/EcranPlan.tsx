@@ -140,9 +140,10 @@ const PX_PAR_JOUR = LARGEUR_SEMAINE / 7;
 const LARGEUR_BARRE_ETROITE = 24;
 /** T164 : place (px) que prend le dessin d'une culture dans sa barre. */
 const DESSIN_PX = 34;
-/** T164 : largeur d'un caractère du nom (14 px gras ; 12 px dans une bande partagée), et de la coche. */
+/** T164 : pas (px) auquel le défilement horizontal fait revoir les noms : une semaine. */
+const PAS_NOMS_PX = 24;
+/** T164 : largeur d'un caractère du nom (14 px gras), et de la coche. */
 const CARACTERE_PX = 7.8;
-const CARACTERE_PARTAGE_PX = 6.8;
 const COCHE_PX = 14;
 /** T164 : en deçà (px), le nom ne tient pas avant la récolte : il s'écrit sur le plateau, après le dessin. */
 const NOM_PX = 56;
@@ -191,15 +192,16 @@ interface Vue {
   readonly premiere: number;
 }
 
-function fenetre(m: Mesure, hauts: readonly number[]): Vue {
+function fenetre(m: Mesure, hauts: readonly number[], h: number): Vue {
   const total = hauts.length - 1;
   if (total <= 0) return { debut: 0, fin: 0, premiere: 0 };
   const defilement = Math.max(0, m.haut - HAUTEUR_ENTETE);
   // Taille pas encore mesurée : l'écran du téléphone, qui la majore (window.innerHeight
-  // forcerait la mise en page, comme clientHeight).
+  // forcerait la mise en page, comme clientHeight) ; et autant de lignes que s'il n'y en avait aucune de haute.
   const bas = defilement + (m.hauteur > 0 ? m.hauteur : screen.height);
   const debut = Math.max(0, ligneA(hauts, defilement) - MARGE_LIGNES);
-  const fin = Math.min(total, ligneA(hauts, bas) + 1 + MARGE_LIGNES);
+  const vues = ligneA(hauts, bas) + 1;
+  const fin = Math.min(total, (m.hauteur > 0 ? vues : Math.max(vues, Math.ceil(bas / h))) + MARGE_LIGNES);
   return { debut, fin, premiere: ligneA(hauts, m.haut) };
 }
 
@@ -253,6 +255,9 @@ interface ProprietesLigne {
   readonly resume: string | undefined;
   readonly surBarre: (ligne: LigneEmplacementPlan, barre: BarrePlan) => void;
   readonly surConflits: (ligne: LigneEmplacementPlan) => void;
+  /** La partie du plan à l'écran, en px depuis le début de la saison. */
+  readonly vueDe: number;
+  readonly vueA: number;
   /** Planche vide : une série ici ; null en lecture seule. */
   readonly surPlanter: ((emplacementId: string) => void) | null;
 }
@@ -270,7 +275,7 @@ function sortesDe(conflits: readonly ConflitPlan[]): SorteConflit[] {
  * dates exactes ; la forme illustre, elle ne mesure rien. Un seul élément de forme : le défilement en dessine des
  * centaines.
  */
-function Barre({ ligne, barre, marquee, voie, h, surBarre }: { readonly ligne: LigneEmplacementPlan; readonly barre: BarrePlan; readonly marquee: boolean; readonly voie: Voie; readonly h: number; readonly surBarre: ProprietesLigne['surBarre'] }) {
+function Barre({ ligne, barre, marquee, voie, h, vueDe, vueA, surBarre }: { readonly ligne: LigneEmplacementPlan; readonly barre: BarrePlan; readonly marquee: boolean; readonly voie: Voie; readonly h: number; readonly vueDe: number; readonly vueA: number; readonly surBarre: ProprietesLigne['surBarre'] }) {
   const largeur = Math.max(PX_PAR_JOUR, (barre.finJour - barre.debutJour) * PX_PAR_JOUR);
   // Barre étroite : sans marge intérieure ni dessin, sa largeur dessinée reste celle de ses dates.
   const etroite = largeur < LARGEUR_BARRE_ETROITE;
@@ -280,24 +285,34 @@ function Barre({ ligne, barre, marquee, voie, h, surBarre }: { readonly ligne: L
   const recolte = barre.recolteJour === undefined ? largeur : (barre.recolteJour - barre.debutJour) * PX_PAR_JOUR;
   let taille = Math.min(DESSIN_PX, Math.floor(hauteur) - 2);
   // Ce que le nom prend : entier, sinon l'espèce seule, sinon rien (le dessin, et le nom pour le lecteur d'écran).
-  const prend = (texte: string) => texte.length * (partagee ? CARACTERE_PARTAGE_PX : CARACTERE_PX) + (marquee || barre.etat === 'reel' ? COCHE_PX : 0) + 8;
+  const prend = (texte: string) => texte.length * CARACTERE_PX + (marquee || barre.etat === 'reel' ? COCHE_PX : 0) + 8;
   const espece = barre.espece !== undefined && barre.libelle.startsWith(barre.espece) ? barre.espece : barre.libelle;
   let place = barre.recolteJour === undefined ? largeur - taille - 4 : recolte + 2;
   let dessine = barre.dessin !== undefined && place >= 0 && largeur - place >= taille && (barre.recolteJour !== undefined || largeur >= NOM_PX + taille * 2);
-  // Le nom avant le plateau s'il y tient, sinon sur le plateau, après le dessin.
-  const apres = recolte + (dessine ? taille + 4 : 0);
-  const devant = barre.recolteJour === undefined ? (dessine ? place : largeur) : Math.min(recolte, largeur);
-  const derriere = barre.recolteJour === undefined ? 0 : largeur - apres;
-  const entierDevant = prend(barre.libelle) <= devant;
-  const entierDerriere = !entierDevant && prend(barre.libelle) <= derriere;
-  const avant = entierDevant || (!entierDerriere && (prend(espece) <= devant || prend(espece) > derriere));
-  const de = avant ? 0 : apres;
-  const jusqua = avant ? devant : largeur;
-  const nom = prend(barre.libelle) <= jusqua - de ? 'entier' : prend(espece) <= jusqua - de ? 'espece' : 'aucun';
+  // La partie de la barre à l'écran : le nom y tient entier, avant le dessin ou après lui, jamais dessus.
+  const debutX = barre.debutJour * PX_PAR_JOUR;
+  const vu = Math.max(0, vueDe - debutX);
+  const fin = Math.min(largeur, vueA - debutX);
+  const devant = { de: 0, a: barre.recolteJour === undefined ? (dessine ? place : largeur) : Math.min(recolte, largeur) };
+  const derriere = { de: recolte + (dessine ? taille + 4 : 0), a: barre.recolteJour === undefined ? recolte : largeur };
+  const tient = (zone: { readonly de: number; readonly a: number }, texte: string) => Math.min(zone.a, fin) - Math.max(zone.de, vu) >= prend(texte);
+  const choix = tient(devant, barre.libelle)
+    ? ({ zone: devant, nom: 'entier' } as const)
+    : tient(derriere, barre.libelle)
+      ? ({ zone: derriere, nom: 'entier' } as const)
+      : tient(devant, espece)
+        ? ({ zone: devant, nom: 'espece' } as const)
+        : tient(derriere, espece)
+          ? ({ zone: derriere, nom: 'espece' } as const)
+          : ({ zone: devant, nom: 'aucun' } as const);
+  const { nom } = choix;
+  const { de, a: jusqua } = choix.zone;
+  // Le dessin seul, au milieu de ce qui se voit.
   if (nom === 'aucun' && barre.dessin !== undefined && largeur >= LARGEUR_BARRE_ETROITE) {
     dessine = true;
-    taille = Math.min(taille, Math.floor(largeur));
-    place = (largeur - taille) / 2;
+    const libre = fin - vu;
+    taille = Math.min(taille, Math.floor(libre >= LARGEUR_BARRE_ETROITE ? libre : largeur));
+    place = libre >= taille ? vu + (libre - taille) / 2 : (largeur - taille) / 2;
   }
   const semis = barre.semisJour === undefined ? 0 : (barre.debutJour - barre.semisJour) * PX_PAR_JOUR;
   const style = {
@@ -318,7 +333,7 @@ function Barre({ ligne, barre, marquee, voie, h, surBarre }: { readonly ligne: L
       data-famille={barre.cleFamille ?? ''}
       data-conflit={barre.enConflit ? 'oui' : undefined}
       data-a-verifier={marquee ? 'oui' : undefined}
-      className={`barre barre-${barre.etat} famille-${barre.cleFamille ?? 'neutre'}${barre.enConflit ? ' barre-conflit' : ''}${marquee ? ' barre-a-verifier' : ''}${etroite ? ' barre-etroite' : ''}${partagee ? ' barre-partagee' : ''}${avant ? '' : ' barre-sur-plein'}${semis > 0 ? ' barre-pepiniere' : ''}`}
+      className={`barre barre-${barre.etat} famille-${barre.cleFamille ?? 'neutre'}${barre.enConflit ? ' barre-conflit' : ''}${marquee ? ' barre-a-verifier' : ''}${etroite ? ' barre-etroite' : ''}${partagee ? ' barre-partagee' : ''}${nom !== 'aucun' && de > 0 ? ' barre-sur-plein' : ''}${semis > 0 ? ' barre-pepiniere' : ''}`}
       style={style}
       aria-label={`${barre.libelle}, ${etat}${barre.enConflit ? ', en conflit' : ''}${barre.aVerifier === true ? ', peut-être encore en place' : ''}`}
       onClick={() => {
@@ -327,7 +342,7 @@ function Barre({ ligne, barre, marquee, voie, h, surBarre }: { readonly ligne: L
     >
       <i className="barre-forme" aria-hidden="true" style={forme} />
       {/* Ce qui ne tient pas n'est pas montré, mais reste dans le texte de la barre. */}
-      <span className={nom === 'aucun' ? 'plan-nom-cache' : undefined} style={{ marginLeft: de, maxWidth: Math.max(0, jusqua - de - 6) }}>
+      <span className={nom === 'aucun' ? 'plan-nom-cache' : undefined} style={nom === 'aucun' ? undefined : { marginLeft: de, marginRight: Math.max(0, largeur - jusqua), maxWidth: Math.max(0, jusqua - de - 6) }}>
         {nom === 'espece' && espece !== barre.libelle ? (
           <>
             {espece}
@@ -344,7 +359,7 @@ function Barre({ ligne, barre, marquee, voie, h, surBarre }: { readonly ligne: L
 
 const METRES_ENTIERS = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 
-const Ligne = memo(function Ligne({ ligne, index, haut, h, jour, libre, resume, surBarre, surConflits, surPlanter }: ProprietesLigne) {
+const Ligne = memo(function Ligne({ ligne, index, haut, h, jour, libre, resume, vueDe, vueA, surBarre, surConflits, surPlanter }: ProprietesLigne) {
   const style = { transform: `translateY(${String(HAUTEUR_ENTETE + haut)}px)`, height: h, '--ligne': `${String(h)}px` } as CSSProperties;
   if (ligne.sorte !== 'emplacement') {
     return (
@@ -407,7 +422,7 @@ const Ligne = memo(function Ligne({ ligne, index, haut, h, jour, libre, resume, 
       )}
       {ligne.barres.map((b, i) => (
         // T11e : clé par position, le bouton d'une ligne réutilisée au défilement est mis à jour, pas recréé.
-        <Barre key={i} ligne={ligne} barre={b} marquee={b === marquee} voie={bandes[i] ?? { voie: 0, sur: 1 }} h={h} surBarre={surBarre} />
+        <Barre key={i} ligne={ligne} barre={b} marquee={b === marquee} voie={bandes[i] ?? { voie: 0, sur: 1 }} h={h} vueDe={vueDe} vueA={vueA} surBarre={surBarre} />
       ))}
       {ligne.barres.length === 0 && surPlanter !== null && (
         <button
@@ -938,6 +953,8 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const [listeRetards, setListeRetards] = useState(false);
   // T164 : le paysage de l'en-tête vient après le plan.
   const [decor, setDecor] = useState(false);
+  /** T164 : la partie du plan à l'écran (px), au pas d'une semaine : les noms des barres y tiennent entiers. */
+  const [bords, setBords] = useState<{ readonly de: number; readonly a: number }>({ de: 0, a: Number.MAX_SAFE_INTEGER });
   const mesure = useRef<Mesure>({ haut: 0, hauteur: hauteurConnue, largeur: largeurConnue });
   // Fenêtre vide au premier rendu : l'effet ci-dessous la remplit aussitôt, avant la peinture.
   const [vue, setVue] = useState<EtatVue>(() => avecPlaces(new Map(), { debut: 0, fin: 0, premiere: 0 }, null));
@@ -1059,7 +1076,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     const el = defilement.current;
     const m = mesure.current;
     const maj = (agrandirSeulement: boolean) => {
-      const f = fenetre(m, hauts);
+      const f = fenetre(m, hauts, h);
       const garde = el === null ? null : ligneGardee(el, f, total);
       setVue((v) =>
         v.garde === garde &&
@@ -1072,9 +1089,18 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     };
     maj(false);
     if (el === null) return undefined;
+    // Bornes prises au plus étroit : jamais un nom qui dépasse de l'écran.
+    const majBords = () => {
+      if (m.largeur <= 0) return;
+      const x = el.scrollLeft;
+      const de = Math.ceil(x / PAS_NOMS_PX) * PAS_NOMS_PX;
+      const a = Math.floor(x / PAS_NOMS_PX) * PAS_NOMS_PX + m.largeur - LARGEUR_ETIQUETTE;
+      setBords((b) => (b.de === de && b.a === a ? b : { de, a }));
+    };
     const surDefilement = () => {
       m.haut = el.scrollTop;
       maj(false);
+      majBords();
       setTouchee((t) => (t !== null && Math.abs(t.haut - m.haut) > 1 ? null : t));
     };
     el.addEventListener('scroll', surDefilement, { passive: true });
@@ -1084,6 +1110,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       m.hauteur = hauteurConnue = hauteur;
       m.largeur = largeurConnue = largeur;
       maj(true);
+      majBords();
     };
     const observateur =
       typeof ResizeObserver === 'undefined'
@@ -1102,7 +1129,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       observateur?.disconnect();
       removeEventListener('resize', surFenetre);
     };
-  }, [total, hauts]);
+  }, [total, hauts, h]);
 
   // Nouvelle saison affichée : la semaine courante dans la vue, au tiers de la largeur. T11e :
   // écrire scrollLeft juste après le rendu forcerait la mise en page ; on l'écrit dans la
@@ -1734,6 +1761,8 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
               jour={jour}
               libre={ligne.sorte === 'zone' ? libres?.get(ligne.id) : undefined}
               resume={ligne.sorte === 'zone' ? resumes.get(ligne.id) : undefined}
+              vueDe={bords.de}
+              vueA={bords.a}
               surBarre={surBarre}
               surConflits={surConflits}
               surPlanter={lectureSeule ? null : planterSurPlanche}

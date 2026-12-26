@@ -84,18 +84,29 @@ export function retards(lignes: readonly LignePlan[], aujourdhui: string): reado
 export const HAUTEUR_CHAPELLE_PX = 28;
 /** La première zone n'a pas de carte avant elle : moins d'espace à laisser. */
 export const HAUTEUR_PREMIERE_ZONE_PX = 40;
+/** Bande d'une culture quand plusieurs se partagent la planche : 44 px au doigt (C6), et 1 px d'écart. */
+export const HAUTEUR_BANDE_PX = 45;
+/** Ce qui décide de la hauteur d'une ligne : sa sorte et, pour une planche, les dates de ses barres. */
+export interface LigneMesuree {
+  readonly sorte: LignePlan['sorte'];
+  readonly barres?: readonly Pick<BarrePlan, 'debutJour' | 'finJour'>[];
+}
+
 /**
- * Hauteur d'une ligne. Les cultures qui se partagent une planche se partagent sa hauteur : la faire grandir (44 px par
- * culture) déplace les lignes, ce que les essais de l'écran (position = rang × hauteur) n'admettent pas encore.
+ * Hauteur d'une ligne : une planche grandit quand des cultures s'y partagent la hauteur, pour que chacune garde 44 px au
+ * doigt. Les essais placent une ligne par `hautsDesLignes`, jamais par rang × hauteur.
  */
-export function hauteurDeLigne(ligne: LignePlan, index: number, h: number): number {
+export function hauteurDeLigne(ligne: LigneMesuree, index: number, h: number): number {
   if (ligne.sorte === 'chapelle') return HAUTEUR_CHAPELLE_PX;
   if (ligne.sorte === 'zone') return index === 0 ? Math.min(h, HAUTEUR_PREMIERE_ZONE_PX) : h;
-  return h;
+  if (ligne.barres === undefined || ligne.barres.length < 2) return h;
+  let bandes = 1;
+  for (const v of voies(ligne.barres)) if (v.sur > bandes) bandes = v.sur;
+  return bandes === 1 ? h : Math.max(h, 4 + bandes * HAUTEUR_BANDE_PX);
 }
 
 /** Le haut de chaque ligne, et en dernier la hauteur de toutes. */
-export function hautsDesLignes(lignes: readonly LignePlan[], h: number): readonly number[] {
+export function hautsDesLignes(lignes: readonly LigneMesuree[], h: number): readonly number[] {
   const hauts = [0];
   let y = 0;
   lignes.forEach((l, i) => {

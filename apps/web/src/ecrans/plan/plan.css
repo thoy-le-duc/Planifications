@@ -584,34 +584,10 @@
     var(--haut) left bottom / 100% var(--fin) no-repeat;
 }
 
-/* La courbe part plus haut quand les cultures se partagent la ligne : le nom tient dans la forme. */
-.barre-partagee {
-  align-items: center;
-  padding-bottom: 0;
-  font-size: 12px;
-  line-height: 14px;
-}
-
+/* Dans une ligne partagée, la cible d'une barre ne déborde pas sur la bande voisine. */
 .barre-partagee::before {
   top: 0;
   bottom: 0;
-}
-
-.barre-partagee .barre-forme {
-  --depart: 14%;
-  border-radius: 0 8px 0 0;
-}
-
-.barre-partagee.barre-prevu .barre-forme::before {
-  mask:
-    var(--haut) left top / 100% var(--fin) no-repeat,
-    var(--cote) right top / var(--fin) 100% no-repeat,
-    var(--cote) left top / var(--fin) 100% no-repeat,
-    var(--haut) left bottom / 100% var(--fin) no-repeat;
-}
-
-.barre-partagee.barre-prevu .barre-forme {
-  --depart: 0%;
 }
 
 /* Pépinière : un trait fin au ras du sol, du semis (un point) à la mise en place : la planche n'est pas encore prise. */
