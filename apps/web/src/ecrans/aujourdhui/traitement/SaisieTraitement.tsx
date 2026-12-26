@@ -29,6 +29,7 @@ import type { CatalogueEphy } from '@planif/core/ephy';
 import { libelleUsage } from '../../ferme/phyto/RechercheEphy.tsx';
 import type { PorteDonnees } from '@planif/sync';
 import '../../parcellaire/parcellaire.css';
+import { imageDeCulture } from '../../../ui/cultures.ts';
 import { annoncerSaisie } from '../cache.ts';
 import {
   annulerLotTraitement,
@@ -71,6 +72,8 @@ function joursDuLot(texte: string): number | null {
 }
 
 const UNITE_PAR_DEFAUT = 'L/ha';
+/** Cartes dessinées avant le premier affichage : de quoi remplir l'écran. */
+const PREMIERES_CARTES = 40;
 
 function messageEchec(e: unknown): string {
   if (e instanceof TraitementRefuse) return `Traitement refusé : ${e.message}`;
@@ -529,6 +532,21 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
   const [etape, setEtape] = useState<Etape>({ sorte: 'culture' });
   const [occupe, setOccupe] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** T176 : une grande ferme a des centaines de cultures en place : les premières d'abord, le reste juste après. */
+  const [toutesDessinees, setToutesDessinees] = useState(false);
+  useEffect(() => {
+    if (lu === null) return undefined;
+    let t = 0;
+    const r = requestAnimationFrame(() => {
+      t = window.setTimeout(() => {
+        setToutesDessinees(true);
+      }, 0);
+    });
+    return () => {
+      cancelAnimationFrame(r);
+      window.clearTimeout(t);
+    };
+  }, [lu]);
   const avecAmm = lu?.produits.some((p) => p.numeroAmm !== '') === true;
 
   // Le catalogue e-phy n'est chargé que si un produit de la ferme a un N° AMM.
@@ -643,7 +661,7 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
               <p className="parc-aide">Aucune culture en place aujourd’hui.</p>
             ) : (
               <ul className="parc-liste">
-                {lu.cultures.map((c) => (
+                {(toutesDessinees ? lu.cultures : lu.cultures.slice(0, PREMIERES_CARTES)).map((c) => (
                   <li key={c.cibleId}>
                     <button
                       type="button"
@@ -655,9 +673,11 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
                         setEtape({ sorte: 'formulaire', culture: c });
                       }}
                     >
+                      <img {...imageDeCulture(c.espece, c.famille)} loading="lazy" />
                       <span className="parc-ligne-textes">
                         <strong>{c.nom}</strong>
                         <span>{c.emplacements.map((e) => e.code).join(' · ')}</span>
+                        {c.mention !== null && <span className="auj-choix-mention">{c.mention}</span>}
                       </span>
                       <span aria-hidden="true" className="parc-chevron">
                         ›

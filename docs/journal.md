@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 — Traiter : toute culture encore en terre se choisit (T176)
+
+- **Fait** : une culture dont la fin est passée sans arrachage noté se traite (« Fin prévue le 7 juin »), à la voix aussi ; le registre et le délai avant récolte s'écrivent comme d'habitude ; dessin de la culture sur chaque carte.
+- **Décidé** : même règle que « Autre culture » ; les plants en pépinière déjà proposés restent (on les traite aussi). Grande ferme : 40 cartes d'abord, les autres juste après ; le témoin « à l'heure » de T157 pour le traitement a changé avec la règle.
+- **Bloquant** : rien. Sur la grande ferme (1 860 cultures, CPU ×4, machine chargée) : première carte vers 0,49 s au lieu de 1,26 s, liste complète vers 1,5 s au lieu de 1,3 s. À vérifier sur un vrai téléphone.
+
 ## 2026-12-26 (nuit) — Récoltes de pérennes sans campagne (T178)
 
 - **Fait** : supprimer une pérenne ou changer sa date ne laisse plus une récolte sans culture, avec la même réponse sur le téléphone et le serveur ; l'historique garde le nom de la culture après l'arrachage ou une replantation ; la 3D montre la récolte (fraises : le rouge disparaît, puis revient) ; une saisie refusée dit la culture ; « Annuler » une plantation récoltée entre-temps dit pourquoi c'est impossible.

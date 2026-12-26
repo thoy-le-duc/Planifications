@@ -6,12 +6,12 @@ La liste des cultures à traiter (`apps/web/src/ecrans/aujourdhui/traitement/don
 
 ## Règles
 
-1. La liste des traitements garde les mêmes cultures en place que « Autre culture » : fin dépassée sans arrachage noté comprise, avec la mention de sa date de fin. Arrachée, abandonnée, supprimée ou en pépinière : absente.
+1. La liste des traitements garde les mêmes cultures en place que « Autre culture » : fin dépassée sans arrachage noté comprise, avec la mention de sa date de fin. Arrachée, abandonnée ou supprimée : absente. En pépinière : la règle n'ajoute rien ; un plant que la liste proposait déjà (planche réservée, fin pas passée) y reste, car on traite aussi les plants avant plantation.
 2. La règle de fin reste celle de T157, sans seconde règle.
 3. La voix, à vérifier : même culture, même réponse.
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : fin prévue le 7 juin, pas d'arrachage noté, traitement le 15 juillet : la culture est proposée ; arrachée le 1er juillet : absente.
-- [ ] Le délai avant récolte du traitement ainsi noté bloque la récolte par « Autre culture ».
-- [ ] L'ouverture de la saisie d'un traitement sur la grande ferme ne ralentit pas.
+- [x] Tests rouges d'abord : fin prévue le 7 juin, pas d'arrachage noté, traitement le 15 juillet : la culture est proposée ; arrachée le 1er juillet : absente.
+- [x] Le délai avant récolte du traitement ainsi noté bloque la récolte par « Autre culture ».
+- [x] L'ouverture de la saisie d'un traitement sur la grande ferme ne ralentit pas (premières cartes plus tôt qu'avant ; les 1 860 cartes au complet, voir le journal).

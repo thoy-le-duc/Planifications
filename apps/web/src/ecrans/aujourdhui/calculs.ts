@@ -959,6 +959,27 @@ export async function lireTacheCiblee(porte: PorteDonnees, fermeId: string, aujo
   return journee.taches.find((t) => t.cle === cle) ?? null;
 }
 
+/**
+ * T176 : la journée réduite à ces séries, pour savoir lesquelles sont encore en terre au `jour`
+ * (`seriesEnTerre`). Même calcul que la journée ; seul LEUR journal est lu, jamais tout le journal.
+ */
+export async function lireJourneeDeSeries(porte: PorteDonnees, fermeId: string, jour: string, ids: readonly string[]): Promise<Journee> {
+  const lire: Lire = (sql, parametres) => porte.lire<Ligne>(sql, parametres);
+  const demandees = listeJson(ids);
+  const series = (await lire(sqlSeriesParId(SERIES_ACTIVES), [demandees, fermeId])).filter((s) => parametresDe(texte(s.id), s.parametres).mode !== null);
+  const idsSeries = series.map((s) => texte(s.id));
+  const jsonSeries = listeJson(idsSeries);
+  const [noms, occupations, journal] = await Promise.all([
+    lireNoms(lire, fermeId, series),
+    lireOccupations(lire, fermeId, idsSeries, [], jour),
+    lire(sqlJournalDe('serie_id'), [jsonSeries, fermeId]),
+  ]);
+  const vigueur = chainesDeCulture(journal);
+  const realises = await lire(SQL_REALISES_SERIES, [jsonSeries, fermeId, ...vigueur, jsonSeries, fermeId, ...vigueur]);
+  const contexte: ContexteLecture = { fermeId, aujourdhui: jour, vigueur, jsonSeries, series: new Set(idsSeries), campagnes: new Set() };
+  return calculerJournee({ series, ...noms, campagnes: [], occupations, realises, interventions: [], recents: [], contexte }, jour);
+}
+
 // ── Calcul de la journée ─────────────────────────────────────────────────────────────────────
 
 export const COLLATEUR = new Intl.Collator('fr', { numeric: true });
