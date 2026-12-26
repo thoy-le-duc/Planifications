@@ -14,7 +14,7 @@ import { lemme } from './explication.ts';
 import { colle, lieuA, nommer, type MorceauLieu, type NomsArrachage } from './morceaux.ts';
 import { motsDe } from './noms.ts';
 import { lireNombre, NOMBRE } from './nombres.ts';
-import { plate, recoltesDites } from './quantites.ts';
+import { plate, recoltesDites, sure } from './quantites.ts';
 import type { UniteDictee } from './types.ts';
 
 /**
@@ -98,9 +98,6 @@ const NOMBRE_SEUL = new RegExp(String.raw`${NOMBRE}(?= \p{L})`, 'uy');
 const PARTOUT = colle('sur (?:tous les rangs|toutes les (?:planches|gouttieres))');
 const DEVANT_PLANCHE = /(?:en |dans |a |au )(?:la |le |les )?(?=(?:planche|rang|gouttiere)s? )|sur (?=les )/uy;
 
-/** « Serre E 1 200 kilos », « 100 200 kilos » : deux nombres, peut-être. Au-delà de 10 000, une erreur de transcription. */
-const sure = (valeur: number, texte: string): boolean => valeur > 0 && valeur <= 10_000 && !/\d \d/.test(texte);
-
 /** La phrase en morceaux ; null au premier mot qui n'a pas de sens ici. */
 function decouper(texte: string, noms: NomsRecolte): readonly Morceau[] | null {
   const dite = plate(texte);
@@ -143,7 +140,7 @@ function decouper(texte: string, noms: NomsRecolte): readonly Morceau[] | null {
     const morceau = ((): Morceau | null => {
       const de = (sorte: Sorte, m: RegExpExecArray | null, plus: Partial<Morceau> = {}): Morceau | null => (m === null ? null : { sorte, debut, fin: debut + m[0].length, ...plus });
       const quantite = quantites.find((q) => q.debut === debut);
-      if (quantite !== undefined) return quantite.valeur === null || !sure(quantite.valeur, quantite.texte) ? null : { sorte: 'quantite', debut, fin: quantite.fin, valeur: quantite.valeur, unite: quantite.unite };
+      if (quantite !== undefined) return quantite.valeur === null ? null : { sorte: 'quantite', debut, fin: quantite.fin, valeur: quantite.valeur, unite: quantite.unite };
       // Ce qui est dit d'un autre geste sépare, comme un point.
       const coupe = /^(?:[,;.:!]|ø+(?:['"()/-]+(?=ø))?|- )+/u.exec(dite.slice(debut));
       if (coupe !== null) return { sorte: /^[,:]$|^- $/.test(coupe[0]) ? 'virgule' : 'point', debut, fin: debut + coupe[0].length };

@@ -163,6 +163,9 @@ export interface RecolteDite {
 const APRES_UN_JOUR = String.raw`(?<=(?:hier|avant[- ]hier|aujourd'hui|matin|midi|soir|apres[- ]midi|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche),? )`;
 const COMPTEES: readonly (readonly [UniteDictee, string])[] = [['botte', 'bottes?'], ['barquette', 'barquettes?'], ['piece', 'pieces?']];
 
+/** « Serre E 1 200 kilos », « 100 200 kilos » : deux nombres, peut-être. Au-delà de 10 000, une erreur de transcription. */
+export const sure = (valeur: number, texte: string): boolean => valeur > 0 && valeur <= 10_000 && !/\d \d/.test(texte);
+
 /** Ce que la phrase dit avoir récolté, dans l'ordre. Un nombre sans unité ne compte que si aucune quantité n'a la sienne. */
 export function recoltesDites(phrase: string): readonly RecolteDite[] {
   const dite = plate(phrase);
@@ -180,7 +183,8 @@ export function recoltesDites(phrase: string): readonly RecolteDite[] {
     return avant === undefined || mesurees.some((q) => q.debut <= m.index && m.index < q.fin) ? [] : [{ texte: phrase.slice(m.index, m.index + m[0].length), valeur: lireNombre(m.groups?.n ?? ''), unite: avant.unite, debut: m.index, fin: m.index + m[0].length }];
   });
   const dites = [...mesurees, ...suites].sort((a, b) => a.debut - b.debut);
-  return dites.length > 0 ? dites : lire(String.raw`(?= (?:de |d')?\p{L}{4,})(?! (?:${TOUTES}|${COMPTE})${FIN})`, null);
+  const lues = dites.length > 0 ? dites : lire(String.raw`(?= (?:de |d')?\p{L}{4,})(?! (?:${TOUTES}|${COMPTE})${FIN})`, null);
+  return lues.map((q) => (q.valeur === null || sure(q.valeur, q.texte) ? q : { ...q, valeur: null }));
 }
 
 /** « Les 2 gouttières », « 8 rangs » : combien, et où c'est dit. */

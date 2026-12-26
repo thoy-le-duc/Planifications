@@ -24,6 +24,7 @@ describe('T183b : les nombres dits', () => {
     expect(dosesSansUnite('dose deux trois')).toEqual([]);
     expect(dureesDites('arrosé vingt trente minutes').map((x) => x.minutes)).toEqual([null]);
     expect(dureesDites('arrosé vingt et une minutes').map((x) => x.minutes)).toEqual([21]);
+    expect(['1.500 kilos', 'E 1 200 kilos', '100 200 kilos', '12000 kilos', '0 kilo'].map((t) => recoltesDites(t).map((q) => q.valeur))).toEqual([[null], [null], [null], [null], [null]]);
     expect(recoltesDites('dix douze bottes').map((q) => q.valeur)).toEqual([null]);
   });
 });
