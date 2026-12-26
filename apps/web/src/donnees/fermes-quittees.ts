@@ -9,7 +9,7 @@
  */
 import { cleInstantane } from '../ecrans/aujourdhui/cle-instantane.ts';
 import { cleGesteGroupe, cleInstantanePlan } from '../ecrans/plan/cle-instantane.ts';
-import { champPhrases, CLE_PHRASES_DICTEES, cleHistoriqueImport, cleModelesImport, cleRepliDemarrer } from './cles-par-ferme.ts';
+import { champPhrases, CLE_PHRASES_DICTEES, cleBrouillonSerie, cleHistoriqueImport, cleModelesImport, cleRepliDemarrer, prefixeBrouillonSerie } from './cles-par-ferme.ts';
 
 /** Le localStorage ; `key`, `length` et `removeItem` manquent aux stockages de repli, qui ne gardent rien. */
 export type StockageFermes = Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem' | 'key' | 'length'>>;
@@ -51,6 +51,17 @@ const parCle = (cleDe: (fermeId: string) => string): Effaceur => ({
   },
 });
 
+/** T163 : une clé par compte et par ferme. */
+const BROUILLON: Effaceur = {
+  fermes: (s, u) => {
+    const prefixe = prefixeBrouillonSerie(u);
+    return Array.from({ length: s.length ?? 0 }, (_, i) => s.key?.(i) ?? '').flatMap((c) => (c.startsWith(prefixe) ? [c.slice(prefixe.length)] : []));
+  },
+  effacer: (s, u, f) => {
+    s.removeItem?.(cleBrouillonSerie(u, f));
+  },
+};
+
 const PHRASES: Effaceur = {
   fermes: (s, u) => Object.keys(objet(s.getItem(CLE_PHRASES_DICTEES))).flatMap((c) => (c.startsWith(champPhrases(u, '')) ? [c.slice(u.length + 1)] : [])),
   effacer: (s, u, f) => {
@@ -71,6 +82,7 @@ const EFFACEURS: readonly Effaceur[] = [
   parCle(cleRepliDemarrer),
   parCle(cleGesteGroupe),
   PHRASES,
+  BROUILLON,
 ];
 
 /** Fermes dont le stockage garde quelque chose pour ce compte ; aucune si le stockage est illisible. */
