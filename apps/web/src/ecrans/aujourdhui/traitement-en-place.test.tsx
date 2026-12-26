@@ -534,3 +534,116 @@ describe('première ouverture : la liste n’attend pas les fins passées', () =
     expect(cartes().map((c) => c.dataset.cible)).toEqual(await idsATraiter());
   });
 });
+
+describe('toucher une carte avant la seconde lecture : aucune planche ne doit manquer au registre', () => {
+  /** Une série à deux planches : A-13 à la fin passée, A-14 dans ses dates. */
+  const DEUX = id(0x119);
+  async function deuxPlanches(): Promise<void> {
+    await serie({ sid: DEUX, variete: 'Deux fins', planches: [13, 14], miseEnPlace: '2026-03-01', debut: '2026-05-01', fin: '2026-08-01', plantee: '2026-03-01' });
+    await base.execute('UPDATE occupation SET prevu_au = ? WHERE serie_id = ? AND emplacement_id = ?', ['2026-06-07', DEUX, PLANCHE(13)]);
+  }
+  /** La lecture des réalisés (seconde lecture) est retenue, puis réussit ou échoue ; les suivantes passent. */
+  function seconde() {
+    let lacher: () => void = () => undefined;
+    let casser: () => void = () => undefined;
+    let premiere = true;
+    const retenue = new Promise<void>((fini, echec) => {
+      lacher = fini;
+      casser = () => {
+        echec(new Error('lecture impossible'));
+      };
+    });
+    retenue.catch(() => undefined);
+    const lente: PorteDonnees = {
+      ...porte,
+      lire: async <T,>(sql: string, p?: readonly unknown[]) => {
+        if (sql.includes('FROM evenement') && premiere) {
+          try {
+            await retenue;
+          } catch (e) {
+            premiere = false;
+            throw e;
+          }
+        }
+        return porte.lire<T>(sql, p);
+      },
+    };
+    return { lente, lacher: () => { lacher(); }, casser: () => { casser(); } };
+  }
+  const cartes = () => [...conteneur.querySelectorAll<HTMLElement>('[data-testid="choix-traitement"]')];
+  const carteDe = (cible: string) => cartes().find((c) => c.dataset.cible === cible);
+  async function saisie(p: PorteDonnees): Promise<void> {
+    await act(async () => {
+      racine.render(<SaisieTraitement porte={p} fermeId={FERME} aujourdhui={AUJOURDHUI} surFermer={() => undefined} />);
+      await Promise.resolve();
+    });
+    await attendre(() => carteDe(DEUX) !== undefined, 'la liste');
+  }
+  const formulaire = () => conteneur.querySelector('select');
+  const planche = (code: string) => [...conteneur.querySelectorAll('label')].find((l) => texte(l) === code)?.querySelector('input');
+
+  it('le tap est retenu et répond tout de suite ; le formulaire s’ouvre avec toutes les planches cochées', async () => {
+    await deuxPlanches();
+    const s = seconde();
+    await saisie(s.lente);
+    const carte = carteDe(DEUX) as HTMLElement;
+    await toucher(carte);
+    expect(formulaire()).toBeNull();
+    expect(carte.getAttribute('aria-busy')).toBe('true');
+    expect(texte(carte)).toContain('Lecture des planches…');
+    s.lacher();
+    await attendre(() => formulaire() !== null, 'le formulaire, sans second tap');
+    expect(planche('A-13')?.checked).toBe(true);
+    expect(planche('A-14')?.checked).toBe(true);
+  });
+
+  it('seconde lecture lente : les cartes déjà là ne changent pas', async () => {
+    await deuxPlanches();
+    const s = seconde();
+    await saisie(s.lente);
+    const avant = cartes().map((c) => [c, c.innerHTML] as const);
+    s.lacher();
+    await attendre(() => carteDe(S.finie) !== undefined, 'la fin passée arrive');
+    avant.forEach(([c, contenu], i) => {
+      expect(cartes()[i]).toBe(c);
+      expect(c.innerHTML).toBe(contenu);
+    });
+  });
+
+  it('seconde lecture en échec : l’avis en bas de liste, repris dans le formulaire avec « Réessayer »', async () => {
+    await deuxPlanches();
+    const s = seconde();
+    await saisie(s.lente);
+    s.casser();
+    await attendre(() => conteneur.querySelector('[role="alert"]') !== null, 'l’avis');
+    const liste_ = conteneur.querySelector('ul') as HTMLElement;
+    const avis = conteneur.querySelector('[role="alert"]') as HTMLElement;
+    expect(liste_.compareDocumentPosition(avis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await toucher(carteDe(DEUX) as HTMLElement);
+    await attendre(() => formulaire() !== null, 'le formulaire');
+    expect(texte(conteneur.querySelector('[role="alert"]'))).toContain('des planches peuvent manquer');
+    expect(planche('A-13')).toBeUndefined();
+    await remplir(champ('Dose', conteneur), '2');
+    await toucher(bouton('Réessayer', conteneur));
+    await attendre(() => planche('A-13') !== undefined, 'la planche à la fin passée');
+    expect(planche('A-13')?.checked).toBe(true);
+    expect(champ('Dose', conteneur).value).toBe('2');
+    expect(conteneur.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
+describe('« finies depuis plus d’un an » : seulement celles qui ont été en terre et ne sont pas notées finies', () => {
+  it('jamais sortie de pépinière, ou arrachage noté : pas comptée', async () => {
+    const commun = { miseEnPlace: '2025-03-01', debut: '2025-05-01', fin: '2025-06-07' };
+    await serie({ ...commun, sid: id(0x11a), variete: 'Comptée', planches: [25], plantee: '2025-03-01' });
+    await serie({ ...commun, sid: id(0x11b), variete: 'En godets', planches: [26], statut: 'prevue' });
+    await base.writeTransaction(async (tx) => {
+      await tx.execute('UPDATE serie SET parametres = (SELECT parametres FROM serie WHERE id = ?), prevu_semis_pepiniere = ? WHERE id = ?', [SERIE.batavia, '2025-02-01', id(0x11b)]);
+    });
+    await evenement(id(0x11b), 'realise', '2025-02-01', [PLANCHE(26)], { etape: 'semis_pepiniere', quantiteReelle: null });
+    await serie({ ...commun, sid: id(0x11c), variete: 'Notée finie', planches: [27], plantee: '2025-03-01' });
+    // Arrachage au seul journal (avant T157) : l'occupation n'en porte rien.
+    await evenement(id(0x11c), 'realise', '2025-07-01', [PLANCHE(27)], { etape: 'arrachage', quantiteReelle: null });
+    expect((await lireFiniesAnciennes(porte, FERME, AUJOURDHUI)).map((f) => f.serieId)).toEqual([id(0x11a)]);
+  });
+});
