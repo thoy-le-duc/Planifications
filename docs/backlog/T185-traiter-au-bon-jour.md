@@ -13,3 +13,5 @@
 
 - [ ] Tests rouges d'abord, un par règle 1 à 4.
 - [ ] L'ouverture de la saisie sur la grande ferme ne ralentit pas.
+
+**Aussi, relevé en relisant T176** : une carte affichée avant la seconde lecture ne montre pas la planche à la fin passée arrivée ensuite (« A-14 » seul), alors que le formulaire montre et coche les deux.
