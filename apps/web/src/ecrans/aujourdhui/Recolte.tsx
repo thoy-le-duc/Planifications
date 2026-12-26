@@ -42,6 +42,8 @@ export interface ProprietesRecolte {
   readonly dernieres: ReadonlyMap<string, DerniereRecolte>;
   /** T161 : toutes les cultures en place, pour « Autre culture ». */
   readonly enPlace: () => Promise<readonly CultureEnPlace[]>;
+  /** T185 : combien de séries, finies depuis plus d'un an, n'y sont pas. */
+  readonly compterAnciennes?: (() => number) | undefined;
   /** `note` : l'avertissement d'une récolte confirmée sous délai avant récolte (T52), sinon null. */
   readonly surValider: (culture: CultureRecoltee, quantite: number, unite: UniteRecolte, note: string | null) => void;
   /** T52 : alerte de délai avant récolte de la culture (« Récolte interdite jusqu’au… »), ou null. */
@@ -112,7 +114,7 @@ function uniteAffichee(quantite: number, u: UniteRecolte): string {
   return quantiteAvecUnite(quantite, u).replace(/^\S+ /, '');
 }
 
-export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace, surValider, surFermer, interdiction, verifierInterdiction, lireQuantite, erreur = null, enAttente = false, occupe = false, texteOccupe = 'Saisies précédentes en cours d’enregistrement…' }: ProprietesRecolte) {
+export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace, compterAnciennes, surValider, surFermer, interdiction, verifierInterdiction, lireQuantite, erreur = null, enAttente = false, occupe = false, texteOccupe = 'Saisies précédentes en cours d’enregistrement…' }: ProprietesRecolte) {
   const [culture, setCulture] = useState<CultureRecoltee | null>(initiale);
   const [unite, setUnite] = useState<UniteRecolte>(initiale?.unite ?? 'kg');
   const [texte, setTexte] = useState('');
@@ -303,7 +305,7 @@ export function Recolte({ culture: initiale, recoltesEnCours, dernieres, enPlace
           enAttente ? (
             <p className="auj-recolte-vide">Lecture des récoltes en cours…</p>
           ) : autres ? (
-            <AutreCulture lire={enPlace} surChoisir={choisir} />
+            <AutreCulture lire={enPlace} compterAnciennes={compterAnciennes} surChoisir={choisir} />
           ) : (
             <>
             <ul className="auj-choix">
