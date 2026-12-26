@@ -488,8 +488,12 @@ describe('registre : plusieurs produits, plusieurs cultures, le délai part de l
     await enregistrer(3);
     expect(ecrits()).toContainEqual({ date: HIER, serie: S.finie, planches: [PLANCHE(3)], autorisee: '2026-07-28' });
     await toucher(bouton('Annuler ce traitement', dlg()));
-    await attendre(() => nouveaux().length === 4, 'annulation écrite');
-    expect((nouveaux()[3] as unknown as Ecrit).date).toBe(HIER);
+    // Les seuls traitements : `arracheeHier()` ajoute aussi au journal une plantation et un arrachage.
+    const passages = () => base.lireDirect<{ id: string; date: string; remplace_sorte: string | null; remplace_evenement_id: string | null; detail: string }>("SELECT * FROM evenement WHERE type = 'traitement' ORDER BY horodatage, id").filter((e) => !avant.has(e.id));
+    await attendre(() => passages().length === 4, 'annulation écrite');
+    const auSoufre = passages().filter((e) => (JSON.parse(e.detail) as { produitPhytoId: string }).produitPhytoId === SOUFRE && e.remplace_sorte === null);
+    expect(auSoufre).toHaveLength(1);
+    expect(passages()[3]).toMatchObject({ date: HIER, remplace_sorte: 'annulation', remplace_evenement_id: auSoufre[0]?.id });
   });
 });
 
