@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 (matin) — Filtres de la 3D : le rouge attrapé en CI, cause toujours non établie (T180)
+
+- **Fait** : la CI (run 51901548395) a montré la panne : première bascule à 274 ms, les suivantes à 45-53, fil principal libre. Le diagnostic mesure maintenant aussi la file de la carte graphique au clic et les images des 600 ms d'avant. Rien ne change dans l'appli.
+- **Décidé** : pas de correction. Sur des vues neuves en local (un cœur, chargé), aucune première bascule au-delà de 116 ms ; file d'une image à l'ouverture (46 à 62 ms) ; aucun état de dessin nouveau au filtre (famille, zone, culture).
+- **Bloquant** : T180 reste ouvert. Le prochain rouge dira si la file était encore pleine au clic (alors : ne se dire prête qu'une fois la file vidée) ou non (alors : chercher du côté du dessin ou de l'affichage du panneau).
+
 ## 2026-12-26 (nuit) — Filtres de la 3D : une image trop longue (T180, cause non établie)
 
 - **Fait** : quand la mesure des filtres ou de la semaine échoue, l'annotation de la CI porte maintenant le détail de chaque répétition (âge de la vue prête, tâches et images longues, compilations WebGL, ce que la vue annonce de neuf). Rien ne change dans l'appli.
