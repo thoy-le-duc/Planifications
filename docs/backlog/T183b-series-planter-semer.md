@@ -13,6 +13,13 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 
 **Dépend de** : T183. **Critique** : écrit une récolte (stock, délai avant récolte). **Périmètre** : `apps/web/src/ecrans/dicter/`, `packages/core/src/dictee/`.
 
+## Découpage et choix (chef d'équipe, 26 décembre)
+
+- **Cette livraison : la récolte des séries**, et les gestes rendus à tort en récolte. **T183c, ensuite : planter et semer** (aucun banc n'existe), et les gestes de serre.
+- **Même principe que T183** : le code déduit de la phrase la culture, le lieu, la quantité, l'unité et le jour. Un tap seulement si la réponse de l'assistant est égale à cette déduction. Sinon la fiche s'ouvre et dit ce qui ne va pas.
+- **Différence avec l'arrachage** : on récolte tous les jours. Quand la phrase est comprise mais que l'assistant s'est trompé, la fiche se remplit avec ce que dit la phrase, l'écart est annoncé, et un tap de confirmation suffit. Quand la phrase est floue, rien n'est coché.
+- Le délai avant récolte se juge toujours sur les planches réellement écrites.
+
 ## Règles
 
 1. La récolte d'une série suit la règle de T182 et T183 : culture, variété, quantité, unité, zone et planches ne sont gardées que si la phrase les dit ; chaque mot est expliqué, ou bloque.
