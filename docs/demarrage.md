@@ -2,6 +2,15 @@
 
 Chaque session part de zéro : rien n'est gardé d'une session à l'autre, tout ce qui compte est dans le dépôt. Lis ce fichier, puis `CLAUDE.md`. Le détail est dans `docs/boucle.md`.
 
+## Avant tout : une seule session à la fois
+
+Demande de Théophane du 2026-12-26 (« avant de lancer une session, il faut vérifier qu'elle n'est pas lancée »). Vaut pour la boucle comme pour une session ouverte à la main.
+
+1. **Première commande, avant tout travail : `scripts/verrou-session.sh prendre`.** Code 3 (« OCCUPÉ ») : une autre session travaille. **S'arrêter là** : aucun ticket, aucune branche, aucun agent, aucune fusion. La boucle fait seulement le contrôle des sauvegardes (point 5 ci-dessous) et prévient Théophane en une ligne ; une session ouverte par lui le lui dit et attend sa réponse.
+2. La relancer **avant chaque ticket** : elle prolonge la réservation, qui expire après 6 h.
+3. **En fin de session : `scripts/verrou-session.sh rendre`**, une fois les fusions terminées.
+4. `forcer` : seulement si Théophane demande, dans la session en cours, de travailler en même temps qu'une autre. Jamais de sa propre initiative.
+
 ## Où trouver l'état
 
 1. `docs/backlog/README.md` : **source de vérité** des statuts (« à faire », « en revue », « fait ») et de l'ordre de priorité.
@@ -58,6 +67,7 @@ CI rouge : le chef **n'appelle jamais `mcp__github__get_job_logs`** lui-même ; 
 2. Trois lignes par ticket en tête de `docs/journal.md` (fait, décidé, bloquant).
 3. `docs/suivi/etat.json` à jour, page de suivi régénérée et republiée (`docs/boucle.md`, point 8).
 4. Nettoyage : `git worktree remove` de chaque `/home/user/wt-*`.
+5. `scripts/verrou-session.sh rendre`, en tout dernier.
 
 ## Échéances
 
