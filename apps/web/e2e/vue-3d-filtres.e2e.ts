@@ -386,6 +386,7 @@ test('vue 3D : filtres et légende, grande ferme de T07, ordinateur', async ({ p
     // La carte ne finit plus aucune image : toute barrière reste en attente.
     await page.evaluate(() => {
       const gl = WebGL2RenderingContext.prototype;
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- rappelée avec `call`, sur son contexte.
       const lire = gl.getSyncParameter;
       (window as unknown as { __retard?: () => void }).__retard = () => {
         gl.getSyncParameter = lire;
