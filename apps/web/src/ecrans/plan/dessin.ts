@@ -79,3 +79,40 @@ export function retards(lignes: readonly LignePlan[], aujourdhui: string): reado
   }
   return trouves.sort((a, b) => (a.barre.du < b.barre.du ? -1 : a.barre.du > b.barre.du ? 1 : 0));
 }
+
+/** Hauteur d'une ligne de chapelle : un nom seul, serré. */
+export const HAUTEUR_CHAPELLE_PX = 28;
+/** La première zone n'a pas de carte avant elle : moins d'espace à laisser. */
+export const HAUTEUR_PREMIERE_ZONE_PX = 40;
+/**
+ * Hauteur d'une ligne. Les cultures qui se partagent une planche se partagent sa hauteur : la faire grandir (44 px par
+ * culture) déplace les lignes, ce que les essais de l'écran (position = rang × hauteur) n'admettent pas encore.
+ */
+export function hauteurDeLigne(ligne: LignePlan, index: number, h: number): number {
+  if (ligne.sorte === 'chapelle') return HAUTEUR_CHAPELLE_PX;
+  if (ligne.sorte === 'zone') return index === 0 ? Math.min(h, HAUTEUR_PREMIERE_ZONE_PX) : h;
+  return h;
+}
+
+/** Le haut de chaque ligne, et en dernier la hauteur de toutes. */
+export function hautsDesLignes(lignes: readonly LignePlan[], h: number): readonly number[] {
+  const hauts = [0];
+  let y = 0;
+  lignes.forEach((l, i) => {
+    y += hauteurDeLigne(l, i, h);
+    hauts.push(y);
+  });
+  return hauts;
+}
+
+/** La ligne qui contient `y` (bornée à la première et à la dernière). */
+export function ligneA(hauts: readonly number[], y: number): number {
+  let bas = 0;
+  let haut = hauts.length - 2;
+  while (bas < haut) {
+    const milieu = (bas + haut + 1) >> 1;
+    if ((hauts[milieu] ?? 0) <= y) bas = milieu;
+    else haut = milieu - 1;
+  }
+  return Math.max(0, bas);
+}

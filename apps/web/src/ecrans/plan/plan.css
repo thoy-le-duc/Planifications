@@ -43,23 +43,27 @@
 }
 
 .plan-decor[data-decor] {
+  --astre: url(/decor/soleil.svg);
+  --scene: url(/decor/paysage.svg);
+  --voile: color-mix(in srgb, var(--couleur-entete) 82%, transparent);
   background:
-    linear-gradient(100deg, color-mix(in srgb, var(--couleur-entete) 82%, transparent) 0 28%, transparent 78%),
-    url(/decor/paysage.svg) 94% 100% / cover var(--couleur-entete);
+    var(--astre) right 14px top 6px / 36px 36px no-repeat,
+    linear-gradient(100deg, var(--voile) 0 28%, transparent 78%),
+    var(--scene) 94% 100% / cover var(--couleur-entete);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='clair']) .plan-decor[data-decor] {
-    background:
-      linear-gradient(100deg, color-mix(in srgb, var(--couleur-ombre) 70%, transparent) 0 28%, transparent 78%),
-      url(/decor/paysage-nuit.svg) 94% 100% / cover var(--couleur-entete);
+    --astre: url(/decor/lune.svg);
+    --scene: url(/decor/paysage-nuit.svg);
+    --voile: color-mix(in srgb, var(--couleur-ombre) 70%, transparent);
   }
 }
 
 :root[data-theme='sombre'] .plan-decor[data-decor] {
-  background:
-    linear-gradient(100deg, color-mix(in srgb, var(--couleur-ombre) 70%, transparent) 0 28%, transparent 78%),
-    url(/decor/paysage-nuit.svg) 94% 100% / cover var(--couleur-entete);
+  --astre: url(/decor/lune.svg);
+  --scene: url(/decor/paysage-nuit.svg);
+  --voile: color-mix(in srgb, var(--couleur-ombre) 70%, transparent);
 }
 
 .coquille-plan > .coquille-contenu {
@@ -265,7 +269,7 @@
   width: 100%;
   height: var(--ligne, 48px);
   background:
-    linear-gradient(color-mix(in srgb, var(--couleur-orange) 55%, transparent), color-mix(in srgb, var(--couleur-orange) 55%, transparent)) var(--repere, -9px) 0 / 2px 100% no-repeat,
+    linear-gradient(color-mix(in srgb, var(--couleur-orange) 85%, transparent), color-mix(in srgb, var(--couleur-orange) 85%, transparent)) var(--repere, -9px) 0 / 2px 100% no-repeat,
     var(--couleur-surface);
   /* Ligne de terre sous la planche, dessinée dans la ligne : l'étiquette garde ses 48 px de cible. */
   box-shadow: inset 0 -2px 0 var(--couleur-trait);
@@ -279,43 +283,44 @@
 }
 
 /* T164 : une carte par zone. La ligne de la zone finit la carte d'avant, laisse passer le fond, puis ouvre la sienne. */
-.plan-ligne-zone,
-.plan-ligne-chapelle {
+.plan-ligne-zone {
+  --carte: max(6px, calc(var(--ligne, 48px) - 36px));
   display: flex;
-  background: none;
+  background: var(--couleur-fond);
   box-shadow: none;
 }
 
-.plan-ligne-chapelle {
-  background: var(--couleur-surface);
-}
-
-.plan-ligne-zone::before {
+.plan-ligne-zone::before,
+.plan-ligne-zone::after {
   content: '';
   position: sticky;
   left: 0;
   flex: 0 0 100cqw;
   margin-right: -100cqw;
-  height: 100%;
-  background:
-    radial-gradient(14px at 14px 0, var(--couleur-surface) 97%, transparent) left top / 14px 10px no-repeat,
-    radial-gradient(14px at 0 0, var(--couleur-surface) 97%, transparent) right top / 14px 10px no-repeat,
-    linear-gradient(var(--couleur-surface), var(--couleur-surface)) center top / calc(100% - 28px) 10px no-repeat,
-    radial-gradient(14px at 14px 14px, var(--couleur-surface) 97%, transparent) left 0 top 16px / 14px 14px no-repeat,
-    radial-gradient(14px at 0 14px, var(--couleur-surface) 97%, transparent) right 0 top 16px / 14px 14px no-repeat,
-    linear-gradient(var(--couleur-surface), var(--couleur-surface)) center top 16px / calc(100% - 28px) 14px no-repeat,
-    linear-gradient(var(--couleur-surface), var(--couleur-surface)) left bottom / 100% calc(100% - 30px) no-repeat,
-    var(--couleur-fond);
+}
+
+.plan-ligne-zone::before {
+  margin-top: var(--carte);
+  height: calc(100% - var(--carte));
+  border-radius: 16px 16px 0 0;
+  background: var(--couleur-surface);
+}
+
+.plan-ligne-zone::after {
+  order: -1;
+  height: calc(var(--carte) / 2);
+  border-radius: 0 0 14px 14px;
+  background: var(--couleur-surface);
 }
 
 /* La première zone n'a pas de carte avant elle. */
-.plan-ligne-zone[data-index='0']::before {
-  background:
-    radial-gradient(14px at 14px 14px, var(--couleur-surface) 97%, transparent) left 0 top 16px / 14px 14px no-repeat,
-    radial-gradient(14px at 0 14px, var(--couleur-surface) 97%, transparent) right 0 top 16px / 14px 14px no-repeat,
-    linear-gradient(var(--couleur-surface), var(--couleur-surface)) center top 16px / calc(100% - 28px) 14px no-repeat,
-    linear-gradient(var(--couleur-surface), var(--couleur-surface)) left bottom / 100% calc(100% - 30px) no-repeat,
-    var(--couleur-fond);
+.plan-ligne-zone[data-index='0']::after {
+  visibility: hidden;
+}
+
+.plan-ligne-chapelle {
+  display: flex;
+  box-shadow: none;
 }
 
 /* Colonne des codes, collée à gauche : les barres passent dessous. */
@@ -354,7 +359,7 @@
   width: auto;
   max-width: calc(100cqw - 150px);
   margin: 0;
-  padding: 12px 8px 0 14px;
+  padding: var(--carte, 0) 8px 0 14px;
   height: 100%;
   background: transparent;
   box-shadow: none;
@@ -362,15 +367,15 @@
   font-weight: 800;
   font-size: 17px;
   display: block;
-  line-height: calc(var(--ligne, 48px) - 14px);
+  line-height: calc(var(--ligne, 48px) - var(--carte, 0px));
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .plan-ligne-chapelle .plan-etiquette-zone {
-  padding-top: 8px;
+  padding-top: 0;
   padding-left: 22px;
-  font-size: 14px;
+  font-size: 13px;
   color: var(--couleur-secondaire);
 }
 
@@ -384,7 +389,7 @@
   justify-content: flex-end;
   gap: 8px;
   flex: 0 0 150px;
-  padding: 12px 12px 0 0;
+  padding: var(--carte, 0) 12px 0 0;
   font-size: 14px;
   white-space: nowrap;
 }
@@ -462,7 +467,7 @@
   padding: 0;
   border: 0;
   border-radius: 14px;
-  background: color-mix(in srgb, var(--couleur-foret) 10%, var(--couleur-surface));
+  background: color-mix(in srgb, var(--couleur-pousse-entete) 18%, var(--couleur-surface));
   color: var(--couleur-foret);
   font: inherit;
   font-size: 14px;
@@ -543,6 +548,16 @@
   z-index: 0;
 }
 
+/* Nom (ou variété) qui ne tient pas dans la barre : lu, pas montré. */
+.barre .plan-nom-cache {
+  font-size: 0;
+  font-style: normal;
+}
+
+.barre > span.plan-nom-cache::after {
+  content: none;
+}
+
 .barre-reel > span::after {
   content: ' \2713';
 }
@@ -556,16 +571,17 @@
 .barre-prevu .barre-forme::before {
   --haut: repeating-linear-gradient(90deg, var(--couleur-ombre) 0 4px, transparent 4px 7px);
   --cote: repeating-linear-gradient(180deg, var(--couleur-ombre) 0 4px, transparent 4px 7px);
+  --fin: 1.25px;
   content: '';
   position: absolute;
   inset: 0;
   background: var(--bande);
   mask:
     url(/decor/courbe.svg) left top / var(--r) 100% no-repeat,
-    var(--haut) right top / calc(100% - var(--r)) 2px no-repeat,
-    var(--cote) right top / 2px 100% no-repeat,
-    var(--cote) left bottom / 2px 60% no-repeat,
-    var(--haut) left bottom / 100% 2px no-repeat;
+    var(--haut) right top / calc(100% - var(--r)) var(--fin) no-repeat,
+    var(--cote) right top / var(--fin) 100% no-repeat,
+    var(--cote) left bottom / var(--fin) 60% no-repeat,
+    var(--haut) left bottom / 100% var(--fin) no-repeat;
 }
 
 /* La courbe part plus haut quand les cultures se partagent la ligne : le nom tient dans la forme. */
@@ -588,10 +604,10 @@
 
 .barre-partagee.barre-prevu .barre-forme::before {
   mask:
-    var(--haut) left top / 100% 2px no-repeat,
-    var(--cote) right top / 2px 100% no-repeat,
-    var(--cote) left top / 2px 100% no-repeat,
-    var(--haut) left bottom / 100% 2px no-repeat;
+    var(--haut) left top / 100% var(--fin) no-repeat,
+    var(--cote) right top / var(--fin) 100% no-repeat,
+    var(--cote) left top / var(--fin) 100% no-repeat,
+    var(--haut) left bottom / 100% var(--fin) no-repeat;
 }
 
 .barre-partagee.barre-prevu .barre-forme {
@@ -1407,6 +1423,14 @@
 
   .plan-decor {
     height: 100px;
+  }
+
+  /* Le paysage entier, ancré en bas à droite (le ciel dépasse seul en haut), fondu dans le vert à gauche. */
+  .plan-decor[data-decor] {
+    background:
+      var(--astre) right 410px top 2px / 34px 34px no-repeat,
+      linear-gradient(90deg, var(--couleur-entete) calc(100% - 960px), transparent calc(100% - 560px)),
+      var(--scene) right bottom / auto 173px no-repeat var(--couleur-entete);
   }
 
   .coquille-contenu > .plan:first-child > .plan-decor + .plan-tete {

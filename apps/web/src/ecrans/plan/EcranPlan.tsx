@@ -33,7 +33,6 @@ import { demandeEnAttente, prendreDemande, type CibleDemarrage } from '../demarr
 import './plan.css';
 import { obtenirDebutDePlan, obtenirPlan, obtenirSaisons, planEnCache, saisonsEnCache, surChangement, type PlanLu } from './cache.ts';
 import {
-  fenetreVisible,
   HAUTEUR_LIGNE_BUREAU_PX,
   HAUTEUR_LIGNE_PX,
   LARGEUR_ETIQUETTE_PX,
@@ -52,7 +51,7 @@ import type { ArrachageNote as NoteFaite } from './arrachage-serie.ts';
 import type { ProprietesPlantationJamaisNotee } from './PlantationJamaisNotee.tsx';
 import { barreAMarquer, culturesFinies, type CultureFinie } from './finies.ts';
 import { attribuerPlaces, surtitreZone, zonesDuPlan, type ZoneDuPlan } from './zones.ts';
-import { enRetard, metresLibres, retards, voies, type LibreZone, type Retard, type Voie } from './dessin.ts';
+import { enRetard, hautsDesLignes, ligneA, metresLibres, retards, voies, type LibreZone, type Retard, type Voie } from './dessin.ts';
 import { debutPourInstantane, garderInstantanePlan, lireFermeMontree, lireInstantanePlan, stockageParDefaut, type StockageInstantane } from './instantane.ts';
 
 export interface ProprietesEcranPlan {
@@ -141,10 +140,14 @@ const PX_PAR_JOUR = LARGEUR_SEMAINE / 7;
 const LARGEUR_BARRE_ETROITE = 24;
 /** T164 : place (px) que prend le dessin d'une culture dans sa barre. */
 const DESSIN_PX = 34;
+/** T164 : largeur d'un caractère du nom (14 px gras ; 12 px dans une bande partagée), et de la coche. */
+const CARACTERE_PX = 7.8;
+const CARACTERE_PARTAGE_PX = 6.8;
+const COCHE_PX = 14;
 /** T164 : en deçà (px), le nom ne tient pas avant la récolte : il s'écrit sur le plateau, après le dessin. */
 const NOM_PX = 56;
 /** T164 : hauteur d'une ligne sur cet appareil : plus serrée à la souris sur un grand écran. */
-const hauteurDeLigne = (): number => (typeof matchMedia === 'function' && matchMedia('(min-width: 1100px) and (pointer: fine)').matches ? HAUTEUR_LIGNE_BUREAU_PX : HAUTEUR_LIGNE_PX);
+const hauteurDeLigneDuPlan = (): number => (typeof matchMedia === 'function' && matchMedia('(min-width: 1100px) and (pointer: fine)').matches ? HAUTEUR_LIGNE_BUREAU_PX : HAUTEUR_LIGNE_PX);
 /** Lignes dessinées au-delà de la vue, de chaque côté. */
 const MARGE_LIGNES = 5;
 /** Marge de la coquille de chaque côté du plan (.coquille-contenu), en px. */
@@ -188,17 +191,16 @@ interface Vue {
   readonly premiere: number;
 }
 
-function fenetre(m: Mesure, total: number, h: number): Vue {
-  const f = fenetreVisible({
-    defilement: Math.max(0, m.haut - HAUTEUR_ENTETE),
-    // Taille pas encore mesurée : l'écran du téléphone, qui la majore (window.innerHeight
-    // forcerait la mise en page, comme clientHeight).
-    hauteurVue: m.hauteur > 0 ? m.hauteur : screen.height,
-    hauteurLigne: h,
-    total,
-    marge: MARGE_LIGNES,
-  });
-  return { ...f, premiere: Math.max(0, Math.min(total - 1, Math.floor(m.haut / h))) };
+function fenetre(m: Mesure, hauts: readonly number[]): Vue {
+  const total = hauts.length - 1;
+  if (total <= 0) return { debut: 0, fin: 0, premiere: 0 };
+  const defilement = Math.max(0, m.haut - HAUTEUR_ENTETE);
+  // Taille pas encore mesurée : l'écran du téléphone, qui la majore (window.innerHeight
+  // forcerait la mise en page, comme clientHeight).
+  const bas = defilement + (m.hauteur > 0 ? m.hauteur : screen.height);
+  const debut = Math.max(0, ligneA(hauts, defilement) - MARGE_LIGNES);
+  const fin = Math.min(total, ligneA(hauts, bas) + 1 + MARGE_LIGNES);
+  return { debut, fin, premiere: ligneA(hauts, m.haut) };
 }
 
 /**
@@ -240,7 +242,8 @@ function jourEtMois(date: string, aujourdhui: string): string {
 interface ProprietesLigne {
   readonly ligne: LignePlan;
   readonly index: number;
-  /** Hauteur d'une ligne (px). */
+  /** Haut de la ligne et sa hauteur (px) : plus haute quand des cultures s'y partagent la place. */
+  readonly haut: number;
   readonly h: number;
   /** Jour d'aujourd'hui, pour « En retard ». */
   readonly jour: string;
@@ -275,13 +278,27 @@ function Barre({ ligne, barre, marquee, voie, h, surBarre }: { readonly ligne: L
   const hauteur = (h - 4) / voie.sur;
   // Début du plateau (px depuis le bord gauche) ; sans date de récolte, la barre pousse sur toute sa largeur.
   const recolte = barre.recolteJour === undefined ? largeur : (barre.recolteJour - barre.debutJour) * PX_PAR_JOUR;
-  const taille = Math.min(DESSIN_PX, Math.floor(hauteur) - 2);
-  const place = barre.recolteJour === undefined ? largeur - taille - 4 : recolte + 2;
-  const dessine = barre.dessin !== undefined && place >= 0 && largeur - place >= taille && (barre.recolteJour !== undefined || largeur >= NOM_PX + taille * 2);
+  let taille = Math.min(DESSIN_PX, Math.floor(hauteur) - 2);
+  // Ce que le nom prend : entier, sinon l'espèce seule, sinon rien (le dessin, et le nom pour le lecteur d'écran).
+  const prend = (texte: string) => texte.length * (partagee ? CARACTERE_PARTAGE_PX : CARACTERE_PX) + (marquee || barre.etat === 'reel' ? COCHE_PX : 0) + 8;
+  const espece = barre.espece !== undefined && barre.libelle.startsWith(barre.espece) ? barre.espece : barre.libelle;
+  let place = barre.recolteJour === undefined ? largeur - taille - 4 : recolte + 2;
+  let dessine = barre.dessin !== undefined && place >= 0 && largeur - place >= taille && (barre.recolteJour !== undefined || largeur >= NOM_PX + taille * 2);
   // Le nom avant le plateau s'il y tient, sinon sur le plateau, après le dessin.
-  const avant = recolte >= NOM_PX || barre.recolteJour === undefined;
-  const de = avant ? 0 : recolte + (dessine ? taille + 4 : 0);
-  const jusqua = avant ? Math.min(recolte, dessine ? place : largeur) : largeur;
+  const apres = recolte + (dessine ? taille + 4 : 0);
+  const devant = barre.recolteJour === undefined ? (dessine ? place : largeur) : Math.min(recolte, largeur);
+  const derriere = barre.recolteJour === undefined ? 0 : largeur - apres;
+  const entierDevant = prend(barre.libelle) <= devant;
+  const entierDerriere = !entierDevant && prend(barre.libelle) <= derriere;
+  const avant = entierDevant || (!entierDerriere && (prend(espece) <= devant || prend(espece) > derriere));
+  const de = avant ? 0 : apres;
+  const jusqua = avant ? devant : largeur;
+  const nom = prend(barre.libelle) <= jusqua - de ? 'entier' : prend(espece) <= jusqua - de ? 'espece' : 'aucun';
+  if (nom === 'aucun' && barre.dessin !== undefined && largeur >= LARGEUR_BARRE_ETROITE) {
+    dessine = true;
+    taille = Math.min(taille, Math.floor(largeur));
+    place = (largeur - taille) / 2;
+  }
   const semis = barre.semisJour === undefined ? 0 : (barre.debutJour - barre.semisJour) * PX_PAR_JOUR;
   const style = {
     left: LARGEUR_ETIQUETTE + barre.debutJour * PX_PAR_JOUR,
@@ -309,15 +326,26 @@ function Barre({ ligne, barre, marquee, voie, h, surBarre }: { readonly ligne: L
       }}
     >
       <i className="barre-forme" aria-hidden="true" style={forme} />
-      <span style={{ marginLeft: de, maxWidth: Math.max(0, jusqua - de - 6) }}>{marquee ? `${barre.libelle} ?` : barre.libelle}</span>
+      {/* Ce qui ne tient pas n'est pas montré, mais reste dans le texte de la barre. */}
+      <span className={nom === 'aucun' ? 'plan-nom-cache' : undefined} style={{ marginLeft: de, maxWidth: Math.max(0, jusqua - de - 6) }}>
+        {nom === 'espece' && espece !== barre.libelle ? (
+          <>
+            {espece}
+            <i className="plan-nom-cache">{barre.libelle.slice(espece.length)}</i>
+          </>
+        ) : (
+          barre.libelle
+        )}
+        {marquee ? ' ?' : ''}
+      </span>
     </button>
   );
 }
 
 const METRES_ENTIERS = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 
-const Ligne = memo(function Ligne({ ligne, index, h, jour, libre, resume, surBarre, surConflits, surPlanter }: ProprietesLigne) {
-  const style: CSSProperties = { transform: `translateY(${String(HAUTEUR_ENTETE + index * h)}px)` };
+const Ligne = memo(function Ligne({ ligne, index, haut, h, jour, libre, resume, surBarre, surConflits, surPlanter }: ProprietesLigne) {
+  const style = { transform: `translateY(${String(HAUTEUR_ENTETE + haut)}px)`, height: h, '--ligne': `${String(h)}px` } as CSSProperties;
   if (ligne.sorte !== 'emplacement') {
     return (
       <div data-testid="ligne-plan" data-sorte={ligne.sorte} data-id={ligne.id} data-index={index} tabIndex={-1} className={`plan-ligne plan-ligne-${ligne.sorte}`} style={style}>
@@ -325,10 +353,10 @@ const Ligne = memo(function Ligne({ ligne, index, h, jour, libre, resume, surBar
           {ligne.nom}
         </h2>
         {libre !== undefined && (
-          // La jauge montre la part libre ; le nombre la dit.
+          // La jauge montre la part occupée ; le nombre dit ce qui reste.
           <span data-testid="metres-libres" className="plan-libres">
             <i aria-hidden="true">
-              <i style={{ width: `${String(Math.round((100 * libre.libreM) / libre.totalM))}%` }} />
+              <i style={{ width: `${String(100 - Math.round((100 * libre.libreM) / libre.totalM))}%` }} />
             </i>
             <span>
               <b>{METRES_ENTIERS.format(Math.floor(libre.libreM))} m</b> libres
@@ -905,7 +933,8 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const [repli3d, setRepli3d] = useState<string | null>(null);
   const defilement = useRef<HTMLDivElement>(null);
   const total = plan?.lignes.length ?? 0;
-  const [h] = useState(hauteurDeLigne);
+  const [h] = useState(hauteurDeLigneDuPlan);
+  const hauts = useMemo(() => hautsDesLignes(plan?.lignes ?? [], h), [plan, h]);
   const [listeRetards, setListeRetards] = useState(false);
   // T164 : le paysage de l'en-tête vient après le plan.
   const [decor, setDecor] = useState(false);
@@ -1030,7 +1059,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     const el = defilement.current;
     const m = mesure.current;
     const maj = (agrandirSeulement: boolean) => {
-      const f = fenetre(m, total, h);
+      const f = fenetre(m, hauts);
       const garde = el === null ? null : ligneGardee(el, f, total);
       setVue((v) =>
         v.garde === garde &&
@@ -1073,7 +1102,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       observateur?.disconnect();
       removeEventListener('resize', surFenetre);
     };
-  }, [total, h]);
+  }, [total, hauts]);
 
   // Nouvelle saison affichée : la semaine courante dans la vue, au tiers de la largeur. T11e :
   // écrire scrollLeft juste après le rendu forcerait la mise en page ; on l'écrit dans la
@@ -1473,10 +1502,10 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     const el = defilement.current;
     const zone = zonesPlan?.zones[index];
     if (el === null || zone === undefined) return;
-    el.scrollTop = zone.ligne * h;
+    el.scrollTop = hauts[zone.ligne] ?? 0;
     // Fin du plan : la zone ne peut pas monter tout en haut ; sa puce reste active là où le plan s'arrête.
     setTouchee({ zoneId: zone.id, haut: el.scrollTop });
-  }, [zonesPlan, h]);
+  }, [zonesPlan, hauts]);
 
   // T154 : le détail ouvert suit le plan relu (une correction à l'instant, une synchro), jamais une barre d'avant.
   // T160 : une culture se suit par son identifiant : déplacée sur une autre planche, son détail l'y suit.
@@ -1581,7 +1610,9 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   // Début du plan affiché : une ligne de plus dit que la suite arrive, et la hauteur du plan
   // complet est réservée (le défilement ne bute pas sur la fin du début).
   const suite = montre !== null && !montre.complet;
-  const hauteur = HAUTEUR_ENTETE + Math.max(total + (suite ? 1 : 0), montre?.totalLignes ?? 0) * h;
+  /** Hauteur des lignes lues ; les autres sont réservées à leur hauteur courante. */
+  const lues = hauts[total] ?? 0;
+  const hauteur = HAUTEUR_ENTETE + lues + Math.max((suite ? 1 : 0), (montre?.totalLignes ?? 0) - total) * h;
   // La 2D reste montée sous la 3D (défilement et lignes visibles intacts au retour).
   const en3d = vue3d.sorte === 'ouverte' && plan !== null;
   return (
@@ -1698,7 +1729,8 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
               key={place}
               ligne={ligne}
               index={index}
-              h={h}
+              haut={hauts[index] ?? 0}
+              h={(hauts[index + 1] ?? 0) - (hauts[index] ?? 0)}
               jour={jour}
               libre={ligne.sorte === 'zone' ? libres?.get(ligne.id) : undefined}
               resume={ligne.sorte === 'zone' ? resumes.get(ligne.id) : undefined}
@@ -1708,7 +1740,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
             />
           ))}
           {suite && (
-            <p className="plan-suite" style={{ transform: `translateY(${String(HAUTEUR_ENTETE + total * h)}px)` }}>
+            <p className="plan-suite" style={{ transform: `translateY(${String(HAUTEUR_ENTETE + lues)}px)` }}>
               Lecture des autres planches…
             </p>
           )}

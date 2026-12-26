@@ -112,6 +112,8 @@ export interface BarrePlan {
   readonly arracheeLe?: string;
   /** T157 : ce qui était prévu, quand le réel s'en écarte. */
   readonly prevu?: { readonly du: string; readonly au: string };
+  /** T164 : l'espèce seule, écrite quand le libellé entier ne tient pas dans la barre. */
+  readonly espece?: string;
   /** T164 : nom du dessin de la culture (public/cultures/, T172). */
   readonly dessin?: string;
   /** T164 : semis en pépinière prévu, en jours comme `debutJour`, avant la mise en place. */
@@ -561,6 +563,7 @@ interface Culture {
   readonly cleFamille: CleFamille;
   readonly plantee?: string;
   readonly dessin: string;
+  readonly espece?: string;
 }
 
 const COUVERTURE: Culture = { libelle: 'Couverture', famille: null, cleFamille: 'autre', dessin: 'pousse' };
@@ -587,7 +590,7 @@ function cultures(donnees: DonneesPlan, aujourdhui: string): (occupation: LigneL
     const familleId = espece === undefined ? null : texteOuNul(espece.famille_id);
     const ligneFamille = familleId === null ? undefined : familles.get(familleId);
     const famille = ligneFamille === undefined ? null : texte(ligneFamille.nom);
-    return { libelle: variete === undefined ? nomEspece : `${nomEspece} ${texte(variete.nom)}`, famille, cleFamille: cleFamille(famille), dessin: dessinDeCulture(nomEspece, famille), ...(texteOuNul(occupant?.date_plantation) === null ? {} : { plantee: libellePlantee(texte(occupant?.date_plantation), texteOuNul(occupant?.precision_date), aujourdhui) }) };
+    return { libelle: variete === undefined ? nomEspece : `${nomEspece} ${texte(variete.nom)}`, famille, cleFamille: cleFamille(famille), dessin: dessinDeCulture(nomEspece, famille), espece: nomEspece, ...(texteOuNul(occupant?.date_plantation) === null ? {} : { plantee: libellePlantee(texte(occupant?.date_plantation), texteOuNul(occupant?.precision_date), aujourdhui) }) };
   }
 
   function retenue(id: string, table: ReadonlyMap<string, LigneLocale>): Culture {
@@ -767,6 +770,7 @@ export function construirePlan(donnees: DonneesPlan, options: OptionsPlan): Plan
         debutJour,
         finJour,
         dessin: c.dessin,
+        ...(c.espece === undefined || c.espece === c.libelle ? {} : { espece: c.espece }),
         ...(semis !== null && Math.max(0, semis) < debutJour ? { semisJour: Math.max(0, semis) } : {}),
         ...(premiere !== null && premiere < finJour ? { recolteJour: Math.max(debutJour, premiere) } : {}),
         enConflit: enCause.has(o.id),
