@@ -51,6 +51,8 @@ let racine: Root;
 
 beforeAll(async () => {
   ecran = (await import(/* @vite-ignore */ CHEMIN_ECRAN)) as ModuleEcranAujourdhui;
+  // Le morceau de la saisie, chargé au tap : traduit d'avance, sinon le premier essai court après lui.
+  await import('./traitement/index.ts');
 });
 
 interface LigneEvenement {
@@ -378,5 +380,48 @@ describe('la saisie', () => {
     await traiterLaCultureFinie();
     const r = await repondre(porte, FERME, { outil: 'recolte_possible', args: { culture: 'batavia' } }, { aujourdhui: AUJOURDHUI, synchro: { aJour: true, le: null } });
     expect([r.phrase, ...r.detail].join(' | ').replace(/\s+/g, ' ')).toMatch(/A-03.*18\/07/);
+  });
+});
+
+/** Ce que dit la case « Cultures traitées » d'une culture : son nom, puis sa description. */
+const decrite = (c: HTMLInputElement): string => (c.getAttribute('aria-describedby') ?? '').split(' ').map((i) => texte(document.getElementById(i))).join(' ');
+
+describe('« Cultures traitées » : deux cultures de même nom ne se confondent pas', () => {
+  it('chaque case dit ses planches, et « Fin prévue le … » quand elle est passée', async () => {
+    const sid = id(0x110);
+    await serie({ sid, variete: 'Jumelle', planches: [17], miseEnPlace: '2026-03-01', debut: '2026-05-01', fin: '2026-06-07', plantee: '2026-03-01' });
+    const neuve = id(0x111);
+    await serie({ sid: neuve, variete: 'Jumelle bis', planches: [18], miseEnPlace: '2026-07-01', debut: '2026-09-01', fin: '2026-10-01', plantee: '2026-07-01' });
+    await base.execute('UPDATE serie SET variete_id = (SELECT variete_id FROM serie WHERE id = ?) WHERE id = ?', [sid, neuve]);
+    const d = await ouvrirTraitement();
+    await toucher(choix(d, SERIE.tomate));
+    await attendre(() => dialogueOuEchec('Traitement').querySelector('select') !== null, 'formulaire');
+    await attendre(() => dialogueOuEchec('Traitement').querySelectorAll('input[type="checkbox"][aria-label="Batavia Jumelle"]').length === 2, 'les deux Batavia');
+    const dites = [...dialogueOuEchec('Traitement').querySelectorAll<HTMLInputElement>('input[type="checkbox"][aria-label="Batavia Jumelle"]')].map((c) => [decrite(c), texte(c.closest('label'))]);
+    expect(dites.map(([x]) => x)).toEqual(['A-17 · Fin prévue le 7 juin', 'A-18']);
+    for (const [description, vu] of dites) expect(vu).toContain(description);
+  });
+});
+
+describe('arrachée le jour même : encore à traiter (le matin), et c’est dit', () => {
+  const arracher = async (sid: string, le: string, planche: string) => {
+    await evenement(sid, 'realise', le, [planche], { etape: 'arrachage', quantiteReelle: null });
+    await base.execute('UPDATE occupation SET reel_au = ? WHERE serie_id = ? AND emplacement_id = ?', [le, sid, planche]);
+  };
+
+  it('arrachée aujourd’hui : proposée, « Arrachée aujourd’hui » ; hier : absente', async () => {
+    await arracher(S.finie, AUJOURDHUI, PLANCHE(3));
+    expect((await culture(S.finie))?.mention).toBe('Arrachée aujourd’hui');
+    await arracher(SERIE.tomate, '2026-07-14', (await culture(SERIE.tomate))?.emplacements[0]?.id ?? '');
+    expect(await idsATraiter()).not.toContain(SERIE.tomate);
+    expect(texte(choix(await ouvrirTraitement(), S.finie))).toContain('Arrachée aujourd’hui');
+  });
+
+  it('une planche sur deux arrachée aujourd’hui : les deux, et laquelle', async () => {
+    const sid = id(0x112);
+    await serie({ sid, variete: 'Une sur deux', planches: [19, 20], miseEnPlace: '2026-05-01', debut: '2026-07-01', fin: '2026-08-01', plantee: '2026-05-01' });
+    await arracher(sid, AUJOURDHUI, PLANCHE(19));
+    expect(await planchesATraiter(sid)).toEqual([PLANCHE(19), PLANCHE(20)]);
+    expect((await culture(sid))?.mention).toBe('A-19 arrachée aujourd’hui');
   });
 });
