@@ -180,7 +180,6 @@
   min-height: 160px;
   overflow: auto;
   overscroll-behavior: contain;
-  container-type: inline-size;
   margin: 0 -4px;
   background: var(--couleur-fond);
   border-radius: 20px;
@@ -295,8 +294,8 @@
   content: '';
   position: sticky;
   left: 0;
-  flex: 0 0 100cqw;
-  margin-right: -100cqw;
+  flex: 0 0 var(--vue, calc(100vw - 20px));
+  margin-right: calc(-1 * var(--vue, calc(100vw - 20px)));
 }
 
 .plan-ligne-zone::before {
@@ -357,7 +356,7 @@
 .plan-etiquette-zone {
   flex: 0 0 auto;
   width: auto;
-  max-width: calc(100cqw - 150px);
+  max-width: calc(var(--vue, calc(100vw - 20px)) - 150px);
   margin: 0;
   padding: var(--carte, 0) 8px 0 14px;
   height: 100%;
@@ -382,7 +381,7 @@
 /* Mètres libres : collés au bord droit de la vue. */
 .plan-libres {
   position: sticky;
-  left: calc(100cqw - 150px);
+  left: calc(var(--vue, calc(100vw - 20px)) - 150px);
   z-index: 2;
   display: flex;
   align-items: center;
@@ -461,7 +460,7 @@
   position: sticky;
   left: 80px;
   display: block;
-  width: calc(100cqw - 92px);
+  width: calc(var(--vue, calc(100vw - 20px)) - 92px);
   height: calc(var(--ligne, 48px) - 8px);
   margin: calc(4px - var(--ligne, 48px)) 0 0 80px;
   padding: 0;
@@ -1554,9 +1553,9 @@
 
 /* T113 : au téléphone, la 3D prend l'écran : ni rangées de l'en-tête, ni actions du plan. */
 @media (max-width: 1023px) {
-  .plan:has(> .plan3d) > .plan-tete,
-  .plan:has(> .plan3d) > .plan-bas,
-  .plan:has(> .plan3d) > .plan-decor {
+  .plan-en-3d > .plan-tete,
+  .plan-en-3d > .plan-bas,
+  .plan-en-3d > .plan-decor {
     display: none;
   }
 }

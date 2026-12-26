@@ -955,6 +955,8 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const [decor, setDecor] = useState(false);
   /** T164 : la partie du plan à l'écran (px), au pas d'une semaine : les noms des barres y tiennent entiers. */
   const [bords, setBords] = useState<{ readonly de: number; readonly a: number }>({ de: 0, a: Number.MAX_SAFE_INTEGER });
+  /** Largeur (px) de la vue du plan, pour ce qui colle à son bord droit ; nulle tant qu'elle n'est pas mesurée. */
+  const [largeurVue, setLargeurVue] = useState(largeurConnue);
   const mesure = useRef<Mesure>({ haut: 0, hauteur: hauteurConnue, largeur: largeurConnue });
   // Fenêtre vide au premier rendu : l'effet ci-dessous la remplit aussitôt, avant la peinture.
   const [vue, setVue] = useState<EtatVue>(() => avecPlaces(new Map(), { debut: 0, fin: 0, premiere: 0 }, null));
@@ -1109,6 +1111,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       if (hauteur <= 0) return;
       m.hauteur = hauteurConnue = hauteur;
       m.largeur = largeurConnue = largeur;
+      setLargeurVue(largeur);
       maj(true);
       majBords();
     };
@@ -1643,7 +1646,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   // La 2D reste montée sous la 3D (défilement et lignes visibles intacts au retour).
   const en3d = vue3d.sorte === 'ouverte' && plan !== null;
   return (
-    <div className="plan">
+    <div className={en3d ? 'plan plan-en-3d' : 'plan'}>
       <div aria-hidden="true" className="plan-decor" data-decor={decor && !en3d ? 'oui' : undefined} />
       {!en3d && demarrage !== null && surOnglet !== undefined && <BandeauDemarrer etat={demarrage} fermeId={fermeId} surAller={allerA} />}
       {!en3d && sansPlanche && (
@@ -1731,7 +1734,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           ref={grille}
           tabIndex={-1}
           className="plan-grille"
-          style={{ width: largeur, height: hauteur, '--ligne': `${String(h)}px`, ...(semaineCourante === null ? {} : { '--repere': `${String(LARGEUR_ETIQUETTE + (semaineCourante + 0.5) * LARGEUR_SEMAINE - 1)}px` }) } as CSSProperties}
+          style={{ width: largeur, height: hauteur, '--ligne': `${String(h)}px`, ...(largeurVue > 0 ? { '--vue': `${String(largeurVue)}px` } : {}), ...(semaineCourante === null ? {} : { '--repere': `${String(LARGEUR_ETIQUETTE + (semaineCourante + 0.5) * LARGEUR_SEMAINE - 1)}px` }) } as CSSProperties}
           onPointerDown={surPointeurBas}
           onPointerMove={surPointeurBouge}
           onPointerUp={lacherAppui}
