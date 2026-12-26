@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 (nuit) — Une question quand la quantité étonne (T162)
+
+- **Fait** : au pavé comme à la voix, une virgule oubliée ou un zéro de trop pose « c’est bien ça ? » (jamais un refus) ; le délai avant récolte passe d’abord, dans le même écran.
+- **Décidé** : on demande quand la saisie fait dépasser 3 fois l’attendu, puis au-delà de 10 fois la plus grosse récolte ; les noms restent au singulier ; rendements d’itinéraires en désaccord : aucun rendement.
+- **Bloquant** : rien. Seuils à ajuster avec Théophane après usage ; à vérifier sur un vrai téléphone et à la vraie voix.
+
 ## 2026-12-26 (nuit) — Arrachages et « Jamais plantée » : finitions (T174)
 
 - **Fait** : un arrachage noté sans planche n'empêche plus de noter les autres, sa culture est nommée ; « Annuler ce geste » dit ce qui a changé entre-temps et garde le geste ; une culture retirée mais notée plantée par un collègue se signale dans Planches, avec « Rétablir la culture » ; aucun envoi ne dépasse 500 écritures, et un geste coupé se reprend ou s'annule ; la liste d'une zone s'ouvre en 0,17 s au lieu de 0,43 s sur la grande ferme.
