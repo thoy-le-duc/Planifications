@@ -101,7 +101,8 @@ describe('T178 : décisions, au téléphone', () => {
     if (cas.supprimable) return;
     expect(texte(alerte())).toContain('La récolte du 10/05/2020 n’aurait plus de culture');
     // Des issues qui marchent pour une vieille récolte : l'historique ne remonte pas si loin.
-    expect(texte(alerte())).toMatch(/« Arracher ».*« Culture pérenne »/);
+    expect(texte(alerte())).toMatch(/Si les plants ne sont plus là : .*« Arracher ».*Si c’était une autre culture : .*« Culture pérenne »/);
+    expect(alerte()?.textContent.split('\n'), 'une hypothèse par ligne').toHaveLength(3);
     expect(texte(alerte())).not.toContain('historique');
   });
 
@@ -229,7 +230,7 @@ describe('T178 : décisions, au téléphone', () => {
       await unTour();
       return texte(document.body);
     };
-    expect(await montrer()).toMatch(/récolte du 10\/05\/2019 n’aurait plus de culture\. Mettez une plantation au 10\/05\/2019 au plus tard.*« Culture pérenne »/);
+    expect(await montrer()).toMatch(/récolte du 10\/05\/2019 n’aurait plus de culture\. Si la date est fausse : choisissez le 10\/05\/2019 ou avant\. Si c’était une autre culture : .*« Culture pérenne »/);
     await planter(FRAISE, [PLANCHE.A], '2015-03-01');
     numero += 1;
     expect(await montrer()).toContain('La récolte du 10 mai 2019 restera notée pour Fraise.');
