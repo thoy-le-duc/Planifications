@@ -54,7 +54,7 @@ export interface CultureEnPlace {
   readonly varieteId: string | null;
   /** Famille botanique, pour le dessin d'une espèce qui n'en a pas (T172). */
   readonly famille: string | null;
-  /** T176 : « Fin prévue le 7 juin » (arrachage pas noté), sinon null. */
+  /** T176 : « Fin prévue le 7 juin » (arrachage pas noté), « Arrachée aujourd’hui », sinon null. */
   readonly mention: string | null;
   /** Récolte prévue, si le plan la donne. */
   readonly recolte: { readonly du: string; readonly au: string } | null;
@@ -103,7 +103,7 @@ const SQL_PLANTATIONS = `SELECT p.id AS cible, p.id AS plantation, e.nom AS espe
  * du même coup (`couvre` à 0) : une requête de plus lirait les occupations une seconde fois (0,3 s sur la grande
  * ferme). Paramètres : jour, ferme, jour, jour, jour, jour.
  */
-const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, coalesce(o.longueur_m, em.longueur_m) AS longueur, em.longueur_m AS planche, em.largeur_m AS largeur,
+const SQL_EMPLACEMENTS = `SELECT o.serie_id, o.plantation_id, em.id, em.code, coalesce(o.longueur_m, em.longueur_m) AS longueur, em.longueur_m AS planche, em.largeur_m AS largeur, o.reel_au,
     coalesce(${finOccupationSqlite('o')}, '9999-12-31') >= ? AS couvre
   FROM occupation o JOIN emplacement em ON em.id = o.emplacement_id
   WHERE o.ferme_id = ? AND o.supprime_le IS NULL AND em.supprime_le IS NULL
@@ -121,6 +121,8 @@ interface LigneEmplacement {
   readonly longueur: number | null;
   readonly planche: number | null;
   readonly largeur: number | null;
+  /** Arrachage noté, sinon null. */
+  readonly reel_au: string | null;
   /** 0 : la fin est passée. */
   readonly couvre: number;
 }
@@ -198,8 +200,19 @@ export async function lireCulturesEnPlace(porte: PorteDonnees, fermeId: string, 
     }
     return [...vus.values()].sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true }));
   };
+  /** Arrachée le `jour` même : gardée (on a pu traiter le matin), et c'est dit, avec les planches si ce n'est pas tout. */
+  const arracheeLeJour = (id: string, planches: readonly EmplacementTraite[]): string | null => {
+    const debout = new Set((parOccupant.get(id) ?? []).filter((e) => e.serie_id === id && e.reel_au !== jour).map((e) => e.id));
+    const faites = planches.filter((p) => !debout.has(p.id));
+    if (faites.length === 0) return null;
+    return faites.length === planches.length ? 'Arrachée aujourd’hui' : `${faites.map((p) => p.code).join(' · ')} ${faites.length > 1 ? 'arrachées' : 'arrachée'} aujourd’hui`;
+  };
   const cultures: CultureEnPlace[] = [
-    ...series.map((s) => ({ cible: { sorte: 'serie' as const, serieId: s.cible as Id<'Serie'> }, ...communDe(s), mention: restees.mentions.get(s.cible) ?? null, emplacements: de('serie_id', s.cible) })),
+    ...series.map((s) => {
+      const emplacements = de('serie_id', s.cible);
+      const mentions = [arracheeLeJour(s.cible, emplacements), restees.mentions.get(s.cible) ?? null].filter((m) => m !== null);
+      return { cible: { sorte: 'serie' as const, serieId: s.cible as Id<'Serie'> }, ...communDe(s), mention: mentions.length === 0 ? null : mentions.join(' · '), emplacements };
+    }),
     ...campagnes.map((c) => ({
       cible: { sorte: 'campagne' as const, campagneId: c.cible as Id<'Campagne'> },
       ...communDe(c),

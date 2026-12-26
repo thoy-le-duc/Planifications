@@ -390,13 +390,24 @@ function Formulaire({ culture: initiale, cultures, produits, etatCatalogue, surR
         <fieldset className="parc-champ-bloc" style={{ border: 0, margin: 0, padding: 0 }}>
           <legend className="parc-etiquette">Cultures traitées</legend>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {cultures.map((c) => (
-              <label key={c.cibleId} className="parc-bouton-secondaire" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                {/* La dernière culture cochée le reste : un traitement vise au moins une culture. */}
-                <input type="checkbox" checked={cochees.has(c.cibleId)} disabled={cochees.has(c.cibleId) && cochees.size === 1} style={{ width: 28, height: 28 }} onChange={() => { basculerCulture(c); }} />
-                {c.nom}
-              </label>
-            ))}
+            {cultures.map((c, k) => {
+              // Deux cultures de même nom : les planches et la fin les distinguent, à l'œil et au lecteur d'écran.
+              const description = [c.emplacements.map((e) => e.code).join(' · '), c.mention ?? ''].filter((x) => x !== '').join(' · ');
+              return (
+                <label key={c.cibleId} className="parc-bouton-secondaire" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textAlign: 'left' }}>
+                  {/* La dernière culture cochée le reste : un traitement vise au moins une culture. */}
+                  <input type="checkbox" aria-label={c.nom} aria-describedby={description === '' ? undefined : `${id}-culture-${String(k)}`} checked={cochees.has(c.cibleId)} disabled={cochees.has(c.cibleId) && cochees.size === 1} style={{ width: 28, height: 28, flex: 'none' }} onChange={() => { basculerCulture(c); }} />
+                  <span>
+                    {c.nom}
+                    {description !== '' && (
+                      <span id={`${id}-culture-${String(k)}`} className="parc-aide" style={{ display: 'block', margin: 0 }}>
+                        {description}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              );
+            })}
           </div>
         </fieldset>
       )}
