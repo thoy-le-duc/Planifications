@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 (nuit) — Filtres de la 3D : une image trop longue (T180, cause non établie)
+
+- **Fait** : quand la mesure des filtres ou de la semaine échoue, l'annotation de la CI porte maintenant le détail de chaque répétition (âge de la vue prête, tâches et images longues, compilations WebGL, ce que la vue annonce de neuf). Rien ne change dans l'appli.
+- **Décidé** : pas de correction au hasard. Non reproduit : 160 bascules sous charge (86 ms au pire), 80 processeur ralenti ×4 (145 ms au pire, médiane 65), deux cœurs ou un seul (57 et 44 ms). La première bascule est souvent la plus lente.
+- **Bloquant** : la cause des 267 et 231 ms reste inconnue ; le prochain rouge la donnera. Piste non prouvée : une attente de la carte graphique logicielle (une image de 240 à 300 ms sans script a été vue pendant l'ouverture).
+
 ## 2026-12-26 (nuit) — Arrachages et « Jamais plantée » : finitions (T174)
 
 - **Fait** : un arrachage noté sans planche n'empêche plus de noter les autres, sa culture est nommée ; « Annuler ce geste » dit ce qui a changé entre-temps et garde le geste ; une culture retirée mais notée plantée par un collègue se signale dans Planches, avec « Rétablir la culture » ; aucun envoi ne dépasse 500 écritures, et un geste coupé se reprend ou s'annule ; la liste d'une zone s'ouvre en 0,17 s au lieu de 0,43 s sur la grande ferme.
