@@ -1046,7 +1046,7 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
   if (cultures === undefined) problemes.push('cultures_en_lecture');
   else if (culture === null && !l.aCorriger.some((p) => PROBLEMES_CULTURE_OU_LIEU.has(p))) problemes.push('culture_introuvable');
   // T176 : la culture dite est finie depuis plus d'un an : pas proposée, et c'est dit.
-  if (culture === null && l.especeId !== null && cultures?.some((c) => correspond(d, c, l)) === false) {
+  if (problemes.includes('culture_introuvable') && l.especeId !== null) {
     const ancienne = d.phyto?.anciennes.get(jourLu(l.date, aujourdhui))?.find((f) => correspond(d, f, l));
     if (ancienne !== undefined) messages.push(`${ancienne.espece} : culture finie depuis plus d’un an, pas proposée. Notez son arrachage dans Planches.`);
   }

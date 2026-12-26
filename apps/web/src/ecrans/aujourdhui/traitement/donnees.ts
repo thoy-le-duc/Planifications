@@ -174,10 +174,15 @@ export interface FinieAncienne {
   readonly varieteId: string | null;
 }
 
-/** Les séries finies depuis plus d'un an sans arrachage noté, pas proposées : de quoi le dire. Aucun journal lu. */
+/**
+ * Les séries finies depuis plus d'un an sans arrachage noté, pas proposées : de quoi le dire. Seules celles que la
+ * règle dit encore en terre (`seriesEnTerre`) : ni restées en pépinière, ni notées arrachées.
+ */
 export async function lireFiniesAnciennes(porte: PorteDonnees, fermeId: string, jour: string): Promise<FinieAncienne[]> {
   const lignes = await porte.lire<{ serie: string; espece_id: string; espece: string; variete_id: string | null }>(SQL_FINIES_ANCIENNES, [fermeId, fermeId, jour, limiteFinie(jour)]);
-  return lignes.map((l) => ({ serieId: l.serie, especeId: l.espece_id, espece: l.espece, varieteId: l.variete_id }));
+  if (lignes.length === 0) return [];
+  const enTerre = new Set<string>(seriesEnTerre(await lireJourneeDeSeries(porte, fermeId, jour, lignes.map((l) => l.serie))).map((e) => e.s.id));
+  return lignes.filter((l) => enTerre.has(l.serie)).map((l) => ({ serieId: l.serie, especeId: l.espece_id, espece: l.espece, varieteId: l.variete_id }));
 }
 
 /** Ce que les cultures restées en terre ajoutent à la liste. */

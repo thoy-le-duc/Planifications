@@ -579,6 +579,10 @@ describe('toucher une carte avant la seconde lecture : aucune planche ne doit ma
     });
     await attendre(() => carteDe(DEUX) !== undefined, 'la liste');
   }
+  const requis = (e: Element | null | undefined): HTMLElement => {
+    if (!(e instanceof HTMLElement)) throw new Error('élément absent');
+    return e;
+  };
   const formulaire = () => conteneur.querySelector('select');
   const planche = (code: string) => [...conteneur.querySelectorAll('label')].find((l) => texte(l) === code)?.querySelector('input');
 
@@ -586,7 +590,7 @@ describe('toucher une carte avant la seconde lecture : aucune planche ne doit ma
     await deuxPlanches();
     const s = seconde();
     await saisie(s.lente);
-    const carte = carteDe(DEUX) as HTMLElement;
+    const carte = requis(carteDe(DEUX));
     await toucher(carte);
     expect(formulaire()).toBeNull();
     expect(carte.getAttribute('aria-busy')).toBe('true');
@@ -616,10 +620,10 @@ describe('toucher une carte avant la seconde lecture : aucune planche ne doit ma
     await saisie(s.lente);
     s.casser();
     await attendre(() => conteneur.querySelector('[role="alert"]') !== null, 'l’avis');
-    const liste_ = conteneur.querySelector('ul') as HTMLElement;
-    const avis = conteneur.querySelector('[role="alert"]') as HTMLElement;
+    const liste_ = requis(conteneur.querySelector('ul'));
+    const avis = requis(conteneur.querySelector('[role="alert"]'));
     expect(liste_.compareDocumentPosition(avis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await toucher(carteDe(DEUX) as HTMLElement);
+    await toucher(requis(carteDe(DEUX)));
     await attendre(() => formulaire() !== null, 'le formulaire');
     expect(texte(conteneur.querySelector('[role="alert"]'))).toContain('des planches peuvent manquer');
     expect(planche('A-13')).toBeUndefined();
