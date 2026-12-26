@@ -253,11 +253,13 @@
   color: var(--couleur-sur-orange);
 }
 
-/* Repère de la semaine courante (--repere), derrière les barres : chaque planche en dessine son morceau. */
+/* Repère de la semaine courante, sur toute la hauteur : un seul élément (un dégradé par ligne coûtait à la peinture). */
 .plan-repere {
   position: absolute;
   top: 40px;
   width: 2px;
+  z-index: 1;
+  background: color-mix(in srgb, var(--couleur-orange) 65%, transparent);
   pointer-events: none;
 }
 
@@ -267,9 +269,7 @@
   left: 0;
   width: 100%;
   height: var(--ligne, 48px);
-  background:
-    linear-gradient(color-mix(in srgb, var(--couleur-orange) 85%, transparent), color-mix(in srgb, var(--couleur-orange) 85%, transparent)) var(--repere, -9px) 0 / 2px 100% no-repeat,
-    var(--couleur-surface);
+  background: var(--couleur-surface);
   /* Ligne de terre sous la planche, dessinée dans la ligne : l'étiquette garde ses 48 px de cible. */
   box-shadow: inset 0 -2px 0 var(--couleur-trait);
   /* Chaque ligne se dessine seule : en ajouter une au défilement ne recalcule pas les autres. */
@@ -476,7 +476,8 @@
 /*
  * T164 — les barres qui poussent. La couleur dit la famille, le ton dit le moment (--ton-*, jetons) : prévu très pâle,
  * pousse clair, récolte plein. La forme (.barre-forme) : un dégradé à deux tons qui change à la première récolte (--r),
- * découpé en courbe montante. Prévu : contour en tirets (::before, masque) ; fait : bord plein et coche.
+ * au coin arrondi (un rectangle arrondi : le moins cher à peindre au défilement). Prévu : contour en tirets (::before,
+ * masque) ; fait : bord plein et coche.
  */
 .barre {
   position: absolute;
@@ -525,21 +526,11 @@
   --clair: color-mix(in srgb, var(--bande) var(--ton-pousse), var(--couleur-surface));
   position: absolute;
   inset: 0;
-  border-radius: 0 12px 0 0;
+  /* La pousse monte en arc jusqu'à la première récolte (--r), puis le plateau. */
+  border-radius: var(--r) 12px 0 0 / var(--depart) 12px 0 0;
   background:
     var(--dessin, none) var(--x, 0) 50% / var(--t, 0) var(--t, 0) no-repeat,
     linear-gradient(90deg, var(--clair) var(--r), var(--plein) var(--r));
-  clip-path: polygon(
-    0 var(--depart),
-    calc(var(--r) * 0.23) calc(var(--depart) * 0.87),
-    calc(var(--r) * 0.42) calc(var(--depart) * 0.62),
-    calc(var(--r) * 0.6) calc(var(--depart) * 0.33),
-    calc(var(--r) * 0.79) calc(var(--depart) * 0.1),
-    var(--r) 0,
-    100% 0,
-    100% 100%,
-    0 100%
-  );
   pointer-events: none;
 }
 
@@ -568,19 +559,13 @@
 }
 
 .barre-prevu .barre-forme::before {
-  --haut: repeating-linear-gradient(90deg, var(--couleur-ombre) 0 4px, transparent 4px 7px);
-  --cote: repeating-linear-gradient(180deg, var(--couleur-ombre) 0 4px, transparent 4px 7px);
-  --fin: 1.25px;
   content: '';
   position: absolute;
   inset: 0;
   background: var(--bande);
   mask:
     url(/decor/courbe.svg) left top / var(--r) 100% no-repeat,
-    var(--haut) right top / calc(100% - var(--r)) var(--fin) no-repeat,
-    var(--cote) right top / var(--fin) 100% no-repeat,
-    var(--cote) left bottom / var(--fin) 60% no-repeat,
-    var(--haut) left bottom / 100% var(--fin) no-repeat;
+    url(/decor/plateau.svg) right top / calc(100% - var(--r)) 100% no-repeat;
 }
 
 /* Dans une ligne partagée, la cible d'une barre ne déborde pas sur la bande voisine. */
@@ -594,12 +579,11 @@
   content: '';
   position: absolute;
   right: 100%;
-  bottom: 2px;
+  bottom: 3px;
   width: var(--p);
-  height: 8px;
-  background:
-    radial-gradient(circle 4px at 4px 4px, var(--bande) 0 4px, transparent 4.5px) left top / 8px 8px no-repeat,
-    repeating-linear-gradient(90deg, var(--bande) 0 5px, transparent 5px 9px) left center / 100% 3px no-repeat;
+  height: 5px;
+  border-bottom: 3px dashed var(--bande);
+  background: radial-gradient(circle 4px at 4px 4px, var(--bande) 0 4px, transparent 4.5px) left bottom / 8px 8px no-repeat;
   pointer-events: none;
 }
 

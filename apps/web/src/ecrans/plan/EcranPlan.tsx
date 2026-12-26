@@ -322,7 +322,7 @@ function Barre({ ligne, barre, marquee, voie, h, vueDe, vueA, surBarre }: { read
     '--r': `${String(Math.round(recolte))}px`,
     ...(semis > 0 ? { '--p': `${String(Math.round(semis))}px` } : {}),
   } as CSSProperties;
-  const forme = dessine ? ({ '--dessin': `url(/cultures/${barre.dessin ?? ''}.svg)`, '--x': `${String(Math.round(place))}px`, '--t': `${String(taille)}px` } as CSSProperties) : undefined;
+  const forme = dessine ? ({ '--dessin': `url(/cultures-plan/${barre.dessin ?? ''}.png)`, '--x': `${String(Math.round(place))}px`, '--t': `${String(taille)}px` } as CSSProperties) : undefined;
   const etat = barre.etat === 'reel' ? 'en place' : 'prévu';
   return (
     <button
@@ -1734,7 +1734,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
           ref={grille}
           tabIndex={-1}
           className="plan-grille"
-          style={{ width: largeur, height: hauteur, '--ligne': `${String(h)}px`, ...(largeurVue > 0 ? { '--vue': `${String(largeurVue)}px` } : {}), ...(semaineCourante === null ? {} : { '--repere': `${String(LARGEUR_ETIQUETTE + (semaineCourante + 0.5) * LARGEUR_SEMAINE - 1)}px` }) } as CSSProperties}
+          style={{ width: largeur, height: hauteur, '--ligne': `${String(h)}px`, ...(largeurVue > 0 ? { '--vue': `${String(largeurVue)}px` } : {}) } as CSSProperties}
           onPointerDown={surPointeurBas}
           onPointerMove={surPointeurBouge}
           onPointerUp={lacherAppui}

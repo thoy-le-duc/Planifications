@@ -472,7 +472,7 @@ export default defineConfig(({ mode }) => {
           // (T11) : PowerSync, son worker et son WASM (assets/sqlite/), la base s'ouvre hors ligne.
           // T172 : les dessins des cultures (public/cultures/), visibles hors ligne eux aussi.
           // T164 : les paysages de l'en-tête de Planches (public/decor/).
-          globPatterns: ['**/*.{js,wasm,css,html,woff2}', 'cultures/*.svg', 'decor/*.svg'],
+          globPatterns: ['**/*.{js,wasm,css,html,woff2}', 'cultures/*.svg', 'cultures-plan/*.png', 'decor/*.svg'],
           // Le WASM de SQLite pèse 2,2 Mo (0,8 Mo compressé) : au-delà de la limite par défaut (2 Mio).
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           // Pages de mesure et de diagnostic, et variantes de SQLite dont l'appli ne se sert pas,
