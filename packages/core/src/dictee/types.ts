@@ -126,6 +126,8 @@ export interface ActionProposee {
   readonly emplacementIds: readonly string[];
   /** 'AAAA-MM-JJ'. */
   readonly date: string;
+  /** T183b : le jour rendu par l'assistant, quand l'écran en a lu un autre dans la phrase. */
+  readonly jourRendu?: string;
   /** Dates à proposer quand la date est à préciser. */
   readonly datesPossibles?: readonly string[];
   readonly quantite: number | null;
@@ -156,6 +158,8 @@ export interface ActionProposee {
   readonly mots?: MotsDits;
   /** T143b, saisies ; T182, récolte : des planches, des rangs ou un groupe sont nommés ; une zone entière, sinon. */
   readonly planchesNommees?: true;
+  /** T183b, récolte : les numéros de planches et de rangs rendus par l'assistant, même quand on ne sait pas où ils sont. */
+  readonly numerosRendus?: readonly string[];
 }
 
 export interface EmplacementDictee {

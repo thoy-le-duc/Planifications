@@ -11,6 +11,7 @@ import { PHRASES_ARRACHAGE, reponsesFausses as fauxArrachages, TableArrachage } 
 import { DEMANDES, REPONSES } from './test/table-demandes.ts';
 import { alterees, lirePhrasesRelecteur, PHRASES_NEUVES, planchesArrachees } from './test/table-neuves.ts';
 import { PHRASES_RECOLTES, reponsesFausses as fauxRecoltes, TableRecoltes } from './test/table-recoltes.ts';
+import { PHRASES as PHRASES_SERIES, reponsesFausses as fauxSeries, aConfirmer, TableSeries } from './test/table-recoltes-series.ts';
 import { ecrit, preparerTableTerrain } from './test/table-terrain.ts';
 
 const sortie = process.env.COMPARER_SORTIE ?? '';
@@ -36,6 +37,9 @@ it.skipIf(sortie === '')('ce que chaque phrase écrit', async () => {
     const recoltes = await TableRecoltes.creer(champ);
     for (const p of PHRASES_RECOLTES) for (const [i, m] of [p.juste, ...fauxRecoltes(p, champ).map(([, x]) => x)].entries()) noter(`récoltes, ${champ}`, p.phrase, i === 0, recoltes.lire(p.phrase, m).ecrit, p.demande === undefined ? p.attendu : [], m);
   }
+  const series = await TableSeries.creer();
+  for (const p of PHRASES_SERIES) for (const [i, m] of [p.juste, ...[...fauxSeries(p), ...aConfirmer(p)].map(([, x]) => x)].entries()) noter('récoltes de séries', p.phrase, i === 0, series.lire(p.phrase, m).ecrit, p.attendu, m);
+  series.b.fermer();
   const terrain = await preparerTableTerrain();
   type Alteree = readonly (number | (Mots & { readonly de?: number; readonly plein?: Mots }))[];
   const relues = JSON.parse(readFileSync(join(import.meta.dirname, 'test', 'phrases-relecteur.json'), 'utf8')) as readonly { readonly phrase: string; readonly juste: readonly Mots[]; readonly attendu: readonly (readonly [string, string])[] | null; readonly alterees: readonly (readonly [string, Alteree])[] }[];

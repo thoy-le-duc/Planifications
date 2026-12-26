@@ -83,7 +83,7 @@ export function lireNombre(t: string): number {
 }
 
 const SIMPLE = String.raw`(?:\d+|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)`;
-const NOMBRE = String.raw`(?:${SIMPLE} (?:virgule|point) ${SIMPLE}|une?[ -]demie?|demie?|\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)`;
+export const NOMBRE = String.raw`(?:${SIMPLE} (?:virgule|point) ${SIMPLE}|une?[ -]demie?|demie?|\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?|${MOT_NOMBRE}(?:[ -]${MOT_NOMBRE})*)`;
 /** Ce qui se compte : « 2 kilos 5 planches », « 2 kilos 8 heures ». Le nombre qui précède n'est pas la suite de la quantité. */
 const COMPTE = String.raw`(?:planches?|rangs?|gouttieres?|passages?|fois|pieds?|plants?|tunnels?|serres?|cultures?|parcelles?|pulverisateurs?|buses?|cuves?|sacs?|sachets?|bidons?|doses?|personnes?|ouvriers?|metres?|jours?|semaines?|mois|heures?|h|minutes?|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)${FIN}`;
 /** Ce qui peut suivre « 2 kilos 5 » sans rien changer au nombre ; tout autre mot : on ne sait pas. */

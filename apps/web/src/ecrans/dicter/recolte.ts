@@ -30,9 +30,15 @@ export interface RecolteLigne {
   readonly cultureJetee: boolean;
   /** La phrase, lettre pour lettre, sans ce qui est dit pour une autre récolte ou un autre geste. */
   readonly texte: string;
+  /** T183b : chaque mot de la récolte a son sens. */
+  readonly comprise?: boolean;
+  /** T183b : où chercher la culture à choisir. */
+  readonly parmi?: readonly string[];
+  /** T183b : l'écart avec l'assistant, ou ce que la fiche demande. */
+  readonly annonce?: string;
 }
 
-const DU_LIEU: ReadonlySet<ProblemeDictee> = new Set<ProblemeDictee>(['zone_inconnue', 'zone_manquante', 'planche_inconnue', 'planche_ambigue', 'rangs_sans_planche', 'emplacement_manquant', 'rangs_est_ouest', 'planches_non_placees', 'trop_peu_de_planches', 'cote_ambigu', 'groupes_chevauches']);
+export const DU_LIEU: ReadonlySet<ProblemeDictee> = new Set<ProblemeDictee>(['zone_inconnue', 'zone_manquante', 'planche_inconnue', 'planche_ambigue', 'rangs_sans_planche', 'emplacement_manquant', 'rangs_est_ouest', 'planches_non_placees', 'trop_peu_de_planches', 'cote_ambigu', 'groupes_chevauches']);
 
 export function recolteDe(a: ActionProposee): RecolteLigne | null {
   if (a.type !== 'recolter') return null;
@@ -86,8 +92,9 @@ export function recoltables(d: DonneesDictee, l: Ligne, aujourdhui: string, arra
   const lieu = l.recolte?.lieu ?? 'planches';
   // Sans culture dite, « partout » ne dit rien.
   const partout = lieu === 'partout' || lieu === 'a_choisir';
-  const ids: ReadonlySet<string> | null = partout ? null : new Set(l.emplacementIds);
-  const perennesLues = partout && l.especeId === null ? [] : d.perennes?.get(jourLu(l.date, aujourdhui));
+  const parmi = lieu === 'a_choisir' ? l.recolte?.parmi : undefined;
+  const ids: ReadonlySet<string> | null = parmi !== undefined ? new Set(parmi) : partout ? null : new Set(l.emplacementIds);
+  const perennesLues = partout && parmi === undefined && l.especeId === null ? [] : d.perennes?.get(jourLu(l.date, aujourdhui));
   const surPerenne = l.emplacementIds.some((id) => (d.bib.occupationsPar.get(id) ?? []).some((o) => o.occupation.occupant.sorte === 'plantation'));
 
   // Un seul nom cherché pour toute la ferme : des milliers d'occupations.

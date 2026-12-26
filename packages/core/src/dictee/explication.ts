@@ -319,18 +319,19 @@ export class Lecture {
 
   /**
    * La phrase réduite à ce qui parle de `geste`, lettre pour lettre : chaque mot appartient à un seul geste, le reste est
-   * masqué. L'en-tête s'y ajoute, sauf `enTete` faux. Une observation garde aussi ce dont aucune ligne ne parle.
+   * masqué. L'en-tête s'y ajoute, sauf `enTete` faux. Une observation garde aussi ce dont aucune ligne ne parle ; `avecTus` :
+   * les autres gestes aussi.
    */
-  partieDe(geste: Geste, presents: ReadonlySet<Geste>, enTete = true): string {
+  partieDe(geste: Geste, presents: ReadonlySet<Geste>, enTete = true, avecTus = geste === 'observer'): string {
     const reperes = this.reperes();
-    if (!reperes.some((r) => r.geste !== geste && (geste !== 'observer' || presents.has(r.geste)))) return this.phrase;
+    if (!reperes.some((r) => r.geste !== geste && (!avecTus || presents.has(r.geste)))) return this.phrase;
     const fin = this.finEnTete();
     // L'en-tête s'arrête avec sa phrase : « Vendredi j'ai récolté… . J'ai traité… » ne date pas le traitement.
     const partage = enTete && reperes.some((r) => r.geste === geste && r.debut < this.finDePhrase());
     let texte = this.phrase;
     for (const m of this.mots) {
       const g = this.gesteA(m.debut);
-      const sien = m.debut < fin ? partage : g === null || g === geste || (geste === 'observer' && !presents.has(g));
+      const sien = m.debut < fin ? partage : g === null || g === geste || (avecTus && !presents.has(g));
       if (!sien) texte = texte.slice(0, m.debut) + 'ø'.repeat(m.fin - m.debut) + texte.slice(m.fin);
     }
     return texte;

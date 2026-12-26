@@ -13,6 +13,7 @@ export { cleNom, designes, motsDe } from './noms.ts';
 export { dateDictee, lundiApres } from './dates.ts';
 export { apparier, associerDoses, lieuxParProduit, partoutDit, type Mention, zoneEntendue, zonesEntendues } from './ecoute.ts';
 export { comprendreArrachage, enTeteSimple, type NomsArrachage, type ObjetArrache, type PhraseArrachage } from './arrachage-grammaire.ts';
+export { comprendreRecolte, enTeteRecolte, type NomsRecolte, type ObjetRecolte, type PhraseRecolte } from './recolte-grammaire.ts';
 export { dateDeLaPhrase, datesDites, type DateDePhrase } from './date-phrase.ts';
 export { gesteDuTravail, Lecture, lemme, racinesTravail, type Clause, type Geste, type Morceau, type NomDit } from './explication.ts';
 export { ditMotAMot, entendu, nomsNonRepris, partiesProduit, proches, rapprocherNom, type Rapprochement } from './rapprochement.ts';
@@ -416,5 +417,7 @@ export function verifierProposition(brut: unknown, ferme: FermeDictee, contexte:
     if (!aRepartir) ignorees.add(action);
     return action;
   });
-  return { ok: true, actions: repartirActions(proposees, ferme, ignorees), ...(lue.questions.length === 0 ? {} : { questions: lue.questions }), ...(lue.incompris ? { incompris: true } : {}) };
+  const numeros = lue.actions.map((a) => (a.type !== 'recolter' ? [] : [...(a.planches ?? []).map((p) => p.trim()).filter((p) => p !== ''), ...(a.rangs ?? []).map(String)]));
+  const actions = repartirActions(proposees, ferme, ignorees).map((a, i) => ((numeros[i] ?? []).length === 0 ? a : { ...a, numerosRendus: numeros[i] ?? [] }));
+  return { ok: true, actions, ...(lue.questions.length === 0 ? {} : { questions: lue.questions }), ...(lue.incompris ? { incompris: true } : {}) };
 }

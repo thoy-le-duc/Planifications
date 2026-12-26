@@ -694,7 +694,8 @@ function titreAChoisir(d: DonneesDictee, l: Ligne): { readonly titre?: string } 
 function recolter({ d, aujourdhui, quantites, dites: avant, arrachees }: ContexteAnalyse, l: Ligne, planches: readonly PlancheLue[]): Partie {
   const lues = recoltables(d, l, aujourdhui, arrachees);
   if (lues.enLecture) return { problemes: ['cultures_en_lecture'], ecritures: [] };
-  const perenne = lues.perennes.length > 0;
+  // T183b : une série à choisir se présente comme une pérenne.
+  const perenne = lues.perennes.length > 0 || (l.recolte?.lieu === 'a_choisir' && l.recolte.parmi !== undefined);
   if (planches.length === 0 && !perenne) return { problemes: [], ecritures: [] };
   const trouvees = [...lues.perennes, ...lues.series];
   const cibles = choixRecoltes(d, trouvees);
@@ -1039,7 +1040,7 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
     plantation: null,
     problemes: restants,
     alertes: uniques(partie.alertes ?? []),
-    messages: uniques([...(l.recolte === null || l.recolte.pasDit.length === 0 ? [] : [`L’assistant l’a ajouté, la phrase ne le dit pas : ${l.recolte.pasDit.join(' ; ')}. Pas retenu.`]), ...(partie.messages ?? []), ...(l.action.jourPasDit === true && l.date === l.action.date ? ['Jour pas dit dans la phrase : vérifiez-le.'] : []), ...nombreAutre(l), ...motsNonNotes(l), ...planchesNommees(ctx.d, l)]),
+    messages: uniques([...(l.recolte === null || l.recolte.pasDit.length === 0 ? [] : [`L’assistant l’a ajouté, la phrase ne le dit pas : ${l.recolte.pasDit.join(' ; ')}. Pas retenu.`]), ...(l.recolte?.annonce === undefined || l.recolte.annonce === '' ? [] : [l.recolte.annonce]), ...(partie.messages ?? []), ...(l.action.jourPasDit === true && l.date === l.action.date ? ['Jour pas dit dans la phrase : vérifiez-le.'] : []), ...nombreAutre(l), ...motsNonNotes(l), ...planchesNommees(ctx.d, l)]),
     semaineLibre: partie.semaineLibre ?? null,
     itineraires: partie.itineraires ?? [],
     itineraireId: partie.itineraireId ?? null,

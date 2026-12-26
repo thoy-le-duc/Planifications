@@ -15,7 +15,8 @@ import type { TraitementsDar } from '../aujourdhui/dar.ts';
 import type { Alerte, Choix, Ligne, ProblemeLigne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { cocherArrachages, estArrachage, gesteDe, preparerArrachages, tempsArrachage } from './arrachage.ts';
-import { entendreRecoltes, lieuRecolte } from './recolte.ts';
+import { lieuRecolte } from './recolte.ts';
+import { cocherRecoltes, entendreToutes } from './recolte-phrase.ts';
 import { ajouterTerrain, ecartsTerrain, lieuxTerrain, preparerTerrain, produitApport, travailNonPrevu, TRAVAUX_CONNUS } from './terrain.ts';
 
 /** « Au total » ou « pour chaque culture », par quantité partagée. */
@@ -223,13 +224,14 @@ export function dater(actions: readonly ActionProposee[], phrase: string, jourDi
   const lecture = lectureDe(phrase, actions);
   const presents = presentsDe(actions);
   const jour = jourDicte as DateCalendaire;
-  return deuxJours(lecture, presents, jour, joursDeChacune(phrase, lecture, presents, jour, actions, actions.map((a): ActionProposee => {
+  const datees = deuxJours(lecture, presents, jour, joursDeChacune(phrase, lecture, presents, jour, actions, actions.map((a): ActionProposee => {
     if (a.type === 'observer') return daterUne(a, jourObserve(phrase, lecture, presents, jour));
     const geste = gesteDe(a);
     const parts = partieDuGeste(lecture, geste, presents);
     const lu = jourDuGeste(phrase, parts, jour, geste, lecture);
     return estSaisie(a.type) ? daterUne(a, lu) : daterAuPlan(geste === 'arracher' ? tempsArrachage(a, parts.partie, jour) : a, datesDites(parts.propre).length > 0 ? parts.propre : parts.partie, phrase, lu, jour);
   })));
+  return datees.map((a, i) => (a.type !== 'recolter' || actions[i] === undefined || actions[i].date === a.date ? a : { ...a, jourRendu: actions[i].date }));
 }
 
 /** « Lundi ou lundi prochain » : deux jours dits pour le même geste ; lequel, cela se demande. */
@@ -618,7 +620,8 @@ export function preparerLignes(d: DonneesDictee, phrase: string, lignes: readonl
   const actions = lignes.map((l) => l.action);
   const lecture = lectureDe(phrase, actions);
   const presents = presentsDe(actions);
-  const ecoutees = preparerArrachages({ d, phrase, lecture, presents, aujourdhui, jourDicte, ici }, entendreRecoltes(d, phrase, lecture.partieDe('recolter', presents), lignes, aujourdhui, ici), nouvelleCle);
+  const contexteListe = { d, phrase, lecture, presents, aujourdhui, jourDicte, ici };
+  const ecoutees = preparerArrachages(contexteListe, entendreToutes(contexteListe, lignes, nouvelleCle), nouvelleCle);
   // Une série s'arrache par son travail prévu, jamais comme un travail en plus.
   const suivies = ecoutees.map((l) => (gesteDe(l.action) === 'fait' ? travailDate(d, phrase, lecture, partieDuGeste(lecture, 'fait', presents), l, jourDicte) : l));
   const faites = new Set<Geste>();
@@ -1342,7 +1345,7 @@ const oublies = (d: DonneesDictee, phrase: string, { arrivee, questions, aujourd
 
 /** « 3 kilos de fraises et 5 kilos de tomates » : à chaque récolte la quantité que la phrase met à côté. */
 function recoltesCroisees(d: DonneesDictee, phrase: string, lignes: readonly Ligne[]): readonly Ecart[] {
-  const recoltes = lignes.filter((l) => l.action.type === 'recolter' && l.quantite !== null && l.quantite === l.action.quantite);
+  const recoltes = lignes.filter((l) => l.action.type === 'recolter' && l.recolte?.comprise !== true && l.quantite !== null && l.quantite === l.action.quantite);
   if (recoltes.length < 2) return [];
   const lecture = new Lecture(phrase);
   const noms = recoltes.map((l) => {
@@ -1373,8 +1376,8 @@ function lignesMelees(d: DonneesDictee, phrase: string, lignes: readonly Ligne[]
   const nomsZones = [...d.bib.zones.values()];
   const ecarts: Ecart[] = [];
   for (const l of lignes) {
-    // Un arrachage est déjà prouvé, ou demandé (./arrachage.ts).
-    if (suiviDe(l) !== null || estArrachage(l)) continue;
+    // Un arrachage est déjà prouvé, ou demandé (./arrachage.ts) ; une récolte comprise aussi (./recolte-phrase.ts).
+    if (suiviDe(l) !== null || estArrachage(l) || l.recolte?.comprise === true) continue;
     const parts = partieDuGeste(lecture, l.action.type, presents);
     if (parts.propre === phrase) continue;
     const lieu = phraseLieu(d, parts);
@@ -1558,6 +1561,7 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
 
   const recolteDite = recoltesDites(phrase).find((x) => x.unite !== null);
   cocherArrachages({ d, lecture, presents }, toutes, recolteDite !== undefined);
+  cocherRecoltes(lecture, presents, toutes);
   // Une quantité récoltée, et rien n'est dit arraché.
   if (recolteDite !== undefined && lignes.some(estArrachage) && lecture.verbesDits(new Set(['arracher'])).length === 0) ajouter('arrachage', `« ${recolteDite.texte} » : la phrase dit une récolte, pas un arrachage. Retirez la ligne et redites-la.`);
   for (const e of [...recoltesCroisees(d, phrase, lignes), ...lignesMelees(d, phrase, lignes, contexte)]) ajouter(e.cle, e.texte, e.ajouts);
@@ -1581,6 +1585,7 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
     if (exclue !== true) mention('lieu', `planche:${String(numero)}`, [debut]);
     // Celles d'un arrachage sont prouvées, ou se touchent (./arrachage.ts).
     if (lecture.gesteA(debut) === 'arracher' && lignes.some(estArrachage)) continue;
+    if (lecture.gesteA(debut) === 'recolter' && lignes.some((l) => l.recolte?.comprise === true)) continue;
     const ou = `Planche ${String(numero)}${zone === null ? '' : ` de ${zone}`}`;
     if (exclue === true) {
       if (cochees.some((p) => estLa(p, numero, zone))) ajouter(`sauf:${zone ?? ''}:${String(numero)}`, `${ou} : dite « sauf », mais comptée. Décochez-la avec « Corriger ».`);
@@ -1611,8 +1616,8 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
   }
 
   for (const e of ecartsTerrain({ d, phrase, lecture, presents, lignes, toutes })) ajouter(e.cle, e.texte, e.ajouts);
-  // Un geste dit et oublié à côté d'un arrachage : comme dans une phrase sans saisie.
-  if (toutes.some(estArrachage)) for (const e of oublies(d, phrase, contexte)) ajouter(e.cle, e.texte, e.ajouts);
+  // Un geste dit et oublié à côté d'un arrachage ou d'une récolte de série : comme dans une phrase sans saisie.
+  if (toutes.some((l) => estArrachage(l) || (l.recolte?.relue === true && l.recolte.annonce !== undefined))) for (const e of oublies(d, phrase, contexte)) ajouter(e.cle, e.texte, e.ajouts);
 
   const retenus = new Set(traitees.map(({ montre }) => montre?.produitId));
   for (const { texte, debut } of lecture.reste()) ajouter(`mot:${String(debut)}:${texte}`, `Pas compris : « ${texte} ».`, pour(ajoutsPour(d, texte, enPlace, retenus), debut));
