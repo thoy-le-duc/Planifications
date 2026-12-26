@@ -425,3 +425,36 @@ describe('arrachée le jour même : encore à traiter (le matin), et c’est dit
     expect((await culture(sid))?.mention).toBe('A-19 arrachée aujourd’hui');
   });
 });
+
+describe('le journal : des années d’oublis ne ralentissent pas la saisie', () => {
+  it('fin passée depuis plus d’un an, arrachage jamais noté : toujours traitable, son journal n’est pas lu', async () => {
+    const sid = id(0x113);
+    await serie({ sid, variete: 'Oubliée', planches: [21], miseEnPlace: '2025-03-01', debut: '2025-05-01', fin: '2025-06-07', plantee: '2025-03-01' });
+    const demandes: string[] = [];
+    const espion: PorteDonnees = { ...porte, lire: <T,>(sql: string, p?: readonly unknown[]) => { if (sql.includes('FROM evenement')) demandes.push(JSON.stringify(p)); return porte.lire<T>(sql, p); } };
+    const c = (await lireCulturesEnPlace(espion, FERME, AUJOURDHUI)).find((x) => x.cibleId === sid);
+    expect(c?.mention).toBe('Fin prévue le 7 juin 2025');
+    expect(c?.emplacements.map((e) => e.id)).toEqual([PLANCHE(21)]);
+    expect(c?.cible).toEqual({ sorte: 'serie', serieId: sid });
+    expect(demandes.join()).toContain(S.finie);
+    expect(demandes.join()).not.toContain(sid);
+  });
+
+  it('ancienne mais arrachée, abandonnée ou supprimée : absente', async () => {
+    const commun = { miseEnPlace: '2025-03-01', debut: '2025-05-01', fin: '2025-06-07', plantee: '2025-03-01' };
+    await serie({ ...commun, sid: id(0x114), variete: 'Vieille arrachée', planches: [22], arrachee: '2025-07-01' });
+    await serie({ ...commun, sid: id(0x115), variete: 'Vieille abandonnée', planches: [23], statut: 'abandonnee' });
+    await serie({ ...commun, sid: id(0x116), variete: 'Vieille supprimée', planches: [24], supprimee: true });
+    const vus = await idsATraiter();
+    for (const n of [0x114, 0x115, 0x116]) expect(vus).not.toContain(id(n));
+  });
+
+  it('un arrachage annulé, puis rien : la culture revient', async () => {
+    await evenement(S.finie, 'realise', '2026-07-01', [PLANCHE(3)], { etape: 'arrachage', quantiteReelle: null });
+    expect(await idsATraiter()).not.toContain(S.finie);
+    const [note] = base.lireDirect<Record<string, string | number | null>>("SELECT * FROM evenement WHERE serie_id = ? AND detail LIKE '%arrachage%'", [S.finie]);
+    const annulation = { ...note, id: id(0x7f1), horodatage: '2026-07-02T07:00:00.000Z', remplace_sorte: 'annulation', remplace_evenement_id: note?.id ?? '' };
+    await inserer('evenement', annulation);
+    expect(await idsATraiter()).toContain(S.finie);
+  });
+});
