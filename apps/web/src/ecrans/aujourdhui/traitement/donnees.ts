@@ -19,8 +19,7 @@ import {
 } from '@planif/core';
 import type { PorteDonnees, SaisieEvenement } from '@planif/sync';
 import { chaineDe } from '@planif/sync/fait-unique';
-import { lireJourneeDeSeries } from '../calculs.ts';
-import { dateDeFin, seriesEnTerre } from '../en-place.ts';
+import { dateDeFin, lireJourneeDeSeries, seriesEnTerre } from '../calculs.ts';
 import { jourDuTelephone } from '../jour.ts';
 
 /**

@@ -959,6 +959,43 @@ export async function lireTacheCiblee(porte: PorteDonnees, fermeId: string, aujo
   return journee.taches.find((t) => t.cle === cle) ?? null;
 }
 
+/** T176 : « 7 juin », l'année en plus quand ce n'est pas celle de `jour`. */
+export const dateDeFin = (fin: string, jour: string): string => `${dateCourte(fin)}${fin.startsWith(jour.slice(0, 4)) ? '' : ` ${fin.slice(0, 4)}`}`;
+
+/** Une série encore en terre : ce que « Autre culture » et la saisie d'un traitement (T176) en disent. */
+export interface SerieEnTerre {
+  readonly s: SerieSemainier;
+  readonly r: Partial<Record<EtapeSerie, DateCalendaire>> | undefined;
+  /** Ses planches qui restent. */
+  readonly culture: CultureRecoltee;
+  /** Sa fin de récolte si elle est passée, sinon null. */
+  readonly finPassee: string | null;
+}
+
+/**
+ * LA règle « encore en terre » : en terre et pas arrachée ; plantation pas notée, dès que sa date
+ * prévue est arrivée (au champ on récolte souvent sans avoir tout noté) ; ni abandonnée, ni
+ * terminée, ni supprimée. `journee` doit avoir été calculée ici (`calculerJournee`).
+ */
+export function seriesEnTerre(journee: Journee): SerieEnTerre[] {
+  const base = basesEnPlace.get(journee);
+  if (base === undefined) return [];
+  const { socle, realises } = base;
+  const J = socle.jour;
+  const liste: SerieEnTerre[] = [];
+  for (const s of socle.actives) {
+    const r = realises.series.get(s.id);
+    const culture = socle.cultures.get(s.id);
+    if (culture === undefined || r?.finRecolte !== undefined) continue;
+    const notee = r?.miseEnPlace !== undefined || r?.debutRecolte !== undefined;
+    // Règle 3 : semée en pépinière et pas notée plantée, elle y est encore, même la date passée.
+    if (!notee && (r?.semisPepiniere !== undefined || s.datesPrevues.miseEnPlace > J)) continue;
+    const { fin } = periodeRecolte(s, r);
+    liste.push({ s, r, culture: surLesPlanchesRestantes(realises, culture), finPassee: fin < J ? fin : null });
+  }
+  return liste;
+}
+
 /**
  * T176 : la journée réduite à ces séries, pour savoir lesquelles sont encore en terre au `jour`
  * (`seriesEnTerre`). Même calcul que la journée ; seul LEUR journal est lu, jamais tout le journal.
