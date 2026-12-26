@@ -32,7 +32,7 @@ import {
   type PlancheLue,
 } from '../serie/calculs.ts';
 import type { TraitementsDar } from '../aujourdhui/dar.ts';
-import { conflitsPlantation, lieuPlantation, nonPlacees, phraseNonPlacees, plantationAEcrire, type PlantationAEcrire } from '../plantation/calculs.ts';
+import { comptePlanches, conflitsPlantation, lieuPlantation, nonPlacees, phraseNonPlacees, plantationAEcrire, type PlantationAEcrire } from '../plantation/calculs.ts';
 import type { PlancheAPlanter, PlantationEnTerre } from '../plantation/donnees.ts';
 import type { DemandeArrachage } from '../plantation/ecritures.ts';
 import { densiteManquante, manquantsEnClair, plantsANoter, plantsEnClair, type DensiteSaisie, type RemplissageCalcule } from '../serie/remplissage.ts';
@@ -40,6 +40,7 @@ import type { TexteDensite } from '../serie/ApercuRemplissage.tsx';
 import type { SerieAEcrire } from '../serie/ecritures.ts';
 import type { DonneesDictee, SerieAuPlan } from './lecture.ts';
 import { analyserTraitement, avecTraitementsDictes, dosesDe, recoltePermise, traitementDe, type AnalyseTraitement, type DoseLue, type Repartitions, type TraitementLigne, type TraitementMontre } from './traitement.ts';
+import { estArrachage } from './arrachage.ts';
 import { convient, especePerenne, memeEspece, porteusesDe, recoltables, recolteDe, type PlancheArrachee, type Recoltable, type RecolteLigne } from './recolte.ts';
 import { analyserTerrain, detailTravail, libelleTache, ressemble, terrainDe, TRAVAUX_CONNUS, type TerrainLigne, type TerrainMontre } from './terrain.ts';
 import type { SaisieEvenement } from '@planif/sync';
@@ -268,6 +269,8 @@ export interface Analyse {
   readonly plantation: string | null;
   readonly problemes: readonly ProblemeLigne[];
   readonly alertes: readonly Alerte[];
+  /** T183 : toute une culture s'arrache : « Toute la plantation : 8 rangs. », en évidence avant « Valider ». */
+  readonly annonce?: string | undefined;
   /** Ce que les alertes disent, une phrase chacune. */
   readonly messages: readonly string[];
   /** Conflit de place : lundi de la première semaine libre ; jamais choisi à la place de l'utilisateur. */
@@ -420,6 +423,7 @@ interface Partie {
   readonly problemes: readonly ProblemeLigne[];
   readonly alertes?: readonly Alerte[];
   readonly messages?: readonly string[];
+  readonly annonce?: string | undefined;
   readonly semaineLibre?: string | null;
   readonly itineraires?: readonly ItineraireLu[];
   readonly itineraireId?: string | null;
@@ -765,6 +769,11 @@ function travailFait({ d }: ContexteAnalyse, l: Ligne, planches: readonly Planch
     // Rien de prévu là : un travail connu se choisit, et se note en plus.
     const connu = noms.length === 0 && l.cible !== null ? detailTravail(l.cible) : null;
     if (connu !== null && planches.length > 0) return { titre: capitale(l.cible ?? ''), cibles: TRAVAUX_CONNUS.map((x) => ({ cle: x, libelle: capitale(x) })), problemes: [], messages: ['Pas prévu au plan : noté en plus.'], ecritures: [{ sorte: 'terrain', saisie: { type: 'intervention', date: l.date as DateCalendaire, source: 'voix', culture: null, emplacementIds: planches.map((p) => p.emplacement.id), note: null, photos: [], remplaceEvenement: null, detail: connu } }] };
+    // T183 : un arrachage que le plan ne prévoit pas encore ne devient pas un autre travail ; il se note dans Planches.
+    if (estArrachage(l) && planches.length > 0) {
+      const culture = choixCulture(d, l);
+      return { titre: culture === null ? titre : `${titre} : ${libelleCulture(culture)}`, problemes: ['travail_introuvable'], messages: ['Le plan ne prévoit pas encore cet arrachage : notez-le dans Planches (la planche, puis « Arraché ? »), et retirez cette ligne.'], ecritures: [] };
+    }
     return { titre, cibles: noms.length === 0 ? TRAVAUX_CONNUS.map((x) => ({ cle: x, libelle: capitale(x) })) : cibles, problemes: planches.length === 0 ? [] : ['travail_introuvable'], messages: planches.length > 0 && noms.length === 0 ? ['Aucun travail prévu sur ces planches cette semaine.'] : [], ecritures: [] };
   }
   // T157 : un arrachage ne vaut que pour les planches dites ; les autres restent en place, et à arracher.
@@ -772,9 +781,12 @@ function travailFait({ d }: ContexteAnalyse, l: Ligne, planches: readonly Planch
   const entieres = taches.filter((t) => libelleTache(t) === choisi);
   const retenues = entieres.map(partiel);
   const restent = uniques(entieres.filter((t) => t.tache.etape === 'arrachage').flatMap((t) => t.culture.emplacements).filter((e) => !dites.has(e.id)).map((e) => e.code));
+  const arrachees = retenues.filter((t) => t.tache.etape === 'arrachage');
   const ailleurs = uniques(retenues.flatMap((t) => t.culture.emplacements).filter((e) => !dites.has(e.id)).map((e) => e.code));
   return {
     titre: `${titre} : ${uniques(retenues.map((t) => nomCulture(t.culture))).join(', ')}`,
+    // T183 : comme une pérenne.
+    annonce: restent.length > 0 || arrachees.length === 0 ? undefined : `Toute la culture : ${comptePlanches(planches.filter((p) => arrachees.some((t) => t.culture.emplacements.some((e) => e.id === p.id))))}.`,
     cibles: proches.length === 1 ? [] : cibles,
     problemes: [],
     messages: [
@@ -863,11 +875,14 @@ function analyserArrachage({ d, aujourdhui }: ContexteAnalyse, l: Ligne): Analys
   }
   const siennes = (x: PlantationEnTerre, parmi: readonly PlancheAPlanter[]) => parmi.filter((p) => p.enTerre.some((y) => y.plantationId === x.plantationId));
   const messages: string[] = [...nombreAutre(l), ...planchesNommees(d, l)];
+  // T183 : arracher tout se voit avant « Valider », avec son compte.
+  const entieres = touchees.length > 0 && touchees.every((x) => siennes(x, planches).length === siennes(x, d.plantables.planches).length);
+  const annonce = !entieres ? undefined : `${touchees.length > 1 ? `Toutes les ${String(touchees.length)} plantations` : 'Toute la plantation'} : ${comptePlanches(planches)}.`;
   for (const x of touchees) {
     const ici = siennes(x, planches);
     const reste = siennes(x, d.plantables.planches).length - ici.length;
     const nom = capitale(libellePlantee(x.datePlantation, x.precisionDate));
-    messages.push(`${nom} : ${ici.map((p) => p.code).join(', ')}${reste === 0 ? ', toute la plantation.' : ` ; ${reste === 1 ? 'une autre reste' : `${String(reste)} autres restent`} en place.`}`);
+    messages.push(entieres && touchees.length === 1 ? `${nom}.` : `${nom} : ${ici.map((p) => p.code).join(', ')}${reste === 0 ? (entieres ? '.' : ', toute cette plantation.') : ` ; ${reste === 1 ? 'une autre reste' : `${String(reste)} autres restent`} en place.`}`);
     if (reste > 0 && x.nombrePlants !== null) messages.push(`Ses ${String(x.nombrePlants)} plants notés restent sur ce qui est en place : corrigez ce nombre dans Planches.`);
   }
   if (l.quantite !== null) messages.push(`Quantité dite (${String(l.quantite)}) : elle ne se note pas avec un arrachage.`);
@@ -882,6 +897,7 @@ function analyserArrachage({ d, aujourdhui }: ContexteAnalyse, l: Ligne): Analys
     plantation: null,
     problemes: restants,
     alertes: [],
+    annonce,
     messages,
     semaineLibre: null,
     itineraires: [],
@@ -1008,6 +1024,7 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
     plantation: null,
     problemes: restants,
     alertes: uniques(partie.alertes ?? []),
+    annonce: partie.annonce,
     messages: uniques([...(l.recolte === null || l.recolte.pasDit.length === 0 ? [] : [`L’assistant l’a ajouté, la phrase ne le dit pas : ${l.recolte.pasDit.join(' ; ')}. Pas retenu.`]), ...(partie.messages ?? []), ...(l.action.jourPasDit === true && l.date === l.action.date ? ['Jour pas dit dans la phrase : vérifiez-le.'] : []), ...nombreAutre(l), ...motsNonNotes(l), ...planchesNommees(ctx.d, l)]),
     semaineLibre: partie.semaineLibre ?? null,
     itineraires: partie.itineraires ?? [],

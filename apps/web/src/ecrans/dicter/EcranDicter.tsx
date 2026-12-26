@@ -388,7 +388,7 @@ export function EcranDicter({ porte, fermeId, utilisateurId, envoyer, ici = null
     [proposition],
   );
   const ecarts = useMemo(
-    () => (proposition === null ? [] : ecartsDe(proposition.donnees, proposition.phrase.texte, proposition.lignes, analyses.map((a) => a.traitement), { arrivee: proposition.arrivee, questions: reponses?.questions.flatMap((q) => Object.values(q.args)) ?? [], aujourdhui: proposition.jour, jourDicte: proposition.phrase.jour, ici: proposition.phrase.ici !== null }).filter((e) => !proposition.verifies.has(e.cle))),
+    () => (proposition === null ? [] : ecartsDe(proposition.donnees, proposition.phrase.texte, proposition.lignes, analyses.map((a) => a.traitement), { arrivee: proposition.arrivee, questions: reponses?.questions.flatMap((q) => Object.values(q.args)) ?? [], aujourdhui: proposition.jour, jourDicte: proposition.phrase.jour, ici: proposition.phrase.ici !== null, lieuIci: proposition.phrase.ici?.id ?? null }).filter((e) => !proposition.verifies.has(e.cle))),
     [proposition, analyses, reponses],
   );
   const gestesDe = (l: Ligne) => ({

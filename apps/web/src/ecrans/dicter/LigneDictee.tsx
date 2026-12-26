@@ -431,6 +431,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
         <Codes texte={analyse.lieu} />
       </span>
       <span className="dicter-quand">{analyse.quand}</span>
+      {analyse.annonce !== undefined && <strong className="dicter-annonce">{analyse.annonce}</strong>}
       {analyse.problemes.map((p) => (
         <p key={p} className="dicter-probleme">
           {(type === 'traiter' || type === 'observer') && p === 'culture_introuvable' ? type === 'traiter' ? 'Pas trouvée en place ce jour-là : choisissez la culture traitée.' : 'Pas trouvée en place là ce jour-là : choisissez la culture, ou « Sans préciser ».' : texteProbleme(p, { ...dit, produit: ligne.action.mots?.produit ?? null, vanne: ligne.terrain?.lu.vanne ?? null }, type)}
