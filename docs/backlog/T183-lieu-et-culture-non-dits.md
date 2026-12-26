@@ -13,6 +13,14 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 
 **Dépend de** : T182. **Critique** : écrit une récolte (stock, délai avant récolte). **Périmètre** : `apps/web/src/ecrans/dicter/`, `packages/core/src/dictee/`.
 
+## Découpage (chef d'équipe, 26 décembre)
+
+- **T183, cette livraison : l'arrachage** (règles 1, 3 et 4 appliquées à arracher, et `PLAFOND_ARRACHAGES` à 0). C'est l'erreur la plus grave : une plantation entière en un tap.
+- **T183b, juste après : la récolte des séries**, planter, semer, et le reste de la liste.
+- Règle 2, tranchée : une seule culture possible, elle est prise et montrée ; plusieurs, l'appli demande.
+- **Toute la plantation** : arracher tous les rangs demande que la phrase le dise (« arraché les asperges », « toutes », « tout »), et l'écran l'annonce en toutes lettres avec le nombre de rangs, avant « Valider ».
+- **Preuve demandée à la relecture** : la comparaison systématique avec `main` faite pour T182, sans aucune phrase « pire » qui écrit faux.
+
 ## Règles
 
 1. La récolte d'une série suit les règles de T182 (`recolte.ts`) : culture, variété, quantité, unité, zone et planches ne sont gardées que si la phrase les dit ; chaque mot est expliqué ou bloque.
