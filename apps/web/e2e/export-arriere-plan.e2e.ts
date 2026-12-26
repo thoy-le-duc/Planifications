@@ -73,28 +73,63 @@ async function rangerSession(page: Page, utilisateurId: string): Promise<void> {
   );
 }
 
-/** Sonde des tâches longues, posée une fois pour toute la page (survit aux changements d'onglet de l'appli). */
+/**
+ * Sonde des tâches longues, posée une fois pour toute la page (survit aux changements d'onglet de l'appli).
+ * T186 : pour chacune, de quoi dire d'où elle vient quand elle dépasse la limite : quand (depuis le tap), à quel
+ * avancement de l'export, et ce que « Long Animation Frames » attribue (scripts, rendu). Un temps que ni les
+ * scripts ni le rendu n'expliquent est le plus souvent un ramasse-miettes, ou la machine.
+ */
 async function poserSondeTaches(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const w = window as unknown as { __taches?: number[]; __obs?: PerformanceObserver };
+    interface Image {
+      readonly startTime: number;
+      readonly duration: number;
+      readonly renderStart: number;
+      readonly scripts: readonly { readonly invoker: string; readonly sourceURL: string; readonly sourceFunctionName: string; readonly duration: number }[];
+    }
+    const w = window as unknown as { __taches?: number[]; __details?: string[]; __tap?: number; __obs?: PerformanceObserver; __images?: PerformanceObserver };
     w.__obs?.disconnect();
+    w.__images?.disconnect();
     const taches: number[] = [];
+    const details: string[] = [];
+    delete w.__tap;
+    addEventListener('click', () => (w.__tap ??= performance.now()), { capture: true, once: true });
+    const depuisTap = (t: number) => (w.__tap === undefined ? 'avant le tap' : `à ${(t - w.__tap).toFixed(0)} ms du tap`);
+    const avancement = () => {
+      const p = document.querySelector('progress');
+      return p === null ? 'sans barre' : `barre à ${((100 * p.value) / p.max).toFixed(0)} %`;
+    };
     const obs = new PerformanceObserver((liste) => {
-      for (const e of liste.getEntries()) taches.push(e.duration);
+      for (const e of liste.getEntries()) {
+        taches.push(e.duration);
+        details.push(`tâche de ${e.duration.toFixed(0)} ms ${depuisTap(e.startTime)}, ${avancement()}`);
+      }
     });
     obs.observe({ type: 'longtask', buffered: false });
+    const images = new PerformanceObserver((liste) => {
+      for (const e of liste.getEntries() as unknown as Image[]) {
+        const scripts = e.scripts.map((s) => `${s.sourceFunctionName === '' ? s.invoker : s.sourceFunctionName} (${s.sourceURL.split('/').at(-1) ?? ''}) ${s.duration.toFixed(0)} ms`);
+        const rendu = e.renderStart > 0 ? e.startTime + e.duration - e.renderStart : 0;
+        details.push(`image de ${e.duration.toFixed(0)} ms ${depuisTap(e.startTime)} : rendu ${rendu.toFixed(0)} ms, scripts ${scripts.join(', ') || 'aucun'}`);
+      }
+    });
+    if (PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')) images.observe({ type: 'long-animation-frame', buffered: false });
     w.__taches = taches;
+    w.__details = details;
     w.__obs = obs;
+    w.__images = images;
   });
 }
 
-/** Tâches longues vues depuis la dernière lecture (la liste est vidée). */
-async function lireTaches(page: Page): Promise<number[]> {
+/** Tâches longues vues depuis la dernière lecture (la liste est vidée), et ce qu'on en sait. */
+async function lireTaches(page: Page): Promise<{ readonly durees: number[]; readonly detail: string }> {
   return page.evaluate(() => {
-    const w = window as unknown as { __taches?: number[] };
-    const vues = [...(w.__taches ?? [])];
+    const w = window as unknown as { __taches?: number[]; __details?: string[] };
+    const durees = [...(w.__taches ?? [])];
+    const detail = (w.__details ?? []).join(' ; ');
     if (w.__taches !== undefined) w.__taches.length = 0;
-    return vues;
+    if (w.__details !== undefined) w.__details.length = 0;
+    return { durees, detail };
   });
 }
 
@@ -158,9 +193,9 @@ test('l’export continue en arrière-plan : changer d’onglet donne la même a
     attente.catch(() => undefined);
     await boutonExporter(page).click();
     const d = await attente;
-    const taches = await lireTaches(page);
+    const { durees: taches, detail } = await lireTaches(page);
     console.log(`référence : ${String(taches.length)} tâches longues, pire ${Math.max(0, ...taches).toFixed(0)} ms (limite ${String(TACHE_MAX_MS)} ms)`);
-    expect(Math.max(0, ...taches), 'tâche longue pendant l’export de référence').toBeLessThanOrEqual(TACHE_MAX_MS);
+    expect(Math.max(0, ...taches), `tâche longue pendant l’export de référence : ${detail}`).toBeLessThanOrEqual(TACHE_MAX_MS);
     reference = await lireArchive(d);
     await expect(boutonExporter(page)).toBeEnabled();
   });
@@ -191,9 +226,9 @@ test('l’export continue en arrière-plan : changer d’onglet donne la même a
 
     const d = await attente;
     const duree = Date.now() - debut;
-    const taches = await lireTaches(page);
+    const { durees: taches, detail } = await lireTaches(page);
     console.log(`export avec détour : ${String(duree)} ms (borne ${String(DUREE_MAX_MS)} ms), ${String(taches.length)} tâches longues, pire ${Math.max(0, ...taches).toFixed(0)} ms (limite ${String(TACHE_MAX_MS)} ms)`);
-    expect(Math.max(0, ...taches), 'tâche longue pendant l’export avec changement d’onglet').toBeLessThanOrEqual(TACHE_MAX_MS);
+    expect(Math.max(0, ...taches), `tâche longue pendant l’export avec changement d’onglet : ${detail}`).toBeLessThanOrEqual(TACHE_MAX_MS);
     expect(duree, 'durée tap → téléchargement').toBeLessThan(DUREE_MAX_MS);
     await expect(bandeau(page)).toHaveCount(0);
     await expect(boutonExporter(page)).toBeEnabled();
