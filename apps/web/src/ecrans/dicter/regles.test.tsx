@@ -87,7 +87,7 @@ const action = (p: Partial<ActionProposee>): ActionProposee => ({
   ...p,
 });
 
-async function proposer(actions: readonly ActionProposee[], jour = JOUR): Promise<void> {
+async function proposer(actions: readonly ActionProposee[], jour = JOUR, phrase = 'ma phrase'): Promise<void> {
   const memoire = new Map([[CLE_ACCORD, '1']]);
   await act(async () => {
     racine.render(
@@ -106,7 +106,7 @@ async function proposer(actions: readonly ActionProposee[], jour = JOUR): Promis
   await unTour();
   const champ = conteneur.querySelector('textarea');
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(champ, 'ma phrase');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(champ, phrase);
     champ?.dispatchEvent(new Event('input', { bubbles: true }));
     await Promise.resolve();
   });
@@ -197,7 +197,7 @@ describe('T105 : redire une partie de ce qui est planté', () => {
 describe('T105 : une correction commencée reste ouverte', () => {
   it('la quantité se tape chiffre après chiffre, les planches se cochent l’une après l’autre, « Terminé » referme', async () => {
     await ajouterSerieE1();
-    await proposer([action({ type: 'recolter', varieteId: null, emplacementIds: [D.planches[0]], quantite: null, unite: 'kg', problemes: ['quantite_manquante'] })]);
+    await proposer([action({ type: 'recolter', varieteId: null, emplacementIds: [D.planches[0]], quantite: null, unite: 'kg', problemes: ['quantite_manquante'] })], JOUR, 'récolté des tomates en E1 planche 1');
     for (const valeur of ['1', '12', '12,5']) {
       const champ = [...ligne().querySelectorAll('input')].find((c) => nomAccessible(c) === 'Quantité');
       if (champ === undefined) throw new Error('champ « Quantité » fermé en cours de saisie');

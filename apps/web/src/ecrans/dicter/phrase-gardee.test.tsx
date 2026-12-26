@@ -18,7 +18,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** « 10 kilos », « 5 kilos » : une récolte de laitue par quantité dite. */
+/** « 10 kilos de batavia », « 5 kilos » : une récolte par quantité dite. */
 const recoltes = (phrase: string) => ({
   ok: true as const,
   actions: [...phrase.matchAll(/(\d+) kilos/g)].map((m) => action({ type: 'recolter', especeId: ESPECE.batavia, varieteId: null, emplacementIds: [EMPLACEMENT.t2p02], date: RECOLTE, quantite: Number(m[1]), unite: 'kg' })),
@@ -70,11 +70,11 @@ describe('T105 : deux dictées au micro sans réseau', () => {
   });
 
   it('10 kg puis 5 kg : 15 kg, pas 25 ; le champ se vide dès que la phrase est gardée', async () => {
-    await parler('récolté 10 kilos');
+    await parler('récolté 10 kilos de batavia');
     await b.envoyer();
     expect(b.phrase()).toBe('');
-    expect(gardees().join()).toContain('récolté 10 kilos');
-    await parler('récolté 5 kilos');
+    expect(gardees().join()).toContain('récolté 10 kilos de batavia');
+    await parler('récolté 5 kilos de batavia');
     await b.envoyer();
     expect(gardees()).toHaveLength(2);
     await reseauRevenu();
@@ -88,20 +88,20 @@ describe('T105 : deux dictées au micro sans réseau', () => {
   });
 
   it('deux phrases identiques font deux récoltes ; redite le lendemain, elle est du lendemain', async () => {
-    await parler('récolté 10 kilos');
+    await parler('récolté 10 kilos de batavia');
     await b.envoyer();
     b.jour = '2027-05-26';
-    await parler('récolté 10 kilos');
+    await parler('récolté 10 kilos de batavia');
     await b.envoyer();
     expect(gardees()).toHaveLength(2);
     expect(b.demandes.map((d) => d.aujourdhui)).toEqual([RECOLTE, '2027-05-26']);
   });
 
   it('phrase reprise puis complétée au micro : elle remplace la gardée', async () => {
-    await parler('récolté 10 kilos');
+    await parler('ce matin récolté 10 kilos de batavia');
     await b.envoyer();
     await toucher(bouton('Reprendre', b.un('phrase-gardee') ?? b.conteneur));
-    await parler('et 5 kilos');
+    await parler('et hier 5 kilos');
     b.repondre = (d) => recoltes(d.texte);
     await b.envoyer();
     await attendre(() => b.lignes().length === 2, 'proposition');
