@@ -66,7 +66,7 @@ suivreTemoin();
  *   3. un conflit du jeu (le premier du plan, recalculé sous Node par calculs.ts) est visible
  *      sur sa ligne et nommé (libellé court de sa sorte, relecture C1) ; sa barre a la bordure
  *      --couleur-conflit ; le toucher ouvre le détail qui le nomme (nom long) ;
- *   4. réel plein (fond = bande de la famille), prévu hachuré (repeating-linear-gradient) ;
+ *   4. réel à bord plein, prévu à contour en tirets, tons de la couleur de la famille (T164 ; avant : plein et hachuré) ;
  *   5. semaine courante marquée et visible à l'ouverture (si aujourd'hui est dans la saison) ;
  *   6. changement de saison sans rechargement ;
  *   7. défilement de haut en bas à ~40 px par image, 5 passages : échec si 4 passages ou plus
@@ -406,12 +406,17 @@ test('plan des planches : ferme de T07, hors ligne, CPU ×4', async ({ page, con
     expect(cible).toBeDefined();
     const barre = el.locator(`[data-testid="barre"][data-occupation="${cible?.occupationId ?? ''}"]`);
     await expect(barre).toBeVisible();
-    const bordure = await barre.evaluate((e) => {
-      const s = getComputedStyle(e);
-      return { couleur: s.borderTopColor, largeur: parseFloat(s.borderTopWidth) };
-    });
-    expect(bordure.couleur).toBe(conflit);
-    expect(bordure.largeur).toBeGreaterThanOrEqual(2);
+    // T164 : plus de bord rouge ; le mot « Chevauche » le dit sous le code, et les barres se partagent la hauteur : celle
+    // en cause se touche en son milieu.
+    expect(
+      await barre.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        const v = e.closest('[data-testid="plan-defilement"]')?.getBoundingClientRect();
+        const x = (Math.max(r.left, (v?.left ?? 0) + 100) + Math.min(r.right, v?.right ?? r.right)) / 2;
+        return document.elementFromPoint(x, r.top + r.height / 2)?.closest('[data-testid="barre"]') === e;
+      }),
+      'barre en conflit touchable',
+    ).toBe(true);
 
     await barre.click();
     const detail = page.getByRole('dialog', { name: 'Détail de la série' });
@@ -426,12 +431,21 @@ test('plan des planches : ferme de T07, hors ligne, CPU ×4', async ({ page, con
     await expect(detail).toHaveCount(0);
   });
 
-  await test.step('réel plein, prévu hachuré, couleur de la famille', async () => {
+  await test.step('réel bord plein, prévu en tirets, tons de la couleur de la famille', async () => {
     const lire = () =>
       page.getByTestId('barre').evaluateAll((els) =>
         els.map((e) => {
-          const s = getComputedStyle(e);
-          return { etat: e.getAttribute('data-etat'), famille: e.getAttribute('data-famille') ?? '', fond: s.backgroundColor, image: s.backgroundImage };
+          // T164 : la forme de la barre porte les tons (dégradé) ; prévue, son contour en tirets est un masque.
+          const forme = e.querySelector('.barre-forme');
+          if (forme === null) throw new Error('barre sans forme');
+          const contour = getComputedStyle(forme, '::before');
+          return {
+            etat: e.getAttribute('data-etat'),
+            famille: e.getAttribute('data-famille') ?? '',
+            bande: getComputedStyle(e).getPropertyValue('--bande').trim().toUpperCase(),
+            image: getComputedStyle(forme).backgroundImage,
+            tirets: contour.content !== 'none' && contour.maskImage !== 'none',
+          };
         }),
       );
     const reelles = (await lire()).filter((b) => b.etat === 'reel' && b.famille !== '');
@@ -446,11 +460,12 @@ test('plan des planches : ferme de T07, hors ligne, CPU ×4', async ({ page, con
     expect(reelles.length, 'barres réelles d’une famille attitrée à l’écran').toBeGreaterThan(0);
     expect(prevues.length, 'barres prévues à l’écran').toBeGreaterThan(0);
     const bandes = FAMILLES as Readonly<Record<string, { readonly bande: string }>>;
-    for (const b of reelles) {
-      expect(b.image, 'réel : plein').toBe('none');
-      expect(b.fond).toBe(rgb(bandes[b.famille]?.bande ?? '#000000'));
+    for (const b of [...reelles, ...prevues.filter((p) => p.famille !== '')]) {
+      expect(b.image, 'tons en dégradé').toContain('linear-gradient');
+      expect(b.bande).toBe((bandes[b.famille]?.bande ?? '').toUpperCase());
     }
-    for (const b of prevues) expect(b.image, 'prévu : hachuré').toContain('repeating-linear-gradient');
+    for (const b of reelles) expect(b.tirets, 'réel : pas de tirets').toBe(false);
+    for (const b of prevues) expect(b.tirets, 'prévu : contour en tirets').toBe(true);
   });
 
   await test.step('changement de saison sans rechargement', async () => {

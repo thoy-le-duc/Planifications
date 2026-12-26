@@ -39,8 +39,6 @@ import { installerAvecBase, navigation, onglet, planAttendu } from './plan-perfo
 
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const CIBLE_MIN_PX = 44;
-const POLICE_SURTITRE_MIN_PX = 12;
-const POLICE_ALERTE_MIN_PX = 16;
 const LIGNES_PLAN_MIN = 4;
 
 function rgb(hex: string): string {
@@ -67,7 +65,6 @@ interface ZoneAttendue {
 
 const puces = (page: Page): Locator => page.getByRole('group', { name: 'Zones' }).getByRole('button');
 const puceActive = (page: Page): Locator => page.getByRole('group', { name: 'Zones' }).getByRole('button', { pressed: true });
-const surtitre = (page: Page): Locator => page.getByTestId('plan-surtitre');
 const vue = (page: Page): Locator => page.getByTestId('plan-defilement');
 
 /** Attendu, calculé une fois sous Node (jeu de T07). */
@@ -163,59 +160,48 @@ test('toucher une puce amène sa zone en haut du plan ; défiler jusqu’à une 
   await expect(puceActive(page)).toHaveText([sixieme.nom]);
 });
 
-test('surtitre « ZONE · N PLANCHES · L M » de la zone active, entier et lisible, qui suit la zone', async () => {
-  await expect(surtitre(page)).toBeVisible();
-  await expect.poll(async () => normaliser(await surtitre(page).innerText())).toBe(zone(0).surtitre);
-  const mesure = await surtitre(page).evaluate((e) => ({ police: parseFloat(getComputedStyle(e).fontSize), entier: e.scrollWidth <= e.clientWidth + 1 }));
-  expect(mesure.police).toBeGreaterThanOrEqual(POLICE_SURTITRE_MIN_PX);
-  expect(mesure.entier, 'surtitre non tronqué').toBe(true);
-  const boite = await surtitre(page).boundingBox();
-  const plan2d = await vue(page).boundingBox();
-  expect(boite !== null && plan2d !== null && boite.y + boite.height <= plan2d.y + 1, 'surtitre au-dessus du plan').toBe(true);
-
+// T164 (maquette « Planches » du 26 décembre) : le surtitre sur la forêt et la carte d'alerte sont remplacés par l'en-tête
+// de chaque zone dans le plan et par le bouton « N en retard ».
+test('en-tête de zone : son nom, « zone · N planches · L m » pour le lecteur d’écran, la puce active le suit', async () => {
   const sixieme = zone(5);
   const index = plan.lignes.findIndex((l) => l.sorte === 'zone' && l.id === sixieme.id);
   await vue(page).evaluate((el, y) => {
     el.scrollTop = y;
   }, index * H + 1);
-  await expect.poll(async () => normaliser(await surtitre(page).innerText())).toBe(sixieme.surtitre);
+  await expect(puceActive(page)).toHaveText([sixieme.nom]);
+  const entete = page.locator(`[data-testid="ligne-plan"][data-sorte="zone"][data-id="${sixieme.id}"]`);
+  await expect(entete).toContainText(sixieme.nom);
+  await expect.poll(async () => normaliser((await entete.getByRole('heading').getAttribute('aria-label')) ?? '')).toBe(sixieme.surtitre);
 });
 
-test('carte d’alerte sous la légende : une culture en retard, nommée et datée, dans l’écran', async () => {
-  const carte = page.getByTestId('plan-alerte');
-  await expect(carte).toBeVisible();
+test('« N en retard » sous la légende, dans l’écran : sa liste nomme les cultures en retard', async () => {
+  const bouton = page.getByTestId('plan-alerte');
+  await expect(bouton).toHaveText(`${String(enRetard.length)} en retard`);
   const legende = await page.getByRole('list', { name: 'Légende' }).boundingBox();
-  const boite = await carte.boundingBox();
+  const boite = await bouton.boundingBox();
   const nav = await navigation(page).boundingBox();
-  if (legende === null || boite === null || nav === null) throw new Error('légende, carte ou navigation sans boîte');
-  expect(boite.y, 'carte sous la légende').toBeGreaterThanOrEqual(legende.y + legende.height - 1);
-  expect(boite.y + boite.height, 'carte au-dessus de la barre de navigation, sans défiler la page').toBeLessThanOrEqual(nav.y + 1);
-  const bord = await carte.evaluate((e) => {
-    const s = getComputedStyle(e);
-    return { couleur: s.borderLeftColor, largeur: parseFloat(s.borderLeftWidth) };
-  });
-  expect(bord.couleur).toBe(rgb(COULEURS.orange));
-  expect(bord.largeur).toBeGreaterThanOrEqual(4);
-
-  const texte = normaliser(await carte.innerText());
-  expect(texte).toContain('PAS ENCORE FAIT');
-  const nommee = enRetard.find((r) => texte.includes(normaliser(r.code)) && texte.includes(normaliser(r.libelle)) && texte.includes(normaliser(jourEtMois(r.du))));
-  expect(nommee, `la carte nomme une culture en retard (code, libellé, date prévue) : « ${texte} »`).toBeDefined();
-  const police = await carte
-    .getByText(/pas encore fait/i)
-    .first()
-    .evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
-  expect(police, 'phrase de l’alerte lisible').toBeGreaterThanOrEqual(POLICE_ALERTE_MIN_PX);
-
+  if (legende === null || boite === null || nav === null) throw new Error('légende, bouton ou navigation sans boîte');
+  expect(boite.y, 'bouton sous la légende').toBeGreaterThanOrEqual(legende.y + legende.height - 1);
+  expect(boite.y + boite.height, 'au-dessus de la barre de navigation, sans défiler la page').toBeLessThanOrEqual(nav.y + 1);
+  expect(boite.height).toBeGreaterThanOrEqual(48);
+  expect(await bouton.evaluate((e) => getComputedStyle(e).color)).toBe(rgb(COULEURS.texteOrange));
+  await bouton.click();
+  const liste = page.getByRole('dialog', { name: 'Cultures en retard' });
+  await expect(liste.getByRole('listitem')).toHaveCount(enRetard.length);
+  const textes = (await liste.getByRole('listitem').allInnerTexts()).map(normaliser);
+  const premiere = [...enRetard].sort((a, b) => (a.du < b.du ? -1 : 1))[0];
+  if (premiere === undefined) throw new Error('aucune culture en retard');
+  expect(textes[0]).toContain(normaliser(premiere.libelle));
+  expect(textes[0]).toContain(normaliser(jourEtMois(premiere.du)));
+  await liste.getByRole('button', { name: 'Fermer' }).click();
   const hauteurPlan = await vue(page).evaluate((e) => e.clientHeight);
   expect(hauteurPlan, 'le plan garde au moins 4 lignes de haut').toBeGreaterThanOrEqual(LIGNES_PLAN_MIN * H);
 });
 
-test('à 360 px : puces, surtitre et carte sans défilement horizontal de la page', async () => {
+test('à 360 px : puces et boutons sans défilement horizontal de la page', async () => {
   await page.setViewportSize({ width: 360, height: 780 });
   try {
     await expect(page.getByRole('group', { name: 'Zones' })).toBeVisible();
-    await expect(surtitre(page)).toBeVisible();
     await expect(page.getByTestId('plan-alerte')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     const groupe = await page.getByRole('group', { name: 'Zones' }).boundingBox();
