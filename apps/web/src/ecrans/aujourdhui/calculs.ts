@@ -1663,6 +1663,9 @@ export function quantiteAvecUnite(quantite: number, u: UniteRecolte): string {
   return `${nombreFrancais(quantite)} ${quantite >= 2 ? plusieurs : un}`;
 }
 
+/** La note d'une récolte confirmée sous délai (« Récoltée quand même ») : la même au pavé et à la voix. */
+export const noteMalgreAlerte = (alerte: string): string => `Récolte confirmée malgré l’alerte : ${alerte}`;
+
 /** « Tomate Cœur de bœuf ». */
 export function nomCulture(c: CultureRecoltee): string {
   return c.variete === null ? c.espece : `${c.espece} ${c.variete}`;

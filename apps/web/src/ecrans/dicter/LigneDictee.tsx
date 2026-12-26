@@ -7,7 +7,7 @@ import { ApercuRemplissage, ChampsDensite } from '../serie/ApercuRemplissage.tsx
 import { lirePlants } from '../serie/remplissage.ts';
 import { ChampDate } from '../plantation/ChampDate.tsx';
 import { Codes } from '../plantation/Codes.tsx';
-import { estPlantation, jourDeSemaine, planchesPossibles, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
+import { estPlantation, jourDeSemaine, planchesACocher, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, type Analyse, type Choix, type Ligne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { ChampsTraitement, type GestesTraitement } from './LigneTraitement.tsx';
 import { Propositions } from './champs.tsx';
@@ -62,9 +62,9 @@ function Liste({ nom, valeur, choix, surChoix }: { readonly nom: string; readonl
 }
 
 /** La zone, puis une case par planche. */
-function Planches({ ligne, donnees, surChange }: Pick<ProprietesLigneDictee, 'ligne' | 'donnees' | 'surChange'>) {
+function Planches({ ligne, donnees, aujourdhui, surChange }: Pick<ProprietesLigneDictee, 'ligne' | 'donnees' | 'aujourdhui' | 'surChange'>) {
   // T142 : une plantation pérenne va aussi sur des rangs.
-  const proposees = planchesPossibles(donnees, ligne);
+  const proposees = planchesACocher(donnees, ligne, aujourdhui);
   const zones = [...new Map(proposees.map((p) => [p.zoneId, { id: p.zoneId, nom: p.nomZone }])).values()].sort((a, b) => comparerNoms(a.nom, b.nom));
   const [choisie, setChoisie] = useState<string | null>(null);
   const dite = ligne.action.dit.zone === null ? [] : designes(ligne.action.dit.zone, zones, true);
@@ -327,7 +327,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
       />,
     );
   }
-  if (type === 'recolter' && (ouverte || entamees.has('quantite') || analyse.problemes.includes('quantite_manquante'))) {
+  if (type === 'recolter' && (ouverte || entamees.has('quantite') || pose('quantite_manquante', 'unite_manquante'))) {
     corrections.push(
       <div key="quantite" className="dicter-quantite">
         <div className="dicter-champ">
@@ -359,12 +359,14 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
     );
   }
   // Rangs est-ouest : deux boutons répondent, la liste des planches reste sous « Corriger ».
-  if (!traiter && !sansPlanche && (ouverte || entamees.has('lieu') || (a(PROBLEMES_LIEU) && !pose('rangs_est_ouest')))) {
+  if (!traiter && !sansPlanche && (ouverte || entamees.has('lieu') || (a(PROBLEMES_LIEU) && !pose('rangs_est_ouest')) || (analyse.planches !== undefined && pose('culture_introuvable')))) {
     corrections.push(
       <Planches
         key="planches"
-        ligne={ligne}
+        // T182 : les cases disent ce qui s'écrira, même quand aucun lieu n'est dit.
+        ligne={analyse.planches === undefined || ligne.recolte?.lieu === 'planches' ? ligne : { ...ligne, emplacementIds: analyse.planches }}
         donnees={donnees}
+        aujourdhui={aujourdhui}
         surChange={(c) => {
           entamer('lieu');
           surChange(c);
@@ -506,7 +508,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
           type="button"
           className="dicter-bouton-fin"
           onClick={() => {
-            surChange({ recolteAcceptee: true });
+            surChange({ recolteAcceptee: analyse.interdite ?? null });
           }}
         >
           Récoltée quand même

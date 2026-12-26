@@ -2,8 +2,8 @@
  * T143d — la table des phrases de terrain : ce que « Valider » écrirait sans rien toucher, traitement compris. Ce que
  * la phrase dit est écrit à la main dans chaque cas (`ecrit`), sans passer par le code vérifié.
  */
-import { verifierProposition } from '@planif/core/dictee';
-import { EMPLACEMENT, FERME, ZONE } from '../../serie/test/ferme-serie.ts';
+import { verifierProposition, type FermeDictee } from '@planif/core/dictee';
+import { EMPLACEMENT, FERME, PLANTATION_FRAISE, ZONE } from '../../serie/test/ferme-serie.ts';
 import { analyserTout, ligneDe, type Ligne } from '../analyse.ts';
 import { lireDonnees, type DonneesDictee } from '../lecture.ts';
 import { accepter, dater, ecartsDe, preparerLignes, proposesDe } from '../traitement.ts';
@@ -34,8 +34,8 @@ export interface Ecrit {
 }
 
 /** `taps` : combien de boutons « … ? Oui » toucher, dans l'ordre où ils sont montrés. */
-function preparer(phrase: string, modele: readonly Mots[], taps = 0) {
-  const r = verifierProposition({ actions: modele }, FERME_SERVEUR, { aujourdhui: JOUR, ici: null });
+function preparer(phrase: string, modele: readonly Mots[], taps = 0, ferme: FermeDictee = FERME_SERVEUR) {
+  const r = verifierProposition({ actions: modele }, ferme, { aujourdhui: JOUR, ici: null });
   if (!r.ok) throw new Error(`hors schéma : ${phrase}`);
   let cle = 0;
   const arrivee: readonly Ligne[] = preparerLignes(d, phrase, dater(r.actions, phrase, JOUR).map((a) => ligneDe(a, ++cle)), JOUR, () => ++cle);
@@ -52,21 +52,21 @@ function preparer(phrase: string, modele: readonly Mots[], taps = 0) {
 }
 
 /** Pourquoi la phrase attend un geste ; [] : un tap suffit. */
-export function attend(phrase: string, modele: readonly Mots[]): readonly string[] {
-  const { analyses, ecarts } = preparer(phrase, modele);
+export function attend(phrase: string, modele: readonly Mots[], ferme?: FermeDictee): readonly string[] {
+  const { analyses, ecarts } = preparer(phrase, modele, 0, ferme);
   return [...analyses.flatMap((a) => a.problemes), ...ecarts.map((e) => e.texte)];
 }
 
 /** Les boutons « … ? Oui » montrés. */
 export const propose = (phrase: string, modele: readonly Mots[]): readonly string[] => preparer(phrase, modele).proposes;
 
-const NOMS: Readonly<Record<string, string>> = { [S.sTomate]: 'tomates', [S.sFraise]: 'fraises', [S.v12]: 'V12', [S.v13]: 'V13', [V14]: 'V14', [S.compost]: 'compost', [S.fumier]: 'fumier', [S.nitrate]: 'nitrate', [PURIN]: 'purin', [S.success]: 'Success', [S.bordelaise]: 'bordelaise', [S.recette]: 'floraison', [D.serreE]: 'serre E', [D.e1]: 'E1', [ZONE.tunnel2]: 'tunnel 2' };
+const NOMS: Readonly<Record<string, string>> = { [S.sTomate]: 'tomates', [S.sFraise]: 'fraises', [S.v12]: 'V12', [S.v13]: 'V13', [V14]: 'V14', [S.compost]: 'compost', [S.fumier]: 'fumier', [S.nitrate]: 'nitrate', [PURIN]: 'purin', [S.success]: 'Success', [S.bordelaise]: 'bordelaise', [S.recette]: 'floraison', [D.serreE]: 'serre E', [D.e1]: 'E1', [ZONE.tunnel2]: 'tunnel 2', [PLANTATION_FRAISE]: 'fraises' };
 const nom = (x: string | null | undefined): string => (x == null ? '-' : (NOMS[x] ?? x));
 const planches = (ids: readonly string[]): string => d.plantables.planches.filter((p) => ids.includes(p.id)).map((p) => p.code).join('+') || '-';
 
 /** Ce que « Valider » écrirait, en clair ; null : bloqué. « irrigation V12 20 min », « apport compost 2 t P1+P2 »… */
-export function ecrit(phrase: string, modele: readonly Mots[], taps = 0): readonly Ecrit[] | null {
-  const { lignes, analyses, ecarts } = preparer(phrase, modele, taps);
+export function ecrit(phrase: string, modele: readonly Mots[], taps = 0, ferme?: FermeDictee): readonly Ecrit[] | null {
+  const { lignes, analyses, ecarts } = preparer(phrase, modele, taps, ferme);
   const jourDe = (i: number): string => lignes[i]?.date ?? '';
   if (ecarts.length > 0 || analyses.some((a) => a.problemes.length > 0)) return null;
   return analyses.flatMap((a, i) =>

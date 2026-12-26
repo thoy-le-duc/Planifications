@@ -15,7 +15,7 @@ export { apparier, associerDoses, lieuxParProduit, partoutDit, type Mention, zon
 export { dateDeLaPhrase, datesDites, type DateDePhrase } from './date-phrase.ts';
 export { Lecture, lemme, racinesTravail, type Clause, type Geste, type Morceau } from './explication.ts';
 export { ditMotAMot, entendu, nomsNonRepris, partiesProduit, proches, rapprocherNom, type Rapprochement } from './rapprochement.ts';
-export { dosesSansUnite, estSurface, partiesDites, memeQuantite, planchesDansPhrase, plate, quantitesDites, uniteDite, type PlancheDansPhrase, type QuantiteDite } from './quantites.ts';
+export { dosesSansUnite, estSurface, partiesDites, memeQuantite, nombreDeRangsDit, planchesDansPhrase, plate, quantitesDites, rangsComptes, recoltesDites, uniteDite, type PlancheDansPhrase, type QuantiteDite, type RecolteDite } from './quantites.ts';
 export * from './terrain.ts';
 export { PROBLEMES_CHOIX, porte, repartir, sorteGroupe, type CultureArrachee, type SorteGroupe } from './plantations.ts';
 export * from './types.ts';
@@ -248,6 +248,35 @@ function verifierAction(a: ActionModele, c: Culture, ferme: FermeDictee, context
   };
 }
 
+/**
+ * T182 — récolter une pérenne : ses rangs comptent comme ses planches. Une seule zone la porte : « rang 2 » et « les 3
+ * de droite » y sont. Sans lieu dit, rien n'est choisi ici : le téléphone lit les cultures en place ce jour-là et demande
+ * s'il y en a plusieurs. `sansRangs` : la ferme des séries, pour une planche qui n'en porte pas.
+ */
+function verifierRecolte(a: ActionModele, c: Culture, ferme: FermeDictee, sansRangs: FermeDictee, contexte: ContexteDictee): ActionProposee {
+  const porteuses = ferme.emplacements.filter((e) => porte(e, c));
+  const planches = (a.planches ?? []).some((p) => p.trim() !== '');
+  const rangs = (a.rangs ?? []).length > 0;
+  // « Les 2 gouttières de la serre 1 », et elle en a deux : toute la culture, là.
+  const tout = groupeDit(a) === 'incomplet' && (a.cote ?? null) === null && !planches && !rangs && a.reste !== true;
+  const siennesLa = tout ? verifierAction({ ...a, nombre: null }, c, { ...ferme, emplacements: porteuses }, contexte, true) : null;
+  if (siennesLa !== null && siennesLa.problemes.length === 0 && siennesLa.emplacementIds.length === a.nombre) return siennesLa;
+  // « Sur les 8 rangs », et la ferme en a huit : toute la culture ; le téléphone la cherche, et recompte.
+  if (tout && dit(a.zone) === null && contexte.ici === null && porteuses.length === a.nombre) return verifierAction({ ...a, nombre: null }, c, ferme, contexte, true);
+  const groupe = groupeDit(a) !== null;
+  const zones = [...new Set(porteuses.map((e) => e.zoneId))];
+  const ici = contexte.ici ?? (!planches && (rangs || groupe) && zones.length === 1 ? (zones[0] ?? null) : null);
+  // Le rang d'une autre culture ne rend pas « planche 3 » ambiguë ; s'il n'y a que lui, l'écran dit qu'elle n'y est pas.
+  const siennes = { ...ferme, emplacements: ferme.emplacements.filter((e) => e.rang !== true || porteuses.includes(e)) };
+  const verifier = (f: FermeDictee): ActionProposee => verifierAction(a, c, f, { ...contexte, ici }, true);
+  const premiere = !planches && !rangs ? verifier(ferme) : verifier(siennes);
+  const action = premiere.problemes.includes('planche_inconnue') ? verifier(ferme) : premiere;
+  // « Rang 1 » d'une série ne dit pas quelle planche.
+  if (rangs && !planches && action.emplacementIds.some((id) => !ferme.emplacements.some((e) => e.id === id && (e.rang === true || porteuses.includes(e))))) return verifierAction(a, c, sansRangs, contexte);
+  if (!planches && !rangs && !groupe) return action;
+  return { ...action, problemes: action.problemes.map((p) => (p === 'emplacement_manquant' ? 'zone_manquante' : p)), planchesNommees: true };
+}
+
 const SANS_PLANCHE: ReadonlySet<TypeAction> = new Set<TypeAction>(['irriguer', 'abri']);
 const DU_LIEU: ReadonlySet<ProblemeDictee> = new Set<ProblemeDictee>(['emplacement_manquant', 'planche_inconnue', 'planche_ambigue', 'rangs_sans_planche', 'zone_manquante']);
 
@@ -365,7 +394,7 @@ export function sansSaisies(actions: readonly ActionProposee[], gestes: Readonly
 export function verifierProposition(brut: unknown, ferme: FermeDictee, contexte: ContexteDictee): ResultatProposition {
   const lue = lireReponse(brut);
   if (lue === null) return { ok: false, erreur: 'hors_schema' };
-  // Les rangs ne servent qu'aux pérennes (et à une espèce pas comprise, qui en est peut-être une) : pour le reste, les planches et les gouttières.
+  // Les rangs ne servent qu'aux pérennes, plantées, traitées, récoltées ou arrachées (et à une espèce pas comprise, qui en est peut-être une) : pour le reste, les planches et les gouttières.
   const sansRangs = { ...ferme, emplacements: ferme.emplacements.filter((e) => e.rang !== true) };
   const ignorees = new Set<ActionProposee>();
   const proposees = lue.actions.map((a) => {
@@ -377,8 +406,10 @@ export function verifierProposition(brut: unknown, ferme: FermeDictee, contexte:
     }
     // Une pérenne se traite aussi sur ses rangs.
     if (estSaisie(a.type)) return verifierSaisie(a, c, c.especeId === null || ferme.especes.find((e) => e.id === c.especeId)?.perenne === true ? ferme : sansRangs, contexte);
+    if (a.type === 'recolter' && ferme.especes.find((e) => e.id === c.especeId)?.perenne === true) return verifierRecolte(a, c, ferme, sansRangs, contexte);
     if (a.type !== 'planter' || ferme.especes.find((e) => e.id === c.especeId)?.perenne !== true) {
-      return verifierAction(a, c, a.type === 'planter' && c.especeId === null ? ferme : sansRangs, contexte);
+      const action = verifierAction(a, c, a.type === 'planter' && c.especeId === null ? ferme : sansRangs, contexte);
+      return a.type === 'recolter' && ((a.planches ?? []).some((p) => p.trim() !== '') || (a.rangs ?? []).length > 0) ? { ...action, planchesNommees: true as const } : action;
     }
     const { action, aRepartir } = verifierPlantation(a, c, ferme, contexte);
     if (!aRepartir) ignorees.add(action);

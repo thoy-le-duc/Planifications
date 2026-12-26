@@ -5,7 +5,7 @@
 import { nombre } from './dates.ts';
 import { datesDites } from './date-phrase.ts';
 import { motsDe } from './noms.ts';
-import { plate } from './quantites.ts';
+import { plate, recoltesDites } from './quantites.ts';
 
 /** « fraisiers » → fraise, « tomates » → tomate : un nom de plante, au singulier. */
 export const lemme = (mot: string): string => {
@@ -40,6 +40,13 @@ const VERBES: readonly { readonly geste: Geste; readonly motif: RegExp; readonly
   { geste: 'observer', motif: /^(?:vu|vus|vue|vues|observ(?:e|es|ee|ees|er|ation)|constat(?:e|es|ee|er)|remarqu(?:e|ee|er)|reper(?:e|es|ee|ees|er))$/ },
   { geste: 'abri', faible: true, motif: /^(?:ouvert|ouverte|ouverts|ouvertes|ouvrir|entrouvert\p{L}*|(?:re)?ferm(?:e|es|ee|ees|er)|allum(?:e|ee|es|ees|er)|et(?:eint|einte|eints|eindre)|coup(?:e|ee|es|er))$/u },
 ];
+
+/**
+ * « Coupé ce matin 8 kilos », « les kiwis, rentrés hier, 12 kilos » : ces verbes disent une récolte quand la phrase a une
+ * quantité récoltée et qu'aucun autre geste ne les en sépare. « Coupé le chauffage » n'en est pas une.
+ */
+const RECOLTE_SI_QUANTITE = /^(?:coup(?:e|ee|es|ees)|sorti(?:e|s|es)?|rentr(?:e|ee|es|ees)|ramen(?:e|ee|es|ees))$/;
+const PAS_UNE_RECOLTE = /^(?:chauffages?|eau|vannes?|irrigation|arrosage|ouvrants?|portes?|voiles?|lumieres?|lampes?|aerations?|toits?|laterale?s?|lateraux|pignons?|courant|electricite)$/;
 
 /** « désherbage » → desherb ; « éclaircissage » → eclairciss, eclairci : le travail se dit aussi par son verbe. */
 export const racinesTravail = (nom: string): readonly string[] =>
@@ -207,6 +214,7 @@ export class Lecture {
       ...this.mots.flatMap((m): readonly Repere[] => {
         const travail = this.taches.some((t) => m.mot.startsWith(t) && (t.length >= 6 || FORMES.test(m.mot.slice(t.length))));
         const verbe = VERBES.find((v) => v.motif.test(m.mot));
+        if (this.recolteDite(m)) return [{ geste: 'recolter', debut: m.debut, faible: false }];
         // « Arraché les tomates », rendu comme un travail « arrachage » : c'est lui, pas un autre geste.
         if (verbe !== undefined && !(travail && verbe.geste === 'arracher' && this.gestes?.has('arracher') === false)) return [{ geste: verbe.geste, debut: m.debut, faible: verbe.faible === true }];
         return travail ? [{ geste: 'fait', debut: m.debut, faible: false }] : [];
@@ -214,6 +222,22 @@ export class Lecture {
     ].sort((a, b) => a.debut - b.debut);
     const portes = dits.filter((r) => this.gestes === null || this.gestes.has(r.geste) || !dits.some((x) => this.gestes?.has(x.geste) === true && this.clauseA(x.debut) === this.clauseA(r.debut)));
     return portes.filter((r) => !r.faible || !portes.some((x) => !x.faible && this.clauseA(x.debut) === this.clauseA(r.debut)));
+  }
+  /** La seule règle qui dit si « coupé », « sorti », « rentré » ou « ramené » est ici une récolte. */
+  private recolteDite(m: Mot): boolean {
+    if (!RECOLTE_SI_QUANTITE.test(m.mot) || this.gestes?.has('recolter') !== true) return false;
+    const verbe = (x: Mot): boolean => VERBES.some((v) => v.motif.test(x.mot));
+    // « … et coupé hier soir le chauffage » : ce qu'il touche, jusqu'au verbe suivant ou au point.
+    const suite = this.mots.slice(this.mots.indexOf(m) + 1);
+    const fin = suite.findIndex((x) => verbe(x) || /[.;!?](?!\d)/.test(this.phrase.slice(m.fin, x.debut)));
+    if ((fin < 0 ? suite : suite.slice(0, fin)).some((x) => PAS_UNE_RECOLTE.test(x.mot))) return false;
+    return recoltesDites(this.phrase).some((q) => {
+      const [debut, fin] = q.debut > m.fin ? [m.fin, q.debut] : [q.fin, m.debut];
+      const entre = this.mots.filter((x) => x.debut >= debut && x.fin <= fin);
+      // « Récolté 5 kilos… et rentré le tracteur » : la quantité a déjà son verbe.
+      if (q.fin <= m.debut && VERBES.some((v) => v.geste === 'recolter' && this.mots.some((x) => x.debut < q.debut && v.motif.test(x.mot) && !this.mots.some((y) => y.debut > x.debut && y.debut < q.debut && verbe(y))))) return false;
+      return q.unite !== null && !/[.;!?](?!\d)/.test(this.phrase.slice(debut, fin)) && !entre.some((x) => PAS_UNE_RECOLTE.test(x.mot) || VERBES.some((v) => v.motif.test(x.mot)));
+    });
   }
   private clauseA(position: number): Clause | undefined {
     return this.clauses.findLast((c) => c.debut <= position);
@@ -313,7 +337,10 @@ export class Lecture {
 
   /** Les verbes sûrs de ces gestes, là où ils sont dits. */
   verbesDits(gestes: ReadonlySet<Geste>): readonly { readonly geste: Geste; readonly texte: string; readonly debut: number; readonly principal: boolean }[] {
-    return this.mots.flatMap((m, i) => VERBES.filter((v) => v.faible !== true && gestes.has(v.geste) && v.motif.test(m.mot)).map((v) => ({ geste: v.geste, texte: this.phrase.slice(m.debut, m.fin), debut: m.debut, principal: this.principal(i) })));
+    return this.mots.flatMap((m, i) => {
+      const dits = this.recolteDite(m) ? (['recolter'] as const) : VERBES.filter((v) => v.faible !== true && v.motif.test(m.mot)).map((v) => v.geste);
+      return dits.filter((geste) => gestes.has(geste)).map((geste) => ({ geste, texte: this.phrase.slice(m.debut, m.fin), debut: m.debut, principal: this.principal(i) }));
+    });
   }
   /** « …, puis récolté », « j'ai planté » : le verbe d'un geste, pas « les asperges plantées en 2019 ». */
   private principal(i: number): boolean {
@@ -331,7 +358,7 @@ export class Lecture {
 
   /** Coche les verbes de ce geste : une ligne le porte. */
   verbes(geste: Geste): void {
-    for (const m of this.mots) if (VERBES.some((v) => v.geste === geste && v.motif.test(m.mot))) m.couvert = true;
+    for (const m of this.mots) if (VERBES.some((v) => v.geste === geste && v.motif.test(m.mot)) || (geste === 'recolter' && this.recolteDite(m))) m.couvert = true;
   }
 
   /** Ce qui reste inexpliqué, d'un seul tenant quand seuls des mots vides séparent. */

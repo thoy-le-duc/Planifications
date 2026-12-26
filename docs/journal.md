@@ -8,6 +8,12 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 - **Décidé** : même règle que « Autre culture » ; les plants en pépinière déjà proposés restent (on les traite aussi). Grande ferme : 40 cartes d'abord, les autres juste après ; le témoin « à l'heure » de T157 pour le traitement a changé avec la règle.
 - **Bloquant** : rien. Sur la grande ferme (1 860 cultures, CPU ×4, machine chargée) : première carte vers 0,49 s au lieu de 1,26 s, liste complète vers 1,5 s au lieu de 1,3 s. À vérifier sur un vrai téléphone. Après relecture, avec cinq ans d’histoire et 500 arrachages jamais notés : saisie prête en 3,5 à 4,6 s à la première ouverture, 0,6 à 0,75 s ensuite (suite : T185).
 
+## 2026-12-26 (nuit) — Dicter la récolte des asperges, des fraises et des kiwis (T182)
+
+- **Fait** : « j'ai ramassé 30 kilos d'asperges » se note à la voix en un tap, comme au pavé : mêmes planches, même stock, même délai avant récolte, même « Annuler ». Deux champs d'asperges : l'appli demande lequel. « Les 3 rangs de droite » se comptent parmi les rangs plantés.
+- **Décidé** : une planche, une culture, une quantité ou une unité que la phrase ne dit pas n'est jamais gardée. « Récoltée quand même » ne vaut que pour l'alerte affichée : autre culture, autre jour ou nouveau traitement, elle se redemande.
+- **Bloquant** : rien. Même trou trouvé pour les séries, pas corrigé ici : « 3 kilos de tomates planche 1 » peut s'écrire sur la planche 2 si l'assistant se trompe (T183, critique). À essayer à la vraie voix. Un banc de 18 500 réponses fausses garde ces règles : aucune récolte fausse avec une pérenne ; restent 80 erreurs sur les séries seules et 103 sur les arrachages dictés (T183).
+
 ## 2026-12-26 (matin) — Import plus rapide : essai non fusionné (T159), T176 fait deux fois
 
 - **Fait** : rien de nouveau dans l'appli. T159 : dessiner les lignes par 10 rend la liste de 100 cultures inconnues plus rapide (0,64 à 0,76 s au lieu de 1 s environ), mais avec des à-coups au-delà de 50 ms dans la moitié des séries. T176 : une version complète existait ici quand une autre session a poussé la sienne ; celle de l'autre session est gardée.

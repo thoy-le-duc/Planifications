@@ -112,13 +112,14 @@ export interface CultureArrachee {
 
 /**
  * Ce que le groupe désigne : la place d'une pérenne (rangs compris ; une espèce pas encore comprise en est
- * peut-être une), celle d'une série, ou des planches où un geste est fait. 'arracher' (T154) : compté parmi
- * les seules planches qui portent la culture.
+ * peut-être une), celle d'une série, ou des planches où un geste est fait. 'arracher' (T154), 'recolter' (T182, une
+ * pérenne) : compté parmi les seules planches qui portent la culture.
  */
-export type SorteGroupe = 'perenne' | 'planter' | 'autre' | 'arracher';
+export type SorteGroupe = 'perenne' | 'planter' | 'autre' | 'arracher' | 'recolter';
 
 export function sorteGroupe(type: TypeAction, especeId: string | null, perenne: boolean): SorteGroupe {
   if (type === 'arracher') return 'arracher';
+  if (type === 'recolter' && perenne) return 'recolter';
   if (type === 'planter') return perenne || especeId === null ? 'perenne' : 'planter';
   return type === 'semer' ? 'planter' : 'autre';
 }
@@ -127,8 +128,10 @@ interface ARepartir {
   readonly zoneId: string;
   readonly groupe: GroupePlanches;
   readonly sorte: SorteGroupe;
-  /** Sorte 'arracher' : la culture à arracher. */
+  /** Sortes 'arracher' et 'recolter' : la culture dont il s'agit. */
   readonly arrachee?: CultureArrachee;
+  /** Sorte 'recolter' : les planches qui la portent le jour de la récolte (le téléphone les lit) ; absent : `porte`. */
+  readonly porteuses?: readonly string[];
 }
 interface Repartie {
   readonly emplacementIds: readonly string[];
@@ -157,10 +160,22 @@ export function repartir(
     const citees = new Set((options.citees ?? []).filter((id) => siens.some((e) => e.id === id)));
     const vers = options.droiteVers?.get(zoneId);
     const choisir = (g: readonly GroupePlanches[], prises: readonly string[]) => choisirPlanches(planches, g, { occupees: prises, ...(vers === undefined ? {} : { droiteVers: vers }) });
-    const ici = groupes.flatMap((g, i) => (g.zoneId === zoneId ? [{ i, ...g }] : []));
+    const portantes = (g: ARepartir): readonly string[] => siens.filter((e) => g.porteuses?.includes(e.id) ?? porte(e, g.arrachee ?? { especeId: null, varieteId: null })).map((e) => e.id);
+    // Aucune pérenne de cette espèce ici : une récolte comme une autre.
+    const ici = groupes.flatMap((g, i) => (g.zoneId === zoneId ? [{ i, ...g, ...(g.sorte === 'recolter' && portantes(g).length === 0 ? { sorte: 'autre' as const } : {}) }] : []));
     // Une série ne se met pas sur un rang : là où il y en a, « les 3 à droite » se compte de deux façons.
     const rangs = siens.some((e) => e.rang === true);
     let incertaine = options.incertaines?.has(zoneId) === true;
+    const estReste = (g: ARepartir): boolean => g.groupe.sorte === 'reste';
+    /** T182 : « les 3 rangs de droite » d'asperges se comptent parmi les rangs d'asperges, et un arrachage peut suivre sur les mêmes. */
+    const recolter = (g: (typeof ici)[number]): void => {
+      const siennes = portantes(g);
+      const r = estReste(g) && (incertaine || citees.size === 0) ? null : choisirPlanches(planches.filter((p) => siennes.includes(p.id)), [g.groupe], { occupees: [...citees], ...(vers === undefined ? {} : { droiteVers: vers }) });
+      resultat[g.i] = r === null ? bloquee('planche_ambigue') : r.ok ? { emplacementIds: r.groupes[0] ?? [], probleme: null, enCause: [] } : bloquee(PROBLEMES_CHOIX[r.erreur], r.planches);
+      if (r?.ok === true) for (const id of r.groupes[0] ?? []) citees.add(id);
+      else incertaine = true;
+    };
+    for (const g of ici) if (g.sorte === 'recolter' && !estReste(g)) recolter(g);
     // T154 : les arrachages d'abord, culture par culture, parmi les planches qui la portent.
     const arrachages = ici.filter((g) => g.sorte === 'arracher');
     const cleArrachage = (g: ARepartir): string => `${g.arrachee?.especeId ?? ''}:${g.arrachee?.varieteId ?? ''}`;
@@ -182,11 +197,10 @@ export function repartir(
       else incertaine = true;
     }
     const comptables = ici.filter((g) => {
-      if (g.sorte === 'arracher') return false;
+      if (g.sorte === 'arracher' || g.sorte === 'recolter') return false;
       if (rangs && g.sorte !== 'perenne') resultat[g.i] = bloquee('planche_ambigue');
       return !(rangs && g.sorte !== 'perenne');
     });
-    const estReste = (g: ARepartir): boolean => g.groupe.sorte === 'reste';
 
     for (const g of comptables.filter((x) => x.sorte === 'autre' && !estReste(x))) {
       const r = choisir([g.groupe], []);
@@ -215,6 +229,7 @@ export function repartir(
       if (!r.ok) incertaine = true;
     }
 
+    for (const g of ici) if (g.sorte === 'recolter' && estReste(g)) recolter(g);
     for (const g of comptables.filter((x) => x.sorte === 'autre' && estReste(x))) {
       const r = incertaine || citees.size === 0 ? null : choisir([g.groupe], [...citees]);
       resultat[g.i] = r === null ? bloquee('planche_ambigue') : r.ok ? { emplacementIds: r.groupes[0] ?? [], probleme: null, enCause: [] } : bloquee(PROBLEMES_CHOIX[r.erreur], r.planches);
