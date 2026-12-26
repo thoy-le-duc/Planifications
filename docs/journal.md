@@ -6,7 +6,13 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 
 - **Fait** : une culture dont la fin est passée sans arrachage noté se traite (« Fin prévue le 7 juin »), à la voix aussi ; le registre et le délai avant récolte s'écrivent comme d'habitude ; dessin de la culture sur chaque carte.
 - **Décidé** : même règle que « Autre culture » ; les plants en pépinière déjà proposés restent (on les traite aussi). Grande ferme : 40 cartes d'abord, les autres juste après ; le témoin « à l'heure » de T157 pour le traitement a changé avec la règle.
-- **Bloquant** : rien. Sur la grande ferme (1 860 cultures, CPU ×4, machine chargée) : première carte vers 0,49 s au lieu de 1,26 s, liste complète vers 1,5 s au lieu de 1,3 s. À vérifier sur un vrai téléphone.
+- **Bloquant** : rien. Sur la grande ferme (1 860 cultures, CPU ×4, machine chargée) : première carte vers 0,49 s au lieu de 1,26 s, liste complète vers 1,5 s au lieu de 1,3 s. À vérifier sur un vrai téléphone. Après relecture, avec cinq ans d’histoire et 500 arrachages jamais notés : saisie prête en 3,5 à 4,6 s à la première ouverture, 0,6 à 0,75 s ensuite (suite : T185).
+
+## 2026-12-26 (matin) — Import plus rapide : essai non fusionné (T159), T176 fait deux fois
+
+- **Fait** : rien de nouveau dans l'appli. T159 : dessiner les lignes par 10 rend la liste de 100 cultures inconnues plus rapide (0,64 à 0,76 s au lieu de 1 s environ), mais avec des à-coups au-delà de 50 ms dans la moitié des séries. T176 : une version complète existait ici quand une autre session a poussé la sienne ; celle de l'autre session est gardée.
+- **Décidé** : T159 ne se fusionne pas, aucune borne ne bouge ; mesures et piste suivante dans le ticket. La branche `ticket/T176-traiter-toute-culture-en-place` est abandonnée, sans PR. Ses essais, passés sur l'autre version (a4f2ba76), y montraient deux écarts à vérifier avant sa fusion : une pérenne arrachée planche par planche reste proposée, et un traitement daté d'avant l'arrachage ne la propose plus.
+- **Bloquant** : trois sessions travaillaient en même temps ce matin. T176 était réservé par une branche poussée à 6 h 20 UTC, l'autre session a commencé vers 7 h 28 sous un autre nom de branche : avant de prendre un ticket, chercher `ticket/<Txx>` et pas le nom entier. Aucune sauvegarde de production ne se fait toujours (étape 10 de `docs/mise-en-ligne.md`). `vue-3d-soleil.e2e.ts` rouge sur la machine de la boucle, `main` compris (56 à 73 ms pour 50) ; vert dans la CI.
 
 ## 2026-12-26 — Récolte attendue, et récolté sur prévu (T168)
 
