@@ -64,6 +64,17 @@ export const PHRASES_RECOLTES: readonly PhraseRecolte[] = [
   { phrase: 'ramassé 30 kilos d’asperges et arrosé la 12 pendant 20 minutes', juste: [R('asperges', 30), { type: 'irriguer', vanne: '12', duree: 20, temps: 'passe' }], attendu: [`30 kg asperges ${A18} ${JOUR}`, `irrigation ${JOUR}`] },
   { phrase: 'désherbé les tomates de E1 et ramassé 5 kilos d’asperges sur le rang 4', juste: [{ type: 'fait', espece: 'tomates', zone: 'E1', tache: 'désherbage', temps: 'passe' }, R('asperges', 5, { rangs: [4] })], attendu: [`5 kg asperges A-04 ${JOUR}`, `intervention ${JOUR}`] },
   { phrase: 'hier j’ai ramassé 12 kilos d’asperges sur le rang 1 et ce matin j’ai arraché le rang 1 d’asperges', juste: [R('asperges', 12, { rangs: [1], decalageJours: -1 }), { type: 'arracher', espece: 'asperges', rangs: [1], temps: 'passe', decalageJours: 0 }], attendu: [`12 kg asperges A-01 ${HIER}`, `arrachage A-01 ${JOUR}`] },
+  { phrase: 'traité les tomates de E1 à la bouillie bordelaise 2 litres hectare contre le mildiou et récolté 5 kilos d’asperges rang 4', juste: [{ type: 'traiter', espece: 'tomates', zone: 'E1', produit: 'bouillie bordelaise', dose: 2, doseUnite: 'L/ha', cible: 'mildiou', temps: 'passe' }, R('asperges', 5, { rangs: [4] })], attendu: [`5 kg asperges A-04 ${JOUR}`, `traitement ${JOUR}`] },
+  { phrase: 'hier, sur le rang 4, 5 kilos d’asperges', juste: [R('asperges', 5, { rangs: [4], decalageJours: -1 })], attendu: [`5 kg asperges A-04 ${HIER}`] },
+  { phrase: '5 kilos d’asperges et 3 kilos de tomates en E1 planche 2', juste: [R('asperges', 5), R('tomates', 3, { zone: 'E1', planches: ['2'] })], attendu: [`3 kg tomates P2 ${JOUR}`, `5 kg asperges ${A18} ${JOUR}`] },
+  { phrase: 'hier 5 kilos de kiwis et ce matin 4 kilos d’asperges rang 5', juste: [R('kiwis', 5, { decalageJours: -1 }), R('asperges', 4, { rangs: [5], decalageJours: 0 })], attendu: [`4 kg asperges A-05 ${JOUR}`, `5 kg kiwis ${K14} ${HIER}`] },
+  // La phrase juste demande un geste : la réponse fausse aussi, toujours.
+  { phrase: '30 kilos d’asperges sauf le rang 2', juste: [R('asperges', 30)], attendu: [], demande: '« sauf » se décoche à la main' },
+  { phrase: '6 barquettes de fraises', juste: [R('fraises', 6, { unite: 'barquette' })], attendu: [], demande: 'trois cultures possibles' },
+  { phrase: '30 kilos d’asperges et de kiwis', juste: [R('asperges', 30), R('kiwis', 30)], attendu: [], demande: 'une quantité pour deux récoltes' },
+  { phrase: 'vendu 30 kilos d’asperges', juste: [R('asperges', 30)], attendu: [], demande: 'vendre n’est pas récolter' },
+  { phrase: 'jeté 5 kilos de kiwis rang 1', juste: [R('kiwis', 5, { rangs: [1] })], attendu: [], demande: 'jeter n’est pas récolter' },
+  { phrase: '5 kilos de tomates ou d’asperges', juste: [R('asperges', 5)], attendu: [], demande: 'deux cultures dites' },
   // Séries seules.
   { serie: true, phrase: 'récolté 3 kilos de tomates en E1', juste: [R('tomates', 3, { zone: 'E1' })], attendu: [`3 kg tomates P1+P2 ${JOUR}`] },
   { serie: true, phrase: 'récolté 3 kilos de tomates en E1 planche 1', juste: [R('tomates', 3, { zone: 'E1', planches: ['1'] })], attendu: [`3 kg tomates P1 ${JOUR}`] },
@@ -106,10 +117,14 @@ function alterations(m: Mots, champ: string): readonly (readonly [string, Mots])
   ].map(([nom, x]) => [nom, Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null && v !== undefined))]);
 }
 
-/** Toutes les réponses fausses d'une phrase : un geste de récolte altéré, ou oublié. */
+/** Une récolte que la phrase ne dit pas. */
+const AJOUTS: readonly Mots[] = [R('tomates', 3, { zone: 'E1' }), R('asperges', 5, { rangs: [5] }), R('kiwis', 30), R('fraises', 6, { unite: 'barquette', ...T2, planches: ['1'] })];
+
+/** Toutes les réponses fausses d'une phrase : un geste de récolte altéré, ajouté ou oublié. */
 export const reponsesFausses = ({ juste }: PhraseRecolte, champ: string): readonly (readonly [string, readonly Mots[]])[] =>
   juste.flatMap((m, i): readonly (readonly [string, readonly Mots[]])[] => [
     ...(juste.length > 1 ? [[`geste ${String(i + 1)} oublié`, juste.filter((_, k) => k !== i)] as const] : []),
+    ...(m.type === 'recolter' ? AJOUTS.map((x) => [`geste ajouté ${JSON.stringify(x)}`, [...juste, x]] as const) : []),
     ...(m.type === 'recolter' ? alterations(m, champ).map(([nom, x]) => [`geste ${String(i + 1)} ${nom}`, juste.map((y, k) => (k === i ? x : y))] as const) : []),
   ]);
 

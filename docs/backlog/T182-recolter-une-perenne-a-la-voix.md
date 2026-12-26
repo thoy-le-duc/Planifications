@@ -29,3 +29,6 @@
 - « Récoltée quand même » vaut pour l'alerte affichée. Une autre culture, un autre jour ou un traitement de plus la redemandent, pour les séries aussi.
 - Un rang arraché la veille dans la même phrase : la récolte se note sur ceux qui restent, et la fiche le dit. Nommé pour la récolte, il bloque.
 - Le même trou pour les séries n'est pas corrigé ici : T183.
+- Relecture critique : une réponse fausse ne choisit plus les règles qui la jugent. Dès qu'une pérenne est rendue, ou dite dans la phrase, toutes les récoltes de la phrase sont relues, séries comprises.
+- Le banc `phrases-recoltes.test.ts` altère chaque réponse juste de toutes les façons. Avec une pérenne : zéro erreur muette. Séries seules : 80, à faire baisser avec T183.
+- « Vendu » et « jeté » ne sont pas des récoltes : ils bloquent. « Coupé », « sorti », « rentré », « ramené » en sont une juste devant une quantité récoltée.

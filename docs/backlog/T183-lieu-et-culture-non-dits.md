@@ -20,8 +20,20 @@ La planche décide du délai avant récolte : une récolte notée sur la mauvais
 3. Une phrase juste reste en un tap : la table `phrases-ordinaires.test.ts` ne perd aucune phrase.
 4. Regarder aussi planter, semer et arracher : l'assistant peut-il y ajouter une planche ou une culture ?
 
+## Ce qu'on sait déjà (relecture de T182)
+
+- **La règle des pérennes ne s'étend pas telle quelle.** Essai du relecteur, sur toutes les récoltes : 36 réponses fausses passent encore sur 414, et 16 tests cassent, dont beaucoup dictent une phrase factice (« ma phrase ») : à réécrire avec une vraie phrase.
+- Il faut aussi `planchesNommees` (le serveur l'envoie pour toute récolte depuis T182) et la relecture mot à mot de `ecartsDe` (`dicter/traitement.ts`), qui ne lit aujourd'hui une récolte que si une pérenne est en jeu.
+- **Arracher aussi** : « arraché le rang 1 d'asperges », rang oublié par le modèle, arrache les 8 rangs en un tap. À traiter en premier : une plantation entière.
+- **Les 80 erreurs muettes du banc**, sur les six phrases de série de `test/table-recoltes.ts` :
+  - planche changée, ajoutée ou oubliée (« planche 1 » s'écrit sur P2, ou sur P1 et P2) ;
+  - culture oubliée ou changée, avec son lieu : l'appli écrit ce qui pousse là (« tomates en E1 », rendu sans culture au tunnel 2, écrit des fraises) ;
+  - quantité ou unité changée quand elle se compte (« 6 bottes » s'écrit 60, ou en pièces) : seuls les kilos sont relus ;
+  - récolte inventée en plus, ou oubliée quand elle se compte en bottes.
+
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : les quatre lignes du tableau.
+- [ ] Tests rouges d'abord : les quatre lignes du tableau, et l'arrachage au rang oublié.
+- [ ] `PLAFOND_SERIES` (`phrases-recoltes.test.ts`) baisse de 80 à 0, ou ce qui reste est expliqué ici.
 - [ ] Le banc de phrases reste vert en entier ; les phrases ordinaires de série restent en un tap.
 - [ ] Aucune récolte écrite sans l'alerte de sa vraie planche.

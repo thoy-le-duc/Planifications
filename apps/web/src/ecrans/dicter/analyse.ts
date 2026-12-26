@@ -713,6 +713,8 @@ function recolter({ d, aujourdhui, quantites, dites: avant, arrachees }: Context
   // La référence d'une série ou d'une campagne ne dépend ni du jour ni des planches dites ; celle d'une pérenne sans campagne, si.
   const reference: ReferenceDemandee = { cle: culture.cible === null ? `${culture.cibleId}:${l.date}:${culture.emplacements.map((e) => e.id).join()}` : culture.cibleId, culture, date: l.date };
   const interdite = alerteRecolte(d.traitements, culture.emplacements, l.date, culture.cibleId);
+  // L'alerte acceptée ne vaut que pour cette culture et ce jour.
+  const cleInterdite = interdite === null ? undefined : `${culture.cibleId}:${l.date}:${interdite}`;
   const unite = l.unite ?? culture.unite;
   const uniteADire = l.recolte?.uniteADire === true && l.unite === null;
   // T162 : la question s'ajoute ; la quantité dite et son unité ne changent pas.
@@ -727,12 +729,12 @@ function recolter({ d, aujourdhui, quantites, dites: avant, arrachees }: Context
     // Le délai avant récolte d'abord.
     problemes: [
       ...problemes,
-      ...(interdite !== null && l.recolteAcceptee !== interdite ? ['recolte_interdite' as const] : []),
+      ...(cleInterdite !== undefined && l.recolteAcceptee !== cleInterdite ? ['recolte_interdite' as const] : []),
       ...(uniteADire && l.quantite !== null ? ['unite_manquante' as const] : []),
       ...(etonnement === undefined ? [] : ['quantite_etonnante' as const]),
     ],
     messages: interdite === null ? messages : [interdite, ...messages],
-    ...(interdite === null ? {} : { interdite }),
+    ...(cleInterdite === undefined ? {} : { interdite: cleInterdite }),
     ...(perenne ? { perenne: culture.emplacements } : {}),
     ecritures: l.quantite === null ? [] : [{ sorte: 'recolte', culture, quantite: l.quantite, unite, note: interdite === null ? null : noteMalgreAlerte(interdite) }],
   };
@@ -996,7 +998,7 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
     else if (!enPlace && etat === 'a_venir') problemes.push('pas_encore_fait');
   }
   // La culture non dite se lit sur la planche quand il n'y en a qu'une ; une pérenne se demande (T182).
-  const trouvee = l.action.type === 'recolter' && partie.perenne === undefined && partie.ecritures.length > 0;
+  const trouvee = l.action.type === 'recolter' && partie.perenne === undefined && l.recolte?.cultureJetee !== true && partie.ecritures.length > 0;
   const restants = uniques(problemes).filter((p) => !(trouvee && p === 'culture_manquante'));
   const culture = choixCulture(ctx.d, l);
   return {

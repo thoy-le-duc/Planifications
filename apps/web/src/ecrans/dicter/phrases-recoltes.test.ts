@@ -9,7 +9,7 @@ import { fermerTout } from './test/ferme-perennes.ts';
 import { PHRASES_RECOLTES, reponsesFausses, TableRecoltes, type PhraseRecolte } from './test/table-recoltes.ts';
 
 /** Erreurs muettes tolérées sur les séries seules : à baisser avec T183, jamais à relever. */
-const PLAFOND_SERIES = 81;
+const PLAFOND_SERIES = 80;
 
 // La zone porte le nom de la culture, ou non : le mot ne se lit pas pareil.
 describe.each(['Asperges', 'Grand champ'])('zone des asperges : « %s »', (champ) => {

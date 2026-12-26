@@ -24,6 +24,12 @@ export interface RecolteLigne {
   readonly uniteADire: boolean;
   /** Ce que l'assistant a rendu et que la phrase ne dit pas. */
   readonly pasDit: readonly string[];
+  /** Relue dans la phrase : une pérenne est en jeu. */
+  readonly relue: boolean;
+  /** La culture rendue n'est pas dite : jetée, elle se demande, même si une seule pousse là. */
+  readonly cultureJetee: boolean;
+  /** La phrase, lettre pour lettre, sans ce qui est dit pour une autre récolte ou un autre geste. */
+  readonly texte: string;
 }
 
 const DU_LIEU: ReadonlySet<ProblemeDictee> = new Set<ProblemeDictee>(['zone_inconnue', 'zone_manquante', 'planche_inconnue', 'planche_ambigue', 'rangs_sans_planche', 'emplacement_manquant', 'rangs_est_ouest', 'planches_non_placees', 'trop_peu_de_planches', 'cote_ambigu', 'groupes_chevauches']);
@@ -32,7 +38,7 @@ export function recolteDe(a: ActionProposee): RecolteLigne | null {
   if (a.type !== 'recolter') return null;
   const nommees = a.planchesNommees === true || a.groupe !== undefined;
   const sansLieu = a.emplacementIds.length === 0 && a.dit.zone === null && !nommees && !a.problemes.some((p) => p !== 'emplacement_manquant' && DU_LIEU.has(p));
-  return { lieu: sansLieu ? 'partout' : nommees || a.emplacementIds.length === 0 ? 'planches' : 'zone', uniteADire: false, pasDit: [] };
+  return { lieu: sansLieu ? 'partout' : nommees || a.emplacementIds.length === 0 ? 'planches' : 'zone', uniteADire: false, pasDit: [], relue: false, cultureJetee: false, texte: '' };
 }
 
 // ── En place ce jour-là ──────────────────────────────────────────────────────────────────────
@@ -118,7 +124,7 @@ export function recoltables(d: DonneesDictee, l: Ligne, aujourdhui: string, arra
 
 /** Les planches où cette culture est en place ce jour-là, dans les zones qui portent une pérenne : « les 3 rangs de droite » se comptent parmi elles. undefined : pas encore lu. */
 export function porteusesDe(d: DonneesDictee, l: Ligne, aujourdhui: string): ReadonlySet<string> | undefined {
-  const r = recoltables(d, { ...l, recolte: { lieu: 'partout', uniteADire: false, pasDit: [] } }, aujourdhui);
+  const r = recoltables(d, l.recolte === null ? l : { ...l, recolte: { ...l.recolte, lieu: 'partout' } }, aujourdhui);
   if (d.perennes === null || r.enLecture) return undefined;
   const siennes = (x: readonly Recoltable[]): ReadonlySet<string> => new Set(x.flatMap((c) => c.emplacements.map((e) => e.id)));
   const [perennes, series] = [siennes(r.perennes), siennes(r.series)];
@@ -130,7 +136,7 @@ export function porteusesDe(d: DonneesDictee, l: Ligne, aujourdhui: string): Rea
 export function lieuRecolte(d: DonneesDictee, l: Ligne, aujourdhui: string): { readonly nommees: readonly string[]; readonly toutes: readonly string[]; readonly partout: boolean } | null {
   if (l.recolte === null) return null;
   const r = recoltables(d, l, aujourdhui);
-  if (r.perennes.length === 0) return null;
+  if (r.perennes.length === 0 && !l.recolte.relue) return null;
   const choisies = [...r.perennes, ...r.series].filter((x) => l.cible === null || x.culture.cibleId === l.cible);
   return { nommees: l.recolte.lieu === 'planches' ? l.emplacementIds : [], toutes: choisies.flatMap((x) => x.emplacements.map((e) => e.id)), partout: l.recolte.lieu !== 'planches' };
 }
@@ -191,14 +197,19 @@ export function entendreRecoltes(d: DonneesDictee, partie: string, lignes: reado
   /** Une seule quantité dite pour plusieurs récoltes : à chacune, ou au total ? On ne sait pas. */
   const partagee = (l: Ligne): boolean => {
     const { quantite, unite } = l.action;
-    return quantite !== null && recoltes.filter((x) => x.action.quantite === quantite && x.action.unite === unite).length > dites.filter((q) => memeRecolte(q, quantite, unite)).length;
+    const siennes = quantite === null ? [] : dites.filter((q) => memeRecolte(q, quantite, unite));
+    // Une unité que l'assistant oublie sur l'une ne les distingue pas.
+    return siennes.length > 0 && recoltes.filter((x) => siennes.some((q) => x.action.quantite !== null && memeRecolte(q, x.action.quantite, x.action.unite))).length > siennes.length;
   };
-  return lignes.map((l) => {
-    if (l.recolte === null) return l;
+  const enTerre = (l: Ligne): boolean => {
+    if (l.recolte === null) return false;
     const r = recoltables(d, ici !== null && l.emplacementIds.length === 0 ? { ...l, recolte: { ...l.recolte, lieu: 'planches' } } : l, aujourdhui);
-    const enTerre = r.perennes.length > 0 || (r.series.length === 0 && especePerenne(d, l.especeId));
-    return enTerre ? entendreUne(d, l, l.recolte, { partie, texte: partieDe(d, partie, l, recoltes), dites, partagee: partagee(l), aujourdhui, ici }) : l;
-  });
+    return r.perennes.length > 0 || especePerenne(d, l.especeId);
+  };
+  // Une pérenne rendue, ou dite dans la phrase : une réponse fausse ne choisit pas les règles qui la jugent.
+  const noms = [...new Set([...d.perennes.values()].flat().flatMap((c) => [c.espece, ...(c.variete === null ? [] : [c.variete])]))];
+  if (nomsNonRepris(partie, [], noms).length === 0 && !recoltes.some(enTerre)) return lignes;
+  return lignes.map((l) => (l.recolte === null ? l : entendreUne(d, l, l.recolte, { partie, texte: partieDe(d, partie, l, recoltes), dites, partagee: partagee(l), aujourdhui, ici })));
 }
 
 interface Entendue {
@@ -264,7 +275,7 @@ function entendreUne(d: DonneesDictee, l: Ligne, recolte: RecolteLigne, { partie
     quantite: entendue === undefined ? null : quantite,
     unite: uniteLue,
     aCorriger,
-    recolte: { lieu: lu.lieu, uniteADire: entendue?.unite === null, pasDit },
+    recolte: { lieu: lu.lieu, uniteADire: entendue?.unite === null, pasDit, relue: true, cultureJetee: !cultureDite, texte },
   };
 }
 

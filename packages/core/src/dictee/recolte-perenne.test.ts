@@ -1,6 +1,6 @@
 /** T182 — récolter une pérenne : ce que le serveur tire des mots du modèle, et les quantités récoltées lues dans la phrase. */
 import { describe, expect, it } from 'vitest';
-import { nombreDeRangsDit, recoltesDites, verifierProposition, type ActionModele, type EmplacementDictee, type FermeDictee } from './index.ts';
+import { Lecture, nombreDeRangsDit, planchesDansPhrase, rangsComptes, recoltesDites, verifierProposition, type ActionModele, type EmplacementDictee, type FermeDictee } from './index.ts';
 
 const rang = (id: string, zoneId: string, x: number, espece: string | null): EmplacementDictee => ({ id, zoneId, code: id, rang: true, surPlan: { x, y: 0, capDeg: 0 }, occupee: espece !== null, especesEnPlace: espece === null ? [] : [espece] });
 const FERME: FermeDictee = {
@@ -29,6 +29,8 @@ describe('T182 : les planches d’une récolte de pérenne', () => {
     ['rang qui ne porte rien : rendu, l’écran le dira', { rangs: [5] }, ['A-05'], []],
     ['rang qui n’existe pas', { rangs: [9] }, [], ['planche_inconnue']],
     ['les 2 de droite, parmi ceux plantés', { cote: 'droite', nombre: 2 }, ['A-03', 'A-04'], []],
+    ['fraises, les 1 gouttières de la serre : toutes', { espece: 'fraises', zone: 'Serre 1', nombre: 1 }, ['G-01'], []],
+    ['fraises, 3 gouttières quand il y en a une', { espece: 'fraises', zone: 'Serre 1', nombre: 3 }, [], ['planche_ambigue']],
     ['le reste, sans rien d’autre', { reste: true }, [], ['planche_ambigue']],
     ['fraises, rang 1 : deux zones', { espece: 'fraises', rangs: [1] }, [], ['zone_manquante']],
     ['fraises, planche 1 : la planche 1 du tunnel ou la gouttière 1', { espece: 'fraises', planches: ['1'] }, [], ['planche_ambigue']],
@@ -55,6 +57,9 @@ describe('T182 : quantités récoltées dites', () => {
     ['trente bottes, 4 pièces', [[30, 'botte'], [4, 'piece']]],
     ['30 asperges', [[30, null]]],
     ['5 kilos d’asperges sur les 3 rangs de droite', [[5, 'kg']]],
+    ['hier 20 kilos d’asperges et ce matin 25', [[20, 'kg'], [25, 'kg']]],
+    ['5 kilos d’asperges ce matin rang 4', [[5, 'kg']]],
+    ['5 kilos d’asperges hier à 8 heures', [[5, 'kg']]],
     ['des asperges sur le rang 5', []],
     ['des asperges sur les 3 rangs de droite', []],
     ['200 m² d’asperges', []],
@@ -65,5 +70,23 @@ describe('T182 : quantités récoltées dites', () => {
     const phrase = '5 kilos d’asperges sur les trois rangs de droite';
     expect([nombreDeRangsDit(phrase, 3), nombreDeRangsDit(phrase, 5)]).toEqual([true, false]);
     expect([nombreDeRangsDit('les 4 premiers à gauche', 4), nombreDeRangsDit('les 2 de droite', 2)]).toEqual([true, true]);
+  });
+
+  it('« le premier rang », « la 2e planche » : leur numéro ; « les deux premiers rangs » : non', () => {
+    const lus = (t: string) => planchesDansPhrase(t, ['Serre 1']).map((p) => [p.numero, p.zone, p.exclue === true]);
+    expect(lus('ramassé sur le premier rang')).toEqual([[1, null, false]]);
+    expect(lus('sur la 2e planche de la serre 1')).toEqual([[2, 'Serre 1', false]]);
+    expect(lus('tout sauf le troisième rang')).toEqual([[3, null, true]]);
+    expect(lus('les deux premiers rangs')).toEqual([]);
+  });
+  it('« les 2 gouttières » se comptent ; « les 3 rangs de droite » se cherchent ailleurs', () => {
+    expect(rangsComptes('sur les 2 gouttières de la serre 1').map((x) => x.valeur)).toEqual([2]);
+    expect(rangsComptes('sur les 3 rangs de droite')).toEqual([]);
+  });
+  it('« coupé 8 kilos » est une récolte ; « coupé le chauffage », non', () => {
+    const geste = (t: string) => new Lecture(t, new Set(['recolter', 'abri'])).ou('recolter');
+    expect(geste('coupé 8 kilos d’asperges')).toBe(0);
+    expect(geste('coupé le chauffage')).toBeNull();
+    expect(new Lecture('vendu 8 kilos d’asperges', new Set(['recolter'])).ou('recolter')).toBeNull();
   });
 });

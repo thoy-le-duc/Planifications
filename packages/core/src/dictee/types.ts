@@ -154,7 +154,7 @@ export interface ActionProposee {
   readonly plants?: number;
   /** T143b, T143d : toujours pour les gestes d'une saisie ; pour un autre geste, seulement si l'un d'eux est dit (l'écran dit qu'il ne se note pas là). */
   readonly mots?: MotsDits;
-  /** T143b, saisies ; T182, récolte d'une pérenne : des planches, des rangs ou un groupe sont nommés ; une zone entière, sinon. */
+  /** T143b, saisies ; T182, récolte : des planches, des rangs ou un groupe sont nommés ; une zone entière, sinon. */
   readonly planchesNommees?: true;
 }
 
