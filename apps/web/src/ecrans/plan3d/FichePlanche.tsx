@@ -403,7 +403,7 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
               });
             }}
           >
-            {plusTard ? `Planter ici dès S${semaineDe(lundiLibre).slice(6)}${lundiLibre.startsWith(annee) ? '' : ` ${lundiLibre.slice(0, 4)}`}` : 'Planter ici'}
+            {plusTard && plan.saison.fin >= jour ? `Planter ici dès S${semaineDe(lundiLibre).slice(6)}${lundiLibre.startsWith(annee) ? '' : ` ${lundiLibre.slice(0, 4)}`}` : 'Planter ici'}
           </button>
         )}
         <button type="button" data-testid="fiche-perenne" className="fiche-dicter" aria-label="Culture pérenne" onClick={saisirPerenne}>

@@ -137,7 +137,7 @@ export interface ProprietesVue3d {
   /** T119 : « Planter ici » depuis la fiche d'une planche. Absent (ouvrier, lecture seule) : pas de bouton. */
   readonly surPlanter?: ProprietesChoixPlanche['surPlanter'];
   /** T120 : les saisons, pour passer de l'une à l'autre sans quitter la vue. Absent : pas de temps en mois. */
-  readonly temps?: Pick<ProprietesTemps3d, 'saisons' | 'surVoirSaison' | 'surCreerSaison'> | undefined;
+  readonly temps?: Pick<ProprietesTemps3d, 'saisons' | 'surVoirSaison' | 'surCreerSaison' | 'avis'> | undefined;
   /** T105 : « Dicter ici » depuis la fiche. */
   readonly surDicter?: ProprietesChoixPlanche['surDicter'];
   /** T157 : « Arraché ? » depuis la fiche. */
@@ -1387,7 +1387,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
   const nbSemaines = plan.semaines.length;
   const [semaine, setSemaine] = useState(() => {
     const dite = aMontrer == null ? -1 : plan.semaines.findLastIndex((s) => s.lundi <= aMontrer.date);
-    return Math.min(Math.max(0, nbSemaines - 1), dite < 0 ? (plan.semaineCourante ?? 0) : dite);
+    // T190 : saison finie sans relève : sa dernière semaine, ce qui est encore en terre.
+    return Math.min(Math.max(0, nbSemaines - 1), dite < 0 ? (plan.semaineCourante ?? (temps?.avis?.finie === true ? nbSemaines - 1 : 0)) : dite);
   });
   const [premiereImage, setPremiereImage] = useState(false);
   // T59 : lecture de la saison (Lecture / Pause), à 1 ou 4 semaines par seconde ; arrêt en fin de saison.

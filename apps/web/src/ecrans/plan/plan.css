@@ -96,6 +96,29 @@
   padding-bottom: 6px;
 }
 
+/* T190 : « aucune saison pour aujourd’hui », au-dessus du paysage. */
+.plan-sans-saison {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  margin: 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--couleur-trait);
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-surface);
+}
+
+.plan-sans-saison .dem-vide {
+  gap: 8px;
+  padding: 0;
+}
+
+.plan-sans-saison .dem-bouton-vide {
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: var(--rayon-bouton);
+}
+
 .plan {
   flex: 1 1 auto;
   min-height: 0;
