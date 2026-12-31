@@ -110,7 +110,15 @@ async function monter(contexte: unknown, piece: (nuit: boolean) => ReactElement)
     }
     return images - avant;
   };
-  return { montrer, passer };
+  /** La toile change de moteur (refaite) : les retenues sont à reprendre ; une image est demandée, comme le fait la vue. */
+  const refaire = async (): Promise<void> => {
+    await act(async () => {
+      store?.setState({ gl: { ...moteur } as never });
+      await Promise.resolve();
+    });
+    demandee = true;
+  };
+  return { montrer, passer, refaire };
 }
 
 const ferme = (nuit: boolean): ReactElement => {
@@ -209,4 +217,13 @@ it('balancement des plants, carte en retard : pas d’image de plus', async () =
   const vue = await monter(c, () => <Balance />);
   // Le balancement dure 2 s après la dernière image qui n'est pas la sienne ; à 80 ms d'écart, une vingtaine d'images sans retenue.
   expect(await vue.passer(1900)).toBeLessThanOrEqual(4);
+});
+
+it('balancement : la toile refaite pendant qu’une image est prévue, il repart à l’image suivante', async () => {
+  const c = carte();
+  c.finit = true;
+  const vue = await monter(c, () => <Balance />);
+  await vue.passer(200);
+  await vue.refaire();
+  expect(await vue.passer(1000)).toBeGreaterThanOrEqual(8);
 });
