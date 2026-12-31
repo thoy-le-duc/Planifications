@@ -31,3 +31,12 @@
 2. entre 47 000 et 64 000 : deux rendus dans la même image (le défaut de ce ticket).
 
 La ligne du run 53016244901 n'a pas pu être lue.
+
+## 31 décembre, soir : la ligne lue, défaut non reproduit, diagnostic ajouté (critères 1 et 2 ouverts)
+
+Run 53048692766 (PR #411) : 38 appels, 60 206 triangles, qualité « champ » : l'hypothèse 2, deux rendus « Champ » comptés dans la même image.
+
+- **Par lecture** : une seule boucle fiber, un rendu par passage ; les autres rappels `requestAnimationFrame` ne dessinent pas ; le seul rendu hors boucle est la copie avant de refaire la toile.
+- **En local**, jamais deux rendus au même horodatage (essai réel et parcours voisin, Chromium complet et « headless shell », processeur freiné, cœurs chargés) : 23 appels au plus.
+- **Supposé, non prouvé** : deux images de Chromium sous le même horodatage sur une machine en retard, que la mesure additionne.
+- **Diagnostic** : le message d'échec de `e2e/fluidite-3d.ts` détaille l'image la plus chargée (rappels qui ont dessiné, appels et triangles de chacun, écart, tâche passée entre eux, toile). Totaux et bornes inchangés (`e2e/fluidite-3d.test.ts`). **À la prochaine CI rouge, lire ces lignes** : « 2 rappels » et « tâche passée : oui » désignent la mesure ; « non » avec un écart de moins d'une image désigne l'appli ; « 1 rappel » désigne un seul rendu trop chargé.
