@@ -3,7 +3,7 @@
  * saison elles montrent. Rien d'écrit en dur : la règle lit les dates des saisons.
  */
 import { describe, expect, it } from 'vitest';
-import { avisSansSaison } from './sans-saison.ts';
+import { avisSansSaison, demandeSansPasse } from './sans-saison.ts';
 import { saisonParDefaut, type SaisonPlan } from './calculs.ts';
 
 const saison = (nom: string, debut = `${nom}-01-01`, fin = `${nom}-12-31`): SaisonPlan => ({ id: nom, nom, debut, fin });
@@ -38,5 +38,15 @@ describe('T190 : aucune saison ne couvre aujourd’hui', () => {
 
   it('aucune saison du tout : rien (l’écran garde son message)', () => {
     expect(avisSansSaison([], null, '2027-01-04')).toBeNull();
+  });
+});
+
+describe('T190, relecture : « Planter » depuis la 3D quand la saison montrée est finie', () => {
+  const demande = { emplacementId: 'p', saisonId: '2026', semaine: '2026-W53', quantite: 12, positionM: 3 };
+  it('rien de la semaine de l’an passé ne passe au formulaire : ni semaine, ni saison, ni quantité, ni position', () => {
+    expect(demandeSansPasse(demande, true)).toEqual({ emplacementId: 'p' });
+  });
+  it('saison en cours : la demande telle quelle', () => {
+    expect(demandeSansPasse(demande, false)).toEqual(demande);
   });
 });

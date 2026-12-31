@@ -47,4 +47,6 @@ test('4 janvier sans saison de l’année : Planches et la 3D le disent', async 
   await expect(page.getByTestId('saison-absente-3d').locator('span')).toHaveText(MESSAGE, { timeout: 60_000 });
   await expect(page.getByTestId('temps-3d')).toHaveText('décembre 2026 · S53');
   await cibleDe48SansDebordement(page, 'Créer la saison');
+  // Relecture : avec un mois long, « À prévoir » tient dans son bouton.
+  expect(await page.getByTestId('ouvrir-a-prevoir').evaluate((el) => el.scrollWidth - el.clientWidth), '« À prévoir » ne déborde pas').toBeLessThanOrEqual(0);
 });

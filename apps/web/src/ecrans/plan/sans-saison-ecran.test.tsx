@@ -9,7 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LARGEUR_SEMAINE_PX } from './calculs.ts';
 import { EcranPlan } from './EcranPlan.tsx';
-import { EMPLACEMENT, ESPECE, FERME, VARIETE } from '../serie/test/ferme-serie.ts';
+import { EMPLACEMENT, ESPECE, FERME, SAISON, VARIETE } from '../serie/test/ferme-serie.ts';
 import { attendre, bouton, champ, creerBanc, dialogueOuEchec, liste, patienter, remplir, series, texte, toucher, valeurSemaine, type Banc } from '../serie/test/outils.ts';
 
 let b: Banc;
@@ -89,4 +89,19 @@ describe('T190 : Planches sans saison pour aujourd’hui', () => {
     await rendre('2027-06-15');
     expect(avis()).toBeNull();
   });
+});
+
+describe('T190, relecture : 1er et 3 janvier, la semaine du jour commence dans la saison finie', () => {
+  for (const jour of ['2027-01-01', '2027-01-03'])
+    for (const [nom, motif] of [['« Nouvelle série »', /Nouvelle série/], ['« Planter ici » d’une planche vide', /Planter ici/]] as const)
+      it(`${jour}, ${nom} : la semaine suivante, sans la saison finie`, async () => {
+        await b.base.execute('DELETE FROM saison WHERE id = ?', [SAISON.s2027]);
+        await rendre(jour);
+        expect(avis()).not.toBeNull();
+        await toucher(bouton(motif, conteneur));
+        await attendre(() => document.querySelector('[data-testid="selecteur-semaine"]') !== null, 'formulaire ouvert');
+        const d = dialogueOuEchec('Nouvelle série');
+        expect(valeurSemaine(d)).toBe('2027-W01');
+        expect(texte(d)).not.toContain('Plan de culture 2026');
+      });
 });
