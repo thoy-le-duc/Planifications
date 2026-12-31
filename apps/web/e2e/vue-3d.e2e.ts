@@ -253,7 +253,7 @@ test('vue 3D : grande ferme de T07, ordinateur, WebGL', async ({ page }) => {
   const nbPlanches = attendu.scene.versScene(plan, semaineInitiale).volumes.length;
   expect(nbPlanches, 'planches placées de la grande ferme').toBeGreaterThan(200);
   const violations = await surveillerCsp(page);
-  await instrumenter3d(page);
+  await instrumenter3d(page, JOUR_ESSAIS);
 
   await ouvrirPlanches(page, attendu);
 

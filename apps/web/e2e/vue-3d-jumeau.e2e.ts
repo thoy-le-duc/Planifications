@@ -230,7 +230,7 @@ test('jumeau 3D : grande ferme de T07 placée, ordinateur, WebGL', async ({ page
   expect(scene.batiments.length, 'la ferme de l’essai est placée').toBe(14);
   expect(attenduJumeau(scene).arceaux, 'serres en tunnels').toBeGreaterThan(200);
   const violations = await surveillerCsp(page);
-  await instrumenter3d(page);
+  await instrumenter3d(page, JOUR_ESSAIS);
 
   await ouvrirPlanches(page, attendu, '?jeu=t07-place');
 

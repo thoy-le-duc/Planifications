@@ -381,7 +381,7 @@ test('vue 3D : la caméra vole vers une zone, grande ferme de T07, ordinateur', 
   expect(zones.length, 'la ferme de T07 a au moins deux zones avec des planches').toBeGreaterThanOrEqual(2);
   // La caméra de départ regarde le centre de la scène : la zone à cliquer est la première dont une planche est à l'écran.
   const violations = await surveillerCsp(page);
-  await instrumenter3d(page);
+  await instrumenter3d(page, JOUR_ESSAIS);
 
   await ouvrirPlanches(page, attendu);
   // T91 : la scène ne contient que les planches des zones placées.

@@ -20,6 +20,8 @@ describe('T190 : un essai sur la ferme de T07 placée ne dépend pas du jour', (
     it(`${nom} : jour figé, jamais la date de la machine`, () => {
       expect(/\bfigerJour\(page\b|page\.clock\.setFixedTime\(new Date\('/.test(source), `${nom} fige le jour de la page (figerJour, ./jour-essais.ts)`).toBe(true);
       expect(source.match(/jourLocal\(new Date\(\)\)/g) ?? [], `${nom} calcule l’attendu à JOUR_ESSAIS`).toEqual([]);
+      // instrumenter3d décale aussi Date : sans jour, il remet celui de la machine.
+      expect(source.match(/instrumenter3d\(page\)/g)?.length ?? 0, `${nom} : instrumenter3d(page, JOUR_ESSAIS) sur la ferme de T07`).toBeLessThanOrEqual(nom === 'vue-3d-jumeau.e2e.ts' ? 1 : 0);
     });
   }
 });

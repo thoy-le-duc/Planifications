@@ -5,7 +5,7 @@ import { ATTRIBUTS_DEROULE, MARQUE_LECTURE, TESTID_DEROULE } from '../src/ecrans
 import { arreterImages, demarrerImages, instrumenter3d } from './fluidite-3d.ts';
 import { attendreAvecProgres, ralentirCpu, RALENTISSEMENT_CPU, surveillerCsp } from './outils.ts';
 import { suivreTemoin } from './temoin.ts';
-import { figerJour } from './jour-essais.ts';
+import { figerJour, JOUR_ESSAIS } from './jour-essais.ts';
 
 // T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
 suivreTemoin();
@@ -185,7 +185,7 @@ test('déroulé de la saison 3D : grande ferme de T07 placée, CPU ×4', async (
   test.skip(process.env.E2E_DEMO === '1', 'grande ferme de T07 : essais seulement');
   test.setTimeout(DELAI_AMORCAGE_MS + 180_000);
   const violations = await surveillerCsp(page);
-  await instrumenter3d(page);
+  await instrumenter3d(page, JOUR_ESSAIS);
   await ouvrir3d(page);
   const max = Number(await curseur(page).getAttribute('max'));
   expect(max, 'une saison de plus de 8 semaines').toBeGreaterThan(SEMAINES_LUES);
