@@ -19,6 +19,8 @@ export function useBalancement(): (actif: boolean, souffler: (secondes: number) 
   useEffect(
     () => () => {
       if (minuteur.current !== null) clearTimeout(minuteur.current);
+      // Sinon, l'effet relancé (toile refaite) croirait une image encore prévue et n'en prévoirait plus aucune.
+      minuteur.current = null;
       suivi.oublier();
     },
     [suivi],

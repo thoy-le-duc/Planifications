@@ -13,9 +13,9 @@
 
 ## Critères d'acceptation
 
-- [ ] Cause prouvée, chiffres à l'appui ; mesures avant et après, en alternance.
+- [x] Cause prouvée, chiffres à l'appui ; mesures avant et après, en alternance (sur carte lente simulée : la panne ne se reproduit pas en local).
 - [ ] 20 passages de suite verts, processeur chargé.
-- [ ] Aucun test désactivé ni affaibli, morceau 3D sous son plafond.
+- [x] Aucun test désactivé ni affaibli, morceau 3D sous son plafond.
 
 ## Recherche du 26 décembre (nuit) : cause non établie
 
@@ -37,7 +37,7 @@ Prochain rouge : lire « file graphique au clic ». Longue (proche du temps de l
 
 **Cause** (CI, run 51992996255) : l'animation demandait ses images plus vite que la carte graphique ne les dessinait ; au clic, 277 ms de file à finir avant l'image du maraîcher.
 
-**Correction** : une seule image d'ambiance en vol (`image-en-vol.ts`, barrière WebGL relue sans bloquer). Véhicules et balancement attendent ; un geste, un filtre ou une semaine n'attendent jamais. Libération au bout de 1 s si la barrière ne répond pas, et au démontage ; rien n'est retenu sans `fenceSync` ou contexte perdu. Carte très lente : l'ambiance tombe à une image par seconde, sans se figer.
+**Correction** : une seule image d'ambiance en vol (`image-en-vol.ts`, barrière WebGL relue sans bloquer). Véhicules et balancement attendent ; un geste, un filtre ou une semaine n'attendent jamais. Libération au bout de 1 s si la barrière ne répond pas, et au démontage ; rien n'est retenu sans `fenceSync` ou contexte perdu. Carte très lente : l'ambiance tombe à une image par seconde, sans se figer ; si la carte met plus d'une seconde par image, la retenue lâche quand même et une image par seconde peut encore s'empiler.
 
 **Semaine qui n'arrivait pas** (run 52771358156), prouvé et corrigé : du 28 décembre au 3 janvier la semaine du jour est la dernière du plan (52 sur 0..52), ArrowRight ne changeait rien, l'essai attendait jusqu'à son délai. Rouge puis vert le 31 décembre (`touchesSemaine`, comme T116). L'appli n'était pas en cause.
 
