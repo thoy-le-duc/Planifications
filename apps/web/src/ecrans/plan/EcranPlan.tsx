@@ -29,6 +29,7 @@ import { chargerVue3d, MARQUE_MODULE_3D, webglDisponible } from '../plan3d/entre
 import type { ProprietesVue3d } from '../plan3d/index.ts';
 import type { EditeurPlacementCharge } from '../ferme/EcranFerme.tsx';
 import { allerVers, Bandeau as BandeauDemarrer, EtatVide, useDemarrage } from '../demarrer/BandeauDemarrer.tsx';
+import { avisSansSaison } from './sans-saison.ts';
 import { demandeEnAttente, prendreDemande, type CibleDemarrage } from '../demarrer/etapes.ts';
 import './plan.css';
 import { obtenirDebutDePlan, obtenirPlan, obtenirSaisons, planEnCache, saisonsEnCache, surChangement, type PlanLu } from './cache.ts';
@@ -1071,6 +1072,10 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   // T11g : chaque plan relu affiché (saison par défaut) devient l'instantané du prochain
   // lancement : son début seulement, un peu plus tard (rien ne retarde l'affichage).
   const saisonDefaut = saisons === null ? null : (saisonParDefaut(saisons, jour)?.id ?? null);
+  // T190 : aucune saison ne couvre aujourd'hui. Dit à l'écran ; une saison finie ne reçoit aucune série d'office.
+  const avis = saisons === null ? null : avisSansSaison(saisons, saisons.find((s) => s.id === saisonId) ?? null, jour);
+  const finie = avis?.finie === true;
+  const texteAvis = avis?.texte;
   /** Instantané pas encore gardé : gardé au démontage s'il n'a pas eu le temps de l'être. */
   const aGarder = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -1175,6 +1180,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   // peinture de la même image (pas de saut visible), avec la largeur qu'il vient de mesurer.
   const saisonAffichee = plan?.saison.id;
   const semaineCourante = plan?.semaineCourante ?? null;
+  const nombreSemaines = plan?.semaines.length ?? 0;
   useLayoutEffect(() => {
     const el = defilement.current;
     if (el === null || saisonAffichee === undefined) return undefined;
@@ -1182,7 +1188,8 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
       // Vue cachée (3D) : largeur nulle, celle de l'écran moins les marges de la coquille.
       const largeurVue = largeur > 0 ? largeur : screen.width - 2 * GOUTTIERE_PX;
       const utile = Math.max(0, largeurVue - LARGEUR_ETIQUETTE);
-      el.scrollLeft = semaineCourante === null ? 0 : Math.max(0, semaineCourante * LARGEUR_SEMAINE - utile / 3);
+      // T190 : une saison finie se montre par sa fin (le navigateur borne).
+      el.scrollLeft = semaineCourante === null ? (finie ? nombreSemaines * LARGEUR_SEMAINE : 0) : Math.max(0, semaineCourante * LARGEUR_SEMAINE - utile / 3);
     };
     if (typeof ResizeObserver === 'undefined') {
       placer(mesure.current.largeur);
@@ -1196,7 +1203,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     return () => {
       observateur.disconnect();
     };
-  }, [saisonAffichee, semaineCourante]);
+  }, [saisonAffichee, semaineCourante, finie, nombreSemaines]);
 
   // Une marque par ouverture de l'écran, quand les premières lignes sont dessinées ; le
   // formulaire d'une série se charge ensuite, au calme (T12 : il s'ouvre alors tout de suite).
@@ -1249,7 +1256,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   }, []);
   useEffect(() => lacherAppui, [lacherAppui]);
   const semainesDuPlan = plan?.semaines ?? AUCUNE_SEMAINE;
-  const saisonDuPlan = plan?.saison.id ?? null;
+  const saisonDuPlan = finie ? null : (plan?.saison.id ?? null);
   const surPointeurBas = useCallback(
     (e: EvenementPointeur<HTMLDivElement>) => {
       lacherAppui();
@@ -1400,8 +1407,8 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     setListeFinies(false);
   }, []);
   const nouvelleSerie = useCallback(() => {
-    setFormulaire({ sorte: 'creation', ...(saisonId === null ? {} : { saisonId }) });
-  }, [saisonId]);
+    setFormulaire({ sorte: 'creation', ...(saisonId === null || finie ? {} : { saisonId }) });
+  }, [saisonId, finie]);
   /** Étape du parcours : la série s'ouvre ici, le reste dans l'onglet Ferme. */
   const allerA = (c: CibleDemarrage) => {
     if (c === 'serie') {
@@ -1413,8 +1420,10 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   }, []);
   // T119 : « Planter ici » depuis la 3D : le même formulaire, prérempli ; la 3D reste montée dessous.
   const planterIci = useCallback((d: { readonly emplacementId: string; readonly semaine?: string; readonly saisonId: string; readonly quantite?: number; readonly positionM?: number }) => {
-    setFormulaire({ sorte: 'creation', ...d });
-  }, []);
+    // T190 : la semaine montrée d'une saison finie n'est pas un choix : ni elle, ni sa saison.
+    const { saisonId: montree, semaine, ...reste } = d;
+    setFormulaire({ sorte: 'creation', ...reste, ...(finie ? {} : { saisonId: montree, ...(semaine === undefined ? {} : { semaine }) }) });
+  }, [finie]);
   const dicterIci = useCallback((id: string) => {
     const l = plan?.lignes.find((x) => x.sorte === 'emplacement' && x.id === id);
     if (l?.sorte !== 'emplacement') return;
@@ -1525,8 +1534,8 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
 
   // T120 : la 3D passe d'une saison à l'autre et propose de créer celle qui manque.
   const temps3d = useMemo(
-    () => ({ saisons: saisons ?? [], surVoirSaison: setSaisonId, ...(surOnglet === undefined ? {} : { surCreerSaison: () => { allerVers('saisons', surOnglet); } }) }),
-    [saisons, surOnglet],
+    () => ({ saisons: saisons ?? [], surVoirSaison: setSaisonId, ...(texteAvis === undefined ? {} : { avis: { texte: texteAvis, finie } }), ...(surOnglet === undefined ? {} : { surCreerSaison: () => { allerVers('saisons', surOnglet); } }) }),
+    [saisons, surOnglet, texteAvis, finie],
   );
 
   const lignesVisibles = useMemo(() => {
@@ -1684,6 +1693,17 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
     <div className={en3d ? 'plan plan-en-3d' : 'plan'}>
       <div aria-hidden="true" className="plan-decor" data-decor={decor && !en3d ? 'oui' : undefined} />
       {!en3d && demarrage !== null && surOnglet !== undefined && <BandeauDemarrer etat={demarrage} fermeId={fermeId} surAller={allerA} />}
+      {!en3d && avis !== null && surOnglet !== undefined && (
+        <div data-testid="sans-saison" className="plan-sans-saison">
+          <EtatVide
+            texte={avis.texte}
+            bouton="Créer la saison"
+            surTap={() => {
+              allerVers('saisons', surOnglet);
+            }}
+          />
+        </div>
+      )}
       {!en3d && sansPlanche && (
         <EtatVide
           texte="Aucune planche dans cette ferme pour l’instant : ajoutez une zone et ses planches, elles s’afficheront ici."

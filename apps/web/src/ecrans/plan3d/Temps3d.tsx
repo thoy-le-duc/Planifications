@@ -8,6 +8,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type R
 import type { BufferGeometry } from 'three';
 import type { PorteDonnees } from '@planif/sync';
 import type { Plan, SaisonPlan } from '../plan/calculs.ts';
+import type { AvisSansSaison } from '../plan/sans-saison.ts';
 import { APrevoir, type ChoixAPrevoir } from './APrevoir3d.tsx';
 import { lireAPrevoir, type AffichageAPrevoir } from './a-prevoir-donnees.ts';
 import { annoncerFiche } from './fiche-unique.ts';
@@ -27,6 +28,7 @@ export interface ProprietesTemps3d {
   readonly saisons: readonly SaisonPlan[];
   readonly surVoirSaison: (saisonId: string) => void;
   readonly surCreerSaison?: (() => void) | undefined;
+  readonly avis?: AvisSansSaison | undefined;
   readonly volumes: readonly VolumeFiltre[];
   readonly champDegres: number;
   readonly toileRef: RefObject<HTMLCanvasElement | null>;
@@ -51,9 +53,10 @@ function coins(v: VolumeFiltre): Point3[] {
   });
 }
 
-export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, surVoirSaison, surCreerSaison, volumes, champDegres, toileRef, piloteRef, forme, surMarquage }: ProprietesTemps3d) {
+export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, surVoirSaison, surCreerSaison, avis, volumes, champDegres, toileRef, piloteRef, forme, surMarquage }: ProprietesTemps3d) {
   const [ouvert, setOuvert] = useState<'rien' | 'mois' | 'prevoir'>('rien');
-  const [absente, setAbsente] = useState<string | null>(null);
+  // T190 : sans saison pour aujourd'hui, dit dès l'ouverture.
+  const [absente, setAbsente] = useState<string | null>(avis?.texte ?? null);
   /** La semaine visée dans une autre saison, posée dès que son plan arrive. */
   const visee = useRef<{ readonly saisonId: string; readonly lundi: string } | null>(null);
   // Lire et dessiner une autre saison peut figer l'image (0,5 à 0,9 s sur la grande ferme, CPU ×4) : on le dit AVANT.
@@ -85,7 +88,7 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
   };
   const voisine = (sens: 1 | -1) => {
     const v = semaineVoisine(saisons, plan.saison.id, lundis, semaine, sens);
-    if (v.sorte === 'absente') setAbsente(v.annee);
+    if (v.sorte === 'absente') setAbsente(`Aucune saison pour ${v.annee}.`);
     else aller(v);
   };
 
@@ -219,7 +222,7 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
       )}
       {absente !== null && (
         <p data-testid="saison-absente-3d" role="status" className="temps-absente">
-          <span>Aucune saison pour {absente}.</span>
+          <span>{absente}</span>
           {surCreerSaison !== undefined && (
             <button type="button" data-testid="creer-saison-3d" className="temps-bouton" onClick={surCreerSaison}>
               Créer la saison
