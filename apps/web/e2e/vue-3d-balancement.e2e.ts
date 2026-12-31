@@ -3,6 +3,7 @@ import { CLE_SESSION } from '../src/connexion/session.ts';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { CLE_QUALITE_AUTO } from '../src/ecrans/plan3d/qualite-3d.ts';
 import { attendreFigee } from './animation-3d.ts';
+import { figerJour } from './jour-essais.ts';
 
 /**
  * T102 (relecture) — le balancement des plants en « Belle » ne maintient pas la vue éveillée : en Belle auto, des plants en détail,
@@ -32,6 +33,7 @@ test.use({
 const vue = (page: Page) => page.getByTestId(TESTID_3D.vue);
 
 async function ouvrir3d(page: Page, avant?: () => Promise<void>): Promise<void> {
+  await figerJour(page);
   await page.goto('/diagnostic/amorcer.html?jeu=t07-place');
   const poignee = await page.waitForFunction(() => (window as unknown as { __amorcage?: unknown }).__amorcage, undefined, { timeout: DELAI_AMORCAGE_MS });
   const a = (await poignee.jsonValue()) as { erreur?: string; utilisateurId?: string };

@@ -5,6 +5,7 @@ import { ATTRIBUTS_DEROULE, MARQUE_LECTURE, TESTID_DEROULE } from '../src/ecrans
 import { arreterImages, demarrerImages, instrumenter3d } from './fluidite-3d.ts';
 import { attendreAvecProgres, ralentirCpu, RALENTISSEMENT_CPU, surveillerCsp } from './outils.ts';
 import { suivreTemoin } from './temoin.ts';
+import { figerJour } from './jour-essais.ts';
 
 // T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
 suivreTemoin();
@@ -62,6 +63,7 @@ const lecture = (page: Page) => page.getByTestId(TESTID_DEROULE.lecture);
 const calculsPlants = async (page: Page): Promise<number> => Number(await vue(page).getAttribute(ATTRIBUTS_DEROULE.calculsPlants));
 
 async function ouvrir3d(page: Page): Promise<void> {
+  await figerJour(page);
   await page.goto('/diagnostic/amorcer.html?jeu=t07-place');
   await expect(page).toHaveTitle('Amorçage de la base locale (tests)');
   const poignee = await page.waitForFunction(() => (window as unknown as { __amorcage?: unknown }).__amorcage, undefined, { timeout: DELAI_AMORCAGE_MS });

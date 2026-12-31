@@ -12,6 +12,7 @@ import { decrireSerie, repeterMesures, REPETITIONS_MESURE, surveillerCsp, type P
 import { arreterImages, journaliserTachesLongues, lireReleveCharge, MEDIANE_NAVIGATION_MAX_MS, BORNES_JUMEAU_T07, decrireRelatif, demarrerImages, instrumenter3d, jugerDefilementRelatif, mesurerPlancher, verifierGardeFous, type Plancher } from './fluidite-3d.ts';
 import { attendreFigee } from './animation-3d.ts';
 import { suivreTemoin } from './temoin.ts';
+import { figerJour, JOUR_ESSAIS } from './jour-essais.ts';
 
 // T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
 suivreTemoin();
@@ -67,11 +68,6 @@ test.use({
   },
 });
 
-function jourLocal(d: Date): string {
-  const deux = (n: number) => String(n).padStart(2, '0');
-  return `${String(d.getFullYear())}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
-}
-
 interface Attendu {
   readonly plan: Plan3d;
   readonly scene: ModuleScene;
@@ -89,7 +85,7 @@ async function planAttendu(): Promise<Attendu> {
     // T91 : la 3D ne dessine que ce qui est placé : la grande ferme de T07 est placée (comme `?jeu=t07-place` dans le navigateur).
     await placerJeuT07(base, jeu.principale.fermeId);
     const porte = creerPorte(base, { utilisateurId: jeu.utilisateurId as Id<'Utilisateur'>, fermeId: jeu.principale.fermeId as Id<'Ferme'> });
-    const aujourdhui = jourLocal(new Date());
+    const aujourdhui = JOUR_ESSAIS;
     const saison = calculs.saisonParDefaut(await calculs.chargerSaisons(porte, jeu.principale.fermeId), aujourdhui);
     if (saison === null) throw new Error('jeu de T07 sans saison');
     const plan = (await calculs.chargerPlan(porte, jeu.principale.fermeId, { saison, aujourdhui })) as unknown as Plan3d;
@@ -107,6 +103,7 @@ const curseur = (page: Page) => page.getByTestId(TESTID_3D.curseur);
 
 /** Amorce la base locale (page de diagnostic), range la session, installe le service worker, ouvre Planches. */
 async function ouvrirPlanches(page: Page, attendu: Attendu): Promise<void> {
+  await figerJour(page);
   await page.goto('/diagnostic/amorcer.html?jeu=t07-place');
   await expect(page).toHaveTitle('Amorçage de la base locale (tests)');
   const poignee = await page.waitForFunction(() => (window as unknown as { __amorcage?: unknown }).__amorcage, undefined, { timeout: DELAI_AMORCAGE_MS });

@@ -5,6 +5,7 @@ import { TESTID_3D_FILTRES as F } from '../src/ecrans/plan3d/test/contrat-filtre
 import { TESTID_3D_RECOLTE as R } from '../src/ecrans/plan3d/test/contrat-recolte.ts';
 import { arreterImages, BORNES_DEMO, demarrerImages, instrumenter3d, verifierGardeFous } from './fluidite-3d.ts';
 import { suivreTemoin } from './temoin.ts';
+import { figerJour } from './jour-essais.ts';
 
 // T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
 suivreTemoin();
@@ -90,6 +91,7 @@ async function chercherCourgette(page: Page, phase: Phase, depuis: number, jusqu
 test('récolte visible dans la 3D de la démo : balises, fruits et « N planches à récolter », hors ligne', async ({ page, context, baseURL }) => {
   test.skip(process.env.E2E_DEMO !== '1', 'ne tourne que sur la démo (pnpm e2e:demo)');
   test.setTimeout(300_000);
+  await figerJour(page);
   await instrumenter3d(page);
   await page.goto('/');
   await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: DELAI_MS });

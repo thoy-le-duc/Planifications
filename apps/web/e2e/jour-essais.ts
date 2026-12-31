@@ -16,6 +16,10 @@ export const JOUR_ESSAIS = '2026-09-30';
 export async function figerJour(page: Page, jour: string = JOUR_ESSAIS): Promise<void> {
   const decalage = new Date(`${jour}T12:00:00`).getTime() - Date.now();
   await page.addInitScript((d) => {
+    // Appelée deux fois sur la même page, l'horloge ne se décale qu'une fois.
+    const marque = globalThis as { __jourFige?: true };
+    if (marque.__jourFige === true) return;
+    marque.__jourFige = true;
     const Reelle = Date;
     class Decalee extends Reelle {
       constructor(...args: unknown[]) {
