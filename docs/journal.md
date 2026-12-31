@@ -2,6 +2,18 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-31 — Le 1er janvier sans saison 2027 (T190, partie appli)
+
+- **Fait** : sans saison pour aujourd'hui, Planches et la 3D s'ouvrent sur la fin de la dernière saison et le disent, avec « Créer la saison ». « Nouvelle série » propose la semaine à venir. Avant, elle proposait décembre 2025 et rangeait la série dans la saison finie. La voix refusait déjà, avec un message clair.
+- **Décidé** : choisir soi-même une semaine passée reste permis. Rien ne se crée sans validation. Aujourd'hui et Dicter ne changent pas.
+- **Bloquant** : rien. Reste T190b : les essais automatiques qui cassent à partir du 4 janvier (tests unitaires déjà verts à cette date).
+
+## 2026-12-31 — La CI débloquée, trois causes (T180, premières parties)
+
+- **Fait** : un essai des filtres 3D butait la dernière semaine de l'année (PR #406). « Remonter », en 3D, cadre la ferme pour la bonne taille d'écran : vrai défaut de l'appli (PR #408). La 3D pèse 1,16 Kio de moins (PR #409), `main` était au plafond à un octet près.
+- **Décidé** : aucun plafond relevé, aucune borne changée. Le dépassement des 15 minutes du job « Démo en ligne » (run 53009537824) n'est pas expliqué.
+- **Bloquant** : l'agent `lecteur-ci` n'a plus d'outil GitHub, donc aucun journal de CI n'est lisible : question Q72. Rouge rare non résolu : 32 appels de dessin pour 24 devant les fraises (run 53016244901), noté dans T137.
+
 ## 2026-12-26 — L'écran Planches refait (T164)
 
 - **Fait** : paysage de jour et de nuit, cartes par zone avec les mètres libres, barres en trois tons avec le dessin de la culture, « en retard » en bouton. Deux cultures sur une planche : la ligne grandit, au moins 44 px chacune. À l'ouverture de la démo : 5 planches au téléphone (3 avant) et 10 à l'ordinateur, au lieu des 8 et 14 visées, atteintes seulement en défilant.
