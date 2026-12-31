@@ -1,8 +1,8 @@
 /**
- * T180 — une seule image d'animation en vol. Les véhicules et le balancement demandaient leur image suivante sans regarder si la carte
+ * T180 — une seule image d'animation en vol. Les véhicules demandaient leur image suivante sans regarder si la carte
  * graphique avait dessiné la précédente : sur un appareil lent, les images s'empilaient, et le geste du maraîcher attendait son tour
- * derrière elles. Une animation pose une barrière juste après son image et attend qu'elle tombe. Un geste, un filtre ou une semaine
- * n'attendent rien : ils demandent leur image sans passer par ici. Hors du morceau de la vue (chargé avec les animations et les plants).
+ * derrière elles. L'animation pose une barrière juste après son image et attend qu'elle tombe. Un geste, un filtre ou une semaine
+ * n'attendent rien : ils demandent leur image sans passer par ici. Hors du morceau de la vue (chargé avec les animations).
  * Ni React ni three.
  */
 
@@ -59,7 +59,7 @@ export function creerImageEnVol(): ImageEnVol {
   };
 }
 
-/** La retenue d'une toile, partagée par ses animations. */
+/** La retenue d'une toile. */
 export interface SuiviImage {
   /** À appeler pendant une image d'animation : la barrière se pose juste après son dessin. */
   readonly suivre: () => void;
