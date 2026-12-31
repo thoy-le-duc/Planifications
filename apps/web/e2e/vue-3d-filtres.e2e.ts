@@ -10,6 +10,7 @@ import { MARQUES_3D, TESTID_3D, type ModuleScene, type Plan3d } from '../src/ecr
 import { MARQUES_3D_FILTRES, TESTID_3D_FILTRES as T, type DimensionFiltre, type FiltresScene, type ModuleFiltres } from '../src/ecrans/plan3d/test/contrat-filtres.ts';
 import { decrireSerie, repeterMesures, REPETITIONS_MESURE, surveillerCsp, jugerSerie } from './outils.ts';
 import { suivreTemoin } from './temoin.ts';
+import { touchesSemaine } from './touches-semaine.ts';
 import { journaliserImages, lireJournalImages } from './journal-images.ts';
 
 // T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
@@ -350,6 +351,13 @@ test('vue 3D : filtres et légende, grande ferme de T07, ordinateur', async ({ p
     await caseDe(page, T.famille, famille).click();
     await page.getByTestId(TESTID_3D.curseur).focus();
     const journal: string[] = [];
+    // T116 : le curseur est sur la semaine du jour ; en fin de saison, une flèche en bout de course ne change rien (aucune marque).
+    const depuis = Number(await vue(page).getAttribute('data-semaine'));
+    const touches = touchesSemaine(
+      depuis,
+      plan.semaines.length - 1,
+      Array.from({ length: REPETITIONS_MESURE }, (_, i) => (i % 2 === 0 ? 'ArrowRight' : 'ArrowLeft')),
+    );
     const series = await repeterMesures(REPETITIONS_MESURE, async (i) => {
       await page.evaluate((marque) => {
         performance.clearMarks(marque);
@@ -363,7 +371,7 @@ test('vue 3D : filtres et légende, grande ferme de T07, ordinateur', async ({ p
           { capture: true, once: true },
         );
       }, MARQUES_3D.semaine);
-      await page.getByTestId(TESTID_3D.curseur).press(i % 2 === 0 ? 'ArrowRight' : 'ArrowLeft');
+      await page.getByTestId(TESTID_3D.curseur).press(touches[i] ?? 'ArrowRight');
       await page.waitForFunction((mq) => performance.getEntriesByName(mq, 'mark').length > 0, MARQUES_3D.semaine);
       const { ms, depart } = await page.evaluate((marque) => {
         const touche = (window as unknown as { __touche?: number }).__touche ?? Number.NaN;
