@@ -10,13 +10,25 @@ import { allegerShaders, estShadersDeThree } from './shaders-three.ts';
 
 const dossierThree = dirname(createRequire(import.meta.url).resolve('three'));
 const FICHIERS = ['three.module.js', 'three.core.js'];
-/** Le code tel que la carte graphique le lit : toute suite de fins de ligne et de tabulations vaut un seul blanc. */
-const mots = (code: string): string => code.replace(/(\\[nt])+/g, ' ');
+/** Le code tel que la carte graphique le lit : les blancs ne comptent que pour séparer deux mots. */
+const mots = (code: string): string => code.replace(/(\\[nt]|\s)+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')');
 
 describe('T180 : les shaders de three sans indentation', () => {
   it('retire l’indentation et les lignes vides, garde une ligne par instruction et les blancs dans la ligne', () => {
     const avant = String.raw`const a = "#ifdef X\n\n\tfloat\tx = 1.0;\n\t\n\t\ty += x;\n#endif";`;
     expect(allegerShaders(avant)).toBe(String.raw`const a = "#ifdef X\nfloat\tx = 1.0;\ny += x;\n#endif";`);
+  });
+
+  it('dans un shader constant de three, resserre les parenthèses ; ailleurs, non', () => {
+    const shader = String.raw`const uv_vertex = "#define f( a ) g( a )\n\tvUv = ( m * vec3( uv, 1 ) ).xy;";`;
+    expect(allegerShaders(shader)).toBe(String.raw`const uv_vertex = "#define f(a) g(a)\nvUv = (m * vec3(uv, 1)).xy;";`);
+    const message = "console.warn( 'THREE ( x )' );";
+    expect(allegerShaders(message)).toBe(message);
+  });
+
+  it('retire aussi l’indentation des shaders écrits en gabarit', () => {
+    const avant = 'f( /* glsl */`\n\n\t\tvoid main() {\n\n\t\t\tx;\n\t\t}\n\t` );';
+    expect(allegerShaders(avant)).toBe('f( /* glsl */`\nvoid main() {\nx;\n}\n` );');
   });
 
   it('ne touche pas au code lui-même (vraies fins de ligne et tabulations)', () => {
