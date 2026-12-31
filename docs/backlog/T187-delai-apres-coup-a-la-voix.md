@@ -11,6 +11,7 @@
 3. Jamais bloquant : un tap valide. Le délai, la date ou les planches corrigés dans la fiche : l'avis suit.
 4. Une récolte dictée **dans la même phrase** que le traitement (« traité lundi, récolté mercredi ») compte aussi, alors qu'elle n'est pas encore écrite.
 5. Lecture bornée aux jours du délai, filtrée par ferme : jamais tout le journal. Illisible : c'est dit.
+6. Culture sans planche : la dictée exige encore une surface (`surface_manquante`, `dicter/traitement.ts`), alors que la saisie au doigt ne l'exige plus depuis T188. Même règle et mêmes mots qu'au doigt.
 
 ## Critères d'acceptation
 

@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-31 — Saisie d'un traitement : trois petits défauts (T188)
+
+- **Fait** : « Autre jour » ne fait plus zoomer l'iPhone. Une culture en place mais sans planche : l'écran dit « Le traitement sera noté sur toute la culture », et le registre « surface inconnue » au lieu de « 0 m² ». Aucune planche cochée : une récolte faite sur une autre planche n'est plus citée.
+- **Décidé** : on ne refuse pas une culture sans planche, le registre doit pouvoir se remplir. Le format enregistré ne change pas. PR #405 (catalogue e-phy) relancée une fois : l'export à 73 ms pour 50 a disparu ; import à 335 ms pour 50 et défilement de Planches rouges au second passage, verts ensuite. PR #406 relancée une fois : 8,5 ms par image en 3D pour 8, vert au second passage.
+- **Bloquant** : rien. Le fichier CSV du registre écrit encore 0 : question Q71. À la voix, une culture sans planche demande toujours une surface : ajouté à T187.
+
 ## 2026-12-26 — L'écran Planches refait (T164)
 
 - **Fait** : paysage de jour et de nuit, cartes par zone avec les mètres libres, barres en trois tons avec le dessin de la culture, « en retard » en bouton. Deux cultures sur une planche : la ligne grandit, au moins 44 px chacune. À l'ouverture de la démo : 5 planches au téléphone (3 avant) et 10 à l'ordinateur, au lieu des 8 et 14 visées, atteintes seulement en défilant.
