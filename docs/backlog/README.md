@@ -341,6 +341,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T187](T187-delai-apres-coup-a-la-voix.md) | À la voix : la récolte déjà notée pendant le délai d'un traitement dicté — **critique** | T185, T183b | à faire |
 | [T189](T189-suites-planches.md) | Planches : mètres libres sans promesse fausse, et petites suites | T164 | à faire |
 | [T188](T188-traitement-petits-defauts.md) | Saisie d'un traitement : trois petits défauts | T185 | à faire |
+| [T190](T190-essais-2027.md) | Le 4 janvier 2027, ni l'appli ni les essais ne cassent — **urgent** | T180 (PR #406) | à faire |
 | [T186](T186-export-tache-longue.md) | L'export fige l'écran un instant de temps en temps | T168 | en cours |
 
 **Ordre du 2026-12-25 (accord de Théophane)** : **T161, T163, puis T162 passent en tête**, dès que T157 est fusionné (fichiers communs). T161 et T163 peuvent aller en parallèle ; T162 suit T161 (même écran) ; T174 (finitions de T157) juste après. T172 (les dessins) dès qu'une place est libre : aucun fichier commun. Puis T164 et T165 dès que Théophane a validé les maquettes (l'un après l'autre, avant les autres tickets du formulaire, pour ne pas le refaire deux fois), T168, T166, T167, T169, T170, et T171. T145 et T151 viennent après T166 et T168, dont ils se servent. L'ordre du 24 décembre reprend pour le reste ; la voix et les tickets en cours ne s'arrêtent pas.
