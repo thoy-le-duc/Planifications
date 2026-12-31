@@ -67,3 +67,32 @@ describe('T180 : une seule image en vol', () => {
     expect(image.enVol(1)).toBe(false);
   });
 });
+
+describe('T180 : contexte perdu, onglet caché, démontage, WebGL 1', () => {
+  it('contexte perdu : la carte répond null, rien n’est retenu', () => {
+    const { gl } = carte();
+    const image = creerImageEnVol();
+    image.poser(gl, 0);
+    expect(image.enVol(1)).toBe(true);
+    const perdu = creerImageEnVol();
+    perdu.poser({ ...gl, getSyncParameter: () => null }, 0);
+    expect(perdu.enVol(1)).toBe(false);
+  });
+
+  it('onglet caché (minuteurs espacés) : une seule lecture très tardive libère', () => {
+    const { gl, barrieres } = carte();
+    const image = creerImageEnVol();
+    image.poser(gl, 0);
+    expect(image.enVol(60_000)).toBe(false);
+    expect(barrieres[0]?.rendue).toBe(true);
+  });
+
+  it('oublier (démontage) : la barrière est rendue', () => {
+    const { gl, barrieres } = carte();
+    const image = creerImageEnVol();
+    image.poser(gl, 0);
+    image.oublier();
+    expect(barrieres[0]?.rendue).toBe(true);
+    expect(image.enVol(1)).toBe(false);
+  });
+});
