@@ -847,8 +847,11 @@ function Camera({
     const hote = toile.parentElement;
     // La barre des commandes est-elle repliée (ligne fine) ou dépliée ? Lu à l'instant du cadrage : la vue d'ensemble s'y adapte.
     const barreRepliee = (): boolean => hote?.closest('.plan3d')?.getAttribute('data-replie') !== 'non';
+    // T180 : les cadrages se mesurent sur la scène, pas sur la toile : ses pixels sont figés par three jusqu'au passage du
+    // `ResizeObserver`, qu'une machine chargée livre tard (« Remonter » cadrait alors la ferme pour l'écran d'avant).
+    const cadreDeScene = (): DOMRect => (hote ?? toile).getBoundingClientRect();
     // Vue de départ : celle de « Vue d'ensemble » (toute la ferme cadrée, marge de 10 %), vue de biais du côté de l'azimut de départ.
-    const cadre = toile.getBoundingClientRect();
+    const cadre = cadreDeScene();
     const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
     const vueDepart = vueOuverture(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()));
     const poseDepart = vueDepart?.pose ?? null;
@@ -954,7 +957,7 @@ function Camera({
       const dx = depart.position.x - depart.cible.x;
       const dz = depart.position.z - depart.cible.z;
       const direction = Math.hypot(dx, dz) > 1e-9 ? { x: dx, z: dz } : { x: Math.sin(o.azimut), z: Math.cos(o.azimut) };
-      const cadre = toile.getBoundingClientRect();
+      const cadre = cadreDeScene();
       const rapport = cadre.width > 0 && cadre.height > 0 ? cadre.width / cadre.height : 1;
       const avant = marcheRef.current;
       const arrivee = glisse !== null ? glisse(depart) : boite === null ? (vueOuverture(pointsDeFerme(sceneRef.current), CHAMP_DEGRES, rapport, AZIMUT_DEPART, reserveEcran(cadre.height, barreRepliee()))?.pose ?? null) : cadrage(boite, CHAMP_DEGRES, rapport, direction);
