@@ -12,7 +12,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactElement } from 'react';
 import { Color, type InstancedMesh, Object3D, type WebGLProgramParametersWithUniforms } from 'three';
 import { animationEncore, PAS_ANIMATION_MS, tempsEcoule } from './animation.ts';
-import { imageEnVol, REPRISE_MS, suivreImage } from './image-en-vol.ts';
+import { REPRISE_MS, suiviImage } from './image-en-vol.ts';
 import { imageDeBalancement, sonde } from './balancement.ts';
 import { etatVehiculeDans, type Circulation, type EtatVehicule, type SorteVehicule, type Vehicule } from './circulation.ts';
 import { HAUTEUR_LAMPADAIRE_M, feuxDuVehicule, type Eclairages } from './eclairages.ts';
@@ -126,6 +126,9 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
   const invalider = useThree((s) => s.invalidate);
   const toile = useThree((s) => s.gl.domElement);
   const rendu = useThree((s) => s.gl);
+  // T180 : la retenue de cette toile, rendue au démontage.
+  const suivi = useMemo(() => suiviImage(rendu), [rendu]);
+  useEffect(() => suivi.oublier, [suivi]);
   const vehicules = useMemo<readonly Vehicule[]>(() => (circulationAffichee ? circulation.vehicules : []), [circulation, circulationAffichee]);
   const tracteurs = useMemo(() => vehicules.filter((v) => v.sorte === 'tracteur'), [vehicules]);
   const voitures = useMemo(() => vehicules.filter((v) => v.sorte === 'voiture'), [vehicules]);
@@ -365,7 +368,7 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
     // « figee » dit que plus rien ne bougera sans un geste : jamais avant la première course, encore à venir.
     if (montree && (aRoule.current || !actif)) ecrireDonnee(toile, 'animation', encore ? 'active' : 'figee');
     if (!encore) return;
-    suivreImage(rendu);
+    suivi.suivre();
     // Prochaine image : environ 30 par seconde, jamais comptée pour la qualité (comme le balancement des plants).
     const suivante = (): void => {
       if (sonde.enCours) {
@@ -375,7 +378,7 @@ export function Animation3d({ circulation, circulationAffichee, eclairages, nuit
         return;
       }
       // T180 : la carte n'a pas fini l'image d'avant : on repasse bientôt, sans en empiler une autre.
-      if (imageEnVol.enVol(performance.now())) {
+      if (suivi.retenue()) {
         minuteur.current = setTimeout(suivante, REPRISE_MS);
         return;
       }
