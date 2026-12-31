@@ -335,7 +335,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T173](T173-photos.md) | Tes photos : une par variété, puis observations et suivi — **critique** | T143d, T172 | à préciser (Q70, à découper) |
 | [T109](T109-kiwis-rangs-poteaux.md) | Serre à kiwis : rangs au milieu et sur les poteaux | T108, T89 | à préciser (Q62) |
 | [T177](T177-tests-3d-au-hasard.md) | Deux tests de la 3D rouges au hasard, et le script de fusion | — | fait |
-| [T180](T180-filtres-3d-a-coup.md) | Filtres de la 3D : une image trop longue de temps en temps | — | en cours |
+| [T180](T180-filtres-3d-a-coup.md) | Filtres de la 3D : une image trop longue de temps en temps | — | fait |
 | [T184](T184-e2e-mauvais-serveur.md) | Les e2e ne doivent jamais tester l'appli d'un autre dossier | — | fait |
 | [T185](T185-traiter-au-bon-jour.md) | Traiter : la liste suit la date choisie et se cherche — **critique** | T176 | fait |
 | [T187](T187-delai-apres-coup-a-la-voix.md) | À la voix : la récolte déjà notée pendant le délai d'un traitement dicté — **critique** | T185, T183b | à faire |
