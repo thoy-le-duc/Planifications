@@ -1,14 +1,16 @@
 /**
- * T180 — la retenue dans la scène : les véhicules (animation d'ambiance) attendent la carte graphique ;
+ * T180 — la retenue dans la scène : seules les animations d'ambiance (véhicules, balancement des plants) attendent la carte graphique ;
  * un geste et un changement à l'écran ont leur image tout de suite. Toile « à la demande » simulée : une image n'est dessinée que si
  * elle a été demandée. Temps simulé.
  * @vitest-environment happy-dom
  */
-import { createRoot, extend } from '@react-three/fiber';
+import { createRoot, extend, useFrame } from '@react-three/fiber';
 import { act, type ReactElement } from 'react';
 import { InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial } from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PAUSE_ANIMATION_MS } from './animation.ts';
+import { useBalancement } from './balancement-hook.ts';
+import { imageDeBalancement } from './balancement.ts';
 import { genererCirculation, type Circulation } from './circulation.ts';
 import { FermeAnimee } from './FermeAnimee.tsx';
 import { ATTENTE_MAX_MS } from './image-en-vol.ts';
@@ -19,6 +21,8 @@ extend({ InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial });
 let cachee = false;
 beforeEach(() => {
   cachee = false;
+  // Global : laissé posé par les images des véhicules des essais précédents (la vue l'efface à chaque image).
+  imageDeBalancement.attendue = false;
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => cachee });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
 });
@@ -119,6 +123,14 @@ const ferme = (nuit: boolean): ReactElement => {
   return <FermeAnimee scene={scene} abris={scene} etats={false} belle={false} prete auRepos={auRepos} surAnimation={() => undefined} circulation={ROULE} circulationAffichee eclairages={{ lampadaires: [], fenetres: [] }} nuit={nuit} suspendu={false} />;
 };
 
+function Balance(): null {
+  const balancer = useBalancement();
+  useFrame(() => {
+    balancer(true, () => undefined);
+  });
+  return null;
+}
+
 /** Véhicules arrivés, en train de rouler. */
 async function rouler(contexte: unknown) {
   const vue = await monter(contexte, ferme);
@@ -190,4 +202,11 @@ it('démontage : la barrière est rendue, plus aucune n’est posée ni lue', as
 it('WebGL 1 (pas de barrière) : rien n’est retenu, aucune erreur', async () => {
   const vue = await rouler({});
   expect(await vue.passer(1000)).toBeGreaterThanOrEqual(20);
+});
+
+it('balancement des plants, carte en retard : pas d’image de plus', async () => {
+  const c = carte();
+  const vue = await monter(c, () => <Balance />);
+  // Le balancement dure 2 s après la dernière image qui n'est pas la sienne ; à 80 ms d'écart, une vingtaine d'images sans retenue.
+  expect(await vue.passer(1900)).toBeLessThanOrEqual(4);
 });

@@ -37,15 +37,10 @@ Prochain rouge : lire « file graphique au clic ». Longue (proche du temps de l
 
 **Cause** (CI, run 51992996255) : l'animation demandait ses images plus vite que la carte graphique ne les dessinait ; au clic, 277 ms de file à finir avant l'image du maraîcher.
 
-**Correction** : une seule image d'ambiance en vol (`image-en-vol.ts`, barrière WebGL relue sans bloquer). Les véhicules attendent ; un geste, un filtre ou une semaine n'attendent jamais. Libération au bout de 1 s si la barrière ne répond pas, et au démontage ; rien n'est retenu sans `fenceSync` ou contexte perdu. Carte très lente : l'ambiance tombe à une image par seconde, sans se figer.
+**Correction** : une seule image d'ambiance en vol (`image-en-vol.ts`, barrière WebGL relue sans bloquer). Véhicules et balancement attendent ; un geste, un filtre ou une semaine n'attendent jamais. Libération au bout de 1 s si la barrière ne répond pas, et au démontage ; rien n'est retenu sans `fenceSync` ou contexte perdu. Carte très lente : l'ambiance tombe à une image par seconde, sans se figer.
 
 **Semaine qui n'arrivait pas** (run 52771358156), prouvé et corrigé : du 28 décembre au 3 janvier la semaine du jour est la dernière du plan (52 sur 0..52), ArrowRight ne changeait rien, l'essai attendait jusqu'à son délai. Rouge puis vert le 31 décembre (`touchesSemaine`, comme T116). L'appli n'était pas en cause.
 
 **`vue-3d-allee.e2e.ts:238`** (runs 51973766861, 53009537824) : sans rapport avec la retenue. La vue d'ensemble se cadrait sur une toile en retard d'une taille (108 m au lieu de 117) ; corrigé à part (`ticket/T180-remontee`).
 
 **Mesures** (31 décembre, ordinateur sans carte graphique). `vue-3d-filtres.e2e.ts` sous charge : 20 passages verts sur 20. Carte lente simulée (calcul ajouté aux shaders, lest 150), alternance avec `main` : file graphique à finir à l'instant d'un relevé, avant environ 100 à 150 ms une fois sur deux, après 4 à 9 ms sauf une fois (124 ms). La panne elle-même ne se reproduit pas en local. Budget 3D : 223,0 / 227 Kio.
-
-## Suite
-
-- Le balancement des plants en « Belle » (2 s après un geste) n'attend pas la carte graphique, et c'est la qualité visée sur l'iPhone 15 de Théophane. Le retenir créait un morceau partagé : 223,015 Kio pour 223.
-- Le morceau 3D n'a plus qu'environ un octet de marge sur `main` (222,999 pour 223) : le prochain ajout en 3D devra d'abord alléger.
