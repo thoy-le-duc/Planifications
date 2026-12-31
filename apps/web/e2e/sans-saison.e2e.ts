@@ -34,6 +34,11 @@ test('4 janvier sans saison de l’année : Planches et la 3D le disent', async 
   await page.getByRole('navigation', { name: 'Navigation principale' }).locator('button').filter({ hasText: 'Planches' }).click();
 
   await expect(page.getByTestId('sans-saison').locator('p')).toHaveText(MESSAGE, { timeout: 30_000 });
+  // Le message n'est recouvert par rien (le paysage de l'entête se peint par-dessus ce qui n'est pas au-dessus de lui).
+  expect(await page.getByTestId('sans-saison').locator('p').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  }), 'message visible').toBe(true);
   await cibleDe48SansDebordement(page, 'Créer la saison');
   const defilement = page.getByTestId('plan-defilement');
   await expect.poll(() => defilement.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft), { message: 'la fin de la saison est à l’écran' }).toBeLessThanOrEqual(1);
