@@ -601,17 +601,21 @@ describe('toucher une carte avant la seconde lecture : aucune planche ne doit ma
     expect(planche('A-14')?.checked).toBe(true);
   });
 
-  it('seconde lecture lente : les cartes déjà là ne changent pas', async () => {
+  // T185 : la planche lue après coup se voit sur la carte, dans sa ligne. Hauteur et position : e2e/traitement.e2e.ts.
+  it('seconde lecture lente : les cartes déjà là restent les mêmes, dans le même ordre, et gagnent leur planche', async () => {
     await deuxPlanches();
     const s = seconde();
     await saisie(s.lente);
-    const avant = cartes().map((c) => [c, c.innerHTML] as const);
+    const avant = cartes();
+    const elements = avant.map((c) => c.querySelectorAll('*').length);
+    expect(texte(carteDe(DEUX))).not.toContain('A-13');
     s.lacher();
     await attendre(() => carteDe(S.finie) !== undefined, 'la fin passée arrive');
-    avant.forEach(([c, contenu], i) => {
+    avant.forEach((c, i) => {
       expect(cartes()[i]).toBe(c);
-      expect(c.innerHTML).toBe(contenu);
+      expect(c.querySelectorAll('*').length).toBe(elements[i]);
     });
+    expect(texte(carteDe(DEUX))).toContain('A-13 · A-14');
   });
 
   it('seconde lecture en échec : l’avis en bas de liste, repris dans le formulaire avec « Réessayer »', async () => {

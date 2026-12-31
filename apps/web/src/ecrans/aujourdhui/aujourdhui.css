@@ -980,3 +980,87 @@
   background: var(--couleur-surface);
   font-weight: 700;
 }
+
+/* T185 : une ligne, toujours là : la planche lue après coup s'y ajoute sans changer la hauteur de la carte. */
+.auj-traiter-planches,
+.auj-traiter-mention {
+  line-height: 20px;
+  height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* T185 : jusqu'à deux mille cartes ; passé les 40 premières, le téléphone ne met en page que
+   celles qu'on voit. Les premières gardent leur vraie hauteur : rien ne bouge sous le doigt. */
+.auj-traiter-liste > li:nth-child(n + 41) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 66px;
+  overflow-clip-margin: 16px;
+}
+
+/* T185 : le jour du traitement. */
+.auj-jour {
+  margin-top: 5px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.auj-jour-choix {
+  position: relative;
+  min-height: 56px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--couleur-secondaire);
+  border-radius: var(--rayon-carte);
+  background: var(--couleur-surface);
+  color: var(--couleur-encre);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.auj-jour-choix[aria-pressed='true'],
+.auj-jour-choisi {
+  border-color: var(--couleur-foret);
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+}
+
+.auj-jour-choix > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0 4px;
+  border: 0;
+  border-radius: inherit;
+  background: inherit;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: center;
+  opacity: 0;
+}
+
+/* Tapée au clavier, la date se voit. */
+.auj-jour-choix > input:focus {
+  opacity: 1;
+}
+
+.auj-jour-choix > input::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
+.auj-jour-refus {
+  grid-column: 1 / -1;
+}
+
+.auj-jour-choix:focus-visible,
+label.auj-jour-choix:focus-within {
+  outline: 3px solid var(--couleur-encre);
+  outline-offset: 2px;
+}

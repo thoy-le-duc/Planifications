@@ -141,10 +141,10 @@ const action = (p: Partial<ActionProposee>): ActionProposee => ({
 });
 const EXEMPLE = [action({}), action({ varieteId: D.capriccio, emplacementIds: [D.planches[2], D.planches[3]] })];
 
-async function proposer(actions: readonly ActionProposee[], p: Parameters<typeof monter>[0] = {}): Promise<void> {
+async function proposer(actions: readonly ActionProposee[], p: Parameters<typeof monter>[0] = {}, phrase?: string): Promise<void> {
   reponse = { ok: true, actions };
   await monter(p);
-  await dicter();
+  await dicter(phrase);
   await attendre(() => lignes().length === actions.length && un('proposition') !== null, 'proposition affichée');
 }
 
@@ -322,7 +322,7 @@ describe('T105 : ce qui est déjà au plan', () => {
   });
 
   it('récolter : l’événement et le stock sur la culture des planches ; « Annuler » rend le stock', async () => {
-    await proposer([action({ type: 'recolter', especeId: ESPECE.batavia, varieteId: null, emplacementIds: [EMPLACEMENT.t2p02], date: '2027-05-25', quantite: 12, unite: 'piece' })], { jour: '2027-05-25' });
+    await proposer([action({ type: 'recolter', especeId: ESPECE.batavia, varieteId: null, emplacementIds: [EMPLACEMENT.t2p02], date: '2027-05-25', quantite: 12, unite: 'piece' })], { jour: '2027-05-25' }, 'récolté 12 pièces de batavia planche 2 du tunnel 2');
     expect(texte(lignes()[0])).toContain('12');
     expect(b.transactions()).toBe(0);
     await validerEtAttendre();
@@ -378,7 +378,7 @@ describe('T105 : ambigu ou inconnu, en évidence et corrigé d’un tap', () => 
   });
 
   it('récolte là où rien ne pousse : culture introuvable', async () => {
-    await proposer([action({ type: 'recolter', varieteId: null, quantite: 3, unite: 'kg' })]);
+    await proposer([action({ type: 'recolter', varieteId: null, quantite: 3, unite: 'kg' })], {}, 'récolté 3 kilos de tomates en E1 planches 1 et 2');
     await bloquee('culture_introuvable');
   });
 

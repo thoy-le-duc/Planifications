@@ -2,7 +2,7 @@
 
 **Demande de Théophane (25 décembre).** Notre style, en plus clair : une seule action principale par écran, le résumé chiffré toujours visible, trois tons par culture.
 
-**Maquettes** : https://claude.ai/artifact/97f5q34GEgTXxZ2NkoJJiL (« Planches », téléphone, ordinateur et nuit), dessinées avec nos jetons (`apps/web/src/ui/jetons.ts`). **À préciser : l'accord de Théophane sur ces maquettes. Ne pas commencer avant.**
+**Maquettes** : https://claude.ai/artifact/97f5q34GEgTXxZ2NkoJJiL (« Planches », téléphone, ordinateur et nuit), dessinées avec nos jetons (`apps/web/src/ui/jetons.ts`). **Validées par Théophane le 26 décembre** ; copie dans `docs/maquettes/2026-12-25/`.
 
 **Constat (captures de la démo, 25 décembre).** Au téléphone (390 × 844), 3 planches et demie sont visibles : l'en-tête, la légende et la carte des retards prennent le reste. À l'ordinateur (1 440 × 900), 5 planches. Deux cultures qui se chevauchent se dessinent l'une sur l'autre.
 
@@ -32,12 +32,10 @@ Chaque planche est une ligne de terre. La culture y **pousse** : trait pointill�
 
 ## Règles pour Planches
 
-1. En-tête sur deux rangées : titre, saison, recherche, 3D ; puis les zones.
-2. **Recherche** par culture, variété ou code : le plan va à la planche et la montre ; plusieurs résultats se parcourent ; aucun résultat est dit en toutes lettres.
-3. Les retards deviennent un bouton « 5 en retard », qui ouvre leur liste.
-4. À l'ordinateur : navigation à gauche, fiche de la série touchée à droite, sans quitter le plan.
-5. « Culture pérenne » entre dans « Nouvelle série » (T165). Tant que T165 n'est pas fait, le bouton reste accessible.
-6. Mètres libres de la semaine écrits à côté du nom de chaque zone, calculés par le cœur (T143).
+1. En-tête sur deux rangées : titre, saison, 3D ; puis les zones. Le paysage est une image de fond légère, chargée après le plan. (La recherche : T164b.)
+2. Les retards deviennent un bouton « 5 en retard », qui ouvre leur liste.
+3. « Culture pérenne » entre dans « Nouvelle série » (T165). Tant que T165 n'est pas fait, le bouton reste accessible.
+4. Mètres libres de la semaine écrits à côté du nom de chaque zone, calculés par le cœur (T143).
 
 ## Critères d'acceptation
 

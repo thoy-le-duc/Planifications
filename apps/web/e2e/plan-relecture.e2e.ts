@@ -4,6 +4,7 @@ import { creerPorte, SCHEMA_LOCAL } from '@planif/sync';
 import { creerBaseMemoire } from '../../../packages/sync/src/test/base-memoire.ts';
 import { remplirJeuT07 } from '../../../packages/sync/src/test/jeu-t07.ts';
 import { CLE_SESSION } from '../src/connexion/session.ts';
+import { hautsDesLignes } from '../src/ecrans/plan/dessin.ts';
 import { LIBELLES_COURTS_ATTENDUS, type LigneEmplacementPlan, type ModuleCalculsPlan, type Plan, type SorteConflit } from '../src/ecrans/plan/test/contrat.ts';
 
 /**
@@ -102,7 +103,7 @@ async function allerAuPlan(page: Page): Promise<void> {
 async function allerALaLigne(page: Page, plan: Plan, index: number, hauteurLigne: number) {
   await defilement(page).evaluate((el, y) => {
     el.scrollTop = y;
-  }, Math.max(0, index - 2) * hauteurLigne);
+  }, hautsDesLignes(plan.lignes, hauteurLigne)[Math.max(0, index - 2)] ?? 0);
   const el = page.locator(`[data-testid="ligne-plan"][data-id="${plan.lignes[index]?.id ?? ''}"]`);
   await expect(el).toHaveCount(1);
   return el;
@@ -210,7 +211,7 @@ test('C6 — barres : zone de toucher d’au moins 44 × 44 px autour du centre 
     .map((l, i) => ({ l, i }))
     .flatMap(({ l, i }) => (l.sorte === 'emplacement' ? l.barres.filter((b) => b.finJour - b.debutJour < 8).map((b) => ({ b, i })) : []))[0];
   if (etroite !== undefined) {
-    positions.push({ haut: Math.max(0, etroite.i - 2) * calculs.HAUTEUR_LIGNE_PX, gauche: Math.max(0, (etroite.b.debutJour / 7) * 36 - 100) });
+    positions.push({ haut: hautsDesLignes(plan.lignes, calculs.HAUTEUR_LIGNE_PX)[Math.max(0, etroite.i - 2)] ?? 0, gauche: Math.max(0, (etroite.b.debutJour / 7) * 36 - 100) });
   }
   console.log(etroite === undefined ? 'aucune barre de moins de 8 jours dans la saison' : `barre étroite : ${String(etroite.b.finJour - etroite.b.debutJour)} jours`);
   const sondes: Sonde[] = [];

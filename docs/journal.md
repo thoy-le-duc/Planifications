@@ -2,6 +2,36 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-26 — L'écran Planches refait (T164)
+
+- **Fait** : paysage de jour et de nuit, cartes par zone avec les mètres libres, barres en trois tons avec le dessin de la culture, « en retard » en bouton. Deux cultures sur une planche : la ligne grandit, au moins 44 px chacune. À l'ouverture de la démo : 5 planches au téléphone (3 avant) et 10 à l'ordinateur, au lieu des 8 et 14 visées, atteintes seulement en défilant.
+- **Décidé** : accord de Théophane le 26 décembre pour deux changements d'essais : position des lignes calculée à leur vraie hauteur, et retrait d'un contrôle fautif ajouté sur la branche. Pendant un défilement rapide, les lignes qui arrivent n'ont pas leur dessin avant l'arrêt. Toucher un peu plus lent (médianes de 18-24 à 21-30 ms, avant ce dernier réglage ; borne 300). Travail écourté faute de crédits : contrôles complets laissés à la CI.
+- **Bloquant** : rien. Recherche et mise en page de l'ordinateur : T164b.
+
+## 2026-12-26 (soir) — Pause : crédits presque épuisés
+
+- **Fait** : T185 fusionné ; T183b terminé. Aucun nouveau ticket lancé.
+- **Décidé** : T180 en pause. Cause trouvée (CI, run 51992996255) : l'animation envoie des images plus vite que la carte graphique ne les dessine, 277 ms de retard au clic. Début de correction sur `ticket/T180-filtres-3d-a-coup` (bbe83db6), **non vérifié, ne pas fusionner** : une seule image en vol. Retirer `e2e/zz-file.e2e.ts` à la reprise. Reste aussi « la remontée va au bout » (`vue-3d-allee.e2e.ts:238`, run 51973766861).
+- **Bloquant** : aucune sauvegarde de production (étape 10 de `docs/mise-en-ligne.md`). À la reprise : T180, T188, T183c, T187, T181. L'écran Planches (T164) est dans une autre session.
+
+## 2026-12-26 — Dicter une récolte : la ligne suit votre phrase (T183b)
+
+- **Fait** : « 3 kilos de tomates » s'écrit enfin en un tap, sans dire où, quand les tomates ne sont qu'à un endroit. Si l'assistant comprend de travers (autre planche, autre culture, 30 au lieu de 3), la ligne suit ce que vous avez dit et l'annonce. Le délai avant récolte se juge sur les planches réellement écrites.
+- **Décidé** : un mot pas compris (« environ », « une douzaine », « jeté », des caisses) ne coche rien : un bouton s'il n'y a qu'un choix, sinon une liste. Une fourchette (« dix douze kilos ») se demande. Si seule la quantité diffère, « 9 kg » et « 90 kg » se proposent, sans rien choisir à votre place. Asperges, fraises et kiwis gardent leur règle : une réponse fausse y bloque encore.
+- **Bloquant** : rien. Reste T183c (critique) : planter, semer et les gestes de serre. À essayer à la vraie voix.
+
+## 2026-12-26 (soir) — Jamais deux sessions sur le même ticket
+
+- **Fait** : `scripts/ticket.sh`. Avant de commencer un ticket, une session vérifie que personne ne l'a commencé et le note pour les autres ; à l'ouverture, chaque session en ligne affiche les tickets en cours. Rien ne change dans l'appli.
+- **Décidé** : demande de Théophane après T176, codé deux fois. Plusieurs sessions peuvent travailler ensemble, sur des tickets différents. Une branche de ticket pas fusionnée compte aussi, même sans réservation. Après 12 h, le ticket peut être repris, en continuant ce qui existe.
+- **Bloquant** : rien. Une session ouverte avant cette règle ne réserve pas, mais ses branches la signalent.
+
+## 2026-12-26 — Traiter au bon jour, et chercher la culture (T185)
+
+- **Fait** : « Aujourd'hui », « Hier » ou « Autre jour » en haut de la liste des cultures à traiter ; la liste est celle de ce jour, le délai avant récolte aussi. On y cherche par nom ou par planche, comme à la récolte. Une culture finie depuis plus d'un an n'est plus proposée à la récolte non plus, et la liste le dit. Si une récolte a déjà été notée pendant le délai, l'écran le dit avant d'enregistrer.
+- **Décidé** : changer la date garde ce qui est tapé ; une culture ou une planche pas en place ce jour-là est dite et ne s'enregistre pas, elle revient avec le jour d'avant. Une planche de plus à la nouvelle date arrive décochée, et c'est dit ; une surface tapée n'est jamais remplacée. Rien n'est bloqué par une récolte déjà notée ; notée le même jour, l'écran demande de vérifier l'ordre. Une série sans planche se traite aussi avant sa fin. Deux tests changés : la carte T176 gagne sa planche tardive sans bouger (e2e), et un compte d'événements faux du testeur.
+- **Bloquant** : rien. Grande ferme, CPU ×4, 10 ouvertures alternées, machine chargée : première carte 0,76 s contre 0,80 s avant, liste complète 1,39 s contre 1,58 s. À essayer sur un vrai téléphone. À la voix, la récolte déjà notée n'est pas encore dite : T187.
+
 ## 2026-12-26 — L'export fige l'écran un instant (T186, cause non établie)
 
 - **Fait** : le test de l'export en arrière-plan dit, quand il rougit, d'où vient la tâche longue (moment, avancement, scripts, rendu). Rien ne change dans l'appli.

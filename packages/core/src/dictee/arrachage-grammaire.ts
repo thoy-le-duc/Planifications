@@ -15,17 +15,10 @@
  *   les N rangs de CULTURE         toute la culture, si elle en a N
  */
 import { datesDites } from './date-phrase.ts';
-import { nombre } from './dates.ts';
-import { zonesEntendues } from './ecoute.ts';
-import { lemme } from './explication.ts';
-import { motsDe } from './noms.ts';
+import { colle, lieuA, nommer, type NomsArrachage } from './morceaux.ts';
 import { plate } from './quantites.ts';
 
-export interface NomsArrachage {
-  readonly zones: readonly string[];
-  readonly especes: readonly string[];
-  readonly varietes: readonly { readonly nom: string; readonly espece: string }[];
-}
+export type { NomsArrachage } from './morceaux.ts';
 
 /** Un morceau de phrase qui dit un jour. */
 export interface JourDit {
@@ -66,26 +59,6 @@ interface Morceau {
   readonly cote?: 'droite' | 'gauche';
 }
 
-const ICI = String.raw`(?![\p{L}\p{N}])`;
-const N = String.raw`(?:\d{1,2}|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)`;
-const NOM = '(?:rangs?|planches?|gouttieres?)';
-const NOMS = '(?:rangs|planches|gouttieres)';
-const LISTE = String.raw`${N}${ICI}(?: ?(?:a|au|-) ?${N}${ICI})?(?:(?: ?, ?(?:et )?| et )${N}${ICI}(?: ?(?:a|au|-) ?${N}${ICI})?)*`;
-const ORDINAUX = ['premier', 'premiere', 'deuxieme', 'second', 'seconde', 'troisieme', 'quatrieme', 'cinquieme', 'sixieme', 'septieme', 'huitieme', 'neuvieme', 'dixieme'];
-const RANG_ORDINAL: Readonly<Record<string, number>> = { premier: 1, premiere: 1, deuxieme: 2, second: 2, seconde: 2, troisieme: 3, quatrieme: 4, cinquieme: 5, sixieme: 6, septieme: 7, huitieme: 8, neuvieme: 9, dixieme: 10 };
-const DEVANT = String.raw`(?:(?:du |de la |de l'|sur (?:le |la |les |l')?|(?:tout |toute )?(?:le |la |les |l')))?`;
-const colle = (motif: string): RegExp => new RegExp(motif + ICI, 'uy');
-
-const PLAGE = colle(`(?:du |de la |de l')${NOM} (?<de>${N}) (?:au |a la |a l'|a )(?:${NOM} )?(?<a>${N})`);
-const LISTES = colle(`${DEVANT}${NOM} (?<liste>${LISTE})`);
-const ORDINAL = colle(`(?:le |la |du |sur le |sur la )(?<ordinal>${ORDINAUX.join('|')}|\\d{1,2}(?:er|ere|e|eme)) (?:rang|planche|gouttiere)`);
-const PREMIERS = colle(`les (?<nombre>${N}) (?:premiers|premieres) ${NOMS}`);
-/** « Le rang à droite des kiwis » n'est pas un rang de kiwis : « à droite » suivi de « de » n'est pas compris. */
-const VERS_COTE = "(?:(?:de |du cote )(?<cote>droit|droite|gauche)|a (?<vers>droite|gauche)(?! (?:de|des|du)(?![\\p{L}\\p{N}])| d'))";
-const COTE = colle(`les (?<nombre>${N}) (?:${NOMS} )?${VERS_COTE}`);
-const UN_COTE = colle(`(?:le rang|la planche|la gouttiere) ${VERS_COTE}`);
-const COMPTE = colle(`les (?<nombre>${N}) ${NOMS}`);
-const VERS = colle(VERS_COTE);
 const ENTIERS = '(?:rangs|plants|pieds|planches|gouttieres)';
 const CHAMP = '(?:tout le champ|toute la parcelle|toute la plantation|le champ|la parcelle|la plantation)';
 const LES = colle(`(?:(?:tous |toutes )?(?:les|mes|nos)(?: ${ENTIERS} (?:de|des))?|${CHAMP} (?:de|des))`);
@@ -95,64 +68,16 @@ const FINI = colle("(?:fini|termine) d'(?:arracher|dessoucher)|fini de deraciner
 const VERBE = colle('(?:arrach|dessouch|deracin)ee?s?');
 const ET = colle('(?:et puis|ainsi que|et|puis|ensuite)');
 const RIEN = colle('(?:bonjour|merci|voila)');
-const AU_LIEU = /(?:(?:en|a|au|aux|dans|de|du|sur) )?(?:(?:la|le|les) |l')?(?<zone>zone )?/uy;
-
-const cle = (texte: string): string => motsDe(texte).map((m) => String(nombre(m) ?? lemme(m))).join('');
-const LIAISONS = new Set(['a', 'au', 'aux', 'la', 'le', 'les', 'l', 'de', 'du', 'des', 'd', 'en', 'dans', 'sur', 'et']);
-
-/** Les numéros d'une liste : « 1, 2 et 4 à 6 » ; null : une plage à l'envers. */
-function numerosDe(liste: string): readonly number[] | null {
-  const numeros: number[] = [];
-  for (const m of liste.matchAll(new RegExp(String.raw`(?<de>${N})${ICI}(?: ?(?:a|au|-) ?(?<a>${N})${ICI})?`, 'gu'))) {
-    const de = nombre(m.groups?.de);
-    const a = m.groups?.a === undefined ? de : nombre(m.groups.a);
-    if (de === null || a === null || a < de) return null;
-    for (let n = de; n <= a; n++) numeros.push(n);
-  }
-  return numeros.length === 0 ? null : numeros;
-}
 
 /** La phrase en morceaux ; null au premier mot qui n'a pas de sens ici. */
 function decouper(texte: string, noms: NomsArrachage): readonly Morceau[] | null {
   const dite = plate(texte);
   const jours = datesDites(texte);
-  const cultures = [...noms.especes.map((nom) => ({ nom, variete: undefined, cle: cle(nom) })), ...noms.varietes.map((v) => ({ nom: v.espece, variete: v.nom, cle: cle(v.nom) }))].filter((x) => x.cle !== '');
-  const motsDeCultures = new Set(cultures.flatMap((x) => motsDe(x.variete ?? x.nom).map(lemme)));
-  /** Les fins de mots à partir d'ici, de la plus proche à la plus loin. */
-  const fins = (i: number): readonly number[] => [...dite.slice(i).matchAll(/[\p{L}\p{N}]+/gu)].slice(0, 6).map((m) => i + m.index + m[0].length).filter((fin) => !/[,;.:!?ø]/.test(dite.slice(i, fin)));
-  const cultureA = (i: number): Morceau | null => {
-    for (const fin of [...fins(i)].reverse()) {
-      const c = cultures.find((x) => x.cle === cle(dite.slice(i, fin)));
-      if (c === undefined) continue;
-      if (c.variete !== undefined) return { sorte: 'culture', debut: i, fin, nom: c.nom, variete: c.variete };
-      // « Les tomates Capriccio ».
-      const suite = /^ (?:variete )?/u.exec(dite.slice(fin));
-      const v = suite === null ? undefined : [...fins(fin + suite[0].length)].reverse().map((f) => ({ f, x: noms.varietes.find((y) => y.espece === c.nom && cle(y.nom) === cle(dite.slice(fin, f).replace(/^ variete /, ''))) })).find((y) => y.x !== undefined);
-      return { sorte: 'culture', debut: i, fin: v?.f ?? fin, nom: c.nom, ...(v?.x === undefined ? {} : { variete: v.x.nom }) };
-    }
-    return null;
-  };
-  const zoneA = (i: number): Morceau | null => {
-    AU_LIEU.lastIndex = i;
-    const devant = AU_LIEU.exec(dite);
-    const debut = i + (devant?.[0].length ?? 0);
-    for (const fin of [...fins(debut)].reverse()) {
-      const mots = motsDe(dite.slice(debut, fin)).map((m) => String(nombre(m) ?? lemme(m)));
-      const exactes = noms.zones.filter((z) => cle(z) === mots.join(''));
-      const homonyme = mots.every((m) => motsDeCultures.has(m) || LIAISONS.has(m));
-      if (exactes.length === 1 && (!homonyme || devant?.groups?.zone !== undefined)) return { sorte: 'zone', debut: i, fin, nom: exactes[0] ?? '' };
-      if (exactes.length > 0 || homonyme || LIAISONS.has(mots[0] ?? 'a') || LIAISONS.has(mots.at(-1) ?? 'a')) continue;
-      // « La serre E » dit « Serre à légumes E » : chaque mot est de ce nom-là, et d'aucun autre.
-      const [seule, ...autres] = zonesEntendues(dite.slice(debut, fin), noms.zones);
-      if (seule !== undefined && autres.length === 0 && mots.every((m) => LIAISONS.has(m) || motsDe(seule).map((x) => String(nombre(x) ?? lemme(x))).includes(m))) return { sorte: 'zone', debut: i, fin, nom: seule };
-    }
-    return null;
-  };
+  const { cultureA, zoneA } = nommer(dite, noms);
   const lire = (motif: RegExp, i: number): RegExpExecArray | null => {
     motif.lastIndex = i;
     return motif.exec(dite);
   };
-  const cote = (m: RegExpExecArray): 'droite' | 'gauche' => ((m.groups?.cote ?? m.groups?.vers) === 'gauche' ? 'gauche' : 'droite');
 
   const morceaux: Morceau[] = [];
   let i = 0;
@@ -181,28 +106,8 @@ function decouper(texte: string, noms: NomsArrachage): readonly Morceau[] | null
       }
       const zone = zoneA(debut);
       if (zone !== null) return zone;
-      const plage = lire(PLAGE, debut);
-      if (plage !== null) {
-        const numeros = numerosDe(`${plage.groups?.de ?? ''} a ${plage.groups?.a ?? ''}`);
-        return numeros === null ? null : de('planches', plage, { numeros });
-      }
-      const liste = lire(LISTES, debut);
-      if (liste !== null) {
-        const numeros = numerosDe(liste.groups?.liste ?? '');
-        return numeros === null ? null : de('planches', liste, { numeros });
-      }
-      const ordinal = lire(ORDINAL, debut);
-      if (ordinal !== null) return de('planches', ordinal, { numeros: [RANG_ORDINAL[ordinal.groups?.ordinal ?? ''] ?? Number.parseInt(ordinal.groups?.ordinal ?? '', 10)] });
-      const premiers = lire(PREMIERS, debut);
-      if (premiers !== null) return de('planches', premiers, { numeros: Array.from({ length: nombre(premiers.groups?.nombre) ?? 0 }, (_, k) => k + 1) });
-      const duCote = lire(COTE, debut);
-      if (duCote !== null) return de('cote', duCote, { nombre: nombre(duCote.groups?.nombre) ?? 0, cote: cote(duCote) });
-      const seul = lire(UN_COTE, debut);
-      if (seul !== null) return de('cote', seul, { nombre: 1, cote: cote(seul) });
-      const compte = lire(COMPTE, debut);
-      if (compte !== null) return de('rangs', compte, { nombre: nombre(compte.groups?.nombre) ?? 0 });
-      const vers = lire(VERS, debut);
-      if (vers !== null) return de('vers', vers, { cote: cote(vers) });
+      const lieu = lieuA(dite, debut);
+      if (lieu !== null) return lieu === 'illisible' ? null : lieu;
       const les = lire(LES_APOSTROPHE, debut) ?? lire(LES, debut);
       if (les !== null) return de('les', les);
       const aux = lire(AUX, debut);
