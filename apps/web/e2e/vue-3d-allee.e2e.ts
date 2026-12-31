@@ -331,3 +331,53 @@ test('T122c : captures au sol', async ({ page }) => {
     await immobile(page);
   }
 });
+
+/**
+ * T180 — l'écran vient de changer de taille (téléphone tourné, barre du navigateur) et la toile n'a pas encore suivi : « Remonter » cadre
+ * quand même la ferme pour l'écran d'aujourd'hui. En CI, la remontée arrivait à 108 m au lieu de 117 : la vue d'ensemble de l'ancien
+ * écran (run 53009537824). La retenue du `ResizeObserver` joue la machine chargée, qui le livre tard.
+ */
+test('T180 : la toile en retard sur l’écran, « Remonter » cadre pour la taille du moment', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.addInitScript(() => {
+    const Natif = window.ResizeObserver;
+    const retenues: (() => void)[] = [];
+    let retenir = false;
+    Object.assign(window, {
+      __toileEnRetard: (oui: boolean) => {
+        retenir = oui;
+        if (!oui) for (const suite of retenues.splice(0)) suite();
+      },
+    });
+    window.ResizeObserver = class extends Natif {
+      constructor(rappel: ResizeObserverCallback) {
+        super((entrees, observateur) => {
+          const suite = (): void => {
+            rappel(entrees, observateur);
+          };
+          if (retenir) retenues.push(suite);
+          else suite();
+        });
+      }
+    };
+  });
+  const retarder = (oui: boolean) =>
+    page.evaluate((o) => {
+      (window as unknown as { __toileEnRetard: (o: boolean) => void }).__toileEnRetard(o);
+    }, oui);
+  const largeurToile = async (): Promise<number> => Math.round((await toile(page).boundingBox())?.width ?? 0);
+
+  await ouvrirLa3d(page);
+  const enHaut = await pose(page);
+  await descendre(page, 'PC-');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect.poll(largeurToile).toBe(320);
+  await retarder(true);
+  await page.setViewportSize({ width: 393, height: 852 });
+  expect(await largeurToile(), 'la toile n’a pas encore suivi l’écran').toBe(320);
+  await page.getByTestId(A.remonter).dispatchEvent('click');
+  await immobile(page);
+  await retarder(false);
+  await expect.poll(largeurToile).toBe(393);
+  expect((await pose(page)).position.y, 'la vue d’ensemble de l’écran du moment').toBeCloseTo(enHaut.position.y, 0);
+});

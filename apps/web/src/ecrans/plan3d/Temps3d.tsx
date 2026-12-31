@@ -153,7 +153,8 @@ export function Temps3d({ porte, fermeId, plan, semaine, surSemaine, saisons, su
     if (toile === null) return;
     const points = volumesRef.current.filter((v) => planches.includes(v.id)).flatMap(coins);
     if (points.length === 0) return;
-    const cadre = toile.getBoundingClientRect();
+    // T180 : la scène, pas la toile, qui peut avoir un changement de taille de retard (./Vue3d.tsx).
+    const cadre = (toile.parentElement ?? toile).getBoundingClientRect();
     if (!(cadre.width > 0 && cadre.height > 0)) return;
     // Les planches tiennent entre la ligne du temps et le panneau. Panneau masqué (rectangle nul) : rien à éviter, et pas de vol.
     const boite = panneau.current?.querySelector('section')?.getBoundingClientRect();
