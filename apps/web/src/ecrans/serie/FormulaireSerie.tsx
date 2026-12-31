@@ -149,7 +149,13 @@ function garderLeFocus(e: KeyboardEvent<HTMLElement>): void {
 /** Semaine proposée sans `depart.semaine` : celle du jour, ou le début de la saison affichée. */
 function semaineParDefaut(bib: Bibliotheque, jour: string, saisonId: string | undefined): string {
   const saison = saisonId === undefined ? undefined : bib.saisons.find((s) => s.id === saisonId);
-  if (saison === undefined || (saison.debut <= jour && jour <= saison.fin)) return semaineDe(jour);
+  const couvre = (s: (typeof bib.saisons)[number], d: string): boolean => s.debut <= d && d <= s.fin;
+  if (saison === undefined || couvre(saison, jour)) {
+    // T190 : la saison vient de finir et aucune ne la relève : sa semaine à cheval y rangerait la série.
+    const lundi = lundiDe(semaineDe(jour));
+    const aCheval = lundi !== null && !bib.saisons.some((s) => couvre(s, jour)) && bib.saisons.some((s) => s.fin < jour && couvre(s, lundi));
+    return semaineDe(aCheval ? ajouterJours(jour as DateCalendaire, 7) : jour);
+  }
   // Le premier lundi de la saison (ou presque) : la semaine qui contient son quatrième jour.
   return semaineDe(ajouterJours(saison.debut as DateCalendaire, 3));
 }

@@ -29,7 +29,7 @@ import { chargerVue3d, MARQUE_MODULE_3D, webglDisponible } from '../plan3d/entre
 import type { ProprietesVue3d } from '../plan3d/index.ts';
 import type { EditeurPlacementCharge } from '../ferme/EcranFerme.tsx';
 import { allerVers, Bandeau as BandeauDemarrer, EtatVide, useDemarrage } from '../demarrer/BandeauDemarrer.tsx';
-import { avisSansSaison } from './sans-saison.ts';
+import { avisSansSaison, demandeSansPasse } from './sans-saison.ts';
 import { demandeEnAttente, prendreDemande, type CibleDemarrage } from '../demarrer/etapes.ts';
 import './plan.css';
 import { obtenirDebutDePlan, obtenirPlan, obtenirSaisons, planEnCache, saisonsEnCache, surChangement, type PlanLu } from './cache.ts';
@@ -1420,9 +1420,8 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   }, []);
   // T119 : « Planter ici » depuis la 3D : le même formulaire, prérempli ; la 3D reste montée dessous.
   const planterIci = useCallback((d: { readonly emplacementId: string; readonly semaine?: string; readonly saisonId: string; readonly quantite?: number; readonly positionM?: number }) => {
-    // T190 : la semaine montrée d'une saison finie n'est pas un choix : ni elle, ni sa saison.
-    const { saisonId: montree, semaine, ...reste } = d;
-    setFormulaire({ sorte: 'creation', ...reste, ...(finie ? {} : { saisonId: montree, ...(semaine === undefined ? {} : { semaine }) }) });
+    // T190 : la semaine montrée d'une saison finie n'est pas un choix.
+    setFormulaire({ sorte: 'creation', ...demandeSansPasse(d, finie) });
   }, [finie]);
   const dicterIci = useCallback((id: string) => {
     const l = plan?.lignes.find((x) => x.sorte === 'emplacement' && x.id === id);
@@ -1562,10 +1561,11 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const resumes = useMemo(() => new Map(lu?.complet === true ? (zonesPlan?.zones ?? []).map((z) => [z.id, surtitreZone(z)] as const) : []), [zonesPlan, lu]);
   const planterSurPlanche = useCallback(
     (emplacementId: string) => {
-      const s = semaineCourante === null ? undefined : semainesDuPlan[semaineCourante];
+      // T190 : du 1er au 3 janvier, la semaine courante est encore dans la saison finie : le formulaire choisit.
+      const s = finie || semaineCourante === null ? undefined : semainesDuPlan[semaineCourante];
       setFormulaire({ sorte: 'creation', emplacementId, ...(s === undefined ? {} : { semaine: `${String(s.annee)}-W${String(s.semaine).padStart(2, '0')}` }), ...(saisonDuPlan === null ? {} : { saisonId: saisonDuPlan }) });
     },
-    [semaineCourante, semainesDuPlan, saisonDuPlan],
+    [finie, semaineCourante, semainesDuPlan, saisonDuPlan],
   );
   // Montrée dès l'instantané (elle ne pousse pas le plan sous le doigt) ; comptée une fois le plan complet.
   const finies = useMemo(() => (plan === null ? AUCUNE_FINIE : culturesFinies(plan.lignes)), [plan]);

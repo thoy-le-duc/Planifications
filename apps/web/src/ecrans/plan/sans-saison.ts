@@ -21,3 +21,8 @@ export function avisSansSaison(saisons: readonly SaisonPlan[], affichee: SaisonP
   const montree = finie ? `, terminée le ${enClair(affichee.fin)}` : affichee.debut > jour ? `, qui commence le ${enClair(affichee.debut)}` : '';
   return { texte: `${manque} Saison ${affichee.nom} affichée${montree}.`, finie };
 }
+
+/** « Planter » depuis la 3D : d'une saison finie, rien de la semaine montrée ne va au formulaire (il ouvre à la semaine du jour). */
+export function demandeSansPasse<D extends { readonly emplacementId: string; readonly saisonId?: string }>(d: D, finie: boolean): D | { readonly emplacementId: string } {
+  return finie ? { emplacementId: d.emplacementId } : d;
+}
