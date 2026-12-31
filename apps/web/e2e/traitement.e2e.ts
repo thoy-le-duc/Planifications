@@ -188,3 +188,32 @@ test('grande ferme : du tap sur « Traitement » à la première carte', async (
   console.log(decrireSerie('grande ferme, ouverture de la saisie d’un traitement', serie, BUDGET_OUVERTURE_MS));
   expect(jugerSerie(serie, BUDGET_OUVERTURE_MS).raisons).toEqual([]);
 });
+
+/**
+ * T188 — sous 16 px, un iPhone zoome à l'ouverture d'un champ : jugé sur la taille calculée par le navigateur, à chaque
+ * étape de la saisie (le jour et la recherche, puis le formulaire). Rien ne déborde, et le jour garde 44 px au moins.
+ */
+for (const largeur of [412, 320])
+  test(`saisie d’un traitement à ${String(largeur)} px : aucun champ écrit sous 16 px`, async ({ page, context }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width: largeur, height: 800 });
+    const date = jourLocal(new Date(Date.now() - 75 * 86_400_000));
+    await preparerHorsLigne(page, context, 'aujourdhui', date, fermeDuJour(date).utilisateurId);
+    await page.getByRole('button', { name: 'Traitement', exact: true }).tap();
+    const dialogue = page.getByRole('dialog', { name: 'Traitement' });
+    const champsTropPetits = () =>
+      dialogue.evaluate((d) =>
+        [...d.querySelectorAll<HTMLElement>('input:not([type="checkbox"]):not([type="radio"]), select, textarea')]
+          .map((c) => ({ champ: c.getAttribute('aria-label') ?? c.id, taille: Number.parseFloat(getComputedStyle(c).fontSize) }))
+          .filter((c) => !(c.taille >= 16)),
+      );
+    const carte = dialogue.locator(`[data-testid="choix-traitement"][data-cible="${SERIE.tomate}"]`);
+    await expect(carte).toBeVisible();
+    const autreJour = dialogue.getByLabel('Autre jour');
+    expect((await autreJour.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(await champsTropPetits()).toEqual([]);
+    await carte.tap();
+    await expect(dialogue.getByLabel('Produit')).toBeVisible();
+    expect(await champsTropPetits()).toEqual([]);
+    expect(await dialogue.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+  });
