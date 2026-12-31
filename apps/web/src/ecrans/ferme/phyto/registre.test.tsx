@@ -159,3 +159,18 @@ describe('T52 : registre phyto', () => {
     expect(interdits).toEqual([]);
   });
 });
+
+describe('T188 : surface non connue au registre', () => {
+  it('un traitement noté sur toute la culture, sans surface : « surface inconnue », jamais « 0 m² »', async () => {
+    const eid = id(0x105);
+    await base.execute(
+      `INSERT INTO evenement (id, ferme_id, type, date, horodatage, auteur_id, source, serie_id, campagne_id, emplacement_ids, note, photos, remplace_sorte, remplace_evenement_id, detail, cree_le)
+       VALUES (?, ?, 'traitement', '2026-09-26', ?, ?, 'tap', ?, NULL, '[]', NULL, '[]', NULL, NULL, ?, ?)`,
+      [eid, FERME, horo, UTILISATEUR, SERIE.tomate, JSON.stringify({ produitPhytoId: BOUILLIE, dose: { valeur: 2, unite: 'L/ha' }, surfaceTraiteeM2: 0, cible: 'mildiou', operateur: '', recolteAutoriseeLe: '2026-09-29' }), horo],
+    );
+    await ouvrir();
+    const ligne = lignes().find((l) => l.dataset.evenement === eid);
+    expect(texte(ligne)).toContain('surface inconnue');
+    expect(texte(ligne)).not.toContain('0 m²');
+  });
+});

@@ -340,7 +340,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T185](T185-traiter-au-bon-jour.md) | Traiter : la liste suit la date choisie et se cherche — **critique** | T176 | fait |
 | [T187](T187-delai-apres-coup-a-la-voix.md) | À la voix : la récolte déjà notée pendant le délai d'un traitement dicté — **critique** | T185, T183b | à faire |
 | [T189](T189-suites-planches.md) | Planches : mètres libres sans promesse fausse, et petites suites | T164 | à faire |
-| [T188](T188-traitement-petits-defauts.md) | Saisie d'un traitement : trois petits défauts | T185 | à faire |
+| [T188](T188-traitement-petits-defauts.md) | Saisie d'un traitement : trois petits défauts | T185 | fait |
 | [T190](T190-essais-2027.md) | Le 4 janvier 2027, ni l'appli ni les essais ne cassent — **urgent** | T180 (PR #406) | en cours (appli faite ; reste les essais, T190b) |
 | [T186](T186-export-tache-longue.md) | L'export fige l'écran un instant de temps en temps | T168 | en cours |
 

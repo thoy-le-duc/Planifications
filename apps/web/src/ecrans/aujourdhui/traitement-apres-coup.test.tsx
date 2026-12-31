@@ -389,3 +389,78 @@ describe('d’un jour à l’autre', () => {
     vi.restoreAllMocks();
   });
 });
+
+const surfaceTraitee = () => champ('Surface traitée (m²)', conteneur).value;
+const detailEcrit = () => JSON.parse(base.lireDirect<{ detail: string }>("SELECT detail FROM evenement WHERE type = 'traitement'")[0]?.detail ?? '{}') as { surfaceTraiteeM2?: number };
+const planchesEcrites = () => traitements().map((t) => JSON.parse(t.emplacement_ids) as unknown);
+
+describe('T188 : culture en place ce jour-là, sans planche active', () => {
+  /** La planche de la tomate n'existe qu'à partir du 12 juillet. */
+  const planchePlusRecente = () => base.execute('UPDATE emplacement SET actif_du = ? WHERE id = ?', ['2026-07-12', EMPLACEMENT.t2p07]);
+
+  it('le jour choisi n’a plus de planche : « noté sur toute la culture », ni « pas notée » ni 0 m², et le registre se remplit', async () => {
+    await planchePlusRecente();
+    await formulaire(SERIE.tomate);
+    await remplir(champ('Date', conteneur), '2026-07-10');
+    await attendre(() => avis('toute-la-culture') !== '', 'dit');
+    expect(avis('toute-la-culture')).toContain('sera noté sur toute la culture');
+    expect(avis('toute-la-culture')).toContain('Tomate');
+    expect(texte(conteneur)).not.toContain('pas notée');
+    expect(surfaceTraitee()).toBe('');
+    await enregistrer();
+    expect(planchesEcrites()).toEqual([[]]);
+    // Format écrit inchangé : 0 quand la surface n'est pas connue.
+    expect(detailEcrit().surfaceTraiteeM2).toBe(0);
+  });
+
+  it('aucune planche dès aujourd’hui : dit dès l’ouverture ; la surface tapée est écrite', async () => {
+    await base.execute('UPDATE emplacement SET actif_au = ? WHERE id = ?', ['2026-07-14', EMPLACEMENT.t2p07]);
+    await formulaire(SERIE.tomate);
+    expect(avis('toute-la-culture')).toContain('sera noté sur toute la culture');
+    expect(surfaceTraitee()).toBe('');
+    await remplir(champ('Surface traitée (m²)', conteneur), '30');
+    await enregistrer();
+    expect(detailEcrit().surfaceTraiteeM2).toBe(30);
+  });
+
+  it('surface tapée pour des planches, puis un jour sans planche : gardée, sans annoncer 0 m² calculés', async () => {
+    await planchePlusRecente();
+    await formulaire(SERIE.tomate);
+    await remplir(champ('Surface traitée (m²)', conteneur), '40');
+    await remplir(champ('Date', conteneur), '2026-07-10');
+    await attendre(() => avis('toute-la-culture') !== '', 'dit');
+    expect(surfaceTraitee()).toBe('40');
+    expect(avis('surface-gardee')).toBe('Surface : 40 m² gardés ; les planches cochées ont changé.');
+  });
+
+  it('un texte qui n’est pas un nombre reste refusé ; avec des planches, la surface reste exigée et rien n’est dit', async () => {
+    await formulaire(SERIE.tomate);
+    expect(avis('toute-la-culture')).toBe('');
+    await remplir(champ('Surface traitée (m²)', conteneur), '');
+    await remplir(champ('Dose', conteneur), '2');
+    await remplir(champ('Cible', conteneur), 'mildiou');
+    await toucher(bouton('Enregistrer', conteneur));
+    expect(texte(conteneur.querySelector('[role="alert"]'))).toContain('Indiquez la surface traitée');
+    expect(traitements()).toEqual([]);
+  });
+});
+
+describe('T188 : aucune planche cochée alors que la culture en a', () => {
+  it('aucune récolte d’une autre planche n’est citée ; l’avis revient dès qu’on coche', async () => {
+    // Le 10 : la tomate n'est qu'en T2-P05 (arrachée le 14) ; T2-P07 n'existe que depuis le 12.
+    await base.execute('UPDATE emplacement SET actif_du = ? WHERE id = ?', ['2026-07-12', EMPLACEMENT.t2p07]);
+    await inserer('occupation', { id: id(0x54), ferme_id: FERME, emplacement_id: EMPLACEMENT.t2p05, serie_id: SERIE.tomate, plantation_id: null, evenement_id: null, longueur_m: 30, nombre_places: null, position_m: 0, prevu_du: '2026-04-16', prevu_au: '2026-08-14', reel_du: null, reel_au: '2026-07-14', cree_le: C, modifie_le: C });
+    await recolte({ n: 0x60, date: '2026-07-11', planches: [EMPLACEMENT.t2p05] });
+    await recolte({ n: 0x61, date: '2026-07-12', planches: [EMPLACEMENT.t2p07] });
+    await formulaire(SERIE.tomate);
+    await remplir(champ('Date', conteneur), '2026-07-10');
+    await attendre(() => coche('T2-P05') !== undefined, 'la planche du jour');
+    await calme();
+    expect(coche('T2-P05')?.checked).toBe(false);
+    expect(avis('recolte-pendant-delai')).toBe('');
+    await basculer('T2-P05');
+    await attendre(() => avis('recolte-pendant-delai') !== '', 'l’avis revient');
+    expect(avis('recolte-pendant-delai')).toContain('11/07');
+    expect(avis('recolte-pendant-delai')).not.toContain('12/07');
+  });
+});
