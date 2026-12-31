@@ -8,6 +8,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { baliseCsp, type OptionsCsp } from './scripts/csp.ts';
 import { MANIFESTE } from './scripts/manifeste.ts';
 import { identiteDuDossierServi } from './scripts/serveur-e2e.ts';
+import { shadersThree } from './scripts/shaders-three.ts';
 
 /**
  * Pages de mesure (T07) et de diagnostic (T10) : hors navigation, hors service worker, jamais
@@ -454,6 +455,8 @@ export default defineConfig(({ mode }) => {
       // T184 : `vite preview` dit quel dossier il sert, pour les e2e. Sans effet sur le build.
       identiteDuDossierServi(),
       interopCommonJs3d(),
+      // T180 : les shaders de three sans leur indentation (un kilo compressé de moins dans le morceau 3D).
+      shadersThree(),
       prechargement.plugin,
       // Hors-ligne d'abord : le service worker met toute l'appli en cache dès la première visite.
       // Pas dans le build des essais : il écrirait un autre `sw.js` (T11c).
