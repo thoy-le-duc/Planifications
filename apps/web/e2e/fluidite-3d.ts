@@ -230,11 +230,16 @@ export async function demarrerImages(page: Page): Promise<void> {
   });
 }
 
+/** T180 : la qualité de la vue à la fin de chaque relevé, pour le seul message d'échec (les annotations de la CI ne reprennent que lui). */
+const qualites = new WeakMap<readonly ImageMesuree[], string>();
+
 /** Arrête le relevé et rend les images où l'appli a dessiné (au moins un appel de dessin). */
 export async function arreterImages(page: Page): Promise<ImageMesuree[]> {
   const toutes = await page.evaluate(() => (window as unknown as { __fluiditeArreter?: () => ImageMesuree[] }).__fluiditeArreter?.() ?? null);
   if (toutes === null) throw new Error('page non instrumentée : instrumenter3d(page) avant le premier goto');
-  return toutes.filter((i) => i.appels > 0).map((i) => ({ js: i.js, appels: i.appels, triangles: i.triangles }));
+  const images = toutes.filter((i) => i.appels > 0).map((i) => ({ js: i.js, appels: i.appels, triangles: i.triangles }));
+  qualites.set(images, await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="vue-3d"]')?.dataset.qualite ?? 'inconnue'));
+  return images;
 }
 
 /** Ce que le fil principal a subi pendant le relevé (depuis `demarrerImages`), dans l'origine des temps des images. */
@@ -306,11 +311,13 @@ export function decrireImages(libelle: string, r: ResumeImages, bornes: BornesDe
 export function verifierGardeFous(libelle: string, images: readonly ImageMesuree[], bornes: BornesDessin, imagesMin: number): ResumeImages {
   const r = resumerImages(images);
   console.log(decrireImages(libelle, r, bornes));
-  expect(r.images, `${libelle} : images dessinées relevées`).toBeGreaterThanOrEqual(imagesMin);
-  expect(r.jsMedianeMs, `${libelle} : JavaScript par image, médiane (ms)`).toBeLessThanOrEqual(JS_MEDIANE_MAX_MS);
-  expect(r.jsP95Ms, `${libelle} : JavaScript par image, 95e centile (ms)`).toBeLessThanOrEqual(JS_P95_MAX_MS);
-  expect(r.appelsMax, `${libelle} : appels de dessin par image`).toBeLessThanOrEqual(bornes.appelsMax);
-  expect(r.trianglesMax, `${libelle} : triangles par image`).toBeLessThanOrEqual(bornes.trianglesMax);
+  // T180 : tout le relevé dans chaque échec : appels, triangles, images et qualité, quelle que soit la borne franchie la première.
+  const releve = `\n${decrireImages(libelle, r, bornes)}, qualité ${qualites.get(images) ?? 'inconnue'}`;
+  expect(r.images, `${libelle} : images dessinées relevées${releve}`).toBeGreaterThanOrEqual(imagesMin);
+  expect(r.jsMedianeMs, `${libelle} : JavaScript par image, médiane (ms)${releve}`).toBeLessThanOrEqual(JS_MEDIANE_MAX_MS);
+  expect(r.jsP95Ms, `${libelle} : JavaScript par image, 95e centile (ms)${releve}`).toBeLessThanOrEqual(JS_P95_MAX_MS);
+  expect(r.appelsMax, `${libelle} : appels de dessin par image${releve}`).toBeLessThanOrEqual(bornes.appelsMax);
+  expect(r.trianglesMax, `${libelle} : triangles par image${releve}`).toBeLessThanOrEqual(bornes.trianglesMax);
   return r;
 }
 
