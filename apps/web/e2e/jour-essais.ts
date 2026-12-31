@@ -6,8 +6,8 @@
  */
 import type { Page } from '@playwright/test';
 
-/** Saison 2026 en cours, cultures en place : le jour des tests unitaires d'écran. */
-export const JOUR_ESSAIS = '2026-09-30';
+/** Mi-décembre : les conditions dans lesquelles la CI mesurait la 3D (même charge de plants), saison 2026 en cours. */
+export const JOUR_ESSAIS = '2026-12-16';
 
 /**
  * Décale l'horloge de la page au jour des essais (midi) : seul `Date` est touché, le temps avance, et les minuteries
