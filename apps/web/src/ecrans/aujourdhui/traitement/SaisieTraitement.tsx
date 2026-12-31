@@ -291,16 +291,18 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
   const emplacementsDe = (c: CultureEnPlace) => c.emplacements.filter((e) => cochesDe(c).has(e.id));
   const planchesDe = (c: CultureEnPlace): string => emplacementsDe(c).map((e) => e.id).join(' ');
   const surfaceCalculee = (c: CultureEnPlace): string => enFrancais(surfaceEmplacements(emplacementsDe(c)));
-  /** Une surface tapée n'est jamais remplacée. */
-  const surfaceDe = (c: CultureEnPlace): string => surfacesSaisies[cleDe(c)]?.texte ?? surfaceCalculee(c);
+  /** Une surface tapée n'est jamais remplacée. T188 : aucune planche, la surface est inconnue, pas « 0 ». */
+  const surfaceDe = (c: CultureEnPlace): string => surfacesSaisies[cleDe(c)]?.texte ?? (c.emplacements.length === 0 ? '' : surfaceCalculee(c));
+  /** T188 : sans planche, la surface peut rester vide (écrite 0, « surface inconnue » au registre). */
+  const surfaceManque = (c: CultureEnPlace): boolean => lireNombre(surfaceDe(c)) === null && !(c.emplacements.length === 0 && surfaceDe(c).trim() === '');
   /** T185 : tapée pour d'autres planches que celles cochées maintenant : l'écart à dire, sinon null. */
   const surfaceGardee = (c: CultureEnPlace): string | null => {
     const tapee = surfacesSaisies[cleDe(c)];
     if (tapee === undefined || tapee.planches === planchesDe(c)) return null;
     const valeur = lireNombre(tapee.texte);
     if (valeur === null || enFrancais(valeur) === surfaceCalculee(c)) return null;
-    // Une largeur inconnue : le calcul serait faux.
-    return sansSurface(emplacementsDe(c)).length > 0 ? `Surface : ${enFrancais(valeur)} m² gardés ; les planches cochées ont changé.` : `Surface : ${enFrancais(valeur)} m² gardés, ${surfaceCalculee(c)} m² pour les planches cochées.`;
+    // Une largeur inconnue, ou aucune planche : le calcul serait faux.
+    return emplacementsDe(c).length === 0 || sansSurface(emplacementsDe(c)).length > 0 ? `Surface : ${enFrancais(valeur)} m² gardés ; les planches cochées ont changé.` : `Surface : ${enFrancais(valeur)} m² gardés, ${surfaceCalculee(c)} m² pour les planches cochées.`;
   };
   /** T185 : les planches de plus de ce jour-là, pas encore cochées ni refusées. */
   const planchesEnPlus = (c: CultureEnPlace): readonly string[] => c.emplacements.filter((e) => enPlus[cleDe(c)]?.has(e.id) === true).map((e) => e.code);
@@ -346,13 +348,13 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
   /** Le problème commun à tout le lot (hors DAR), ou null. */
   function problemeCommun(): string | null {
     const sansEmplacement = traitees.find((c) => c.emplacements.length > 0 && emplacementsDe(c).length === 0);
-    const sansSurface = traitees.find((c) => lireNombre(surfaceDe(c)) === null);
+    const aSaisir = traitees.find(surfaceManque);
     return valeurDose === null
       ? 'Indiquez la dose (un nombre, virgule acceptée).'
       : unite.trim() === ''
         ? 'Indiquez l’unité de la dose.'
-        : sansSurface !== undefined
-          ? `Indiquez la surface traitée en m² (un nombre)${lot ? ` pour ${sansSurface.nom}` : ''}.`
+        : aSaisir !== undefined
+          ? `Indiquez la surface traitée en m² (un nombre)${lot ? ` pour ${aSaisir.nom}` : ''}.`
           : cible.trim() === ''
             ? 'Indiquez la cible (ravageur ou maladie).'
             : date === '' || date > aujourdhui
@@ -523,7 +525,7 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
       <label className="parc-etiquette" htmlFor={`${id}-surface${cle}`}>
         Surface traitée (m²){suffixe}
       </label>
-      <input id={`${id}-surface${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" value={surfaceDe(c)} onChange={(e) => { const v = e.target.value; setSurfacesSaisies((avant) => ({ ...avant, [cleDe(c)]: { texte: v, planches: planchesDe(c) } })); }} />
+      <input id={`${id}-surface${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" placeholder={c.emplacements.length === 0 ? 'inconnue' : undefined} value={surfaceDe(c)} onChange={(e) => { const v = e.target.value; setSurfacesSaisies((avant) => ({ ...avant, [cleDe(c)]: { texte: v, planches: planchesDe(c) } })); }} />
       {surfaceGardee(c) !== null && (
         <p data-testid="surface-gardee" data-cible={c.cibleId} role="status" className="parc-aide">
           {surfaceGardee(c)}
@@ -544,7 +546,8 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
   // T185 : ce qui a déjà été récolté pendant le délai de ce traitement. Le DAR de chacune, s'il est lisible.
   const aVenir = date !== jour || produit === null ? [] : traitees.flatMap((c) => {
     const jours = lireJours(darDe(c));
-    if (jours === null) return [];
+    // T188 : des planches, aucune cochée : pas « toute la culture », rien à citer tant qu'on n'a pas coché.
+    if (jours === null || (c.emplacements.length > 0 && emplacementsDe(c).length === 0)) return [];
     const cultureId = c.cible === null ? null : c.cible.sorte === 'serie' ? c.cible.serieId : c.cible.campagneId;
     return [{ culture: c, traitement: { date: jour, recolteAutoriseeLe: ajouterJours(jour as DateCalendaire, jours), emplacementIds: emplacementsDe(c).map((e) => e.id), cultureId } }];
   });
@@ -573,6 +576,11 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
     const jours = joursRecoltes(recoltes.notees ?? [], traitement);
     return jours.length === 0 ? [] : [{ culture, autorisee: traitement.recolteAutoriseeLe, memeJour: jours.includes(jour), apres: jours.filter((j) => j > jour) }];
   });
+
+  /** T188 : en place ce jour-là sans planche : le traitement vaut pour toute la culture, et c'est dit avant. */
+  const surToute = posee.jour === jour && !enLecture ? traitees.filter((c) => c.emplacements.length === 0) : [];
+  const pasLues = (codes: readonly string[]): string => (echec === null ? 'pas en place à cette date' : codes.length > 1 ? 'n’ont pas pu être lues' : 'n’a pas pu être lue');
+  const partiellement = traitees.filter((c) => c.emplacements.length > 0 && planchesAbsentes(c).length > 0);
 
   return (
     <div className="parc-carte">
@@ -699,16 +707,22 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
           </label>
           <input id={`${id}-date`} className="parc-champ" type="date" max={aujourdhui} value={date} onChange={(e) => { const v = e.target.value; setDate(v); if (jourPermis(v, aujourdhui)) surJour(v); }} />
         </div>
-        {(absentes.length > 0 || traitees.some((c) => planchesAbsentes(c).length > 0)) && raisonsLues && (
+        {(absentes.length > 0 || partiellement.length > 0 || surToute.length > 0) && raisonsLues && (
           <div role="status" className="parc-large parc-erreur">
             {absentes.map(({ culture: c }) => (
               <p key={cleDe(c)} data-testid="hors-date" data-cible={c.cibleId} style={{ margin: 0 }}>
                 <strong>{c.nom}</strong> : {raisons.textes.get(cleDe(c)) ?? (echec === null ? 'pas en place à cette date' : 'n’a pas pu être lue')}. Pas de traitement noté pour elle.
               </p>
             ))}
-            {traitees.map((c) => [c, planchesAbsentes(c)] as const).filter(([, codes]) => codes.length > 0).map(([c, codes]) => (
+            {partiellement.map((c) => [c, planchesAbsentes(c)] as const).map(([c, codes]) => (
               <p key={cleDe(c)} data-testid="planches-hors-date" data-cible={c.cibleId} style={{ margin: 0 }}>
-                <strong>{c.nom}</strong> : {codes.join(', ')} {echec === null ? 'pas en place à cette date' : codes.length > 1 ? 'n’ont pas pu être lues' : 'n’a pas pu être lue'}, {codes.length > 1 ? 'pas notées' : 'pas notée'}.
+                <strong>{c.nom}</strong> : {codes.join(', ')} {pasLues(codes)}, {codes.length > 1 ? 'pas notées' : 'pas notée'}.
+              </p>
+            ))}
+            {surToute.map((c) => [c, planchesAbsentes(c)] as const).map(([c, codes]) => (
+              <p key={cleDe(c)} data-testid="toute-la-culture" data-cible={c.cibleId} style={{ margin: 0 }}>
+                <strong>{c.nom}</strong> : {codes.length > 0 ? `${codes.join(', ')} ${pasLues(codes)}` : echec === null ? 'aucune planche en place à cette date' : 'aucune planche lue'}. Le traitement sera noté sur toute la culture.
+                {surfacesSaisies[cleDe(c)] === undefined && ' Surface inconnue : indiquez-la si vous la connaissez.'}
               </p>
             ))}
           </div>

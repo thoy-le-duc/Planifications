@@ -641,3 +641,11 @@ Pour voir les heures des semaines à venir, il faut des durées. Des ordres de g
 3. Il faudra un espace de stockage en Europe, peut-être payant selon le volume. Je chiffrerai avant de commencer ; d'accord sur le principe ?
 
 **Réponse au point 1 (2026-12-25)** : d'abord pour distinguer les variétés d'un coup d'œil. Points 2 et 3 ouverts.
+
+### Q71 — Registre des traitements : surface inconnue dans le fichier CSV (posée le 2026-12-31, T188)
+
+Quand une culture n'a pas de planche, la surface traitée peut rester inconnue. L'écran le dit, mais le fichier CSV écrit « 0 », qu'un contrôleur peut lire comme un vrai zéro. Je propose une **case vide** à la place. D'accord ?
+
+### Q72 — L'agent qui lit les échecs de la CI (posée le 2026-12-31)
+
+`lecteur-ci` est le seul agent autorisé à lire les journaux de la CI, mais les outils GitHub dont il se sert n'existent plus dans les sessions de la boucle. Je propose de lui donner la commande `gh`, limitée à la lecture. Le chef d'équipe ne lirait toujours pas les journaux lui-même. D'accord ?

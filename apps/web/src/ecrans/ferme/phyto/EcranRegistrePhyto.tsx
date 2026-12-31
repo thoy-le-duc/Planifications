@@ -150,7 +150,7 @@ export function EcranRegistrePhyto({ porte, fermeId, surFermer, aujourdhui = jou
                 {jourMois(l.date)} · {l.produit}
               </strong>
               <span>
-                {[l.amm === '' ? 'sans AMM' : `AMM ${l.amm}`, `${enFrancais(l.dose)} ${l.uniteDose}`, `${enFrancais(l.surfaceTraiteeM2)} m²`, l.emplacements, l.bio ? 'bio' : null]
+                {[l.amm === '' ? 'sans AMM' : `AMM ${l.amm}`, `${enFrancais(l.dose)} ${l.uniteDose}`, l.surfaceTraiteeM2 > 0 ? `${enFrancais(l.surfaceTraiteeM2)} m²` : 'surface inconnue', l.emplacements, l.bio ? 'bio' : null]
                   .filter((x) => x !== null && x !== '')
                   .join(' · ')}
               </span>
