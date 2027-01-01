@@ -13,5 +13,5 @@
 
 ## Critères d'acceptation
 
-- [ ] Chaque part sous 12 minutes sur trois passages de CI.
-- [ ] Une part en échec ou annulée rend « CI verte » rouge, prouvé.
+- [x] Chaque part sous 12 minutes sur trois passages de CI (au plus 6 min 51 s : runs 53185457635, 53186639896, 53187618949).
+- [x] Une part en échec ou annulée rend « CI verte » rouge, prouvé (échec réel : run 53185457635 ; annulée ou sautée : `ci-parallele.test.ts`).
