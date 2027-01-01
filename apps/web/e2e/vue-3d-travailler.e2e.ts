@@ -72,6 +72,8 @@ test('T148 : un ouvrier travaille dans la 3D, hors ligne : fait, annuler, récol
   const desherbage = page.locator(`[data-testid="travail-planche-tache"][data-cle="${cleTravail(SERIE.tomate, 0, jourMoins(6))}"]`);
   const fait = desherbage.getByRole('button', { name: /^Marquer fait/ });
   await assezGrand(fait);
+  // À 360 px, deux travaux sur la planche : « Récolte » et « Traitement » entiers, sans défiler.
+  for (const nom of [/^Récolte/, /^Traitement/]) await expect(page.getByTestId('travail-planche').getByRole('button', { name: nom })).toBeInViewport({ ratio: 1 });
   if (process.env.CAPTURES === '1') await page.screenshot({ path: `${DOSSIER_CAPTURES}T148-a-faire.png` });
 
   // « Fait » en un tap : la planche change d'aspect tout de suite.
