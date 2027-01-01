@@ -279,7 +279,7 @@ describe('T197 : les tests unitaires répartis en parts, sans en perdre', () => 
       return fait.stdout.split('\n').filter((ligne) => ligne !== '');
     };
     // Les fichiers suivis par git : un paquet ou un dossier oublié par Vitest se verrait ici.
-    const duDepot = lancer('git', ['ls-files']).filter((f) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f) && !/(^|\/)e2e[^/]*\//.test(f));
+    const duDepot = lancer('git', ['ls-files']).filter((f) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f));
     const deVitest = lancer(process.execPath, [`${RACINE}node_modules/vitest/vitest.mjs`, 'list', '--filesOnly', '--json']);
     const liste = (JSON.parse(deVitest.join('\n')) as { file: string }[]).map((entree) => entree.file.slice(RACINE.length));
     expect(duDepot.filter((f) => !liste.includes(f))).toEqual([]);
