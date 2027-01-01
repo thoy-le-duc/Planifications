@@ -53,6 +53,8 @@
  * - T52 : les produits phyto de la ferme (phyto.ts) se créent et se modifient (archivage = suppression
  *   douce), tout ou rien avec le reste du lot ; la bibliothèque commune reste en lecture seule.
  *   Contrat : phyto.integration.test.ts.
+ * - T195 : les mouvements du stock de produits de traitement (stock-produits.ts), en ajout seul, tout ou
+ *   rien ; `cree_le` y est celui du téléphone. Contrat : stock-produits.integration.test.ts.
  * - T80 : un traitement daté après le jour du serveur à Paris + 1 jour est refusé
  *   (traitement-date.ts). Contrat : traitement-date-future.integration.test.ts.
  * - T56 : les recettes de fertirrigation de la ferme (fertirrigation.ts), de même ; chaque engrais
@@ -116,6 +118,7 @@ import { ecrireProduitFertilisant, TABLE_FERTILISANT } from './fertilisation.ts'
 import { ecrireRecetteFertirrigation, TABLE_RECETTE } from './fertirrigation.ts';
 import { ecrireEquipe, estTableEquipe, fermesDesLignesEquipe, TABLES_EQUIPE } from './equipe.ts';
 import { ecrirePlan, estTablePlan, fermesDesLignesPlan, TABLES_PLAN, verifierPlafondArbres } from './plan-chemins.ts';
+import { ecrireMouvementProduit, TABLE_STOCK_PRODUITS } from './stock-produits.ts';
 import { completerStock, ecrireArticle, ecrireMouvement, type RemplacementEcrit } from './stock.ts';
 
 export type { MotifRefus } from './motifs.ts';
@@ -162,14 +165,14 @@ const TABLES_STOCK = new Set(['article_stock', 'mouvement_stock']);
  * ferme) : un lot qui en écrit une est accepté ou refusé en entier, sous le verrou de chaque
  * ferme touchée.
  */
-const TABLES_TOUT_OU_RIEN = new Set([...TABLES_STOCK, ...TABLES_SERIE, ...TABLES_ITINERAIRE, ...TABLES_STRUCTURE, 'ferme', TABLE_PHYTO, TABLE_FERTILISANT, TABLE_RECETTE, ...TABLES_EQUIPE, ...TABLES_PLAN]);
+const TABLES_TOUT_OU_RIEN = new Set([...TABLES_STOCK, ...TABLES_SERIE, ...TABLES_ITINERAIRE, ...TABLES_STRUCTURE, 'ferme', TABLE_PHYTO, TABLE_STOCK_PRODUITS, TABLE_FERTILISANT, TABLE_RECETTE, ...TABLES_EQUIPE, ...TABLES_PLAN]);
 /**
  * Tables que le téléphone écrit (T10 : le journal ; T10c : le stock ; T10e : les séries ; T23 : les
  * itinéraires ; T10s : le parcellaire et le catalogue ; les autres suivront avec leurs écrans).
  */
 const TABLES_ECRITES = new Set(['evenement', ...TABLES_TOUT_OU_RIEN]);
 /** Tables en ajout seul : ni modification ni suppression (sinon : création seule, 'table_interdite'). */
-const TABLES_AJOUT_SEUL = new Set(['evenement', 'mouvement_stock']);
+const TABLES_AJOUT_SEUL = new Set(['evenement', 'mouvement_stock', TABLE_STOCK_PRODUITS]);
 
 /**
  * T58 : un lot qui porte un changement d'état de serre (événement etat_abri, lu sans confiance :
@@ -570,6 +573,8 @@ export function routesSynchro(ctx: Contexte): Hono<Env> {
     }
     if (estTableItineraire(e.table)) return ecrireItineraire(tx, ctx, { op: 'PUT', table: e.table, id: e.id, donnees }, fermeDonnee, fermes, utilisateurId);
     if (e.table === TABLE_PHYTO) return ecrireProduitPhyto(tx, ctx, { op: 'PUT', id: e.id, donnees }, fermeDonnee, fermes, utilisateurId);
+    // T195 : achat, perte, comptage ou annulation, par tout membre actif.
+    if (e.table === TABLE_STOCK_PRODUITS) return ecrireMouvementProduit(tx, ctx, { id: e.id, donnees }, fermeDonnee);
     if (e.table === TABLE_FERTILISANT) return ecrireProduitFertilisant(tx, ctx, { op: 'PUT', id: e.id, donnees }, fermeDonnee, fermes, utilisateurId);
     if (e.table === TABLE_RECETTE) return ecrireRecetteFertirrigation(tx, ctx, { op: 'PUT', id: e.id, donnees }, fermeDonnee, fermes, utilisateurId);
     if (estTableEquipe(e.table)) return ecrireEquipe(tx, ctx, { op: 'PUT', table: e.table, id: e.id, donnees }, fermeDonnee, fermes, gerees);
