@@ -319,10 +319,10 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
     corrections.unshift(
       <Question
         key="propose"
-        choix={[{ cle: 'oui', libelle: propose.libelle }]}
+        choix={propose.map((p) => ({ cle: p.libelle, libelle: p.libelle }))}
         actif={null}
-        surChoix={() => {
-          surChange(propose.ligne);
+        surChoix={(cle) => {
+          surChange(propose.find((p) => p.libelle === cle)?.ligne ?? {});
         }}
       />,
     );

@@ -46,6 +46,8 @@ describe('compris', () => {
     ['planté du chou au jardin planche 2, il reste combien de mètres au jardin ?', 'planter passe Chou Jardin 2'],
     ['planté les asperges rangs 1 à 3 de la zone Asperges en 2019', 'planter passe Asperge Asperges 1+2+3 2019'],
     ['planté des radis en E1 planche 3 après le compost', 'planter passe Radis E1 3'],
+    ['planté des radis en E1 planche quatre', 'planter passe Radis E1 4'],
+    ['planté des radis en E1 de la planche 1 à 3', 'planter passe Radis E1 1+2+3'],
     ['planté des salades en mottes au jardin', 'planter passe Salade Jardin'],
     ['semé des salades en mottes au jardin', 'semer passe Salade Jardin pepiniere'],
     ['repiqué des salades en godets au jardin', 'planter passe Salade Jardin pepiniere'],

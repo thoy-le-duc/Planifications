@@ -3,6 +3,10 @@ import { comptePlanches } from '../plantation/calculs.ts';
 import type { PlancheLue } from '../serie/calculs.ts';
 import type { Ligne } from './analyse.ts';
 
+export interface PlantationProposee {
+  readonly libelle: string;
+  readonly ligne: Partial<Ligne>;
+}
 export interface MiseEnPlaceLigne {
   /** Chaque mot a son sens, et il n'y a qu'une façon de le lire. */
   readonly comprise: boolean;
@@ -16,8 +20,8 @@ export interface MiseEnPlaceLigne {
   readonly zoneEntiere?: true;
   /** Seul le nombre de plants diffère ; les deux se proposent, aucun n'est choisi. */
   readonly auChoix?: { readonly phrase: number; readonly assistant: number };
-  /** Une seule mise en place comprise au milieu d'une phrase qui ne l'est pas toute : un bouton. */
-  readonly propose?: { readonly libelle: string; readonly ligne: Partial<Ligne> };
+  /** Ce qui est compris au milieu du reste, ou chacune des deux lectures : un bouton par choix. */
+  readonly propose?: readonly PlantationProposee[];
   /** Un nombre est dit, et on ne sait pas si ce sont des plants : il se tape. */
   readonly plantsADire?: true;
 }

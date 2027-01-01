@@ -26,7 +26,7 @@ export interface NomsPlantation extends NomsRecolte {
 export interface ObjetPlante {
   /** null : aucun verbe, « batavia planche 1 du tunnel 2 ». */
   readonly geste: 'planter' | 'semer' | null;
-  /** null : « planter des salades », « semis de carottes » : fait, ou à faire ? */
+  /** null : « planter des salades », « semis de carottes », « planté …, il faut le faire » : fait, ou à faire ? */
   readonly temps: TempsDicte | null;
   /** « J'ai 120 plants à mettre en E1 » : ils sont là, c'est pour aujourd'hui s'il n'y a pas d'autre jour. */
   readonly enMain: boolean;
@@ -47,8 +47,10 @@ export interface ObjetPlante {
   readonly semis: SemisDicte | null;
   /** null : aucun jour, ou on ne sait pas lequel (`jours` en dit). */
   readonly jour: { readonly debut: number; readonly fin: number } | null;
-  /** « En 2019 », pour une pérenne. */
+  /** « En 2019 » : le jour d'une pérenne ; pour une série, le jour se demande si ce n'est pas la sienne. */
   readonly annee: number | null;
+  /** Dit au passé, puis à faire, ou décrit (« les tomates plantées en E1 ») : « C'est fait ? », même avec un jour. */
+  readonly aConfirmer: boolean;
 }
 export interface PhrasePlantation {
   readonly objets: readonly ObjetPlante[];
@@ -70,7 +72,21 @@ interface Morceau {
   readonly temps?: TempsDicte | null;
   /** « À mettre », « mis » : « mis » ne dit une plantation qu'avec des plants comptés. */
   readonly mettre?: true;
+  /** « En mottes » : d'un semis, la pépinière ; d'une plantation, rien de plus. */
+  readonly mottes?: true;
+  /** « Les tomates » : celles-là. */
+  readonly article?: true;
+  /** Ce qui a été dit juste avant, depuis le morceau d'avant. */
+  readonly depuis?: Depuis;
 }
+interface Depuis {
+  readonly et: boolean;
+  readonly point: boolean;
+  /** « Bon », « alors » ; « euh », « … » : une liste, ou une correction ? */
+  readonly reprise: boolean;
+  readonly hesite: boolean;
+}
+const RIEN_AVANT: Depuis = { et: false, point: false, reprise: false, hesite: false };
 
 const AUX = colle("(?:j'(?:en )?ai|jai|on (?:en )?a|nous (?:en )?avons|sont|ont ete|est|a ete)");
 const RACINE = '(?<r>(?:re)?plant|repiqu|sem)';
@@ -94,11 +110,17 @@ const ANNEE = colle(String.raw`en (?<annee>(?:19|20)\d{2})`);
 const POUR = colle('pour');
 /** « Ici » : la planche ou la zone ouverte, que l'écran connaît ; sinon le lieu manque, et se demande. */
 const BON = colle('(?:bon|ben|bah|allez|ici)');
+const HESITATION = /^(?:euh|heu)/;
+/** « Les tomates plantées en E1 » décrit ; « tomates plantées en E1 », « 40 plants de tomates plantés » racontent. */
+const DEFINI = /^(?:les|la|le|l'|des|mes|nos)/;
+/** « Planche 1 à deux », « planches 1 et 2 à trois » : jusqu'à la planche 2, ou à deux personnes ? */
+const A_PLUSIEURS = /^(?!d(?:e|u) ).*(?<!\p{L})(?:planche|rang|gouttiere) (?:\p{L}+|\d+) (?:a|au) [\p{L}\d]+$|\d a \p{L}+$/u;
 const ENTRE_CODES = / ?, ?(?:et )?| et /uy;
 /** « Après le compost » : un repère, pas un geste. */
 const REPERE = colle(String.raw`(?:apres|avant) (?:le |la |l')\p{L}+`);
-/** Ce qui se demande à côté : « …, il reste combien de mètres en E1 ? ». */
+/** Ce qui se demande à côté : « …, il reste combien de mètres en E1 ? » ; « …, quelle planche ? » demande ce qui manque. */
 const QUESTION = /(?:^|[,.;!])(?<q>[^,.;!?]*(?<!\p{L})(?:combien|quels?|quelles?)(?!\p{L})[^,.;!?]*\?)/gu;
+const A_COTE = /(?<!\p{L})(?:reste|libres?|(?:de )?place|metres?|kilos?|kg|bottes?|barquettes?|litres?|recolt\p{L}*|vendu\p{L}*)(?!\p{L})/u;
 const DIT_PLANTER = /(?<!\p{L})(?:(?:re)?plant|repiqu|sem[eé])/u;
 const DEVANT_CODE = /(?:sur |en |de )?(?:la |les )(?=p\d)/uy;
 const PLANTS = /^ (?:plants?|pieds?)(?![\p{L}\p{N}])/u;
@@ -120,11 +142,11 @@ const sansQuestion = (texte: string): string =>
   [...plate(texte).matchAll(QUESTION)].reduce((t, m) => {
     const q = m.groups?.q ?? '';
     const fin = m.index + m[0].length;
-    return DIT_PLANTER.test(q) ? t : t.slice(0, fin - q.length) + 'ø'.repeat(q.length) + t.slice(fin);
+    return DIT_PLANTER.test(q) || !A_COTE.test(q) ? t : t.slice(0, fin - q.length) + 'ø'.repeat(q.length) + t.slice(fin);
   }, texte);
 
 /** La phrase en morceaux ; null au premier mot qui n'a pas de sens ici. */
-function decouper(brut: string, noms: NomsPlantation): readonly Morceau[] | null {
+function decouper(brut: string, noms: NomsPlantation): { readonly morceaux: readonly Morceau[]; readonly consigne: boolean } | null {
   const texte = sansQuestion(brut);
   const dite = plate(texte);
   const { cultureA, zoneA } = nommer(dite, noms, true);
@@ -197,6 +219,7 @@ function decouper(brut: string, noms: NomsPlantation): readonly Morceau[] | null
     const lieu = lieuA(sansComptes, debut + devant);
     if (lieu !== null) {
       if (lieu === 'illisible' || lieu.sorte === 'vers') return false;
+      if (lieu.sorte === 'planches' && A_PLUSIEURS.test(dite.slice(debut, lieu.fin))) return false;
       // « Planche dix sept salades », « planche 1 200 salades » : la planche, ou le nombre ?
       const suite = dite.slice(lieu.fin);
       const colleAuNombre = lieu.sorte === 'planches' && (/^ \d{3}(?!\d)/.test(suite) || (/\p{L}$/u.test(dite.slice(0, lieu.fin)) && SUIVI_D_UN_NOMBRE.test(suite)));
@@ -214,8 +237,12 @@ function decouper(brut: string, noms: NomsPlantation): readonly Morceau[] | null
   };
 
   let i = 0;
+  let depuis = RIEN_AVANT;
+  let consigne = false;
   while (i < dite.length) {
-    const rien = /^\s+/u.exec(dite.slice(i)) ?? lire(RIEN, i) ?? lire(BON, i) ?? lire(REPERE, i);
+    const parole = lire(RIEN, i) ?? lire(BON, i);
+    if (parole !== null) depuis = { ...depuis, reprise: true, hesite: depuis.hesite || HESITATION.test(parole[0]) };
+    const rien = parole ?? /^\s+/u.exec(dite.slice(i)) ?? lire(REPERE, i);
     if (rien !== null) {
       i += rien[0].length;
       continue;
@@ -224,6 +251,7 @@ function decouper(brut: string, noms: NomsPlantation): readonly Morceau[] | null
     if (renvoi !== null) {
       if (!morceaux.some((m) => m.sorte === 'verbe')) return null;
       while (coupe(morceaux.at(-1))) morceaux.pop();
+      consigne = true;
       i += renvoi[0].length;
       continue;
     }
@@ -245,7 +273,8 @@ function decouper(brut: string, noms: NomsPlantation): readonly Morceau[] | null
       if (lieu !== null) return lieu === false ? null : lieu;
       const abrege = abreges.map((x) => ({ x, m: lire(x.motif, debut) })).find((c) => c.m !== null);
       if (abrege !== undefined) return de('zone', abrege.m, { nom: abrege.x.zone });
-      const connu = verbeA(debut) ?? de('aux', lire(AUX, debut)) ?? de('semis', lire(PEPINIERE, debut), { semis: 'pepiniere' }) ?? de('semis', lire(PLACE, debut), { semis: 'place' });
+      const pepiniere = lire(PEPINIERE, debut);
+      const connu = verbeA(debut) ?? de('aux', lire(AUX, debut)) ?? de('semis', pepiniere, { semis: 'pepiniere', ...(pepiniere?.[0].includes('motte') === true ? { mottes: true as const } : {}) }) ?? de('semis', lire(PLACE, debut), { semis: 'place' });
       if (connu !== null) return connu;
       const compte = comptes.find((x) => x.debut === debut);
       if (compte !== undefined) return compte.valeur === null ? null : { sorte: 'plants', debut, fin: compte.fin, valeur: compte.valeur };
@@ -255,13 +284,20 @@ function decouper(brut: string, noms: NomsPlantation): readonly Morceau[] | null
       const culture = cultureA(debut + (article?.[0].length ?? 0));
       if (culture === null) return null;
       const q = qualificatifApres(dite, culture, noms);
-      return { sorte: 'culture', debut, fin: culture.fin + (q === undefined ? 0 : q.length + 1), nom: culture.nom, ...(q === undefined ? {} : { qualificatif: q }), ...(culture.variete === undefined ? {} : { variete: culture.variete }) };
+      return { sorte: 'culture', debut, fin: culture.fin + (q === undefined ? 0 : q.length + 1), nom: culture.nom, ...(DEFINI.test(article?.[0] ?? '') ? { article: true as const } : {}), ...(q === undefined ? {} : { qualificatif: q }), ...(culture.variete === undefined ? {} : { variete: culture.variete }) };
     })();
     if (morceau === null) return null;
-    morceaux.push(morceau);
+    if (coupe(morceau)) {
+      // « Planche 1… planche 2 ».
+      depuis = { ...depuis, et: depuis.et || morceau.sorte === 'et', point: depuis.point || morceau.sorte === 'point', hesite: depuis.hesite || dite.slice(debut, morceau.fin).includes('..') };
+      morceaux.push(morceau);
+    } else {
+      morceaux.push({ ...morceau, depuis });
+      depuis = RIEN_AVANT;
+    }
     i = morceau.fin;
   }
-  return morceaux;
+  return { morceaux, consigne };
 }
 
 /** Une seule mise en place : jamais deux fois la même chose, jamais un « et » au milieu. */
@@ -291,7 +327,17 @@ function parties(xs: readonly Morceau[]): readonly (readonly (readonly Morceau[]
   });
 }
 
-function objetsDe(groupes: readonly (readonly Morceau[])[], jours: number, phrases: number): readonly ObjetPlante[] | null {
+/** « Planche 1, euh, planche 2 », « planche 1, bon, planche 2 », « planche 1, planche 2 » : les deux, ou la seconde ? « … Bon, semé des radis… » dit bien un autre geste. */
+function corrige(groupes: readonly (readonly Morceau[])[], i: number): boolean {
+  const g = groupes[i] ?? [];
+  const avant = g[0]?.depuis ?? RIEN_AVANT;
+  const a = (x: readonly Morceau[], s: Sorte): boolean => x.some((m) => m.sorte === s);
+  const entier = a(g, 'verbe') && a(g, 'culture');
+  return avant.hesite || (avant.reprise && !(entier && (avant.point || avant.et))) || (!a(g, 'culture') && !avant.et && !groupes.slice(i + 1).some((x) => !a(x, 'culture') && x[0]?.depuis?.et === true));
+}
+
+function objetsDe(groupes: readonly (readonly Morceau[])[], jours: number, phrases: number, consigne: boolean): readonly ObjetPlante[] | null {
+  if (groupes.some((_, i) => i > 0 && corrige(groupes, i))) return null;
   const de = (xs: readonly Morceau[], s: Sorte): Morceau | undefined => xs.find((m) => m.sorte === s);
   const [premier = []] = groupes;
   const dernier = groupes.at(-1) ?? [];
@@ -303,10 +349,14 @@ function objetsDe(groupes: readonly (readonly Morceau[])[], jours: number, phras
   const jourPartout = jours !== 1 || (phrases > 1 && !seul) ? undefined : (de(tete, 'jour') ?? ferme);
   const objets: ObjetPlante[] = [];
   let verbe: Morceau | undefined;
+  let decrit = false;
   for (const [i, g] of groupes.entries()) {
     const avant = objets[i - 1];
-    verbe = de(g, 'verbe') ?? verbe;
     const culture = de(g, 'culture');
+    const sien = de(g, 'verbe');
+    if (sien !== undefined) decrit = culture?.article === true && culture.debut < sien.debut && sien.temps !== 'futur' && de(g, 'aux') === undefined;
+    verbe = sien ?? verbe;
+    const passe = verbe !== undefined && verbe.temps !== 'futur';
     const lieu = de(g, 'lieu')?.lieu;
     const zoneDite = de(g, 'zone')?.nom ?? lieu?.zone;
     const plants = de(g, 'plants')?.valeur ?? null;
@@ -314,12 +364,16 @@ function objetsDe(groupes: readonly (readonly Morceau[])[], jours: number, phras
     if (!seul && zoneDite === undefined && lieu === undefined) return null;
     if (!seul && zoneDite === undefined && avant?.zone == null && groupes.slice(i + 1).some((x) => de(x, 'zone') !== undefined)) return null;
     const suite = culture === undefined && avant !== undefined;
+    // « Planche 1 et rang 2 » : le rang 2 de la planche 1 ?
+    if (suite && lieu !== undefined && avant.numeros !== null && (lieu.enRangs === true) !== avant.enRangs) return null;
     // « 40 tomates en E1 et au jardin » : 40 à chaque endroit, ou en tout ?
-    if (suite && (avant.espece === null || avant.plants !== null || plants !== null || de(g, 'verbe') !== undefined)) return null;
+    if (suite && (avant.espece === null || avant.plants !== null || plants !== null || sien !== undefined)) return null;
+    const aConfirmer = passe && (consigne || decrit);
+    const semis = de(g, 'semis');
     const jour = de(g, 'jour') ?? jourPartout;
     objets.push({
       geste: verbe?.geste ?? null,
-      temps: verbe?.temps ?? null,
+      temps: aConfirmer ? null : (verbe?.temps ?? null),
       enMain: verbe?.temps === 'futur' && verbe.mettre === true && plants !== null,
       espece: suite ? avant.espece : (culture?.nom ?? null),
       variete: suite ? avant.variete : (culture?.variete ?? null),
@@ -331,9 +385,10 @@ function objetsDe(groupes: readonly (readonly Morceau[])[], jours: number, phras
       cote: lieu?.sorte === 'cote' ? { cote: lieu.cote ?? 'droite', nombre: lieu.nombre ?? 0 } : null,
       compte: lieu?.sorte === 'rangs' ? (lieu.nombre ?? null) : null,
       zone: zoneDite ?? avant?.zone ?? null,
-      semis: de(g, 'semis')?.semis ?? null,
+      semis: semis?.mottes === true && verbe?.geste === 'planter' ? null : (semis?.semis ?? null),
       jour: jour === undefined ? null : { debut: jour.debut, fin: jour.fin },
       annee: de(g, 'annee')?.valeur ?? null,
+      aConfirmer,
     });
   }
   return objets;
@@ -341,8 +396,9 @@ function objetsDe(groupes: readonly (readonly Morceau[])[], jours: number, phras
 
 /** Ce que cette partie de phrase dit planté ou semé, si elle est comprise en entier et d'une seule façon ; sinon null. `texte` : ce qui est dit d'un autre geste y est masqué par des « ø ». */
 export function comprendrePlantation(texte: string, noms: NomsPlantation): PhrasePlantation | null {
-  const tous = decouper(texte, noms);
-  if (tous === null || tous.length > 40 || tous.filter((m) => m.sorte === 'virgule').length > 10) return null;
+  const lu = decouper(texte, noms);
+  const tous = lu?.morceaux ?? [];
+  if (lu === null || tous.length > 40 || tous.filter((m) => m.sorte === 'virgule').length > 10) return null;
   // « Hier en E1, … et planté… » : rien ne coupe l'en-tête.
   const corps = tous.findIndex((m) => ['plants', 'culture', 'verbe'].includes(m.sorte));
   const morceaux = ebarber(tous.filter((m, i) => i >= corps || !coupe(m)));
@@ -352,7 +408,7 @@ export function comprendrePlantation(texte: string, noms: NomsPlantation): Phras
   const coupees = parties(morceaux);
   const moins = Math.min(...coupees.map((g) => g.length));
   const lues = new Map(coupees.filter((g) => g.length === moins).flatMap((g) => {
-    const objets = objetsDe(g, jours.length, phrases);
+    const objets = objetsDe(g, jours.length, phrases, lu.consigne);
     return objets === null ? [] : [[JSON.stringify(objets), objets] as const];
   }));
   const [objets] = lues.values();
@@ -362,4 +418,4 @@ export function comprendrePlantation(texte: string, noms: NomsPlantation): Phras
 }
 
 /** L'en-tête d'une phrase à plusieurs gestes ne dit-il qu'un jour, un lieu et des politesses ? */
-export const enTetePlantation = (texte: string, noms: NomsPlantation): boolean => decouper(texte, noms)?.every((m) => ['jour', 'zone', 'lieu', 'aux'].includes(m.sorte) || coupe(m)) === true;
+export const enTetePlantation = (texte: string, noms: NomsPlantation): boolean => decouper(texte, noms)?.morceaux.every((m) => ['jour', 'zone', 'lieu', 'aux'].includes(m.sorte) || coupe(m)) === true;
