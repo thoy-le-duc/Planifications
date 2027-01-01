@@ -95,10 +95,12 @@ const TIRER_IMAGES = `tirer() {
 tirer "$POSTGRES_IMAGE"
 tirer "$POWERSYNC_IMAGE"`;
 
+// T197 : base jetable, `fsync=off`. En parts, les DROP DATABASE de fin de fichier attendaient le
+// disque plus de 10 s (délai des crochets Vitest), en CI seulement.
 const POSTGRES_LOGIQUE = `docker run -d --name postgres -p 5432:5432 \\
   -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=postgres \\
   --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30 \\
-  "$POSTGRES_IMAGE" -c wal_level=logical
+  "$POSTGRES_IMAGE" -c wal_level=logical -c fsync=off
 timeout 90 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" postgres)" = healthy ]; do sleep 1; done'`;
 
 const SCHEMA_SYNCHRONISE = `# </dev/null : une question interactive (renommage de colonne ?) échoue au lieu d'attendre.
