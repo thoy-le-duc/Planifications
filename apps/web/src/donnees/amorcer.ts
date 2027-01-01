@@ -29,6 +29,8 @@
  *
  * T91 — `?jeu=aujourdhui&date=…&place=1` : la ferme du jour, chaque zone de premier niveau avec un contour (la 3D ne dessine que ce qui est placé ; e2e/vue-3d-plants.e2e.ts).
  * T185 — `?jeu=aujourdhui&date=…&tardive=1` : la tomate occupe aussi T2-P05, à la fin passée : lue après les cartes (e2e/traitement.e2e.ts).
+ * T195 — `&phyto=1` (avec `jeu=aujourdhui` ou `jeu=aujourdhui-grande-ferme`) : 24 produits phyto ; `&traitements=N`, autant de
+ * traitements sur 600 jours ; `&stock=1`, un stock suivi (src/ecrans/ferme/phyto/test/jeu-stock.ts, e2e/stock-produits.e2e.ts).
  * T14b — `?jeu=import` : la ferme de l'import (src/ecrans/import/test/ferme-import.ts, dates fixes).
  * T85 — `?jeu=placement&planches=1` : « Tunnel 1 » a trois planches non placées (e2e/parcelle-planches.e2e.ts).
  * T81 — `?jeu=placement&tunnel=1` : « Tunnel 1 » est une zone de type tunnel (e2e/serre-zone.e2e.ts).
@@ -62,6 +64,7 @@ import { remplirJeuT07, type JeuT07 } from '../../../../packages/sync/src/test/j
 import { placerJeuT07 } from '../../../../packages/sync/src/test/placement-t07.ts';
 import { ajouterJours, type DateCalendaire } from '@planif/core';
 import { ecrireFermeDuJour, EMPLACEMENT, fermeDuJour, SERIE } from '../ecrans/aujourdhui/test/ferme-du-jour.ts';
+import { ajouterStock } from '../ecrans/ferme/phyto/test/jeu-stock.ts';
 import { ecrireGrandeFerme, grandeFerme } from '../ecrans/aujourdhui/test/grande-ferme.ts';
 import { ecrireFermeItineraires, fermeItineraires } from '../ecrans/itineraires/test/ferme-itineraires.ts';
 import { ecrireRefus, REFUS_DU_JEU_TOTAL, refusDuJeu } from '../ecrans/ferme/test/refus.ts';
@@ -261,14 +264,28 @@ async function amorcerAsperges(): Promise<Amorcage> {
   return { utilisateurId: ferme.utilisateurId, fermeId: ferme.fermeId, lignes: ferme.total };
 }
 
+/** T195 : produits, traitements et stock en plus, dans la ferme déjà amorcée. */
+async function avecPhyto(parametres: URLSearchParams, a: Amorcage): Promise<Amorcage> {
+  const { utilisateurId, fermeId } = a;
+  if (parametres.get('phyto') !== '1' || utilisateurId === undefined || fermeId === undefined) return a;
+  const { base, fermer } = ouvrirBaseLocale(utilisateurId);
+  try {
+    await ajouterStock(base, { fermeId, utilisateurId, date: parametres.get('date') ?? '', traitements: Number(parametres.get('traitements') ?? '0'), suivi: parametres.get('stock') === '1' });
+    await base.writeTransaction((tx) => tx.execute('DELETE FROM ps_crud'));
+  } finally {
+    await fermer();
+  }
+  return a;
+}
+
 function amorcer(): Promise<Amorcage> {
   const parametres = new URLSearchParams(location.search);
   const jeu = parametres.get('jeu');
   if (jeu === null) return amorcerT07();
   if (jeu === 't07-place') return amorcerT07Place();
-  if (jeu === 'aujourdhui') return amorcerAujourdhui(parametres.get('date') ?? '', false, parametres.get('place') === '1', parametres.get('tardive') === '1');
+  if (jeu === 'aujourdhui') return amorcerAujourdhui(parametres.get('date') ?? '', false, parametres.get('place') === '1', parametres.get('tardive') === '1').then((a) => avecPhyto(parametres, a));
   if (jeu === 'aujourdhui-travaux') return amorcerAujourdhui(parametres.get('date') ?? '', true);
-  if (jeu === 'aujourdhui-grande-ferme') return amorcerGrandeFerme(parametres.get('date') ?? '');
+  if (jeu === 'aujourdhui-grande-ferme') return amorcerGrandeFerme(parametres.get('date') ?? '').then((a) => avecPhyto(parametres, a));
   if (jeu === 'serie') return amorcerSerie(parametres.get('grande') === '1');
   if (jeu === 'asperges') return amorcerAsperges();
   if (jeu === 'itineraires') return amorcerItineraires(parametres.get('date') ?? '');

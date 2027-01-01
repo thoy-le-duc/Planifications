@@ -1,0 +1,150 @@
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { CLE_SESSION } from '../src/connexion/session.ts';
+import { fermeDuJour, SERIE } from '../src/ecrans/aujourdhui/test/ferme-du-jour.ts';
+import { UTILISATEUR_GRANDE } from '../src/ecrans/aujourdhui/test/grande-ferme.ts';
+import { PRODUITS_DU_JEU, produitDuJeu } from '../src/ecrans/ferme/phyto/test/jeu-stock.ts';
+import { decrireSerie, jugerSerie, ralentirCpu, REPETITIONS_MESURE, repeterMesure } from './outils.ts';
+import { suivreTemoin } from './temoin.ts';
+
+// T153 : ce fichier juge une durée.
+suivreTemoin();
+
+/**
+ * T195 — le stock de produits au téléphone, hors ligne, sur le build de production : suivre, acheter, traiter, compter,
+ * annuler. Puis la liste des produits de la grande ferme, qui s'ouvre aussi vite avec un stock et des années de
+ * traitements que sans. Produits et ferme fictifs.
+ */
+test.use({ actionTimeout: 15_000 });
+
+const deux = (n: number): string => String(n).padStart(2, '0');
+const jourLocal = (d: Date): string => `${String(d.getFullYear())}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
+const onglet = (page: Page, l: string) => page.getByRole('navigation', { name: 'Navigation principale' }).locator('button').filter({ hasText: l });
+
+async function preparer(page: Page, context: BrowserContext, jeu: string, utilisateurId: string): Promise<void> {
+  await page.goto(`/diagnostic/amorcer.html?${jeu}`);
+  await page.waitForFunction(() => (window as unknown as { __amorcage?: unknown }).__amorcage !== undefined, undefined, { timeout: 240_000 });
+  expect(await page.evaluate(() => (window as unknown as { __amorcage?: { erreur?: string } }).__amorcage?.erreur)).toBeUndefined();
+  const session = { utilisateurId, email: 'e2e@ferme.fr', jetonAcces: 'aaa.bbb.ccc', jetonRenouvellement: 'r'.repeat(43) };
+  await page.evaluate(([cle, v]) => {
+    localStorage.setItem(cle ?? '', v ?? '');
+  }, [CLE_SESSION, JSON.stringify(session)]);
+  await page.goto('/');
+  await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: 60_000 });
+  await page.reload();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: 60_000 });
+  await context.setOffline(true);
+}
+
+/** Dans le dialogue du dessus : rien ne déborde, champs de 16 px, touches de 44 px. */
+async function jugerEcran(page: Page): Promise<void> {
+  const dialogue = page.getByRole('dialog').last();
+  expect(await dialogue.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+  const defauts = await dialogue.evaluate((d) => {
+    const visibles = [...d.querySelectorAll<HTMLElement>('button, select, summary, input:not([type="checkbox"]):not([type="radio"])')].filter((e) => e.getBoundingClientRect().height > 0);
+    return visibles
+      .filter((e) => e.getBoundingClientRect().height < 44 || e.getBoundingClientRect().width < 44 || (/^(INPUT|SELECT)$/.test(e.tagName) && Number.parseFloat(getComputedStyle(e).fontSize) < 16))
+      .map((e) => `${e.tagName} ${e.getAttribute('aria-label') ?? e.textContent}`);
+  });
+  expect(defauts).toEqual([]);
+}
+
+test('hors ligne, à 360 px, en sombre : suivre, acheter, traiter, compter, annuler', async ({ page, context }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const date = jourLocal(new Date());
+  await preparer(page, context, `jeu=aujourdhui&date=${date}&phyto=1`, fermeDuJour(date).utilisateurId);
+  const nom = 'Bouillie d’essai';
+  const reste = page.locator(`[data-testid="stock-produit"][data-produit="${produitDuJeu(0)}"]`);
+  const ouvrirProduits = async () => {
+    await onglet(page, 'Ferme').click();
+    await page.getByRole('button', { name: /Produits phyto/ }).click();
+  };
+
+  await ouvrirProduits();
+  await expect(page.getByRole('button', { name: `Acheter ${nom}` })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Suivre mon stock' }).tap();
+  await page.getByRole('button', { name: `Acheter ${nom}` }).tap();
+  const achat = page.getByRole('dialog', { name: `Acheter ${nom}` });
+  await jugerEcran(page);
+  await achat.getByLabel('Quantité').fill('5');
+  await achat.getByLabel('Unité').selectOption('L');
+  await achat.getByRole('button', { name: 'Enregistrer' }).tap();
+  await expect(reste).toHaveText(/Reste 5 L/);
+  await jugerEcran(page);
+  await page.getByRole('dialog', { name: 'Produits phyto' }).getByRole('button', { name: 'Fermer' }).tap();
+
+  await onglet(page, 'Aujourd').click();
+  await page.getByRole('button', { name: 'Traitement', exact: true }).tap();
+  const traitement = page.getByRole('dialog', { name: 'Traitement' });
+  await traitement.locator(`[data-testid="choix-traitement"][data-cible="${SERIE.tomate}"]`).tap();
+  await expect(traitement.getByLabel('Produit').locator('optgroup').first()).toHaveAttribute('label', 'En stock');
+  await traitement.getByLabel('Produit').selectOption(produitDuJeu(0));
+  await traitement.getByLabel('Dose', { exact: true }).fill('16');
+  await traitement.getByLabel('Surface traitée (m²)').fill('300');
+  await expect(traitement.getByTestId('stock-apres')).toHaveText('Reste après traitement : 4,52 L');
+  await jugerEcran(page);
+  await traitement.getByLabel('Cible').fill('mildiou');
+  await traitement.getByRole('button', { name: 'Enregistrer' }).tap();
+  await expect(traitement).toContainText('Récolte autorisée le');
+  await traitement.getByRole('button', { name: 'Fermer' }).first().tap();
+
+  await ouvrirProduits();
+  await expect(reste).toHaveText(/Reste 4,52 L/);
+  await page.getByRole('button', { name: `Compter ${nom}` }).tap();
+  await jugerEcran(page);
+  await page.getByRole('dialog', { name: `Compter ${nom}` }).getByLabel('Quantité comptée').fill('4');
+  await page.getByRole('dialog', { name: `Compter ${nom}` }).getByRole('button', { name: 'Enregistrer' }).tap();
+  await expect(reste).toHaveText(/Reste 4 L/);
+  await page.getByRole('button', { name: `Historique ${nom}` }).tap();
+  const historique = page.getByRole('dialog', { name: `Historique ${nom}` });
+  await jugerEcran(page);
+  await historique.getByRole('button', { name: /^Annuler compté/ }).tap();
+  await expect(historique.getByTestId('mouvement-produit')).toHaveCount(3);
+  await expect(reste).toHaveText(/Reste 4,52 L/);
+});
+
+/** Du tap sur « Produits phyto » à la liste entière, puis au reste de chaque produit suivi, CPU ×4. */
+const BUDGET_LISTE_MS = 300;
+const TRAITEMENTS = 5_000;
+
+for (const stock of [0, 1])
+  test(`grande ferme, ${String(TRAITEMENTS)} traitements, ${stock === 1 ? 'stock suivi' : 'sans stock'} : ouvrir la liste des produits`, async ({ page, context }) => {
+    test.setTimeout(600_000);
+    await preparer(page, context, `jeu=aujourdhui-grande-ferme&date=${jourLocal(new Date())}&phyto=1&traitements=${String(TRAITEMENTS)}&stock=${String(stock)}`, UTILISATEUR_GRANDE);
+    await ralentirCpu(page);
+    await onglet(page, 'Ferme').click();
+    const ligne = page.getByRole('button', { name: /Produits phyto/ });
+    const restes: number[] = [];
+    const serie = await repeterMesure(REPETITIONS_MESURE, async () => {
+      await page.waitForTimeout(2_000);
+      await page.evaluate((attendus) => {
+        const f = window as unknown as { __tap?: number; __liste?: number | undefined; __reste?: number | undefined };
+        f.__liste = undefined;
+        f.__reste = undefined;
+        document.addEventListener('pointerdown', () => { f.__tap = performance.now(); }, { capture: true, once: true });
+        new MutationObserver((_, o) => {
+          const la = (s: string) => document.querySelectorAll(s).length;
+          if (f.__liste === undefined && la('[data-testid="produit-phyto"]') === attendus) requestAnimationFrame(() => setTimeout(() => { f.__liste = performance.now(); }, 0));
+          if (la('[data-testid="stock-produit"]') === 0) return;
+          o.disconnect();
+          requestAnimationFrame(() => setTimeout(() => { f.__reste = performance.now(); }, 0));
+        }).observe(document.body, { subtree: true, childList: true });
+      }, PRODUITS_DU_JEU);
+      await ligne.tap();
+      await page.waitForFunction((avecStock) => {
+        const f = window as unknown as { __liste?: number; __reste?: number };
+        return f.__liste !== undefined && (!avecStock || f.__reste !== undefined);
+      }, stock === 1, { timeout: 60_000 });
+      const t = await page.evaluate(() => {
+        const f = window as unknown as { __tap: number; __liste: number; __reste?: number };
+        return { liste: f.__liste - f.__tap, reste: (f.__reste ?? Number.NaN) - f.__tap };
+      });
+      restes.push(Math.round(t.reste));
+      await page.getByRole('dialog', { name: 'Produits phyto' }).getByRole('button', { name: 'Fermer' }).click();
+      return t.liste;
+    });
+    console.log(decrireSerie(`grande ferme, liste des produits${stock === 1 ? ' avec stock' : ''}`, serie, BUDGET_LISTE_MS), stock === 1 ? `restes affichés : ${restes.join(', ')} ms` : '');
+    expect(jugerSerie(serie, BUDGET_LISTE_MS).raisons).toEqual([]);
+  });
