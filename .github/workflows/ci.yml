@@ -48,9 +48,16 @@ jobs:
           fi
 
   tests:
-    name: Tests unitaires et d'intégration (Postgres, PowerSync)
+    # T197 : `pnpm test` (11 à 20 min d'un bloc) est réparti par fichier (--shard de Vitest) en
+    # 4 parts sur 4 machines. Chaque part prépare tout (Postgres, PowerSync, outils) : les
+    # tests d'intégration peuvent tomber dans n'importe laquelle.
+    name: Tests unitaires et d'intégration (part ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     # Pas de bloc `services:` pour Postgres : il n'y prend pas d'options de commande, et le service
     # PowerSync exige wal_level=logical (tests des règles de synchro, T10). Postgres est lancé par
     # `docker run` ci-dessous.
@@ -83,11 +90,12 @@ jobs:
           tirer "$POSTGRES_IMAGE"
           tirer "$POWERSYNC_IMAGE"
       - name: Postgres 17 en wal_level=logical
+        # T197 : fsync=off, base jetable ; les DROP DATABASE n'attendent plus le disque.
         run: |
           docker run -d --name postgres -p 5432:5432 \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=postgres \
             --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30 \
-            "$POSTGRES_IMAGE" -c wal_level=logical
+            "$POSTGRES_IMAGE" -c wal_level=logical -c fsync=off
           timeout 90 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" postgres)" = healthy ]; do sleep 1; done'
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -99,7 +107,7 @@ jobs:
       - name: Outils de sauvegarde (age, client PostgreSQL), pour l'essai de restauration
         run: bash scripts/sauvegarde/installer-outils.sh
       - name: Tests unitaires et d'intégration
-        run: pnpm test
+        run: pnpm test --shard=${{ matrix.shard }}/4
 
   e2e-temps:
     # Le jeu `pnpm e2e` (≈ 15 min d'un bloc avant T45) est découpé en 4 parts sur 4 machines.

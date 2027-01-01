@@ -108,9 +108,10 @@ describe('T123 : workflow « Sauvegarde de production »', () => {
 
   it('la CI installe les mêmes outils avant pnpm test (essai de restauration à chaque PR)', () => {
     const job = jobs(lireYaml(`${RACINE}.github/workflows/ci.yml`)).find((j) =>
-      (j.steps as Etape[]).some((e) => e.run?.trim() === 'pnpm test'),
+      (j.steps as Etape[]).some((e) => e.run?.trim().startsWith('pnpm test --shard=') === true),
     );
-    const commandes = (job?.steps as Etape[]).map((e) => e.run?.trim());
+    // T197 : `pnpm test` est découpé en parts, chacune avec les mêmes préparatifs.
+    const commandes = (job?.steps as Etape[]).map((e) => (e.run?.trim().startsWith('pnpm test ') === true ? 'pnpm test' : e.run?.trim()));
     expect(commandes.indexOf(INSTALLER)).toBeGreaterThanOrEqual(0);
     expect(commandes.indexOf(INSTALLER)).toBeLessThan(commandes.indexOf('pnpm test'));
   });
