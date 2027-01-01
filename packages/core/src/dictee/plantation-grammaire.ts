@@ -89,7 +89,9 @@ const PEPINIERE = colle('en (?:pepiniere|plaques?|mottes?|godets?|terrines?)');
 const PLACE = colle('(?:directement )?en (?:place|pleine terre)|directement en terre|directement|en direct');
 const ANNEE = colle(String.raw`en (?<annee>(?:19|20)\d{2})`);
 const POUR = colle('pour');
-const BON = colle('(?:bon|ben|bah|allez)');
+/** « Ici » : la planche ou la zone ouverte, que l'écran connaît ; sinon le lieu manque, et se demande. */
+const BON = colle('(?:bon|ben|bah|allez|ici)');
+const ENTRE_CODES = / ?, ?(?:et )?| et /uy;
 /** « Après le compost » : un repère, pas un geste. */
 const REPERE = colle(String.raw`(?:apres|avant) (?:le |la |l')\p{L}+`);
 /** Ce qui se demande à côté : « …, il reste combien de mètres en E1 ? ». */
@@ -176,8 +178,17 @@ function decouper(brut: string, noms: NomsPlantation): readonly Morceau[] | null
   const lieuIci = (debut: number): Morceau | false | null => {
     const parCode = codesEntiers.map((x) => ({ x, m: lire(x.motif, debut) })).find((c) => c.m !== null);
     if (parCode?.m != null) {
-      const fin = debut + parCode.m[0].length;
-      return { sorte: 'lieu', debut, fin, lieu: { sorte: 'planches', debut, fin, numeros: [parCode.x.numero], codes: [parCode.x.code], zone: parCode.x.zone } };
+      const dits = [parCode.x];
+      let fin = debut + parCode.m[0].length;
+      // « Sur T2-P01 et T2-P02 » : une seule liste, dans une seule zone.
+      for (let lien = lire(ENTRE_CODES, fin); lien !== null; lien = lire(ENTRE_CODES, fin)) {
+        const depuis = fin + lien[0].length;
+        const suivant = codesEntiers.map((x) => ({ x, m: lire(x.motif, depuis) })).find((c) => c.m !== null && c.x.zone === parCode.x.zone);
+        if (suivant?.m == null) break;
+        dits.push(suivant.x);
+        fin = depuis + suivant.m[0].length;
+      }
+      return { sorte: 'lieu', debut, fin, lieu: { sorte: 'planches', debut, fin, numeros: dits.map((x) => x.numero), codes: dits.map((x) => x.code), zone: parCode.x.zone } };
     }
     const devant = lire(DEVANT_PLANCHE, debut)?.[0].length ?? 0;
     const lieu = lieuA(sansComptes, debut + devant);

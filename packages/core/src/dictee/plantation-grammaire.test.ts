@@ -5,7 +5,7 @@ import { qualificatifsLibres } from './recolte-grammaire.ts';
 
 const ESPECES = ['Tomate', 'Radis', 'Salade', 'Carotte', 'Courgette', 'Haricot', 'Asperge', 'Chou', 'Oignon'];
 const ZONES = ['Serre à légumes E', 'E1', 'Jardin', 'Serre 1', 'Tunnel 2', 'Tunnel 22', 'Grand champ', 'Asperges'];
-const NOMS: NomsPlantation = { zones: ZONES, especes: ESPECES, varietes: [{ nom: 'Capriccio', espece: 'Tomate' }], qualificatifs: qualificatifsLibres([...ESPECES, ...ZONES]), planches: [{ code: 'T2-P01', numero: 1, zone: 'Tunnel 2' }], abreges: [{ dit: 'T2', zone: 'Tunnel 2' }] };
+const NOMS: NomsPlantation = { zones: ZONES, especes: ESPECES, varietes: [{ nom: 'Capriccio', espece: 'Tomate' }], qualificatifs: qualificatifsLibres([...ESPECES, ...ZONES]), planches: [{ code: 'T2-P01', numero: 1, zone: 'Tunnel 2' }, { code: 'T2-P02', numero: 2, zone: 'Tunnel 2' }], abreges: [{ dit: 'T2', zone: 'Tunnel 2' }] };
 
 /** « planter passe Tomate/Capriccio ×40 E1 1+2 [hier] ». */
 function lire(phrase: string): string | null {
@@ -26,6 +26,8 @@ describe('compris', () => {
     ['planté des tomates dans le tunnel 2 planche 1', 'planter passe Tomate Tunnel 2 1'],
     ['planté des tomates en T2', 'planter passe Tomate Tunnel 2'],
     ['planté des tomates sur la T2-P01', 'planter passe Tomate Tunnel 2 1'],
+    ['En Tunnel 2, planté aujourd’hui : tomate sur T2-P01 et T2-P02. Lundi prochain, je sème : radis sur T2-P01.', 'planter passe Tomate Tunnel 2 1+2 [aujourd’hui] ; semer futur Radis Tunnel 2 1 [Lundi prochain]'],
+    ['Ici, planté aujourd’hui : chou.', 'planter passe Chou - [aujourd’hui]'],
     ['planté des haricots verts au grand champ', 'planter passe Haricot Grand champ'],
     ['repiqué des salades au jardin planche 4', 'planter passe Salade Jardin 4'],
     ['j’ai fini de planter les salades au jardin', 'planter passe Salade Jardin'],
