@@ -360,7 +360,12 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
 
   const suivant = faitSur !== null && faitSur === plancheId && ici.length === 0 ? aFaire.find((t) => t.tache.emplacements.some((e) => e.id !== plancheId)) : undefined;
   const planchesDuSuivant = suivant?.tache.emplacements.filter((e) => e.id !== plancheId);
-  const rien = lignes.length === 0 && cultures.length === 0 && suivant === undefined && !echec;
+  // Fiche ouverte sans rien : ce qu'on y plante ensuite ne vient pas pousser ses besoins hors de vue
+  // (T119) ; le travail se montre à la prochaine ouverture.
+  const [lueVide, setLueVide] = useState<{ readonly plancheId: string; readonly vide: boolean } | null>(null);
+  if (lueVide !== null && lueVide.plancheId !== plancheId) setLueVide(null);
+  else if (lueVide === null && plancheId !== null && pret && journee !== null) setLueVide({ plancheId, vide: ici.length === 0 && cultures.length === 0 });
+  const rien = (lueVide?.vide === true && faitSur !== plancheId) || (lignes.length === 0 && cultures.length === 0 && suivant === undefined && !echec);
   /** Une seule culture sur la planche : nommée une fois, par sa ligne de boutons. */
   const seule = cultures.length === 1 ? cultures[0]?.culture : undefined;
   const nommees = cultures.map((c) => c.culture.cibleId).join(' ');

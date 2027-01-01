@@ -317,3 +317,9 @@
 .fiche-culture .fiche-nom-repete {
   display: none;
 }
+
+/* T148 : « Pérenne », rare : en fin de fiche, après le travail, sans prendre la place des besoins. */
+.fiche-perenne .fiche-dicter {
+  flex: 1 1 0;
+  min-height: 44px;
+}

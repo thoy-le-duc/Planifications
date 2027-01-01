@@ -363,7 +363,7 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
           );
         })}
         {gerant && (
-          <div className="fiche-actions fiche-plantation">
+          <div className="fiche-actions fiche-perenne">
             <button type="button" data-testid="fiche-perenne" className="fiche-dicter" aria-label="Culture pérenne" onClick={saisirPerenne}>
               Pérenne
             </button>
