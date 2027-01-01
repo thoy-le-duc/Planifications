@@ -12,6 +12,7 @@ import { TESTID_FICHE as F } from '../src/ecrans/plan3d/test/contrat-planche.ts'
 import { projeter, versPixel } from '../src/ecrans/plan3d/test/projection.ts';
 import { CLE_REGLAGE_QUALITE } from '../src/ecrans/plan3d/qualite-3d.ts';
 import { cocherCalques } from './calques-3d.ts';
+import { choisirSemaineEnCours } from './semaine-en-cours.ts';
 
 /**
  * T119 — au téléphone, sur la démo et hors ligne : toucher une planche libre, planter des radis,
@@ -193,6 +194,8 @@ test('T119 : toucher une planche libre, planter des radis, les revoir dans la 3D
   await formulaire.getByRole('searchbox', { name: 'Culture' }).fill('radis');
   // Une variété au poids de mille graines renseigné : les grammes s'affichent.
   await formulaire.getByTestId('choix-culture').filter({ hasText: 'Flamboyant' }).click();
+  // La 3D montre la semaine en cours : c'est elle qu'on plante.
+  await choisirSemaineEnCours(formulaire);
   await formulaire.getByRole('button', { name: 'Planifier la série' }).click();
   const confirmer = page.getByRole('alertdialog').getByRole('button').last();
   if (await confirmer.isVisible().catch(() => false)) await confirmer.click();

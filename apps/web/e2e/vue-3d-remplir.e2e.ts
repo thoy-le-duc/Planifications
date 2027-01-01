@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { TESTID_FICHE as F } from '../src/ecrans/plan3d/test/contrat-planche.ts';
 import { CLE_REGLAGE_QUALITE } from '../src/ecrans/plan3d/qualite-3d.ts';
+import { choisirSemaineEnCours } from './semaine-en-cours.ts';
 
 /**
  * T144 — au téléphone, sur la démo et hors ligne : un nombre de plants réparti sur le Tunnel 1, revu dans la 3D,
@@ -106,6 +107,8 @@ test('T144 : des plants répartis sur le Tunnel 1, à leur place dans la 3D, pui
   // « Planter à la suite » : la seconde culture commence où la première s'arrête.
   await page.getByTestId('planter-a-la-suite').click();
   await choisir(page, 'radis');
+  // La fiche montre la semaine en cours : c'est elle qu'on plante (midi, comme l'horloge figée).
+  await choisirSemaineEnCours(formulaire(page), midi);
   await expect(formulaire(page).getByTestId('conflit-serie')).toHaveCount(0);
   await enregistrer(page);
   await expect(page.getByTestId(F.culture)).toContainText(/Radis/, { timeout: DELAI_MS });
