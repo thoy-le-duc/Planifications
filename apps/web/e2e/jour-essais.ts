@@ -6,7 +6,11 @@
  */
 import type { Page } from '@playwright/test';
 
-/** Mi-décembre : les conditions dans lesquelles la CI mesurait la 3D (même charge de plants), saison 2026 en cours. */
+/**
+ * Mi-décembre (S51), saison 2026 en cours : proche de ce que la CI mesurait en décembre. Ce n'est PAS le pire cas : aux
+ * dernières semaines de la saison, le vol de caméra dessine plus de plants (43 600 triangles au plus le 31 décembre,
+ * 33 000 ici, borne 55 000). La mesure en pleine saison reste à faire à part (ticket T190, « Mesures »).
+ */
 export const JOUR_ESSAIS = '2026-12-16';
 
 /**
