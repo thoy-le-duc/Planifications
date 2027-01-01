@@ -23,6 +23,8 @@
  * CETTE culture) et sa surface. Le cœur (detailsLotTraitement) juge les DAR, tout ou rien ; un
  * événement par culture, en une transaction ; « Annuler ce traitement » annule tout le lot.
  *
+ * Le stock (T195) : ./StockTraitement.tsx ; une ferme qui n'en tient pas ne voit rien de plus.
+ *
  * Le jour (T185) : choisi en haut de la liste, ou dans le formulaire ; les cultures proposées sont celles de CE jour.
  * Une culture cochée qui n'était pas en place le nouveau jour est dite, ne s'enregistre pas, et revient avec le jour
  * d'avant ; rien de ce qui est tapé ne se perd.
@@ -37,6 +39,7 @@ import { annoncerSaisie } from '../cache.ts';
 import { ChampRecherche, FiniesAnciennes, motsCherches, PAR_PAGE, rechercheDe, trouve } from '../recherche.tsx';
 import { AVerser } from './AVerser.tsx';
 import { useReglagesBouillie } from './reglages-bouillie.ts';
+import { AvisRetrait, OptionsProduits, ResteApres, useStocks } from './StockTraitement.tsx';
 import { CarteCulture } from './CarteCulture.tsx';
 import {
   annulerLotTraitement,
@@ -56,7 +59,7 @@ import { cleDe, raisonsHorsDate, type CultureVue } from './hors-date.ts';
 import { JourDuTraitement, jourPermis } from './JourDuTraitement.tsx';
 import { joursRecoltes, lireRecoltesNotees, type RecolteNotee } from './recoltes-du-delai.ts';
 import { chargerCatalogueParDefaut, useCatalogueEphy } from './catalogue-ephy.ts';
-import { darPropose, enFrancais, ephyInconnu as usageInconnu, lireJours, lireNombre, libelleProduit, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue, type UsagesCulture } from './regles.ts';
+import { darPropose, enFrancais, ephyInconnu as usageInconnu, lireJours, lireNombre, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue, type UsagesCulture } from './regles.ts';
 
 export interface ProprietesSaisieTraitement {
   readonly porte: PorteDonnees;
@@ -272,6 +275,8 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
   const recherche = useRecherche(cultures, zones);
   const lot = traitees.length > 1;
   const produit = produits.find((p) => p.id === produitId) ?? null;
+  const stocks = useStocks(porte, fermeId);
+  const stock = produit === null ? undefined : stocks?.get(produit.id.toLowerCase());
   const catalogue = etatCatalogue.sorte === 'lu' ? etatCatalogue.catalogue : null;
   const ephy = useMemo(() => usagesCultures(catalogue, produit, traitees), [catalogue, produit, traitees]);
   const ephyInconnu = usageInconnu(produit, etatCatalogue);
@@ -635,13 +640,10 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
         </label>
         <select id={`${id}-produit`} className="parc-champ" value={produitId} onChange={(e) => { choisirProduit(e.target.value); }}>
           <option value="">Choisir…</option>
-          {produits.map((p) => (
-            <option key={p.id} value={p.id}>
-              {libelleProduit(p, produits)}
-            </option>
-          ))}
+          <OptionsProduits produits={produits} stocks={stocks} catalogue={catalogue} cultures={traitees} />
         </select>
       </div>
+      <AvisRetrait produit={produit} catalogue={catalogue} />
       {(ephyInconnu || ammInconnu) && (
         // Un seul conteneur role="status", du chargement à l'échec et au nouvel essai : les lecteurs
         // d'écran suivent le même nœud ; il reçoit le focus quand « Réessayer » disparaît (T79).
@@ -807,6 +809,10 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
           surfacesM2={traitees.map((c) => (surfacesSaisies[cleDe(c)] === undefined && sansSurface(emplacementsDe(c)).length > 0 ? 0 : (lireNombre(surfaceDe(c)) ?? 0)))}
           recoltes={aVenir.map(({ culture: c, traitement }) => ({ cle: c.cibleId, nom: lot ? c.nom : null, jour: traitement.recolteAutoriseeLe }))}
         />
+      )}
+      {stock !== undefined && valeurDose !== null && traitees.length > 0 && (
+        // La surface telle qu'elle s'enregistre : le reste annoncé est celui que le calcul donnera ensuite.
+        <ResteApres stock={stock} dose={{ valeur: valeurDose, unite: unite.trim() }} jour={jour} traitees={traitees.map((c) => ({ nom: c.nom, surfaceM2: lireNombre(surfaceDe(c)) ?? 0 }))} />
       )}
       {message !== null && (
         <p role="alert" className="parc-erreur">
