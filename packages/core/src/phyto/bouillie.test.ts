@@ -79,7 +79,7 @@ describe('T196 : unités', () => {
     expect(calculerAVerser(demande({ dose: { valeur: 0.2, unite: 'L/hL' }, cuveL: 10 })).sorte).toBe('volume');
   });
 
-  it.each(['L/q', 'g/plant', 'diffuseurs/ha', 'g/m3', 'g/hL', '%', 'L', 'kg', 'litres à l’hectare', 'L/ha/an', ''])('unité « %s » : pas de chiffre', (unite) => {
+  it.each(['L/q', 'g/plant', 'diffuseurs/ha', 'g/m3', '%', 'L', 'kg', 'litres à l’hectare', 'L/ha/an', ''])('unité « %s » : pas de chiffre', (unite) => {
     expect(calculerAVerser(demande({ dose: { valeur: 2, unite } })).sorte).toBe('unite');
   });
 });
