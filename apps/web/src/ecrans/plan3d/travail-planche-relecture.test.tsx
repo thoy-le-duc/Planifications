@@ -146,3 +146,19 @@ describe('T148, relecture', () => {
     expect(document.activeElement).toBe(hote.querySelector('[data-testid="travail-planche"]'));
   });
 });
+
+describe('T148, relecture : rien ne s’insère dans une fiche déjà lue', () => {
+  it('planche vide à l’ouverture : ce qu’on y plante depuis la fiche ne pousse rien dedans ; rouverte, le travail y est', async () => {
+    montrer(EMPLACEMENT.pcp02);
+    await patienter(100);
+    await base.writeTransaction(async (tx) => {
+      await tx.execute('UPDATE occupation SET emplacement_id = ? WHERE serie_id = ?', [EMPLACEMENT.pcp02, SERIE.tomate]);
+    });
+    await patienter(300);
+    expect(tous('travail-planche')).toHaveLength(0);
+    montrer(EMPLACEMENT.t2p07);
+    await patienter(100);
+    await ouvrir(EMPLACEMENT.pcp02);
+    expect(tous('travail-planche-culture')).toHaveLength(1);
+  });
+});
