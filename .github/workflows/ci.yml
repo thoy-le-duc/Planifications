@@ -48,9 +48,16 @@ jobs:
           fi
 
   tests:
-    name: Tests unitaires et d'intégration (Postgres, PowerSync)
+    # T197 : `pnpm test` (11 à 20 min d'un bloc) est réparti par fichier (--shard de Vitest) en
+    # 4 parts sur 4 machines. Chaque part prépare tout (Postgres, PowerSync, outils) : les
+    # tests d'intégration peuvent tomber dans n'importe laquelle.
+    name: Tests unitaires et d'intégration (part ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     # Pas de bloc `services:` pour Postgres : il n'y prend pas d'options de commande, et le service
     # PowerSync exige wal_level=logical (tests des règles de synchro, T10). Postgres est lancé par
     # `docker run` ci-dessous.
@@ -99,7 +106,7 @@ jobs:
       - name: Outils de sauvegarde (age, client PostgreSQL), pour l'essai de restauration
         run: bash scripts/sauvegarde/installer-outils.sh
       - name: Tests unitaires et d'intégration
-        run: pnpm test
+        run: pnpm test --shard=${{ matrix.shard }}/4
 
   e2e-temps:
     # Le jeu `pnpm e2e` (≈ 15 min d'un bloc avant T45) est découpé en 4 parts sur 4 machines.
