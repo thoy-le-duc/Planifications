@@ -15,6 +15,16 @@
 5. Pas assez en stock : c'est dit, jamais bloquant.
 6. Un produit dont l'autorisation est retirée est signalé, avec sa date.
 
+## Conception (chef d'équipe, 1er janvier 2027)
+
+- **Une seule table neuve**, `mouvement_produit_phyto`, en ajout seul comme `mouvement_stock` : ferme, produit de la ferme, date, quantité (+ ou −), unité `L` ou `kg`, motif (`achat`, `perte`, `inventaire`), numéro de lot et note facultatifs. Migration qui ne fait qu'ajouter : aucune table existante modifiée.
+- **La consommation ne s'écrit pas, elle se calcule** : dose × surface des traitements **en vigueur** de ce produit (`calculerAVerser`, T196), depuis le jour du premier mouvement du produit. Annulé, corrigé, redaté : le stock suit sans rien écrire.
+- Reste = somme des mouvements − consommation. Un inventaire écrit l'écart entre ce qui est compté et ce qui est affiché.
+- Traitement dont la quantité ne se calcule pas (dose par hectolitre, surface inconnue, autre unité, masse contre volume) : **pas décompté, et c'est dit** (« 2 traitements non comptés »), avec de quoi corriger par un inventaire.
+- Un mouvement faux s'annule par un mouvement contraire, en un tap ; l'historique garde les deux.
+- Tout membre actif peut écrire, comme les produits fertilisants. Le serveur vérifie ferme, produit, unité, motif, bornes, signe.
+- Une ferme sans aucun mouvement ne voit que le bouton « Suivre mon stock » dans Ferme > Produits phyto ; la saisie d'un traitement ne change pas.
+
 ## Critères d'acceptation
 
 - [ ] Tests rouges d'abord : entrée, sortie, annulation, correction, deux téléphones hors ligne, autre ferme.
