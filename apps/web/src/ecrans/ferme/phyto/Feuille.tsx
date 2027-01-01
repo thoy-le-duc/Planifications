@@ -43,3 +43,33 @@ export function Feuille({ titre, surtitre, surFermer, children }: { readonly tit
     </div>
   );
 }
+
+/** Une saisie en bas de l'écran, par-dessus la feuille : dialogue nommé par son titre, Échap ferme. */
+export function Saisie({ titre, surFermer, children }: { readonly titre: string; readonly surFermer: () => void; readonly children: ReactNode }): ReactElement {
+  const id = useId();
+  const h = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    h.current?.focus();
+  }, []);
+  return (
+    <div className="parc-voile-saisie">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={id}
+        className="parc-saisie"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            surFermer();
+          }
+        }}
+      >
+        <h3 id={id} ref={h} tabIndex={-1}>
+          {titre}
+        </h3>
+        {children}
+      </div>
+    </div>
+  );
+}

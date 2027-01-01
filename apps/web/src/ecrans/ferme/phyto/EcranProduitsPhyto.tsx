@@ -3,12 +3,16 @@
  * récolte, bio, dose maximale. Créer, modifier, archiver, rétablir ; saisie à la main, ou remplie
  * d'un tap depuis la base e-phy (T53, ./RechercheEphy.tsx). Chargé à la demande depuis l'onglet
  * Ferme ; reçoit la porte, marche hors ligne. Contrat : ./test/contrat.ts.
+ * Stock (T195) : ./Stock.tsx. Un produit retiré est signalé si le catalogue e-phy est déjà lu, jamais chargé pour cela.
  */
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactElement } from 'react';
 import '../../parcellaire/parcellaire.css';
 import { archiverProduit, creerProduit, modifierProduit, ProduitRefuse, retablirProduit, SQL_PRODUITS_FERME, type ContextePhyto, type LigneProduit, type ValeursProduit } from './donnees.ts';
 import type { ProprietesEcranPhyto } from './test/contrat.ts';
-import { Feuille } from './Feuille.tsx';
+import { Feuille, Saisie } from './Feuille.tsx';
+import { catalogueDejaCharge, mentionRetrait, produitRetire } from './retrait.ts';
+import { HistoriqueStock, SaisieStock, StockDuProduit, useStock, type GesteStock } from './Stock.tsx';
+import { jourDuTelephone } from '../../aujourdhui/jour.ts';
 import { chargerCatalogueEphy } from './catalogue.ts';
 import { ChoixUsage, RechercheEphy, type ChargerCatalogue } from './RechercheEphy.tsx';
 import { propositionUsage, usagesParEspece, type ProduitEphy, type UsageEphy } from '@planif/core/ephy';
@@ -57,35 +61,6 @@ function lireNombre(texte: string): number | null {
 
 function messageEchec(e: unknown): string {
   return e instanceof ProduitRefuse ? `Produit refusé : ${e.message}` : 'Le produit n’a pas pu s’enregistrer sur ce téléphone. Réessayez ; si cela recommence, signalez-le.';
-}
-
-function Saisie({ titre, surFermer, children }: { readonly titre: string; readonly surFermer: () => void; readonly children: ReactNode }): ReactElement {
-  const id = useId();
-  const h = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    h.current?.focus();
-  }, []);
-  return (
-    <div className="parc-voile-saisie">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={id}
-        className="parc-saisie"
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            surFermer();
-          }
-        }}
-      >
-        <h3 id={id} ref={h} tabIndex={-1}>
-          {titre}
-        </h3>
-        {children}
-      </div>
-    </div>
-  );
 }
 
 /** Espèces cultivées par la ferme (séries et plantations en cours) : le DAR proposé en dépend (T53). */
@@ -277,11 +252,16 @@ export interface ProprietesProduitsPhyto extends ProprietesEcranPhyto {
   readonly surCree?: (id: string) => void;
 }
 
-export function EcranProduitsPhyto({ porte, fermeId, surFermer, maintenant = () => new Date(), chargerCatalogue = chargerCatalogueEphy, nouveau, surCree }: ProprietesProduitsPhyto): ReactElement {
+export function EcranProduitsPhyto({ porte, fermeId, surFermer, aujourdhui = jourDuTelephone, maintenant = () => new Date(), chargerCatalogue = chargerCatalogueEphy, nouveau, surCree }: ProprietesProduitsPhyto): ReactElement {
   const [produits, setProduits] = useState<readonly Produit[] | null>(null);
   const [edition, setEdition] = useState<{ readonly produit: Produit | null } | null>(nouveau === undefined ? null : { produit: null });
   const [erreur, setErreur] = useState<string | null>(null);
   const ctx: ContextePhyto = { porte, fermeId, maintenant };
+  // Avant les produits : la liste se dessine une fois, avec ou sans le stock.
+  const stock = useStock(porte, fermeId);
+  /** « Suivre mon stock » touché : rien n'est écrit tant que rien n'est acheté ni compté. */
+  const [suivre, setSuivre] = useState(false);
+  const [geste, setGeste] = useState<{ readonly sorte: GesteStock; readonly produit: Produit } | null>(null);
 
   useEffect(
     () =>
@@ -292,6 +272,9 @@ export function EcranProduitsPhyto({ porte, fermeId, surFermer, maintenant = () 
   );
 
   const actifs = produits?.filter((p) => !p.archive) ?? [];
+  const suivis = new Set(stock.mouvements?.map((m) => m.produitPhytoId));
+  const tenu = suivre || suivis.size > 0;
+  const catalogue = catalogueDejaCharge();
   const archives = produits?.filter((p) => p.archive) ?? [];
 
   return (
@@ -307,14 +290,27 @@ export function EcranProduitsPhyto({ porte, fermeId, surFermer, maintenant = () 
         >
           Nouveau produit
         </button>
+        {!tenu && stock.mouvements !== null && actifs.length > 0 && (
+          <button
+            type="button"
+            className="parc-bouton-secondaire"
+            onClick={() => {
+              setSuivre(true);
+            }}
+          >
+            Suivre mon stock
+          </button>
+        )}
         {produits === null ? (
           <p className="parc-aide">Lecture des produits…</p>
         ) : actifs.length === 0 ? (
           <p className="parc-aide">Aucun produit pour l’instant.</p>
         ) : (
           <ul className="parc-liste">
-            {actifs.map((p) => (
-              <li key={p.id} data-testid="produit-phyto" data-produit={p.id}>
+            {actifs.map((p) => {
+              const retire = produitRetire(catalogue, p.numeroAmm);
+              return (
+              <li key={p.id} data-testid="produit-phyto" data-produit={p.id} className="phyto-produit">
                 <button
                   type="button"
                   aria-label={`Modifier ${p.nomCommercial}`}
@@ -331,8 +327,26 @@ export function EcranProduitsPhyto({ porte, fermeId, surFermer, maintenant = () 
                     ›
                   </span>
                 </button>
+                {retire !== null && (
+                  <p data-testid="avertissement-retrait" className="parc-erreur">
+                    Produit {mentionRetrait(retire)} d’e-phy : vérifiez avant de l’utiliser.
+                  </p>
+                )}
+                {tenu && (
+                  <StockDuProduit
+                    produit={p}
+                    stock={stock.stocks?.get(p.id.toLowerCase())}
+                    suivi={suivis.has(p.id.toLowerCase())}
+                    stocks={stock}
+                    fermeId={fermeId}
+                    surGeste={(sorte) => {
+                      setGeste({ sorte, produit: p });
+                    }}
+                  />
+                )}
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </section>
@@ -370,6 +384,12 @@ export function EcranProduitsPhyto({ porte, fermeId, surFermer, maintenant = () 
           {erreur}
         </p>
       )}
+      {geste !== null &&
+        (geste.sorte === 'historique' ? (
+          <HistoriqueStock ctx={ctx} produit={geste.produit} aujourdhui={aujourdhui()} mouvements={stock.mouvements ?? []} stock={stock.stocks?.get(geste.produit.id.toLowerCase())} surFermer={() => { setGeste(null); }} />
+        ) : (
+          <SaisieStock ctx={ctx} produit={geste.produit} aujourdhui={aujourdhui()} unite={stock.stocks?.get(geste.produit.id.toLowerCase())?.unite ?? null} geste={geste.sorte} surFermer={() => { setGeste(null); }} />
+        ))}
       {edition !== null && (
         <Formulaire
           ctx={ctx}

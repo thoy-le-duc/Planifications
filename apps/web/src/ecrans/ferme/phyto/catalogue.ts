@@ -11,6 +11,7 @@
  * suivante (une nouvelle base sort chaque semaine).
  */
 import { validerCatalogueEphy, type CatalogueEphy } from '@planif/core/ephy';
+import { retenirCatalogue } from './retrait.ts';
 
 export const URL_CATALOGUE_EPHY = '/ephy/catalogue.json';
 export const CACHE_CATALOGUE_EPHY = 'planif-catalogue-ephy';
@@ -53,7 +54,13 @@ async function depuisReseau(env: EnvironnementCatalogue, cache: Cache | null): P
   return c;
 }
 
-export async function chargerCatalogueEphy(env: EnvironnementCatalogue = navigateur()): Promise<CatalogueEphy> {
+export async function chargerCatalogueEphy(env?: EnvironnementCatalogue): Promise<CatalogueEphy> {
+  const catalogue = await charger(env);
+  retenirCatalogue(catalogue);
+  return catalogue;
+}
+
+async function charger(env: EnvironnementCatalogue = navigateur()): Promise<CatalogueEphy> {
   const cache = await ouvrir(env);
   const enCache = cache === null ? undefined : await cache.match(URL_CATALOGUE_EPHY).catch(() => undefined);
   const copie = enCache === undefined ? null : await lireReponse(enCache);
