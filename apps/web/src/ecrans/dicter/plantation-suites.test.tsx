@@ -82,3 +82,25 @@ describe('pas tout compris', () => {
     expect(texte(b.ligne().querySelector('.dicter-titre'))).toBe('Salade');
   });
 });
+
+describe('rangs', () => {
+  it('« planté des salades au jardin rang 2 » : trois rangs par planche, la planche se demande', async () => {
+    const b = await dire('planté des salades au jardin rang 2', salades({ planches: ['2'] }));
+    expect(b.bloque()).toBe(true);
+    expect(b.ligne().dataset.problemes).toBe('rangs_sans_planche');
+  });
+  it('« les asperges rangs 1 à 3 en 2019 » : la zone Asperges, sans la redire', async () => {
+    const asperges = (rangs: readonly number[]): Mots => ({ type: 'planter', espece: 'asperge', zone: 'Asperges', rangs, annee: 2019, temps: 'passe' });
+    expect((await dire('planté les asperges rangs 1 à 3 en 2019', asperges([1, 2, 3]))).bloque()).toBe(false);
+    expect((await dire('planté les asperges rangs 1 à 3 en 2019', asperges([1, 2]))).bloque()).toBe(true);
+  });
+});
+
+describe('sans verbe', () => {
+  it('« salades au jardin planche 1 » : la ligne est remplie, « C’est fait ? » se demande', async () => {
+    const b = await dire('salades au jardin planche 1', salades({ planches: ['1'] }));
+    expect(b.ligne().dataset.problemes).toBe('fait_a_preciser');
+    await toucher(bouton('C’est fait', b.ligne()));
+    expect(b.bloque()).toBe(false);
+  });
+});

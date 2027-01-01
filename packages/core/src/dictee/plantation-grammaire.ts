@@ -4,7 +4,7 @@
  * seule façon ; sinon null, et l'écran demande. « Pas », « environ », « les piquets », « préparer » n'y sont pas
  * interdits : ils n'y sont pas, c'est tout. Pur.
  *
- * Une mise en place, c'est un verbe et une culture, et au plus un nombre de plants, une zone, des planches, un jour :
+ * Une mise en place, c'est un verbe (sans lui, l'écran demande « C'est fait ? ») et une culture, et au plus un nombre de plants, une zone, des planches, un jour :
  *   planté 40 plants de tomates en E1 planche 3 hier ; en E1 planche 3 j'ai planté des tomates ; tomates plantées en E1
  *   je vais planter, on plantera, il faut semer, 120 plants de salades à mettre au jardin       à venir
  * Plusieurs se séparent par une virgule, « et » ou un point, chacune avec son lieu :
@@ -24,7 +24,8 @@ export interface NomsPlantation extends NomsRecolte {
 
 /** Ce que la phrase dit planté ou semé. */
 export interface ObjetPlante {
-  readonly geste: 'planter' | 'semer';
+  /** null : aucun verbe, « batavia planche 1 du tunnel 2 ». */
+  readonly geste: 'planter' | 'semer' | null;
   /** null : « planter des salades », « semis de carottes » : fait, ou à faire ? */
   readonly temps: TempsDicte | null;
   /** « J'ai 120 plants à mettre en E1 » : ils sont là, c'est pour aujourd'hui s'il n'y a pas d'autre jour. */
@@ -35,6 +36,8 @@ export interface ObjetPlante {
   readonly qualificatif: string | null;
   readonly plants: number | null;
   readonly numeros: readonly number[] | null;
+  /** « Rangs 1 et 2 » : pas des planches, sauf pour une pérenne ou une culture d'un rang par planche. */
+  readonly enRangs: boolean;
   /** Les planches dites par leur code : « P3 », « J-02 ». */
   readonly codes: readonly string[] | null;
   readonly cote: { readonly cote: 'droite' | 'gauche'; readonly nombre: number } | null;
@@ -60,7 +63,7 @@ interface Morceau {
   readonly nom?: string;
   readonly variete?: string;
   readonly qualificatif?: string;
-  readonly lieu?: MorceauLieu & { readonly zone?: string; readonly codes?: readonly string[] };
+  readonly lieu?: MorceauLieu & { readonly zone?: string; readonly codes?: readonly string[]; readonly enRangs?: boolean };
   readonly valeur?: number;
   readonly semis?: SemisDicte;
   readonly geste?: 'planter' | 'semer';
@@ -197,7 +200,7 @@ function decouper(brut: string, noms: NomsPlantation): readonly Morceau[] | null
       // « Planche dix sept salades », « planche 1 200 salades » : la planche, ou le nombre ?
       const suite = dite.slice(lieu.fin);
       const colleAuNombre = lieu.sorte === 'planches' && (/^ \d{3}(?!\d)/.test(suite) || (/\p{L}$/u.test(dite.slice(0, lieu.fin)) && SUIVI_D_UN_NOMBRE.test(suite)));
-      return colleAuNombre ? false : { sorte: 'lieu', debut, fin: lieu.fin, lieu };
+      return colleAuNombre ? false : { sorte: 'lieu', debut, fin: lieu.fin, lieu: { ...lieu, enRangs: /(?<!\p{L})rangs?(?!\p{L})/u.test(dite.slice(debut, lieu.fin)) } };
     }
     const partout = lire(PARTOUT, debut);
     if (partout !== null) return { sorte: 'lieu', debut, fin: debut + partout[0].length, lieu: { sorte: 'rangs', debut, fin: debut + partout[0].length } };
@@ -307,7 +310,6 @@ function objetsDe(groupes: readonly (readonly Morceau[])[], jours: number, phras
     const lieu = de(g, 'lieu')?.lieu;
     const zoneDite = de(g, 'zone')?.nom ?? lieu?.zone;
     const plants = de(g, 'plants')?.valeur ?? null;
-    if (verbe === undefined) return null;
     // « Des tomates et des salades en E1 » : où sont les tomates ? « … planche 1 et … planche 2 de E1 » : la 1 est-elle en E1 ?
     if (!seul && zoneDite === undefined && lieu === undefined) return null;
     if (!seul && zoneDite === undefined && avant?.zone == null && groupes.slice(i + 1).some((x) => de(x, 'zone') !== undefined)) return null;
@@ -316,14 +318,15 @@ function objetsDe(groupes: readonly (readonly Morceau[])[], jours: number, phras
     if (suite && (avant.espece === null || avant.plants !== null || plants !== null || de(g, 'verbe') !== undefined)) return null;
     const jour = de(g, 'jour') ?? jourPartout;
     objets.push({
-      geste: verbe.geste ?? 'planter',
-      temps: verbe.temps ?? null,
-      enMain: verbe.temps === 'futur' && verbe.mettre === true && plants !== null,
+      geste: verbe?.geste ?? null,
+      temps: verbe?.temps ?? null,
+      enMain: verbe?.temps === 'futur' && verbe.mettre === true && plants !== null,
       espece: suite ? avant.espece : (culture?.nom ?? null),
       variete: suite ? avant.variete : (culture?.variete ?? null),
       qualificatif: suite ? avant.qualificatif : (culture?.qualificatif ?? null),
       plants,
       numeros: lieu?.numeros ?? null,
+      enRangs: lieu?.enRangs === true,
       codes: lieu?.codes ?? null,
       cote: lieu?.sorte === 'cote' ? { cote: lieu.cote ?? 'droite', nombre: lieu.nombre ?? 0 } : null,
       compte: lieu?.sorte === 'rangs' ? (lieu.nombre ?? null) : null,
@@ -353,6 +356,8 @@ export function comprendrePlantation(texte: string, noms: NomsPlantation): Phras
     return objets === null ? [] : [[JSON.stringify(objets), objets] as const];
   }));
   const [objets] = lues.values();
+  // Sans verbe, une culture et son lieu, rien de moins.
+  if (objets?.some((o) => o.geste === null && (o.espece === null || (o.zone === null && o.numeros === null))) === true) return null;
   return objets === undefined || lues.size > 1 ? null : { objets, jours };
 }
 

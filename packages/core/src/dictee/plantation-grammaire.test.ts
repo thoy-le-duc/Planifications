@@ -12,7 +12,7 @@ function lire(phrase: string): string | null {
   const lue = comprendrePlantation(phrase, NOMS);
   if (lue === null) return null;
   return lue.objets
-    .map((o) => [o.geste, o.temps ?? 'incertain', `${o.espece ?? '?'}${o.variete === null ? '' : `/${o.variete}`}`, ...(o.plants === null ? [] : [`×${String(o.plants)}`]), o.zone ?? '-', ...(o.numeros === null ? [] : [o.numeros.join('+')]), ...(o.semis === null ? [] : [o.semis]), ...(o.jour === null ? [] : [`[${phrase.slice(o.jour.debut, o.jour.fin)}]`]), ...(o.annee === null ? [] : [String(o.annee)])].join(' '))
+    .map((o) => [o.geste ?? 'sans verbe', o.temps ?? 'incertain', `${o.espece ?? '?'}${o.variete === null ? '' : `/${o.variete}`}`, ...(o.plants === null ? [] : [`×${String(o.plants)}`]), o.zone ?? '-', ...(o.numeros === null ? [] : [o.numeros.join('+')]), ...(o.semis === null ? [] : [o.semis]), ...(o.jour === null ? [] : [`[${phrase.slice(o.jour.debut, o.jour.fin)}]`]), ...(o.annee === null ? [] : [String(o.annee)])].join(' '))
     .join(' ; ');
 }
 
@@ -28,6 +28,7 @@ describe('compris', () => {
     ['planté des tomates sur la T2-P01', 'planter passe Tomate Tunnel 2 1'],
     ['En Tunnel 2, planté aujourd’hui : tomate sur T2-P01 et T2-P02. Lundi prochain, je sème : radis sur T2-P01.', 'planter passe Tomate Tunnel 2 1+2 [aujourd’hui] ; semer futur Radis Tunnel 2 1 [Lundi prochain]'],
     ['Ici, planté aujourd’hui : chou.', 'planter passe Chou - [aujourd’hui]'],
+    ['tomates Capriccio planche 1 du tunnel 2', 'sans verbe incertain Tomate/Capriccio Tunnel 2 1'],
     ['planté des haricots verts au grand champ', 'planter passe Haricot Grand champ'],
     ['repiqué des salades au jardin planche 4', 'planter passe Salade Jardin 4'],
     ['j’ai fini de planter les salades au jardin', 'planter passe Salade Jardin'],
@@ -70,7 +71,7 @@ describe('pas compris, ou deux façons de le lire : demandé', () => {
     'planté la moitié des tomates en E1',
     'mis des tomates en E1',
     'j’ai des tomates plantées en E1',
-    'des tomates en E1',
+    'des tomates',
     'le voisin a planté des tomates en E1',
     'planté des tomates en E1 planche 1, non, planche 2',
     'planté des tomates en E1 planche 1, 2 mortes',

@@ -61,15 +61,17 @@ interface Jour {
   /** Les mots du jour : « la semaine prochaine ». */
   readonly quand: string | null;
 }
+type ObjetSur = ObjetPlante & { readonly geste: 'planter' | 'semer' };
 /** Une mise en place de la phrase, avec sa culture et ses planches. */
 interface Designee {
-  readonly objet: ObjetPlante;
+  readonly objet: ObjetSur;
   readonly especeId: string | null;
   readonly varieteId: string | null;
   readonly perenne: boolean;
   /** null : pas sûres, `pourquoi` le dit. */
   readonly planches: readonly PlancheLue[] | null;
   readonly pourquoi: string;
+  readonly manque: ProblemeDictee | null;
   readonly note: string | null;
   readonly jour: Jour;
 }
@@ -88,13 +90,25 @@ function especeDe(d: DonneesDictee, o: ObjetPlante, siennes: readonly Ligne[]): 
   return { espece, note: cleNom(entier) === cleNom(espece.nom) ? null : `« ${entier} » : noté comme ${espece.nom}.` };
 }
 
+function unRangParPlanche(d: DonneesDictee, espece: EspeceLue | null): boolean {
+  const siens = espece === null ? [] : itinerairesDe(d.bib, { especeId: espece.id, varieteId: null });
+  return siens.length > 0 && siens.every((i) => rangsParPlanche(i.parametresTexte) === 1);
+}
+function rangsParPlanche(parametres: string): unknown {
+  const densite = objetJson(parametres)?.densite;
+  return typeof densite === 'object' && densite !== null && 'rangsParPlanche' in densite ? densite.rangsParPlanche : null;
+}
+
 /** Les planches dites ; une zone sans planche les désigne toutes. */
-function planchesDe(d: DonneesDictee, o: ObjetPlante, perenne: boolean, ici: string | null): { readonly planches: readonly PlancheLue[] | null; readonly pourquoi: string } {
-  const rien = (pourquoi: string) => ({ planches: null, pourquoi });
+function planchesDe(d: DonneesDictee, o: ObjetPlante, espece: EspeceLue | null, ici: string | null): Pick<Designee, 'planches' | 'pourquoi' | 'manque'> {
+  const perenne = espece?.perenne === true;
+  const rien = (pourquoi: string, manque: ProblemeDictee = 'emplacement_manquant') => ({ planches: null, pourquoi, manque });
   const toutes = (perenne ? d.plantables.planches : d.bib.planches).filter((p) => p.proposee);
-  const zones = [...d.bib.zones].flatMap(([id, nom]) => (nom === o.zone ? [id] : []));
+  // « Les asperges rangs 1 à 8 » : la zone Asperges, si aucune autre n'est dite.
+  const nomDite = o.zone ?? (perenne && o.numeros !== null && ici === null ? [...d.bib.zones.values()].find((nom) => cleNom(nom) === cleNom(espece.nom)) : undefined);
+  const zones = [...d.bib.zones].flatMap(([id, nom]) => (nom === nomDite ? [id] : []));
   const plancheIci = o.zone === null ? toutes.find((p) => p.id === ici) : undefined;
-  if (o.zone === null && o.numeros === null && plancheIci !== undefined) return { planches: [plancheIci], pourquoi: '' };
+  if (o.zone === null && o.numeros === null && plancheIci !== undefined) return { planches: [plancheIci], pourquoi: '', manque: null };
   const zoneIci = o.zone === null && ici !== null ? (plancheIci?.zoneId ?? ici) : null;
   const cherchees = zoneIci === null ? zones : [zoneIci];
   if (cherchees.length > 1) return rien('Deux zones portent ce nom.');
@@ -106,7 +120,9 @@ function planchesDe(d: DonneesDictee, o: ObjetPlante, perenne: boolean, ici: str
   if (la.length === 0) return rien(`${nomZone} : aucune planche.`);
   if (o.cote !== null) return rien('Le côté ne se compte pas ici.');
   if (o.compte !== null && o.compte !== la.length) return rien(`${nomZone} : ${String(la.length)} en tout, pas ${String(o.compte)}.`);
-  if (o.numeros === null) return { planches: la, pourquoi: '' };
+  if (o.numeros === null) return { planches: la, pourquoi: '', manque: null };
+  // « Rang 2 » d'une salade à trois rangs par planche ne dit pas quelle planche.
+  if (o.enRangs && !perenne && !unRangParPlanche(d, espece)) return rien('', 'rangs_sans_planche');
   const trouvees = o.numeros.map((n, i) => {
     const code = o.codes?.[i];
     const exactes = code === undefined ? [] : la.filter((p) => cleNom(p.code) === cleNom(code));
@@ -116,7 +132,7 @@ function planchesDe(d: DonneesDictee, o: ObjetPlante, perenne: boolean, ici: str
   if (absentes.length > 0) return rien(`Pas de planche ${absentes.join(', ')} dans ${nomZone}.`);
   if (trouvees.some((x) => x.siennes.length > 1)) return rien('Plusieurs planches portent ce numéro.');
   const ids = new Set(trouvees.flatMap((x) => x.siennes.map((p) => p.id)));
-  return ids.size < trouvees.length ? rien('Une planche est dite deux fois.') : { planches: la.filter((p) => ids.has(p.id)), pourquoi: '' };
+  return ids.size < trouvees.length ? rien('Une planche est dite deux fois.') : { planches: la.filter((p) => ids.has(p.id)), pourquoi: '', manque: null };
 }
 
 /** Le jour dit ; « planté » est passé, « je vais planter » à venir. `ailleurs` : un jour dit, sans savoir s'il est à cette mise en place. */
@@ -134,7 +150,7 @@ function jourDe(texte: string, o: ObjetPlante, ailleurs: readonly string[], jour
   return { date: lu.date, temps, probleme: lu.probleme, possibles: lu.possibles, quand };
 }
 
-function designer({ d, jourDicte, ici }: ContexteArrachage, texte: string, o: ObjetPlante, siennes: readonly Ligne[], ailleurs: readonly string[]): Designee {
+function designer({ d, jourDicte, ici }: ContexteArrachage, texte: string, o: ObjetSur, siennes: readonly Ligne[], ailleurs: readonly string[]): Designee {
   const { espece, note } = especeDe(d, o, siennes);
   const varietes = o.variete === null ? [] : d.bib.varietes.filter((v) => cleNom(v.nom) === cleNom(o.variete ?? ''));
   const variete = varietes.find((v) => v.especeId === espece?.id) ?? varietes.find((v) => cleNom(nomEspece(d, v.especeId) ?? '') === cleNom(espece?.nom ?? ''));
@@ -142,7 +158,7 @@ function designer({ d, jourDicte, ici }: ContexteArrachage, texte: string, o: Ob
   const aPlusieurs = new Set(varietes.map((v) => cleNom(nomEspece(d, v.especeId) ?? ''))).size > 1 && !new Lecture(texte).nomsDits([espece?.nom ?? '']).some((x) => x.nom !== '');
   const especeId = aPlusieurs ? null : (espece?.id ?? null);
   const perenne = espece?.perenne === true;
-  return { objet: o, especeId, varieteId: aPlusieurs ? null : (variete?.id ?? null), perenne, ...planchesDe(d, o, perenne, ici), note, jour: jourDe(texte, o, ailleurs, jourDicte) };
+  return { objet: o, especeId, varieteId: aPlusieurs ? null : (variete?.id ?? null), perenne, ...planchesDe(d, o, espece, ici), note, jour: jourDe(texte, o, ailleurs, jourDicte) };
 }
 
 // ── Ce que l'assistant avait compris d'autre ─────────────────────────────────────────────────
@@ -185,7 +201,7 @@ function valeurs(d: DonneesDictee, l: Ligne, x: Designee): Pick<Ligne, 'action' 
   const { objet: o, jour } = x;
   // Dans l'ordre des planches, comme le serveur : les plants les remplissent dans cet ordre.
   const ids = [...(x.planches ?? [])].sort((a, b) => (numeroPlanche(a.code) ?? 0) - (numeroPlanche(b.code) ?? 0)).map((p) => p.id);
-  const aCorriger: readonly ProblemeDictee[] = [...restants(l), ...(x.especeId === null ? (['culture_manquante'] as const) : []), ...(ids.length === 0 ? (['emplacement_manquant'] as const) : []), ...(jour.probleme === null ? [] : [jour.probleme])];
+  const aCorriger: readonly ProblemeDictee[] = [...restants(l), ...(x.especeId === null ? (['culture_manquante'] as const) : []), ...(ids.length === 0 ? [x.manque ?? ('emplacement_manquant' as const)] : []), ...(jour.probleme === null ? [] : [jour.probleme])];
   const quoi = { especeId: x.especeId, varieteId: x.varieteId, emplacementIds: ids, date: jour.date };
   return {
     ...quoi,
@@ -217,7 +233,7 @@ const nue = (l: Ligne): Ligne => ({ ...l, groupe: null, planchesEnCause: [], ann
 function suivre(d: DonneesDictee, l: Ligne, x: Designee, { relue, auChoix }: { readonly relue: boolean; readonly auChoix: MiseEnPlaceLigne['auChoix'] }, annonce: string | null): Ligne {
   const o = x.objet;
   const lues = valeurs(d, l, x);
-  const choisir = x.planches !== null ? null : `${x.pourquoi} Choisissez les planches.`.trim();
+  const choisir = x.planches !== null || x.manque === 'rangs_sans_planche' ? null : `${x.pourquoi} Choisissez les planches.`.trim();
   return {
     ...nue(l),
     ...lues,
@@ -248,7 +264,9 @@ function proposer(d: DonneesDictee, contexte: ContexteArrachage, l: Ligne, noms:
   });
   const [trouvee, ...autres] = comprises;
   if (trouvee === undefined || autres.length > 0 || suites.length < 2) return undefined;
-  const x = designer(contexte, trouvee.texte, trouvee.objet, [l], []);
+  const { geste: dit } = trouvee.objet;
+  if (dit === null) return undefined;
+  const x = designer(contexte, trouvee.texte, { ...trouvee.objet, geste: dit }, [l], []);
   if (x.especeId === null || x.perenne || x.planches === null || x.jour.probleme !== null || x.jour.temps === null) return undefined;
   const { jour, objet: o } = x;
   const culture = [nomEspece(d, x.especeId), nomVariete(d, x.varieteId)].filter((t) => t !== undefined).join(' ');
@@ -317,7 +335,7 @@ function apparier(d: DonneesDictee, lignes: readonly Ligne[], designees: readonl
 function memePerenne(d: DonneesDictee, l: Ligne, x: Designee, jourDicte: string): boolean {
   const { objet: o, jour } = x;
   const { groupe } = l;
-  const planches = o.cote !== null ? groupe?.planches.sorte === 'cote' && groupe.planches.cote === o.cote.cote && groupe.planches.nombre === o.cote.nombre && nomZoneDe(d, groupe.zoneId) === o.zone : x.planches !== null && memes(l.emplacementIds, x.planches.map((p) => p.id));
+  const planches = o.cote !== null ? groupe?.planches.sorte === 'cote' && groupe.planches.cote === o.cote.cote && groupe.planches.nombre === o.cote.nombre && nomZoneDe(d, groupe.zoneId) === (o.zone ?? nomEspece(d, x.especeId)) : x.planches !== null && memes(l.emplacementIds, x.planches.map((p) => p.id));
   const memeJour = o.annee !== null ? l.anneeDite === o.annee : o.jour !== null ? l.anneeDite === null && l.date === jour.date : l.aCorriger.some((p) => DU_JOUR.has(p));
   return estPlantation(d, l) && planches && memeJour && l.plants === o.plants && ecartsDe(d, l, { ...x, planches: null, jour: { ...jour, probleme: 'date_ambigue', temps: null } }, jourDicte, true).length === 0;
 }
@@ -353,13 +371,18 @@ export function entendrePlantations(contexte: ContexteArrachage, lignes: readonl
   };
   // Le geste qu'aucune ligne ne porte ne se tait pas : ses mots restent à relire.
   const entiere = lire(true);
-  const { lue, texte } = entiere ?? lire(false) ?? { lue: null, texte: partieDe(contexte, true, true) };
+  const { lue: brute, texte } = entiere ?? lire(false) ?? { lue: null, texte: partieDe(contexte, true, true) };
+  // Aucun verbe : le geste de l'assistant, et « C'est fait ? ».
+  const sansVerbe = premiere.action.type === 'semer' ? ('semer' as const) : ('planter' as const);
+  const lue = brute === null ? null : { ...brute, objets: brute.objets.map((o) => ({ ...o, geste: o.geste ?? sansVerbe })) };
   const toutDemander = (): readonly Ligne[] => lignes.map((l) => (estMiseEnPlace(l) ? demander(contexte, l, texte, siennes.length === 1, noms) : l));
   if (lue === null) {
     // T142 : « les 13 rangs à droite en asperges en 2019, le reste en 2022 » garde ses règles, si la phrase ne parle que de pérennes.
     const dites = new Lecture(texte).nomsDits([...new Set(d.bib.especes.map((e) => e.nom))]).map((x) => cleNom(x.nom));
     const perennes = new Set(d.bib.especes.filter((e) => e.perenne === true).map((e) => cleNom(e.nom)));
-    return siennes.every((l) => l.action.plantation !== undefined && dites.includes(cleNom(nomEspece(d, l.especeId) ?? ''))) && dites.every((x) => perennes.has(x)) ? lignes : toutDemander();
+    // « Les asperches plantées en 2019 » : la culture se choisit, les rangs et l'année l'attendent.
+    const aChoisir = (l: Ligne): boolean => l.especeId === null && l.anneeDite !== null && l.aCorriger.some((p) => DE_LA_CULTURE.has(p)) && phrase.includes(String(l.anneeDite));
+    return siennes.every((l) => aChoisir(l) || (l.action.plantation !== undefined && dites.includes(cleNom(nomEspece(d, l.especeId) ?? '')))) && dites.every((x) => perennes.has(x)) ? lignes : toutDemander();
   }
 
   // Un jour dit, sans savoir s'il est à cette mise en place : lequel ? « À arroser demain » ne date pas ce qui est planté.
@@ -378,7 +401,7 @@ export function entendrePlantations(contexte: ContexteArrachage, lignes: readonl
     const modele = l ?? { ...premiere, cle: nouvelleCle(), aCorriger: [] };
     if (x.perenne) {
       if (l !== undefined && memePerenne(d, l, x, jourDicte)) return { l, ligne: l };
-      const suivie = suivre(d, { ...modele, precisionDate: 'jour' }, { ...x, objet: { ...x.objet, geste: 'planter', plants: null }, planches: null, pourquoi: `${nomEspece(d, x.especeId) ?? ''} : l’assistant a compris autre chose que votre phrase.` }, { relue: entiere === null, auChoix: undefined }, null);
+      const suivie = suivre(d, { ...modele, precisionDate: 'jour' }, { ...x, objet: { ...x.objet, geste: 'planter', plants: null }, planches: null, manque: null, pourquoi: `${nomEspece(d, x.especeId) ?? ''} : l’assistant a compris autre chose que votre phrase.` }, { relue: entiere === null, auChoix: undefined }, null);
       return { l, ligne: { ...suivie, aCorriger: [...suivie.aCorriger, ...(suivie.aCorriger.some((p) => DU_JOUR.has(p)) || x.objet.jour !== null ? [] : ['date_incomprise' as const])] } };
     }
     const tous = l === undefined ? [] : ecartsDe(d, l, x, jourDicte);
