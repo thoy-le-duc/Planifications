@@ -9,8 +9,16 @@
  *   PUT     ligne vérifiée par `validerMouvementProduitPhyto` (cœur). Ferme dont l'auteur n'est
  *           pas membre actif (ou ne l'est plus) → 'ferme_interdite'. Produit inexistant ou d'une
  *           autre ferme → 'ecriture_invalide' (même réponse dans les deux cas). Produit archivé
- *           accepté (saisie hors ligne d'avant l'archivage). Renvoi identique : accepté sans rien
- *           écrire. Même id, autres valeurs → 'ajout_seul'.
+ *           accepté (saisie hors ligne d'avant l'archivage). Produit de la bibliothèque commune →
+ *           'ecriture_invalide'. Renvoi identique : accepté sans rien écrire. Même id, autres
+ *           valeurs (cree_le compris) → 'ajout_seul'.
+ *           `cree_le` : l'instant du téléphone, ÉCRIT TEL QUEL (contrairement aux autres tables,
+ *           où le serveur pose le sien) : l'ordre du calcul en dépend, identique partout.
+ *           Annulation : la cible est un mouvement de la même ferme et du même produit (écrit plus
+ *           haut dans le lot compris), pas une annulation ; sinon 'ecriture_invalide'. Deux
+ *           annulations d'une même cible : acceptées (deux téléphones hors ligne).
+ *           Autre unité que les mouvements existants : ACCEPTÉE (deux téléphones hors ligne ; le
+ *           calcul la montre « non comptée », le refus à la saisie est sur le téléphone).
  *   PATCH, DELETE → 'ajout_seul'.
  */
 import { creerGenerateurId } from '@planif/core';
@@ -54,10 +62,11 @@ decrireAvecBase('T195')('T195 : mouvements de produits écrits par les télépho
   let produit: string;
   let archive: string;
   let produitVoisin: string;
+  let produitCommun: string;
 
   const jetonPour = (id: string) => emettreJetonAcces({ cles, emetteur: EMETTEUR, audience: AUDIENCE }, id, MAINTENANT);
 
-  async function creerProduitPhyto(fermeId: string, nom: string, supprimeLe: string | null = null): Promise<string> {
+  async function creerProduitPhyto(fermeId: string | null, nom: string, supprimeLe: string | null = null): Promise<string> {
     const id = randomUUID();
     await base.pool.query(
       `INSERT INTO produit_phyto (id, ferme_id, nom_commercial, numero_amm, substance_active, delai_avant_recolte_jours, utilisable_en_bio, supprime_le) VALUES ($1, $2, $3, '9300417', 'cuivre', 3, true, $4)`,
@@ -85,6 +94,7 @@ decrireAvecBase('T195')('T195 : mouvements de produits écrits par les télépho
     produit = await creerProduitPhyto(ferme, 'Bouillie bordelaise');
     archive = await creerProduitPhyto(ferme, 'Ancien', '2027-03-09T08:00:00.000Z');
     produitVoisin = await creerProduitPhyto(autreFerme, 'Produit du voisin');
+    produitCommun = await creerProduitPhyto(null, 'Produit de la bibliothèque');
   }, 120_000);
 
   afterAll(async () => {
@@ -110,6 +120,7 @@ decrireAvecBase('T195')('T195 : mouvements de produits écrits par les télépho
     motif: 'achat',
     numero_lot: 'A12',
     note: null,
+    mouvement_annule_id: null,
     cree_le: '2027-03-10T05:00:00.000Z',
     ...autres,
   });
@@ -121,10 +132,10 @@ decrireAvecBase('T195')('T195 : mouvements de produits écrits par les télépho
   it('achat écrit avec son numéro de lot ; un équipier écrit aussi (perte, inventaire)', async () => {
     const [a, b, c] = [nouvelId(), nouvelId(), nouvelId()];
     expect(await lot([put(a, mouvement())])).toEqual({ refus: [] });
-    expect(await lot([put(b, mouvement({ motif: 'perte', quantite: -0.5 })), put(c, mouvement({ motif: 'inventaire', quantite: -0.000001, numero_lot: null }))], equipier.jeton)).toEqual({ refus: [] });
+    expect(await lot([put(b, mouvement({ motif: 'perte', quantite: -0.5 })), put(c, mouvement({ motif: 'inventaire', quantite: 0.000001, numero_lot: null }))], equipier.jeton)).toEqual({ refus: [] });
     const l = await lignes([a, b, c]);
     expect(l[0]).toMatchObject({ ferme_id: ferme, quantite: '5.000000', unite: 'L', motif: 'achat', numero_lot: 'A12' });
-    expect(l.map((x) => x.quantite)).toEqual(['5.000000', '-0.500000', '-0.000001']);
+    expect(l.map((x) => x.quantite)).toEqual(['5.000000', '-0.500000', '0.000001']);
   });
 
   it('produit archivé : un mouvement saisi hors ligne avant l’archivage est accepté', async () => {
@@ -185,6 +196,11 @@ decrireAvecBase('T195')('T195 : mouvements de produits écrits par les télépho
     ['quantité nulle', { quantite: 0 }],
     ['achat négatif', { quantite: -5 }],
     ['perte positive', { motif: 'perte' }],
+    ['inventaire négatif', { motif: 'inventaire', quantite: -1 }],
+    ['annulation sans cible', { motif: 'annulation', quantite: 0 }],
+    ['cible sur un achat', { mouvement_annule_id: '0192f0c1-1950-7000-8000-000000000999' }],
+    ['instant de création absent', { cree_le: null }],
+    ['instant de création illisible', { cree_le: 'hier' }],
     ['motif inconnu', { motif: 'recolte' }],
     ['unité inconnue', { unite: 'mL' }],
     ['quantité en texte', { quantite: '5' }],
@@ -198,6 +214,62 @@ decrireAvecBase('T195')('T195 : mouvements de produits écrits par les télépho
     const id = nouvelId();
     expect((await lot([put(id, mouvement(autres))])).refus).toEqual([{ table: TABLE, id, motif: 'ecriture_invalide' }]);
     expect(await lignes([id])).toEqual([]);
+  });
+
+  const creeLeDe = async (id: string): Promise<string | undefined> =>
+    (await base.pool.query<{ t: Date }>(`SELECT cree_le AS t FROM ${TABLE} WHERE id = $1`, [id])).rows[0]?.t.toISOString();
+  const annule = (cible: string, autres: Record<string, unknown> = {}) => mouvement({ motif: 'annulation', quantite: 0, numero_lot: null, mouvement_annule_id: cible, ...autres });
+
+  it('cree_le du téléphone gardé tel quel, même en retard ou en avance sur le serveur ; le changer est refusé', async () => {
+    for (const instant of ['2027-03-01T05:00:00.123Z', '2027-03-14T23:00:00.000Z']) {
+      const id = nouvelId();
+      expect(await lot([put(id, mouvement({ cree_le: instant }))])).toEqual({ refus: [] });
+      expect(await creeLeDe(id)).toBe(instant);
+      expect(await motifs([put(id, mouvement({ cree_le: '2027-03-10T05:59:00.000Z' }))])).toEqual(['ajout_seul']);
+    }
+  });
+
+  it('inventaire à zéro : accepté', async () => {
+    const id = nouvelId();
+    expect(await lot([put(id, mouvement({ motif: 'inventaire', quantite: 0 }))])).toEqual({ refus: [] });
+    expect((await lignes([id]))[0]?.quantite).toBe('0.000000');
+  });
+
+  it('annulation : dans le même lot que sa cible ; une seconde, d’un autre téléphone, acceptée ; rejeu sans doublon', async () => {
+    const [cible, x, y] = [nouvelId(), nouvelId(), nouvelId()];
+    expect(await lot([put(cible, mouvement()), put(x, annule(cible))])).toEqual({ refus: [] });
+    expect(await lot([put(y, annule(cible))], equipier.jeton)).toEqual({ refus: [] });
+    expect(await lot([put(cible, mouvement()), put(x, annule(cible))])).toEqual({ refus: [] });
+    expect(await lignes([cible, x, y])).toHaveLength(3);
+    // Une annulation ne s'annule pas.
+    const z = nouvelId();
+    expect(await motifs([put(z, annule(x))])).toEqual(['ecriture_invalide']);
+    expect(await lignes([z])).toEqual([]);
+  });
+
+  it('annulation d’une cible inconnue, d’une autre ferme ou d’un autre produit : ecriture_invalide, rien d’écrit', async () => {
+    const chezLeVoisin = nouvelId();
+    expect(await lot([put(chezLeVoisin, mouvement({ ferme_id: autreFerme, produit_phyto_id: produitVoisin }))], voisin.jeton)).toEqual({ refus: [] });
+    const autreProduit = nouvelId();
+    expect(await lot([put(autreProduit, mouvement({ produit_phyto_id: archive }))])).toEqual({ refus: [] });
+    for (const cible of [nouvelId(), chezLeVoisin, autreProduit]) {
+      const id = nouvelId();
+      expect((await lot([put(id, annule(cible))])).refus).toEqual([{ table: TABLE, id, motif: 'ecriture_invalide' }]);
+      expect(await lignes([id])).toEqual([]);
+    }
+  });
+
+  it('produit de la bibliothèque commune : refusé', async () => {
+    const id = nouvelId();
+    expect((await lot([put(id, mouvement({ produit_phyto_id: produitCommun }))])).refus).toEqual([{ table: TABLE, id, motif: 'ecriture_invalide' }]);
+    expect(await lignes([id])).toEqual([]);
+  });
+
+  it('autre unité qu’un mouvement déjà en base (autre téléphone hors ligne) : gardée, rien de perdu', async () => {
+    const [a, b] = [nouvelId(), nouvelId()];
+    expect(await lot([put(a, mouvement())])).toEqual({ refus: [] });
+    expect(await lot([put(b, mouvement({ unite: 'kg' }))], equipier.jeton)).toEqual({ refus: [] });
+    expect(await lignes([a, b])).toHaveLength(2);
   });
 
   it('tout ou rien : un mouvement faux dans le lot, aucun n’est écrit', async () => {

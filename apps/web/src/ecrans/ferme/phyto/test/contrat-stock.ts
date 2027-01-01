@@ -18,23 +18,27 @@
  *   « Unité » (valeurs 'L', 'kg' ; obligatoire au premier mouvement), « Date » (aujourd'hui),
  *   « N° de lot » (facultatif), « Enregistrer ». Refus : role="alert", rien d'écrit.
  * - « Compter <nom> » : dialogue « Compter <nom> », champ « Quantité comptée », « Enregistrer » :
- *   écrit UN mouvement 'inventaire' de l'écart (rien si pas d'écart).
+ *   écrit UN mouvement 'inventaire' portant la quantité COMPTÉE (0 permis).
  * - « Historique <nom> » : dialogue « Historique <nom> », une ligne
  *   [data-testid="mouvement-produit"][data-mouvement=<id>] par mouvement (date JJ/MM, quantité,
- *   motif, n° de lot), avec un bouton « Annuler … » : en UN tap, écrit le mouvement contraire
- *   (motif 'inventaire', quantité opposée, même unité) ; les deux restent. Jamais UPDATE ni DELETE.
+ *   motif, n° de lot), avec un bouton « Annuler … » : en UN tap, écrit une ligne 'annulation'
+ *   (quantité 0, mouvement_annule_id, même unité) ; les deux restent. Pas de bouton sur une
+ *   annulation ni sur un mouvement déjà annulé. Jamais UPDATE ni DELETE.
+ * - L'unité du premier mouvement est imposée : l'autre unité n'est jamais écrite.
+ * - `cree_le` = `maintenant()` : l'ordre du calcul en dépend.
  * - Chaque geste = UNE transaction ; ligne acceptée par `validerMouvementProduitPhyto`.
  *
  * ## Saisie d'un traitement (`SaisieTraitement`)
  *
  * - Ferme sans mouvement : rien ne change.
- * - Avec du stock, liste « Produit » : d'abord les produits en stock (reste > 0) ET autorisés sur
- *   la culture (usage e-phy, ou hors e-phy), puis les autres ; ceux sans stock portent
- *   « à acheter » dans leur option. Les valeurs des options restent les ids des produits.
+ * - Avec du stock, liste « Produit », trois groupes dans l'ordre : en stock (reste > 0) et
+ *   autorisé sur la culture (usage e-phy, ou hors e-phy) ; en stock sans usage trouvé pour elle
+ *   (« sans usage » écrit dans l'option) ; les autres, « à acheter ». Les valeurs des options
+ *   restent les ids des produits.
  * - Produit suivi choisi, dose et surface saisies : [data-testid="stock-apres"] « Reste après
  *   traitement : 4,52 L » ; quantité non calculable : le même élément dit « non décompté ».
  * - Reste après < 0 : [data-testid="stock-insuffisant"] « Pas assez en stock … », jamais bloquant.
- * - Produit retiré d'e-phy : [data-testid="avertissement-retrait"] « … retiré le JJ/MM/AAAA … ».
+ * - Produit retiré d'e-phy (avec ou sans stock) : [data-testid="avertissement-retrait"] « … retiré le JJ/MM/AAAA … ».
  * - Enregistrer n'écrit AUCUN mouvement : la consommation se calcule.
  */
 export {};

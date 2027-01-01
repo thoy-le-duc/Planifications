@@ -24,8 +24,13 @@ const mouvement = (quantite: number, autres: Partial<MouvementPhytoLu> = {}): Mo
   quantite,
   unite: 'L',
   motif: quantite > 0 ? 'achat' : 'perte',
+  creeLe: `${autres.date ?? '2027-03-01'}T08:00:00.000Z`,
+  mouvementAnnuleId: null,
   ...autres,
 });
+const inventaire = (compte: number, date: string, autres: Partial<MouvementPhytoLu> = {}) => mouvement(compte, { motif: 'inventaire', date, ...autres });
+const annulation = (de: MouvementPhytoLu, autres: Partial<MouvementPhytoLu> = {}) =>
+  mouvement(0, { motif: 'annulation', produitPhytoId: de.produitPhytoId, unite: de.unite, date: '2027-03-30', mouvementAnnuleId: de.id, ...autres });
 const traitement = (autres: Partial<TraitementStock> = {}): TraitementStock => ({
   id: id(n++),
   horodatage: '2027-03-10T07:00:00.000Z',
@@ -54,19 +59,106 @@ const reste = (m: readonly MouvementPhytoLu[], t: readonly TraitementStock[] = [
 describe('T195 : reste = mouvements − consommation calculée', () => {
   it('exemple du ticket : achat de 5 L, puis 16 L/ha sur 300 m² → 4,52 L', () => {
     const s = stock([mouvement(5)], [traitement()]).get(BOUILLIE);
-    expect(s).toMatchObject({ unite: 'L', reste: 4_520_000, nonComptes: [] });
+    expect(s).toMatchObject({ unite: 'L', reste: 4_520_000, nonComptes: [], mouvementsNonComptes: [] });
     expect(f('formaterStockPhyto')(4_520_000, 'L')).toBe('4,52 L');
   });
 
-  it('achat, perte, inventaire : somme des mouvements', () => {
-    expect(reste([mouvement(5), mouvement(-1.5), mouvement(0.25, { motif: 'inventaire' }), mouvement(-0.5, { motif: 'inventaire' })])).toBe(3_250_000);
+  it('achats et pertes s’additionnent ; un inventaire garde ce qui est compté et le calcul repart de lui', () => {
+    expect(reste([mouvement(5), mouvement(-1.5)])).toBe(3_500_000);
+    expect(reste([mouvement(5), mouvement(-1.5), inventaire(2, '2027-03-05')])).toBe(2_000_000);
+    expect(reste([mouvement(5), inventaire(2, '2027-03-05'), mouvement(1, { date: '2027-03-08' }), mouvement(-0.25, { date: '2027-03-09' })], [traitement()])).toBe(2_270_000);
+    expect(reste([mouvement(5), inventaire(0, '2027-03-05')])).toBe(0);
+    expect(reste([inventaire(4, '2027-03-05')], [traitement()])).toBe(3_520_000);
   });
 
-  it('traitement avant le premier mouvement : ignoré ; le jour même et après : décompté', () => {
+  it('achat ou traitement daté d’avant l’inventaire, noté après : déjà dans ce qui a été compté', () => {
+    const tardif = { creeLe: '2027-03-20T08:00:00.000Z' };
+    expect(reste([inventaire(4, '2027-03-15'), mouvement(5, { date: '2027-03-10', ...tardif })], [traitement({ horodatage: '2027-03-20T09:00:00.000Z' })])).toBe(4_000_000);
+  });
+
+  it('traitement avant le premier mouvement : ignoré ; le même jour, seulement s’il est saisi après', () => {
     const achat = mouvement(5, { date: '2027-03-10' });
-    expect(reste([achat], [traitement({ date: '2027-03-09' })])).toBe(5_000_000);
-    expect(reste([achat], [traitement({ date: '2027-03-10' })])).toBe(4_520_000);
+    expect(reste([achat], [traitement({ date: '2027-03-09', horodatage: '2027-03-12T07:00:00.000Z' })])).toBe(5_000_000);
+    expect(reste([achat], [traitement({ horodatage: '2027-03-10T07:59:00.000Z' })])).toBe(5_000_000);
+    expect(reste([achat], [traitement({ horodatage: '2027-03-10T08:01:00.000Z' })])).toBe(4_520_000);
     expect(reste([achat], [traitement({ date: '2027-04-02' })])).toBe(4_520_000);
+  });
+
+  it('inventaire et traitement le même jour : selon l’ordre de saisie, quel que soit le format de l’instant', () => {
+    const compte = inventaire(4, '2027-03-10', { creeLe: '2027-03-10T08:00:00.000Z' });
+    // Saisi avant l'inventaire : déjà parti du bidon.
+    expect(reste([mouvement(5), compte], [traitement({ horodatage: '2027-03-10T07:00:00.000Z' })])).toBe(4_000_000);
+    expect(reste([mouvement(5), compte], [traitement({ horodatage: '2027-03-10T09:00:00.000Z' })])).toBe(3_520_000);
+    // 08:30+01:00 = 07:30 UTC : avant, bien que le texte soit plus grand ; espace au lieu de T : après.
+    expect(reste([compte], [traitement({ horodatage: '2027-03-10T08:30:00.000+01:00' })])).toBe(4_000_000);
+    expect(reste([compte], [traitement({ horodatage: '2027-03-10 08:30:00.000000Z' })])).toBe(3_520_000);
+  });
+
+  it('un achat du jour de l’inventaire : compté dedans s’il est saisi avant, ajouté s’il est saisi après', () => {
+    const compte = inventaire(4, '2027-03-10', { creeLe: '2027-03-10T08:00:00.000Z' });
+    expect(reste([compte, mouvement(1, { date: '2027-03-10', creeLe: '2027-03-10T07:00:00.000Z' })])).toBe(4_000_000);
+    expect(reste([compte, mouvement(1, { date: '2027-03-10', creeLe: '2027-03-10T09:00:00.000Z' })])).toBe(5_000_000);
+  });
+
+  it('plusieurs inventaires : le plus récent (date, puis instant, puis identifiant), jamais leur somme, dans tout ordre d’arrivée', () => {
+    const a = inventaire(3, '2027-03-10', { creeLe: '2027-03-10T08:00:00.000Z' });
+    const b = inventaire(2, '2027-03-10', { creeLe: '2027-03-10T08:05:00.000Z' });
+    expect(reste([mouvement(5), a, b])).toBe(2_000_000);
+    expect(reste([b, a, mouvement(5)])).toBe(2_000_000);
+    const c = inventaire(7, '2027-03-10', { id: id(0xf01), creeLe: '2027-03-10T08:05:00.000Z' });
+    const d = inventaire(9, '2027-03-10', { id: id(0xf02), creeLe: '2027-03-10T08:05:00.000Z' });
+    expect(reste([c, d])).toBe(9_000_000);
+    expect(reste([d, c])).toBe(9_000_000);
+  });
+
+  it('horloges de téléphone décalées : la date d’abord, le même résultat dans tout ordre', () => {
+    // Un téléphone en avance d'un an compte le 5 ; un autre, en retard, compte le 10 et traite le 12.
+    const avance = inventaire(3, '2027-03-05', { creeLe: '2028-03-05T08:00:00.000Z' });
+    const retard = inventaire(6, '2027-03-10', { creeLe: '2026-03-10T08:00:00.000Z' });
+    const t = traitement({ date: '2027-03-12', horodatage: '2026-03-12T07:00:00.000Z' });
+    expect(reste([avance, retard], [t])).toBe(5_520_000);
+    expect(reste([retard, avance], [t])).toBe(5_520_000);
+  });
+
+  it('inventaire annulé : le calcul repart du précédent, sinon des mouvements', () => {
+    const premier = inventaire(4, '2027-03-05');
+    const second = inventaire(1, '2027-03-08');
+    expect(reste([mouvement(5), premier, second, annulation(second)])).toBe(4_000_000);
+    expect(reste([mouvement(5), premier, second, annulation(second), annulation(premier)])).toBe(5_000_000);
+  });
+
+  it('achat annulé ; tout annulé : plus de stock ; premier mouvement annulé : le départ passe au suivant', () => {
+    const a = mouvement(5);
+    const b = mouvement(2, { date: '2027-03-15' });
+    expect(reste([a, b, annulation(b)])).toBe(5_000_000);
+    expect(stock([a, annulation(a)], [traitement()]).size).toBe(0);
+    expect(reste([a, b, annulation(a)], [traitement()])).toBe(2_000_000);
+  });
+
+  it('double annulation : comme une seule ; annulation d’une annulation : sans effet', () => {
+    const a = mouvement(5);
+    const b = mouvement(2);
+    const x = annulation(b);
+    expect(reste([a, b, x, annulation(b)])).toBe(5_000_000);
+    expect(reste([a, b, x, annulation(x)])).toBe(5_000_000);
+  });
+
+  it('annulation qui désigne un mouvement d’un autre produit ou inconnu (autre ferme) : sans effet', () => {
+    const a = mouvement(5);
+    const autre = mouvement(2, { produitPhytoId: SOUFRE });
+    const s = stock([a, autre, annulation(autre, { produitPhytoId: BOUILLIE }), annulation(mouvement(9))]);
+    expect(s.get(BOUILLIE)?.reste).toBe(5_000_000);
+    expect(s.get(SOUFRE)?.reste).toBe(2_000_000);
+  });
+
+  it('unité : celle du premier mouvement non annulé ; l’autre unité n’est pas comptée, et c’est dit', () => {
+    const litres = mouvement(5);
+    const kilos = mouvement(3, { unite: 'kg', date: '2027-03-02' });
+    expect(stock([kilos, litres]).get(BOUILLIE)).toMatchObject({ unite: 'L', reste: 5_000_000, mouvementsNonComptes: [kilos.id] });
+    expect(stock([litres, kilos, annulation(litres)]).get(BOUILLIE)).toMatchObject({ unite: 'kg', reste: 3_000_000_000, mouvementsNonComptes: [] });
+    // Un inventaire dans l'autre unité ne remet pas le stock à sa valeur.
+    const faux = inventaire(9, '2027-03-09', { unite: 'kg' });
+    expect(stock([litres, faux]).get(BOUILLIE)).toMatchObject({ reste: 5_000_000, mouvementsNonComptes: [faux.id] });
   });
 
   it('le premier mouvement est le plus ancien par sa date, pas par l’ordre reçu', () => {
@@ -78,6 +170,21 @@ describe('T195 : reste = mouvements − consommation calculée', () => {
     expect(s.get(SOUFRE)).toBeUndefined();
     expect(s.get(BOUILLIE)?.reste).toBe(5_000_000);
     expect(stock([], [traitement()]).size).toBe(0);
+  });
+
+  it('traitement d’origine avant l’inventaire, corrigé après : garde l’instant d’origine, pas déduit', () => {
+    const t = traitement({ horodatage: '2027-03-10T07:00:00.000Z' });
+    const c = remplacement(t, 'correction', { horodatage: '2027-03-10T12:00:00.000Z', surfaceTraiteeM2: 600 });
+    const compte = inventaire(4, '2027-03-10', { creeLe: '2027-03-10T08:00:00.000Z' });
+    expect(reste([mouvement(5), compte], [t, c])).toBe(4_000_000);
+    expect(reste([mouvement(5), compte], [c, t])).toBe(4_000_000);
+    // Redaté après l'inventaire : il est déduit.
+    expect(reste([mouvement(5), compte], [t, remplacement(t, 'correction', { date: '2027-03-11' })])).toBe(3_520_000);
+  });
+
+  it('non compté avant le dernier inventaire : réglé par lui, plus signalé', () => {
+    const t = traitement({ surfaceTraiteeM2: 0 });
+    expect(stock([mouvement(5), inventaire(4, '2027-03-20')], [t]).get(BOUILLIE)?.nonComptes).toEqual([]);
   });
 
   it('traitement annulé : rendu au stock', () => {
@@ -154,20 +261,6 @@ describe('T195 : reste = mouvements − consommation calculée', () => {
   });
 });
 
-describe('T195 : inventaire', () => {
-  it('écrit l’écart entre ce qui est compté et ce qui est affiché', () => {
-    expect(f('quantiteInventaire')(4_520_000, 4)).toBe(-0.52);
-    expect(f('quantiteInventaire')(4_520_000, 5)).toBe(0.48);
-    expect(f('quantiteInventaire')(-280_000, 1)).toBe(1.28);
-    expect(f('quantiteInventaire')(1_000_000, 0)).toBe(-1);
-  });
-
-  it('compté = affiché : rien à écrire', () => {
-    expect(f('quantiteInventaire')(4_520_000, 4.52)).toBeNull();
-    expect(f('quantiteInventaire')(0, 0)).toBeNull();
-  });
-});
-
 describe('T195 : règles d’une ligne mouvement_produit_phyto', () => {
   const ligne = (autres: Record<string, unknown> = {}): Record<string, unknown> => ({
     id: id(0x900),
@@ -179,6 +272,7 @@ describe('T195 : règles d’une ligne mouvement_produit_phyto', () => {
     motif: 'achat',
     numero_lot: 'L2027-03',
     note: null,
+    mouvement_annule_id: null,
     cree_le: '2027-03-01T08:00:00.000Z',
     ...autres,
   });
@@ -187,8 +281,9 @@ describe('T195 : règles d’une ligne mouvement_produit_phyto', () => {
   it.each([
     ['achat', {}],
     ['perte négative', { motif: 'perte', quantite: -0.25 }],
-    ['inventaire en moins', { motif: 'inventaire', quantite: -1 }],
-    ['inventaire en plus, en kg, sans lot', { motif: 'inventaire', quantite: 1, unite: 'kg', numero_lot: null }],
+    ['inventaire à zéro', { motif: 'inventaire', quantite: 0 }],
+    ['inventaire en kg, sans lot', { motif: 'inventaire', quantite: 1, unite: 'kg', numero_lot: null }],
+    ['annulation désignée', { motif: 'annulation', quantite: 0, mouvement_annule_id: id(0x902) }],
     ['un microlitre', { quantite: 0.000001 }],
   ])('%s : acceptée', (_cas, autres) => {
     expect(valide(ligne(autres))).toBe(true);
@@ -198,6 +293,13 @@ describe('T195 : règles d’une ligne mouvement_produit_phyto', () => {
     ['quantité nulle', { quantite: 0 }],
     ['achat négatif', { quantite: -5 }],
     ['perte positive', { motif: 'perte' }],
+    ['inventaire négatif', { motif: 'inventaire', quantite: -1 }],
+    ['annulation sans cible', { motif: 'annulation', quantite: 0 }],
+    ['annulation avec une quantité', { motif: 'annulation', quantite: 5, mouvement_annule_id: id(0x902) }],
+    ['annulation d’elle-même', { motif: 'annulation', quantite: 0, mouvement_annule_id: id(0x900) }],
+    ['cible sur un achat', { mouvement_annule_id: id(0x902) }],
+    ['instant de création absent', { cree_le: null }],
+    ['instant de création illisible', { cree_le: 'hier' }],
     ['motif inconnu', { motif: 'recolte' }],
     ['unité inconnue', { unite: 'mL' }],
     ['quantité en texte', { quantite: '5' }],

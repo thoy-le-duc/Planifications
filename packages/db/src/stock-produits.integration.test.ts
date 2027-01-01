@@ -6,11 +6,13 @@
  *
  *   mouvement_produit_phyto   id uuid, ferme_id (NOT NULL, vers ferme), produit_phyto_id (NOT NULL,
  *                             vers produit_phyto), date (date NOT NULL), quantite numeric(12,6)
- *                             NOT NULL non nulle, unite ('L' | 'kg'), motif ('achat' | 'perte' |
- *                             'inventaire' ; achat > 0, perte < 0), numero_lot et note (text
- *                             facultatifs), cree_le. Ni modifie_le ni supprime_le : AJOUT SEUL
- *                             (comme mouvement_stock : UPDATE, DELETE, TRUNCATE refusés).
- *                             Publiée (powersync), un flux « ferme » dans sync-config.yaml.
+ *                             NOT NULL, unite ('L' | 'kg'), motif ('achat' > 0, 'perte' < 0,
+ *                             'inventaire' >= 0, 'annulation' = 0), mouvement_annule_id (vers la
+ *                             même table, si et seulement si 'annulation' ; pas unique : deux
+ *                             téléphones peuvent annuler le même), numero_lot et note (text
+ *                             facultatifs), cree_le (NOT NULL, instant du téléphone). AJOUT SEUL
+ *                             (UPDATE, DELETE, TRUNCATE refusés). Publiée (powersync), un flux
+ *                             « ferme » dans sync-config.yaml.
  *
  * La migration n'ajoute que cette table : aucune table existante modifiée. Rejouable.
  */
@@ -24,7 +26,7 @@ import * as db from './index.ts';
 const URL_BASE = process.env.DATABASE_URL ?? '';
 const decrireAvecBase = URL_BASE === '' ? describe.skip : describe;
 const DOSSIER = new URL('../migrations/', import.meta.url);
-const COLONNES = ['id', 'ferme_id', 'produit_phyto_id', 'date', 'quantite', 'unite', 'motif', 'numero_lot', 'note', 'cree_le'];
+const COLONNES = ['id', 'ferme_id', 'produit_phyto_id', 'date', 'quantite', 'unite', 'motif', 'mouvement_annule_id', 'numero_lot', 'note', 'cree_le'];
 
 const textes = (): string[] =>
   (JSON.parse(readFileSync(new URL('meta/_journal.json', DOSSIER), 'utf8')) as { entries: { tag: string }[] }).entries.map((e) =>
@@ -39,7 +41,7 @@ describe('T195 : schéma, migration et règles de synchro', () => {
       .find((x) => x.name === 'mouvement_produit_phyto');
     expect(t, 'table mouvement_produit_phyto').toBeDefined();
     expect(t?.columns.map((c) => c.name).sort()).toEqual([...COLONNES].sort());
-    for (const nom of ['ferme_id', 'produit_phyto_id', 'date', 'quantite', 'unite', 'motif']) {
+    for (const nom of ['ferme_id', 'produit_phyto_id', 'date', 'quantite', 'unite', 'motif', 'cree_le']) {
       expect(t?.columns.find((c) => c.name === nom)?.notNull, nom).toBe(true);
     }
   });
@@ -113,14 +115,16 @@ decrireAvecBase('T195 : mouvements de produits (PostgreSQL)', { timeout: 120_000
   it.each([
     ['achat', {}],
     ['perte', { motif: 'perte', quantite: -0.5 }],
-    ['inventaire en moins', { motif: 'inventaire', quantite: -0.5 }],
-    ['inventaire en plus, en kg, avec lot et note', { motif: 'inventaire', quantite: 0.5, unite: 'kg', numero_lot: 'A1', note: 'recompté' }],
+    ['inventaire à zéro', { motif: 'inventaire', quantite: 0 }],
+    ['inventaire, en kg, avec lot et note', { motif: 'inventaire', quantite: 0.5, unite: 'kg', numero_lot: 'A1', note: 'recompté' }],
   ])('%s : acceptée', async (_cas, autres) => {
     expect(await codeDe(inserer(autres))).toBe('acceptée');
   });
 
   it.each([
-    ['quantité nulle', { quantite: 0, motif: 'inventaire' }],
+    ['achat nul', { quantite: 0 }],
+    ['inventaire négatif', { motif: 'inventaire', quantite: -1 }],
+    ['annulation sans cible', { motif: 'annulation', quantite: 0 }],
     ['achat négatif', { quantite: -5 }],
     ['perte positive', { motif: 'perte' }],
     ['motif inconnu', { motif: 'recolte' }],
@@ -136,6 +140,24 @@ decrireAvecBase('T195 : mouvements de produits (PostgreSQL)', { timeout: 120_000
     ['ferme inexistante', { ferme_id: randomUUID() }, '23503'],
   ])('%s : refusée', async (_cas, autres, code) => {
     expect(await codeDe(inserer(autres))).toBe(code);
+  });
+
+  it('annulation : désigne un mouvement, deux fois s’il le faut ; quantité ou cible de travers refusées', async () => {
+    const cible = randomUUID();
+    await inserer({ id: cible });
+    const annule = { motif: 'annulation', quantite: 0, mouvement_annule_id: cible };
+    expect(await codeDe(inserer(annule))).toBe('acceptée');
+    expect(await codeDe(inserer(annule))).toBe('acceptée');
+    expect(await codeDe(inserer({ ...annule, quantite: 5 }))).toBe('23514');
+    expect(await codeDe(inserer({ mouvement_annule_id: cible }))).toBe('23514');
+    expect(await codeDe(inserer({ ...annule, mouvement_annule_id: randomUUID() }))).toBe('23503');
+  });
+
+  it('cree_le donné : gardé tel quel', async () => {
+    const id = randomUUID();
+    await inserer({ id, cree_le: '2026-03-01T07:12:34.567Z' });
+    const r = await c.query<{ t: Date }>(`SELECT cree_le AS t FROM mouvement_produit_phyto WHERE id = $1`, [id]);
+    expect(r.rows[0]?.t.toISOString()).toBe('2026-03-01T07:12:34.567Z');
   });
 
   it('ajout seul : ni modification, ni suppression, ni vidage', async () => {

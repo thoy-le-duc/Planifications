@@ -130,14 +130,20 @@ describe('T195 : ferme sans stock', () => {
 });
 
 describe('T195 : le stock à la saisie d’un traitement', () => {
-  it('en stock et autorisé sur la tomate d’abord ; les autres après, sans stock « à acheter »', async () => {
+  it('trois groupes : en stock et autorisé ; en stock sans usage pour la tomate, dit ; à acheter', async () => {
     await achat(VERTIMEC, 5);
     await achat(FRAISIOR, 5);
     const d = await ouvrir();
     await attendre(() => options(d)[0]?.value === VERTIMEC, `Vertimec d’abord (vu : ${options(d).map((o) => o.textContent).join(' | ')})`);
     expect(options(d)).toHaveLength(4);
     const de = (v: string) => options(d).find((o) => o.value === v)?.textContent ?? '';
+    expect(options(d)[1]?.value).toBe(FRAISIOR);
+    // « Dit en toutes lettres » : dans l'option ou dans l'intitulé de son groupe.
+    const groupe = options(d)[1]?.parentElement;
+    expect(`${groupe instanceof HTMLOptGroupElement ? groupe.label : ''} ${de(FRAISIOR)}`).toMatch(/sans usage/i);
+    expect(de(FRAISIOR)).not.toContain('à acheter');
     expect(de(VERTIMEC)).not.toContain('à acheter');
+    expect(de(VERTIMEC)).not.toMatch(/sans usage/i);
     expect(de(ACCORD)).toContain('à acheter');
     expect(de(MAISON)).toContain('à acheter');
   });
@@ -194,13 +200,20 @@ describe('T195 : le stock à la saisie d’un traitement', () => {
     expect(element('stock-apres')).not.toMatch(/4,52/);
   });
 
-  it('produit dont l’autorisation est retirée : signalé avec sa date', async () => {
+  const ajouterRetire = async (): Promise<void> => {
     const h = '2026-01-01T08:00:00.000Z';
     await base.execute(
       `INSERT INTO produit_phyto (id, ferme_id, nom_commercial, numero_amm, substance_active, delai_avant_recolte_jours, utilisable_en_bio, dose_maximale, cree_le, modifie_le, supprime_le) VALUES (?, ?, 'Retiré', '2060105', 'x', 3, 0, NULL, ?, ?, NULL)`,
       [RETIRE, FERME, h, h],
     );
-    await achat(RETIRE, 5);
+  };
+
+  it.each([
+    ['avec du stock', true],
+    ['sans aucun stock dans la ferme', false],
+  ])('produit dont l’autorisation est retirée (%s) : signalé avec sa date', async (_cas, avecStock) => {
+    await ajouterRetire();
+    if (avecStock) await achat(RETIRE, 5);
     const d = await ouvrir();
     await remplir(liste('Produit', d), RETIRE);
     await voit('avertissement-retrait', /retiré le 15\/06\/2026/);

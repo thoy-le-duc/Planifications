@@ -79,6 +79,8 @@ interface Mouvement {
   readonly unite: string;
   readonly motif: string;
   readonly numero_lot: string | null;
+  readonly mouvement_annule_id: string | null;
+  readonly cree_le: string;
 }
 
 function exigerTable(): void {
@@ -193,7 +195,7 @@ describe('T195 : stock de produits dans la ferme', () => {
     await voitReste('5 L');
   });
 
-  it('compter : écrit l’écart d’inventaire, le reste devient ce qui est compté', async () => {
+  it('compter : garde la quantité comptée, le reste repart d’elle', async () => {
     await mouvement(5);
     await traitement();
     await ouvrir();
@@ -208,10 +210,22 @@ describe('T195 : stock de produits dans la ferme', () => {
     expect(mouvements()).toHaveLength(2);
     const ecrit = mouvements().find((x) => x.motif === 'inventaire');
     valide(ecrit);
-    expect(ecrit).toMatchObject({ quantite: -0.52, unite: 'L', date: AUJOURDHUI });
+    expect(ecrit).toMatchObject({ quantite: 4, unite: 'L', date: AUJOURDHUI, cree_le: '2026-09-30T08:00:00.000Z', mouvement_annule_id: null });
   });
 
-  it('historique et annulation : un tap écrit le mouvement contraire, les deux restent', async () => {
+  it('compter zéro : permis, « Reste 0 L »', async () => {
+    await mouvement(5);
+    await ouvrir();
+    await voitReste('5 L');
+    await toucher(bouton('Compter Bouillie bordelaise'));
+    const d = dialogueOuEchec('Compter Bouillie bordelaise');
+    await remplir(champ('Quantité comptée', d), '0');
+    await toucher(bouton('Enregistrer', d));
+    await voitReste('0 L');
+    valide(mouvements().find((x) => x.motif === 'inventaire'));
+  });
+
+  it('historique et annulation : un tap écrit une annulation désignée, les deux restent, pas d’annulation d’annulation', async () => {
     const achat = await mouvement(5);
     await mouvement(2, 'achat', '2026-09-10');
     await ouvrir();
@@ -226,12 +240,31 @@ describe('T195 : stock de produits dans la ferme', () => {
     await toucher(bouton(/^Annuler/, ligne));
     await attendre(() => lignesHistorique().length === 3, 'les trois mouvements');
     expect(transactions).toBe(1);
-    const contraire = mouvements().find((x) => x.quantite === -5);
-    valide(contraire);
-    expect(contraire).toMatchObject({ produit_phyto_id: BOUILLIE, unite: 'L', motif: 'inventaire' });
+    const ecrite = mouvements().find((x) => x.motif === 'annulation');
+    valide(ecrite);
+    expect(ecrite).toMatchObject({ produit_phyto_id: BOUILLIE, unite: 'L', quantite: 0, mouvement_annule_id: achat });
     expect(mouvements()).toHaveLength(3);
     await voitReste('2 L');
+    for (const l of lignesHistorique().filter((x) => x.dataset.mouvement === achat || x.dataset.mouvement === ecrite?.id)) {
+      expect(aBouton(/^Annuler/, l), texte(l)).toBe(false);
+    }
     expect(base.ecritures.filter((s) => /^\s*(UPDATE|DELETE|REPLACE)\b/i.test(s) && s.includes('mouvement_produit_phyto'))).toEqual([]);
+  });
+
+  it('unité fixée par le premier mouvement : l’autre n’est pas écrite à la saisie', async () => {
+    await mouvement(5);
+    await ouvrir();
+    await voitReste('5 L');
+    await toucher(bouton('Acheter Bouillie bordelaise'));
+    const d = dialogueOuEchec('Acheter Bouillie bordelaise');
+    await remplir(champ('Quantité', d), '2');
+    const unite = d.querySelector('select');
+    const kilos = unite !== null && !unite.disabled && [...unite.options].some((o) => o.value === 'kg' && !o.disabled);
+    if (kilos) await remplir(unite, 'kg');
+    await toucher(bouton('Enregistrer', d));
+    if (kilos) await attendre(() => d.querySelector('[role="alert"]') !== null, 'refus de l’autre unité');
+    else await voitReste('7 L');
+    expect(mouvements().map((x) => x.unite)).not.toContain('kg');
   });
 
   it('reste négatif dit tel quel ; traitements non calculables comptés à part', async () => {
