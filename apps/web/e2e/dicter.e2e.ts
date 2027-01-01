@@ -58,15 +58,15 @@ test('dicter, valider, voir dans Planches, annuler', async ({ page }) => {
   await onglet(page, 'Dicter').click();
   await expect(page.getByTestId('accord-dictee')).toContainText('DeepSeek');
   await page.getByRole('button', { name: 'J’accepte' }).click();
-  await page.getByRole('textbox', { name: 'Votre phrase' }).fill('En Tunnel 2, planche 1, batavia grenobloise');
+  await page.getByRole('textbox', { name: 'Votre phrase' }).fill('En Tunnel 2, planche 1, planté batavia grenobloise');
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await expect(page.getByTestId('ligne-dictee')).toContainText('Batavia Grenobloise');
-  expect(corps).toEqual([{ texte: 'En Tunnel 2, planche 1, batavia grenobloise', aujourdhui: '2027-04-05', gestes: ['arracher', 'questions', 'saisies', 'terrain'] }]);
+  expect(corps).toEqual([{ texte: 'En Tunnel 2, planche 1, planté batavia grenobloise', aujourdhui: '2027-04-05', gestes: ['arracher', 'questions', 'saisies', 'terrain'] }]);
 
   await voirPlanches2027(page);
   await expect(barres(page), 'rien avant « Valider »').toHaveCount(0);
   await onglet(page, 'Dicter').click();
-  await page.getByRole('textbox', { name: 'Votre phrase' }).fill('En Tunnel 2, planche 1, batavia grenobloise');
+  await page.getByRole('textbox', { name: 'Votre phrase' }).fill('En Tunnel 2, planche 1, planté batavia grenobloise');
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await page.getByRole('button', { name: 'Valider' }).click();
   await expect(page.getByTestId('bandeau-dictee')).toBeVisible();
@@ -75,7 +75,7 @@ test('dicter, valider, voir dans Planches, annuler', async ({ page }) => {
   await expect(barres(page)).toContainText('Batavia');
 
   await onglet(page, 'Dicter').click();
-  await page.getByRole('textbox', { name: 'Votre phrase' }).fill('En Tunnel 2, planche 1, batavia grenobloise');
+  await page.getByRole('textbox', { name: 'Votre phrase' }).fill('En Tunnel 2, planche 1, planté batavia grenobloise');
   await page.getByRole('button', { name: 'Envoyer' }).click();
   // Déjà plantée : rien à écrire de nouveau.
   await expect(page.getByTestId('ligne-dictee')).toHaveAttribute('data-alertes', /deja_fait/);
@@ -101,7 +101,7 @@ test('annuler après validation : la série disparaît de Planches', async ({ pa
   await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: 60_000 });
   await onglet(page, 'Dicter').click();
   await page.getByRole('button', { name: 'J’accepte' }).click();
-  await page.getByRole('textbox', { name: 'Votre phrase' }).fill('batavia planche 1');
+  await page.getByRole('textbox', { name: 'Votre phrase' }).fill('planté de la batavia planche 1 du tunnel 2');
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await page.getByRole('button', { name: 'Valider' }).click();
   await page.getByTestId('bandeau-dictee').getByRole('button', { name: 'Annuler' }).click();
