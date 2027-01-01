@@ -217,3 +217,29 @@ for (const largeur of [412, 320])
     expect(await champsTropPetits()).toEqual([]);
     expect(await dialogue.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
   });
+
+/** T196 — « À verser » au téléphone étroit, hors ligne : lisible, champs de 16 px, rien ne déborde. */
+test('à verser, à 360 px, hors ligne : quantité, cuves, champs d’au moins 16 px et 44 px', async ({ page, context }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 360, height: 740 });
+  const date = jourLocal(new Date(Date.now() - 75 * 86_400_000));
+  await preparerHorsLigne(page, context, 'aujourdhui', date, fermeDuJour(date).utilisateurId);
+  await page.getByRole('button', { name: 'Traitement', exact: true }).tap();
+  const dialogue = page.getByRole('dialog', { name: 'Traitement' });
+  await dialogue.locator(`[data-testid="choix-traitement"][data-cible="${SERIE.tomate}"]`).tap();
+  await dialogue.getByLabel('Produit').selectOption({ label: 'Soufre test' });
+  await dialogue.getByLabel('Dose', { exact: true }).fill('16');
+  await dialogue.getByLabel('Surface traitée (m²)').fill('300');
+  const encart = dialogue.getByRole('region', { name: 'À verser' });
+  await expect(encart).toContainText('480 mL');
+  await encart.getByLabel('Volume de bouillie (L/ha)').fill('500');
+  await encart.getByLabel('Cuve (L)').fill('10');
+  await expect(encart).toContainText('320 mL pour 10 L');
+  await expect(encart).toContainText('160 mL pour 5 L');
+  for (const nom of ['Volume de bouillie (L/ha)', 'Cuve (L)']) {
+    const champ = encart.getByLabel(nom);
+    expect((await champ.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(await champ.evaluate((c) => Number.parseFloat(getComputedStyle(c).fontSize))).toBeGreaterThanOrEqual(16);
+  }
+  expect(await dialogue.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+});
