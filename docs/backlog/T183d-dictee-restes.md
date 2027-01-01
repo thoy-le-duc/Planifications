@@ -1,0 +1,24 @@
+# T183d — Dicter : restes de T183b, et gestes de serre
+
+**Découpé de T183c le 1er janvier 2027.** **Dépend de** : T183c. **Critique** : écrit des récoltes et des traitements. **Périmètre** : `apps/web/src/ecrans/dicter/`, `packages/core/src/dictee/`.
+
+## À reprendre de T183b
+
+- **« Jules a récolté 5 kilos »** se demande. Les salariés notent aussi : reconnaître les prénoms de l'équipe de la ferme.
+- **« 1 200 kilos »** et **« un kilo cinq »** se demandent : justes, mais lisibles de deux façons aujourd'hui.
+- **« 100 200 litres par hectare »** est lu 100 200, dans un traitement.
+- **Deux récoltes dont une seule est datée** (« 5 kilos de tomates hier et 3 kilos de carottes ») : le jour de l'autre se demande ; à revoir selon l'usage.
+
+- **Deux gestes de serre, un seul jour dit** : « fermé les portes de la serre E et hier coupé le chauffage de la serre E » met les deux à la même date.
+- **« Arraché 5 kilos de carottes au jardin »** est une récolte : l'appli demande encore.
+- **Un arrachage de série avant la semaine prévue** bloque et renvoie vers Planches, qui sait le noter.
+- **Des mots justes, pas encore compris dans une récolte**, qui demandent un choix et une relecture : « une douzaine », « les haricots ont donné », « pour le magasin », « trois kilos cinq », « à la fraîche », « toutes les », « haricots » quand la culture s'appelle « Haricot vert », « fini de récolter ». À choisir selon ce que Théophane dit vraiment.
+
+## À trancher
+
+- **Les pérennes suivent encore la règle de T182** : une réponse fausse de l'assistant bloque au lieu de suivre la phrase. L'essai avec la règle de T183b ne laisse passer aucune récolte fausse dans le banc, mais 20 tests d'écran de T182 demandent justement ce blocage. Les réécrire donnerait une seule règle partout, et un geste de moins sur les asperges.
+
+## Critères d'acceptation
+
+- [ ] Tests rouges d'abord, zéro erreur muette au banc.
+- [ ] `phrases-ordinaires.test.ts` ne perd rien ; `scripts/comparer-dictee.sh origin/main` : aucune phrase n'écrit plus faux.
