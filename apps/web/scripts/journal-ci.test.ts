@@ -106,4 +106,76 @@ describe('T192 : scripts/journal-ci.sh', () => {
     expect(r.stdout.length).toBeLessThanOrEqual(20_000);
     expect(r.stdout.length).toBeGreaterThan(1000);
   });
+
+  // Faux secrets assemblés à l'exécution : aucun texte ressemblant à un jeton n'est écrit ici.
+  const faux = (...bouts: string[]): string => bouts.join('');
+  const F = faux('zz9', 'FAUX', 'secret', '0123456789abcdef');
+
+  it.each([
+    [faux('postgres:', '//app:', F, '@db.exemple:5432/base'), 'postgres://app:***@db.exemple:5432/base'],
+    [faux('redis:', '//:', F, '@hote/0'), 'redis://:***@hote/0'],
+    [faux('jeton gh', 'p_', F, ' fin'), 'jeton *** fin'],
+    [faux('jeton gh', 's_', F), 'jeton ***'],
+    [faux('jeton github', '_pat_', F, '_', F), 'jeton ***'],
+    [faux('Authorization: Bear', 'er ', F), 'Authorization: Bearer ***'],
+    [faux('jwt ey', 'J', F, '.ey', 'J', F, '.', F, ' fin'), 'jwt *** fin'],
+    [faux('API_K', 'EY=', F, ' suite'), 'API_KEY=*** suite'],
+    [faux('GH_TOK', 'EN="', F, ' deux"'), 'GH_TOKEN=***'],
+    [faux("CLIENT_SEC", "RET='", F, "'"), 'CLIENT_SECRET=***'],
+    [faux('PGPASS', 'WORD=', F), 'PGPASSWORD=***'],
+    [faux('pass', 'word=', F, '&a=1'), 'password=***&a=1'],
+  ])('masque un secret : %#', (ligne, attendu) => {
+    const r = lancer(['12', '34'], horodate(1, ligne));
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe(`${attendu}\n`);
+    expect(r.stdout).not.toContain('FAUX');
+  });
+
+  it.each([
+    'Error: expect(received).toBe(expected) // Object.is equality',
+    'Received:    53.26249999999998254',
+    'at http://localhost:4173/@vite/client:12:3',
+    'voir https://github.com/thoy-le-duc/Planifications/pull/413',
+    "GET http://127.0.0.1:8080/api/fermes a échoué : Bearer manquant",
+    'src/a.ts(3,7): error TS2322: Type "string" is not assignable to type "number".',
+    'if (CLE_TOKEN === undefined) throw new Error("TOKEN absent")',
+    'Cache hit for: node-cache-Linux-x64-pnpm-1a626a1902536aa3bc96cff3ea46702b8a266ac425cf9a8e0a9d1edec97769cb',
+  ])('laisse intacte une ligne ordinaire : %s', (ligne) => {
+    expect(lancer(['12', '34'], horodate(1, ligne)).stdout).toBe(`${ligne}\n`);
+  });
+
+  it.each([[''], ['\n\n'], [`${horodate(1, '')}\n`]])('journal vide %# : message clair, code non nul', (journal) => {
+    const r = lancer(['12', '34'], journal);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('journal vide');
+    expect(r.stdout).toBe('');
+  });
+
+  it.each([[['12']], [['12', '34']]])('délai dépassé %j : message clair, code non nul', (args) => {
+    // Faux `timeout` : rend 124, comme le vrai quand le délai est passé.
+    writeFileSync(join(dossier, 'timeout'), '#!/usr/bin/env bash\nexit 124\n');
+    chmodSync(join(dossier, 'timeout'), 0o755);
+    const r = lancer(args);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('délai de 50 s');
+    expect(r.stdout).toBe('');
+  });
+
+  it('liste de jobs coupée à 100 : le dit ; complète : ne dit rien', () => {
+    const coupee = lancer(['12'], '#lus=100/130\n1 e2e : failure (tentative 1)\n');
+    expect(coupee.status).toBe(0);
+    expect(coupee.stdout).toContain('100 jobs lus sur 130');
+    expect(coupee.stdout).toContain('1 e2e : failure');
+    expect(coupee.stdout).not.toContain('#lus');
+    expect(lancer(['12'], '#lus=9/9\n').stdout).toBe('aucun job en échec ou annulé\n');
+  });
+
+  it('borne de 200 lignes, séparateurs compris', () => {
+    const lignes = Array.from({ length: 4000 }, (_, i) => horodate(i, i % 13 === 0 ? 'Error: x' : '.'));
+    const r = lancer(['12', '34'], lignes.join('\n'));
+    const sortie = r.stdout.trimEnd().split('\n');
+    expect(sortie).toContain('[...]');
+    expect(sortie.length).toBeLessThanOrEqual(200);
+    expect(sortie.length).toBeGreaterThan(190);
+  });
 });
