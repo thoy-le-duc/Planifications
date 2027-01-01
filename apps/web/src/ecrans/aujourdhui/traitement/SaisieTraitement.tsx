@@ -28,7 +28,7 @@
  * d'avant ; rien de ce qui est tapé ne se perd.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
-import { ajouterJours, avertissementDose, DAR_MAX_JOURS, detailsLotTraitement, jourMois, surfaceEmplacements, type DateCalendaire } from '@planif/core';
+import { ajouterJours, avertissementDose, DAR_MAX_JOURS, detailsLotTraitement, jourMois, surfaceEmplacements, avertissementUsage, type DateCalendaire } from '@planif/core';
 import type { CatalogueEphy } from '@planif/core/ephy';
 import { libelleUsage } from '../../ferme/phyto/RechercheEphy.tsx';
 import type { PorteDonnees } from '@planif/sync';
@@ -36,6 +36,7 @@ import '../../parcellaire/parcellaire.css';
 import { annoncerSaisie } from '../cache.ts';
 import { ChampRecherche, FiniesAnciennes, motsCherches, PAR_PAGE, rechercheDe, trouve } from '../recherche.tsx';
 import { AVerser } from './AVerser.tsx';
+import { useReglagesBouillie } from './reglages-bouillie.ts';
 import { CarteCulture } from './CarteCulture.tsx';
 import {
   annulerLotTraitement,
@@ -286,7 +287,8 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
     if (etatCatalogue.sorte === 'lu') document.getElementById(lot ? `${id}-dar-0` : `${id}-dar`)?.focus();
   }, [etatCatalogue.sorte, id, lot]);
   const valeurDose = lireNombre(dose);
-  const avertissement = produit === null || valeurDose === null ? null : avertissementDose({ valeur: valeurDose, unite }, produit.doseMaximale);
+  const bouillie = useReglagesBouillie(fermeId);
+  const avertissement = produit === null || valeurDose === null ? null : avertissementDose({ valeur: valeurDose, unite }, produit.doseMaximale, bouillie.volume.valeur);
 
   const cochesDe = (c: CultureEnPlace): ReadonlySet<string> => new Set(c.emplacements.map((e) => e.id).filter((e) => decoches[cleDe(c)]?.has(e) !== true));
   const emplacementsDe = (c: CultureEnPlace) => c.emplacements.filter((e) => cochesDe(c).has(e.id));
@@ -760,6 +762,20 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
           {avertissement}
         </p>
       )}
+      {valeurDose !== null && traitees.map((c) => {
+        // L'usage choisi, sinon tous les usages possibles ; sans catalogue, rien n'est dit de l'usage.
+        const choisi = usagesChoisis[cleDe(c)];
+        const candidats = ephyDe(c)?.candidats ?? [];
+        const usages = choisi === undefined ? candidats : candidats.slice(choisi, choisi + 1);
+        const texte = avertissementUsage(c.nom, { valeur: valeurDose, unite: unite.trim() }, usages.map((u) => u.dose), bouillie.volume.valeur);
+        return (
+          texte !== null && (
+            <p key={c.cibleId} data-testid="avertissement-usage" data-cible={c.cibleId} role="status" className="parc-erreur">
+              {texte}
+            </p>
+          )
+        );
+      })}
       {recoltees.length > 0 && (
         <div role="status" className="parc-erreur">
           {recoltees.map(({ culture: c, autorisee, memeJour, apres }) => (
@@ -785,9 +801,10 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
       )}
       {valeurDose !== null && traitees.length > 0 && (
         <AVerser
-          fermeId={fermeId}
+          reglages={bouillie}
           dose={{ valeur: valeurDose, unite: unite.trim() }}
-          surfacesM2={traitees.map((c) => lireNombre(surfaceDe(c)) ?? 0)}
+          // Une planche cochée sans largeur : la surface proposée est partielle, donc inconnue, tant que rien n'est tapé.
+          surfacesM2={traitees.map((c) => (surfacesSaisies[cleDe(c)] === undefined && sansSurface(emplacementsDe(c)).length > 0 ? 0 : (lireNombre(surfaceDe(c)) ?? 0)))}
           recoltes={aVenir.map(({ culture: c, traitement }) => ({ cle: c.cibleId, nom: lot ? c.nom : null, jour: traitement.recolteAutoriseeLe }))}
         />
       )}

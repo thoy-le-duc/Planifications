@@ -1,32 +1,17 @@
 /**
  * « À verser » (T196) : ce que le traitement demande, en gros avant « Enregistrer ». Le calcul est
  * celui du cœur. Le volume de bouillie et la cuve se retiennent sur le téléphone, par ferme
- * (../../../donnees/cles-par-ferme.ts) ; ils n'entrent pas au registre. Rien n'est proposé d'office.
+ * (./reglages-bouillie.ts) ; ils n'entrent pas au registre. Rien n'est proposé d'office.
  */
-import { useId, useState, type ReactElement } from 'react';
+import { useEffect, useId, useState, type ReactElement } from 'react';
 import { calculerAVerser, formaterQuantite, jourMois, type AVerser as Resultat, type Quantite } from '@planif/core';
-import { cleBouillie } from '../../../donnees/cles-par-ferme.ts';
-import { lireNombre } from './regles.ts';
-
-interface Reglages {
-  readonly volume: string;
-  readonly cuve: string;
-}
-
-function lireReglages(fermeId: string): Reglages {
-  try {
-    const lu = JSON.parse(localStorage.getItem(cleBouillie(fermeId)) ?? '{}') as Partial<Record<keyof Reglages, unknown>> | null;
-    return { volume: typeof lu?.volume === 'string' ? lu.volume : '', cuve: typeof lu?.cuve === 'string' ? lu.cuve : '' };
-  } catch {
-    return { volume: '', cuve: '' };
-  }
-}
+import type { Reglage, ReglagesBouillie } from './reglages-bouillie.ts';
 
 const GROS = { margin: 0, fontFamily: 'var(--police-titre)', fontWeight: 800, overflowWrap: 'anywhere' } as const;
 const LIGNE = { margin: 0, fontWeight: 700, fontSize: 18 } as const;
 
 export interface ProprietesAVerser {
-  readonly fermeId: string;
+  readonly reglages: ReglagesBouillie;
   readonly dose: Quantite;
   /** Une par culture qui sera enregistrée ; 0 : surface inconnue. */
   readonly surfacesM2: readonly number[];
@@ -40,43 +25,73 @@ const PAS_DE_CHIFFRE: Readonly<Record<Exclude<Resultat['sorte'], 'calcul' | 'uni
   volume: 'Dose donnée par volume de bouillie : saisissez votre volume de bouillie (L/ha).',
 };
 
-export function AVerser({ fermeId, dose, surfacesM2, recoltes }: ProprietesAVerser): ReactElement {
-  const id = useId();
-  const [reglages, setReglages] = useState(() => lireReglages(fermeId));
-  const changer = (nouveaux: Reglages) => {
-    setReglages(nouveaux);
-    try {
-      localStorage.setItem(cleBouillie(fermeId), JSON.stringify(nouveaux));
-    } catch {
-      // Stockage refusé : à ressaisir la prochaine fois.
-    }
-  };
-  const r = calculerAVerser({ dose, surfacesM2, volumeLHa: lireNombre(reglages.volume), cuveL: lireNombre(reglages.cuve) });
-  const eau = (micro: number) => formaterQuantite(micro, 'volume');
+/** Lu aux lecteurs d'écran une seconde après la dernière frappe : pas un avis par chiffre tapé. */
+function Annonce({ texte }: { readonly texte: string }): ReactElement {
+  const [dit, setDit] = useState('');
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDit(texte);
+    }, 1_000);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [texte]);
+  return (
+    <div data-testid="annonce-a-verser" aria-live="polite" aria-atomic="true" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' }}>
+      {dit === texte ? dit : ''}
+    </div>
+  );
+}
 
-  const champ = (cle: keyof Reglages, etiquette: string) => (
+const TROP_PEU = 'Trop peu pour être mesuré';
+
+export function AVerser({ reglages, dose, surfacesM2, recoltes }: ProprietesAVerser): ReactElement {
+  const id = useId();
+  const { textes, changer, volume, cuve } = reglages;
+  const r = calculerAVerser({ dose, surfacesM2, volumeLHa: volume.valeur, cuveL: cuve.valeur });
+  const eau = (micro: number) => formaterQuantite(micro, 'volume');
+  const sansChiffre = r.sorte === 'calcul' ? null : r.sorte === 'unite' ? `Pas de calcul pour l’unité « ${dose.unite} » : voyez l’étiquette.` : PAS_DE_CHIFFRE[r.sorte];
+  const nombreDeCuves = r.sorte !== 'calcul' || r.cuves === null ? 0 : r.cuves.pleines + (r.cuves.derniere === null ? 0 : 1);
+  const cuvesDites = nombreDeCuves === 0 ? '' : `${String(nombreDeCuves)} ${nombreDeCuves > 1 ? 'cuves' : 'cuve'}`;
+  const annonce =
+    r.sorte !== 'calcul'
+      ? (sansChiffre ?? '')
+      : [`À verser : ${r.produit === 0 ? TROP_PEU : `${formaterQuantite(r.produit, r.grandeur)} de produit`}`, r.bouillie === null ? '' : `${eau(r.bouillie)} de bouillie`, cuvesDites].filter((x) => x !== '').join(', ');
+
+  const champ = (cle: 'volume' | 'cuve', etiquette: string, lu: Reglage) => (
     <div className="parc-champ-bloc" style={{ justifyContent: 'flex-end' }}>
       <label className="parc-etiquette" htmlFor={`${id}-${cle}`}>
         {etiquette}
       </label>
-      <input id={`${id}-${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" value={reglages[cle]} onChange={(e) => { changer({ ...reglages, [cle]: e.target.value }); }} />
+      <input id={`${id}-${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" aria-describedby={lu.ambigu === null ? undefined : `${id}-${cle}-avis`} value={textes[cle]} onChange={(e) => { changer({ ...textes, [cle]: e.target.value }); }} />
+      {lu.ambigu !== null && (
+        <p id={`${id}-${cle}-avis`} className="parc-erreur">
+          « {textes[cle].trim()} » est ambigu. Écrivez {lu.ambigu[0]} ou {lu.ambigu[1]}.
+        </p>
+      )}
     </div>
   );
 
   const resultat = () => {
-    if (r.sorte === 'unite') return <p style={LIGNE}>Pas de calcul pour l’unité « {dose.unite} » : voyez l’étiquette.</p>;
-    if (r.sorte !== 'calcul') return <p style={LIGNE}>{PAS_DE_CHIFFRE[r.sorte]}</p>;
+    if (r.sorte !== 'calcul') return <p style={LIGNE}>{sansChiffre}</p>;
     const quantite = (micro: number) => formaterQuantite(micro, r.grandeur);
     const { cuves } = r;
-    const nombre = cuves === null ? 0 : cuves.pleines + (cuves.derniere === null ? 0 : 1);
     return (
       <>
         <p style={{ ...GROS, fontSize: 34, lineHeight: 1.1 }}>
-          {quantite(r.produit)} <span style={{ fontSize: 18 }}>de produit</span>
+          {r.produit === 0 ? (
+            <span style={{ fontSize: 22 }}>
+              {TROP_PEU} ({quantite(0)})
+            </span>
+          ) : (
+            <>
+              {quantite(r.produit)} <span style={{ fontSize: 18 }}>de produit</span>
+            </>
+          )}
         </p>
         {r.bouillie !== null && (
           <p style={{ ...GROS, fontSize: 20 }}>
-            {eau(r.bouillie)} de bouillie{nombre > 0 && ` · ${String(nombre)} ${nombre > 1 ? 'cuves' : 'cuve'}`}
+            {eau(r.bouillie)} de bouillie{cuvesDites !== '' && ` · ${cuvesDites}`}
           </p>
         )}
         {cuves?.pleine != null && (
@@ -94,14 +109,16 @@ export function AVerser({ fermeId, dose, surfacesM2, recoltes }: ProprietesAVers
         {r.bouillie === null ? (
           <p className="parc-aide">Saisissez votre volume de bouillie et votre cuve pour voir l’eau et les remplissages.</p>
         ) : (
-          cuves === null && <p className="parc-aide">Saisissez la contenance de votre cuve pour voir les remplissages.</p>
+          cuves === null && (
+            <p className="parc-aide">{r.tropPeuParCuve ? `${TROP_PEU} dans une cuve : pas de répartition par cuve.` : 'Saisissez la contenance de votre cuve pour voir les remplissages.'}</p>
+          )
         )}
       </>
     );
   };
 
   return (
-    <section aria-label="À verser" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 12, border: '3px solid var(--couleur-foret)', borderRadius: 'var(--rayon-case)', minWidth: 0 }}>
+    <section aria-label="À verser" style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 6, padding: 12, border: '3px solid var(--couleur-foret)', borderRadius: 'var(--rayon-case)', minWidth: 0 }}>
       <h3 className="parc-etiquette">À verser</h3>
       {resultat()}
       {recoltes.map((x) => (
@@ -111,10 +128,11 @@ export function AVerser({ fermeId, dose, surfacesM2, recoltes }: ProprietesAVers
         </p>
       ))}
       <div className="parc-grille">
-        {champ('volume', 'Volume de bouillie (L/ha)')}
-        {champ('cuve', 'Cuve (L)')}
+        {champ('volume', 'Volume de bouillie (L/ha)', volume)}
+        {champ('cuve', 'Cuve (L)', cuve)}
       </div>
       <p className="parc-aide">L’étiquette fait foi.</p>
+      <Annonce texte={annonce} />
     </section>
   );
 }
