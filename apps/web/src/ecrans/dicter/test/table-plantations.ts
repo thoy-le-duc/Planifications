@@ -325,7 +325,8 @@ export function aConfirmer(p: PhrasePlantation): readonly (readonly [string, rea
   // Les pérennes et les séries du plan gardent leurs propres règles : refus ou question admis (./phrases-plantations).
   if (p.classe !== 'tap' || p.juste.length !== 1 || m === undefined || ecrite === undefined || !enPlace(m) || !/^(?:plantation|semis|pépinière) /.test(ecrite)) return [];
   const autre = m.type === 'semer' ? (m.espece === 'radis' ? 'carotte' : 'radis') : m.espece === 'tomate' ? 'salade' : 'tomate';
-  const planche = JSON.stringify(m.planches ?? null) === '["2"]' ? '3' : '2';
+  // « J-02 » et « P2 » sont la planche 2 : l'assistant qui la rend ne se trompe pas.
+  const planche = ['["2"]', '["J-02"]', '["P2"]'].includes(JSON.stringify(m.planches ?? null)) ? '3' : '2';
   const plants = typeof m.plants === 'number' ? m.plants : null;
   const variete = m.variete === 'Capriccio' ? 'cœur de pigeon' : 'Capriccio';
   const passe = m.temps === 'passe';
