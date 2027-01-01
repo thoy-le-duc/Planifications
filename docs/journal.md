@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2027-01-02 — Combien de produit verser (T196)
+
+- **Fait** : dans la saisie d'un traitement, l'encart « À verser » donne la quantité de produit, la bouillie, et ce qu'il faut mettre dans chaque cuve : 16 L/ha sur 300 m², c'est 480 mL, soit 320 puis 160 mL avec une cuve de 10 L. Il rappelle la date de récolte permise. L'avertissement de surdosage regarde aussi la dose autorisée sur la culture traitée.
+- **Décidé** : tu saisis ta cuve et ton volume par hectare une fois, le téléphone les retient. Arrondi toujours vers le bas, à moins de 1 % près : 10 260 dosages refaits par un calcul indépendant, aucun faux. Surface ou unité inconnue : aucun chiffre, et c'est dit. Le registre ne change pas.
+- **Bloquant** : rien. Suite : le stock de produits (T195). À la voix, la quantité n'est pas encore dite.
+
 ## 2027-01-02 — Dicter planter et semer : la ligne suit ta phrase (T183c)
 
 - **Fait** : si l'assistant comprend de travers une plantation ou un semis (autre planche, autre culture, autre jour), la ligne garde ce que tu as dit et annonce l'écart. Au banc, 5 837 réponses fausses s'écrivaient sans rien dire, plus aucune. « La vanne vingt et un » n'est plus lue 20. Ta longue phrase du 1er janvier y est, mot pour mot : elle ne propose que les haricots verts en F1, prévus.

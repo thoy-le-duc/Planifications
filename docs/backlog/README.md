@@ -348,7 +348,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T193](T193-dicter-la-journee.md) | Dicter la journée de l'équipe — **critique** | T183c, T60 | à faire |
 | [T194](T194-paniers-3d.md) | Dans la 3D, des paniers et des outils disent quoi faire | T148 | à faire |
 | [T195](T195-stock-produits.md) | Le stock de produits de traitement — **critique** | T196 | à faire |
-| [T196](T196-dose-et-bouillie.md) | Calculer la quantité de produit et la bouillie | T188 | à faire |
+| [T196](T196-dose-et-bouillie.md) | Calculer la quantité de produit et la bouillie | T188 | fait |
 | [T186](T186-export-tache-longue.md) | L'export fige l'écran un instant de temps en temps | T168 | en cours |
 
 **Proposé le 2027-01-01, à confirmer par Théophane** : T183c, puis T196, T195, T148, T194, T193. T196 et T148 n'ont pas de fichier commun et peuvent aller en parallèle.
