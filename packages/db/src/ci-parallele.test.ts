@@ -10,8 +10,8 @@
  * - Un job final « CI verte » qui dépend de tous les autres, tourne même si l'un échoue
  *   (`always()`), et échoue si l'un d'eux n'a pas conclu `success`.
  * - Exactement les commandes de l'ancien ci.yml (liste figée ci-dessous) : aucune perdue, aucune
- *   ajoutée. Seule variante admise : `pnpm e2e` découpé en parts (`--shard=${{ matrix.shard }}/N`),
- *   la matrice couvrant alors les parts 1 à N.
+ *   ajoutée. Seules variantes admises : `pnpm e2e`, et depuis T197 `pnpm test`, découpés en parts
+ *   (`--shard=${{ matrix.shard }}/N`), la matrice couvrant alors les parts 1 à N.
  * - Chaque job prépare ce dont il a besoin, avant de s'en servir : images Docker avant Postgres et
  *   avant la synchro, Postgres en wal_level=logical avant `pnpm test`, Chromium avant chaque jeu
  *   Playwright, builds avant les e2e qui les servent.
@@ -20,6 +20,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { BaseSequencer, type TestSpecification, type Vitest } from 'vitest/node';
 import { parse } from 'yaml';
 
 const RACINE = fileURLToPath(new URL('../../../', import.meta.url));
@@ -68,10 +69,12 @@ function besoins(job: Job): string[] {
   throw new Error(`${job.id}.needs : texte ou liste attendu`);
 }
 
-/** Commande normalisée : espaces de fin retirés, `pnpm e2e --shard=…/N` ramené à `pnpm e2e`. */
+/** Commande normalisée : espaces de fin retirés, `pnpm e2e|test --shard=…/N` ramené à la commande nue. */
+const PART_TEST = /^pnpm test --shard=\$\{\{ matrix\.shard \}\}\/(\d+)$/;
 const PART_E2E = /^pnpm e2e --shard=\$\{\{ matrix\.shard \}\}\/(\d+)$/;
 function normaliser(run: string): string {
   const texte = run.trim();
+  if (PART_TEST.test(texte)) return 'pnpm test';
   return PART_E2E.test(texte) ? 'pnpm e2e' : texte;
 }
 
@@ -236,6 +239,59 @@ describe('T45 : aucune vérification perdue ni ajoutée', () => {
     // Toutes les parts vont au bout : une part rouge n'annule pas les autres.
     expect(strategie['fail-fast']).toBe(false);
   });
+});
+
+describe('T197 : les tests unitaires répartis en parts, sans en perdre', () => {
+  const job = jobAvec('pnpm test')[0];
+  const run = job?.etapes.find((e) => e.run !== undefined && normaliser(e.run) === 'pnpm test')?.run?.trim() ?? '';
+  const n = Number(PART_TEST.exec(run)?.[1] ?? 0);
+
+  it('pnpm test est découpé en parts 1 à N par la matrice, sans autre filtre', () => {
+    expect(n).toBeGreaterThanOrEqual(2);
+    const strategie = objet(job?.brut.strategy ?? {}, 'tests.strategy');
+    const matrice = objet(strategie.matrix ?? {}, 'tests.strategy.matrix');
+    // Ni autre axe, ni `exclude` : aucune part ne manque.
+    expect(matrice).toEqual({ shard: Array.from({ length: n }, (_, i) => i + 1) });
+    expect(strategie['fail-fast']).toBe(false);
+  });
+
+  it('une part rouge, annulée ou sautée reste visible de « CI verte » ; la limite ne bouge pas', () => {
+    expect(n).toBeGreaterThanOrEqual(2);
+    expect(final === undefined ? [] : besoins(final)).toContain(job?.id);
+    expect(job?.brut.if).toBeUndefined();
+    expect(job?.brut['continue-on-error']).toBeUndefined();
+    for (const etape of job?.etapes ?? []) expect(Object.keys(etape)).not.toContain('continue-on-error');
+    expect(job?.brut['timeout-minutes']).toBe(20);
+  });
+
+  it('pnpm test en local lance tout', () => {
+    const paquet = objet(JSON.parse(lireTexte(`${RACINE}package.json`)), 'package.json');
+    expect(objet(paquet.scripts, 'scripts').test).toBe('vitest run');
+  });
+
+  it('chaque fichier de test du dépôt est dans une part, et une seule', async () => {
+    expect(n).toBeGreaterThanOrEqual(2);
+    const lancer = (commande: string, args: readonly string[]): string[] => {
+      const fait = spawnSync(commande, [...args], { cwd: RACINE, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+      expect(fait.status, fait.stderr).toBe(0);
+      return fait.stdout.split('\n').filter((ligne) => ligne !== '');
+    };
+    // Les fichiers suivis par git : un paquet ou un dossier oublié par Vitest se verrait ici.
+    const duDepot = lancer('git', ['ls-files']).filter((f) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f) && !/(^|\/)e2e[^/]*\//.test(f));
+    const deVitest = lancer(process.execPath, [`${RACINE}node_modules/vitest/vitest.mjs`, 'list', '--filesOnly', '--json']);
+    const liste = (JSON.parse(deVitest.join('\n')) as { file: string }[]).map((entree) => entree.file.slice(RACINE.length));
+    expect(duDepot.filter((f) => !liste.includes(f))).toEqual([]);
+
+    // Le découpage même de Vitest (celui de `--shard`), appliqué à cette liste.
+    const parts: string[] = [];
+    for (let index = 1; index <= n; index += 1) {
+      const sequenceur = new BaseSequencer({ config: { root: RACINE.replace(/\/$/, ''), shard: { index, count: n } } } as unknown as Vitest);
+      const part = await sequenceur.shard(liste.map((f) => ({ moduleId: `${RACINE}${f}` }) as unknown as TestSpecification));
+      expect(part.length, `part ${String(index)}`).toBeGreaterThan(0);
+      parts.push(...part.map((spec) => spec.moduleId.slice(RACINE.length)));
+    }
+    expect(parts.sort()).toEqual([...liste].sort());
+  }, 120_000);
 });
 
 describe('T45 : chaque job prépare ce dont il a besoin', () => {
