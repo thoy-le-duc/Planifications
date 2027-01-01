@@ -247,6 +247,43 @@ export const PHRASES: readonly PhrasePlantation[] = [
   demander('des mètres ne sont pas des plants', 'planté 12 mètres de salades au jardin planche 1', sal(['1'], { plants: 12 })),
   demander('des rangs dans une planche', 'planté 2 rangs de salades au jardin planche 1', sal(['1', '2'])),
 
+  // ── À demander : deux lieux ou deux cultures, avec une hésitation entre les deux ──
+  ...['planche 1, euh, planche 2', 'planche 1, bon, planche 2', 'planche 1, alors, planche 2', 'planche 1... planche 2', 'planche 1… planche 2', 'planche 1, planche 2', 'planche 1, euh, à la serre 1', 'planche 1 et, euh, planche 2'].map((fin) => demander('hésitation entre deux lieux', `planté des salades au jardin ${fin}`, sal(['2']))),
+  demander('hésitation entre deux cultures', 'planté des radis en E1 planche 4, euh, des tomates en E1 planche 3', tom(['3'])),
+  demander('hésitation entre deux gestes', 'planté des radis en E1 planche 4, euh, semé des radis en E1 planche 3', rad(['3'])),
+  tap('planté des tomates en E1 planche 3. Bon, semé des radis en E1 planche 4.', [tom(['3']), rad(['4'])], plantation('Tomate P3'), semis('Radis P4')),
+  tap('planté des salades euh au jardin planche 2', sal(['2']), plantation('Salade J-02')),
+
+  // ── À demander : une autre année ──
+  demander('autre année', 'planté des tomates en E1 planche 3 en 2025', tom(['3'])),
+  demander('autre année', 'en 2024 planté des tomates en E1 planche 3', tom(['3'])),
+  demander('autre année', 'semé des radis en E1 planche 4 en 2025', rad(['4'])),
+  demander('autre année', 'planté des tomates en E1 planche 3 le 15 septembre en 2025', tom(['3'], { quand: 'le 15 septembre' })),
+  demander('autre année, pour les deux', 'en 2025 planté des tomates en E1 planche 3 et des salades au jardin planche 2', [tom(['3']), sal(['2'])]),
+  demander('l’année sans le jour', 'planté des tomates en E1 planche 3 en 2026', tom(['3'])),
+  tap('planté des tomates en E1 planche 3 le 15 septembre en 2026', tom(['3'], { quand: 'le 15 septembre' }), plantation('Tomate P3', '2026-09-15')),
+
+  // ── À demander : une consigne après un verbe passé ──
+  ...[', il faudrait que je le fasse', '. Il faut le faire', ', il faut le faire', ', il faudrait que je le fasse la semaine prochaine'].map((fin) => demander('à faire, ou fait ?', `planté des salades au jardin planche 2${fin}`, sal(['2']))),
+  demander('à faire, ou fait ?', 'semé des radis en E1 planche 4, il faut le faire', rad(['4'])),
+
+  // ── À demander : repiqué en pépinière, ou en place ? ──
+  ...['en godets', 'en plaques', 'en pépinière', 'en terrine'].map((ou) => demander('en pépinière ou en place', `repiqué des salades ${ou} à la serre 1`, P('salade', 'Serre 1'))),
+  demander('en pépinière ou en place', 'planté des salades en godets au jardin planche 2', sal(['2'])),
+  tap('planté des salades en mottes au jardin planche 2', sal(['2']), plantation('Salade J-02')),
+
+  // ── À demander : une question, un rang qui n'est pas une planche, à deux, une description ──
+  demander('question', 'planté des salades au jardin, quelle planche ?', sal(null)),
+  demander('question', 'planté des salades au jardin, combien de planches ?', sal(null)),
+  demander('un rang dans une planche', 'planté des courgettes au jardin planche 1, rang 2', cou(['1'])),
+  demander('un rang dans une planche', 'planté des courgettes au jardin planche 1 et rang 2', cou(['1'])),
+  demander('à deux personnes', 'planté des salades au jardin planche 1 à deux', sal(['1'])),
+  demander('à trois personnes', 'planté des salades au jardin planches 1 et 2 à trois', sal(['1', '2'])),
+  tap('planté des salades au jardin planches 1 à 3', sal(['1', '2', '3']), plantation('Salade J-01+J-02+J-03')),
+  demander('une description', 'les tomates plantées en E1 planche 2', tom(['2'])),
+  demander('une description', 'des salades plantées au jardin planche 1', sal(['1'])),
+  demander('corrigé', 'planté des tomates en E1 planche 3. Non, planche 4.', tom(['4'])),
+
   // ── Les pièges d'une phrase réelle, en court ──
   tap('je vais planter des haricots verts en F1 la semaine prochaine', haricotsF1, HARICOTS_F1),
   tolere('je vais planter des haricots verts en F1. Ça, il faudrait que je le fasse la semaine prochaine.', haricotsF1, HARICOTS_F1),

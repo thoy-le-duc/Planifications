@@ -46,6 +46,14 @@ describe('compris', () => {
     ['planté du chou au jardin planche 2, il reste combien de mètres au jardin ?', 'planter passe Chou Jardin 2'],
     ['planté les asperges rangs 1 à 3 de la zone Asperges en 2019', 'planter passe Asperge Asperges 1+2+3 2019'],
     ['planté des radis en E1 planche 3 après le compost', 'planter passe Radis E1 3'],
+    ['planté des salades en mottes au jardin', 'planter passe Salade Jardin'],
+    ['semé des salades en mottes au jardin', 'semer passe Salade Jardin pepiniere'],
+    ['repiqué des salades en godets au jardin', 'planter passe Salade Jardin pepiniere'],
+    ['planté des salades au jardin planche 2, il faut le faire', 'planter incertain Salade Jardin 2'],
+    ['je vais planter des salades au jardin planche 2. Il faut le faire demain', 'planter futur Salade Jardin 2 [demain]'],
+    ['les tomates plantées en E1 planche 2', 'planter incertain Tomate E1 2'],
+    ['tomates plantées en E1 planche 2', 'planter passe Tomate E1 2'],
+    ['planté des tomates en E1 planche 1. Bon, semé des radis en E1 planche 2', 'planter passe Tomate E1 1 ; semer passe Radis E1 2'],
   ])('« %s » : %s', (phrase, attendu) => {
     expect(lire(phrase)).toBe(attendu);
   });
@@ -81,6 +89,16 @@ describe('pas compris, ou deux façons de le lire : demandé', () => {
     'planté des salades au jardin planche 1, c’était quand ?',
     'planté des tomates en E1, combien j’en ai planté ?',
     'planté des tomates en E1 le 3',
+    'planté des tomates en E1 planche 1, euh, planche 2',
+    'planté des tomates en E1 planche 1, bon, planche 2',
+    'planté des tomates en E1 planche 1... planche 2',
+    'planté des tomates en E1 planche 1, planche 2',
+    'planté des tomates en E1 planche 1, euh, des radis en E1 planche 2',
+    'planté des tomates en E1 planche 1, euh, semé des radis en E1 planche 2',
+    'planté des tomates en E1, quelle planche ?',
+    'planté des tomates en E1 planche 1 et rang 2',
+    'planté des tomates en E1 planche 1 à deux',
+    'planté des tomates en E1 planches 1 et 2 à trois',
   ])('« %s »', (phrase) => {
     expect(lire(phrase)).toBeNull();
   });
