@@ -8,6 +8,7 @@
  * au moment de la saisie) : l'interdiction de récolte et le registre se lisent dans les
  * traitements en vigueur, jamais dans le produit, que la ferme peut modifier ensuite.
  */
+import { doseDepasse } from './bouillie.ts';
 import { ajouterJours, estDateValide, type DateCalendaire } from '../dates/index.ts';
 import type { DetailTraitement, Id, Instant, Quantite } from '../domaine/index.ts';
 import { texteInterdit } from '../saisies/travaux.ts';
@@ -123,12 +124,18 @@ function nombre(n: number): string {
 
 const memeUnite = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** Dose au-dessus de la dose maximale déclarée (même unité) : un avertissement ; sinon null. Jamais un refus. */
+/**
+ * Dose au-dessus de la dose maximale déclarée (même unité, ou convertible sans doute possible, T196) :
+ * un avertissement avec les deux chiffres ; sinon null. Jamais un refus.
+ */
 export function avertissementDose(dose: Quantite, doseMaximale: Quantite | null): string | null {
-  if (doseMaximale === null || !memeUnite(dose.unite, doseMaximale.unite) || !(dose.valeur > doseMaximale.valeur)) return null;
-  return `Dose au-dessus de la dose maximale déclarée pour ce produit (${nombre(doseMaximale.valeur)} ${doseMaximale.unite.trim()}). Vérifiez avant de traiter.`;
+  if (doseMaximale === null) return null;
+  const depasse = memeUnite(dose.unite, doseMaximale.unite) ? dose.valeur > doseMaximale.valeur : doseDepasse(dose, doseMaximale) === true;
+  if (!depasse) return null;
+  return `Dose au-dessus de la dose maximale déclarée pour ce produit (${nombre(doseMaximale.valeur)} ${doseMaximale.unite.trim()}) : vous indiquez ${nombre(dose.valeur)} ${dose.unite.trim()}. Vérifiez avant de traiter.`;
 }
 
+export { calculerAVerser, formaterQuantite, type AVerser, type Cuve, type Cuves, type DemandeAVerser, type Grandeur } from './bouillie.ts';
 export { repartirQuantite } from './repartition.ts';
 
 // ── Surface ──────────────────────────────────────────────────────────────────────────────────

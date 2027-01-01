@@ -61,7 +61,9 @@ async function ouvrir(): Promise<void> {
   });
   const carte = () => document.querySelector<HTMLElement>(`[data-testid="choix-traitement"][data-cible="${SERIE.tomate}"]`);
   await attendre(() => carte() !== null, 'carte tomate');
-  await toucher(carte() as HTMLElement);
+  const trouvee = carte();
+  if (trouvee === null) throw new Error('carte tomate absente');
+  await toucher(trouvee);
   await attendre(() => !(bouton('Enregistrer') as HTMLButtonElement).disabled, 'formulaire prêt');
   await remplir(liste('Produit'), PRODUIT);
 }

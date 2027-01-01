@@ -18,6 +18,9 @@ export const champPhrases = (utilisateurId: string, fermeId: string): string => 
 export const prefixeBrouillonSerie = (utilisateurId: string): string => `planif.brouillon.serie.${utilisateurId}.`;
 export const cleBrouillonSerie = (utilisateurId: string, fermeId: string): string => `${prefixeBrouillonSerie(utilisateurId)}${fermeId}`;
 
+/** T196 : volume de bouillie à l'hectare et contenance de la cuve. */
+export const cleBouillie = (fermeId: string): string => `planif.bouillie.${fermeId}`;
+
 /** Préfixes de toutes les clés de l'appli : gardent-elles quelque chose d'une ferme ? */
 export const CLES_CONNUES: Readonly<Record<string, 'ferme' | 'compte' | 'appareil'>> = {
   'planif.aujourdhui.': 'ferme',
@@ -27,6 +30,7 @@ export const CLES_CONNUES: Readonly<Record<string, 'ferme' | 'compte' | 'apparei
   'planif.dictee.attente': 'ferme',
   'planif.arrachages.': 'ferme',
   'planif.brouillon.serie.': 'ferme',
+  'planif.bouillie.': 'ferme',
   // Un identifiant de ferme au plus, jamais une donnée ; le choix revient avec l'adhésion (T11).
   'planif.ferme-active.': 'compte',
   'planif.ferme-montree.': 'compte',

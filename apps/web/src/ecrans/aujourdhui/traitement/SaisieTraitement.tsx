@@ -35,6 +35,7 @@ import type { PorteDonnees } from '@planif/sync';
 import '../../parcellaire/parcellaire.css';
 import { annoncerSaisie } from '../cache.ts';
 import { ChampRecherche, FiniesAnciennes, motsCherches, PAR_PAGE, rechercheDe, trouve } from '../recherche.tsx';
+import { AVerser } from './AVerser.tsx';
 import { CarteCulture } from './CarteCulture.tsx';
 import {
   annulerLotTraitement,
@@ -781,6 +782,14 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
         <p role="status" className="parc-aide">
           Les récoltes déjà notées n’ont pas pu se lire : vérifiez qu’aucune ne tombe pendant le délai.
         </p>
+      )}
+      {valeurDose !== null && traitees.length > 0 && (
+        <AVerser
+          fermeId={fermeId}
+          dose={{ valeur: valeurDose, unite: unite.trim() }}
+          surfacesM2={traitees.map((c) => lireNombre(surfaceDe(c)) ?? 0)}
+          recoltes={aVenir.map(({ culture: c, traitement }) => ({ cle: c.cibleId, nom: lot ? c.nom : null, jour: traitement.recolteAutoriseeLe }))}
+        />
       )}
       {message !== null && (
         <p role="alert" className="parc-erreur">
