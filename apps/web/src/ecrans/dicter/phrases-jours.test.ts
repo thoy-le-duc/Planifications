@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { BancDicter } from './test/banc.tsx';
 import type { Mots } from './test/table-phrases.ts';
-import { ecrit, preparerTableTerrain } from './test/table-terrain.ts';
+import { ecrit, messages, preparerTableTerrain } from './test/table-terrain.ts';
 
 const R = (o: Mots = {}): Mots => ({ type: 'recolter', espece: 'fraise', zone: 'Tunnel 2', planches: ['1'], quantite: 3, unite: 'kg', temps: 'passe', ...o });
 const RT = (o: Mots = {}): Mots => R({ espece: 'tomate', zone: 'E1', quantite: 2, ...o });
@@ -21,7 +21,8 @@ const PHRASES: readonly (readonly [phrase: string, modele: readonly Mots[], atte
   ['récolté 3 kilos de fraises planche 1 du tunnel 2', [R({ decalageJours: -1 })], null],
   ['récolté 3 kilos de fraises planche 1 du tunnel 2 l’autre jour', [R({ quand: 'hier' })], null],
   ['planté des radis en E1 planche 3 hier', [P({ decalageJours: -1 })], ['serie P3 2026-09-29']],
-  ['planté des radis en E1 planche 3', [P({ decalageJours: -1 })], null],
+  // T183c : aucun jour dit, c'est aujourd'hui ; l'écart est annoncé (essai plus bas).
+  ['planté des radis en E1 planche 3', [P({ decalageJours: -1 })], ['serie P3 2026-09-30']],
   ['planté des radis en E1 planche 3', [P({ annee: 2019 })], null],
   ['planté des radis en E1 planche 3 après le compost', [P()], ['serie P3 2026-09-30']],
   ['planté des radis en E1 planche 3, après du compost', [P()], null],
@@ -51,3 +52,7 @@ for (const [phrase, modele, attendu] of PHRASES) {
     expect(ecrit(phrase, modele)?.map((x) => `${x.quoi} ${x.date}`) ?? null).toEqual(attendu);
   });
 }
+
+it('T183c : « planté des radis en E1 planche 3 », rendu hier : écrit aujourd’hui, et l’écart est annoncé', () => {
+  expect(messages('planté des radis en E1 planche 3', [P({ decalageJours: -1 })]).join(' ')).toMatch(/L’assistant avait compris autre chose : le 29\/09/);
+});

@@ -322,7 +322,8 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T165](T165-formulaire-serie-refait.md) | « Nouvelle série » refaite : quand, combien, où, résultat toujours visible | T163, T164, T172 | à faire |
 | [T164b](T164b-planches-recherche-ordinateur.md) | Planches : chercher, et mise en page de l'ordinateur | T164 | à faire |
 | [T183b](T183b-series-planter-semer.md) | Dicter la récolte d'une série : la ligne suit la phrase, l'écart avec l'assistant est annoncé — **critique** | T183 | fait |
-| [T183c](T183c-planter-semer-serre.md) | Dicter : planter, semer et gestes de serre, seulement ce que la phrase dit — **critique** | T183b | à faire |
+| [T183c](T183c-planter-semer-serre.md) | Dicter : planter et semer, seulement ce que la phrase dit — **critique** | T183b | fait |
+| [T183d](T183d-dictee-restes.md) | Dicter : prénoms, nombres ambigus, mots de récolte, gestes de serre — **critique** | T183c | à faire |
 | [T166](T166-series-echelonnees.md) | Semis échelonnés : « 4 fois, tous les 15 jours » | T157, T163 | à faire |
 | [T167](T167-decaler-avant-apres.md) | Décaler une série en voyant l'avant et l'après, et la culture suivante | T157, T163 | à faire |
 | [T168](T168-recolte-attendue.md) | Récolte attendue, et récolté sur prévu | T162, T163 | fait |

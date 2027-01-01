@@ -16,6 +16,7 @@ import type { Alerte, Choix, Ligne, ProblemeLigne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
 import { cocherArrachages, estArrachage, gesteDe, preparerArrachages, tempsArrachage } from './arrachage.ts';
 import { lieuRecolte } from './recolte.ts';
+import { cocherPlantations, entendrePlantations } from './plantation-phrase.ts';
 import { cocherChoisies, cocherRecoltes, entendreToutes } from './recolte-phrase.ts';
 import { ajouterTerrain, ecartsTerrain, lieuxTerrain, preparerTerrain, produitApport, travailNonPrevu, TRAVAUX_CONNUS } from './terrain.ts';
 
@@ -231,7 +232,7 @@ export function dater(actions: readonly ActionProposee[], phrase: string, jourDi
     const lu = jourDuGeste(phrase, parts, jour, geste, lecture);
     return estSaisie(a.type) ? daterUne(a, lu) : daterAuPlan(geste === 'arracher' ? tempsArrachage(a, parts.partie, jour) : a, datesDites(parts.propre).length > 0 ? parts.propre : parts.partie, phrase, lu, jour);
   })));
-  return datees.map((a, i) => (a.type !== 'recolter' || actions[i] === undefined || actions[i].date === a.date ? a : { ...a, jourRendu: actions[i].date }));
+  return datees.map((a, i) => ((a.type !== 'recolter' && a.type !== 'planter' && a.type !== 'semer') || actions[i] === undefined || actions[i].date === a.date ? a : { ...a, jourRendu: actions[i].date }));
 }
 
 /** « Lundi ou lundi prochain » : deux jours dits pour le même geste ; lequel, cela se demande. */
@@ -621,7 +622,7 @@ export function preparerLignes(d: DonneesDictee, phrase: string, lignes: readonl
   const lecture = lectureDe(phrase, actions);
   const presents = presentsDe(actions);
   const contexteListe = { d, phrase, lecture, presents, aujourdhui, jourDicte, ici };
-  const ecoutees = preparerArrachages(contexteListe, entendreToutes(contexteListe, lignes, nouvelleCle), nouvelleCle);
+  const ecoutees = preparerArrachages(contexteListe, entendrePlantations(contexteListe, entendreToutes(contexteListe, lignes, nouvelleCle), nouvelleCle), nouvelleCle);
   // Une série s'arrache par son travail prévu, jamais comme un travail en plus.
   const suivies = ecoutees.map((l) => (gesteDe(l.action) === 'fait' ? travailDate(d, phrase, lecture, partieDuGeste(lecture, 'fait', presents), l, jourDicte) : l));
   const faites = new Set<Geste>();
@@ -1339,7 +1340,7 @@ export function gestesTus(d: DonneesDictee, texte: string, lignes: readonly Lign
   if (!presents.has('irriguer')) {
     const durees = dureesDites(texte);
     for (const v of vannesDites(texte, [...d.bib.zones.values()])) {
-      const nommee = /^(?:vanne|electrovanne|secteur|v\d)/.test(plate(texte.slice(v.debut, v.fin)));
+      const nommee = /^(?:vanne|electrovanne|secteur|v(?:\d| ))/.test(plate(texte.slice(v.debut, v.fin)));
       if ((nommee || durees.length > 0) && durees.length + Number(!presents.has('observer')) > 0 && !aFaire(v.debut)) dit(`vanne:${String(v.debut)}:${String(v.numero)}`, texte.slice(v.debut, v.fin));
     }
   }
@@ -1381,8 +1382,8 @@ function lignesMelees(d: DonneesDictee, phrase: string, lignes: readonly Ligne[]
   const nomsZones = [...d.bib.zones.values()];
   const ecarts: Ecart[] = [];
   for (const l of lignes) {
-    // Un arrachage est déjà prouvé, ou demandé (./arrachage.ts) ; une récolte comprise aussi (./recolte-phrase.ts).
-    if (suiviDe(l) !== null || estArrachage(l) || l.recolte?.comprise === true) continue;
+    // Un arrachage est déjà prouvé, ou demandé (./arrachage.ts) ; une récolte comprise aussi (./recolte-phrase.ts), et une mise en place (./plantation-phrase.ts).
+    if (suiviDe(l) !== null || estArrachage(l) || l.recolte?.comprise === true || l.miseEnPlace !== undefined) continue;
     const parts = partieDuGeste(lecture, l.action.type, presents);
     if (parts.propre === phrase) continue;
     const lieu = phraseLieu(d, parts);
@@ -1567,6 +1568,7 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
   const recolteDite = recoltesDites(phrase).find((x) => x.unite !== null);
   cocherArrachages({ d, lecture, presents }, toutes, recolteDite !== undefined);
   cocherRecoltes(lecture, presents, toutes);
+  cocherPlantations(lecture, presents, phrase, toutes);
   cocherChoisies(lecture, phrase, lignes);
   // Une quantité récoltée, et rien n'est dit arraché.
   if (recolteDite !== undefined && lignes.some(estArrachage) && lecture.verbesDits(new Set(['arracher'])).length === 0) ajouter('arrachage', `« ${recolteDite.texte} » : la phrase dit une récolte, pas un arrachage. Retirez la ligne et redites-la.`);
@@ -1592,6 +1594,7 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
     // Celles d'un arrachage sont prouvées, ou se touchent (./arrachage.ts).
     if (lecture.gesteA(debut) === 'arracher' && lignes.some(estArrachage)) continue;
     if (lecture.gesteA(debut) === 'recolter' && lignes.some((l) => l.recolte?.comprise === true)) continue;
+    if (['planter', 'semer'].includes(lecture.gesteA(debut) ?? '') && lignes.some((l) => l.miseEnPlace !== undefined)) continue;
     const ou = `Planche ${String(numero)}${zone === null ? '' : ` de ${zone}`}`;
     if (exclue === true) {
       if (cochees.some((p) => estLa(p, numero, zone))) ajouter(`sauf:${zone ?? ''}:${String(numero)}`, `${ou} : dite « sauf », mais comptée. Décochez-la avec « Corriger ».`);
@@ -1623,7 +1626,7 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
 
   for (const e of ecartsTerrain({ d, phrase, lecture, presents, lignes, toutes })) ajouter(e.cle, e.texte, e.ajouts);
   // Un geste dit et oublié à côté d'un arrachage ou d'une récolte de série : comme dans une phrase sans saisie.
-  if (toutes.some((l) => estArrachage(l) || (l.recolte?.relue === true && l.recolte.annonce !== undefined))) for (const e of oublies(d, phrase, contexte)) ajouter(e.cle, e.texte, e.ajouts);
+  if (toutes.some((l) => estArrachage(l) || (l.recolte?.relue === true && l.recolte.annonce !== undefined) || l.miseEnPlace?.relue === true)) for (const e of oublies(d, phrase, contexte)) ajouter(e.cle, e.texte, e.ajouts);
 
   const retenus = new Set(traitees.map(({ montre }) => montre?.produitId));
   for (const { texte, debut } of lecture.reste()) ajouter(`mot:${String(debut)}:${texte}`, `Pas compris : « ${texte} ».`, pour(ajoutsPour(d, texte, enPlace, retenus), debut));

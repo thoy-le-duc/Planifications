@@ -11,7 +11,7 @@
  */
 import { datesDites } from './date-phrase.ts';
 import { lemme } from './explication.ts';
-import { colle, lieuA, nommer, type MorceauLieu, type NomsArrachage } from './morceaux.ts';
+import { colle, lieuA, nommer, type MorceauLieu, type MorceauNomme, type NomsArrachage } from './morceaux.ts';
 import { motsDe } from './noms.ts';
 import { lireNombre, NOMBRE } from './nombres.ts';
 import { plate, recoltesDites, sure } from './quantites.ts';
@@ -96,13 +96,25 @@ const VERBE_FRANC = /^(?:recolt|ramass|cueill)/;
 /** Le nom : « récolte de tomates : 12 kilos ». */
 const RECOLTE_DE = /recolte(?= (?:de|d')| ?:)/uy;
 const DOUTEUX = colle('(?:recolter|recolte|ramasser|ramasse|cueillir)');
-const ET = colle('(?:et puis|ainsi que|et|puis|ensuite)');
-const RIEN = colle("(?:bonjour|salut|merci|voila|bon alors|alors|donc|euh|heu)");
-const ARTICLE = /(?:de la |de l'|de |des |du |d'|les |la |le |l'|mes |nos |en )?/uy;
-const CODES = colle(String.raw`(?:sur |en |de )?(?<codes>p\d{1,2}(?:(?: ?, ?(?:et )?| et )p\d{1,2})*)`);
+export const ET = colle('(?:et puis|ainsi que|et|puis|ensuite)');
+export const RIEN = colle("(?:bonjour|salut|merci|voila|bon alors|alors|donc|euh|heu)");
+export const ARTICLE = /(?:de la |de l'|de |des |du |d'|les |la |le |l'|mes |nos |en )?/uy;
+export const CODES = colle(String.raw`(?:sur |en |de )?(?<codes>p\d{1,2}(?:(?: ?, ?(?:et )?| et )p\d{1,2})*)`);
 const NOMBRE_SEUL = new RegExp(String.raw`${NOMBRE}(?= \p{L})`, 'uy');
-const PARTOUT = colle('sur (?:tous les rangs|toutes les (?:planches|gouttieres))');
-const DEVANT_PLANCHE = /(?:en |dans |a |au )(?:la |le |les )?(?=(?:planche|rang|gouttiere)s? )|sur (?=les )/uy;
+export const PARTOUT = colle('sur (?:tous les rangs|toutes les (?:planches|gouttieres))');
+export const DEVANT_PLANCHE = /(?:en |dans |a |au )(?:la |le |les )?(?=(?:planche|rang|gouttiere)s? )|sur (?=les )/uy;
+
+/** Les codes entiers que la phrase peut dire, le plus long d'abord, et comment ils se disent. */
+export function codesDits(texte: string, noms: NomsRecolte): readonly { readonly code: string; readonly numero: number; readonly zone: string; readonly motif: RegExp }[] {
+  const colles = motsDe(texte).join('');
+  return (noms.planches ?? []).filter((x) => colles.includes(motsDe(x.code).join(''))).sort((a, b) => b.code.length - a.code.length).map((x) => ({ ...x, motif: colle(`(?:en |sur |de |a )?(?:la )?(?:planche )?${motsDe(x.code).join('[- ]?')}`) }));
+}
+
+/** « Verts », après « haricots » : le qualificatif qui suit cette culture, s'il ne dit rien de plus ici. */
+export function qualificatifApres(dite: string, culture: MorceauNomme, noms: NomsRecolte): string | undefined {
+  const mot = culture.variete !== undefined ? undefined : /^ (?<q>\p{L}+)/u.exec(dite.slice(culture.fin))?.groups?.q;
+  return mot !== undefined && noms.qualificatifs?.has(mot) === true && (QUALIFICATIFS[lemme(motsDe(culture.nom).join(' '))] ?? []).includes(mot) ? mot : undefined;
+}
 
 /** La phrase en morceaux ; null au premier mot qui n'a pas de sens ici. */
 function decouper(texte: string, noms: NomsRecolte): readonly Morceau[] | null {
@@ -120,8 +132,7 @@ function decouper(texte: string, noms: NomsRecolte): readonly Morceau[] | null {
   };
 
   // Des centaines de planches : celles dont le code est dit, seulement.
-  const colles = motsDe(texte).join('');
-  const codesEntiers = (noms.planches ?? []).filter((x) => colles.includes(motsDe(x.code).join(''))).sort((a, b) => b.code.length - a.code.length).map((x) => ({ ...x, motif: colle(`(?:en |sur |de |a )?(?:la )?(?:planche )?${motsDe(x.code).join('[- ]?')}`) }));
+  const codesEntiers = codesDits(texte, noms);
 
   /** Un lieu ou un jour commence ici. */
   const ailleurs = (k: number): boolean => {
@@ -187,8 +198,7 @@ function decouper(texte: string, noms: NomsRecolte): readonly Morceau[] | null {
       const article = lire(ARTICLE, debut)?.[0].length ?? 0;
       const culture = cultureA(debut + article);
       if (culture === null) return null;
-      const mot = culture.variete !== undefined ? undefined : /^ (?<q>\p{L}+)/u.exec(dite.slice(culture.fin))?.groups?.q;
-      const q = mot !== undefined && noms.qualificatifs?.has(mot) === true && (QUALIFICATIFS[lemme(motsDe(culture.nom).join(' '))] ?? []).includes(mot) ? mot : undefined;
+      const q = qualificatifApres(dite, culture, noms);
       return { sorte: 'culture', debut, fin: culture.fin + (q === undefined ? 0 : q.length + 1), nom: culture.nom, ...(q === undefined ? {} : { qualificatif: q }), ...(culture.variete === undefined ? {} : { variete: culture.variete }) };
     })();
     if (morceau === null) return null;

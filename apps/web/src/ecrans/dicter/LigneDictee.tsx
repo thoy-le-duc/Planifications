@@ -11,6 +11,7 @@ import { Codes } from '../plantation/Codes.tsx';
 import { estPlantation, jourDeSemaine, planchesACocher, PROBLEMES_CULTURE, PROBLEMES_DATE, PROBLEMES_LIEU, quantiteDictee, type Analyse, type Choix, type Ligne } from './analyse.ts';
 import { estArrachage } from './arrachage.ts';
 import type { DonneesDictee } from './lecture.ts';
+import { plantsDits } from './plantation-ligne.ts';
 import { ChampsTraitement, type GestesTraitement } from './LigneTraitement.tsx';
 import { Propositions } from './champs.tsx';
 import { proposesDe } from './traitement.ts';
@@ -299,7 +300,34 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
       />,
     );
   }
-  if (enPlace && ouverte) {
+  // T183c : seul le nombre de plants diffère, ou un bouton pour ce qui est compris au milieu du reste.
+  const { auChoix: plantsAuChoix, propose } = ligne.miseEnPlace ?? {};
+  if (plantsAuChoix !== undefined && pose('plants_a_choisir')) {
+    corrections.push(
+      <Question
+        key="plants-au-choix"
+        choix={[plantsAuChoix.phrase, plantsAuChoix.assistant].map((n) => ({ cle: String(n), libelle: plantsDits(n) }))}
+        actif={null}
+        surChoix={(n) => {
+          setSaisiePlants(n);
+          surChange({ plants: Number(n) });
+        }}
+      />,
+    );
+  }
+  if (propose !== undefined && ligne.emplacementIds.length === 0) {
+    corrections.unshift(
+      <Question
+        key="propose"
+        choix={propose.map((p) => ({ cle: p.libelle, libelle: p.libelle }))}
+        actif={null}
+        surChoix={(cle) => {
+          surChange(propose.find((p) => p.libelle === cle)?.ligne ?? {});
+        }}
+      />,
+    );
+  }
+  if (enPlace && (ouverte || ligne.miseEnPlace?.plantsADire === true)) {
     corrections.push(
       <div key="plants" className="dicter-champ">
         <label htmlFor={idPlants}>Nombre de plants (vide : planches entières)</label>
@@ -484,7 +512,7 @@ export function LigneDictee({ ligne, analyse, donnees, aujourdhui, surChange, su
         </p>
       ))}
       {analyse.messages.map((m) => (
-        <p key={m} className={enAlerte ? 'dicter-alerte' : m === ligne.recolte?.annonce ? 'dicter-annonce' : 'dicter-info'}>
+        <p key={m} className={enAlerte ? 'dicter-alerte' : m === ligne.recolte?.annonce || m === ligne.miseEnPlace?.annonce ? 'dicter-annonce' : 'dicter-info'}>
           {m}
         </p>
       ))}

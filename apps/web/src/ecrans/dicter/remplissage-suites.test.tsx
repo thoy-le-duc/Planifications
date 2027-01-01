@@ -46,7 +46,9 @@ const dite = (plants: number, emplacementIds: readonly string[], change: Record<
   plants,
   ...change,
 });
-async function proposer(actions: readonly unknown[]): Promise<void> {
+/** T183c : la phrase dit ce que l'assistant rend ; une phrase sans culture se demande. */
+const aMettre = (plants: number, planches: string): string => `le 26 juillet 2027, j’ai ${String(plants)} plants de batavia à mettre en T2${planches}`;
+async function proposer(actions: readonly unknown[], phrase: string): Promise<void> {
   await act(async () => {
     racine.render(
       <EcranDicter porte={b.porte} fermeId={FERME} utilisateurId={UTILISATEUR} aujourdhui={() => '2026-09-30'} stockage={{ getItem: () => '1', setItem: () => undefined, removeItem: () => undefined }} envoyer={() => Promise.resolve({ ok: true, actions } as unknown as ResultatDictee)} />,
@@ -56,7 +58,7 @@ async function proposer(actions: readonly unknown[]): Promise<void> {
   await unTour();
   await act(async () => {
     const zone = conteneur.querySelector('textarea');
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(zone, 'des plants à mettre en T2');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(zone, phrase);
     zone?.dispatchEvent(new Event('input', { bubbles: true }));
     await Promise.resolve();
   });
@@ -73,13 +75,13 @@ async function valider(): Promise<void> {
 
 describe('T144 dictée : la suite', () => {
   it('deux lignes sur les mêmes planches : la seconde part où la première s’arrête', async () => {
-    await proposer([dite(100, [P1, P2]), dite(40, [P1, P2])]);
+    await proposer([dite(100, [P1, P2]), dite(40, [P1, P2])], `${aMettre(100, ' planches 1 et 2')} et 40 plants de batavia Grenobloise en T2 planches 1 et 2`);
     await valider();
     expect(places()).toEqual([[P1, 0, 40], [P2, 0, 10], [P2, 10, 20]]);
   });
 
   it('« Planter quand même » : ce qui rentre est écrit, ce qui ne rentre pas reste dit', async () => {
-    await proposer([dite(100, [P1])]);
+    await proposer([dite(100, [P1])], aMettre(100, ' planche 1'));
     expect(desactive(bouton('Valider', conteneur))).toBe(true);
     await toucher(bouton('Planter quand même', conteneur));
     await valider();
@@ -92,7 +94,7 @@ describe('T144 dictée : la suite', () => {
     await b.base.writeTransaction(async (tx) => {
       for (const id of [ITINERAIRE.bataviaEte, ITINERAIRE.bataviaPrintemps]) await tx.execute('UPDATE itineraire SET parametres = ? WHERE id = ?', [volee, id]);
     });
-    await proposer([dite(20, [P1])]);
+    await proposer([dite(20, [P1])], aMettre(20, ' planche 1'));
     expect(lignes()[0]?.dataset.problemes).toBe('densite_manquante');
     expect(desactive(bouton('Valider', conteneur))).toBe(true);
     await remplir(champ('Rangs', conteneur), '1');
@@ -103,7 +105,7 @@ describe('T144 dictée : la suite', () => {
 
   it('déjà au plan : à venir, les plants vont à côté', async () => {
     await cultiver(b.base, SAISON.s2027, ESPECE.batavia, ITINERAIRE.bataviaEte, '2027-07-26', '2027-10-04', [[P1, 10, 0]]);
-    await proposer([dite(20, [P1])]);
+    await proposer([dite(20, [P1])], aMettre(20, ' planche 1'));
     expect(texte(lignes()[0])).toContain('s’y ajoutent');
     await valider();
     expect(places()).toEqual([[P1, 0, 10], [P1, 10, 10]]);
@@ -111,14 +113,14 @@ describe('T144 dictée : la suite', () => {
 
   it('aucune place : dit, rien à valider', async () => {
     await cultiver(b.base, SAISON.s2027, ESPECE.chou, ITINERAIRE.chouAutomne, '2027-07-01', '2027-12-04', TUNNEL.map((id) => [id, 40, 0] as const));
-    await proposer([dite(20, [...TUNNEL])]);
+    await proposer([dite(20, [...TUNNEL])], aMettre(20, ''));
     expect(lignes()[0]?.dataset.problemes).toBe('aucune_place');
     expect(desactive(bouton('Valider', conteneur))).toBe(true);
   });
 
   it('« j’ai planté 200 plants sur P1, P2, P3 », série au plan sur P1 seulement : P2 et P3 sont nommées et la question est posée', async () => {
     const [prevue] = [await cultiver(b.base, SAISON.s2027, ESPECE.batavia, ITINERAIRE.bataviaEte, '2026-09-28', '2026-12-01', [[P1, 40, 0]])];
-    await proposer([dite(100, [P1, P2, TUNNEL[2]], { date: '2026-09-29', temps: 'passe', varieteId: null })]);
+    await proposer([dite(100, [P1, P2, TUNNEL[2]], { date: '2026-09-29', temps: 'passe', varieteId: null })], 'hier, j’ai planté 100 plants de batavia en T2 planches 1, 2 et 3');
     expect(lignes()[0]?.dataset.problemes).toBe('plants_a_repartir');
     expect(texte(lignes()[0])).toContain('T2-P02, T2-P03');
     expect(desactive(bouton('Valider', conteneur))).toBe(true);
@@ -133,15 +135,22 @@ describe('T144 dictée : la suite', () => {
 
   it('même question, « Seulement T2-P01 » : la série prévue est notée faite, rien d’autre', async () => {
     const avant = await cultiver(b.base, SAISON.s2027, ESPECE.batavia, ITINERAIRE.bataviaEte, '2026-09-28', '2026-12-01', [[P1, 40, 0]]);
-    await proposer([dite(100, [P1, P2], { date: '2026-09-29', temps: 'passe', varieteId: null })]);
+    await proposer([dite(100, [P1, P2], { date: '2026-09-29', temps: 'passe', varieteId: null })], 'hier, j’ai planté 100 plants de batavia en T2 planches 1 et 2');
     await toucher(bouton(/^Seulement T2-P01/, conteneur));
     await valider();
     expect(b.base.lireDirect<Ligne>("SELECT * FROM evenement WHERE type = 'realise' AND serie_id = ?", [avant.serie])).toHaveLength(1);
     expect(b.base.lireDirect<Ligne>('SELECT * FROM occupation WHERE supprime_le IS NULL AND emplacement_id = ?', [P2])).toEqual([]);
   });
 
+  it('T183c : « des plants à mettre en T2 », et une batavia jamais dite : la culture se demande, rien ne s’écrit', async () => {
+    await proposer([dite(20, [P1])], 'des plants à mettre en T2');
+    expect(lignes()[0]?.dataset.problemes).toContain('culture_manquante');
+    expect(desactive(bouton('Valider', conteneur))).toBe(true);
+    expect(b.transactions()).toBe(0);
+  });
+
   it('« 12,5 » ou « 0 » plants tapé : bloqué, l’ancien nombre ne se valide pas', async () => {
-    await proposer([dite(20, [P1])]);
+    await proposer([dite(20, [P1])], aMettre(20, ' planche 1'));
     await toucher(bouton('Corriger', conteneur));
     for (const faux of ['12,5', '0', 'abc']) {
       await remplir(champ(/^Nombre de plants/, conteneur), faux);
@@ -153,7 +162,7 @@ describe('T144 dictée : la suite', () => {
   });
 
   it('dictée : les plants dits, ceux restés sans place et la densité tapée sont gardés avec la série', async () => {
-    await proposer([dite(100, [P1])]);
+    await proposer([dite(100, [P1])], aMettre(100, ' planche 1'));
     await toucher(bouton('Planter quand même', conteneur));
     await valider();
     const [s] = b.base.lireDirect<Ligne>("SELECT * FROM serie WHERE supprime_le IS NULL AND ancre_date = '2027-07-26'");

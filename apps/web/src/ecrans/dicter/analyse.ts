@@ -41,13 +41,14 @@ import type { SerieAEcrire } from '../serie/ecritures.ts';
 import type { DonneesDictee, SerieAuPlan } from './lecture.ts';
 import { analyserTraitement, avecTraitementsDictes, dosesDe, recoltePermise, traitementDe, type AnalyseTraitement, type DoseLue, type Repartitions, type TraitementLigne, type TraitementMontre } from './traitement.ts';
 import { deLaCulture, enTerre, estArrachage, planchesAArracher, toucher, travailDArrachage, type EnTerre } from './arrachage.ts';
+import { annoncesPlantation, zoneEntiere, type MiseEnPlaceLigne } from './plantation-ligne.ts';
 import { convient, especePerenne, memeEspece, porteusesDe, recoltables, recolteDe, type PlancheArrachee, type Recoltable, type RecolteLigne } from './recolte.ts';
 import { analyserTerrain, detailTravail, libelleTache, ressemble, terrainDe, TRAVAUX_CONNUS, type TerrainLigne, type TerrainMontre } from './terrain.ts';
 import type { SaisieEvenement } from '@planif/sync';
 import type { SaisieDuTraitement } from '../aujourdhui/traitement/donnees.ts';
 import type { EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
 
-export type ProblemeLigne = ProblemeDictee | 'quantite_a_choisir' | 'avant_plantation' | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'quantite_etonnante' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit' | 'densite_manquante' | 'plants_a_repartir' | 'plants_illisibles' | 'plants_sans_place' | 'aucune_place' | ProblemeTraitement | ProblemeTerrain;
+export type ProblemeLigne = ProblemeDictee | 'quantite_a_choisir' | 'avant_plantation' | 'itineraire_manquant' | 'saison_manquante' | 'culture_introuvable' | 'culture_a_choisir' | 'travail_introuvable' | 'recolte_interdite' | 'quantite_etonnante' | 'fait_a_preciser' | 'pas_encore_fait' | 'semis_a_preciser' | 'serie_prevue' | 'deja_dit' | 'densite_manquante' | 'plants_a_repartir' | 'plants_a_choisir' | 'plants_illisibles' | 'plants_sans_place' | 'aucune_place' | ProblemeTraitement | ProblemeTerrain;
 /** T143d : ce qui manque à une saisie de terrain. 'etat_depasse' : l'équipement a changé d'état depuis. */
 export type ProblemeTerrain = 'vanne_manquante' | 'vanne_inconnue' | 'duree_manquante' | 'recette_a_choisir' | 'volume_manquant' | 'equipement_manquant' | 'etat_manquant' | 'etat_depasse' | 'nature_manquante';
 /** T143b : ce qui manque à un traitement dicté ; demandé, jamais deviné. */
@@ -104,6 +105,8 @@ export interface Ligne {
   /** T182 : où se cherche la culture récoltée ; seulement pour 'recolter'. */
   readonly recolte: RecolteLigne | null;
   /** T183 : l'arrachage est prouvé par la phrase, ou se touche à la main ; `texte` : ce que la fiche demande. */
+  /** T183c : ce que la phrase dit d'une plantation ou d'un semis ; absent : rien à en lire. */
+  readonly miseEnPlace?: MiseEnPlaceLigne;
   readonly arrachage?: { readonly prouve: boolean; /** Chaque mot de sa partie de phrase a son sens. */ readonly compris: boolean; readonly texte: string };
 }
 
@@ -840,7 +843,7 @@ function analyserPlantation({ d, aujourdhui }: ContexteAnalyse, l: Ligne, reserv
   const debut = auPlusTard(l, aujourdhui);
   const prises = planches.filter((p) => reservees.some((r) => r.emplacementId === p.id && debut < r.au)).map((p) => p.code);
   if (prises.length > 0) conflits.push(`${prises.join(', ')} : déjà pris par une autre ligne de cette dictée.`);
-  const messages = [...conflits, ...nombreAutre(l), ...planchesNommees(d, l)];
+  const messages = [...annoncesPlantation(l), ...conflits, ...nombreAutre(l), ...planchesNommees(d, l)];
   const pasPlacees = nonPlacees(planches);
   if (pasPlacees.length > 0) messages.push(phraseNonPlacees(pasPlacees));
   if (l.plants !== null) messages.push(`${plantsEnClair(l.plants)}, notés avec la plantation.`);
@@ -1034,6 +1037,8 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
   // T182 : la culture dit le lieu ; sinon la planche se demande.
   if (partie.perenne !== undefined && (l.recolte?.lieu === 'partout' || l.recolte?.lieu === 'a_choisir')) problemes.splice(0, problemes.length, ...problemes.filter((p) => !PROBLEMES_LIEU.has(p)));
   problemes.push(...partie.problemes);
+  // T183c : « 9 » ou « 90 » plants : les deux se proposent.
+  if (l.miseEnPlace?.auChoix !== undefined && l.plants === null) problemes.push('plants_a_choisir');
   // Le jour d'abord, puis « C'est fait ? ».
   if (!enPlace && l.date > ctx.aujourdhui) problemes.push('date_future');
   if (enPlace && etat === 'a_venir' && l.date < ctx.aujourdhui) problemes.push('date_passee');
@@ -1052,7 +1057,8 @@ function analyserLisible(ctx: ContexteAnalyse, l: Ligne, reservees: readonly Res
     plantation: null,
     problemes: restants,
     alertes: uniques(partie.alertes ?? []),
-    messages: uniques([...(l.recolte === null || l.recolte.pasDit.length === 0 ? [] : [`L’assistant l’a ajouté, la phrase ne le dit pas : ${l.recolte.pasDit.join(' ; ')}. Pas retenu.`]), ...annoncesRecolte(l), ...(partie.messages ?? []), ...(l.action.jourPasDit === true && l.date === l.action.date ? ['Jour pas dit dans la phrase : vérifiez-le.'] : []), ...nombreAutre(l), ...motsNonNotes(l), ...planchesNommees(ctx.d, l)]),
+    messages: uniques([...(l.recolte === null || l.recolte.pasDit.length === 0 ? [] : [`L’assistant l’a ajouté, la phrase ne le dit pas : ${l.recolte.pasDit.join(' ; ')}. Pas retenu.`]), ...annoncesRecolte(l), ...annoncesPlantation(l), ...(partie.messages ?? []), ...(l.action.jourPasDit === true && l.date === l.action.date ? ['Jour pas dit dans la phrase : vérifiez-le.'] : []), ...nombreAutre(l), ...motsNonNotes(l), ...planchesNommees(ctx.d, l)]),
+    annonce: zoneEntiere(l, planches),
     semaineLibre: partie.semaineLibre ?? null,
     itineraires: partie.itineraires ?? [],
     itineraireId: partie.itineraireId ?? null,

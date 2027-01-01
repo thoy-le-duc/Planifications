@@ -3,7 +3,7 @@
  * suite (« 2 kg 500 », « 2 kilos et demi »), planches nommées. Pur. Ce qui n'est pas certain rend null : demandé.
  */
 import { nombre } from './dates.ts';
-import { lireNombre, MOT_NOMBRE, NOMBRE } from './nombres.ts';
+import { lireNombre, MOT_NOMBRE, NOMBRE, nombresEnMots } from './nombres.ts';
 import { motsDe } from './noms.ts';
 import type { UniteDictee } from './types.ts';
 
@@ -223,7 +223,7 @@ interface Numerotee {
 }
 const PLANCHES: Numerotee = { mot: MOT_PLANCHE, lettre: 'p' };
 /** T143d — les vannes : « vannes 12 à 15 », « V12 ». */
-export const VANNES: Numerotee = { mot: /^(?:vannes?|electrovannes?|secteurs?)$/, lettre: 'v' };
+export const VANNES: Numerotee = { mot: /^(?:vannes?|electrovannes?|secteurs?|v)$/, lettre: 'v' };
 /** « Le premier rang », « la 2e planche » : le rang 1, la planche 2. Au singulier : « les deux premiers rangs » se comptent. */
 const ORDINAUX: Readonly<Record<string, number>> = { premier: 1, premiere: 1, second: 2, seconde: 2, deuxieme: 2, troisieme: 3, quatrieme: 4, cinquieme: 5, sixieme: 6, septieme: 7, huitieme: 8, neuvieme: 9, dixieme: 10 };
 const ordinal = (mot: string): number | null => ORDINAUX[mot] ?? (/^\d{1,2}(?:er|ere|e|eme)$/.test(mot) ? Number.parseInt(mot, 10) : null);
@@ -234,9 +234,16 @@ const LIENS_ZONE = new Set(['de', 'du', 'en', 'dans', 'sur', 'la', 'le', 'l', 'a
 /** « planches 1 à 4 de E1 », « P1 et P2 », « rangs 3, 5 » : chaque numéro dit, et sa zone. `quoi` : les planches, ou les vannes (T143d). */
 export function planchesDansPhrase(phrase: string, zones: readonly string[], quoi: Numerotee = PLANCHES): readonly PlancheDansPhrase[] {
   const code = new RegExp(`^${quoi.lettre}0*(\\d{1,3})$`);
-  const lus = [...plate(phrase).matchAll(/\d+[.,]\d+|[\p{L}\p{N}%²]+|[,+&/]|(?<=\d)-(?=\d)/gu)];
-  const mots = lus.map((m) => m[0]);
-  const finDe = (i: number): number => (lus[i]?.index ?? 0) + (mots[i]?.length ?? 0);
+  const dite = plate(phrase);
+  // T183c : « vanne vingt et un » est un seul nombre, 21 ; pas compris, aucun.
+  const enMots = quoi === VANNES ? nombresEnMots(dite).filter((x) => !/^une?$/.test(dite.slice(x.debut, x.fin))) : [];
+  const lus = [...dite.matchAll(/\d+[.,]\d+|[\p{L}\p{N}%²]+|[,+&/]|(?<=\d)-(?=\d)/gu)].flatMap((m): readonly { readonly index: number; readonly fin: number; readonly mot: string; readonly brut: string }[] => {
+    const n = enMots.find((x) => m.index >= x.debut && m.index < x.fin);
+    if (n === undefined) return [{ index: m.index, fin: m.index + m[0].length, mot: m[0], brut: m[0] }];
+    return m.index > n.debut ? [] : [{ index: n.debut, fin: n.fin, mot: n.valeur === null ? '?' : String(n.valeur), brut: dite.slice(n.debut, n.fin) }];
+  });
+  const mots = lus.map((m) => m.mot);
+  const finDe = (i: number): number => lus[i]?.fin ?? 0;
   // Les zones d'abord, la plus longue : « Tunnel 2 » n'est pas la planche 2.
   const lieux: { readonly nom: string; readonly debut: number; readonly fin: number }[] = [];
   const dansLieu = (i: number) => lieux.find((z) => i >= z.debut && i < z.fin);
@@ -245,7 +252,7 @@ export function planchesDansPhrase(phrase: string, zones: readonly string[], quo
     for (let i = 0; cle !== '' && i < mots.length; i++) {
       let suite = '';
       for (let j = i; j < mots.length && suite.length < cle.length && dansLieu(j) === undefined; j++) {
-        suite += mots[j] ?? '';
+        suite += lus[j]?.brut ?? '';
         if (suite === cle) lieux.push({ nom, debut: i, fin: j + 1 });
       }
     }

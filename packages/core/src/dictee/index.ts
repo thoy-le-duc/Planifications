@@ -14,6 +14,7 @@ export { dateDictee, lundiApres } from './dates.ts';
 export { apparier, associerDoses, lieuxParProduit, partoutDit, type Mention, zoneEntendue, zonesEntendues } from './ecoute.ts';
 export { comprendreArrachage, enTeteSimple, type NomsArrachage, type ObjetArrache, type PhraseArrachage } from './arrachage-grammaire.ts';
 export { comprendreRecolte, enTeteRecolte, estQualifiee, nomDeSalade, peutEtreSalade, qualificatifsLibres, SALADES, type NomsRecolte, type ObjetRecolte, type PhraseRecolte } from './recolte-grammaire.ts';
+export { comprendrePlantation, enTetePlantation, type NomsPlantation, type ObjetPlante, type PhrasePlantation } from './plantation-grammaire.ts';
 export { dateDeLaPhrase, datesDites, type DateDePhrase } from './date-phrase.ts';
 export { MOT_NOMBRE } from './nombres.ts';
 export { gesteDuTravail, Lecture, lemme, racinesTravail, type Clause, type Geste, type Morceau, type NomDit } from './explication.ts';

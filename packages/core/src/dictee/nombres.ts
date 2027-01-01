@@ -79,3 +79,32 @@ export function lireNombre(t: string): number | null {
   // « 1.500 » : mille cinq cents, ou un et demi ?
   return /^[1-9]\d*\.\d{3}$/.test(t) ? null : Number(t.replace(/ /g, '').replace(',', '.'));
 }
+
+export interface NombreEnMots {
+  readonly debut: number;
+  readonly fin: number;
+  /** null : plusieurs nombres, ou pas tout compris (« dix douze », « vingt et quelques »). */
+  readonly valeur: number | null;
+}
+const EN_MOTS = new RegExp(String.raw`(?<![\p{L}\p{N}])${MOTS_A_LA_SUITE}(?![\p{L}\p{N}])`, 'gu');
+const DUREE_APRES = /^[ -]?(?:minutes?|min|mn|heures?|h|demi[- ]?heures?|quarts? d'heure|fois)(?![\p{L}\p{N}])/u;
+/** « Vingt et deux », « vingt et quelques » : vingt-deux, ou vingt et un peu plus ? */
+const ET_APRES = /^[ -]et[ -](?:deux|trois|quatre|cinq|six|sept|huit|neuf|quelques?|des poussieres|plus)(?![\p{L}\p{N}])/u;
+
+/** T183c — les nombres dits en mots dans une phrase sans accents (`plate`), chacun en entier. « Douze vingt minutes » : douze, puis une durée. */
+export function nombresEnMots(dite: string): readonly NombreEnMots[] {
+  return [...dite.matchAll(EN_MOTS)].map((m): NombreEnMots => {
+    const debut = m.index;
+    const entier = { debut, fin: debut + m[0].length, valeur: lireNombre(m[0]) };
+    const suite = dite.slice(entier.fin);
+    const et = /(?:vingt|trente|quarante|cinquante|soixante)$/.test(m[0]) ? ET_APRES.exec(suite) : null;
+    if (et !== null) return { debut, fin: entier.fin + et[0].length, valeur: null };
+    if (entier.valeur !== null || !DUREE_APRES.test(suite)) return entier;
+    const coupes = [...m[0].matchAll(/[ -]/g)].flatMap(({ index }) => {
+      const [avant, duree] = [lireNombre(m[0].slice(0, index)), lireNombre(m[0].slice(index + 1))];
+      return avant === null || duree === null ? [] : [{ debut, fin: debut + index, valeur: avant }];
+    });
+    const [seule] = coupes;
+    return seule === undefined || coupes.length > 1 ? entier : seule;
+  });
+}
