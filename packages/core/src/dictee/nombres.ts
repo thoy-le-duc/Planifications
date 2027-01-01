@@ -87,7 +87,7 @@ export interface NombreEnMots {
   readonly valeur: number | null;
 }
 const EN_MOTS = new RegExp(String.raw`(?<![\p{L}\p{N}])${MOTS_A_LA_SUITE}(?![\p{L}\p{N}])`, 'gu');
-const DUREE_APRES = /^ ?(?:minutes?|min|mn|heures?|h)(?![\p{L}\p{N}])/u;
+const DUREE_APRES = /^[ -]?(?:minutes?|min|mn|heures?|h|demi[- ]?heures?|quarts? d'heure|fois)(?![\p{L}\p{N}])/u;
 /** « Vingt et deux », « vingt et quelques » : vingt-deux, ou vingt et un peu plus ? */
 const ET_APRES = /^[ -]et[ -](?:deux|trois|quatre|cinq|six|sept|huit|neuf|quelques?|des poussieres|plus)(?![\p{L}\p{N}])/u;
 
