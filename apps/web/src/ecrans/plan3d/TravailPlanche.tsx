@@ -304,6 +304,8 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
   };
 
   function valider(culture: CultureRecoltee, quantite: number, unite: UniteRecolte, note: string | null): void {
+    // Filet contre un double appui : « Valider » attend la fin des écritures, comme à l'écran.
+    if (enFile.current > 0) return;
     void ecrire(async () => {
       const ctx = contexte();
       const id = await noterRecolte(ctx, culture, quantite, unite, note);
