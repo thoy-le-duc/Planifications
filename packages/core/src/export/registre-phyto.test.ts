@@ -142,3 +142,53 @@ describe('T52 : registre-phyto.csv dans l’export', () => {
     expect(Object.keys(archive.lignes)).not.toContain('registre-phyto');
   });
 });
+
+describe('T192 : surface inconnue dans registre-phyto.csv', () => {
+  /** Une entrée à un seul traitement, dont le détail porte cette surface. */
+  function avecSurface(surfaceTraiteeM2: number): ReturnType<typeof entree> {
+    const e = entree();
+    const detail = JSON.stringify({ produitPhytoId: BOUILLIE, dose: { valeur: 2.5, unite: 'L/ha' }, surfaceTraiteeM2, cible: 'mildiou', operateur: 'Théo', recolteAutoriseeLe: '2027-05-13' });
+    e.tables.evenement = [traitement(T1, FERME, '2027-05-10', { detail })];
+    return e;
+  }
+
+  function ligneRegistre(surface: number): Record<string, string> {
+    const csv = lireCsv(fichier(m.construireExport(avecSurface(surface)), 'registre-phyto.csv'));
+    expect(csv.lignes).toHaveLength(1);
+    return Object.fromEntries(csv.entete.map((c, i) => [c, csv.lignes[0]?.[i] ?? '']));
+  }
+
+  const RESTE = {
+    date: '2027-05-10',
+    produit: 'Bouillie bordelaise RSR',
+    amm: '9300417',
+    substance_active: 'cuivre',
+    bio: 'oui',
+    dose: '2,5',
+    unite_dose: 'L/ha',
+    emplacements: 'T2-P01',
+    culture: 'Tomate',
+    cible: 'mildiou',
+    operateur: 'Théo',
+    recolte_autorisee_le: '2027-05-13',
+  };
+
+  it.each([
+    [0, ''],
+    [54, '54'],
+    [24.5, '24,5'],
+    [0.25, '0,25'],
+  ])('surface enregistrée %s : case « %s », le reste de la ligne inchangé', (surface, attendu) => {
+    const { surface_traitee_m2, ...reste } = ligneRegistre(surface);
+    expect(surface_traitee_m2).toBe(attendu);
+    expect(reste).toEqual(RESTE);
+  });
+
+  it('export complet inchangé : evenement.csv et ferme.json gardent le 0 enregistré', () => {
+    const fichiers = m.construireExport(avecSurface(0));
+    const csv = lireCsv(fichier(fichiers, 'evenement.csv'));
+    const detail = csv.lignes[0]?.[csv.entete.indexOf('detail')] ?? '';
+    expect(detail).toContain('"surfaceTraiteeM2":0');
+    expect(fichier(fichiers, 'ferme.json')).toMatch(/surfaceTraiteeM2\\?":\s*0/);
+  });
+});
