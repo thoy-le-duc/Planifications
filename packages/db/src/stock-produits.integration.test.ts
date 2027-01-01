@@ -11,8 +11,8 @@
  *                             même table, si et seulement si 'annulation' ; pas unique : deux
  *                             téléphones peuvent annuler le même), numero_lot et note (text
  *                             facultatifs), cree_le (NOT NULL, instant du téléphone). AJOUT SEUL
- *                             (UPDATE, DELETE, TRUNCATE refusés). Publiée (powersync), un flux
- *                             « ferme » dans sync-config.yaml.
+ *                             (UPDATE, DELETE, TRUNCATE refusés). Publiée (powersync), dans
+ *                             le flux `mouvement_stock` de sync-config.yaml.
  *
  * La migration n'ajoute que cette table : aucune table existante modifiée. Rejouable.
  */
@@ -60,9 +60,13 @@ describe('T195 : schéma, migration et règles de synchro', () => {
 
   it('flux PowerSync : les mouvements de la ferme, à ses membres actifs seulement', () => {
     const regles = readFileSync(new URL('../../../powersync/sync-config.yaml', import.meta.url), 'utf8');
-    expect(regles).toMatch(
-      /\n {2}mouvement_produit_phyto:\n {4}auto_subscribe: true\n {4}query: SELECT \* FROM mouvement_produit_phyto WHERE ferme_id IN \(SELECT ferme_id FROM fermes_actives\)\n/,
-    );
+    // Dans le flux `mouvement_stock` (T111 : un flux de plus dépasserait les 1000 résultats de PowerSync), sous ce
+    // filtre exact ; aucune autre ligne des règles, hors commentaires, ne cite la table.
+    const flux = /\n {2}mouvement_stock:\n {4}auto_subscribe: true\n {4}queries:\n((?: {6}- .*\n)+)/.exec(regles)?.[1] ?? '';
+    const requete = (table: string) => `      - SELECT * FROM ${table} WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)`;
+    expect(flux.trimEnd().split('\n')).toEqual([requete('mouvement_stock'), requete('mouvement_produit_phyto')]);
+    const citations = regles.split('\n').filter((l) => !l.trimStart().startsWith('#') && l.includes('mouvement_produit_phyto'));
+    expect(citations).toEqual([requete('mouvement_produit_phyto')]);
   });
 });
 
