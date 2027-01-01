@@ -68,7 +68,7 @@ async function proposer(plants: number): Promise<void> {
   await unTour();
   const champ = conteneur.querySelector('textarea');
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(champ, `j’ai ${String(plants)} plants de batavia à mettre en T2`);
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(champ, `j’ai ${String(plants)} plants de batavia à mettre en T2 le 5 juillet 2027`);
     champ?.dispatchEvent(new Event('input', { bubbles: true }));
     await Promise.resolve();
   });

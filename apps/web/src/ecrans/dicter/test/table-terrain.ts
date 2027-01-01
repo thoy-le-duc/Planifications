@@ -57,6 +57,9 @@ export function attend(phrase: string, modele: readonly Mots[], ferme?: FermeDic
   return [...analyses.flatMap((a) => a.problemes), ...ecarts.map((e) => e.texte)];
 }
 
+/** Ce que les lignes disent, une phrase chacune. */
+export const messages = (phrase: string, modele: readonly Mots[]): readonly string[] => preparer(phrase, modele).analyses.flatMap((a) => a.messages);
+
 /** Les boutons « … ? Oui » montrés. */
 export const propose = (phrase: string, modele: readonly Mots[]): readonly string[] => preparer(phrase, modele).proposes;
 

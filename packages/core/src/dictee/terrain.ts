@@ -5,7 +5,7 @@
 import type { EquipementAbri, NatureObservation } from '../domaine/index.ts';
 import { Lecture } from './explication.ts';
 import { motsDe } from './noms.ts';
-import { lireNombre, MOT_NOMBRE, MOTS_A_LA_SUITE } from './nombres.ts';
+import { lireNombre, MOTS_A_LA_SUITE, nombresEnMots } from './nombres.ts';
 import { planchesDansPhrase, plate, VANNES } from './quantites.ts';
 import type { Gravite } from './types.ts';
 
@@ -69,9 +69,13 @@ export function vannesDites(phrase: string, zones: readonly string[]): readonly 
   const nommees = planchesDansPhrase(phrase, zones, VANNES).map(({ numero, debut, fin, exclue }): VanneDite => ({ numero, debut, fin, ...(exclue === true ? { exclue } : {}) }));
   const pris = [...nommees, ...planchesDansPhrase(phrase, zones)];
   const dite = plate(phrase);
-  const nues = [...dite.matchAll(new RegExp(String.raw`(?<![\p{L}\p{N}])(?<sauf>sauf |pas )?(?:la|les) (?<n>\d{1,3}|${MOT_NOMBRE})(?![\p{L}\p{N}.,]\d|[\p{L}\p{N}])`, 'gu'))].flatMap((m): readonly VanneDite[] => {
-    const [debut, fin] = [m.index, m.index + m[0].length];
-    const [numero, exclue] = [lireNombre(m.groups?.n ?? ''), m.groups?.sauf !== undefined];
+  // « La vingt et un » : le nombre en entier (T183c).
+  const enMots = nombresEnMots(dite);
+  const nues = [...dite.matchAll(/(?<![\p{L}\p{N}])(?<sauf>sauf |pas )?(?:la|les) (?:(?<n>\d{1,3})(?![\p{L}\p{N}.,]\d|[\p{L}\p{N}]))?/gu)].flatMap((m): readonly VanneDite[] => {
+    const debut = m.index;
+    const mots = m.groups?.n === undefined ? enMots.find((x) => x.debut === debut + m[0].length) : undefined;
+    const fin = mots?.fin ?? debut + m[0].length;
+    const [numero, exclue] = [mots === undefined ? lireNombre(m.groups?.n ?? '') : mots.valeur, m.groups?.sauf !== undefined];
     if (numero === null || !SUITE_NUE.test(dite.slice(fin)) || pris.some((x) => debut < x.fin && fin > x.debut)) return [];
     // « les 12 et 13 » : la suite de la liste.
     const suite = m[0].includes('les ') ? /^(?:(?:, ?| et )\d{1,3}(?!\d| ?(?:minutes?|min|mn|heures?|h|m3|m³|litres?|l)(?!\p{L})))+/u.exec(dite.slice(fin)) : null;

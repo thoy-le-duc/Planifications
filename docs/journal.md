@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2027-01-02 — Dicter planter et semer : la ligne suit ta phrase (T183c)
+
+- **Fait** : si l'assistant comprend de travers une plantation ou un semis (autre planche, autre culture, autre jour), la ligne garde ce que tu as dit et annonce l'écart. Au banc, 5 837 réponses fausses s'écrivaient sans rien dire, plus aucune. « La vanne vingt et un » n'est plus lue 20. Ta longue phrase du 1er janvier y est, mot pour mot : elle ne propose que les haricots verts en F1, prévus.
+- **Décidé** : dans le doute, l'appli demande : « planche 1, euh, planche 2 », « planté en 2025 », « il faudrait que je le fasse », « en godets ». Sans verbe, elle demande « C'est fait ? ». Une zone entière s'annonce avec ses planches et ses mètres. Un nombre de plants différent donne deux boutons.
+- **Bloquant** : rien. Onze tournures (« une douzaine », « pour le magasin »…) demandent un geste de plus qu'avant : T183d. Un repiquage en pépinière est daté comme un semis du jour. À essayer à la vraie voix.
+
 ## 2027-01-01 — Registre et journaux de la CI (T192)
 
 - **Fait** : dans le CSV du registre des traitements, une surface inconnue est une case vide, plus un « 0 ». L'agent `lecteur-ci` lit de nouveau les échecs de la CI, par un script qui ne fait que lire.

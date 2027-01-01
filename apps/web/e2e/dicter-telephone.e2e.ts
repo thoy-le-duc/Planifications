@@ -38,7 +38,7 @@ for (const theme of ['clair', 'sombre'] as const) {
         onend: (() => void) | null = null;
         start(): void {
           setTimeout(() => {
-            this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'Batavia grenobloise planche 3 du tunnel 2, et batavia en C3 rangs 1 et 2' }], { isFinal: true })] });
+            this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'Planté batavia grenobloise planche 3 du tunnel 2, et planter batavia en C3 rangs 1 et 2' }], { isFinal: true })] });
           }, 50);
         }
         stop(): void {

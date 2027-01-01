@@ -11,6 +11,7 @@ import { PHRASES_ARRACHAGE, reponsesFausses as fauxArrachages, TableArrachage } 
 import { DEMANDES, REPONSES } from './test/table-demandes.ts';
 import { alterees, lirePhrasesRelecteur, PHRASES_NEUVES, planchesArrachees } from './test/table-neuves.ts';
 import { PHRASES_RECOLTES, reponsesFausses as fauxRecoltes, TableRecoltes } from './test/table-recoltes.ts';
+import { aConfirmer as aConfirmerPlantations, PHRASES as PHRASES_PLANTATIONS, reponsesFausses as fauxPlantations, TablePlantations } from './test/table-plantations.ts';
 import { PHRASES_NEUVES_SERIES } from './test/table-recoltes-neuves.ts';
 import { PHRASES as PHRASES_SERIES, reponsesFausses as fauxSeries, aConfirmer, lirePhrasesSeries, TableSeries } from './test/table-recoltes-series.ts';
 import { ecrit, preparerTableTerrain } from './test/table-terrain.ts';
@@ -46,6 +47,9 @@ it.skipIf(sortie === '')('ce que chaque phrase écrit', async () => {
     for (const [i, m] of [p.juste, ...[...fauxSeries(p), ...aConfirmer(p)].map(([, x]) => x)].entries()) noter('relecteur, récoltes', p.phrase, i === 0, recoltes(series.lire(p.phrase, m).ecrit), p.classe === 'demander' ? [] : p.attendu, m);
   }
   series.b.fermer();
+  const plantations = await TablePlantations.creer();
+  for (const p of PHRASES_PLANTATIONS) for (const [i, m] of [p.juste, ...[...fauxPlantations(p), ...aConfirmerPlantations(p)].map(([, x]) => x)].entries()) noter('planter et semer', p.phrase, i === 0, plantations.lire(p.phrase, m).ecrit, p.attendu, m);
+  plantations.b.fermer();
   const terrain = await preparerTableTerrain();
   type Alteree = readonly (number | (Mots & { readonly de?: number; readonly plein?: Mots }))[];
   const relues = JSON.parse(readFileSync(join(import.meta.dirname, 'test', 'phrases-relecteur.json'), 'utf8')) as readonly { readonly phrase: string; readonly juste: readonly Mots[]; readonly attendu: readonly (readonly [string, string])[] | null; readonly alterees: readonly (readonly [string, Alteree])[] }[];
