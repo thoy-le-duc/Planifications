@@ -8,6 +8,7 @@
  * au moment de la saisie) : l'interdiction de récolte et le registre se lisent dans les
  * traitements en vigueur, jamais dans le produit, que la ferme peut modifier ensuite.
  */
+import { doseDepasse } from './bouillie.ts';
 import { ajouterJours, estDateValide, type DateCalendaire } from '../dates/index.ts';
 import type { DetailTraitement, Id, Instant, Quantite } from '../domaine/index.ts';
 import { texteInterdit } from '../saisies/travaux.ts';
@@ -123,12 +124,39 @@ function nombre(n: number): string {
 
 const memeUnite = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** Dose au-dessus de la dose maximale déclarée (même unité) : un avertissement ; sinon null. Jamais un refus. */
-export function avertissementDose(dose: Quantite, doseMaximale: Quantite | null): string | null {
-  if (doseMaximale === null || !memeUnite(dose.unite, doseMaximale.unite) || !(dose.valeur > doseMaximale.valeur)) return null;
-  return `Dose au-dessus de la dose maximale déclarée pour ce produit (${nombre(doseMaximale.valeur)} ${doseMaximale.unite.trim()}). Vérifiez avant de traiter.`;
+/** La même unité se compare telle quelle, même inconnue ; sinon après conversion sûre (null : incomparables). */
+const compare = (dose: Quantite, max: Quantite, volumeLHa: number | null): boolean | null => (memeUnite(dose.unite, max.unite) ? dose.valeur > max.valeur : doseDepasse(dose, max, volumeLHa));
+
+/**
+ * Dose face aux usages e-phy possibles d'UNE culture (T196, règle 4) ; `doses` : celle de l'usage choisi,
+ * ou de tous les usages possibles. « Au-dessus » seulement si elle dépasse chacun d'eux ; si elle n'en
+ * dépasse qu'une partie (ou qu'un autre ne se compare pas) : « vérifiez l'usage ». Jamais un refus.
+ */
+export function avertissementUsage(culture: string, dose: Quantite, doses: readonly (Quantite | null)[], volumeLHa: number | null): string | null {
+  const dites = doses.map((d) => (d === null ? null : { d, depassee: compare(dose, d, volumeLHa) }));
+  const depassees = dites.flatMap((x) => (x?.depassee === true ? [x.d] : []));
+  const [premiere, ...autres] = depassees;
+  if (premiere === undefined) return null;
+  const ecrit = (q: Quantite): string => `${nombre(q.valeur)} ${q.unite.trim()}`;
+  const toutes = depassees.length === doses.length;
+  // La plus haute si toutes sont dépassées, sinon la plus basse des dépassées.
+  const repere = autres.reduce((r, d) => (compare(toutes ? d : r, toutes ? r : d, volumeLHa) === true ? d : r), premiere);
+  return toutes
+    ? `${culture} : ${ecrit(dose)}, au-dessus de la dose maximale de l’usage e-phy (${ecrit(repere)}). Vérifiez avant de traiter.`
+    : `${culture} : ${ecrit(dose)} dépasse la dose d’un des usages e-phy possibles (${ecrit(repere)}) : vérifiez l’usage.`;
 }
 
+/**
+ * Dose au-dessus de la dose maximale déclarée (même unité, ou convertible sans doute possible, T196) :
+ * un avertissement avec les deux chiffres ; sinon null. Jamais un refus.
+ */
+export function avertissementDose(dose: Quantite, doseMaximale: Quantite | null, volumeLHa: number | null = null): string | null {
+  if (doseMaximale === null) return null;
+  if (compare(dose, doseMaximale, volumeLHa) !== true) return null;
+  return `Dose au-dessus de la dose maximale déclarée pour ce produit (${nombre(doseMaximale.valeur)} ${doseMaximale.unite.trim()}) : vous indiquez ${nombre(dose.valeur)} ${dose.unite.trim()}. Vérifiez avant de traiter.`;
+}
+
+export { calculerAVerser, formaterQuantite, type AVerser, type Cuve, type Cuves, type DemandeAVerser, type Grandeur } from './bouillie.ts';
 export { repartirQuantite } from './repartition.ts';
 
 // ── Surface ──────────────────────────────────────────────────────────────────────────────────

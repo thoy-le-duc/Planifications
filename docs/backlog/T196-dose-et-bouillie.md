@@ -17,5 +17,5 @@
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord, avec les exemples ci-dessus ; petites surfaces, kilos et litres, arrondis, aucun nombre à virgule flottante.
-- [ ] Hors ligne, au téléphone, à 360 px.
+- [x] Tests rouges d'abord, avec les exemples ci-dessus ; petites surfaces, kilos et litres, arrondis, aucun nombre à virgule flottante.
+- [x] Hors ligne, au téléphone, à 360 px.

@@ -9,7 +9,7 @@
  */
 import { cleInstantane } from '../ecrans/aujourdhui/cle-instantane.ts';
 import { cleGesteGroupe, cleInstantanePlan } from '../ecrans/plan/cle-instantane.ts';
-import { champPhrases, CLE_PHRASES_DICTEES, cleBrouillonSerie, cleHistoriqueImport, cleModelesImport, cleRepliDemarrer, prefixeBrouillonSerie } from './cles-par-ferme.ts';
+import { champPhrases, CLE_PHRASES_DICTEES, cleBouillie, cleBrouillonSerie, cleHistoriqueImport, cleModelesImport, cleRepliDemarrer, prefixeBrouillonSerie } from './cles-par-ferme.ts';
 
 /** Le localStorage ; `key`, `length` et `removeItem` manquent aux stockages de repli, qui ne gardent rien. */
 export type StockageFermes = Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem' | 'key' | 'length'>>;
@@ -81,6 +81,7 @@ const EFFACEURS: readonly Effaceur[] = [
   parCle(cleModelesImport),
   parCle(cleRepliDemarrer),
   parCle(cleGesteGroupe),
+  parCle(cleBouillie),
   PHRASES,
   BROUILLON,
 ];

@@ -2,6 +2,19 @@
 
 **Découpé de T183c le 1er janvier 2027.** **Dépend de** : T183c. **Critique** : écrit des récoltes et des traitements. **Périmètre** : `apps/web/src/ecrans/dicter/`, `packages/core/src/dictee/`.
 
+## En premier : contre-relecture de T183c (1er janvier)
+
+Rien ne s'écrit sans toucher, sauf 5 et 6, qui font déjà ainsi avant T183c. Assistant : tomate E1 P3, sauf mention.
+
+1. **Un seul bouton, celui que la suite contredit** : « planté des tomates en E1 planche 3. Erreur, planche 4. » (ou « Attends, », « Je corrige, », « Pas la planche 3. », « Annule. ») ne propose que P3. Un bouton seul n'est permis que si la suite ne dit ni planche, ni jour, ni « pas », ni annulation (`REPREND`, `plantation-phrase.ts`).
+2. **Le jour dit ensuite** : « … planche 3. C'était hier. » ne propose qu'aujourd'hui.
+3. « repiqué des salades en godets à la serre 1, euh, au jardin planche 2 » : les boutons écrivent en place sans demander pépinière ou en place.
+4. « repiqué des tomates en godets en E1 planche 3 » : « semé en pépinière » mène à « itinéraire manquant ». Ne proposer que les modes de la culture.
+5. « planté des salades au jardin, combien de mètres ? » écrit les quatre planches, après les avoir annoncées.
+6. « planté des fraises planche 1 du tunnel 2 ce matin, il faut le faire » s'écrit fait.
+7. Phrases courantes devenues questions sans bouton : « planche 1 à 3 », « planches 1 à trois », « planche 3, avec Jules », « les 40 tomates plantées en E1 planche 3 ».
+8. L'assistant rend « Serre à légumes E » avec une autre planche : la ligne suit la phrase, mais l'écart n'est pas annoncé.
+
 ## À reprendre de T183b
 
 - **« Jules a récolté 5 kilos »** se demande. Les salariés notent aussi : reconnaître les prénoms de l'équipe de la ferme.
