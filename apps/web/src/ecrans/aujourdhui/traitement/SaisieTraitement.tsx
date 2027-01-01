@@ -66,6 +66,8 @@ export interface ProprietesSaisieTraitement {
   readonly surFermer: () => void;
   /** Un traitement vient d'être écrit ou annulé : l'écran relit les délais avant récolte. */
   readonly surEcrit?: () => void;
+  /** T148 : ouvert depuis une planche (3D) : sa culture est déjà choisie, cette planche seule cochée. */
+  readonly depart?: { readonly cibleId: string; readonly plancheId: string };
   /**
    * Catalogue e-phy (T76) ; défaut : celui de l'appli, chargé à la demande (cache du navigateur,
    * hors ligne après un premier chargement). Un échec n'empêche rien : DAR à saisir, « Réessayer » relance (T79).
@@ -158,6 +160,8 @@ interface ProprietesFormulaire {
   readonly fermeId: string;
   /** La culture choisie à l'étape 1. */
   readonly culture: CultureEnPlace;
+  /** T148 : la seule planche de `culture` cochée à l'ouverture ; absente : toutes. */
+  readonly planche: string | undefined;
   /** Le jour du traitement (T185). */
   readonly jour: string;
   readonly surJour: (jour: string) => void;
@@ -199,13 +203,15 @@ type ParCulture<T> = Readonly<Record<string, T>>;
 
 const sans = <T,>(r: ParCulture<T>, cle: string): ParCulture<T> => Object.fromEntries(Object.entries(r).filter(([k]) => k !== cle));
 
-function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, zones, produits, etatCatalogue, surReessayer, aujourdhui, occupe, enLecture, echec, surRelire, message, surEnregistrer, surMessage }: ProprietesFormulaire): ReactElement {
+function Formulaire({ porte, fermeId, culture: initiale, planche, jour, surJour, posee, zones, produits, etatCatalogue, surReessayer, aujourdhui, occupe, enLecture, echec, surRelire, message, surEnregistrer, surMessage }: ProprietesFormulaire): ReactElement {
   const id = useId();
   const { cultures } = posee;
   /** Les cultures cochées, par `cleDe`, avec toutes les planches vues : un autre jour, elle ou l'une d'elles peut manquer. */
   const [cochees, setCochees] = useState<ReadonlyMap<string, CultureCochee>>(() => new Map([[cleDe(initiale), { culture: initiale, vueLe: jour, choisieLe: jour }]]));
   /** Emplacements DÉCOCHÉS, par culture : une planche lue après coup (« Réessayer ») arrive cochée, jamais oubliée. */
-  const [decoches, setDecoches] = useState<ParCulture<ReadonlySet<string>>>({});
+  const [decoches, setDecoches] = useState<ParCulture<ReadonlySet<string>>>(() =>
+    initiale.emplacements.some((e) => e.id === planche) ? { [cleDe(initiale)]: new Set(initiale.emplacements.flatMap((e) => (e.id === planche ? [] : [e.id]))) } : {},
+  );
   /** T185 : planches de plus un autre jour que celui du choix, pas encore touchées : décochées, et c'est dit. */
   const [enPlus, setEnPlus] = useState<ParCulture<ReadonlySet<string>>>({});
   const parCle = useMemo(() => new Map(cultures.map((c) => [cleDe(c), c])), [cultures]);
@@ -835,7 +841,7 @@ type Etape =
   | { readonly sorte: 'formulaire'; readonly culture: CultureEnPlace }
   | { readonly sorte: 'enregistre'; readonly culture: CultureEnPlace; readonly date: string; readonly lot: readonly LigneDuLot[]; readonly annule: boolean };
 
-export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcrit, chargerCatalogue = chargerCatalogueParDefaut }: ProprietesSaisieTraitement): ReactElement {
+export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcrit, depart, chargerCatalogue = chargerCatalogueParDefaut }: ProprietesSaisieTraitement): ReactElement {
   const idTitre = useId();
   const titre = useRef<HTMLHeadingElement>(null);
   /** T185 : le jour choisi ; null : aujourd'hui, sans rien toucher. */
@@ -852,7 +858,7 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
   /** « Réessayer » : relit tout. */
   const [essai, setEssai] = useState(0);
   /** Carte touchée avant la fin des lectures : le formulaire s'ouvrira de lui-même, avec toutes ses planches. */
-  const [touchee, setTouchee] = useState<string | null>(null);
+  const [touchee, setTouchee] = useState<string | null>(depart?.cibleId ?? null);
   const [echecLecture, setEchecLecture] = useState(false);
   const [etape, setEtape] = useState<Etape>({ sorte: 'culture' });
   const [occupe, setOccupe] = useState(false);
@@ -1119,6 +1125,7 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
               porte={porte}
               fermeId={fermeId}
               culture={etape.culture}
+              planche={etape.culture.cibleId === depart?.cibleId ? depart.plancheId : undefined}
               jour={jour}
               surJour={changerJour}
               posee={posee ?? { jour: '', cultures: AUCUNE }}

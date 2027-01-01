@@ -47,6 +47,8 @@ export interface ProprietesFichePlanche {
   /** T152 : déclarer la planche hors-sol ; donné au gérant seul. */
   readonly surDeclarerHorsSol?: ((plancheId: string) => void) | undefined;
   readonly surFermer: () => void;
+  /** T148 : reçoit l'emplacement, en tête de la fiche, où se dessine le travail de la planche (./TravailPlanche.tsx). */
+  readonly hoteTravail?: ((hote: HTMLElement | null) => void) | undefined;
   /** T122c : descendre dans l'allée, devant la planche. */
   readonly surVoirDePres?: (() => void) | undefined;
   /** Ouverte au clavier depuis la liste : le focus vient dans la fiche. */
@@ -138,7 +140,7 @@ export async function lireGouttiere(porte: PorteDonnees, plan: Plan, plancheId: 
   return l === undefined ? null : { plancheId, declaree: l.sorte === 'gouttiere', malComptee: l.mal_comptee === 1, fraises: l.fraises === 1 };
 }
 
-export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surArracher, surDicter, surDeclarerHorsSol, surFermer, surVoirDePres, prendreFocus = false }: ProprietesFichePlanche) {
+export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surArracher, surDicter, surDeclarerHorsSol, surFermer, surVoirDePres, prendreFocus = false, hoteTravail }: ProprietesFichePlanche) {
   const contenu = contenuFiche(plan, plancheId, semaine, occupationId);
   // Les cultures à prévoir : toutes celles encore prévues sur la planche, une fois par série.
   const aPrevoir = new Map<string, string>();
@@ -264,6 +266,7 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
         </button>
       </header>
       <div className="fiche-corps">
+        {hoteTravail !== undefined && <div ref={hoteTravail} />}
         {actuelle === null ? (
           <p data-testid="fiche-libre" className="fiche-libre">
             <strong>{encore === undefined ? 'Libre' : 'Peut-être encore occupée'}</strong>

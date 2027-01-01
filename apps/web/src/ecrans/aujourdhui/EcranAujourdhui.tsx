@@ -44,7 +44,7 @@
  * attribuées, « Attribuer » et appui long sur une carte (gérant), « Fiche du jour ».
  */
 import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { chargeSemaine, type EtapeRealisee, type UniteRecolte } from '@planif/core';
+import { chargeSemaine, type UniteRecolte } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
 import { commencerEcriture } from '../../donnees/ecritures-en-cours.ts';
 import { allerVers, Bandeau as BandeauDemarrer, BOUTON_ETAPE, EtatVide, useDemarrage } from '../demarrer/BandeauDemarrer.tsx';
@@ -56,7 +56,6 @@ import type { Equipe } from './equipe/donnees.ts';
 import { changerMasques, deplierTout, estMasquee as estMasqueeDans, journeeEnCache, marquerEcriture, masquesDe, retenirRelecture, suivreJournee, suivreMasques, toutVoirDe, type Masque, type Masques } from './cache.ts';
 import {
   capitale,
-  ETAPES_FAITES,
   lireTacheCiblee,
   nomCulture,
   quantiteAvecUnite,
@@ -77,7 +76,7 @@ import { BoutonIrrigation } from './BoutonIrrigation.tsx';
 import { BoutonFertilisation } from './BoutonFertilisation.tsx';
 import { BoutonSerres } from './BoutonSerres.tsx';
 import type { ProprietesBandeauInstallation } from '../../installation/BandeauInstallation.tsx';
-import { annulerSaisie, changerDate, DejaFait, marquerFait, marquerTravailFait, noterRecolte, SaisiePlusEnVigueur, type ContexteEcriture } from './ecritures.ts';
+import { annulerSaisie, bandeauFait, changerDate, DejaFait, ecrireFaitDeTache, evenementEcrit, noterRecolte, SaisiePlusEnVigueur, type ContexteEcriture, type FaitEcrit } from './ecritures.ts';
 import { garderInstantane, lireFaitsEnAttente, lireInstantane, noterFaitsEnAttente, remettreDansInstantane, retirerDeInstantane, stockageParDefaut, type CarteRetiree, type StockageInstantane, type VueJournee } from './instantane.ts';
 import { IconeCoche, IconePanier, Recolte } from './Recolte.tsx';
 import type { TraitementsDar } from './dar.ts';
@@ -510,34 +509,6 @@ function ChangerDate({ entree, aujourdhui, occupe, enAnnulation, surEnregistrer,
 }
 
 // ── Écran ────────────────────────────────────────────────────────────────────────────────────
-
-/** Événement tel qu'il vient d'être écrit (pour « Annuler » sans relire la base). */
-function evenementEcrit(id: string, culture: CultureRecoltee, date: string, detail: EvenementLu['detail']): EvenementLu {
-  return {
-    id,
-    date,
-    horodatage: new Date().toISOString(),
-    serieId: culture.cible?.sorte === 'serie' ? culture.cible.serieId : null,
-    campagneId: culture.cible?.sorte === 'campagne' ? culture.cible.campagneId : null,
-    remplaceSorte: null,
-    remplaceEvenementId: null,
-    detail,
-  };
-}
-
-/** Ce que dit le bandeau « Annuler » d'un « Fait » (étape ou travail prévu) ; null : rien à écrire. */
-function bandeauFait(t: TacheJour): { readonly titre: string; readonly texte: string } | null {
-  const tache = t.tache;
-  if (tache.etape === 'debut_recolte') return null;
-  return { titre: `Fait · ${tache.etape === 'travail' ? capitale(tache.travail.type) : ETAPES_FAITES[tache.etape]}`, texte: nomCulture(t.culture) };
-}
-
-/** « Fait » écrit : l'événement et ce qu'en dit le bandeau. */
-interface FaitEcrit {
-  readonly evenement: EvenementLu;
-  readonly titre: string;
-  readonly texte: string;
-}
 
 /*
  * Tâche masquée (cache.ts) : écriture en cours, ou journée affichée qui n'a pas relu la culture
@@ -1119,29 +1090,12 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
    */
   async function ecrireFait(t: TacheJour): Promise<FaitEcrit | null> {
     try {
-      return await ecrireFaitSansAvis(t);
+      return await ecrireFaitDeTache(contexte, t);
     } catch (e) {
       if (!(e instanceof DejaFait)) throw e;
       setAvis('Déjà notée : rien de plus n’est enregistré.');
       return null;
     }
-  }
-
-  async function ecrireFaitSansAvis(t: TacheJour): Promise<FaitEcrit | null> {
-    const tache = t.tache;
-    const bandeau = bandeauFait(t);
-    if (tache.etape === 'debut_recolte' || bandeau === null) return null;
-    const ctx = contexte();
-    if (tache.etape === 'travail') {
-      const travail = tache.travail;
-      const id = await marquerTravailFait(ctx, t.culture, travail, tache.datePrevue);
-      const detail = { type: 'intervention' as const, categorie: travail.categorie, libelle: travail.type };
-      return { evenement: evenementEcrit(id, t.culture, ctx.aujourdhui, detail), ...bandeau };
-    }
-    const etape = tache.etape;
-    const id = await marquerFait(ctx, t.culture, etape);
-    const detail = { type: 'realise' as const, etape: etape satisfies EtapeRealisee, quantiteReelle: null };
-    return { evenement: evenementEcrit(id, t.culture, ctx.aujourdhui, detail), ...bandeau };
   }
 
   /**

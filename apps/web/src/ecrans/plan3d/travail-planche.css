@@ -1,0 +1,109 @@
+/* T148 : le travail d'une planche, en tête de sa fiche dans la 3D. Cibles de 48 px au moins (gants, soleil). */
+.travail-planche {
+  margin: 0 0 var(--espace-s);
+  padding-bottom: var(--espace-s);
+  border-bottom: 1px solid var(--couleur-trait);
+}
+
+.travail-planche h3 {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+
+.travail-planche ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-s);
+  margin: 0 0 var(--espace-s);
+  padding: 0;
+  list-style: none;
+}
+
+.travail-ligne,
+.travail-culture {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-s);
+}
+
+.travail-culture {
+  flex-wrap: wrap;
+}
+
+.travail-texte {
+  display: flex;
+  flex: 1 1 130px;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+
+.travail-texte strong {
+  font-size: 1.05rem;
+}
+
+.travail-jours {
+  font-weight: 700;
+  color: var(--couleur-conflit);
+}
+
+.travail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espace-s);
+}
+
+.travail-bouton {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 48px;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 2px solid var(--couleur-foret);
+  border-radius: var(--rayon-etiquette);
+  background: var(--couleur-surface);
+  color: var(--couleur-foret);
+  font: inherit;
+  font-weight: 700;
+}
+
+.travail-principal {
+  min-width: 88px;
+  background: var(--couleur-foret);
+  color: var(--couleur-sur-foret);
+  font-size: 1.1rem;
+}
+
+.travail-suivant {
+  width: 100%;
+  margin-bottom: var(--espace-s);
+}
+
+.travail-erreur {
+  font-weight: 700;
+  color: var(--couleur-conflit);
+}
+
+/* La fiche qui porte du travail prend un peu plus de place. */
+.plan3d-fiche-planche:has(.travail-planche) {
+  max-height: 64%;
+}
+
+/* « Annuler » en haut de la 3D, sous « ‹ Plan » et « Afficher » : la fiche occupe le bas. */
+.auj-bandeau.travail-bandeau {
+  top: calc(72px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+}
+
+.travail-message {
+  position: fixed;
+  z-index: 15;
+  top: calc(160px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  left: 12px;
+  max-width: 560px;
+  margin: 0 auto;
+}

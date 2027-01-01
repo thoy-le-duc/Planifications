@@ -22,7 +22,7 @@ export interface StockageCalques {
   readonly setItem: (cle: string, valeur: string) => void;
 }
 
-const CLE = 'planif.plan3d.calques';
+export const CLE_CALQUES = 'planif.plan3d.calques';
 
 function stockageLocal(): StockageCalques | null {
   try {
@@ -35,7 +35,7 @@ function stockageLocal(): StockageCalques | null {
 /** Les calques retenus (ou aucun) ; une valeur qui n'est pas un booléen compte pour « éteint ». */
 export function lireCalques(stockage: StockageCalques | null = stockageLocal()): Calques {
   try {
-    const brut = stockage?.getItem(CLE) ?? null;
+    const brut = stockage?.getItem(CLE_CALQUES) ?? null;
     if (brut === null) return { ...CALQUES_VIDES };
     const lu: unknown = JSON.parse(brut);
     if (typeof lu !== 'object' || lu === null || Array.isArray(lu)) return { ...CALQUES_VIDES };
@@ -49,7 +49,7 @@ export function lireCalques(stockage: StockageCalques | null = stockageLocal()):
 /** Retient le choix ; sans effet si le stockage refuse. */
 export function ecrireCalques(calques: Calques, stockage: StockageCalques | null = stockageLocal()): void {
   try {
-    stockage?.setItem(CLE, JSON.stringify(calques));
+    stockage?.setItem(CLE_CALQUES, JSON.stringify(calques));
   } catch {
     // Stockage indisponible : le choix vaut pour cette ouverture seulement.
   }

@@ -41,6 +41,8 @@ export interface ProprietesChoixPlanche {
   readonly piloteRef: RefObject<PiloteVue | null>;
   readonly marcheRef: RefObject<Marcheur | null>;
   readonly fermeId?: string | undefined;
+  /** T148 : pour « ses » travaux sur la planche. */
+  readonly utilisateurId?: string | undefined;
   /** Donné au gérant qui peut écrire ; c'est aussi lui qui déclare une planche hors-sol (T152). */
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
   readonly surDicter?: ((emplacementId: string) => void) | undefined;
@@ -52,6 +54,9 @@ export interface ProprietesChoixPlanche {
   readonly forme: () => BufferGeometry;
   readonly surSurbrillance: (dessin: ReactNode) => void;
 }
+
+/** T148 : ce qu'il y a à faire sur la planche, chargé à la première planche touchée. */
+const TravailPlanche = lazy(() => import('./TravailPlanche.tsx').then((m) => ({ default: m.TravailPlanche })));
 
 /** T152 : « Fraises hors-sol ? Le déclarer », chargé à la demande. */
 const DeclarerHorsSol = lazy(() => import('../hors-sol/index.ts'));
@@ -78,7 +83,7 @@ function degagement(camera: Camera, point: Point3): { readonly x: number; readon
   return t > 0 ? { x: point.x - (camera.position.x + rayon.x * t), z: point.z - (camera.position.z + rayon.z * t) } : null;
 }
 
-export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cameraRef, toileRef, toucherRef, piloteRef, marcheRef, fermeId, surPlanter, surArracher, surDicter, depart = null, forme, surSurbrillance }: ProprietesChoixPlanche) {
+export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cameraRef, toileRef, toucherRef, piloteRef, marcheRef, fermeId, utilisateurId, surPlanter, surArracher, surDicter, depart = null, forme, surSurbrillance }: ProprietesChoixPlanche) {
   const [choisie, setChoisie] = useState<string | null>(depart);
   const rang = choisie === null ? -1 : volumes.findIndex((v) => v.id === choisie);
   const volume = volumes[rang] ?? null;
@@ -211,6 +216,15 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
     setHorsSol((h) => ({ plancheId, numero: (h?.numero ?? 0) + 1 }));
   };
 
+  // T148 : gardé une fois chargé, fiche fermée comprise : « Annuler » reste au-dessus de la 3D.
+  const [travaille, setTravaille] = useState(false);
+  if (affichee !== null && !travaille) setTravaille(true);
+  const [hoteTravail, setHoteTravail] = useState<HTMLElement | null>(null);
+  const fermerFiche = (): void => {
+    setChoisie(null);
+    origine?.focus();
+  };
+
   const code = affichee === null ? null : plan.lignes.find((l) => l.sorte === 'emplacement' && l.id === affichee);
   return (
     <>
@@ -238,11 +252,27 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
           surArracher={surArracher}
           surDeclarerHorsSol={surPlanter === undefined || fermeId === undefined ? undefined : declarerHorsSol}
           prendreFocus={origine !== null}
-          surFermer={() => {
-            setChoisie(null);
-            origine?.focus();
-          }}
+          surFermer={fermerFiche}
+          hoteTravail={setHoteTravail}
         />
+      )}
+      {travaille && fermeId !== undefined && (
+        <Suspense fallback={null}>
+          <TravailPlanche
+            porte={porte}
+            fermeId={fermeId}
+            utilisateurId={utilisateurId}
+            plancheId={affichee}
+            hote={hoteTravail}
+            surFermer={fermerFiche}
+            surAller={(id) => {
+              depuisListe.current = true;
+              setOrigine(null);
+              setChoisie(id);
+              piloteRef.current?.({ sorte: 'planche', id });
+            }}
+          />
+        </Suspense>
       )}
       {horsSol !== null && fermeId !== undefined && (
         <Suspense fallback={null}>

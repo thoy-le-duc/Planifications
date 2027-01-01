@@ -20,3 +20,12 @@ export { modeEquipeDe, type ModeEquipe } from './cache.ts';
 export { calculerJournee, capitale, codesEmplacements, lireJournee, phraseDeTache, tachesDeLEcran, type TacheJour } from './calculs.ts';
 // T57 : les vannes de la 3D jugent les chaînes d'irrigations par la même règle, par la même entrée.
 export { enVigueur } from './calculs.ts';
+// T148 : travailler depuis la fiche d'une planche de la 3D (plan3d/TravailPlanche.tsx) : mêmes lectures,
+// écritures, formulaires et annulations que l'écran, par la même entrée.
+export { changerMasques, estMasquee, journeeEnCache, suivreJournee } from './cache.ts';
+export { nomCulture, quantiteAvecUnite, type CultureRecoltee, type EvenementLu, type Journee } from './calculs.ts';
+export { vueCarte } from './vues.ts';
+export { lireEnPlace, type CultureEnPlace } from './en-place.ts';
+export { annulerSaisie, bandeauFait, DejaFait, ecrireFaitDeTache, evenementEcrit, noterRecolte, SaisiePlusEnVigueur, type ContexteEcriture } from './ecritures.ts';
+export { IconeCoche, Recolte } from './Recolte.tsx';
+export { DELAI_ANNULATION_MS } from './EcranAujourdhui.tsx';

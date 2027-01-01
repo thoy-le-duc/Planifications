@@ -1565,6 +1565,8 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
         const lecture = await m.lireTravaux(porte, fermeId, m.jourDuTelephone(), undefined, utilisateurId);
         if (!actif) return;
         setTravauxLus({ calculer: m.travauxDuJour3d, visibles: m.tachesVisibles, pour: m.pourDe, lecture });
+        // T148 : un ouvrier ouvre la 3D sur ses travaux.
+        if (m.ouvreSurSesTravaux(lecture)) setCalques((c) => ({ ...c, travaux: true }));
         setErreurTravaux(false);
       })
       .catch((erreur: unknown) => {
@@ -2054,7 +2056,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           </Suspense>
           {porte !== undefined && filtree !== null && (
             <Suspense>
-              <ChoixDiffere porte={porte} fermeId={fermeId} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} {...actions} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
+              <ChoixDiffere porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} {...actions} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
             </Suspense>
           )}
           {temps !== undefined && porte !== undefined && fermeId !== undefined && filtree !== null && premiereImage && (
