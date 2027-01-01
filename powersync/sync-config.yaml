@@ -125,6 +125,10 @@ streams:
   attribution:
     auto_subscribe: true
     query: SELECT * FROM attribution WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)
+  # T195 : stock de produits de traitement (achats, pertes, comptages, annulations), en ajout seul.
+  mouvement_produit_phyto:
+    auto_subscribe: true
+    query: SELECT * FROM mouvement_produit_phyto WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)
   # T54 : produits fertilisants de la ferme (pas de bibliothèque commune : la liste de départ est copiée).
   produit_fertilisant:
     auto_subscribe: true

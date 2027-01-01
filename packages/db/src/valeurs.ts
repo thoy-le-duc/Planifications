@@ -94,6 +94,8 @@ export const CATEGORIES_INTERVENTION = toutes<CategorieIntervention>()([
   'entretien',
 ]);
 export const MOTIFS_MOUVEMENT = toutes<MotifMouvementStock>()(['recolte', 'vente', 'perte', 'ajustement']);
+// T195 : unités et motifs d'un mouvement de produit phyto, ceux du cœur.
+export { MOTIFS_MOUVEMENT_PHYTO, UNITES_STOCK_PHYTO } from '@planif/core';
 export const SOURCES_PROPOSITION = toutes<Proposition['source']>()(['voix', 'agent', 'photo']);
 export const STATUTS_PROPOSITION = toutes<StatutProposition>()(['en_attente', 'validee', 'rejetee']);
 export const OPERATIONS_LIGNE = toutes<OperationLigne>()(['creation', 'modification', 'suppression']);

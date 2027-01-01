@@ -36,6 +36,8 @@ export const TABLES_LOCALES = {
   lieu_rangement: { ferme_id: T, batiment_id: T, point_plan_id: T, cree_le: T, modifie_le: T, supprime_le: T },
   membre: { utilisateur_id: T, ferme_id: T, role: T, cree_le: T, modifie_le: T, supprime_le: T, etat: T, invite_par: T, invite_le: T },
   modification: { ferme_id: T, nom_table: T, ligne_id: T, auteur_id: T, horodatage: T, operation: T, avant: T, apres: T, proposition_id: T, cree_le: T, modifie_le: T, supprime_le: T },
+  // T195 : stock de produits phyto, en ajout seul ; cree_le est l'instant du téléphone, que le calcul lit.
+  mouvement_produit_phyto: { ferme_id: T, produit_phyto_id: T, date: T, quantite: 'reel', unite: T, motif: T, mouvement_annule_id: T, numero_lot: T, note: T, cree_le: T },
   mouvement_stock: { ferme_id: T, article_stock_id: T, date: T, quantite: 'reel', motif: T, recolte_id: T, cree_le: T },
   occupation: { ferme_id: T, emplacement_id: T, serie_id: T, plantation_id: T, evenement_id: T, longueur_m: 'reel', nombre_places: 'entier', position_m: 'reel', prevu_du: T, prevu_au: T, reel_du: T, reel_au: T, cree_le: T, modifie_le: T, supprime_le: T },
   outil: { ferme_id: T, nom: T, lieu_rangement_id: T, place_rangement_id: T, cree_le: T, modifie_le: T, supprime_le: T },
