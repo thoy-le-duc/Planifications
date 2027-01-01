@@ -18,7 +18,7 @@ beforeAll(async () => {
   base = creerBaseMemoire(SCHEMA_LOCAL);
   await ecrireFermeDuJour(base, AUJOURDHUI, { travaux: true });
   const porte = creerPorte(base, { utilisateurId: UTILISATEUR as Id<'Utilisateur'>, fermeId: FERME as Id<'Ferme'> });
-  taches = calculerJournee(await lireJournee(porte, FERME, AUJOURDHUI), AUJOURDHUI).taches;
+  taches = calculerJournee(await lireJournee(porte, FERME, AUJOURDHUI, new Date(`${AUJOURDHUI}T08:00:00.000Z`)), AUJOURDHUI).taches;
 });
 afterAll(() => {
   base.fermer();

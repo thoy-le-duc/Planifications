@@ -41,7 +41,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   base = creerBaseMemoire(SCHEMA_LOCAL);
   await ecrireFermeDuJour(base, AUJOURDHUI, { travaux: true });
   porte = creerPorte(base, { utilisateurId: UTILISATEUR as Id<'Utilisateur'>, fermeId: FERME as Id<'Ferme'> });
@@ -200,10 +200,10 @@ describe('T148 : le travail sur la planche', () => {
   });
 
   it('deux cultures sur la planche : chacune ses boutons', async () => {
-    await sql('UPDATE occupation SET emplacement_id = ? WHERE serie_id = ?', [EMPLACEMENT.t2p07, SERIE.batavia]);
+    await sql('UPDATE occupation SET emplacement_id = ? WHERE serie_id = ?', [EMPLACEMENT.t2p07, SERIE.chou]);
     await ouvrir(EMPLACEMENT.t2p07);
     await attendre(() => tous('travail-planche-culture').length === 2, 'deux cultures');
-    for (const c of [SERIE.tomate, SERIE.batavia]) bouton(/Récolte/, culture(c));
+    for (const c of [SERIE.tomate, SERIE.chou]) bouton(/Récolte/, culture(c));
   });
 
   it('planche sans travail ni culture : la fiche reste telle quelle', async () => {
