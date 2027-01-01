@@ -39,7 +39,7 @@ import { annoncerSaisie } from '../cache.ts';
 import { ChampRecherche, FiniesAnciennes, motsCherches, PAR_PAGE, rechercheDe, trouve } from '../recherche.tsx';
 import { AVerser } from './AVerser.tsx';
 import { useReglagesBouillie } from './reglages-bouillie.ts';
-import { AvisRetrait, OptionsProduits, ResteApres, useStocks } from './StockTraitement.tsx';
+import { AvisRetrait, ChoixProduit, ResteApres, useStocks } from './StockTraitement.tsx';
 import { CarteCulture } from './CarteCulture.tsx';
 import {
   annulerLotTraitement,
@@ -300,9 +300,11 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
   const planchesDe = (c: CultureEnPlace): string => emplacementsDe(c).map((e) => e.id).join(' ');
   const surfaceCalculee = (c: CultureEnPlace): string => enFrancais(surfaceEmplacements(emplacementsDe(c)));
   /** Une surface tapée n'est jamais remplacée. T188 : aucune planche, la surface est inconnue, pas « 0 ». */
-  const surfaceDe = (c: CultureEnPlace): string => surfacesSaisies[cleDe(c)]?.texte ?? (c.emplacements.length === 0 ? '' : surfaceCalculee(c));
-  /** T188 : sans planche, la surface peut rester vide (écrite 0, « surface inconnue » au registre). */
-  const surfaceManque = (c: CultureEnPlace): boolean => lireNombre(surfaceDe(c)) === null && !(c.emplacements.length === 0 && surfaceDe(c).trim() === '');
+  const surfaceDe = (c: CultureEnPlace): string => surfacesSaisies[cleDe(c)]?.texte ?? (c.emplacements.length === 0 || sansSurface(emplacementsDe(c)).length > 0 ? '' : surfaceCalculee(c));
+  /** T195 : les planches cochées sans largeur, si rien n'est tapé : leur somme serait trop petite, la surface est inconnue. */
+  const largeursInconnues = (c: CultureEnPlace): readonly string[] => (surfaceDe(c).trim() === '' ? sansSurface(emplacementsDe(c)) : []);
+  /** T188, T195 : sans planche, ou sans largeur, la surface peut rester vide (écrite 0, « surface inconnue » au registre). */
+  const surfaceManque = (c: CultureEnPlace): boolean => lireNombre(surfaceDe(c)) === null && !(surfaceDe(c).trim() === '' && (c.emplacements.length === 0 || largeursInconnues(c).length > 0));
   /** T185 : tapée pour d'autres planches que celles cochées maintenant : l'écart à dire, sinon null. */
   const surfaceGardee = (c: CultureEnPlace): string | null => {
     const tapee = surfacesSaisies[cleDe(c)];
@@ -533,15 +535,16 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
       <label className="parc-etiquette" htmlFor={`${id}-surface${cle}`}>
         Surface traitée (m²){suffixe}
       </label>
-      <input id={`${id}-surface${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" placeholder={c.emplacements.length === 0 ? 'inconnue' : undefined} value={surfaceDe(c)} onChange={(e) => { const v = e.target.value; setSurfacesSaisies((avant) => ({ ...avant, [cleDe(c)]: { texte: v, planches: planchesDe(c) } })); }} />
+      <input id={`${id}-surface${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" placeholder={c.emplacements.length === 0 || largeursInconnues(c).length > 0 ? 'inconnue' : undefined} value={surfaceDe(c)} onChange={(e) => { const v = e.target.value; setSurfacesSaisies((avant) => ({ ...avant, [cleDe(c)]: { texte: v, planches: planchesDe(c) } })); }} />
       {surfaceGardee(c) !== null && (
         <p data-testid="surface-gardee" data-cible={c.cibleId} role="status" className="parc-aide">
           {surfaceGardee(c)}
         </p>
       )}
-      {surfacesSaisies[cleDe(c)] === undefined && sansSurface(emplacementsDe(c)).length > 0 && (
+      {largeursInconnues(c).length > 0 && (
         <p data-testid="surface-incomplete" role="status" className="parc-erreur">
-          Surface incomplète : largeur inconnue pour {sansSurface(emplacementsDe(c)).join(', ')}. Corrigez-la avant d’enregistrer.
+          Surface incomplète : largeur {largeursInconnues(c).length > 1 ? 'des planches' : 'de la planche'} {largeursInconnues(c).join(', ')} inconnue. Tapez la surface traitée, sinon le registre dira « surface inconnue »
+          {stocks !== null && ' et le stock ne comptera pas ce traitement'}.
         </p>
       )}
     </div>
@@ -638,10 +641,7 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
         <label className="parc-etiquette" htmlFor={`${id}-produit`}>
           Produit
         </label>
-        <select id={`${id}-produit`} className="parc-champ" value={produitId} onChange={(e) => { choisirProduit(e.target.value); }}>
-          <option value="">Choisir…</option>
-          <OptionsProduits produits={produits} stocks={stocks} catalogue={catalogue} cultures={traitees} />
-        </select>
+        <ChoixProduit id={`${id}-produit`} valeur={produitId} surChoisir={choisirProduit} produits={produits} stocks={stocks} catalogue={catalogue} cultures={traitees} />
       </div>
       <AvisRetrait produit={produit} catalogue={catalogue} />
       {(ephyInconnu || ammInconnu) && (
@@ -805,8 +805,7 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
         <AVerser
           reglages={bouillie}
           dose={{ valeur: valeurDose, unite: unite.trim() }}
-          // Une planche cochée sans largeur : la surface proposée est partielle, donc inconnue, tant que rien n'est tapé.
-          surfacesM2={traitees.map((c) => (surfacesSaisies[cleDe(c)] === undefined && sansSurface(emplacementsDe(c)).length > 0 ? 0 : (lireNombre(surfaceDe(c)) ?? 0)))}
+          surfacesM2={traitees.map((c) => lireNombre(surfaceDe(c)) ?? 0)}
           recoltes={aVenir.map(({ culture: c, traitement }) => ({ cle: c.cibleId, nom: lot ? c.nom : null, jour: traitement.recolteAutoriseeLe }))}
         />
       )}

@@ -3,7 +3,7 @@
  * ce qui restera après, et un produit retiré signalé. Rien n'est bloqué, rien n'est écrit : le stock se calcule
  * d'après le registre. Une ferme qui n'en tient pas ne voit que l'avis de retrait.
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { consommationPhyto, dejaDansLeStock, formaterStockPhyto, type Quantite, type StockProduit } from '@planif/core';
 import type { CatalogueEphy } from '@planif/core/ephy';
 import type { PorteDonnees } from '@planif/sync';
@@ -36,11 +36,37 @@ export function useStocks(porte: PorteDonnees, fermeId: string): Stocks | null {
 
 const stockDe = (stocks: Stocks | null, p: ProduitUtilisable): StockProduit | undefined => stocks?.get(p.id.toLowerCase());
 
+const parCatalogue = new WeakMap<CatalogueEphy, Map<string, boolean | null>>();
+
+/** L'e-phy a-t-il un usage du produit pour cette espèce ? null : produit hors e-phy. Lu une fois par produit et par espèce. */
+function homologue(catalogue: CatalogueEphy | null, p: ProduitUtilisable, espece: string): boolean | null {
+  if (catalogue === null || p.numeroAmm === '') return null;
+  let lus = parCatalogue.get(catalogue);
+  if (lus === undefined) {
+    lus = new Map();
+    parCatalogue.set(catalogue, lus);
+  }
+  const cle = `${p.numeroAmm}|${espece}`;
+  let r = lus.get(cle);
+  if (r === undefined) {
+    r = usagesCultures(catalogue, p, [{ cibleId: espece, espece }])?.get(espece)?.homologue ?? null;
+    lus.set(cle, r);
+  }
+  return r;
+}
+
+interface PropsOptions {
+  readonly produits: readonly ProduitUtilisable[];
+  readonly stocks: Stocks | null;
+  readonly catalogue: CatalogueEphy | null;
+  readonly cultures: readonly CultureEnPlace[];
+}
+
 /**
  * Les choix de la liste « Produit ». Avec du stock, trois groupes : en stock et autorisé (ou hors e-phy : rien ne
  * dit le contraire) ; en stock, sans usage trouvé pour une culture traitée, ou retiré ; à acheter.
  */
-export function OptionsProduits({ produits, stocks, catalogue, cultures }: { readonly produits: readonly ProduitUtilisable[]; readonly stocks: Stocks | null; readonly catalogue: CatalogueEphy | null; readonly cultures: readonly CultureEnPlace[] }): ReactElement {
+function optionsProduits({ produits, stocks, catalogue, cultures }: PropsOptions): ReactElement {
   const option = (p: ProduitUtilisable, suite = '') => (
     <option key={p.id} value={p.id}>
       {libelleProduit(p, produits)}
@@ -48,6 +74,7 @@ export function OptionsProduits({ produits, stocks, catalogue, cultures }: { rea
     </option>
   );
   if (stocks === null) return <>{produits.map((p) => option(p))}</>;
+  const especes = [...new Set(cultures.map((c) => c.espece))];
   const autorises: ReactElement[] = [];
   const aVerifier: ReactElement[] = [];
   const aAcheter: ReactElement[] = [];
@@ -59,8 +86,7 @@ export function OptionsProduits({ produits, stocks, catalogue, cultures }: { rea
       continue;
     }
     const reste = ` · reste ${formaterStockPhyto(s.reste, s.unite)}`;
-    const usages = usagesCultures(catalogue, p, cultures);
-    const sansUsage = usages === null ? [] : [...new Set(cultures.filter((c) => usages.get(c.cibleId)?.homologue === false).map((c) => c.espece))];
+    const sansUsage = especes.filter((e) => homologue(catalogue, p, e) === false);
     if (sansUsage.length > 0) aVerifier.push(option(p, `${reste} · sans usage trouvé pour ${sansUsage.join(', ')}${retire}`));
     else if (retire !== '') aVerifier.push(option(p, `${reste}${retire}`));
     else autorises.push(option(p, reste));
@@ -71,6 +97,39 @@ export function OptionsProduits({ produits, stocks, catalogue, cultures }: { rea
       {aVerifier.length > 0 && <optgroup label="En stock, à vérifier">{aVerifier}</optgroup>}
       {aAcheter.length > 0 && <optgroup label="À acheter">{aAcheter}</optgroup>}
     </>
+  );
+}
+
+/**
+ * La liste « Produit ». Ses choix ne se recalculent pas à la frappe. Ouverte, elle ne bouge plus : le stock ou
+ * l'e-phy qui arrivent pendant ce temps la rangent à l'ouverture suivante.
+ */
+export function ChoixProduit({ id, valeur, surChoisir, produits, stocks, catalogue, cultures }: PropsOptions & { readonly id: string; readonly valeur: string; readonly surChoisir: (id: string) => void }): ReactElement {
+  const ajour = useMemo(() => optionsProduits({ produits, stocks, catalogue, cultures }), [produits, stocks, catalogue, cultures]);
+  const [gele, setGele] = useState<ReactElement | null>(null);
+  const figer = () => {
+    setGele((avant) => avant ?? ajour);
+  };
+  const liberer = () => {
+    setGele(null);
+  };
+  return (
+    <select
+      id={id}
+      className="parc-champ"
+      value={valeur}
+      onFocus={figer}
+      onPointerDown={figer}
+      onKeyDown={figer}
+      onBlur={liberer}
+      onChange={(e) => {
+        liberer();
+        surChoisir(e.target.value);
+      }}
+    >
+      <option value="">Choisir…</option>
+      {gele ?? ajour}
+    </select>
   );
 }
 
@@ -113,8 +172,11 @@ export function ResteApres({ stock, dose, jour, traitees }: {
   return (
     <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <p data-testid="stock-apres" style={LIGNE}>
-        {aucun ? `Traitement non décompté du stock (${non.join(' ; ')}). Reste ${quantite(stock.reste)}.` : `Reste après traitement : ${quantite(apres)}`}
-        {!aucun && non.length > 0 && `. Non décompté : ${non.join(' ; ')}.`}
+        {aucun
+          ? `Traitement non décompté du stock (${non.join(' ; ')}). Reste ${quantite(stock.reste)}.`
+          : non.length > 0
+            ? `Reste au plus ${quantite(apres)}. Non décompté : ${non.join(' ; ')}.`
+            : `Reste après traitement : ${quantite(apres)}`}
       </p>
       {!aucun && apres < 0 && (
         <p data-testid="stock-insuffisant" className="parc-erreur">
