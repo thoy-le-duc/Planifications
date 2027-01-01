@@ -344,7 +344,13 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T190](T190-essais-2027.md) | Le 4 janvier 2027, ni l'appli ni les essais ne cassent — **urgent** | T180 (PR #406) | fait |
 | [T191](T191-essais-instables.md) | Les essais de vitesse qui rougissent au hasard | — | à faire |
 | [T192](T192-csv-surface-journaux-ci.md) | Registre : surface inconnue vide dans le CSV ; les journaux de la CI se lisent de nouveau | T188 | fait |
+| [T193](T193-dicter-la-journee.md) | Dicter la journée de l'équipe — **critique** | T183c, T60 | à faire |
+| [T194](T194-paniers-3d.md) | Dans la 3D, des paniers et des outils disent quoi faire | T148 | à faire |
+| [T195](T195-stock-produits.md) | Le stock de produits de traitement — **critique** | T196 | à faire |
+| [T196](T196-dose-et-bouillie.md) | Calculer la quantité de produit et la bouillie | T188 | à faire |
 | [T186](T186-export-tache-longue.md) | L'export fige l'écran un instant de temps en temps | T168 | en cours |
+
+**Proposé le 2027-01-01, à confirmer par Théophane** : T183c, puis T196, T195, T148, T194, T193. T196 et T148 n'ont pas de fichier commun et peuvent aller en parallèle.
 
 **Ordre du 2026-12-25 (accord de Théophane)** : **T161, T163, puis T162 passent en tête**, dès que T157 est fusionné (fichiers communs). T161 et T163 peuvent aller en parallèle ; T162 suit T161 (même écran) ; T174 (finitions de T157) juste après. T172 (les dessins) dès qu'une place est libre : aucun fichier commun. Puis T164 et T165 dès que Théophane a validé les maquettes (l'un après l'autre, avant les autres tickets du formulaire, pour ne pas le refaire deux fois), T168, T166, T167, T169, T170, et T171. T145 et T151 viennent après T166 et T168, dont ils se servent. L'ordre du 24 décembre reprend pour le reste ; la voix et les tickets en cours ne s'arrêtent pas.
 
