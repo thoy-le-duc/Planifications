@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2027-01-01 — Registre et journaux de la CI (T192)
+
+- **Fait** : dans le CSV du registre des traitements, une surface inconnue est une case vide, plus un « 0 ». L'agent `lecteur-ci` lit de nouveau les échecs de la CI, par un script qui ne fait que lire.
+- **Décidé** : accord de Théophane sur Q71 et Q72. L'export complet de la ferme garde la valeur enregistrée.
+- **Bloquant** : rien. À la prochaine session, demander à `lecteur-ci` de lancer `ls` : il doit être refusé. Jauge de crédits inconnue ; Théophane a dit de continuer le 1er janvier.
+
 ## 2027-01-01 — Du 1er au 3 janvier, une série se rangeait en 2026 (T190b)
 
 - **Fait** : la semaine du 1er janvier commence le 28 décembre. Même avec la saison 2027 créée, « Nouvelle série » et « Planter ici » proposaient donc 2026 sans le dire, et une ferme neuve ne pouvait pas enregistrer. La semaine proposée va maintenant toujours dans la bonne saison, et le formulaire dit « Cette série ira dans la saison X » quand ce n'est pas celle d'aujourd'hui.

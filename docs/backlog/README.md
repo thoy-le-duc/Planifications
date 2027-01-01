@@ -343,6 +343,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T188](T188-traitement-petits-defauts.md) | Saisie d'un traitement : trois petits défauts | T185 | fait |
 | [T190](T190-essais-2027.md) | Le 4 janvier 2027, ni l'appli ni les essais ne cassent — **urgent** | T180 (PR #406) | fait |
 | [T191](T191-essais-instables.md) | Les essais de vitesse qui rougissent au hasard | — | à faire |
+| [T192](T192-csv-surface-journaux-ci.md) | Registre : surface inconnue vide dans le CSV ; les journaux de la CI se lisent de nouveau | T188 | fait |
 | [T193](T193-dicter-la-journee.md) | Dicter la journée de l'équipe — **critique** | T183c, T60 | à faire |
 | [T194](T194-paniers-3d.md) | Dans la 3D, des paniers et des outils disent quoi faire | T148 | à faire |
 | [T195](T195-stock-produits.md) | Le stock de produits de traitement — **critique** | T196 | à faire |

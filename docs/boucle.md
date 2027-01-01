@@ -41,7 +41,7 @@ Dans chaque session, la session elle-même est le **chef d'équipe** ; les autre
 | Testeur | Ticket critique : agent `testeur` séparé. Ticket normal : le `developpeur` lui-même, en premier commit. Écrit les tests d'acceptation à partir des règles et des exemples chiffrés du ticket, vérifie qu'ils échouent, les commite à part | Écrire le code de production dans le même commit |
 | Développeur | Écrit le code jusqu'à ce que les tests et `pnpm verif` passent, dans sa propre copie de travail (worktree git) ; rapport de 20 lignes au plus | Modifier un test déjà commité ; s'il le croit faux, il le signale au chef, qui tranche et le justifie dans la PR |
 | Relecteur | Relit le diff contre le ticket, les sept principes et `CLAUDE.md` ; cherche les bugs, les cas oubliés, les nombres à virgule flottante, les `Date` avec fuseau ; renvoie une liste de 15 lignes au plus | Corriger lui-même |
-| Lecteur de CI | Lit les journaux d'un run rouge (`get_job_logs` avec `failed_only`, `run_id`, `tail_lines`) et les résume en 20 lignes au plus | Corriger ; le chef d'équipe n'appelle jamais `get_job_logs` lui-même |
+| Lecteur de CI | Lit les journaux d'un run rouge (`scripts/journal-ci.sh`, lecture seule) et les résume en 20 lignes au plus | Corriger ; le chef d'équipe ne lit jamais les journaux lui-même |
 
 Déroulé d'un ticket normal : `developpeur` (tests rouges puis code) → `relecteur` → corrections → PR. Ticket critique : `testeur` → `developpeur-critique` → `relecteur-critique` → corrections → contre-relecture → PR. Chaque ticket livre un changement visible dans l'appli (voir `docs/demarrage.md`).
 

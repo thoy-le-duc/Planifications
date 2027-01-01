@@ -691,7 +691,8 @@ export function ligneCsvRegistre(l: LigneRegistre): Readonly<Record<(typeof COLO
     bio: l.bio ? 1 : 0,
     dose: l.dose,
     unite_dose: l.uniteDose,
-    surface_traitee_m2: l.surfaceTraiteeM2,
+    // 0 enregistré : surface inconnue, case vide comme à l’écran (T188, T192).
+    surface_traitee_m2: l.surfaceTraiteeM2 > 0 ? l.surfaceTraiteeM2 : null,
     emplacements: l.emplacements,
     culture: l.culture,
     cible: l.cible,

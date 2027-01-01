@@ -452,7 +452,7 @@ export const REGISTRE_PHYTO: DescriptionTable = /* @__PURE__ */ (() => ({
     bio: booleen('produit utilisable en agriculture biologique : oui ou non'),
     dose: reel('dose appliquée'),
     unite_dose: texte('unité de la dose (L/ha, kg/ha, g/hl…)'),
-    surface_traitee_m2: reel('surface traitée, en mètres carrés'),
+    surface_traitee_m2: reel('surface traitée, en mètres carrés ; vide si inconnue'),
     emplacements: texte('codes des planches ou emplacements traités, séparés par des virgules'),
     culture: texte('culture traitée (espèce et variété) ; vide si le traitement ne vise pas une culture'),
     cible: texte('ravageur ou maladie visé'),
