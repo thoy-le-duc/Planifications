@@ -9,7 +9,7 @@
  * Planches, puis historique du serveur).
  */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
-import { ajouterJours, attenduDeSerie, enEnviron, type DateCalendaire, type TypeAncreSerie } from '@planif/core';
+import { attenduDeSerie, enEnviron, type DateCalendaire, type TypeAncreSerie } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
 import './serie.css';
 import {
@@ -37,6 +37,7 @@ import {
   type PlancheLue,
   type Saisie,
 } from './calculs.ts';
+import { semaineProposee } from './semaine-saison.ts';
 import { entreeAnnulable, lireBibliotheque, lireEtatSerie, lireVarieteDeSerie, requeteHistorique, type EtatSerie, type Modification } from './donnees.ts';
 import { SelecteurSemaine } from './SelecteurSemaine.tsx';
 import { ApercuRemplissage, ChampsDensite, type TexteDensite } from './ApercuRemplissage.tsx';
@@ -146,20 +147,6 @@ function garderLeFocus(e: KeyboardEvent<HTMLElement>): void {
   }
 }
 
-/** Semaine proposée sans `depart.semaine` : celle du jour, ou le début de la saison affichée. */
-function semaineParDefaut(bib: Bibliotheque, jour: string, saisonId: string | undefined): string {
-  const saison = saisonId === undefined ? undefined : bib.saisons.find((s) => s.id === saisonId);
-  const couvre = (s: (typeof bib.saisons)[number], d: string): boolean => s.debut <= d && d <= s.fin;
-  if (saison === undefined || couvre(saison, jour)) {
-    // T190 : la saison vient de finir et aucune ne la relève : sa semaine à cheval y rangerait la série.
-    const lundi = lundiDe(semaineDe(jour));
-    const aCheval = lundi !== null && !bib.saisons.some((s) => couvre(s, jour)) && bib.saisons.some((s) => s.fin < jour && couvre(s, lundi));
-    return semaineDe(aCheval ? ajouterJours(jour as DateCalendaire, 7) : jour);
-  }
-  // Le premier lundi de la saison (ou presque) : la semaine qui contient son quatrième jour.
-  return semaineDe(ajouterJours(saison.debut as DateCalendaire, 3));
-}
-
 /** Série lue et non supprimée. */
 const serieActive = (e: EtatSerie | null): e is EtatSerie => e !== null && e.serie.supprime_le === null;
 
@@ -197,7 +184,7 @@ function saisieInitiale(bib: Bibliotheque, depart: DepartSerie, etat: EtatSerie 
     itineraireId: null,
     parametresTexte: null,
     ancre: 'plantation',
-    semaine: creation.semaine ?? semaineParDefaut(bib, jour, creation.saisonId),
+    semaine: creation.semaine ?? semaineProposee(bib.saisons, jour, creation.saisonId),
     ancreGardee: null,
     emplacements: planche === undefined ? [] : [{ id: planche.id, longueur: creation.quantite === undefined ? quantiteProposee(planche) : String(creation.quantite), positionM: creation.positionM ?? null }],
   };
@@ -546,6 +533,10 @@ export function FormulaireSerie({
   const parametresTexte = saisie?.parametresTexte ?? null;
   const parametres = useMemo(() => objetJson(parametresTexte), [parametresTexte]);
   const mode = modeDe(parametres);
+
+  // T190 : la saison qui recevra la nouvelle série, dite quand ce n'est pas celle d'aujourd'hui.
+  const saisonCible = depart.sorte !== 'creation' || calcul?.dates == null ? undefined : (calcul.saisonId ?? depart.saisonId);
+  const autreSaison = bib?.saisons.find((s) => s.id === saisonCible && !(s.debut <= jour && jour <= s.fin));
 
   function changer(f: (s: Saisie) => Saisie): void {
     touchee.current = true;
@@ -1019,6 +1010,11 @@ export function FormulaireSerie({
               changer((s) => ({ ...s, semaine, ancreGardee: null }));
             }}
           />
+          {autreSaison !== undefined && (
+            <p data-testid="saison-de-la-serie" className="serie-aide">
+              Cette série ira dans la saison {autreSaison.nom}.
+            </p>
+          )}
           {mode === 'plant_achete' && <p className="serie-aide">Plant acheté : pas de semis à la ferme.</p>}
         </section>
 

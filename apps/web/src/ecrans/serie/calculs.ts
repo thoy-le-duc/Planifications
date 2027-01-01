@@ -102,6 +102,7 @@ export interface OccupationLue {
 
 export interface SaisonLue {
   readonly id: string;
+  readonly nom: string;
   readonly debut: string;
   readonly fin: string;
 }

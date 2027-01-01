@@ -28,7 +28,7 @@ const SQL = {
   itineraire: 'SELECT id, ferme_id, espece_id, variete_id, nom, parametres FROM itineraire WHERE (ferme_id = ? OR ferme_id IS NULL) AND supprime_le IS NULL',
   zone: 'SELECT id, nom, zone_parente_id, type_abri FROM zone WHERE ferme_id = ? AND supprime_le IS NULL',
   emplacement: 'SELECT * FROM emplacement WHERE ferme_id = ? AND supprime_le IS NULL',
-  saison: 'SELECT id, debut, fin FROM saison WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY debut, id',
+  saison: 'SELECT id, nom, debut, fin FROM saison WHERE ferme_id = ? AND supprime_le IS NULL ORDER BY debut, id',
   occupation: `SELECT o.*, COALESCE(s.espece_id, p.espece_id) AS espece_id_occupant, COALESCE(s.variete_id, p.variete_id) AS variete_id_occupant, p.precision_date, s.statut AS statut_serie
     FROM occupation o
     LEFT JOIN serie s ON s.id = o.serie_id
@@ -169,7 +169,7 @@ export async function lireBibliotheque(porte: PorteDonnees, fermeId: string, auj
       sorte: parEmplacement.get(texte(l.id))?.sorte ?? 'planche',
     })),
   };
-  const saisonsLues = saisons.map((s) => ({ id: texte(s.id), debut: texte(s.debut), fin: texte(s.fin) }));
+  const saisonsLues = saisons.map((s) => ({ id: texte(s.id), nom: texte(s.nom), debut: texte(s.debut), fin: texte(s.fin) }));
 
   return {
     // T142 : « Asperges » de la ferme passe devant « asperge » de la bibliothèque : une seule à l'écran.
