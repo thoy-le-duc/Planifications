@@ -15,6 +15,7 @@ import { HistoriqueStock, SaisieStock, StockDuProduit, useStock, type GesteStock
 import { jourDuTelephone } from '../../aujourdhui/jour.ts';
 import { chargerCatalogueEphy } from './catalogue.ts';
 import { ChoixUsage, RechercheEphy, type ChargerCatalogue } from './RechercheEphy.tsx';
+import { formaterStockPhyto } from '@planif/core';
 import { propositionUsage, usagesParEspece, type ProduitEphy, type UsageEphy } from '@planif/core/ephy';
 
 interface Produit {
@@ -81,7 +82,7 @@ interface ChoixEphy {
   readonly parEspece: ReturnType<typeof usagesParEspece>;
 }
 
-function Formulaire({ ctx, produit, nomDicte = '', chargerCatalogue, surCree, surFermer }: { readonly ctx: ContextePhyto; readonly produit: Produit | null; readonly nomDicte?: string | undefined; readonly chargerCatalogue: ChargerCatalogue; readonly surCree?: ((id: string) => void) | undefined; readonly surFermer: () => void }): ReactElement {
+function Formulaire({ ctx, produit, nomDicte = '', resteEnStock = null, chargerCatalogue, surCree, surFermer }: { readonly ctx: ContextePhyto; readonly produit: Produit | null; readonly nomDicte?: string | undefined; /** T195 : ce qu'il en reste, à dire avant d'archiver ; null : rien. */ readonly resteEnStock?: string | null; readonly chargerCatalogue: ChargerCatalogue; readonly surCree?: ((id: string) => void) | undefined; readonly surFermer: () => void }): ReactElement {
   const id = useId();
   const [nom, setNom] = useState(produit?.nomCommercial ?? nomDicte);
   const [amm, setAmm] = useState(produit?.numeroAmm ?? '');
@@ -92,6 +93,7 @@ function Formulaire({ ctx, produit, nomDicte = '', chargerCatalogue, surCree, su
   const [unite, setUnite] = useState(produit?.doseMaximale?.unite ?? 'L/ha');
   const [message, setMessage] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
+  const [prevenu, setPrevenu] = useState(false);
   const [especes, setEspeces] = useState<readonly string[]>([]);
   const [choix, setChoix] = useState<ChoixEphy | null>(null);
   const [usageChoisi, setUsageChoisi] = useState<number | null>(null);
@@ -175,6 +177,15 @@ function Formulaire({ ctx, produit, nomDicte = '', chargerCatalogue, surCree, su
     });
   }
 
+  function archiver(id: string): void {
+    if (resteEnStock !== null && !prevenu) {
+      setPrevenu(true);
+      setMessage(`Encore en stock : ${resteEnStock}. Archivé, le produit n’est plus proposé aux traitements ; son stock reste noté.`);
+      return;
+    }
+    void faire(() => archiverProduit(ctx, id));
+  }
+
   const texte = (libelle: string, valeur: string, changer: (v: string) => void, o: { readonly mode?: 'decimal' | 'numeric'; readonly large?: boolean } = {}) => {
     const cle = `${id}-${libelle}`;
     return (
@@ -231,8 +242,8 @@ function Formulaire({ ctx, produit, nomDicte = '', chargerCatalogue, surCree, su
           Fermer
         </button>
         {produit !== null && (
-          <button type="button" className="parc-bouton-danger" disabled={occupe} onClick={() => void faire(() => archiverProduit(ctx, produit.id))}>
-            Archiver le produit
+          <button type="button" className="parc-bouton-danger" disabled={occupe} onClick={() => { archiver(produit.id); }}>
+            {prevenu ? 'Archiver quand même' : 'Archiver le produit'}
           </button>
         )}
       </div>
@@ -276,6 +287,14 @@ export function EcranProduitsPhyto({ porte, fermeId, surFermer, aujourdhui = jou
   const tenu = suivre || suivis.size > 0;
   const catalogue = catalogueDejaCharge();
   const archives = produits?.filter((p) => p.archive) ?? [];
+  const stockDe = (p: Produit) => stock.stocks?.get(p.id.toLowerCase());
+  /** « 5 L » ; null : rien en stock. Suivi, mais pas encore calculé : dit aussi. */
+  const resteDe = (p: Produit): string | null => {
+    const s = stockDe(p);
+    if (s !== undefined) return s.reste > 0 ? formaterStockPhyto(s.reste, s.unite) : null;
+    return stock.stocks === null && suivis.has(p.id.toLowerCase()) ? 'reste en cours de calcul' : null;
+  };
+  const archivesEnStock = stock.stocks === null ? [] : archives.flatMap((p) => { const reste = resteDe(p); return reste === null ? [] : [{ id: p.id, texte: `${p.nomCommercial} : ${reste}` }]; });
 
   return (
     <Feuille titre="Produits phyto" surtitre="Traitements phyto" surFermer={surFermer}>
@@ -335,10 +354,11 @@ export function EcranProduitsPhyto({ porte, fermeId, surFermer, aujourdhui = jou
                 {tenu && (
                   <StockDuProduit
                     produit={p}
-                    stock={stock.stocks?.get(p.id.toLowerCase())}
+                    stock={stockDe(p)}
                     suivi={suivis.has(p.id.toLowerCase())}
                     stocks={stock}
                     fermeId={fermeId}
+                    aujourdhui={aujourdhui()}
                     surGeste={(sorte) => {
                       setGeste({ sorte, produit: p });
                     }}
@@ -353,6 +373,11 @@ export function EcranProduitsPhyto({ porte, fermeId, surFermer, aujourdhui = jou
       {archives.length > 0 && (
         <section className="parc-section" aria-label="Archivés">
           <h3>Archivés</h3>
+          {archivesEnStock.length > 0 && (
+            <p data-testid="archives-en-stock">
+              <strong>Archivés, encore en stock</strong> : {archivesEnStock.map((a) => a.texte).join(' ; ')}. Rétablissez un produit pour le compter.
+            </p>
+          )}
           <ul className="parc-liste">
             {archives.map((p) => (
               <li key={p.id} className="parc-ligne parc-ligne-hors">
@@ -386,15 +411,16 @@ export function EcranProduitsPhyto({ porte, fermeId, surFermer, aujourdhui = jou
       )}
       {geste !== null &&
         (geste.sorte === 'historique' ? (
-          <HistoriqueStock ctx={ctx} produit={geste.produit} aujourdhui={aujourdhui()} mouvements={stock.mouvements ?? []} stock={stock.stocks?.get(geste.produit.id.toLowerCase())} surFermer={() => { setGeste(null); }} />
+          <HistoriqueStock ctx={ctx} produit={geste.produit} aujourdhui={aujourdhui()} mouvements={stock.mouvements ?? []} stock={stockDe(geste.produit)} enCalcul={stock.stocks === null} surPerdre={() => { setGeste({ sorte: 'perdre', produit: geste.produit }); }} surFermer={() => { setGeste(null); }} />
         ) : (
-          <SaisieStock ctx={ctx} produit={geste.produit} aujourdhui={aujourdhui()} unite={stock.stocks?.get(geste.produit.id.toLowerCase())?.unite ?? null} geste={geste.sorte} surFermer={() => { setGeste(null); }} />
+          <SaisieStock ctx={ctx} produit={geste.produit} aujourdhui={aujourdhui()} stock={stockDe(geste.produit)} mouvements={stock.mouvements ?? []} geste={geste.sorte} surFermer={() => { setGeste(null); }} />
         ))}
       {edition !== null && (
         <Formulaire
           ctx={ctx}
           produit={edition.produit}
           chargerCatalogue={chargerCatalogue}
+          resteEnStock={edition.produit === null ? null : resteDe(edition.produit)}
           nomDicte={edition.produit === null ? nouveau : undefined}
           surCree={surCree}
           surFermer={() => {

@@ -75,6 +75,23 @@ export function debutDuStock(mouvements: readonly MouvementPhytoLu[]): string | 
   return calculerStockPhyto({ mouvements, traitements: [] }).reduce<string | null>((min, s) => (min === null || s.base.date < min ? s.base.date : min), null);
 }
 
+/** Le dernier comptage d'où part le reste ; undefined : le produit n'a jamais été compté. */
+export const comptageDe = (stock: StockProduit | undefined, mouvements: readonly MouvementAffiche[]): MouvementAffiche | undefined =>
+  stock === undefined ? undefined : mouvements.find((m) => m.motif === 'inventaire' && m.id.toLowerCase() === stock.base.id);
+
+/** Comme le calcul : un instant illisible passe avant tous les autres. */
+const instantDe = (m: MouvementAffiche): number => {
+  const t = Date.parse(m.creeLe.replace(' ', 'T'));
+  return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
+};
+
+/** Noté avant ce comptage (même ordre que le calcul : date, instant, identifiant) : déjà compris dedans. */
+export function avantComptage(m: MouvementAffiche, comptage: MouvementAffiche): boolean {
+  if (m.date !== comptage.date) return m.date < comptage.date;
+  const [a, b] = [instantDe(m), instantDe(comptage)];
+  return a === b ? m.id.toLowerCase() < comptage.id.toLowerCase() : a < b;
+}
+
 export type Stocks = ReadonlyMap<string, StockProduit>;
 
 export function stocksDe(mouvements: readonly MouvementPhytoLu[], lignes: readonly LigneLocaleRegistre[], fermeId: string): Stocks {

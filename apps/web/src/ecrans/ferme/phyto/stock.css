@@ -27,6 +27,13 @@
   font-size: 18px;
 }
 
+.phyto-stock-reste .phyto-stock-compte {
+  font-family: var(--police-texte);
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--couleur-secondaire);
+}
+
 .phyto-stock-reste[data-manque] {
   color: var(--couleur-conflit);
 }
@@ -67,12 +74,11 @@
   font-size: 16px;
 }
 
-.phyto-stock-unite {
-  min-height: 56px;
-  display: flex;
-  align-items: center;
-  font-size: 18px;
-  font-weight: 700;
+.phyto-stock-lue {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
 }
 
 .phyto-stock-mouvement {

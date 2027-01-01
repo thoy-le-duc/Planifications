@@ -15,15 +15,21 @@
  *   « 1 traitement non compté » / « 2 traitements non comptés ». L'écran suit les changements de
  *   la base (mouvements et traitements arrivés par la synchro).
  * - « Acheter <nom> » : dialogue « Acheter <nom> », champ « Quantité » (virgule acceptée), liste
- *   « Unité » (valeurs 'L', 'kg' ; obligatoire au premier mouvement), « Date » (aujourd'hui),
+ *   « Unité » (valeurs 'L', 'mL', 'kg', 'g' ; à choisir au premier mouvement, ensuite celles de la
+ *   grandeur du stock ; toujours écrit en 'L' ou 'kg'), « Date » (aujourd'hui),
  *   « N° de lot » (facultatif), « Enregistrer ». Refus : role="alert", rien d'écrit.
- * - « Compter <nom> » : dialogue « Compter <nom> », champ « Quantité comptée », « Enregistrer » :
+ *   « 1.000 » est refusé (ambigu) ; [data-testid="quantite-lue"] redit la quantité. Daté d'avant le
+ *   dernier comptage : « Avant le comptage du JJ/MM : déjà compris, le reste ne changera pas. »
+ * - « Compter <nom> » : dialogue « Compter <nom> », champ « Quantité comptée », « Date » (jamais future), « Enregistrer » :
  *   écrit UN mouvement 'inventaire' portant la quantité COMPTÉE (0 permis).
  * - « Historique <nom> » : dialogue « Historique <nom> », une ligne
  *   [data-testid="mouvement-produit"][data-mouvement=<id>] par mouvement (date JJ/MM, quantité,
  *   motif, n° de lot), avec un bouton « Annuler … » : en UN tap, écrit une ligne 'annulation'
  *   (quantité 0, mouvement_annule_id, même unité) ; les deux restent. Pas de bouton sur une
  *   annulation ni sur un mouvement déjà annulé. Jamais UPDATE ni DELETE.
+ *   Après l'annulation : focus sur la ligne, [data-testid="annonce-annulation"] dit le nouveau reste.
+ *   « Perdu, périmé » : même dialogue, écrit une 'perte' (quantité négative).
+ * - Archiver un produit qui a du stock : dit, puis « Archiver quand même » ; [data-testid="archives-en-stock"] les liste.
  * - L'unité du premier mouvement est imposée : l'autre unité n'est jamais écrite.
  * - `cree_le` = `maintenant()` : l'ordre du calcul en dépend.
  * - Chaque geste = UNE transaction ; ligne acceptée par `validerMouvementProduitPhyto`.
@@ -31,12 +37,15 @@
  * ## Saisie d'un traitement (`SaisieTraitement`)
  *
  * - Ferme sans mouvement : rien ne change.
+ * - Liste « Produit » ouverte : son ordre ne bouge plus ; il se met à jour à l'ouverture suivante.
+ * - Planche cochée sans largeur et rien de tapé : surface enregistrée 0, « inconnue », et c'est dit avant.
  * - Avec du stock, liste « Produit », trois groupes dans l'ordre : en stock (reste > 0) et
  *   autorisé sur la culture (usage e-phy, ou hors e-phy) ; en stock sans usage trouvé pour elle
  *   (« sans usage » écrit dans l'option) ; les autres, « à acheter ». Les valeurs des options
  *   restent les ids des produits.
  * - Produit suivi choisi, dose et surface saisies : [data-testid="stock-apres"] « Reste après
- *   traitement : 4,52 L » ; quantité non calculable : le même élément dit « non décompté ».
+ *   traitement : 4,52 L » ; surface incomplète (planche sans largeur, rien de tapé) : enregistrée 0,
+ *   « surface inconnue », donc non décomptée ; quantité non calculable : le même élément dit « non décompté ».
  * - Reste après < 0 : [data-testid="stock-insuffisant"] « Pas assez en stock … », jamais bloquant.
  * - Produit retiré d'e-phy (avec ou sans stock) : [data-testid="avertissement-retrait"] « … retiré le JJ/MM/AAAA … ».
  * - Enregistrer n'écrit AUCUN mouvement : la consommation se calcule.

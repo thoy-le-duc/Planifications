@@ -1,15 +1,16 @@
 /**
  * Le stock dans « Produits phyto » (T195) : par produit, ce qui reste en gros, « Acheter », « Compter »,
- * l'historique avec « Annuler », et les traitements que le calcul n'a pas pu compter, avec la raison. Rien
+ * l'historique avec « Annuler » et « Perdu, périmé », et les traitements que le calcul n'a pas pu compter, avec la raison. Rien
  * tant que la ferme n'a pas touché « Suivre mon stock ». Contrat : ./test/contrat-stock.ts.
  */
-import { useEffect, useId, useMemo, useState, type ReactElement } from 'react';
-import { consommationPhyto, formaterStockPhyto, traitementsPourStock, UNITES_STOCK_PHYTO, type LigneLocaleRegistre, type RaisonNonCompte, type StockProduit, type UniteStockPhyto } from '@planif/core';
+import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
+import { consommationPhyto, dejaDansLeStock, formaterStockPhyto, traitementsPourStock, type LigneLocaleRegistre, type RaisonNonCompte, type StockProduit, type UniteStockPhyto } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
 import type { ContextePhyto } from './donnees.ts';
 import { Saisie } from './Feuille.tsx';
-import { dateFr } from './retrait.ts';
-import { annulerMouvement, debutDuStock, ecrireMouvement, MouvementRefuse, requeteMouvements, requeteTraitements, stocksDe, type MouvementAffiche, type Stocks } from './stock-donnees.ts';
+import { lireNombreSansDoute, phraseAmbigue } from '../../aujourdhui/traitement/nombres.ts';
+import { dateCourte, dateFr } from './retrait.ts';
+import { annulerMouvement, avantComptage, comptageDe, debutDuStock, ecrireMouvement, MouvementRefuse, requeteMouvements, requeteTraitements, stocksDe, type MouvementAffiche, type Stocks } from './stock-donnees.ts';
 import './stock.css';
 
 const AUCUN: readonly MouvementAffiche[] = [];
@@ -25,10 +26,12 @@ export interface StockDeLaFerme {
 /** Suit le stock. Les traitements ne se lisent que si la ferme en tient un : sans stock, l'écran s'ouvre comme avant. */
 export function useStock(porte: PorteDonnees, fermeId: string): StockDeLaFerme {
   const [mouvements, setMouvements] = useState<readonly MouvementAffiche[] | null>(null);
-  const [traitements, setTraitements] = useState<readonly LigneLocaleRegistre[] | null>(null);
+  /** Avec le jour d'où ils sont lus : un comptage annulé fait repartir le calcul de plus loin, ceux d'avant manquent alors. */
+  const [lus, setLus] = useState<{ readonly depuis: string; readonly lignes: readonly LigneLocaleRegistre[] } | null>(null);
   useEffect(() => porte.surveiller(requeteMouvements(fermeId), setMouvements), [porte, fermeId]);
   const depuis = useMemo(() => debutDuStock(mouvements ?? AUCUN), [mouvements]);
-  useEffect(() => (depuis === null ? undefined : porte.surveiller(requeteTraitements(fermeId, depuis), setTraitements)), [porte, fermeId, depuis]);
+  useEffect(() => (depuis === null ? undefined : porte.surveiller(requeteTraitements(fermeId, depuis), (lignes) => { setLus({ depuis, lignes }); })), [porte, fermeId, depuis]);
+  const traitements = lus !== null && depuis !== null && lus.depuis <= depuis ? lus.lignes : null;
   const stocks = useMemo(() => {
     if (mouvements === null) return null;
     if (depuis === null) return new Map<string, StockProduit>();
@@ -76,18 +79,20 @@ function NonComptes({ stock, traitements, fermeId }: { readonly stock: StockProd
   );
 }
 
-export type GesteStock = 'acheter' | 'compter' | 'historique';
+export type GesteStock = 'acheter' | 'compter' | 'perdre' | 'historique';
 
 /** Le stock d'un produit, sous sa ligne. */
-export function StockDuProduit({ produit, stock, suivi, stocks, fermeId, surGeste }: {
+export function StockDuProduit({ produit, stock, suivi, stocks, fermeId, aujourdhui, surGeste }: {
   readonly produit: { readonly id: string; readonly nomCommercial: string };
   readonly stock: StockProduit | undefined;
   /** Le produit a au moins un mouvement, même annulé. */
   readonly suivi: boolean;
   readonly stocks: StockDeLaFerme;
   readonly fermeId: string;
+  readonly aujourdhui: string;
   readonly surGeste: (g: GesteStock) => void;
 }): ReactElement {
+  const comptage = comptageDe(stock, stocks.mouvements ?? AUCUN);
   const autreUnite = stock?.mouvementsNonComptes.length ?? 0;
   const bouton = (g: GesteStock, libelle: string) => (
     <button type="button" className="parc-bouton-secondaire" aria-label={`${libelle} ${produit.nomCommercial}`} onClick={() => { surGeste(g); }}>
@@ -99,6 +104,7 @@ export function StockDuProduit({ produit, stock, suivi, stocks, fermeId, surGest
       {stock !== undefined ? (
         <p className="phyto-stock-reste" data-testid="stock-produit" data-produit={produit.id} data-manque={stock.reste < 0 ? 'oui' : undefined}>
           <span>Reste</span> {formaterStockPhyto(stock.reste, stock.unite)}
+          {comptage !== undefined && <span className="phyto-stock-compte"> compté le {dateCourte(comptage.date, aujourdhui)}</span>}
         </p>
       ) : suivi && stocks.stocks === null ? (
         <p className="phyto-stock-reste">
@@ -124,11 +130,18 @@ export function StockDuProduit({ produit, stock, suivi, stocks, fermeId, surGest
 const messageEchec = (e: unknown): string =>
   e instanceof MouvementRefuse ? `Pas enregistré : ${e.message}.` : 'Le stock n’a pas pu s’enregistrer sur ce téléphone. Réessayez ; si cela recommence, signalez-le.';
 
-/** « 2,5 » ou « 2.5 » → 2.5 ; illisible → null. */
-function lireNombre(texte: string): number | null {
-  const t = texte.trim().replace(',', '.');
-  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null;
-}
+type UniteSaisie = UniteStockPhyto | 'mL' | 'g';
+const UNITES: Readonly<Record<UniteSaisie, { readonly stock: UniteStockPhyto; readonly parUnite: number; readonly nom: string }>> = {
+  L: { stock: 'L', parUnite: 1, nom: 'litres (L)' },
+  mL: { stock: 'L', parUnite: 1_000, nom: 'millilitres (mL)' },
+  kg: { stock: 'kg', parUnite: 1, nom: 'kilos (kg)' },
+  g: { stock: 'kg', parUnite: 1_000, nom: 'grammes (g)' },
+};
+const CHOIX_UNITES: readonly UniteSaisie[] = ['L', 'mL', 'kg', 'g'];
+
+/** En litres ou en kilos, sans les restes de la virgule flottante (2,3 mL : 0,0023 L). */
+const enUniteDuStock = (valeur: number, u: UniteSaisie): number => Number((valeur / UNITES[u].parUnite).toPrecision(15));
+const enChiffres = (n: number): string => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 9 }).format(n);
 
 interface ProprietesDialogue {
   readonly ctx: ContextePhyto;
@@ -137,35 +150,48 @@ interface ProprietesDialogue {
   readonly surFermer: () => void;
 }
 
-/** « Acheter » et « Compter » : une quantité, une seule transaction. */
-export function SaisieStock({ ctx, produit, aujourdhui, unite, geste, surFermer }: ProprietesDialogue & { /** Celle du stock ; null : à choisir. */ readonly unite: UniteStockPhyto | null; readonly geste: 'acheter' | 'compter' }): ReactElement {
+const GESTES = {
+  acheter: { motif: 'achat', titre: 'Acheter', etiquette: 'Quantité', manque: 'la quantité achetée' },
+  compter: { motif: 'inventaire', titre: 'Compter', etiquette: 'Quantité comptée', manque: 'la quantité qui reste (0 si le bidon est vide)' },
+  perdre: { motif: 'perte', titre: 'Perdu, périmé :', etiquette: 'Quantité', manque: 'la quantité perdue' },
+} as const;
+
+/** « Acheter », « Compter » et « Perdu, périmé » : une quantité, une seule transaction. */
+export function SaisieStock({ ctx, produit, aujourdhui, stock, mouvements, geste, surFermer }: ProprietesDialogue & { readonly stock: StockProduit | undefined; readonly mouvements: readonly MouvementAffiche[]; readonly geste: keyof typeof GESTES }): ReactElement {
   const id = useId();
   const [quantite, setQuantite] = useState('');
-  const [choisie, setChoisie] = useState<UniteStockPhyto | ''>('');
+  const [choisie, setChoisie] = useState<UniteSaisie | ''>(stock?.unite ?? '');
   const [date, setDate] = useState(aujourdhui);
   const [lot, setLot] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
+  const [ouvertA] = useState(() => ctx.maintenant().getTime());
+  const { motif, titre, etiquette, manque } = GESTES[geste];
   const achat = geste === 'acheter';
-  const etiquette = achat ? 'Quantité' : 'Quantité comptée';
+  const lu = lireNombreSansDoute(quantite);
+  const unites = CHOIX_UNITES.filter((u) => stock === undefined || UNITES[u].stock === stock.unite);
+  const comptage = comptageDe(stock, mouvements);
+  const dejaCompris = stock !== undefined && comptage !== undefined && date !== '' && date <= aujourdhui && dejaDansLeStock(stock, date, ouvertA);
 
   function enregistrer(): void {
-    const valeur = lireNombre(quantite);
-    const u = unite ?? choisie;
+    const { valeur } = lu;
     const probleme =
-      valeur === null || (achat && valeur === 0)
-        ? `Indiquez la quantité${achat ? ' achetée' : ' qui reste (0 si le bidon est vide)'} : un nombre, virgule acceptée.`
-        : u === ''
-          ? 'Choisissez l’unité : litres ou kilos.'
-          : date === '' || date > aujourdhui
-            ? 'La date ne peut pas être après aujourd’hui.'
-            : null;
-    if (probleme !== null || valeur === null || u === '') {
+      lu.ambigu !== null
+        ? phraseAmbigue(quantite, lu.ambigu)
+        : valeur === null || (geste !== 'compter' && valeur === 0)
+          ? `Indiquez ${manque} : un nombre, virgule acceptée.`
+          : choisie === ''
+            ? 'Choisissez l’unité : litres ou kilos.'
+            : date === '' || date > aujourdhui
+              ? 'La date ne peut pas être après aujourd’hui.'
+              : null;
+    if (probleme !== null || valeur === null || choisie === '') {
       setMessage(probleme);
       return;
     }
     setOccupe(true);
-    ecrireMouvement(ctx, { produitPhytoId: produit.id, motif: achat ? 'achat' : 'inventaire', quantite: valeur, unite: u, date, numeroLot: achat ? lot : null, mouvementAnnuleId: null }).then(surFermer, (e: unknown) => {
+    const ecrite = enUniteDuStock(valeur, choisie);
+    ecrireMouvement(ctx, { produitPhytoId: produit.id, motif, quantite: geste === 'perdre' ? -ecrite : ecrite, unite: UNITES[choisie].stock, date, numeroLot: achat ? lot : null, mouvementAnnuleId: null }).then(surFermer, (e: unknown) => {
       console.error('Mouvement de stock non enregistré', e);
       setMessage(messageEchec(e));
       setOccupe(false);
@@ -173,50 +199,58 @@ export function SaisieStock({ ctx, produit, aujourdhui, unite, geste, surFermer 
   }
 
   return (
-    <Saisie titre={`${achat ? 'Acheter' : 'Compter'} ${produit.nomCommercial}`} surFermer={surFermer}>
-      {!achat && <p className="parc-aide">Ce qui reste vraiment dans le local. Le stock repart de ce que vous comptez.</p>}
+    <Saisie titre={`${titre} ${produit.nomCommercial}`} surFermer={surFermer}>
+      {geste === 'compter' && <p className="parc-aide">Ce qui reste vraiment dans le local, à cette date. Le stock repart de ce que vous comptez.</p>}
       <div className="parc-grille">
         <div className="parc-champ-bloc">
           <label className="parc-etiquette" htmlFor={`${id}-quantite`}>
             {etiquette}
           </label>
-          <input id={`${id}-quantite`} className="parc-champ" inputMode="decimal" autoComplete="off" value={quantite} onChange={(e) => { setQuantite(e.target.value); }} />
+          <input id={`${id}-quantite`} className="parc-champ" inputMode="decimal" autoComplete="off" aria-describedby={`${id}-lue`} value={quantite} onChange={(e) => { setQuantite(e.target.value); }} />
         </div>
         <div className="parc-champ-bloc">
-          {unite === null ? (
-            <>
-              <label className="parc-etiquette" htmlFor={`${id}-unite`}>
-                Unité
-              </label>
-              <select id={`${id}-unite`} className="parc-champ" value={choisie} onChange={(e) => { setChoisie(UNITES_STOCK_PHYTO.find((u) => u === e.target.value) ?? ''); }}>
-                <option value="">Choisir…</option>
-                <option value="L">litres (L)</option>
-                <option value="kg">kilos (kg)</option>
-              </select>
-            </>
+          <label className="parc-etiquette" htmlFor={`${id}-unite`}>
+            Unité
+          </label>
+          <select id={`${id}-unite`} className="parc-champ" value={choisie} onChange={(e) => { setChoisie(CHOIX_UNITES.find((u) => u === e.target.value) ?? ''); }}>
+            {choisie === '' && <option value="">Choisir…</option>}
+            {unites.map((u) => (
+              <option key={u} value={u}>
+                {UNITES[u].nom}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div id={`${id}-lue`} className="parc-large" hidden={lu.ambigu === null && (lu.valeur === null || choisie === '')}>
+          {lu.ambigu !== null ? (
+            <p className="parc-erreur">{phraseAmbigue(quantite, lu.ambigu)}</p>
           ) : (
-            <>
-              <span className="parc-etiquette">Unité</span>
-              <span className="phyto-stock-unite">{unite === 'L' ? 'litres (L)' : 'kilos (kg)'}</span>
-            </>
+            lu.valeur !== null &&
+            choisie !== '' && (
+              <p data-testid="quantite-lue" className="phyto-stock-lue">
+                À enregistrer : {enChiffres(lu.valeur)} {choisie}
+                {UNITES[choisie].parUnite > 1 && `, soit ${enChiffres(enUniteDuStock(lu.valeur, choisie))} ${UNITES[choisie].stock}`}
+              </p>
+            )
           )}
         </div>
+        <div className="parc-champ-bloc">
+          <label className="parc-etiquette" htmlFor={`${id}-date`}>
+            Date
+          </label>
+          <input id={`${id}-date`} className="parc-champ" type="date" max={aujourdhui} value={date} onChange={(e) => { setDate(e.target.value); }} />
+        </div>
         {achat && (
-          <>
-            <div className="parc-champ-bloc">
-              <label className="parc-etiquette" htmlFor={`${id}-date`}>
-                Date
-              </label>
-              <input id={`${id}-date`} className="parc-champ" type="date" max={aujourdhui} value={date} onChange={(e) => { setDate(e.target.value); }} />
-            </div>
-            <div className="parc-champ-bloc">
-              <label className="parc-etiquette" htmlFor={`${id}-lot`}>
-                N° de lot
-              </label>
-              <input id={`${id}-lot`} className="parc-champ" autoComplete="off" placeholder="facultatif" maxLength={100} value={lot} onChange={(e) => { setLot(e.target.value); }} />
-            </div>
-          </>
+          <div className="parc-champ-bloc">
+            <label className="parc-etiquette" htmlFor={`${id}-lot`}>
+              N° de lot
+            </label>
+            <input id={`${id}-lot`} className="parc-champ" autoComplete="off" placeholder="facultatif" maxLength={100} value={lot} onChange={(e) => { setLot(e.target.value); }} />
+          </div>
         )}
+      </div>
+      <div role="status">
+        {dejaCompris && <p className="parc-erreur">Avant le comptage du {dateCourte(comptage.date, aujourdhui)} : déjà compris, le reste ne changera pas.</p>}
       </div>
       {message !== null && (
         <p role="alert" className="parc-erreur">
@@ -239,9 +273,12 @@ const MOTIFS: Readonly<Record<MouvementAffiche['motif'], string>> = { achat: 'Ac
 const micro = (m: MouvementAffiche): number => Math.round(m.quantite * 1_000_000) * (m.unite === 'L' ? 1 : 1_000);
 
 /** L'historique d'un produit, du plus récent au plus ancien ; « Annuler » en un tap, rien ne s'efface. */
-export function HistoriqueStock({ ctx, produit, aujourdhui, mouvements, stock, surFermer }: ProprietesDialogue & { readonly mouvements: readonly MouvementAffiche[]; readonly stock: StockProduit | undefined }): ReactElement {
+export function HistoriqueStock({ ctx, produit, aujourdhui, mouvements, stock, enCalcul, surPerdre, surFermer }: ProprietesDialogue & { readonly mouvements: readonly MouvementAffiche[]; readonly stock: StockProduit | undefined; /** Le reste se recalcule : rien n'est annoncé. */ readonly enCalcul: boolean; readonly surPerdre: () => void }): ReactElement {
   const [message, setMessage] = useState<string | null>(null);
   const [enCours, setEnCours] = useState<string | null>(null);
+  const [annulee, setAnnulee] = useState<MouvementAffiche | null>(null);
+  const liste = useRef<HTMLUListElement>(null);
+  const comptage = comptageDe(stock, mouvements);
   const siens = useMemo(
     () => mouvements.filter((m) => m.produitPhytoId === produit.id.toLowerCase()).sort((a, b) => b.date.localeCompare(a.date) || Date.parse(b.creeLe.replace(' ', 'T')) - Date.parse(a.creeLe.replace(' ', 'T')) || b.id.localeCompare(a.id)),
     [mouvements, produit.id],
@@ -255,6 +292,7 @@ export function HistoriqueStock({ ctx, produit, aujourdhui, mouvements, stock, s
     annulerMouvement(ctx, m, aujourdhui).then(
       () => {
         setEnCours(null);
+        setAnnulee(m);
       },
       (e: unknown) => {
         console.error('Mouvement de stock non annulé', e);
@@ -263,6 +301,11 @@ export function HistoriqueStock({ ctx, produit, aujourdhui, mouvements, stock, s
       },
     );
   }
+  const annuleeVue = annulee !== null && annules.has(annulee.id) ? annulee : null;
+  // Le bouton touché a disparu : le focus reste sur sa ligne.
+  useEffect(() => {
+    if (annuleeVue !== null) liste.current?.querySelector<HTMLElement>(`[data-mouvement="${annuleeVue.id}"]`)?.focus();
+  }, [annuleeVue]);
   const nomDe = (m: MouvementAffiche): string => `${MOTIFS[m.motif]} du ${dateFr(m.date)}`;
 
   return (
@@ -272,13 +315,16 @@ export function HistoriqueStock({ ctx, produit, aujourdhui, mouvements, stock, s
           {message}
         </p>
       )}
-      <ul className="parc-liste">
+      <p role="status" data-testid="annonce-annulation" className="phyto-stock-lue">
+        {annuleeVue !== null && !enCalcul && `${nomDe(annuleeVue)} : annulé. ${stock === undefined ? 'Plus de stock suivi pour ce produit.' : `Reste ${formaterStockPhyto(stock.reste, stock.unite)}.`}`}
+      </p>
+      <ul className="parc-liste" ref={liste}>
         {siens.map((m) => {
           const cible = m.mouvementAnnuleId === null ? undefined : parId.get(m.mouvementAnnuleId);
           const annule = annules.has(m.id);
-          const details = [m.numeroLot === null ? null : `lot ${m.numeroLot}`, annule ? 'annulé' : null, !annule && horsUnite.has(m.id) ? 'non compté : pas dans l’unité du stock' : null].filter((x) => x !== null).join(' · ');
+          const details = [m.numeroLot === null ? null : `lot ${m.numeroLot}`, annule ? 'annulé' : null, !annule && horsUnite.has(m.id) ? 'non compté : pas dans l’unité du stock' : null, comptage !== undefined && !annule && m.motif !== 'annulation' && !horsUnite.has(m.id) && avantComptage(m, comptage) ? 'avant le comptage' : null].filter((x) => x !== null).join(' · ');
           return (
-            <li key={m.id} data-testid="mouvement-produit" data-mouvement={m.id} className="phyto-stock-mouvement" data-annule={annule ? 'oui' : undefined}>
+            <li key={m.id} data-testid="mouvement-produit" data-mouvement={m.id} tabIndex={-1} className="phyto-stock-mouvement" data-annule={annule ? 'oui' : undefined}>
               <span className="parc-ligne-textes">
                 <strong>{m.motif === 'annulation' ? 'Annulation' : `${MOTIFS[m.motif]} ${formaterStockPhyto(micro(m), m.unite)}`}</strong>
                 <span>
@@ -298,6 +344,9 @@ export function HistoriqueStock({ ctx, produit, aujourdhui, mouvements, stock, s
       </ul>
       <p className="parc-aide">Les traitements se retirent tout seuls du stock : ils sont au registre phyto.</p>
       <div className="parc-actions">
+        <button type="button" className="parc-bouton-secondaire" aria-label={`Perdu, périmé : ${produit.nomCommercial}`} onClick={surPerdre}>
+          Perdu, périmé
+        </button>
         <button type="button" className="parc-bouton-secondaire" onClick={surFermer}>
           Fermer
         </button>
