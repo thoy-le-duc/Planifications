@@ -130,6 +130,19 @@ async function amorcerT07Place(): Promise<Amorcage> {
   return { utilisateurId: jeu.utilisateurId, fermeId: jeu.principale.fermeId, lignes };
 }
 
+/** T148 : les planches de chaque zone placées côte à côte : une planche seulement rangée n'a pas de pastille (T91). */
+async function placerLesPlanches(base: BaseLocale, fermeId: string): Promise<void> {
+  const planches = await base.getAll<{ id: string; zone_id: string }>('SELECT id, zone_id FROM emplacement WHERE ferme_id = ? ORDER BY zone_id, code', [fermeId]);
+  await base.writeTransaction(async (tx) => {
+    const rang = new Map<string, number>();
+    for (const p of planches) {
+      const i = rang.get(p.zone_id) ?? 0;
+      rang.set(p.zone_id, i + 1);
+      await tx.execute('UPDATE emplacement SET placement_x_m = 0, placement_y_m = ?, orientation_deg = 90 WHERE id = ?', [3 - 1.8 * i, p.id]);
+    }
+  });
+}
+
 /**
  * T148 (e2e/vue-3d-travailler.e2e.ts) : l'utilisateur de la ferme du jour devient ouvrier (« Moi »),
  * la grelinette est attribuée à un collègue, et un produit phyto existe.
@@ -145,7 +158,7 @@ async function faireEquipier(base: BaseLocale, date: string, utilisateurId: stri
     await tx.execute(personne, [id(12), fermeId, 'Paul', null, C, C]);
     await tx.execute('INSERT INTO attribution (id, ferme_id, personne_id, cle_tache, cree_le, modifie_le) VALUES (?, ?, ?, ?, ?, ?)', [id(21), fermeId, id(12), cleTravail(SERIE.batavia, 0, ajouterJours(date as DateCalendaire, -12)), C, C]);
     await tx.execute(
-      'INSERT INTO produit_phyto (id, ferme_id, nom_commercial, substance_active, delai_avant_recolte_jours, utilisable_en_bio, cree_le, modifie_le) VALUES (?, ?, ?, ?, 5, 1, ?, ?)',
+      'INSERT INTO produit_phyto (id, ferme_id, nom_commercial, substance_active, delai_avant_recolte_jours, utilisable_en_bio, cree_le, modifie_le) VALUES (?, ?, ?, ?, 5, 0, ?, ?)',
       [id(31), fermeId, 'Soufre test', 'soufre', C, C],
     );
   });
@@ -162,7 +175,10 @@ async function amorcerAujourdhui(date: string, travaux: boolean, placer = false,
   await remplirBase(ferme.utilisateurId, ferme.fermeId, async (base) => {
     await ecrireFermeDuJour(base, date, options);
     if (placer) await donnerUnContourAuxZones(base, ferme.fermeId);
-    if (equipier) await faireEquipier(base, date, ferme.utilisateurId, ferme.fermeId);
+    if (equipier) {
+      await faireEquipier(base, date, ferme.utilisateurId, ferme.fermeId);
+      await placerLesPlanches(base, ferme.fermeId);
+    }
     if (tardive) {
       await base.writeTransaction(async (tx) => {
         const j = (n: number) => ajouterJours(date as DateCalendaire, n);

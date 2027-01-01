@@ -79,7 +79,11 @@ test('T148 : un ouvrier travaille dans la 3D, hors ligne : fait, annuler, récol
   await expect(desherbage).toHaveCount(0);
   await expect.poll(() => numerosSur(page, EMPLACEMENT.t2p07)).toBe(1);
   await expect(bandeau(page)).toBeVisible();
-  if (process.env.CAPTURES === '1') await page.screenshot({ path: `${DOSSIER_CAPTURES}T148-fait.png` });
+  if (process.env.CAPTURES === '1') {
+    // Le bandeau entre en fondu.
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${DOSSIER_CAPTURES}T148-fait.png` });
+  }
   const annuler = bandeau(page).getByRole('button', { name: 'Annuler' });
   await assezGrand(annuler);
   await annuler.tap();
