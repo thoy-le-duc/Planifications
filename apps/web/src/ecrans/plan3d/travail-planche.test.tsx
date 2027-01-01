@@ -9,7 +9,7 @@
  * (`travail-planche-tache`, data-cle), les cultures en place (`travail-planche-culture`, data-cible),
  * `travail-planche-suivant` après le dernier « Fait » d'une planche. Bandeau : `saisie-annulable`.
  */
-import { act, createElement } from 'react';
+import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { creerPorte, SCHEMA_LOCAL, type PorteDonnees } from '@planif/sync';

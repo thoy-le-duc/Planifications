@@ -90,7 +90,9 @@ const surCettePlanche = (c: CultureRecoltee, plancheId: string): CultureRecoltee
 
 export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote, surAller, surFermer, aujourdhui = jourDuTelephone }: ProprietesTravailPlanche) {
   // Relu à chaque rendu : l'écran peut rester ouvert à minuit.
-  const jour = aujourdhui();
+  const [jour, setJour] = useState(aujourdhui);
+  const maintenant = aujourdhui();
+  if (maintenant !== jour) setJour(maintenant);
   const [lue, setLue] = useState<Journee | null>(null);
   const journee = lue?.aujourdhui === jour ? lue : journeeEnCache(porte, fermeId, jour);
   const [echec, setEchec] = useState(false);

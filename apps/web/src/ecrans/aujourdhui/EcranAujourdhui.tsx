@@ -55,7 +55,6 @@ import { changerModeEquipe, modeEquipeDe, type ModeEquipe } from './cache.ts';
 import type { Equipe } from './equipe/donnees.ts';
 import { changerMasques, deplierTout, estMasquee as estMasqueeDans, journeeEnCache, marquerEcriture, masquesDe, retenirRelecture, suivreJournee, suivreMasques, toutVoirDe, type Masque, type Masques } from './cache.ts';
 import {
-  capitale,
   lireTacheCiblee,
   nomCulture,
   quantiteAvecUnite,
