@@ -23,7 +23,7 @@ ALTER TABLE "mouvement_produit_phyto" ADD CONSTRAINT "mouvement_produit_phyto_pr
 ALTER TABLE "mouvement_produit_phyto" ADD CONSTRAINT "mouvement_produit_phyto_annule_fk" FOREIGN KEY ("mouvement_annule_id") REFERENCES "public"."mouvement_produit_phyto"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "mouvement_produit_phyto_ferme_idx" ON "mouvement_produit_phyto" USING btree ("ferme_id");--> statement-breakpoint
 CREATE INDEX "mouvement_produit_phyto_produit_idx" ON "mouvement_produit_phyto" USING btree ("produit_phyto_id");--> statement-breakpoint
--- T195, ajouté au fichier généré. Ajout seul, comme evenement et mouvement_stock (même fonction).
+-- T195, ajouté au fichier généré. Ajout seul, comme le journal (même fonction).
 CREATE TRIGGER mouvement_produit_phyto_ajout_seul
   BEFORE UPDATE OR DELETE ON mouvement_produit_phyto
   FOR EACH ROW EXECUTE FUNCTION refuser_modification_journal();

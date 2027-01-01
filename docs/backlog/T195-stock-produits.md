@@ -29,8 +29,18 @@
 - Tout membre actif peut écrire, comme les produits fertilisants. Le serveur vérifie ferme, produit, unité, motif, bornes, signe.
 - Une ferme sans aucun mouvement ne voit que le bouton « Suivre mon stock » dans Ferme > Produits phyto ; la saisie d'un traitement ne change pas.
 
+### Décisions à la réalisation (1er janvier 2027)
+
+- `mouvement_annule_id` n'est pas unique ; annulation = quantité 0, perte négative, inventaire ≥ 0 ; une double annulation n'a pas d'effet de plus ; tout annulé, le produit n'a plus de ligne de stock.
+- Le serveur **garde le `cree_le` du téléphone** pour cette table seule. Les événements n'ont qu'une borne sur leur heure (2000 à 2100) et les traitements une borne sur leur date (jour du serveur + 1, T80). Choisi : même borne de date qu'un traitement, et refus d'une heure en avance de plus de **7 jours**. Refusée plutôt que ramenée : réécrire l'heure changerait l'ordre du calcul d'un téléphone à l'autre, et un renvoi ne serait plus identique.
+- Ordre d'un traitement : `evenement.horodatage` de la saisie d'origine.
+- Autre unité : refusée à la saisie, acceptée par le serveur, montrée « non comptée ».
+- Produit retiré : signalé à la saisie d'un traitement ; dans Ferme > Produits phyto seulement si le catalogue e-phy est déjà lu dans la session, jamais chargé pour cela (T53). En stock, il passe dans le groupe « à vérifier ».
+- Catalogue e-phy absent, ou produit sans N° AMM connu : rien ne dit qu'il n'est pas autorisé, il reste dans le premier groupe.
+- Pas de ligne dans `modification` (sa contrainte liste les tables : l'étendre modifierait une table existante) : l'auteur d'un mouvement n'est donc pas gardé.
+
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : entrée, sortie, annulation, correction, deux téléphones hors ligne, autre ferme.
-- [ ] Une ferme qui ne tient pas de stock ne voit rien changer.
-- [ ] Dans l'export complet.
+- [x] Tests rouges d'abord : entrée, sortie, annulation, correction, deux téléphones hors ligne, autre ferme.
+- [x] Une ferme qui ne tient pas de stock ne voit rien changer.
+- [x] Dans l'export complet.
