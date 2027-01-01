@@ -14,6 +14,7 @@ import type { PorteDonnees } from '@planif/sync';
 import { commencerEcriture } from '../../donnees/ecritures-en-cours.ts';
 import {
   annulerSaisie,
+  avecFaites,
   changerMasques,
   DejaFait,
   DELAI_ANNULATION_MS,
@@ -34,6 +35,7 @@ import {
   SaisiePlusEnVigueur,
   suivreJournee,
   suivreMasques,
+  useLignesFaites,
   vueCarte,
   type ContexteEcriture,
   type CultureEnPlace,
@@ -64,6 +66,10 @@ export interface ProprietesTravailPlanche {
   /** « Suivant » : montrer cette autre planche. */
   readonly surAller: (plancheId: string) => void;
   readonly surFermer?: () => void;
+  /** La semaine affichée par la 3D n'est pas la courante : le bloc le dit, tout y est d'aujourd'hui. */
+  readonly horsSemaine?: boolean;
+  /** Les cultures (cibleId) nommées par ce bloc : la fiche ne répète pas leur nom. */
+  readonly surNommees?: (cibles: readonly string[]) => void;
   /** Jour du téléphone, 'AAAA-MM-JJ' ; par défaut celui de l'horloge. */
   readonly aujourdhui?: () => string;
 }
@@ -88,7 +94,7 @@ const surCettePlanche = (c: CultureRecoltee, plancheId: string): CultureRecoltee
   return ici.length === c.emplacements.length ? c : { ...c, emplacements: ici };
 };
 
-export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote, surAller, surFermer, aujourdhui = jourDuTelephone }: ProprietesTravailPlanche) {
+export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote, surAller, surFermer, horsSemaine = false, surNommees, aujourdhui = jourDuTelephone }: ProprietesTravailPlanche) {
   // Relu à chaque rendu : l'écran peut rester ouvert à minuit.
   const [jour, setJour] = useState(aujourdhui);
   const maintenant = aujourdhui();
@@ -109,6 +115,8 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
     () => masquesDe(porte, fermeId),
   );
   const [equipe, setEquipe] = useState<Equipe | null>(null);
+  /** Équipe impossible à charger : les cultures se montrent quand même. */
+  const [sansEquipe, setSansEquipe] = useState(false);
   useEffect(() => {
     let actif = true;
     let arreter = (): void => undefined;
@@ -118,6 +126,7 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
       },
       (e: unknown) => {
         console.error('Équipe illisible', e);
+        setSansEquipe(true);
       },
     );
     return () => {
@@ -171,13 +180,16 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
       },
       (e: unknown) => {
         console.error('Cultures en place illisibles', e);
+        if (actif) setEnPlace({ plancheId, liste: [] });
       },
     );
     return () => {
       actif = false;
     };
   }, [porte, fermeId, journee, plancheId]);
-  const cultures = enPlace !== null && enPlace.plancheId === plancheId ? enPlace.liste : AUCUNES;
+  // Tout d'un coup, travaux et cultures : rien ne s'insère ensuite sous le doigt.
+  const pret = enPlace !== null && enPlace.plancheId === plancheId && (equipe !== null || sansEquipe);
+  const cultures = pret ? enPlace.liste : AUCUNES;
 
   const pour = equipe === null ? null : pourDe({ taches: [], numero: 0, equipe }, modeEquipeDe(porte, fermeId));
   // Rien tant que l'équipe n'est pas lue : un ouvrier ne voit pas, même un instant, les travaux des autres.
@@ -185,7 +197,13 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
     journee === null || equipe === null
       ? []
       : dansLOrdreDuJour(journee.taches.filter((t) => !estMasquee(masques, journee, t.cle) && (pour === null || estPourPersonne(pour.parTache, t.cle, pour.personneId))));
-  const ici = plancheId === null ? [] : tachesDeLaPlanche(aFaire, plancheId);
+  const ici = plancheId === null || !pret ? [] : tachesDeLaPlanche(aFaire, plancheId);
+  // La tâche tout juste faite garde sa place : aucun autre « Fait » pendant ce temps.
+  const { faites, garder, lacher, enCours: uneFaite } = useLignesFaites<TacheJour & { readonly plancheId: string }>();
+  const lignes = avecFaites<TacheJour>(
+    ici,
+    faites.filter((f) => f.ligne.plancheId === plancheId),
+  );
 
   // ── Écritures : celles d'Aujourd'hui, une à la fois, dans l'ordre des taps. ────────────────
   const [erreur, setErreur] = useState<string | null>(null);
@@ -243,8 +261,15 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
     setAnnulable({ evenement, tache, titre, texte, numero: numero.current });
   };
 
+  function garderLaPlace(t: TacheJour): void {
+    if (plancheId === null) return;
+    const suivantes = lignes.slice(lignes.findIndex((l) => l.ligne.cle === t.cle) + 1).map((l) => l.ligne.cle);
+    garder({ cle: t.cle, ligne: { ...t, plancheId }, suivantes });
+  }
+
   function fait(t: TacheJour): void {
-    if (masquesDe(porte, fermeId).get(t.cle) === 'attente') return;
+    if (uneFaite() || masquesDe(porte, fermeId).get(t.cle) === 'attente') return;
+    garderLaPlace(t);
     // Le bouton part avec sa tâche : le clavier et le lecteur d'écran restent dans la liste.
     liste.current?.focus();
     setFaitSur(plancheId);
@@ -258,6 +283,7 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
         setAvis('Déjà notée : rien de plus n’est enregistré.');
       }
     }).then((ok) => {
+      if (!ok) lacher(t.cle);
       masquer(t.cle, ok ? marquerEcriture() : undefined);
     });
   }
@@ -272,7 +298,10 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
         setAvis('Saisie déjà annulée ou corrigée ailleurs : rien de plus n’est enregistré.');
       }
       // La 3D n'a pas forcément relu ses travaux depuis le « Fait » : le masque retiré, la tâche y revient.
-      if (a.tache !== null) masquer(a.tache, undefined);
+      if (a.tache !== null) {
+        lacher(a.tache);
+        masquer(a.tache, undefined);
+      }
       setAnnulable((x) => (x?.numero === a.numero ? null : x));
     }).then(() => {
       setAnnulationEnCours(false);
@@ -312,10 +341,14 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
       fermer();
       const evenement = evenementEcrit(id, culture, ctx.aujourdhui, { type: 'recolte', quantite, unite, categorie: null });
       // La récolte fait la tâche « début de récolte » : masquée tout de suite, comme un « Fait ».
-      const tache = aFaire.find((t) => t.tache.etape === 'debut_recolte' && t.culture.cibleId === culture.cibleId)?.cle ?? null;
-      if (tache !== null) {
+      const laTache = aFaire.find((t) => t.tache.etape === 'debut_recolte' && t.culture.cibleId === culture.cibleId);
+      const tache = laTache?.cle ?? null;
+      if (laTache !== undefined) {
         setFaitSur(plancheId);
-        masquer(tache, marquerEcriture());
+        garderLaPlace(laTache);
+        masquer(laTache.cle, marquerEcriture());
+        // Son bouton « Récolte » part avec elle : le focus reste dans la liste.
+        liste.current?.focus();
       }
       montrerAnnulable(evenement, tache, 'Récolte notée', `${nomCulture(culture)} · ${quantiteAvecUnite(quantite, unite)}`);
     });
@@ -327,7 +360,13 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
 
   const suivant = faitSur !== null && faitSur === plancheId && ici.length === 0 ? aFaire.find((t) => t.tache.emplacements.some((e) => e.id !== plancheId)) : undefined;
   const planchesDuSuivant = suivant?.tache.emplacements.filter((e) => e.id !== plancheId);
-  const rien = ici.length === 0 && cultures.length === 0 && suivant === undefined && !echec;
+  const rien = lignes.length === 0 && cultures.length === 0 && suivant === undefined && !echec;
+  /** Une seule culture sur la planche : nommée une fois, par sa ligne de boutons. */
+  const seule = cultures.length === 1 ? cultures[0]?.culture : undefined;
+  const nommees = cultures.map((c) => c.culture.cibleId).join(' ');
+  useEffect(() => {
+    surNommees?.(nommees === '' ? [] : nommees.split(' '));
+  }, [nommees, surNommees]);
 
   return (
     <>
@@ -350,65 +389,7 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
                 Les tâches n’ont pas pu se lire sur ce téléphone.
               </p>
             )}
-            {ici.length > 0 && (
-              <>
-                <h3>À faire aujourd’hui</h3>
-                <ul>
-                  {ici.map((t) => {
-                    const c = vueCarte(t, jour);
-                    const alerte = c.peser ? interdiction(surCettePlanche(t.culture, plancheId)) : null;
-                    return (
-                      <li key={t.cle} data-testid="travail-planche-tache" data-cle={t.cle} className={c.retard ? 'travail-ligne travail-retard' : 'travail-ligne'}>
-                        <span className="travail-texte">
-                          <strong>{c.titre}</strong>
-                          <span>
-                            {c.surtitre} · {c.detail}
-                          </span>
-                          {c.codes !== null && t.tache.emplacements.length > 1 && <span>{c.codes}</span>}
-                          {c.retard && <span className="travail-jours">{c.joursRetard === 1 ? '1 jour de retard' : `${String(c.joursRetard)} jours de retard`}</span>}
-                          {alerte !== null && (
-                            <span data-testid="alerte-dar" className="auj-alerte-dar">
-                              {alerte}
-                            </span>
-                          )}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={c.action}
-                          className="travail-bouton travail-principal"
-                          onClick={() => {
-                            if (c.peser) recolterLaTache(t);
-                            else fait(t);
-                          }}
-                        >
-                          {c.peser ? (
-                            'Récolte'
-                          ) : (
-                            <>
-                              <IconeCoche taille={24} />
-                              Fait
-                            </>
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-            {suivant !== undefined && (
-              <button
-                type="button"
-                data-testid="travail-planche-suivant"
-                className="travail-bouton travail-suivant"
-                onClick={() => {
-                  const vers = planchesDuSuivant?.[0];
-                  if (vers !== undefined) surAller(vers.id);
-                }}
-              >
-                Suivant : {vueCarte(suivant, jour).titre} — {planchesDuSuivant?.[0]?.code}
-              </button>
-            )}
+            {horsSemaine && <h3>Aujourd’hui (pas la semaine affichée)</h3>}
             {cultures.length > 0 && (
               <ul>
                 {cultures.map(({ culture, mention }) => {
@@ -416,7 +397,7 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
                   const alerte = interdiction(surElle);
                   const nom = nomCulture(culture);
                   // Une tâche « début de récolte » de cette culture porte déjà son bouton.
-                  const recolteEnTache = ici.some((t) => t.tache.etape === 'debut_recolte' && t.culture.cibleId === culture.cibleId);
+                  const recolteEnTache = lignes.some(({ ligne: t }) => t.tache.etape === 'debut_recolte' && t.culture.cibleId === culture.cibleId);
                   return (
                     <li key={culture.cibleId} data-testid="travail-planche-culture" data-cible={culture.cibleId} className="travail-culture">
                       <span className="travail-texte">
@@ -456,6 +437,74 @@ export function TravailPlanche({ porte, fermeId, utilisateurId, plancheId, hote,
                   );
                 })}
               </ul>
+            )}
+            {lignes.length > 0 && (
+              <>
+                {!horsSemaine && <h3>À faire aujourd’hui</h3>}
+                <ul>
+                  {lignes.map(({ ligne: t, faite }) => {
+                    const c = vueCarte(t, jour);
+                    const alerte = c.peser && !faite ? interdiction(surCettePlanche(t.culture, plancheId)) : null;
+                    // La culture est déjà nommée au-dessus : pas une seconde fois sur chaque travail.
+                    const nom = seule?.cibleId === t.culture.cibleId ? `${nomCulture(t.culture)} · ` : null;
+                    const detail = nom !== null && c.detail.startsWith(nom) ? c.detail.slice(nom.length) : c.detail;
+                    return (
+                      <li key={t.cle} data-testid={faite ? 'travail-planche-faite' : 'travail-planche-tache'} data-cle={t.cle} className={c.retard ? 'travail-ligne travail-retard' : 'travail-ligne'}>
+                        <span className="travail-texte">
+                          <strong>{c.titre}</strong>
+                          <span>
+                            {c.surtitre} · {detail}
+                          </span>
+                          {c.codes !== null && t.tache.emplacements.length > 1 && <span>{c.codes}</span>}
+                          {c.retard && <span className="travail-jours">{c.joursRetard === 1 ? '1 jour de retard' : `${String(c.joursRetard)} jours de retard`}</span>}
+                          {alerte !== null && (
+                            <span data-testid="alerte-dar" className="auj-alerte-dar">
+                              {alerte}
+                            </span>
+                          )}
+                        </span>
+                        {faite ? (
+                          <span role="img" aria-label="Fait" className="travail-bouton travail-principal travail-coche">
+                            <IconeCoche taille={28} />
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={c.action}
+                            className="travail-bouton travail-principal"
+                            onClick={() => {
+                              if (c.peser) recolterLaTache(t);
+                              else fait(t);
+                            }}
+                          >
+                            {c.peser ? (
+                              'Récolte'
+                            ) : (
+                              <>
+                                <IconeCoche taille={24} />
+                                Fait
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+            {suivant !== undefined && (
+              <button
+                type="button"
+                data-testid="travail-planche-suivant"
+                className="travail-bouton travail-suivant"
+                onClick={() => {
+                  const vers = planchesDuSuivant?.[0];
+                  if (vers !== undefined) surAller(vers.id);
+                }}
+              >
+                Suivant : {vueCarte(suivant, jour).titre} — {planchesDuSuivant?.[0]?.code}
+              </button>
             )}
           </section>,
           hote,

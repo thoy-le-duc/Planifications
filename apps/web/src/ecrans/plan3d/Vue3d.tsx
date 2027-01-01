@@ -2056,7 +2056,7 @@ export function Vue3d({ plan, surRetour, surEchec, surModifierPlan, gerant = fal
           </Suspense>
           {porte !== undefined && filtree !== null && (
             <Suspense>
-              <ChoixDiffere porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} {...actions} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
+              <ChoixDiffere porte={porte} fermeId={fermeId} utilisateurId={utilisateurId} gerant={gerant} plan={plan} semaine={semaineBornee} volumes={filtree.volumes} plants={plants} decor={filtree} cameraRef={derniereCamera} toileRef={toileRef} toucherRef={toucher} piloteRef={pilote} marcheRef={marcheur} {...actions} depart={aMontrer?.emplacementId} forme={geometrieButte} surSurbrillance={setSurbrillance} />
             </Suspense>
           )}
           {temps !== undefined && porte !== undefined && fermeId !== undefined && filtree !== null && premiereImage && (

@@ -49,6 +49,10 @@ export interface ProprietesFichePlanche {
   readonly surFermer: () => void;
   /** T148 : reçoit l'emplacement, en tête de la fiche, où se dessine le travail de la planche (./TravailPlanche.tsx). */
   readonly hoteTravail?: ((hote: HTMLElement | null) => void) | undefined;
+  /** T148 : les cultures (série ou plantation) déjà nommées par le travail : leur nom ne se répète pas. */
+  readonly nommees?: readonly string[] | undefined;
+  /** « Pérenne » est réservé au gérant. */
+  readonly gerant?: boolean | undefined;
   /** T122c : descendre dans l'allée, devant la planche. */
   readonly surVoirDePres?: (() => void) | undefined;
   /** Ouverte au clavier depuis la liste : le focus vient dans la fiche. */
@@ -140,7 +144,7 @@ export async function lireGouttiere(porte: PorteDonnees, plan: Plan, plancheId: 
   return l === undefined ? null : { plancheId, declaree: l.sorte === 'gouttiere', malComptee: l.mal_comptee === 1, fraises: l.fraises === 1 };
 }
 
-export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surArracher, surDicter, surDeclarerHorsSol, surFermer, surVoirDePres, prendreFocus = false, hoteTravail }: ProprietesFichePlanche) {
+export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, stade, surPlanter, surArracher, surDicter, surDeclarerHorsSol, surFermer, surVoirDePres, prendreFocus = false, hoteTravail, nommees, gerant = true }: ProprietesFichePlanche) {
   const contenu = contenuFiche(plan, plancheId, semaine, occupationId);
   // Les cultures à prévoir : toutes celles encore prévues sur la planche, une fois par série.
   const aPrevoir = new Map<string, string>();
@@ -210,6 +214,7 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
   const jour = jourDuTelephone();
   const arrachables = [...new Map([encore, actuelle, ...aussi].flatMap((c) => (c?.serieId != null && c.arracheeLe === undefined && c.du <= jour && (c.etat === 'reel' || c.aVerifier === true) ? [[c.serieId, { serieId: c.serieId, libelle: c.libelle }] as const] : []))).values()];
   const plantation = actuelle?.plantationId;
+  const dejaNommee = nommees?.includes(actuelle?.serieId ?? plantation ?? '') === true;
   const etat = stade == null || actuelle?.occupationId !== occupationId ? null : ((stade.recolte.apresCueillette === true ? 'Cueillies, ça rougit' : RECOLTES[stade.recolte.phase]) ?? STADES[stade.stade] ?? null);
   const lundi = plan.semaines[semaine]?.lundi;
   const annee = lundi?.slice(0, 4) ?? '';
@@ -279,7 +284,7 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
           </p>
         ) : (
           <p data-testid="fiche-culture" className="fiche-culture">
-            <strong>{actuelle.plantee === undefined ? actuelle.libelle : `${actuelle.libelle}, ${actuelle.plantee}`}</strong>
+            <strong className={dejaNommee ? 'fiche-nom-repete' : undefined}>{actuelle.plantee === undefined ? actuelle.libelle : `${actuelle.libelle}, ${actuelle.plantee}`}</strong>
             {etat !== null && <em>{etat}</em>}
             {periode(actuelle, annee) !== '' && <span>{periode(actuelle, annee)}</span>}
             {avec !== '' && <span>Aussi sur la planche : {avec}</span>}
@@ -357,6 +362,13 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
             </div>
           );
         })}
+        {gerant && (
+          <div className="fiche-actions fiche-plantation">
+            <button type="button" data-testid="fiche-perenne" className="fiche-dicter" aria-label="Culture pérenne" onClick={saisirPerenne}>
+              Pérenne
+            </button>
+          </div>
+        )}
       </div>
       {gouttiere?.malComptee === true && (
         <p data-testid={gouttiere.declaree ? 'fiche-sans-places' : 'fiche-en-pains'} className="fiche-manque">
@@ -409,9 +421,6 @@ export function FichePlanche({ porte, plan, plancheId, semaine, occupationId, st
             {plusTard && plan.saison.fin >= jour ? `Planter ici dès S${semaineDe(lundiLibre).slice(6)}${lundiLibre.startsWith(annee) ? '' : ` ${lundiLibre.slice(0, 4)}`}` : 'Planter ici'}
           </button>
         )}
-        <button type="button" data-testid="fiche-perenne" className="fiche-dicter" aria-label="Culture pérenne" onClick={saisirPerenne}>
-          Pérenne
-        </button>
       </div>
     </section>
     {aGerer !== null && (

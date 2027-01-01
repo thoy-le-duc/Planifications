@@ -1065,3 +1065,8 @@ label.auj-jour-choix:focus-within {
   outline: 3px solid var(--couleur-encre);
   outline-offset: 2px;
 }
+
+/* T148 : la carte tout juste faite, cochée à sa place. */
+.auj-action-faite {
+  opacity: 0.55;
+}

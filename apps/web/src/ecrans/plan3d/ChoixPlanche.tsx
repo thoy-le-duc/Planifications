@@ -44,6 +44,8 @@ export interface ProprietesChoixPlanche {
   /** T148 : pour « ses » travaux sur la planche. */
   readonly utilisateurId?: string | undefined;
   /** Donné au gérant qui peut écrire ; c'est aussi lui qui déclare une planche hors-sol (T152). */
+  /** « Pérenne » est réservé au gérant. */
+  readonly gerant?: boolean;
   readonly surPlanter?: ((d: DemandePlantation) => void) | undefined;
   readonly surDicter?: ((emplacementId: string) => void) | undefined;
   /** T157 : « Arraché ? » depuis la fiche. */
@@ -83,7 +85,7 @@ function degagement(camera: Camera, point: Point3): { readonly x: number; readon
   return t > 0 ? { x: point.x - (camera.position.x + rayon.x * t), z: point.z - (camera.position.z + rayon.z * t) } : null;
 }
 
-export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cameraRef, toileRef, toucherRef, piloteRef, marcheRef, fermeId, utilisateurId, surPlanter, surArracher, surDicter, depart = null, forme, surSurbrillance }: ProprietesChoixPlanche) {
+export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cameraRef, toileRef, toucherRef, piloteRef, marcheRef, fermeId, utilisateurId, gerant = true, surPlanter, surArracher, surDicter, depart = null, forme, surSurbrillance }: ProprietesChoixPlanche) {
   const [choisie, setChoisie] = useState<string | null>(depart);
   const rang = choisie === null ? -1 : volumes.findIndex((v) => v.id === choisie);
   const volume = volumes[rang] ?? null;
@@ -220,6 +222,7 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
   const [travaille, setTravaille] = useState(false);
   if (affichee !== null && !travaille) setTravaille(true);
   const [hoteTravail, setHoteTravail] = useState<HTMLElement | null>(null);
+  const [nommees, setNommees] = useState<readonly string[]>([]);
   const fermerFiche = (): void => {
     setChoisie(null);
     origine?.focus();
@@ -254,6 +257,8 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
           prendreFocus={origine !== null}
           surFermer={fermerFiche}
           hoteTravail={setHoteTravail}
+          nommees={plan.semaineCourante === semaine ? nommees : undefined}
+          gerant={gerant}
         />
       )}
       {travaille && fermeId !== undefined && (
@@ -265,6 +270,8 @@ export function ChoixPlanche({ porte, plan, semaine, volumes, plants, decor, cam
             plancheId={affichee}
             hote={hoteTravail}
             surFermer={fermerFiche}
+            horsSemaine={plan.semaineCourante !== semaine}
+            surNommees={setNommees}
             surAller={(id) => {
               depuisListe.current = true;
               setOrigine(null);

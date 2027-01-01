@@ -312,3 +312,8 @@
   font-weight: 700;
   color: var(--couleur-texte-orange);
 }
+
+/* T148 : nom déjà dit par le travail de la planche, juste au-dessus. */
+.fiche-culture .fiche-nom-repete {
+  display: none;
+}

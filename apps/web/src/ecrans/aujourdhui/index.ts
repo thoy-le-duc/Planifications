@@ -28,4 +28,5 @@ export { vueCarte } from './vues.ts';
 export { lireEnPlace, type CultureEnPlace } from './en-place.ts';
 export { annulerSaisie, bandeauFait, DejaFait, ecrireFaitDeTache, evenementEcrit, noterRecolte, SaisiePlusEnVigueur, type ContexteEcriture } from './ecritures.ts';
 export { IconeCoche, Recolte } from './Recolte.tsx';
+export { avecFaites, useLignesFaites } from './faites.ts';
 export { DELAI_ANNULATION_MS } from './EcranAujourdhui.tsx';
