@@ -46,7 +46,7 @@ const un = (testid: string): HTMLElement | null => conteneur.querySelector<HTMLE
 
 describe('T148, relecture : la fiche', () => {
   it('ouvrier : « Dicter ici », pas de « Pérenne »', async () => {
-    await rendre({});
+    await rendre({ gerant: false });
     expect(un('fiche-dicter')).not.toBeNull();
     expect(un('fiche-perenne')).toBeNull();
   });
