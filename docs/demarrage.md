@@ -51,7 +51,7 @@ Le chef d'équipe (la session) orchestre et **ne code pas**. Chaque sous-agent e
 | Normal | dans `developpeur` (commit de tests rouges séparé) | `developpeur` | `relecteur` |
 | Critique | `testeur` | `developpeur-critique` | `relecteur-critique` |
 
-CI rouge : le chef **n'appelle jamais `mcp__github__get_job_logs`** lui-même ; il lance `lecteur-ci` avec l'identifiant du run, qui renvoie un résumé de 20 lignes au plus.
+CI rouge : le chef **ne lit jamais les journaux** lui-même ; il lance `lecteur-ci` avec l'identifiant du run, qui renvoie un résumé de 20 lignes au plus.
 
 ## Fusion
 

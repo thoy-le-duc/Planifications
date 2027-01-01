@@ -76,7 +76,7 @@ describe('T192 : scripts/journal-ci.sh', () => {
   });
 
   it('avec un job : lit son journal (GET) et retire les horodatages', () => {
-    const r = lancer(['12', '34'], `﻿${horodate(1, 'bonjour')}\r\n${horodate(2, '\u001b[31mError: raté\u001b[0m')}\r\n`);
+    const r = lancer(['12', '34'], `\uFEFF${horodate(1, 'bonjour')}\r\n${horodate(2, '\u001b[31mError: raté\u001b[0m')}\r\n`);
     expect(r.status).toBe(0);
     expect(r.stdout).toBe('bonjour\nError: raté\n');
     expect(appels()).toEqual(['api -X GET repos/thoy-le-duc/Planifications/actions/jobs/34/logs']);

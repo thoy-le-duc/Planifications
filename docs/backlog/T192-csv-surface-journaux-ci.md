@@ -13,6 +13,6 @@
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : surface 0, surface réelle, surface à virgule ; le reste de la ligne inchangé ; export complet inchangé.
-- [ ] Le script refuse tout argument qui n'est pas un numéro, et sa sortie ne dépasse pas la borne.
-- [ ] Essayé sur un vrai passage rouge : 53023635865.
+- [x] Tests rouges d'abord : surface 0, surface réelle, surface à virgule ; le reste de la ligne inchangé ; export complet inchangé.
+- [x] Le script refuse tout argument qui n'est pas un numéro, et sa sortie ne dépasse pas la borne.
+- [x] Essayé sur un vrai passage rouge : 53023635865.
