@@ -32,6 +32,8 @@ export type NomEntite =
   | 'ArticleStock'
   | 'MouvementStock'
   | 'ProduitPhyto'
+  /** Achat, perte, comptage d'un produit phyto, ou annulation de l'un d'eux (T195). */
+  | 'MouvementProduitPhyto'
   /** Produit fertilisant de la ferme : compost, fumier, engrais, avec ses teneurs (T54). */
   | 'ProduitFertilisant'
   /** Recette de fertirrigation de la ferme : engrais solubles, taux d'injection, EC et pH cibles (T56). */
