@@ -14,6 +14,8 @@
 - **Un arrachage de série avant la semaine prévue** bloque et renvoie vers Planches, qui sait le noter.
 - **Des mots justes, pas encore compris dans une récolte**, qui demandent un choix et une relecture : « une douzaine », « les haricots ont donné », « pour le magasin », « trois kilos cinq », « à la fraîche », « toutes les », « haricots » quand la culture s'appelle « Haricot vert », « fini de récolter ». À choisir selon ce que Théophane dit vraiment.
 
+- **De T183c** : « une douzaine », « pour le magasin », « non, planche 2 », « mis les tomates en terre » demandent un geste de plus. « Planche vingt et un » est à vérifier pour les gestes de terrain. Un repiquage en pépinière n'a pas d'étape à lui : il se date comme un semis.
+
 ## À trancher
 
 - **Les pérennes suivent encore la règle de T182** : une réponse fausse de l'assistant bloque au lieu de suivre la phrase. L'essai avec la règle de T183b ne laisse passer aucune récolte fausse dans le banc, mais 20 tests d'écran de T182 demandent justement ce blocage. Les réécrire donnerait une seule règle partout, et un geste de moins sur les asperges.
