@@ -19,6 +19,6 @@ Le reste (prénoms, nombres ambigus, mots de récolte, gestes de serre, pérenne
 
 ## Critères d'acceptation
 
-- [ ] Tests rouges d'abord : un banc pour planter et semer, zéro erreur muette.
-- [ ] Une phrase claire reste en un tap ; `phrases-ordinaires.test.ts` ne perd rien.
-- [ ] `scripts/comparer-dictee.sh origin/main` : aucune phrase n'écrit plus faux.
+- [x] Tests rouges d'abord : un banc pour planter et semer, zéro erreur muette.
+- [x] Une phrase claire reste en un tap ; `phrases-ordinaires.test.ts` ne perd rien.
+- [x] `scripts/comparer-dictee.sh origin/main` : aucune phrase n'écrit plus faux.
