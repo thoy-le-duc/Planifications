@@ -36,6 +36,50 @@ export interface ImageMesuree {
   readonly triangles: number;
 }
 
+/** T137 : un rappel rAF qui a dessiné, pour le seul message d'échec. */
+export interface RappelDessin {
+  readonly appels: number;
+  readonly triangles: number;
+  /** Début et fin du rappel (`performance.now`, ms). */
+  readonly debut: number;
+  readonly fin: number;
+  /** Tâches passées depuis le début du relevé : deux rappels d'une même image de l'écran portent le même nombre. */
+  readonly tache: number;
+  /** La toile du dernier dessin du rappel. */
+  readonly toile: string;
+  /** Éléments `<canvas>` dans la page. */
+  readonly toiles: number;
+}
+
+/** Une image relevée : les totaux, et le détail de ce qui les compose. */
+export interface ImageDetaillee {
+  readonly appels: number;
+  readonly triangles: number;
+  readonly rappels: readonly RappelDessin[];
+}
+
+/**
+ * T137 — de quoi est faite l'image la plus chargée (en appels, puis en triangles si c'est une autre) : un ou plusieurs rappels, leur
+ * écart, une tâche passée ou non entre eux, leurs toiles. Une tâche passée prouve deux images de l'écran sous le même horodatage ;
+ * « non » ne prouve pas le contraire (le navigateur peut servir l'image suivante avant la tâche témoin).
+ */
+export function decrireChargees(images: readonly ImageDetaillee[]): string {
+  const plus = (cle: 'appels' | 'triangles'): ImageDetaillee | undefined => images.reduce<ImageDetaillee | undefined>((m, i) => (m === undefined || i[cle] > m[cle] ? i : m), undefined);
+  const decrire = (titre: string, i: ImageDetaillee): string =>
+    `${titre} : ${String(i.appels)} appels, ${String(i.triangles)} triangles, ${String(i.rappels.length)} rappel(s) ayant dessiné` +
+    i.rappels
+      .map((a, n) => {
+        const avant = i.rappels[n - 1];
+        const ecart = avant === undefined ? '' : `, ${(a.debut - avant.fin).toFixed(2)} ms après le précédent, tâche passée entre les deux : ${a.tache === avant.tache ? 'non' : 'oui'}`;
+        return `\n  ${String(n + 1)}. ${String(a.appels)} appels, ${String(a.triangles)} triangles, ${(a.fin - a.debut).toFixed(2)} ms, ${a.toile} (${String(a.toiles)} dans la page)${ecart}`;
+      })
+      .join('');
+  const a = plus('appels');
+  const t = plus('triangles');
+  if (a === undefined || t === undefined) return '';
+  return decrire('image la plus chargée en appels', a) + (t === a ? '' : `\n${decrire('image la plus chargée en triangles', t)}`);
+}
+
 /** Garde-fous communs à toutes les scènes : la même régression de code ne doit passer nulle part. */
 export const JS_MEDIANE_MAX_MS = 4;
 export const JS_P95_MAX_MS = 8;
@@ -85,13 +129,14 @@ export const BORNES_JUMEAU_RECOLTE_T07: BornesDessin = { appelsMax: 17, triangle
 // T122a : cultures naturelles (voir BORNES_JUMEAU_T07) : sept silhouettes au plus dans la démo, enveloppe de 20 000 triangles au téléphone, 22 000 sur ordinateur, en « Champ » ; mesuré, après réunion avec T122b, 22 appels et 33 081 triangles.
 export const BORNES_DEMO: BornesDessin = { appelsMax: 24, trianglesMax: 36_000 };
 
-/** Script injecté dans chaque document, avant son code (page.addInitScript). Sans dépendance. */
-function scriptMesure(): void {
+/** Script injecté dans chaque document, avant son code (page.addInitScript). Sans dépendance (exporté pour son test unitaire). */
+export function scriptMesure(): void {
   interface Courante {
     t: number;
     js: number;
     appels: number;
     triangles: number;
+    rappels: { appels: number; triangles: number; debut: number; fin: number; tache: number; toile: string; toiles: number }[];
   }
   interface Etat {
     actif: boolean;
@@ -106,10 +151,13 @@ function scriptMesure(): void {
     /** Les deux observateurs sont actifs : sans eux, le relevé est « non mesuré » (null), jamais « zéro tâche ». */
     supportLongtask: boolean;
     supportLoaf: boolean;
+    /** T137 : tâches passées, et le contexte du dernier dessin. */
+    tache: number;
+    contexte: { canvas?: unknown } | null;
   }
   const w = window as unknown as { __fluidite?: Etat; __fluiditeDemarrer?: () => void; __fluiditeArreter?: () => Courante[] };
   if (w.__fluidite !== undefined) return;
-  const etat: Etat = { actif: false, images: [], courante: null, appels: 0, triangles: 0, longues: [], frames: [], supportLongtask: false, supportLoaf: false };
+  const etat: Etat = { actif: false, images: [], courante: null, appels: 0, triangles: 0, longues: [], frames: [], supportLongtask: false, supportLoaf: false, tache: 0, contexte: null };
   // T115 : un intervalle fautif n'est imputé au code de la page que si une tâche longue (> 50 ms) ou une image longue chargée en script
   // (LoAF, scriptDuration) le recouvre ; sinon il vient du rendu logiciel ou de la machine.
   let observateurLongtask: PerformanceObserver | null = null;
@@ -151,6 +199,7 @@ function scriptMesure(): void {
       const count = nom === 'drawArrays' || nom === 'drawArraysInstanced' ? Number(args[2]) : nom === 'drawRangeElements' ? Number(args[3]) : Number(args[1]);
       const nb = instances ? Number(args[nom === 'drawArraysInstanced' ? 3 : 4]) : 1;
       etat.appels += 1;
+      etat.contexte = this as { canvas?: unknown };
       etat.triangles += trianglesDe(mode, count) * (Number.isFinite(nb) ? nb : 1);
       return (original as (...a: unknown[]) => unknown).apply(this, args);
     };
@@ -162,24 +211,50 @@ function scriptMesure(): void {
     for (const nom of ['drawArraysInstanced', 'drawElementsInstanced']) envelopper(proto, nom, true);
   }
 
+  // T137 : une tâche témoin après chaque rappel qui a dessiné. Elle ne peut pas passer entre deux rappels d'une même image de l'écran.
+  const temoin = new MessageChannel();
+  temoin.port1.onmessage = () => {
+    etat.tache += 1;
+  };
+  const numeros = new WeakMap<object, number>();
+  let dernierNumero = 0;
+  const nommerToile = (toile: unknown): string => {
+    if (typeof toile !== 'object' || toile === null) return 'toile inconnue';
+    let n = numeros.get(toile);
+    if (n === undefined) {
+      dernierNumero += 1;
+      n = dernierNumero;
+      numeros.set(toile, n);
+    }
+    const t = toile as { isConnected?: boolean; dataset?: { testid?: string } };
+    return `toile ${String(n)} ${t.dataset?.testid ?? 'sans nom'}${t.isConnected === false ? ' (hors de la page)' : ''}`;
+  };
+
   const natif = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (rappel: FrameRequestCallback): number =>
     natif((t: number) => {
       const appels0 = etat.appels;
       const triangles0 = etat.triangles;
       const debut = performance.now();
+      etat.contexte = null;
       try {
         rappel(t);
       } finally {
         if (etat.actif) {
-          const c = etat.courante !== null && etat.courante.t === t ? etat.courante : { t, js: 0, appels: 0, triangles: 0 };
+          const fin = performance.now();
+          const c = etat.courante !== null && etat.courante.t === t ? etat.courante : { t, js: 0, appels: 0, triangles: 0, rappels: [] };
           if (c !== etat.courante) {
             etat.courante = c;
             etat.images.push(c);
           }
-          c.js += performance.now() - debut;
+          c.js += fin - debut;
           c.appels += etat.appels - appels0;
           c.triangles += etat.triangles - triangles0;
+          if (etat.appels > appels0) {
+            const toiles = typeof document === 'undefined' ? 0 : document.querySelectorAll('canvas').length;
+            c.rappels.push({ appels: etat.appels - appels0, triangles: etat.triangles - triangles0, debut, fin, tache: etat.tache, toile: nommerToile((etat.contexte as { canvas?: unknown } | null)?.canvas), toiles });
+            temoin.port2.postMessage(0);
+          }
         }
       }
     });
@@ -230,11 +305,19 @@ export async function demarrerImages(page: Page): Promise<void> {
   });
 }
 
+/** T180 : la qualité de la vue à la fin de chaque relevé, pour le seul message d'échec (les annotations de la CI ne reprennent que lui). */
+const qualites = new WeakMap<readonly ImageMesuree[], string>();
+/** T137 : le détail de l'image la plus chargée de chaque relevé, pour le seul message d'échec. */
+const chargees = new WeakMap<readonly ImageMesuree[], string>();
+
 /** Arrête le relevé et rend les images où l'appli a dessiné (au moins un appel de dessin). */
 export async function arreterImages(page: Page): Promise<ImageMesuree[]> {
-  const toutes = await page.evaluate(() => (window as unknown as { __fluiditeArreter?: () => ImageMesuree[] }).__fluiditeArreter?.() ?? null);
+  const toutes = await page.evaluate(() => (window as unknown as { __fluiditeArreter?: () => (ImageMesuree & ImageDetaillee)[] }).__fluiditeArreter?.() ?? null);
   if (toutes === null) throw new Error('page non instrumentée : instrumenter3d(page) avant le premier goto');
-  return toutes.filter((i) => i.appels > 0).map((i) => ({ js: i.js, appels: i.appels, triangles: i.triangles }));
+  const images = toutes.filter((i) => i.appels > 0).map((i) => ({ js: i.js, appels: i.appels, triangles: i.triangles }));
+  chargees.set(images, decrireChargees(toutes.filter((i) => i.appels > 0)));
+  qualites.set(images, await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="vue-3d"]')?.dataset.qualite ?? 'inconnue'));
+  return images;
 }
 
 /** Ce que le fil principal a subi pendant le relevé (depuis `demarrerImages`), dans l'origine des temps des images. */
@@ -306,11 +389,13 @@ export function decrireImages(libelle: string, r: ResumeImages, bornes: BornesDe
 export function verifierGardeFous(libelle: string, images: readonly ImageMesuree[], bornes: BornesDessin, imagesMin: number): ResumeImages {
   const r = resumerImages(images);
   console.log(decrireImages(libelle, r, bornes));
-  expect(r.images, `${libelle} : images dessinées relevées`).toBeGreaterThanOrEqual(imagesMin);
-  expect(r.jsMedianeMs, `${libelle} : JavaScript par image, médiane (ms)`).toBeLessThanOrEqual(JS_MEDIANE_MAX_MS);
-  expect(r.jsP95Ms, `${libelle} : JavaScript par image, 95e centile (ms)`).toBeLessThanOrEqual(JS_P95_MAX_MS);
-  expect(r.appelsMax, `${libelle} : appels de dessin par image`).toBeLessThanOrEqual(bornes.appelsMax);
-  expect(r.trianglesMax, `${libelle} : triangles par image`).toBeLessThanOrEqual(bornes.trianglesMax);
+  // T180 : tout le relevé dans chaque échec : appels, triangles, images et qualité, quelle que soit la borne franchie la première.
+  const releve = `\n${decrireImages(libelle, r, bornes)}, qualité ${qualites.get(images) ?? 'inconnue'}\n${chargees.get(images) ?? ''}`;
+  expect(r.images, `${libelle} : images dessinées relevées${releve}`).toBeGreaterThanOrEqual(imagesMin);
+  expect(r.jsMedianeMs, `${libelle} : JavaScript par image, médiane (ms)${releve}`).toBeLessThanOrEqual(JS_MEDIANE_MAX_MS);
+  expect(r.jsP95Ms, `${libelle} : JavaScript par image, 95e centile (ms)${releve}`).toBeLessThanOrEqual(JS_P95_MAX_MS);
+  expect(r.appelsMax, `${libelle} : appels de dessin par image${releve}`).toBeLessThanOrEqual(bornes.appelsMax);
+  expect(r.trianglesMax, `${libelle} : triangles par image${releve}`).toBeLessThanOrEqual(bornes.trianglesMax);
   return r;
 }
 

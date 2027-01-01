@@ -16,3 +16,27 @@
 - **Fait** : la relecture des journaux de compilation, qui faisait attendre la carte graphique à la première image de chaque programme, est coupée en ligne. 20 passages sur 20 sous la borne sans ralentissement (1,9 à 3,3 ms).
 - **Reste, critères 1 et 2** : le double rendu n'a pas été reproduit en 40 passages (21 appels au plus).
 - **Reste, critère 4** : processeur ralenti ×4, le 95e centile est à 9,9 ms de médiane (18,6 au pire) pour 8. Pistes : `getUniforms`, qui attend aussi la carte à la première image, à faire au calme ; `data-arbres` annoncé alors que le décor est encore caché.
+
+## 31 décembre : 32 appels pour 24 (run 53016244901), cause non établie
+
+`vue-3d-fraises-pres.e2e.ts:135`, démo au téléphone, verte sur `main` au même moment.
+
+**Établi en local** (aucune borne ni mesure changée) :
+- en « Champ », que la démo choisit ici : 21 appels et 32 091 triangles au plus, un seul rendu par image (environ 400 images) ;
+- en « Belle » forcée, 3 passages sur 3 rouges : une image à 26 appels, dont 8 d'ombres recalculées, et 86 631 triangles pour 36 000 permis. Les bornes sont écrites pour « Champ » ;
+- la remontée (#408) n'est pas nécessaire : 30 appels étaient déjà comptés le 24 décembre.
+
+**Deux hypothèses**, que les triangles départagent (ligne « triangles au plus », maintenant reprise dans le message d'échec avec la qualité) :
+1. environ 86 000 triangles : la qualité automatique est passée en « Belle » ;
+2. entre 47 000 et 64 000 : deux rendus dans la même image (le défaut de ce ticket).
+
+La ligne du run 53016244901 n'a pas pu être lue.
+
+## 31 décembre, soir : la ligne lue, défaut non reproduit, diagnostic ajouté (critères 1 et 2 ouverts)
+
+Run 53048692766 (PR #411) : 38 appels, 60 206 triangles, qualité « champ » : l'hypothèse 2, deux rendus « Champ » comptés dans la même image.
+
+- **Par lecture** : une seule boucle fiber, un rendu par passage ; les autres rappels `requestAnimationFrame` ne dessinent pas ; le seul rendu hors boucle est la copie avant de refaire la toile.
+- **En local**, jamais deux rendus au même horodatage (essai réel et parcours voisin, Chromium complet et « headless shell », processeur freiné, cœurs chargés) : 23 appels au plus.
+- **Supposé, non prouvé** : deux images de Chromium sous le même horodatage sur une machine en retard, que la mesure additionne.
+- **Diagnostic** : le message d'échec de `e2e/fluidite-3d.ts` détaille l'image la plus chargée (rappels qui ont dessiné, appels et triangles de chacun, écart, tâche passée entre eux, toile). Totaux et bornes inchangés (`e2e/fluidite-3d.test.ts`). **À la prochaine CI rouge, lire ces lignes** : « 2 rappels » et « tâche passée : oui » désignent la mesure ; « non » avec un écart de moins d'une image désigne l'appli ; « 1 rappel » désigne un seul rendu trop chargé.

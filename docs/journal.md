@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2026-12-31 — La 3D répond au doigt sans attendre l'animation (T180)
+
+- **Fait** : l'animation (véhicules, balancement) n'envoie plus d'image tant que la carte graphique n'a pas dessiné la précédente. Un filtre, une semaine ou un déplacement passent devant. Sur une carte lente simulée : 100 à 150 ms d'attente une fois sur deux avant, 4 à 9 ms après, sauf une fois.
+- **Décidé** : la panne exacte de la CI (277 ms) n'est pas reproduite en local, la preuve repose sur la simulation. Quand un essai de fluidité échoue, son message donne maintenant les triangles et la qualité : le prochain rouge devant les fraises désignera la cause (T137).
+- **Bloquant** : rien. `vue-3d-soleil` est rouge 5 fois sur 5 sur la machine de la boucle, sur `main` aussi, mais vert en CI. À essayer sur l'iPhone.
+
 ## 2026-12-31 — Le 1er janvier sans saison 2027 (T190, partie appli)
 
 - **Fait** : sans saison pour aujourd'hui, Planches et la 3D s'ouvrent sur la fin de la dernière saison et le disent, avec « Créer la saison ». « Nouvelle série » propose la semaine à venir. Avant, elle proposait décembre 2025 et rangeait la série dans la saison finie. La voix refusait déjà, avec un message clair.

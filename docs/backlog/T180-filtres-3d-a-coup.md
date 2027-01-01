@@ -13,9 +13,9 @@
 
 ## Critères d'acceptation
 
-- [ ] Cause prouvée, chiffres à l'appui ; mesures avant et après, en alternance.
+- [x] Cause prouvée, chiffres à l'appui ; mesures avant et après, en alternance (sur carte lente simulée : la panne ne se reproduit pas en local).
 - [ ] 20 passages de suite verts, processeur chargé.
-- [ ] Aucun test désactivé ni affaibli, morceau 3D sous son plafond.
+- [x] Aucun test désactivé ni affaibli, morceau 3D sous son plafond.
 
 ## Recherche du 26 décembre (nuit) : cause non établie
 
@@ -32,3 +32,15 @@ Deux hypothèses examinées en local, ni l'une ni l'autre confirmée (la panne n
 Vues neuves, première bascule : un cœur, 16 à 23 ms après 1, 3 ou 10 s d'attente (4 vues chacune) ; un cœur chargé, 25 à 83 ms (6 vues chacune), puis 34 à 116 ms (6 vues). Aucune au-delà de 150 ms. Aucune correction, donc pas de mesure « après ».
 
 Prochain rouge : lire « file graphique au clic ». Longue (proche du temps de la bascule) : ne se dire prête qu'une fois la file vidée (barrière WebGL, sans délai fixe). Courte : le temps est après le clic, dans le dessin ou l'affichage du panneau.
+
+## Cause et correction (26 et 31 décembre)
+
+**Cause** (CI, run 51992996255) : l'animation demandait ses images plus vite que la carte graphique ne les dessinait ; au clic, 277 ms de file à finir avant l'image du maraîcher.
+
+**Correction** : une seule image d'ambiance en vol (`image-en-vol.ts`, barrière WebGL relue sans bloquer). Véhicules et balancement attendent ; un geste, un filtre ou une semaine n'attendent jamais. Libération au bout de 1 s si la barrière ne répond pas, et au démontage ; rien n'est retenu sans `fenceSync` ou contexte perdu. Carte très lente : l'ambiance tombe à une image par seconde, sans se figer ; si la carte met plus d'une seconde par image, la retenue lâche quand même et une image par seconde peut encore s'empiler.
+
+**Semaine qui n'arrivait pas** (run 52771358156), prouvé et corrigé : du 28 décembre au 3 janvier la semaine du jour est la dernière du plan (52 sur 0..52), ArrowRight ne changeait rien, l'essai attendait jusqu'à son délai. Rouge puis vert le 31 décembre (`touchesSemaine`, comme T116). L'appli n'était pas en cause.
+
+**`vue-3d-allee.e2e.ts:238`** (runs 51973766861, 53009537824) : sans rapport avec la retenue. La vue d'ensemble se cadrait sur une toile en retard d'une taille (108 m au lieu de 117) ; corrigé à part (`ticket/T180-remontee`).
+
+**Mesures** (31 décembre, ordinateur sans carte graphique). `vue-3d-filtres.e2e.ts` sous charge : 20 passages verts sur 20. Carte lente simulée (calcul ajouté aux shaders, lest 150), alternance avec `main` : file graphique à finir à l'instant d'un relevé, avant environ 100 à 150 ms une fois sur deux, après 4 à 9 ms sauf une fois (124 ms). La panne elle-même ne se reproduit pas en local. Budget 3D : 221,9 / 227 Kio (après l’allègement #409 ; les 20 passages datent d’avant ; sur le code final, 5 passages sur 5 verts, en alternance avec 5 de `main` verts aussi).
