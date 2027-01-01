@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { CLE_SESSION } from '../src/connexion/session.ts';
 import { fermeDuJour, SERIE } from '../src/ecrans/aujourdhui/test/ferme-du-jour.ts';
 import { UTILISATEUR_GRANDE } from '../src/ecrans/aujourdhui/test/grande-ferme.ts';
+import { CACHE_CATALOGUE_EPHY, URL_CATALOGUE_EPHY } from '../src/ecrans/ferme/phyto/catalogue.ts';
 import { PRODUITS_DU_JEU, produitDuJeu } from '../src/ecrans/ferme/phyto/test/jeu-stock.ts';
 import { decrireSerie, jugerSerie, ralentirCpu, REPETITIONS_MESURE, repeterMesure } from './outils.ts';
 import { suivreTemoin } from './temoin.ts';
@@ -33,6 +34,9 @@ async function preparer(page: Page, context: BrowserContext, jeu: string, utilis
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await expect(page.getByTestId('app')).toHaveAttribute('data-base', 'prete', { timeout: 60_000 });
+  await page.evaluate(async ([cache, url]) => {
+    await (await caches.open(cache ?? '')).add(url ?? '');
+  }, [CACHE_CATALOGUE_EPHY, URL_CATALOGUE_EPHY]);
   await context.setOffline(true);
 }
 
@@ -70,6 +74,8 @@ test('hors ligne, à 360 px, en sombre : suivre, acheter, traiter, compter, annu
   await jugerEcran(page);
   await achat.getByLabel('Quantité').fill('5');
   await achat.getByLabel('Unité').selectOption('L');
+  await expect(achat.getByTestId('quantite-lue')).toHaveText('À enregistrer : 5 L');
+  await jugerEcran(page);
   await achat.getByRole('button', { name: 'Enregistrer' }).tap();
   await expect(reste).toHaveText(/Reste 5 L/);
   await jugerEcran(page);
@@ -96,12 +102,14 @@ test('hors ligne, à 360 px, en sombre : suivre, acheter, traiter, compter, annu
   await jugerEcran(page);
   await page.getByRole('dialog', { name: `Compter ${nom}` }).getByLabel('Quantité comptée').fill('4');
   await page.getByRole('dialog', { name: `Compter ${nom}` }).getByRole('button', { name: 'Enregistrer' }).tap();
-  await expect(reste).toHaveText(/Reste 4 L/);
+  await expect(reste).toHaveText(/Reste 4 L compté le \d\d\/\d\d$/);
   await page.getByRole('button', { name: `Historique ${nom}` }).tap();
   const historique = page.getByRole('dialog', { name: `Historique ${nom}` });
   await jugerEcran(page);
   await historique.getByRole('button', { name: /^Annuler compté/ }).tap();
   await expect(historique.getByTestId('mouvement-produit')).toHaveCount(3);
+  await expect(historique.getByTestId('annonce-annulation')).toContainText('Reste 4,52 L');
+  await expect(historique.locator('[data-mouvement]:focus')).toContainText('annulé');
   await expect(reste).toHaveText(/Reste 4,52 L/);
 });
 
@@ -148,3 +156,72 @@ for (const stock of [0, 1])
     console.log(decrireSerie(`grande ferme, liste des produits${stock === 1 ? ' avec stock' : ''}`, serie, BUDGET_LISTE_MS), stock === 1 ? `restes affichés : ${restes.join(', ')} ms` : '');
     expect(jugerSerie(serie, BUDGET_LISTE_MS).raisons).toEqual([]);
   });
+
+/** Du tap sur la culture à la liste « Produit » rangée par stock et par usage e-phy ; puis une lettre tapée, redessinée. */
+const BUDGET_FRAPPE_MS = 100;
+const CULTURES_COCHEES = 30;
+
+test(`grande ferme, ${String(PRODUITS_DU_JEU)} produits aux vrais N° AMM : liste « Produit » rangée, puis frappe avec ${String(CULTURES_COCHEES)} cultures cochées`, async ({ page, context }) => {
+  test.setTimeout(600_000);
+  await preparer(page, context, `jeu=aujourdhui-grande-ferme&date=${jourLocal(new Date())}&phyto=1&traitements=${String(TRAITEMENTS)}&stock=1&amm=1`, UTILISATEUR_GRANDE);
+  await ralentirCpu(page);
+  const traitement = page.getByRole('dialog', { name: 'Traitement' });
+  const groupes = traitement.getByLabel('Produit').locator('optgroup');
+  const ouvrirFormulaire = async () => {
+    await page.getByRole('button', { name: 'Traitement', exact: true }).tap();
+    const carte = traitement.getByTestId('choix-traitement').first();
+    await expect(carte).toBeVisible({ timeout: 60_000 });
+    await page.waitForTimeout(3_000);
+    await page.evaluate(() => {
+      const f = window as unknown as { __tap?: number; __range?: number | undefined };
+      f.__range = undefined;
+      document.addEventListener('pointerdown', () => { f.__tap = performance.now(); }, { capture: true, once: true });
+      new MutationObserver((_, o) => {
+        if (document.querySelector('optgroup') === null) return;
+        o.disconnect();
+        requestAnimationFrame(() => setTimeout(() => { f.__range = performance.now(); }, 0));
+      }).observe(document.body, { subtree: true, childList: true });
+    });
+    await carte.tap();
+    await page.waitForFunction(() => (window as unknown as { __range?: number }).__range !== undefined, undefined, { timeout: 60_000 });
+    return page.evaluate(() => {
+      const f = window as unknown as { __tap: number; __range: number };
+      return f.__range - f.__tap;
+    });
+  };
+  const ouvertures = await repeterMesure(REPETITIONS_MESURE, async () => {
+    const t = await ouvrirFormulaire();
+    await traitement.getByRole('button', { name: 'Fermer' }).first().tap();
+    return t;
+  });
+  await ouvrirFormulaire();
+  await expect(groupes.filter({ hasText: 'sans usage' })).not.toHaveCount(0);
+  const cases = traitement.getByRole('group', { name: 'Cultures traitées' }).locator('input[type="checkbox"]');
+  for (let k = 0, cochees = 1; cochees < CULTURES_COCHEES; k++) {
+    if (await cases.nth(k).isChecked()) continue;
+    await cases.nth(k).check();
+    cochees++;
+  }
+  await traitement.getByLabel('Produit').selectOption(produitDuJeu(1));
+  await traitement.getByLabel('Dose', { exact: true }).fill('1');
+  const cible = traitement.getByLabel('Cible');
+  await cible.focus();
+  const frappes = await repeterMesure(REPETITIONS_MESURE, async () => {
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+      const f = window as unknown as { __frappe?: number | undefined };
+      f.__frappe = undefined;
+      document.addEventListener('beforeinput', () => {
+        const debut = performance.now();
+        requestAnimationFrame(() => setTimeout(() => { f.__frappe = performance.now() - debut; }, 0));
+      }, { capture: true, once: true });
+    });
+    await page.keyboard.type('a');
+    await page.waitForFunction(() => (window as unknown as { __frappe?: number }).__frappe !== undefined);
+    return page.evaluate(() => (window as unknown as { __frappe: number }).__frappe);
+  });
+  console.log(decrireSerie('grande ferme, liste « Produit » rangée', ouvertures, BUDGET_LISTE_MS));
+  console.log(decrireSerie(`une lettre, ${String(CULTURES_COCHEES)} cultures cochées`, frappes, BUDGET_FRAPPE_MS));
+  expect(jugerSerie(ouvertures, BUDGET_LISTE_MS).raisons).toEqual([]);
+  expect(jugerSerie(frappes, BUDGET_FRAPPE_MS).raisons).toEqual([]);
+});

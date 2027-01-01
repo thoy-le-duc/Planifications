@@ -30,7 +30,7 @@
  * T91 — `?jeu=aujourdhui&date=…&place=1` : la ferme du jour, chaque zone de premier niveau avec un contour (la 3D ne dessine que ce qui est placé ; e2e/vue-3d-plants.e2e.ts).
  * T185 — `?jeu=aujourdhui&date=…&tardive=1` : la tomate occupe aussi T2-P05, à la fin passée : lue après les cartes (e2e/traitement.e2e.ts).
  * T195 — `&phyto=1` (avec `jeu=aujourdhui` ou `jeu=aujourdhui-grande-ferme`) : 24 produits phyto ; `&traitements=N`, autant de
- * traitements sur 600 jours ; `&stock=1`, un stock suivi (src/ecrans/ferme/phyto/test/jeu-stock.ts, e2e/stock-produits.e2e.ts).
+ * traitements sur 600 jours ; `&stock=1`, un stock suivi ; `&amm=1`, de vrais N° AMM, tous en stock (src/ecrans/ferme/phyto/test/jeu-stock.ts, e2e/stock-produits.e2e.ts).
  * T14b — `?jeu=import` : la ferme de l'import (src/ecrans/import/test/ferme-import.ts, dates fixes).
  * T85 — `?jeu=placement&planches=1` : « Tunnel 1 » a trois planches non placées (e2e/parcelle-planches.e2e.ts).
  * T81 — `?jeu=placement&tunnel=1` : « Tunnel 1 » est une zone de type tunnel (e2e/serre-zone.e2e.ts).
@@ -270,7 +270,7 @@ async function avecPhyto(parametres: URLSearchParams, a: Amorcage): Promise<Amor
   if (parametres.get('phyto') !== '1' || utilisateurId === undefined || fermeId === undefined) return a;
   const { base, fermer } = ouvrirBaseLocale(utilisateurId);
   try {
-    await ajouterStock(base, { fermeId, utilisateurId, date: parametres.get('date') ?? '', traitements: Number(parametres.get('traitements') ?? '0'), suivi: parametres.get('stock') === '1' });
+    await ajouterStock(base, { fermeId, utilisateurId, date: parametres.get('date') ?? '', traitements: Number(parametres.get('traitements') ?? '0'), suivi: parametres.get('stock') === '1', amm: parametres.get('amm') === '1' });
     await base.writeTransaction((tx) => tx.execute('DELETE FROM ps_crud'));
   } finally {
     await fermer();
