@@ -2,7 +2,7 @@
 
 **Découpé de T183c le 1er janvier 2027.** **Dépend de** : T183c. **Critique** : écrit des récoltes et des traitements. **Périmètre** : `apps/web/src/ecrans/dicter/`, `packages/core/src/dictee/`.
 
-## En premier : contre-relecture de T183c (2 janvier)
+## En premier : contre-relecture de T183c (1er janvier)
 
 Rien ne s'écrit sans toucher, sauf 5 et 6, qui font déjà ainsi avant T183c. Assistant : tomate E1 P3, sauf mention.
 
