@@ -14,7 +14,7 @@
  */
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { A, ajouterAsperges, codeRang } from '../dicter/test/ferme-asperges.ts';
 import { chargerPlan, chargerSaisons } from '../plan/calculs.ts';
 import { EcranPlan } from '../plan/EcranPlan.tsx';
@@ -31,6 +31,8 @@ let conteneur: HTMLDivElement;
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // T190 : les écritures lisent l'horloge (« à venir ») : la date est figée, l'essai ne dépend pas du jour où il tourne.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${JOUR}T08:00:00Z`) });
   b = await creerBanc();
   await ajouterAsperges(b.base);
   b.remiseAZero();
@@ -44,6 +46,7 @@ afterEach(() => {
   });
   conteneur.remove();
   b.base.fermer();
+  vi.useRealTimers();
 });
 
 async function planter(datePlantation = '2019-01-01', precisionDate: 'annee' | 'jour' = 'annee', saisie = '2026-09-01T08:00:00Z', rangs = [0, 1, 2]): Promise<string> {

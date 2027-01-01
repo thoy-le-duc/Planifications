@@ -30,6 +30,7 @@ import type { ProprietesVue3d } from '../plan3d/index.ts';
 import type { EditeurPlacementCharge } from '../ferme/EcranFerme.tsx';
 import { allerVers, Bandeau as BandeauDemarrer, EtatVide, useDemarrage } from '../demarrer/BandeauDemarrer.tsx';
 import { avisSansSaison, demandeSansPasse } from './sans-saison.ts';
+import { semaineDansLaSaison } from '../../ui/semaine-dans-la-saison.ts';
 import { demandeEnAttente, prendreDemande, type CibleDemarrage } from '../demarrer/etapes.ts';
 import './plan.css';
 import { obtenirDebutDePlan, obtenirPlan, obtenirSaisons, planEnCache, saisonsEnCache, surChangement, type PlanLu } from './cache.ts';
@@ -1257,6 +1258,7 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   useEffect(() => lacherAppui, [lacherAppui]);
   const semainesDuPlan = plan?.semaines ?? AUCUNE_SEMAINE;
   const saisonDuPlan = finie ? null : (plan?.saison.id ?? null);
+  const debutDuPlan = plan?.saison.debut ?? '';
   const surPointeurBas = useCallback(
     (e: EvenementPointeur<HTMLDivElement>) => {
       lacherAppui();
@@ -1279,13 +1281,14 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
         setFormulaire({
           sorte: 'creation',
           emplacementId,
-          semaine: `${String(semaine.annee)}-W${String(semaine.semaine).padStart(2, '0')}`,
+          // T190 : la colonne à cheval sur le début de la saison affichée y reste.
+          semaine: semaineDansLaSaison(`${String(semaine.annee)}-W${String(semaine.semaine).padStart(2, '0')}`, debutDuPlan),
           ...(saisonDuPlan === null ? {} : { saisonId: saisonDuPlan }),
         });
       }, DELAI_APPUI_LONG_MS);
       appui.current = { x, y, minuterie };
     },
-    [lacherAppui, semainesDuPlan, saisonDuPlan, lectureSeule],
+    [lacherAppui, semainesDuPlan, saisonDuPlan, debutDuPlan, lectureSeule],
   );
   const surPointeurBouge = useCallback(
     (e: EvenementPointeur<HTMLDivElement>) => {
@@ -1421,8 +1424,9 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   // T119 : « Planter ici » depuis la 3D : le même formulaire, prérempli ; la 3D reste montée dessous.
   const planterIci = useCallback((d: { readonly emplacementId: string; readonly semaine?: string; readonly saisonId: string; readonly quantite?: number; readonly positionM?: number }) => {
     // T190 : la semaine montrée d'une saison finie n'est pas un choix.
-    setFormulaire({ sorte: 'creation', ...demandeSansPasse(d, finie) });
-  }, [finie]);
+    const dite = d.semaine === undefined ? d : { ...d, semaine: semaineDansLaSaison(d.semaine, debutDuPlan) };
+    setFormulaire({ sorte: 'creation', ...demandeSansPasse(dite, finie) });
+  }, [finie, debutDuPlan]);
   const dicterIci = useCallback((id: string) => {
     const l = plan?.lignes.find((x) => x.sorte === 'emplacement' && x.id === id);
     if (l?.sorte !== 'emplacement') return;
@@ -1561,11 +1565,11 @@ function Ecran({ porte, fermeId, aujourdhui = jourDuTelephone, utilisateurId, st
   const resumes = useMemo(() => new Map(lu?.complet === true ? (zonesPlan?.zones ?? []).map((z) => [z.id, surtitreZone(z)] as const) : []), [zonesPlan, lu]);
   const planterSurPlanche = useCallback(
     (emplacementId: string) => {
-      // T190 : du 1er au 3 janvier, la semaine courante est encore dans la saison finie : le formulaire choisit.
+      // T190 : saison finie, le formulaire choisit ; sinon la semaine en cours, ramenée dans la saison affichée.
       const s = finie || semaineCourante === null ? undefined : semainesDuPlan[semaineCourante];
-      setFormulaire({ sorte: 'creation', emplacementId, ...(s === undefined ? {} : { semaine: `${String(s.annee)}-W${String(s.semaine).padStart(2, '0')}` }), ...(saisonDuPlan === null ? {} : { saisonId: saisonDuPlan }) });
+      setFormulaire({ sorte: 'creation', emplacementId, ...(s === undefined ? {} : { semaine: semaineDansLaSaison(`${String(s.annee)}-W${String(s.semaine).padStart(2, '0')}`, debutDuPlan) }), ...(saisonDuPlan === null ? {} : { saisonId: saisonDuPlan }) });
     },
-    [finie, semaineCourante, semainesDuPlan, saisonDuPlan],
+    [finie, semaineCourante, semainesDuPlan, saisonDuPlan, debutDuPlan],
   );
   // Montrée dès l'instantané (elle ne pousse pas le plan sous le doigt) ; comptée une fois le plan complet.
   const finies = useMemo(() => (plan === null ? AUCUNE_FINIE : culturesFinies(plan.lignes)), [plan]);

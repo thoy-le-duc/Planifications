@@ -24,3 +24,12 @@
 - [ ] e2e au téléphone : culture, date, 300 plants, planches proposées, valider, en 6 touches au plus après le choix de la culture.
 - [ ] Le pied reste visible avec le clavier ouvert, à 360 × 640.
 - [ ] Lecteur d'écran : les chiffres du pied sont annoncés quand ils changent.
+
+## À reprendre de T190 (1er janvier 2027)
+
+Du 1er au 3 janvier seulement, ou la semaine où une saison finit :
+
+- « Planter ici » en 3D plante en S01 alors que la vue reste en S53 : dire « Planter ici dès S01 ».
+- « Planter à la suite » calcule la place libre au 28 décembre et propose le 4 janvier.
+- Un brouillon gardé le 31 décembre reprend S53, donc 2026 (l'écran le dit).
+- À vérifier, non mesuré : « semaine N » dictée part de l'année ISO du jour, 2026 jusqu'au 3 janvier.

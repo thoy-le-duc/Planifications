@@ -3,6 +3,7 @@ import { CLE_SESSION } from '../src/connexion/session.ts';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { ATTRIBUTS_SOLEIL, TESTID_SOLEIL } from '../src/ecrans/plan3d/test/contrat-soleil.ts';
 import { surveillerCsp } from './outils.ts';
+import { figerJour } from './jour-essais.ts';
 
 /**
  * T100 — le vrai soleil dans la vue 3D, de bout en bout, sur la ferme de T07 placée (`?jeu=t07-place`),
@@ -33,6 +34,7 @@ const toile = (page: Page) => page.getByTestId(TESTID_3D.toile);
 const curseurHeure = (page: Page) => page.getByTestId(TESTID_SOLEIL.curseur);
 
 async function ouvrir3d(page: Page): Promise<void> {
+  await figerJour(page);
   await page.goto('/diagnostic/amorcer.html?jeu=t07-place');
   const poignee = await page.waitForFunction(() => (window as unknown as { __amorcage?: unknown }).__amorcage, undefined, { timeout: DELAI_AMORCAGE_MS });
   const a = (await poignee.jsonValue()) as { erreur?: string; utilisateurId?: string };

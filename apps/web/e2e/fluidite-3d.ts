@@ -275,14 +275,16 @@ export function scriptMesure(): void {
 }
 
 /** À appeler au début du test, avant le premier `goto` : la page est instrumentée à chaque chargement. */
-export async function instrumenter3d(page: Page): Promise<void> {
+export async function instrumenter3d(page: Page, jour?: string): Promise<void> {
   await page.addInitScript(scriptMesure);
   // T118 : l'heure de la machine ne doit pas changer la mesure. Les éclairages de nuit (halos, feux) ajoutent des appels de dessin : on mesure
   // toujours le pire cas, à 22 h (heure de Paris, 21 h UTC : de nuit en hiver comme en été), le même jour que la machine.
   // L'horloge de Playwright est évitée (elle remplace aussi requestAnimationFrame) : seule `Date` est décalée, le temps continue de couler.
-  const nuit = new Date();
+  // T190 : `jour` (essais sur des jeux datés) remplace celui de la machine ; `figerJour` ne le décale alors plus.
+  const nuit = jour === undefined ? new Date() : new Date(`${jour}T12:00:00Z`);
   nuit.setUTCHours(21, 0, 0, 0);
-  await page.addInitScript((cible: number) => {
+  await page.addInitScript(([cible, fige]) => {
+    if (fige) (globalThis as { __jourFige?: true }).__jourFige = true;
     const Reelle = Date;
     const decalage = cible - Reelle.now();
     class Decalee extends Reelle {
@@ -295,7 +297,7 @@ export async function instrumenter3d(page: Page): Promise<void> {
       }
     }
     window.Date = Decalee as unknown as DateConstructor;
-  }, nuit.getTime());
+  }, [nuit.getTime(), jour !== undefined] as const);
 }
 
 /** Commence à relever les images (efface le relevé précédent). */

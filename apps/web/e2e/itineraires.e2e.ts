@@ -17,6 +17,7 @@ import {
 } from '../src/ecrans/itineraires/test/ferme-itineraires.ts';
 import { decrireSerie, ralentirCpu, REPETITIONS_MESURE, repeterMesure, surveillerCsp, jugerSerie } from './outils.ts';
 import { suivreTemoin } from './temoin.ts';
+import { choisirSemaineEnCours } from './semaine-en-cours.ts';
 
 // T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
 suivreTemoin();
@@ -358,6 +359,7 @@ test('adapter la Batavia de la bibliothèque : grelinette et désherbage, les t�
     await s.locator(`[data-testid="choix-culture"][data-espece="${ESPECE.batavia}"][data-variete=""]`).click();
     await s.getByLabel('Itinéraire').selectOption({ label: 'Batavia (ma ferme)' });
     await s.getByRole('radio', { name: 'Plantation' }).click();
+    await choisirSemaineEnCours(s);
     await s.getByLabel('Ajouter une planche').selectOption(EMPLACEMENT.t1p01);
     await s.getByRole('button', { name: 'Planifier la série' }).click();
     await expect(s).toHaveCount(0);

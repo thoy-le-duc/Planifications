@@ -1,18 +1,17 @@
 {
-  "maj": "26 décembre 2026, en fin d'après-midi (heure de Paris)",
-  "resume": "**26 décembre** : **dicte tes récoltes** d'asperges, de fraises et de kiwis (T182) et **tes arrachages** (T183), avec une demande au moindre doute ; la récolte attendue, et « Récolté sur prévu » dans Ferme (T168) ; une culture dont la fin est passée se traite encore (T176). En cours : la récolte dictée des autres cultures (T183b), et l'écran Planches refait d'après tes maquettes (T164, autre session). **25 décembre, soir et nuit, à ta demande** : tout se saisit à la voix, plusieurs gestes dans une phrase (T143b, T143d) ; **la place suit la vraie vie**, une planche arrachée est libre le jour même (T157), et « cultures finies, arrachage pas noté » se valide d'un coup (T174) ; **un dessin par culture** (T172) ; « Nouvelle série » ne se perd plus si tu fermes (T163) ; **« Autre culture »** permet de récolter tout ce qui est en place (T161) ; l'appli demande « c'est bien ça ? » quand une quantité étonne (T162) ; les récoltes d'asperges et de fraises gardent toujours leur culture (T178). **24 décembre, après-midi et nuit, à ta demande** : tes asperges s'enregistrent, à l'écran ou à la voix (« les 13 rangs à droite en 2019, le reste en 2022 ») (T142), se corrigent et s'arrachent (T154) ; tes fraises se voient en hauteur, et le rouge disparaît après une récolte notée (T146) ; un bouton déclare les planches hors-sol sans rien perdre (T152) ; **la voix répond** : « combien de mètres libres en E1 ? », « je peux récolter les tomates ? » (T143). **25 décembre** : « J'ai 300 plants », l'appli remplit les planches et montre ce qui reste (T144) ; rapprocher 100 cultures inconnues à l'import ne fige plus l'écran (T139) ; dans la 3D, « À prévoir » montre les planches marquées au-dessus du panneau et la barre de commandes n'est plus coupée sur ordinateur (T131). **Avant le 24 décembre** : tout est dans le journal, plus bas.",
+  "maj": "1er janvier 2027, dans la nuit (heure de Paris)",
+  "resume": "**1er janvier** : du 1er au 3, une nouvelle série partait dans la saison 2026 même avec 2027 créée ; c'est corrigé, et le formulaire dit dans quelle saison elle ira. **31 décembre** : **sans saison 2027, l'appli te prévient** et ne range plus tes nouvelles séries en 2026 (T190) ; un traitement sur une culture sans planche se note clairement (T188) ; dans la 3D, tes gestes n'attendent plus l'animation (T180) et « Remonter » cadre bien la ferme après un changement de taille d'écran ; catalogue e-phy du 30 décembre. **26 décembre** : **dicte tes récoltes** d'asperges, de fraises et de kiwis (T182) et **tes arrachages** (T183), avec une demande au moindre doute ; la récolte attendue, et « Récolté sur prévu » dans Ferme (T168) ; une culture dont la fin est passée se traite encore (T176). La récolte dictée des autres cultures (T183b) et l'écran Planches refait (T164) ont suivi le soir même. **25 décembre, soir et nuit, à ta demande** : tout se saisit à la voix, plusieurs gestes dans une phrase (T143b, T143d) ; **la place suit la vraie vie**, une planche arrachée est libre le jour même (T157), et « cultures finies, arrachage pas noté » se valide d'un coup (T174) ; **un dessin par culture** (T172) ; « Nouvelle série » ne se perd plus si tu fermes (T163) ; **« Autre culture »** permet de récolter tout ce qui est en place (T161) ; l'appli demande « c'est bien ça ? » quand une quantité étonne (T162) ; les récoltes d'asperges et de fraises gardent toujours leur culture (T178). **24 décembre, après-midi et nuit, à ta demande** : tes asperges s'enregistrent, à l'écran ou à la voix (« les 13 rangs à droite en 2019, le reste en 2022 ») (T142), se corrigent et s'arrachent (T154) ; tes fraises se voient en hauteur, et le rouge disparaît après une récolte notée (T146) ; un bouton déclare les planches hors-sol sans rien perdre (T152) ; **la voix répond** : « combien de mètres libres en E1 ? », « je peux récolter les tomates ? » (T143). **25 décembre** : « J'ai 300 plants », l'appli remplit les planches et montre ce qui reste (T144) ; rapprocher 100 cultures inconnues à l'import ne fige plus l'écran (T139) ; dans la 3D, « À prévoir » montre les planches marquées au-dessus du panneau et la barre de commandes n'est plus coupée sur ordinateur (T131). **Avant le 24 décembre** : tout est dans le journal, plus bas.",
   "en_cours": {
-    "T183b": "en cours",
-    "T164": "en cours",
-    "T180": "en cours",
     "T186": "en cours"
   },
   "attente": [
+    "**Créer ta saison 2027** dans Ferme > Saisons, si ce n'est pas fait, et **vérifier les séries créées le 1er janvier** : elles ont pu se ranger en 2026.",
     "**Régler les sauvegardes** : aucune copie de tes données n'est faite pour l'instant. Étape 10 de docs/mise-en-ligne.md, c'est toi qui saisis les clés.",
+    "**Répondre à deux questions courtes** : une case vide au lieu de 0 dans le CSV du registre quand la surface est inconnue (Q71) ? Donner à l'agent `lecteur-ci` un accès en lecture aux journaux de la CI (Q72) ?",
     "**Ajouter `DEEPSEEK_API_KEY` dans Vercel** pour la dictée, si ce n'est pas fait (étape 11 du même guide).",
     "**Dire oui ou non au rattrapage** des vraies dates de tout ton historique (T157b), une fois les sauvegardes en marche.",
     "**Regarder les dessins des cultures**, plus bas : lesquels ne ressemblent à rien ?",
-    "**Essayer à la vraie voix** : « ce matin j'ai ramassé 30 kilos d'asperges », « arraché le rang 1 d'asperges ». Les essais ont été faits avec des réponses simulées. Envoie-moi les phrases qui passent mal, telles que tu les as dites. Pour les tomates, salades et autres, relis bien la planche et la quantité avant de valider : la réparation est en cours.",
+    "**Essayer à la vraie voix** : « ce matin j'ai ramassé 30 kilos d'asperges », « arraché le rang 1 d'asperges ». Les essais ont été faits avec des réponses simulées. Envoie-moi les phrases qui passent mal, telles que tu les as dites.",
     "**Le poids d'une caisse et d'une cagette** pour tes principales cultures, si tu comptes comme ça : l'appli ne connaît que les kilos, bottes, pièces et barquettes.",
     "**Me donner quelques chiffres** : longueur d'un pain et plants par pain ; combien de jours avant que les fraises rougissent après une cueillette (4 pour l'instant) ; après combien de jours sans cueillette une planche n'est plus « à récolter » (14 pour l'instant).",
     "**M'envoyer** une photo de chaque hangar et séchoir, et la marque ou la documentation de la station Nero (Q68).",
@@ -21,6 +20,26 @@
     "**Questions plus anciennes** : Q61 (arrosage en direct), Q63 (ce qui t'empêche d'ouvrir l'appli chaque matin), Q64, Q65, Q62, Q60, Q52, Q53, Q56, Q57."
   ],
   "visuels": [
+    {
+      "titre": "Le 4 janvier sans saison 2027",
+      "etat": "fait",
+      "images": [
+        "t190-planches-apres.png",
+        "t190-3d-apres.png"
+      ],
+      "alt": "Ferme fictive, au téléphone : Planches et la 3D affichent « Aucune saison pour 2027 » et le bouton « Créer la saison ».",
+      "texte": "T190, 31 décembre. L'appli s'ouvre sur la fin de 2026 et le dit. Ferme fictive."
+    },
+    {
+      "titre": "Traiter une culture sans planche",
+      "etat": "fait",
+      "images": [
+        "t188-avant.png",
+        "t188-apres.png"
+      ],
+      "alt": "Saisie d'un traitement au téléphone, avant et après : le message dit que le traitement sera noté sur toute la culture.",
+      "texte": "T188, 31 décembre. Avant, puis après. Ferme fictive."
+    },
     {
       "titre": "Récolter et arracher à la voix",
       "etat": "fait",

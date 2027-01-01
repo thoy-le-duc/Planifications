@@ -1,6 +1,7 @@
 import { devices, expect, test, type Page } from '@playwright/test';
 import { CLE_SESSION } from '../src/connexion/session.ts';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
+import { figerJour, JOUR_ESSAIS } from './jour-essais.ts';
 
 /**
  * T32b — plants stylisés qui grandissent, de bout en bout, sur ordinateur (Chromium 1280 × 800,
@@ -42,11 +43,6 @@ test.use({
   },
 });
 
-function jourLocal(d: Date): string {
-  const deux = (n: number) => String(n).padStart(2, '0');
-  return `${String(d.getFullYear())}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
-}
-
 const navigation = (page: Page) => page.getByRole('navigation', { name: 'Navigation principale' });
 const onglet = (page: Page, libelle: string) => navigation(page).locator('button').filter({ hasText: libelle });
 const vue = (page: Page) => page.getByTestId(TESTID_3D.vue);
@@ -66,7 +62,8 @@ async function hauteurs(page: Page): Promise<Readonly<Record<string, number>>> {
 test('plants 3D : la planche de tomates grandit semaine après semaine (ferme du jour)', async ({ page }) => {
   test.skip(process.env.E2E_DEMO === '1', 'ne tourne pas sur la démo : elle a son propre test dans vue-3d-jumeau.e2e.ts');
   test.setTimeout(DELAI_AMORCAGE_MS + 180_000);
-  const aujourdhui = jourLocal(new Date());
+  const aujourdhui = JOUR_ESSAIS;
+  await figerJour(page);
   await page.goto(`/diagnostic/amorcer.html?jeu=aujourdhui&date=${aujourdhui}&place=1`);
   await expect(page).toHaveTitle('Amorçage de la base locale (tests)');
   const poignee = await page.waitForFunction(() => (window as unknown as { __amorcage?: unknown }).__amorcage, undefined, { timeout: DELAI_AMORCAGE_MS });

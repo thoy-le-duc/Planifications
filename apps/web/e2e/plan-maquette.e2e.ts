@@ -189,6 +189,8 @@ test('« N en retard » sous la légende, dans l’écran : sa liste nomme les c
   await bouton.click();
   const liste = page.getByRole('dialog', { name: 'Cultures en retard' });
   await expect(liste.getByRole('listitem')).toHaveCount(enRetard.length);
+  // La liste vient de s'ouvrir : `allInnerTexts()` rendait parfois "" avant qu'elle soit dessinée (CI 52771358156).
+  await expect(liste.getByRole('listitem').first()).toHaveText(/\S/, { useInnerText: true });
   const textes = (await liste.getByRole('listitem').allInnerTexts()).map(normaliser);
   const premiere = [...enRetard].sort((a, b) => (a.du < b.du ? -1 : 1))[0];
   if (premiere === undefined) throw new Error('aucune culture en retard');

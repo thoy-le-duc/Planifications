@@ -5,6 +5,7 @@ import { ATTRIBUTS_DEROULE, MARQUE_LECTURE, TESTID_DEROULE } from '../src/ecrans
 import { arreterImages, demarrerImages, instrumenter3d } from './fluidite-3d.ts';
 import { attendreAvecProgres, ralentirCpu, RALENTISSEMENT_CPU, surveillerCsp } from './outils.ts';
 import { suivreTemoin } from './temoin.ts';
+import { figerJour, JOUR_ESSAIS } from './jour-essais.ts';
 
 // T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
 suivreTemoin();
@@ -62,6 +63,7 @@ const lecture = (page: Page) => page.getByTestId(TESTID_DEROULE.lecture);
 const calculsPlants = async (page: Page): Promise<number> => Number(await vue(page).getAttribute(ATTRIBUTS_DEROULE.calculsPlants));
 
 async function ouvrir3d(page: Page): Promise<void> {
+  await figerJour(page);
   await page.goto('/diagnostic/amorcer.html?jeu=t07-place');
   await expect(page).toHaveTitle('Amorçage de la base locale (tests)');
   const poignee = await page.waitForFunction(() => (window as unknown as { __amorcage?: unknown }).__amorcage, undefined, { timeout: DELAI_AMORCAGE_MS });
@@ -183,7 +185,7 @@ test('déroulé de la saison 3D : grande ferme de T07 placée, CPU ×4', async (
   test.skip(process.env.E2E_DEMO === '1', 'grande ferme de T07 : essais seulement');
   test.setTimeout(DELAI_AMORCAGE_MS + 180_000);
   const violations = await surveillerCsp(page);
-  await instrumenter3d(page);
+  await instrumenter3d(page, JOUR_ESSAIS);
   await ouvrir3d(page);
   const max = Number(await curseur(page).getAttribute('max'));
   expect(max, 'une saison de plus de 8 semaines').toBeGreaterThan(SEMAINES_LUES);

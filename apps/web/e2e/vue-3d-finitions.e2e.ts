@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
+import { JOUR_ESSAIS } from './jour-essais.ts';
 
 /**
  * T131 — finitions de la 3D, sur la démo (`pnpm e2e:demo`). `CAPTURES=1` écrit les images de docs/suivi/.
@@ -26,7 +27,8 @@ async function capture(page: Page, nom: string): Promise<void> {
 
 async function ouvrirLa3d(page: Page): Promise<void> {
   // En plein jour, heure arrêtée.
-  const midi = new Date();
+  // T190 : au jour des essais, pas à celui de la machine (la démo se calcule depuis la date).
+  const midi = new Date(`${JOUR_ESSAIS}T12:00:00`);
   midi.setHours(12, 30, 0, 0);
   await page.clock.setFixedTime(midi);
   await page.goto('/');

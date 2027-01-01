@@ -3,6 +3,7 @@ import { TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { ATTRIBUTS_QUALITE, TESTID_QUALITE } from '../src/ecrans/plan3d/test/contrat-qualite.ts';
 import { ATTRIBUTS_SOLEIL, TESTID_SOLEIL } from '../src/ecrans/plan3d/test/contrat-soleil.ts';
 import { CLE_REGLAGE_QUALITE } from '../src/ecrans/plan3d/qualite-3d.ts';
+import { touchesSemaine } from './touches-semaine.ts';
 
 /**
  * T122b — la 3D sur l'iPhone de Théophane (393 × 852, densité 3), sur la démo : on ouvre de jour même à 21 h, « Maintenant » montre la
@@ -102,7 +103,10 @@ test('T122b : à 21 h la 3D s’ouvre de jour ; « Maintenant » montre la nuit 
   const ciel = await vue(page).getAttribute(ATTRIBUTS_SOLEIL.cielHaut);
   await page.getByTestId('deplier-3d').click();
   const semaine = await vue(page).getAttribute('data-semaine');
-  await page.getByTestId(TESTID_3D.curseur).press('ArrowLeft');
+  // Une flèche qui bouge : le 1er janvier, la semaine du jour est la première de la saison.
+  const derniere = Number(await page.getByTestId(TESTID_3D.curseur).getAttribute('max'));
+  const [touche = 'ArrowLeft'] = touchesSemaine(Number(semaine), derniere, ['ArrowLeft']);
+  await page.getByTestId(TESTID_3D.curseur).press(touche);
   await expect(vue(page)).not.toHaveAttribute('data-semaine', semaine ?? '');
   await expect(vue(page)).toHaveAttribute(ATTRIBUTS_SOLEIL.cielHaut, ciel ?? '');
   await page.getByTestId('plus-3d').click();

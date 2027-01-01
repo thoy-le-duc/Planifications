@@ -4,6 +4,7 @@ import type { Pose } from '../src/ecrans/plan3d/test/contrat-camera.ts';
 import { TESTID_A_PIED as A } from '../src/ecrans/plan3d/test/contrat-allee.ts';
 import { TESTID_FICHE as F } from '../src/ecrans/plan3d/test/contrat-planche.ts';
 import { cocherCalques } from './calques-3d.ts';
+import { JOUR_ESSAIS } from './jour-essais.ts';
 import { CLE_REGLAGE_QUALITE } from '../src/ecrans/plan3d/qualite-3d.ts';
 
 /**
@@ -54,7 +55,8 @@ const capture = async (page: Page, nom: string): Promise<void> => {
 };
 
 async function ouvrirLa3d(page: Page, semaine?: number): Promise<void> {
-  const midi = new Date();
+  // T190 : au jour des essais, pas à celui de la machine (la démo se calcule depuis la date).
+  const midi = new Date(`${JOUR_ESSAIS}T12:00:00`);
   midi.setHours(12, 30, 0, 0);
   await page.clock.setFixedTime(midi);
   if (CAPTURES) {

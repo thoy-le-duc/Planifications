@@ -7,6 +7,7 @@ import { TESTID_3D_RECOLTE as R } from '../src/ecrans/plan3d/test/contrat-recolt
 import { MENTION_DERNIERES_RECOLTES } from '../src/ecrans/plan3d/test/contrat-recolte-suites.ts';
 import { arreterImages, BORNES_JUMEAU_RECOLTE_T07, demarrerImages, instrumenter3d, verifierGardeFous } from './fluidite-3d.ts';
 import { suivreTemoin } from './temoin.ts';
+import { figerJour, JOUR_ESSAIS } from './jour-essais.ts';
 
 // T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
 suivreTemoin();
@@ -97,9 +98,10 @@ async function glisser(page: Page): Promise<void> {
 test('récolte dans la grande ferme de T07 : balises jusqu’à la fin de récolte, zoom serré en pleine récolte, garde-fous de dessin tenus', async ({ page }) => {
   test.skip(process.env.E2E_DEMO === '1', 'ne tourne pas sur la démo : elle a ses propres garde-fous (vue-3d-recolte.e2e.ts)');
   test.setTimeout(DELAI_AMORCAGE_MS + 420_000);
-  await instrumenter3d(page);
+  await instrumenter3d(page, JOUR_ESSAIS);
 
   // T91 : la 3D ne dessine que ce qui est placé : la grande ferme de T07 placée.
+  await figerJour(page);
   await page.goto('/diagnostic/amorcer.html?jeu=t07-place');
   await expect(page).toHaveTitle('Amorçage de la base locale (tests)');
   const poignee = await page.waitForFunction(() => (window as unknown as { __amorcage?: unknown }).__amorcage, undefined, { timeout: DELAI_AMORCAGE_MS });

@@ -2,6 +2,18 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2027-01-01 — Du 1er au 3 janvier, une série se rangeait en 2026 (T190b)
+
+- **Fait** : la semaine du 1er janvier commence le 28 décembre. Même avec la saison 2027 créée, « Nouvelle série » et « Planter ici » proposaient donc 2026 sans le dire, et une ferme neuve ne pouvait pas enregistrer. La semaine proposée va maintenant toujours dans la bonne saison, et le formulaire dit « Cette série ira dans la saison X » quand ce n'est pas celle d'aujourd'hui.
+- **Décidé** : vu par la CI, le 1er janvier même : on n'avait simulé que les 4 janvier et 15 juin. La règle suit les dates de tes saisons, pas l'année. Une semaine choisie à la main reste libre.
+- **Bloquant** : rien. Restent des cas rares, annoncés à l'écran : voir « À reprendre de T190 » dans T165. Les séries créées entre le 1er janvier et cette mise en ligne sont à vérifier.
+
+## 2027-01-01 — Les essais ne cassent plus au 4 janvier (T190b)
+
+- **Fait** : sept essais auraient bloqué toute fusion dès lundi. Ils se jouent maintenant à un jour fixe, mi-décembre 2026 ; le passage d'année reste essayé à part. Passés à la date du 4 janvier et du 15 juin 2027. Rien ne change dans l'appli.
+- **Décidé** : mi-décembre, car c'est ce que la CI mesurait déjà. Ce n'est pas le pire cas : rejouée au 30 septembre, machine calme, la 3D tient ses bornes, sauf `vue-3d-soleil`, rouge ici à toutes les dates. T180 a depuis passé ses 20 passages sur le code final : 20 verts.
+- **Bloquant** : des essais de vitesse rougissent encore au hasard, d'où T191. L'image 3D dessinée deux fois n'est pas expliquée (T137) : son prochain rouge donnera le détail.
+
 ## 2026-12-31 — La 3D répond au doigt sans attendre l'animation (T180)
 
 - **Fait** : l'animation (véhicules, balancement) n'envoie plus d'image tant que la carte graphique n'a pas dessiné la précédente. Un filtre, une semaine ou un déplacement passent devant. Sur une carte lente simulée : 100 à 150 ms d'attente une fois sur deux avant, 4 à 9 ms après, sauf une fois.

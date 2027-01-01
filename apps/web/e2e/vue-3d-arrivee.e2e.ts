@@ -4,6 +4,7 @@ import { MARQUES_3D, TESTID_3D } from '../src/ecrans/plan3d/test/contrat.ts';
 import { ATTRIBUTS_DEROULE, MARQUE_LECTURE, TESTID_DEROULE } from '../src/ecrans/plan3d/test/contrat-deroule.ts';
 import { ralentirCpu, RALENTISSEMENT_CPU } from './outils.ts';
 import { suivreTemoin } from './temoin.ts';
+import { figerJour } from './jour-essais.ts';
 
 // T153 : témoin de machine avant et après chaque essai, écrit dans le résumé du job.
 suivreTemoin();
@@ -56,6 +57,7 @@ const vue = (page: Page) => page.getByTestId(TESTID_3D.vue);
 
 /** Remplit la base locale de la ferme `jeu` et ouvre la session. */
 async function amorcer(page: Page, jeu: string): Promise<void> {
+  await figerJour(page);
   await page.goto(`/diagnostic/amorcer.html?jeu=${jeu}`);
   const poignee = await page.waitForFunction(() => (window as unknown as { __amorcage?: unknown }).__amorcage, undefined, { timeout: DELAI_AMORCAGE_MS });
   const a = (await poignee.jsonValue()) as { erreur?: string; utilisateurId?: string };
