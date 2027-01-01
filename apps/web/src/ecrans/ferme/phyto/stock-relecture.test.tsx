@@ -12,6 +12,7 @@ import { creerBaseMemoire, type BaseMemoire } from '../../../../../../packages/s
 import { ecrireFermeDuJour, FERME, SERIE, UTILISATEUR } from '../../aujourdhui/test/ferme-du-jour.ts';
 import { aBouton, attendre, bouton, champ, dialogueOuEchec, liste, remplir, texte, toucher, unTour } from '../../itineraires/test/outils.ts';
 import { EcranProduitsPhyto } from './index.ts';
+import { dateCourte } from './retrait.ts';
 
 const AUJOURDHUI = '2026-09-30';
 const id = (n: number) => `0192f0c1-1954-7000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -246,6 +247,10 @@ describe('T195, relecture : compter, perdre, annuler', () => {
     expect(document.activeElement?.getAttribute('data-mouvement')).toBe(compte);
     expect([...vus].filter((r) => r.includes('5 L'))).toEqual([]);
   });
+});
+
+it('« JJ/MM », avec l’année à partir d’un an', () => {
+  expect(['2026-12-29', '2026-01-02', '2026-01-01'].map((d) => dateCourte(d, '2027-01-01'))).toEqual(['29/12', '02/01', '01/01/2026']);
 });
 
 describe('T195, relecture : produit archivé avec du stock', () => {

@@ -104,7 +104,12 @@ export function StockDuProduit({ produit, stock, suivi, stocks, fermeId, aujourd
       {stock !== undefined ? (
         <p className="phyto-stock-reste" data-testid="stock-produit" data-produit={produit.id} data-manque={stock.reste < 0 ? 'oui' : undefined}>
           <span>Reste</span> {formaterStockPhyto(stock.reste, stock.unite)}
-          {comptage !== undefined && <span className="phyto-stock-compte"> compté le {dateCourte(comptage.date, aujourdhui)}</span>}
+          {comptage !== undefined && (
+            <>
+              {' '}
+              <span className="phyto-stock-compte">compté le {dateCourte(comptage.date, aujourdhui)}</span>
+            </>
+          )}
         </p>
       ) : suivi && stocks.stocks === null ? (
         <p className="phyto-stock-reste">

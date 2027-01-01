@@ -17,8 +17,8 @@ export const catalogueDejaCharge = (): CatalogueEphy | null => lu;
 /** 'AAAA-MM-JJ' → 'JJ/MM/AAAA'. */
 export const dateFr = (iso: string): string => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
-/** « 25/09 », avec l'année si ce n'est pas celle d'aujourd'hui. */
-export const dateCourte = (iso: string, aujourdhui: string): string => (iso.slice(0, 4) === aujourdhui.slice(0, 4) ? dateFr(iso).slice(0, 5) : dateFr(iso));
+/** « 25/09 », avec l'année à partir d'un an. */
+export const dateCourte = (iso: string, aujourdhui: string): string => (iso > `${String(Number(aujourdhui.slice(0, 4)) - 1)}${aujourdhui.slice(4)}` ? dateFr(iso).slice(0, 5) : dateFr(iso));
 
 export const mentionRetrait = (p: Pick<ProduitEphy, 'retireLe'>): string => (p.retireLe === null ? 'retiré' : `retiré le ${dateFr(p.retireLe)}`);
 

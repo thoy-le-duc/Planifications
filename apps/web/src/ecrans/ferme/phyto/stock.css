@@ -28,6 +28,7 @@
 }
 
 .phyto-stock-reste .phyto-stock-compte {
+  display: inline-block;
   font-family: var(--police-texte);
   font-size: 15px;
   font-weight: 400;

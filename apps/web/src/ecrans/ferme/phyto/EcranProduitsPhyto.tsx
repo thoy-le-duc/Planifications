@@ -180,7 +180,7 @@ function Formulaire({ ctx, produit, nomDicte = '', resteEnStock = null, chargerC
   function archiver(id: string): void {
     if (resteEnStock !== null && !prevenu) {
       setPrevenu(true);
-      setMessage(`Encore en stock : ${resteEnStock}. Archivé, le produit n’est plus proposé aux traitements ; son stock reste noté.`);
+      setMessage(`Encore en stock : ${resteEnStock}. Archivé, le produit n’est plus proposé aux traitements\u00a0; son stock reste noté.`);
       return;
     }
     void faire(() => archiverProduit(ctx, id));

@@ -40,6 +40,15 @@
 - Flux PowerSync : la table descend dans le flux `mouvement_stock` (`queries`, même filtre par ferme). Un flux à part faisait dépasser le plafond de 1 000 résultats à un compte de 14 fermes (1 015, règle de T111).
 - Pas de ligne dans `modification` (sa contrainte liste les tables : l'étendre modifierait une table existante) : l'auteur d'un mouvement n'est donc pas gardé.
 
+### Décisions à la relecture (1er janvier 2027)
+
+- Un mouvement d'avant le dernier comptage ne change pas le reste : dit avant d'enregistrer, et dans l'historique.
+- Surface incomplète (planche sans largeur, rien de tapé) : enregistrée 0, « surface inconnue » (T188, T192), jamais une somme trop petite ; l'écran invite d'abord à la taper.
+- Les quantités se tapent en L, mL, kg ou g et s'écrivent en L ou en kg ; « 1.000 » est refusé (T196).
+- La liste « Produit » ouverte ne bouge plus ; le stock se lit dès que les cultures sont lues.
+- Un mouvement refusé par le serveur est nommé (« Achat de … ») : le résumé de T10k couvre cette table, sans migration.
+- « Perdu, périmé » est dans l'historique. Archiver un produit qui a du stock se confirme ; il reste cité dans « Archivés ».
+
 ## Critères d'acceptation
 
 - [x] Tests rouges d'abord : entrée, sortie, annulation, correction, deux téléphones hors ligne, autre ferme.
