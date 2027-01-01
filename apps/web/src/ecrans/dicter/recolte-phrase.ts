@@ -16,12 +16,22 @@ import { DU_LIEU, entendreRecoltes, especePerenne, memeEspece, recoltables, type
 import { codesDe, dansLaZone } from './traitement.ts';
 
 const DE_LA_CULTURE: ReadonlySet<ProblemeDictee> = new Set<ProblemeDictee>(['culture_manquante', 'espece_inconnue', 'variete_inconnue']);
-const DU_JOUR: ReadonlySet<ProblemeDictee> = new Set<ProblemeDictee>(['date_ambigue', 'date_passee', 'date_future', 'date_incomprise', 'date_discordante']);
+export const DU_JOUR: ReadonlySet<ProblemeDictee> = new Set<ProblemeDictee>(['date_ambigue', 'date_passee', 'date_future', 'date_incomprise', 'date_discordante']);
 const REPONDUS: ReadonlySet<ProblemeDictee> = new Set<ProblemeDictee>([...DU_LIEU, ...DE_LA_CULTURE, 'quantite_manquante']);
 
 const nomEspece = (d: DonneesDictee, id: string | null): string | undefined => d.bib.especes.find((e) => e.id === id)?.nom;
 const nomVariete = (d: DonneesDictee, id: string | null): string | undefined => d.bib.varietes.find((v) => v.id === id)?.nom;
-const memes = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
+export const memes = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
+
+/** Les planches qu'un code nomme seul : « T2-P07 ». « P1 » est le numéro 1, dans la zone dite. */
+export function planchesParCode(d: DonneesDictee): NonNullable<NomsRecolte['planches']> {
+  const codes = new Map<string, number>();
+  for (const p of d.plantables.planches) codes.set(p.code, (codes.get(p.code) ?? 0) + 1);
+  return d.plantables.planches.flatMap((p) => {
+    const numero = numeroPlanche(p.code);
+    return numero === null || /^p?0*\d+$/i.test(p.code) || (codes.get(p.code) ?? 0) > 1 ? [] : [{ code: p.code, numero, zone: p.nomZone }];
+  });
+}
 
 function nomsDe(d: DonneesDictee): NomsRecolte {
   const enPlace: readonly CultureRecoltee[] = [...[...d.enPlace.values()].flat().map((c) => c.culture), ...[...(d.perennes?.values() ?? [])].flat()];
@@ -30,18 +40,11 @@ function nomsDe(d: DonneesDictee): NomsRecolte {
   const varietes = new Set(enPlace.map((c) => c.varieteId));
   const sansVariete = new Set(enPlace.flatMap((c) => (c.varieteId === null ? [c.especeId] : [])));
   const portee = (v: { readonly id: string; readonly especeId: string }): boolean => varietes.has(v.id) || sansVariete.has(v.especeId);
-  const codes = new Map<string, number>();
-  for (const p of d.plantables.planches) codes.set(p.code, (codes.get(p.code) ?? 0) + 1);
-  // « P1 » est le numéro 1, dans la zone dite ; « T2-P07 » ne nomme qu'une planche.
   // « Haricot vert », dans la bibliothèque seulement : c'est le haricot de la ferme.
   const portes = [...new Set([...enPlace.flatMap((c) => [c.espece, c.variete ?? '']), ...d.bib.zones.values()])];
   const qualificatifs = qualificatifsLibres(portes);
   const libre = (nom: string): boolean => estQualifiee(nom) && motsDe(nom).slice(1).every((m) => qualificatifs.has(m));
-  const planches = d.plantables.planches.flatMap((p) => {
-    const numero = numeroPlanche(p.code);
-    return numero === null || /^p?0*\d+$/i.test(p.code) || (codes.get(p.code) ?? 0) > 1 ? [] : [{ code: p.code, numero, zone: p.nomZone }];
-  });
-  return { planches, qualificatifs, zones: [...d.bib.zones.values()], especes: [...new Set([...d.bib.especes.map((e) => e.nom).filter((nom) => !libre(nom)), ...SALADES])], varietes: d.bib.varietes.filter(portee).map((v) => ({ nom: v.nom, espece: nomEspece(d, v.especeId) ?? '' })) };
+  return { planches: planchesParCode(d), qualificatifs, zones: [...d.bib.zones.values()], especes: [...new Set([...d.bib.especes.map((e) => e.nom).filter((nom) => !libre(nom)), ...SALADES])], varietes: d.bib.varietes.filter(portee).map((v) => ({ nom: v.nom, espece: nomEspece(d, v.especeId) ?? '' })) };
 }
 
 // ── Ce que la phrase désigne ─────────────────────────────────────────────────────────────────
@@ -164,7 +167,7 @@ function designer(contexte: ContexteArrachage, texte: string, dit: ObjetRecolte,
 
 // ── Ce que l'assistant avait compris d'autre ─────────────────────────────────────────────────
 
-const enClair = (date: string, jour: string): string => (date === jour ? 'aujourd’hui' : date.slice(0, 4) === jour.slice(0, 4) ? `le ${date.slice(8)}/${date.slice(5, 7)}` : `le ${date.slice(8)}/${date.slice(5, 7)}/${date.slice(0, 4)}`);
+export const enClair = (date: string, jour: string): string => (date === jour ? 'aujourd’hui' : date.slice(0, 4) === jour.slice(0, 4) ? `le ${date.slice(8)}/${date.slice(5, 7)}` : `le ${date.slice(8)}/${date.slice(5, 7)}/${date.slice(0, 4)}`);
 const quantiteDite = (q: number | null, u: UniteRecolte | null): string => (q === null ? 'pas de quantité' : u === null ? `${String(q).replace('.', ',')} sans unité` : quantiteAvecUnite(q, u));
 
 interface Lieu {
@@ -206,7 +209,7 @@ function ecartsDe(d: DonneesDictee, l: Ligne, x: Designee, unite: UniteRecolte |
 // ── Les lignes ───────────────────────────────────────────────────────────────────────────────
 
 const NEUVE: RecolteLigne = { lieu: 'planches', uniteADire: false, pasDit: [], relue: false, cultureJetee: false, texte: '' };
-const sansCle = (a: ActionProposee, ...cles: readonly string[]): ActionProposee => Object.fromEntries(Object.entries(a).filter(([k]) => !cles.includes(k))) as unknown as ActionProposee;
+export const sansCle = (a: ActionProposee, ...cles: readonly string[]): ActionProposee => Object.fromEntries(Object.entries(a).filter(([k]) => !cles.includes(k))) as unknown as ActionProposee;
 const toutesLesPlanches = (d: DonneesDictee): readonly string[] => [...d.enPlace.keys()];
 
 /** Une ligne qui suit la phrase. Une seule culture possible : elle est prise ; sinon elle se choisit, rien n'est coché. */
@@ -273,7 +276,7 @@ function autreNombre(d: DonneesDictee, texte: string, quantites: readonly { read
 /** Un endroit dont on n'a pas tout compris. */
 const LIEU_PAS_COMPRIS = /(?<!\p{L})(?:planches?|rangs?|gouttieres?|sauf|droite?|gauche|moitie)(?!\p{L})/u;
 /** Une négation, un « si », un futur : fait, ou pas ? */
-const PAS_AFFIRME = /(?<!\p{L})(?:n'|(?:ne|pas|jamais|rien|aucune?|si|va|vais|vont|allons|faut|faudra|doit|dois|veut|voulait|commande|commandes)(?!\p{L}))/u;
+export const PAS_AFFIRME = /(?<!\p{L})(?:n'|(?:ne|pas|jamais|rien|aucune?|si|va|vais|vont|allons|faut|faudra|doit|dois|veut|voulait|commande|commandes)(?!\p{L}))/u;
 
 /** Un mot pas compris : la fiche garde la culture et la quantité si la phrase les dit, rien de coché. */
 function demander(d: DonneesDictee, l: Ligne, texte: string, combien: number, jourDicte: string): Ligne {

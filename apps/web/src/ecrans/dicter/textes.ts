@@ -144,6 +144,8 @@ export function texteProbleme(p: ProblemeLigne, dit: { readonly espece: string |
       return 'L’itinéraire ne permet pas de compter les plants : donnez ce qui manque.';
     case 'plants_illisibles':
       return 'Le nombre de plants est un nombre entier, 1 000 000 au plus : corrigez-le, ou videz le champ.';
+    case 'plants_a_choisir':
+      return 'Combien de plants ?';
     case 'plants_a_repartir':
       return 'Où vont ces plants ?';
     case 'plants_sans_place':
