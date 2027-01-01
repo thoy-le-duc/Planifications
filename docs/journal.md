@@ -5,7 +5,7 @@ Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en 
 ## 2027-01-01 — La CI de main tombait à court de temps (T197)
 
 - **Fait** : les tests unitaires sont répartis sur plusieurs machines. Ils prenaient de 11 à 20 minutes pour une limite de 20, et un passage de `main` a été coupé sans aucun test en échec. Rien ne change dans l'appli.
-- **Décidé** : ni limite relevée, ni test retiré. `lecteur-ci` a lu le journal avec son nouveau script : il marche.
+- **Décidé** : ni limite relevée, ni test retiré. 4 parts (`--shard`), toutes sous 7 minutes, 19 191 tests d'avant plus 4 neufs. La base jetable de CI tourne sans `fsync` : au premier passage, trois nettoyages de base avaient dépassé leurs 10 s. `lecteur-ci` a lu le journal avec son nouveau script : il marche.
 - **Bloquant** : rien.
 
 ## 2027-01-01 — Combien de produit verser (T196)
