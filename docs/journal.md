@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2027-01-01 — Du 1er au 3 janvier, une série se rangeait en 2026 (T190b)
+
+- **Fait** : la semaine du 1er janvier commence le 28 décembre. Même avec la saison 2027 créée, « Nouvelle série » et « Planter ici » proposaient donc 2026 sans le dire, et une ferme neuve ne pouvait pas enregistrer. La semaine proposée va maintenant toujours dans la bonne saison, et le formulaire dit « Cette série ira dans la saison X » quand ce n'est pas celle d'aujourd'hui.
+- **Décidé** : vu par la CI, le 1er janvier même : on n'avait simulé que les 4 janvier et 15 juin. La règle suit les dates de tes saisons, pas l'année. Une semaine choisie à la main reste libre.
+- **Bloquant** : rien. Restent des cas rares, annoncés à l'écran : voir « À reprendre de T190 » dans T165. Les séries créées entre le 1er janvier et cette mise en ligne sont à vérifier.
+
 ## 2027-01-01 — Les essais ne cassent plus au 4 janvier (T190b)
 
 - **Fait** : sept essais auraient bloqué toute fusion dès lundi. Ils se jouent maintenant à un jour fixe, mi-décembre 2026 ; le passage d'année reste essayé à part. Passés à la date du 4 janvier et du 15 juin 2027. Rien ne change dans l'appli.
