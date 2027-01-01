@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2027-01-01 — Les essais ne cassent plus au 4 janvier (T190b)
+
+- **Fait** : sept essais auraient bloqué toute fusion dès lundi. Ils se jouent maintenant à un jour fixe, mi-décembre 2026 ; le passage d'année reste essayé à part. Passés à la date du 4 janvier et du 15 juin 2027. Rien ne change dans l'appli.
+- **Décidé** : mi-décembre, car c'est ce que la CI mesurait déjà. Ce n'est pas le pire cas : rejouée au 30 septembre, machine calme, la 3D tient ses bornes, sauf `vue-3d-soleil`, rouge ici à toutes les dates. T180 a depuis passé ses 20 passages sur le code final : 20 verts.
+- **Bloquant** : des essais de vitesse rougissent encore au hasard, d'où T191. L'image 3D dessinée deux fois n'est pas expliquée (T137) : son prochain rouge donnera le détail.
+
 ## 2026-12-31 — La 3D répond au doigt sans attendre l'animation (T180)
 
 - **Fait** : l'animation (véhicules, balancement) n'envoie plus d'image tant que la carte graphique n'a pas dessiné la précédente. Un filtre, une semaine ou un déplacement passent devant. Sur une carte lente simulée : 100 à 150 ms d'attente une fois sur deux avant, 4 à 9 ms après, sauf une fois.
