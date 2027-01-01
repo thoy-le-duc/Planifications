@@ -13,10 +13,14 @@ import { lireStocks, type Stocks } from '../../ferme/phyto/stock-donnees.ts';
 import type { CultureEnPlace, ProduitUtilisable } from './donnees.ts';
 import { libelleProduit, usagesCultures } from './regles.ts';
 
-/** Le stock de la ferme, lu une fois à l'ouverture du formulaire ; null : pas de stock, ou pas encore lu. */
-export function useStocks(porte: PorteDonnees, fermeId: string): Stocks | null {
+/**
+ * Le stock de la ferme, lu une fois dès que `pret` (les cultures d'abord) : le plus souvent, le formulaire s'ouvre avec sa
+ * liste déjà rangée. null : pas de stock, ou pas encore lu.
+ */
+export function useStocks(porte: PorteDonnees, fermeId: string, pret: boolean): Stocks | null {
   const [stocks, setStocks] = useState<Stocks | null>(null);
   useEffect(() => {
+    if (!pret) return undefined;
     let actif = true;
     lireStocks(porte, fermeId).then(
       (s) => {
@@ -30,7 +34,7 @@ export function useStocks(porte: PorteDonnees, fermeId: string): Stocks | null {
     return () => {
       actif = false;
     };
-  }, [porte, fermeId]);
+  }, [porte, fermeId, pret]);
   return stocks;
 }
 

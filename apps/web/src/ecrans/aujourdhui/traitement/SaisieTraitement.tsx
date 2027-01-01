@@ -55,6 +55,7 @@ import {
   type SaisieDuTraitement,
   type TraitementEcrit,
 } from './donnees.ts';
+import type { Stocks } from '../../ferme/phyto/stock-donnees.ts';
 import { cleDe, raisonsHorsDate, type CultureVue } from './hors-date.ts';
 import { JourDuTraitement, jourPermis } from './JourDuTraitement.tsx';
 import { joursRecoltes, lireRecoltesNotees, type RecolteNotee } from './recoltes-du-delai.ts';
@@ -169,6 +170,8 @@ interface ProprietesFormulaire {
   /** Zone de chaque planche, pour la recherche. */
   readonly zones: ReadonlyMap<string, string>;
   readonly produits: readonly ProduitUtilisable[];
+  /** T195 ; null : pas de stock, ou pas encore lu. */
+  readonly stocks: Stocks | null;
   readonly etatCatalogue: EtatCatalogue;
   /** Relance le chargement du catalogue après un échec (bouton « Réessayer »). */
   readonly surReessayer: () => void;
@@ -202,7 +205,7 @@ type ParCulture<T> = Readonly<Record<string, T>>;
 
 const sans = <T,>(r: ParCulture<T>, cle: string): ParCulture<T> => Object.fromEntries(Object.entries(r).filter(([k]) => k !== cle));
 
-function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, zones, produits, etatCatalogue, surReessayer, aujourdhui, occupe, enLecture, echec, surRelire, message, surEnregistrer, surMessage }: ProprietesFormulaire): ReactElement {
+function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, zones, produits, stocks, etatCatalogue, surReessayer, aujourdhui, occupe, enLecture, echec, surRelire, message, surEnregistrer, surMessage }: ProprietesFormulaire): ReactElement {
   const id = useId();
   const { cultures } = posee;
   /** Les cultures cochées, par `cleDe`, avec toutes les planches vues : un autre jour, elle ou l'une d'elles peut manquer. */
@@ -275,7 +278,6 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
   const recherche = useRecherche(cultures, zones);
   const lot = traitees.length > 1;
   const produit = produits.find((p) => p.id === produitId) ?? null;
-  const stocks = useStocks(porte, fermeId);
   const stock = produit === null ? undefined : stocks?.get(produit.id.toLowerCase());
   const catalogue = etatCatalogue.sorte === 'lu' ? etatCatalogue.catalogue : null;
   const ephy = useMemo(() => usagesCultures(catalogue, produit, traitees), [catalogue, produit, traitees]);
@@ -911,6 +913,10 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
       actif = false;
     };
   }, [complet, porte, fermeId]);
+  /** Une fois lancé, un autre jour ne le relit pas. */
+  const [listeLue, setListeLue] = useState(false);
+  if (!listeLue && (complet || echecSuite || echecLecture)) setListeLue(true);
+  const stocks = useStocks(porte, fermeId, listeLue);
   const avecAmm = produits?.some((p) => p.numeroAmm !== '') === true;
   const recherche = useRecherche(lu?.cultures ?? AUCUNE, zones);
 
@@ -1129,6 +1135,7 @@ export function SaisieTraitement({ porte, fermeId, aujourdhui, surFermer, surEcr
               posee={posee ?? { jour: '', cultures: AUCUNE }}
               zones={zones}
               produits={produits}
+              stocks={stocks}
               etatCatalogue={etatCatalogue}
               surReessayer={reessayer}
               aujourdhui={aujourdhui}
