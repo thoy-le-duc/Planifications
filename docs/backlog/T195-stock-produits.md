@@ -37,6 +37,7 @@
 - Autre unité : refusée à la saisie, acceptée par le serveur, montrée « non comptée ».
 - Produit retiré : signalé à la saisie d'un traitement ; dans Ferme > Produits phyto seulement si le catalogue e-phy est déjà lu dans la session, jamais chargé pour cela (T53). En stock, il passe dans le groupe « à vérifier ».
 - Catalogue e-phy absent, ou produit sans N° AMM connu : rien ne dit qu'il n'est pas autorisé, il reste dans le premier groupe.
+- Flux PowerSync : la table descend dans le flux `mouvement_stock` (`queries`, même filtre par ferme). Un flux à part faisait dépasser le plafond de 1 000 résultats à un compte de 14 fermes (1 015, règle de T111).
 - Pas de ligne dans `modification` (sa contrainte liste les tables : l'étendre modifierait une table existante) : l'auteur d'un mouvement n'est donc pas gardé.
 
 ## Critères d'acceptation
