@@ -90,11 +90,12 @@ jobs:
           tirer "$POSTGRES_IMAGE"
           tirer "$POWERSYNC_IMAGE"
       - name: Postgres 17 en wal_level=logical
+        # T197 : fsync=off, base jetable ; les DROP DATABASE n'attendent plus le disque.
         run: |
           docker run -d --name postgres -p 5432:5432 \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=postgres \
             --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30 \
-            "$POSTGRES_IMAGE" -c wal_level=logical
+            "$POSTGRES_IMAGE" -c wal_level=logical -c fsync=off
           timeout 90 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" postgres)" = healthy ]; do sleep 1; done'
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
