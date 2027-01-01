@@ -87,11 +87,6 @@
   color: var(--couleur-conflit);
 }
 
-/* La fiche qui porte du travail prend un peu plus de place. */
-.plan3d-fiche-planche:has(.travail-planche) {
-  max-height: 64%;
-}
-
 /* « Annuler » en haut de la 3D, sous « ‹ Plan » et « Afficher » : la fiche occupe le bas. */
 .auj-bandeau.travail-bandeau {
   top: calc(72px + env(safe-area-inset-top, 0px));
