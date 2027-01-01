@@ -1339,7 +1339,7 @@ export function gestesTus(d: DonneesDictee, texte: string, lignes: readonly Lign
   if (!presents.has('irriguer')) {
     const durees = dureesDites(texte);
     for (const v of vannesDites(texte, [...d.bib.zones.values()])) {
-      const nommee = /^(?:vanne|electrovanne|secteur|v\d)/.test(plate(texte.slice(v.debut, v.fin)));
+      const nommee = /^(?:vanne|electrovanne|secteur|v ?\d|v )/.test(plate(texte.slice(v.debut, v.fin)));
       if ((nommee || durees.length > 0) && durees.length + Number(!presents.has('observer')) > 0 && !aFaire(v.debut)) dit(`vanne:${String(v.debut)}:${String(v.numero)}`, texte.slice(v.debut, v.fin));
     }
   }
