@@ -120,7 +120,8 @@ describe('T195 : l’historique ouvert ne bouge pas', () => {
       await attendre(() => d.querySelectorAll('li[data-annule="oui"]').length === i + 1, 'barré');
       expect(lignes(d)).toEqual(ids);
     }
-    expect(annules()).toEqual([ids[0], ids[1]]);
+    // Même horloge pour les deux : leur ordre en base ne dit rien.
+    expect(annules().sort()).toEqual([ids[0], ids[1]].sort());
     await attendre(() => reste().includes('Reste 4 L'), reste());
     await toucher(bouton('Fermer', d));
     const rouvert = await historique();
@@ -177,6 +178,8 @@ describe('T195 : un double appui ne touche pas ce qui a pris la place', () => {
     await pause(750);
     await appuyer(bouton(`Modifier ${NOM}`), 212, 618);
     await toucher(bouton('Fermer', dialogueOuEchec('Modifier le produit')));
+    // « Enregistrer » est au même endroit que l'appui d'avant.
+    await pause(750);
     await acheter();
     await appuyer(bouton(`Modifier ${NOM}`), 200, 300);
     expect(dialogue('Modifier le produit')).toBeDefined();
