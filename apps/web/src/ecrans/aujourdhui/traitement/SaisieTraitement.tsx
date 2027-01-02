@@ -58,9 +58,10 @@ import {
 import type { Stocks } from '../../ferme/phyto/stock-donnees.ts';
 import { cleDe, raisonsHorsDate, type CultureVue } from './hors-date.ts';
 import { JourDuTraitement, jourPermis } from './JourDuTraitement.tsx';
+import { lireNombreSansDoute, phraseAmbigue, type NombreLu } from './nombres.ts';
 import { joursRecoltes, lireRecoltesNotees, type RecolteNotee } from './recoltes-du-delai.ts';
 import { chargerCatalogueParDefaut, useCatalogueEphy } from './catalogue-ephy.ts';
-import { darPropose, enFrancais, ephyInconnu as usageInconnu, lireJours, lireNombre, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue, type UsagesCulture } from './regles.ts';
+import { darPropose, enFrancais, ephyInconnu as usageInconnu, lireJours, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue, type UsagesCulture } from './regles.ts';
 
 export interface ProprietesSaisieTraitement {
   readonly porte: PorteDonnees;
@@ -205,6 +206,15 @@ type ParCulture<T> = Readonly<Record<string, T>>;
 
 const sans = <T,>(r: ParCulture<T>, cle: string): ParCulture<T> => Object.fromEntries(Object.entries(r).filter(([k]) => k !== cle));
 
+/** Sous le champ : « 1.200 » peut valoir 1200 ou 1,2 (T195). */
+function AvisAmbigu({ id, texte, lu }: { readonly id: string; readonly texte: string; readonly lu: NombreLu }): ReactElement | null {
+  return lu.ambigu === null ? null : (
+    <p id={id} className="parc-erreur">
+      {phraseAmbigue(texte, lu.ambigu)}
+    </p>
+  );
+}
+
 function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, zones, produits, stocks, etatCatalogue, surReessayer, aujourdhui, occupe, enLecture, echec, surRelire, message, surEnregistrer, surMessage }: ProprietesFormulaire): ReactElement {
   const id = useId();
   const { cultures } = posee;
@@ -293,7 +303,8 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
     reessaiEnCours.current = false;
     if (etatCatalogue.sorte === 'lu') document.getElementById(lot ? `${id}-dar-0` : `${id}-dar`)?.focus();
   }, [etatCatalogue.sorte, id, lot]);
-  const valeurDose = lireNombre(dose);
+  const doseLue = lireNombreSansDoute(dose);
+  const valeurDose = doseLue.valeur;
   const bouillie = useReglagesBouillie(fermeId);
   const avertissement = produit === null || valeurDose === null ? null : avertissementDose({ valeur: valeurDose, unite }, produit.doseMaximale, bouillie.volume.valeur);
 
@@ -303,15 +314,16 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
   const surfaceCalculee = (c: CultureEnPlace): string => enFrancais(surfaceEmplacements(emplacementsDe(c)));
   /** Une surface tapée n'est jamais remplacée. T188 : aucune planche, la surface est inconnue, pas « 0 ». */
   const surfaceDe = (c: CultureEnPlace): string => surfacesSaisies[cleDe(c)]?.texte ?? (c.emplacements.length === 0 || sansSurface(emplacementsDe(c)).length > 0 ? '' : surfaceCalculee(c));
+  const surfaceLue = (c: CultureEnPlace): NombreLu => lireNombreSansDoute(surfaceDe(c));
   /** T195 : les planches cochées sans largeur, si rien n'est tapé : leur somme serait trop petite, la surface est inconnue. */
   const largeursInconnues = (c: CultureEnPlace): readonly string[] => (surfaceDe(c).trim() === '' ? sansSurface(emplacementsDe(c)) : []);
   /** T188, T195 : sans planche, ou sans largeur, la surface peut rester vide (écrite 0, « surface inconnue » au registre). */
-  const surfaceManque = (c: CultureEnPlace): boolean => lireNombre(surfaceDe(c)) === null && !(surfaceDe(c).trim() === '' && (c.emplacements.length === 0 || largeursInconnues(c).length > 0));
+  const surfaceManque = (c: CultureEnPlace): boolean => surfaceLue(c).valeur === null && !(surfaceDe(c).trim() === '' && (c.emplacements.length === 0 || largeursInconnues(c).length > 0));
   /** T185 : tapée pour d'autres planches que celles cochées maintenant : l'écart à dire, sinon null. */
   const surfaceGardee = (c: CultureEnPlace): string | null => {
     const tapee = surfacesSaisies[cleDe(c)];
     if (tapee === undefined || tapee.planches === planchesDe(c)) return null;
-    const valeur = lireNombre(tapee.texte);
+    const { valeur } = lireNombreSansDoute(tapee.texte);
     if (valeur === null || enFrancais(valeur) === surfaceCalculee(c)) return null;
     // Une largeur inconnue, ou aucune planche : le calcul serait faux.
     return emplacementsDe(c).length === 0 || sansSurface(emplacementsDe(c)).length > 0 ? `Surface : ${enFrancais(valeur)} m² gardés ; les planches cochées ont changé.` : `Surface : ${enFrancais(valeur)} m² gardés, ${surfaceCalculee(c)} m² pour les planches cochées.`;
@@ -361,6 +373,9 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
   function problemeCommun(): string | null {
     const sansEmplacement = traitees.find((c) => c.emplacements.length > 0 && emplacementsDe(c).length === 0);
     const aSaisir = traitees.find(surfaceManque);
+    if (doseLue.ambigu !== null) return `Dose : ${phraseAmbigue(dose, doseLue.ambigu)}`;
+    const surfaceAmbigue = aSaisir === undefined ? null : surfaceLue(aSaisir).ambigu;
+    if (valeurDose !== null && unite.trim() !== '' && aSaisir !== undefined && surfaceAmbigue !== null) return `Surface traitée${lot ? ` pour ${aSaisir.nom}` : ''} : ${phraseAmbigue(surfaceDe(aSaisir), surfaceAmbigue)}`;
     return valeurDose === null
       ? 'Indiquez la dose (un nombre, virgule acceptée).'
       : unite.trim() === ''
@@ -403,7 +418,7 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
       produit,
       { dose: { valeur: valeurDose, unite: unite.trim() }, cible, operateur },
       date,
-      traitees.map((c) => ({ cultureId: c.cibleId, surfaceTraiteeM2: lireNombre(surfaceDe(c)) ?? 0, delaiAvantRecolteJours: joursDuLot(darDe(c)) })),
+      traitees.map((c) => ({ cultureId: c.cibleId, surfaceTraiteeM2: surfaceLue(c).valeur ?? 0, delaiAvantRecolteJours: joursDuLot(darDe(c)) })),
     );
     if (!r.ok) {
       const fautive = traitees.find((c) => c.cibleId === r.erreur.champ);
@@ -431,7 +446,7 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
             produit: { ...produit, delaiAvantRecolteJours: dar },
             date,
             dose: { valeur: valeurDose, unite: unite.trim() },
-            surfaceTraiteeM2: lireNombre(surfaceDe(c)) ?? 0,
+            surfaceTraiteeM2: surfaceLue(c).valeur ?? 0,
             cible,
             operateur,
           },
@@ -537,7 +552,8 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
       <label className="parc-etiquette" htmlFor={`${id}-surface${cle}`}>
         Surface traitée (m²){suffixe}
       </label>
-      <input id={`${id}-surface${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" placeholder={c.emplacements.length === 0 || largeursInconnues(c).length > 0 ? 'inconnue' : undefined} value={surfaceDe(c)} onChange={(e) => { const v = e.target.value; setSurfacesSaisies((avant) => ({ ...avant, [cleDe(c)]: { texte: v, planches: planchesDe(c) } })); }} />
+      <input id={`${id}-surface${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" aria-describedby={surfaceLue(c).ambigu === null ? undefined : `${id}-surface-avis${cle}`} placeholder={c.emplacements.length === 0 || largeursInconnues(c).length > 0 ? 'inconnue' : undefined} value={surfaceDe(c)} onChange={(e) => { const v = e.target.value; setSurfacesSaisies((avant) => ({ ...avant, [cleDe(c)]: { texte: v, planches: planchesDe(c) } })); }} />
+      <AvisAmbigu id={`${id}-surface-avis${cle}`} texte={surfaceDe(c)} lu={surfaceLue(c)} />
       {surfaceGardee(c) !== null && (
         <p data-testid="surface-gardee" data-cible={c.cibleId} role="status" className="parc-aide">
           {surfaceGardee(c)}
@@ -699,7 +715,8 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
           <label className="parc-etiquette" htmlFor={`${id}-dose`}>
             Dose
           </label>
-          <input id={`${id}-dose`} className="parc-champ" inputMode="decimal" autoComplete="off" value={dose} onChange={(e) => { setDose(e.target.value); }} />
+          <input id={`${id}-dose`} className="parc-champ" inputMode="decimal" autoComplete="off" aria-describedby={doseLue.ambigu === null ? undefined : `${id}-dose-avis`} value={dose} onChange={(e) => { setDose(e.target.value); }} />
+          <AvisAmbigu id={`${id}-dose-avis`} texte={dose} lu={doseLue} />
         </div>
         <div className="parc-champ-bloc">
           <label className="parc-etiquette" htmlFor={`${id}-unite`}>
@@ -807,13 +824,13 @@ function Formulaire({ porte, fermeId, culture: initiale, jour, surJour, posee, z
         <AVerser
           reglages={bouillie}
           dose={{ valeur: valeurDose, unite: unite.trim() }}
-          surfacesM2={traitees.map((c) => lireNombre(surfaceDe(c)) ?? 0)}
+          surfacesM2={traitees.map((c) => surfaceLue(c).valeur ?? 0)}
           recoltes={aVenir.map(({ culture: c, traitement }) => ({ cle: c.cibleId, nom: lot ? c.nom : null, jour: traitement.recolteAutoriseeLe }))}
         />
       )}
-      {stock !== undefined && valeurDose !== null && traitees.length > 0 && (
+      {stock !== undefined && valeurDose !== null && traitees.length > 0 && traitees.every((c) => surfaceLue(c).ambigu === null) && (
         // La surface telle qu'elle s'enregistre : le reste annoncé est celui que le calcul donnera ensuite.
-        <ResteApres stock={stock} dose={{ valeur: valeurDose, unite: unite.trim() }} jour={jour} traitees={traitees.map((c) => ({ nom: c.nom, surfaceM2: lireNombre(surfaceDe(c)) ?? 0 }))} />
+        <ResteApres stock={stock} dose={{ valeur: valeurDose, unite: unite.trim() }} jour={jour} traitees={traitees.map((c) => ({ nom: c.nom, surfaceM2: surfaceLue(c).valeur ?? 0 }))} />
       )}
       {message !== null && (
         <p role="alert" className="parc-erreur">

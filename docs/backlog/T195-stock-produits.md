@@ -49,6 +49,13 @@
 - Un mouvement refusé par le serveur est nommé (« Achat de … ») : le résumé de T10k couvre cette table, sans migration.
 - « Perdu, périmé » est dans l'historique. Archiver un produit qui a du stock se confirme ; il reste cité dans « Archivés ».
 
+### Décisions à la contre-relecture (2 janvier 2027)
+
+- Double appui (gants), dans tout « Produits phyto » : pendant 700 ms, un appui au même endroit (40 px) que le précédent est ignoré ; un appui ailleurs compte toujours.
+- L'historique ouvert ne bouge pas : la ligne annulée reste à sa place, barrée ; une saisie reçue pendant ce temps est dite, et visible à la réouverture.
+- Dose et surface d'un traitement : « 1.200 » est refusé, comme dans le stock ; « 0.125 » et « 1 200 » sont lus.
+- Un comptage du même jour reçu pendant une saisie est jugé à l'heure de la saisie : plus de « déjà compris » à tort.
+
 ## Critères d'acceptation
 
 - [x] Tests rouges d'abord : entrée, sortie, annulation, correction, deux téléphones hors ligne, autre ferme.
