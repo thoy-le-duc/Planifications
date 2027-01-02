@@ -106,9 +106,12 @@ streams:
   article_stock:
     auto_subscribe: true
     query: SELECT * FROM article_stock WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)
+  # T195 : les mouvements de produits de traitement dans le même flux, comme T111 : un flux de plus dépasserait 1000 résultats.
   mouvement_stock:
     auto_subscribe: true
-    query: SELECT * FROM mouvement_stock WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)
+    queries:
+      - SELECT * FROM mouvement_stock WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)
+      - SELECT * FROM mouvement_produit_phyto WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)
   proposition:
     auto_subscribe: true
     query: SELECT * FROM proposition WHERE ferme_id IN (SELECT ferme_id FROM fermes_actives)

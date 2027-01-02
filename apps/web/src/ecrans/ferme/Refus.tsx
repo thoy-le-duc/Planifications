@@ -56,6 +56,9 @@ const TYPE_SAISIE: Readonly<Record<string, string>> = {
   refus_synchro: 'Archivage d’un refus',
 };
 
+/** T195 : un mouvement du stock de produits de traitement, d'après son motif ; suivi du nom du produit. */
+const MOUVEMENT_PRODUIT: Readonly<Record<string, string>> = { achat: 'Achat', perte: 'Perte', inventaire: 'Comptage', annulation: 'Annulation au stock' };
+
 /** Type d'événement d'un refus qui a un résumé (T10k), à la place de « Événement du journal ». */
 const TYPE_EVENEMENT: Readonly<Record<string, string>> = {
   realise: 'Étape réalisée',
@@ -95,6 +98,10 @@ const ACTION: Readonly<Record<string, string>> = {
 const ACTION_PAR_TABLE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   mouvement_stock: {
     ajout_seul: 'Le stock se corrige par une nouvelle saisie, pas en modifiant l’ancienne : saisissez l’entrée ou la sortie qui rétablit la quantité.',
+  },
+  mouvement_produit_phyto: {
+    ajout_seul: 'Annulez la saisie dans Ferme › Produits phyto › Historique, puis refaites-la.',
+    ecriture_invalide: 'Vérifiez la quantité, l’unité et la date, puis refaites la saisie dans Ferme › Produits phyto.',
   },
 };
 
@@ -178,15 +185,31 @@ function saisieLisible(s: ResumeSaisie, maintenant: Date): Pick<RefusLisible, 'c
   };
 }
 
+/** T195 : « Achat de Bouillie bordelaise », « Saisie du 28 sept. · 5 L ». */
+function mouvementProduitLisible(r: RefusSynchro, maintenant: Date): Pick<RefusLisible, 'titre' | 'details'> {
+  const { type = null, culture = null, date = null, quantite = null, unite = null } = r.saisie ?? {};
+  const nom = type !== null && Object.hasOwn(MOUVEMENT_PRODUIT, type) ? MOUVEMENT_PRODUIT[type] : undefined;
+  const produit = culture?.trim() ?? '';
+  const jour = date === null ? '' : jourDeLaSaisie(date, maintenant);
+  const combien = quantite === null || type === 'annulation' ? '' : `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 6 }).format(Math.abs(quantite))}\u00a0${unite ?? ''}`.trim();
+  const morceaux = [jour === '' ? '' : `Saisie du ${jour}`, combien].filter((m) => m !== '');
+  return {
+    titre: nom === undefined ? `Stock de produits phyto${produit === '' ? '' : ` : ${produit}`}` : `${nom} de ${produit === '' ? 'produit phyto' : produit}`,
+    ...(morceaux.length === 0 ? {} : { details: morceaux.join(' · ') }),
+  };
+}
+
 export function refusLisible(r: RefusSynchro, maintenant = new Date()): RefusLisible {
   if (r.nomTable === 'lot') return ENVOI_TROP_GROS;
+  const action = r.nomTable === 'refus_synchro' ? ACTION_ARCHIVAGE : (ACTION_PAR_TABLE[r.nomTable]?.[r.motif] ?? ACTION[r.motif] ?? ACTION_GENERALE);
+  if (r.nomTable === 'mouvement_produit_phyto') return { ...mouvementProduitLisible(r, maintenant), message: r.message, action };
   const codeType = r.nomTable === 'evenement' ? r.saisie?.type : undefined;
   const typeEvenement = typeof codeType === 'string' && Object.hasOwn(TYPE_EVENEMENT, codeType) ? TYPE_EVENEMENT[codeType] : undefined;
   const type = typeEvenement ?? TYPE_SAISIE[r.nomTable] ?? 'Saisie';
   return {
     titre: `${type} · ${OPERATION[r.operation]}`,
     message: r.message,
-    action: r.nomTable === 'refus_synchro' ? ACTION_ARCHIVAGE : (ACTION_PAR_TABLE[r.nomTable]?.[r.motif] ?? ACTION[r.motif] ?? ACTION_GENERALE),
+    action,
     ...(r.saisie === undefined ? {} : saisieLisible(r.saisie, maintenant)),
   };
 }

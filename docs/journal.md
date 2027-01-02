@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2027-01-02 — Le stock de produits de traitement (T195)
+
+- **Fait** : Ferme > Produits phyto montre le reste de chaque produit, avec « Acheter », « Compter » et l'historique. À la saisie d'un traitement, ce que tu as et qui est autorisé sur la culture vient d'abord, avec « Reste après traitement ». Chaque traitement fait baisser le stock ; annulé ou corrigé, le stock suit.
+- **Décidé** : seuls les achats, pertes et comptages s'écrivent, le reste se calcule. Un comptage garde ce que tu as compté, et le calcul en repart. Une planche sans largeur : le registre dit « surface inconnue » au lieu d'un chiffre trop petit. 20 000 suites d'achats et de traitements comparées à un second calcul, aucun écart.
+- **Bloquant** : rien dans le code. À la voix, le stock n'est pas encore dit.
+
 ## 2027-01-02 — Une surface « 1.200 » était lue 1,2 m² (T198)
 
 - **Fait** : dans un traitement, à la main ou dicté, « 1.200 » est refusé avec « Écrivez 1200 ou 1,2. ». « 1 200 » est maintenant accepté. Même chose pour l'eau d'une irrigation et la quantité d'engrais dictées.

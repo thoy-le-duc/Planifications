@@ -232,6 +232,18 @@ export const TABLES_EXPORTEES: Readonly<Record<string, DescriptionTable>> = /* @
       proposition_id: texte('proposition validée à l’origine du changement (voir proposition.csv)'),
       ...HORODATAGE,
     }),
+    mouvement_produit_phyto: table('Stock de produits de traitement : achats, pertes, comptages et annulations. Le reste se calcule en retirant les traitements du registre.', {
+      ferme_id: FERME_ID,
+      produit_phyto_id: texte('produit concerné (voir produit_phyto.csv)'),
+      date: date('jour du mouvement (AAAA-MM-JJ)'),
+      quantite: reel('quantité : positive pour un achat, négative pour une perte, quantité comptée pour un inventaire, 0 pour une annulation'),
+      unite: texte('unité de la quantité : L ou kg'),
+      motif: texte('motif : achat, perte, inventaire (le calcul repart de la quantité comptée) ou annulation'),
+      mouvement_annule_id: texte('pour une annulation, le mouvement annulé (même fichier)'),
+      numero_lot: texte('numéro de lot, facultatif'),
+      note: texte('note, facultative'),
+      cree_le: instant('date et heure de la saisie sur le téléphone (UTC)'),
+    }),
     mouvement_stock: table('Mouvements de stock : entrées et sorties de chaque article.', {
       ferme_id: FERME_ID,
       article_stock_id: texte('article concerné (voir article_stock.csv)'),

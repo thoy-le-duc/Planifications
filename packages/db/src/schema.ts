@@ -86,6 +86,8 @@ import {
   EQUIPEMENTS_ABRI,
   UNITES_FERTILISANT,
   UNITES_RECOLTE,
+  MOTIFS_MOUVEMENT_PHYTO,
+  UNITES_STOCK_PHYTO,
 } from './valeurs.ts';
 
 // ---------------------------------------------------------------------------------------------
@@ -1177,6 +1179,48 @@ export const produitPhyto = pgTable(
     ...horodatages(),
   },
   (t) => [verif('produit_phyto', 'delai_avant_recolte', sql`${t.delaiAvantRecolteJours} >= 0`)],
+);
+
+/**
+ * T195 : mouvement du stock d'un produit phyto de la ferme, en AJOUT SEUL (déclencheur) : achat (> 0),
+ * perte (< 0), inventaire (la quantité COMPTÉE, pas un écart) ou annulation (0) d'un autre mouvement,
+ * deux fois s'il le faut (deux téléphones hors ligne). Le reste se calcule (`calculerStockPhyto` du cœur) :
+ * un traitement ne s'écrit pas ici. `cree_le` est l'instant du TÉLÉPHONE, que le calcul lit : le serveur le
+ * garde tel quel. Écrit par tout membre actif (apps/api/src/sync/stock-produits.ts). Publiée.
+ */
+export const mouvementProduitPhyto = pgTable(
+  'mouvement_produit_phyto',
+  {
+    id: idDe<'MouvementProduitPhyto'>('id').primaryKey(),
+    fermeId: fermeId(),
+    produitPhytoId: idDe<'ProduitPhyto'>('produit_phyto_id')
+      .notNull()
+      .references(() => produitPhyto.id),
+    date: jour('date').notNull(),
+    quantite: numeric('quantite', { mode: 'number', precision: 12, scale: 6 }).notNull(),
+    unite: text('unite', { enum: UNITES_STOCK_PHYTO }).notNull(),
+    motif: text('motif', { enum: MOTIFS_MOUVEMENT_PHYTO }).notNull(),
+    mouvementAnnuleId: idDe<'MouvementProduitPhyto'>('mouvement_annule_id'),
+    numeroLot: text('numero_lot'),
+    note: text('note'),
+    creeLe: creeLe(),
+  },
+  (t) => [
+    verif('mouvement_produit_phyto', 'unite', parmi(t.unite, UNITES_STOCK_PHYTO)),
+    verif('mouvement_produit_phyto', 'motif', parmi(t.motif, MOTIFS_MOUVEMENT_PHYTO)),
+    verif(
+      'mouvement_produit_phyto',
+      'quantite',
+      sql`CASE ${t.motif} WHEN 'achat' THEN ${t.quantite} > 0 WHEN 'perte' THEN ${t.quantite} < 0 WHEN 'inventaire' THEN ${t.quantite} >= 0 ELSE ${t.quantite} = 0 END`,
+    ),
+    verif('mouvement_produit_phyto', 'annulation', sql`(${t.motif} = 'annulation') = (${t.mouvementAnnuleId} IS NOT NULL) AND ${t.mouvementAnnuleId} IS DISTINCT FROM ${t.id}`),
+    verif('mouvement_produit_phyto', 'numero_lot', sql`length(${t.numeroLot}) <= 100`),
+    verif('mouvement_produit_phyto', 'note', sql`length(${t.note}) <= 500`),
+    // Nommée : le nom par défaut dépasse les 63 caractères de Postgres.
+    foreignKey({ name: 'mouvement_produit_phyto_annule_fk', columns: [t.mouvementAnnuleId], foreignColumns: [t.id] }),
+    index('mouvement_produit_phyto_ferme_idx').on(t.fermeId),
+    index('mouvement_produit_phyto_produit_idx').on(t.produitPhytoId),
+  ],
 );
 
 /**

@@ -16,6 +16,8 @@ export * from './saisies/contenants.ts';
 export * from './saisies/itineraire.ts';
 // Traitements phyto (T52) : délai avant récolte, dose maximale, produits de la ferme, registre.
 export * from './phyto/index.ts';
+// Stock de produits de traitement (T195) : reste calculé, règles d'un mouvement.
+export * from './phyto/stock.ts';
 // Cahier de fertilisation (T54) : produits fertilisants, unités apportées, bilan, zone vulnérable.
 export * from './npk/index.ts';
 // Équipe et consignes par ouvrier (T60) : personnes, attributions des travaux du jour, « Mes travaux ».

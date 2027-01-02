@@ -65,20 +65,20 @@ export interface RefusSynchro {
   /**
    * T10k : résumé de la saisie refusée, calculé par le serveur (colonnes saisie_* de
    * refus_synchro). Absent quand les cinq colonnes sont nulles (serveur d'avant T10k, écriture
-   * illisible, autre table que le journal) : le refus garde alors exactement la forme d'avant.
+   * illisible, table sans résumé) : le refus garde alors exactement la forme d'avant.
    */
   readonly saisie?: ResumeSaisie;
 }
 
 /** T10k : ce qui avait été saisi, tel que le serveur l'a résumé (chaque champ peut manquer). */
 export interface ResumeSaisie {
-  /** Type d'événement : 'realise', 'recolte', 'intervention', 'irrigation', 'traitement', 'observation'. */
+  /** Type d'événement : 'realise', 'recolte', 'intervention', 'irrigation', 'traitement', 'observation' ; T195, mouvement de produit de traitement : 'achat', 'perte', 'inventaire', 'annulation'. */
   readonly type: string | null;
-  /** « Espèce » ou « Espèce Variété », de la ferme de l'événement. */
+  /** « Espèce » ou « Espèce Variété », de la ferme de l'événement ; T195 : le nom du produit de traitement. */
   readonly culture: string | null;
   /** Jour de la saisie, AAAA-MM-JJ. */
   readonly date: string | null;
-  /** Récolte : quantité et unité ('kg', 'botte', 'piece', 'barquette'). */
+  /** Récolte : quantité et unité ('kg', 'botte', 'piece', 'barquette') ; T195 : 'L' ou 'kg', négative pour une perte. */
   readonly quantite: number | null;
   readonly unite: string | null;
 }

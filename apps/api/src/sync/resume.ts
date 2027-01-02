@@ -14,13 +14,17 @@
  *   même condition ; deux espèces possibles : CULTURE_NON_RECONNUE.
  * - Une série (ou campagne) supprimée de sa propre ferme garde son nom dans le résumé : voulu,
  *   pour que le maraîcher reconnaisse la saisie refusée.
+ * - T195 : un mouvement de produit de traitement (`mouvement_produit_phyto`) est résumé aussi (motif, produit, jour,
+ *   quantité, unité) : le téléphone n'a plus la ligne refusée, rien d'autre ne permet de la nommer. Le nom du produit
+ *   suit la règle de la culture : lu en base, dans la ferme de l'écriture, si l'auteur en est membre.
  * - Quantité d'une récolte : seulement un nombre fini, positif ou nul et au plus QUANTITE_MAX_RESUME.
  */
-import { estDateValide, type DateCalendaire, type TypeEvenement, type UniteRecolte } from '@planif/core';
+import { estDateValide, MOTIFS_MOUVEMENT_PHYTO, UNITES_STOCK_PHYTO, type DateCalendaire, type MotifMouvementPhyto, type TypeEvenement, type UniteRecolte, type UniteStockPhyto } from '@planif/core';
 import { cultureDesPlanches, parPlanche, perennesDesPlanches } from '@planif/core/perenne-de-recolte';
 import { sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { estUuid } from '../auth/jetons.ts';
+import { TABLE_STOCK_PRODUITS } from './stock-produits.ts';
 
 /** Longueur au plus de la culture du résumé (unités UTF-16, comme `String.length`). */
 export const LONGUEUR_MAX_CULTURE = 80;
@@ -32,11 +36,12 @@ const UNITES: readonly UniteRecolte[] = ['kg', 'botte', 'piece', 'barquette'];
 
 /** Résumé tel qu'il s'écrit dans refus_synchro (clés du schéma Drizzle). */
 export interface ResumeSaisie {
-  readonly saisieType: TypeEvenement | null;
+  readonly saisieType: TypeEvenement | MotifMouvementPhyto | null;
+  /** T195 : le nom du produit pour un mouvement de produit de traitement. */
   readonly saisieCulture: string | null;
   readonly saisieDate: DateCalendaire | null;
   readonly saisieQuantite: number | null;
-  readonly saisieUnite: UniteRecolte | null;
+  readonly saisieUnite: UniteRecolte | UniteStockPhyto | null;
 }
 
 export const RESUME_VIDE: ResumeSaisie = { saisieType: null, saisieCulture: null, saisieDate: null, saisieQuantite: null, saisieUnite: null };
@@ -105,6 +110,37 @@ function resumeRecu(donnees: Readonly<Record<string, unknown>>): ResumeSaisie {
   };
 }
 
+/** T195 : résumé d'un mouvement de produit, sans le nom du produit (lu en base ensuite) ; une perte est négative. */
+function resumeMouvementProduit(d: Readonly<Record<string, unknown>>): ResumeSaisie {
+  const { quantite } = d;
+  return {
+    ...RESUME_VIDE,
+    saisieType: parmi(MOTIFS_MOUVEMENT_PHYTO, d.motif),
+    saisieDate: typeof d.date === 'string' && estDateValide(d.date) ? d.date : null,
+    saisieQuantite: typeof quantite === 'number' && Number.isFinite(quantite) && Math.abs(quantite) <= QUANTITE_MAX_RESUME ? quantite : null,
+    saisieUnite: parmi(UNITES_STOCK_PHYTO, d.unite),
+  };
+}
+
+/** T195 : le nom des produits, seulement dans la ferme de l'écriture et parmi `fermes`. */
+async function nommerProduits(db: Pick<NodePgDatabase, 'execute'>, ecritures: readonly EcritureAResumer[], fermes: ReadonlySet<string>, resumes: ResumeSaisie[]): Promise<ResumeSaisie[]> {
+  const vises = ecritures.map(({ table, donnees: d }) => {
+    const ferme = uuidOuNul(d?.ferme_id);
+    const produit = uuidOuNul(d?.produit_phyto_id);
+    return table !== TABLE_STOCK_PRODUITS || ferme === null || produit === null || !fermes.has(ferme) ? null : `${ferme}:${produit}`;
+  });
+  const produits = [...new Set(vises.flatMap((v) => v?.split(':')[1] ?? []))];
+  if (produits.length === 0) return resumes;
+  const { rows } = await db.execute<{ cle: string; nom: string }>(sql`
+    SELECT ferme_id::text || ':' || id::text AS cle, nom_commercial AS nom FROM produit_phyto
+    WHERE id = ANY(${sql.param(produits)}::uuid[]) AND ferme_id = ANY(${sql.param([...fermes])}::uuid[])`);
+  const noms = new Map(rows.map((l) => [l.cle, l.nom]));
+  return resumes.map((resume, i) => {
+    const nom = noms.get(vises[i] ?? '');
+    return nom === undefined ? resume : { ...resume, saisieCulture: nettoyerCulture(nom) };
+  });
+}
+
 /** Écriture refusée dont on résume la saisie. */
 export interface EcritureAResumer {
   readonly table: string;
@@ -164,17 +200,18 @@ async function nommerParPlanches(db: Pick<NodePgDatabase, 'execute'>, ecritures:
 }
 
 /**
- * Résumés des écritures `ecritures` (même ordre) : un événement seulement (les autres tables, et
+ * Résumés des écritures `ecritures` (même ordre) : un événement, ou un mouvement de produit de traitement (les autres tables, et
  * des données absentes, donnent RESUME_VIDE). `fermes` : fermes dont l'utilisateur est membre
  * accepté au moment du lot. T10v : l'appelant (upload.ts) ne laisse `ferme_id` dans les données que si
- * la ferme du refus est celle qu'elles déclarent ; sans lui, pas de culture. Une seule lecture en base pour tout le paquet.
+ * la ferme du refus est celle qu'elles déclarent ; sans lui, pas de culture. Une lecture en base par sorte pour tout le paquet.
  */
 export async function resumerSaisies(
   db: Pick<NodePgDatabase, 'execute'>,
   ecritures: readonly EcritureAResumer[],
   fermes: ReadonlySet<string>,
 ): Promise<ResumeSaisie[]> {
-  const recus = await nommerParPlanches(db, ecritures, fermes, ecritures.map((e) => (e.table === 'evenement' && e.donnees !== null ? resumeRecu(e.donnees) : RESUME_VIDE)));
+  const lus = ecritures.map((e) => (e.donnees === null ? RESUME_VIDE : e.table === 'evenement' ? resumeRecu(e.donnees) : e.table === TABLE_STOCK_PRODUITS ? resumeMouvementProduit(e.donnees) : RESUME_VIDE));
+  const recus = await nommerParPlanches(db, ecritures, fermes, await nommerProduits(db, ecritures, fermes, lus));
   const designations = ecritures.map((e): Designation | null => {
     if (e.table !== 'evenement' || e.donnees === null) return null;
     const ferme = uuidOuNul(e.donnees.ferme_id);

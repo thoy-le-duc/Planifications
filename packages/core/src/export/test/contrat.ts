@@ -354,6 +354,8 @@ export const TABLES_ATTENDUES = [
   'lieu_rangement',
   'membre',
   'modification',
+  // T195 : mouvements du stock de produits de traitement.
+  'mouvement_produit_phyto',
   'mouvement_stock',
   'occupation',
   // T61 : outils de la ferme et leur lieu de rangement.

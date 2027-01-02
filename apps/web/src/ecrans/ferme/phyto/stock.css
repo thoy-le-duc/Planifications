@@ -1,0 +1,124 @@
+/* Stock de produits phyto (T195) : jetons seulement, touches de 56 px (gants), rien ne déborde à 360 px. */
+
+.phyto-produit {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.phyto-stock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  min-width: 0;
+}
+
+.phyto-stock-reste {
+  margin: 0 4px;
+  font-family: var(--police-titre);
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.phyto-stock-reste span {
+  font-size: 18px;
+}
+
+.phyto-stock-reste .phyto-stock-compte {
+  display: inline-block;
+  font-family: var(--police-texte);
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--couleur-secondaire);
+}
+
+.phyto-stock-reste[data-manque] {
+  color: var(--couleur-conflit);
+}
+
+.phyto-stock-avis {
+  margin: 0 4px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.phyto-stock-avis summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  color: var(--couleur-conflit);
+  text-decoration: underline;
+}
+
+.phyto-stock-avis ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.phyto-stock-avis p {
+  margin: 6px 0 0;
+}
+
+.phyto-stock-gestes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.phyto-stock-gestes > button {
+  min-height: 56px;
+  padding: 0 6px;
+  font-size: 16px;
+}
+
+.phyto-stock-lue {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.phyto-stock-mouvement {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--rayon-case);
+  background: var(--couleur-fond);
+  min-width: 0;
+}
+
+.phyto-stock-annonce {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 92px;
+}
+
+.phyto-stock-annonce > p[role='status'] {
+  margin: 0 4px;
+  font-size: 18px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+/* Même largeur que « Annuler », dont il prend la place : la ligne ne se recompose pas. */
+.phyto-stock-mouvement > .parc-bouton-danger,
+.phyto-stock-annule {
+  flex: none;
+  width: 104px;
+  text-align: center;
+}
+
+.phyto-stock-annule {
+  font-weight: 700;
+  color: var(--couleur-secondaire);
+}
+
+.phyto-stock-mouvement[data-annule] strong {
+  text-decoration: line-through;
+}

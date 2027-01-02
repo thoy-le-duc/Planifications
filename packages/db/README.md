@@ -70,6 +70,7 @@ Sans `DATABASE_URL`, les tests d'intégration sont sautés en local (avec un ave
 | `migrations/0054_*.sql` | Généré par drizzle-kit (T124) : `securite.lien_acces`, liens d'invitation et de remise à zéro (empreinte du jeton seule) |
 | `migrations/0055_*.sql` | Généré par drizzle-kit (T105) : table `securite.appel_assistant` (un appel au modèle de dictée : compte, instant, nombre de jetons ; jamais la phrase) et ses deux index. Additive ; retour en arrière : `DROP TABLE securite.appel_assistant`, seuls les compteurs partent |
 | `migrations/0056_*.sql` | Généré par drizzle-kit (T125) : `securite.ferme_createur`. Seule retouche : le créateur des fermes existantes, l'auteur de la plus ancienne adhésion de gérant |
+| `migrations/0062_*.sql` | Généré par drizzle-kit (T195) : table `mouvement_produit_phyto`. Ajoutés : ses déclencheurs d'ajout seul et la publication `powersync` |
 
 Ne jamais modifier une migration déjà fusionnée : on en ajoute une nouvelle.
 
@@ -81,7 +82,7 @@ Ne jamais modifier une migration déjà fusionnée : on en ajoute une nouvelle.
 - **Unions de T01** : `text` + CHECK, avec les valeurs exactes de T01. Plus simple à faire évoluer qu'un enum Postgres, et PowerSync les réplique en texte.
 - **Clés étrangères** : aucune en cascade. Supprimer physiquement une ligne référencée échoue ; on supprime en douceur (`supprime_le`).
 - **Contraintes** : une seule cible et une seule place par occupation, longueurs et quantités positives, une récolte liée à un mouvement de stock si et seulement si le motif est `recolte`, dates dans l'ordre, etc.
-- **Ajout seul** : un déclencheur refuse `UPDATE`, `DELETE` et `TRUNCATE` sur `evenement` et `mouvement_stock` (erreur `23001`). Un événement se corrige ou s'annule par un nouvel événement qui le désigne.
+- **Ajout seul** : un déclencheur refuse `UPDATE`, `DELETE` et `TRUNCATE` sur `evenement`, `mouvement_stock` et `mouvement_produit_phyto` (erreur `23001`). Un événement se corrige ou s'annule par un nouvel événement qui le désigne.
   - **Limite** : le propriétaire des tables (et un superutilisateur) peut désactiver ces déclencheurs (`ALTER TABLE … DISABLE TRIGGER`, `session_replication_role = replica`). L'ajout seul n'est donc garanti que si l'application ne se connecte pas en propriétaire : un rôle applicatif qui n'a que `INSERT` et `SELECT` sur `evenement` et `mouvement_stock` est prévu dans un ticket suivant (voir « Comptes »).
 - **Remplacement** : une correction ou une annulation vise un événement de la même ferme (clé étrangère composée `(ferme_id, remplace_evenement_id)` → `evenement (ferme_id, id)`, erreur `23503`) et du même type (déclencheur à l'insertion, erreur `23514`).
 - **Index** : `occupation (emplacement_id, prevu_du, prevu_au)` pour la vue 2D ; `serie (ferme_id, prevu_…)` pour le semainier ; plus les clés étrangères les plus lues.

@@ -3,6 +3,7 @@
  * produit (./EcranProduitsPhyto.tsx). Le catalogue n'est chargé qu'au premier usage du champ.
  * Puis le choix de l'usage, dont dépend le délai avant récolte. Contrat : ./test/contrat.ts.
  */
+import { dateFr, mentionRetrait } from './retrait.ts';
 import { rendreLaMain } from '../../export/rendre-la-main.ts';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { indexerTrancheEphy, rechercherEphy, type CatalogueEphy, type ProduitEphy, type UsageEphy } from '@planif/core/ephy';
@@ -15,12 +16,7 @@ type Etat =
   | { readonly sorte: 'pret'; readonly catalogue: CatalogueEphy }
   | { readonly sorte: 'erreur'; readonly message: string };
 
-/** 'AAAA-MM-JJ' → 'JJ/MM/AAAA'. */
-export const dateFr = (iso: string): string => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
-
 const enFrancais = (n: number): string => String(n).replace('.', ',');
-
-export const mentionRetrait = (p: ProduitEphy): string => (p.retireLe === null ? 'retiré' : `retiré le ${dateFr(p.retireLe)}`);
 
 function detail(p: ProduitEphy): string {
   return [p.retire ? mentionRetrait(p) : null, p.amm === '' ? null : `AMM ${p.amm}`, p.substances.join(' + ') || null, p.bio ? 'bio' : null].filter((x) => x !== null).join(' · ');

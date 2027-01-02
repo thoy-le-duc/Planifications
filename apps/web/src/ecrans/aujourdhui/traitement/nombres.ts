@@ -1,4 +1,4 @@
-/** Lecture d'un nombre tapé (T196, T198) : une seule règle pour la dose, la surface, la bouillie, la cuve et les lignes dictées. */
+/** Lecture d'un nombre tapé (T196, T195, T198) : une seule règle pour la dose, la surface, la bouillie, la cuve, les lignes dictées et le stock de produits. */
 
 /** `ambigu` : les deux lectures possibles de « 1.000 » ; rien n'est alors calculé ni écrit. */
 export interface NombreLu {
