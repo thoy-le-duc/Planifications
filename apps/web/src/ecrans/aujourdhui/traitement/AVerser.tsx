@@ -5,7 +5,8 @@
  */
 import { useEffect, useId, useState, type ReactElement } from 'react';
 import { calculerAVerser, formaterQuantite, jourMois, type AVerser as Resultat, type Quantite } from '@planif/core';
-import type { Reglage, ReglagesBouillie } from './reglages-bouillie.ts';
+import { phraseAmbigue, type NombreLu } from './nombres.ts';
+import type { ReglagesBouillie } from './reglages-bouillie.ts';
 
 const GROS = { margin: 0, fontFamily: 'var(--police-titre)', fontWeight: 800, overflowWrap: 'anywhere' } as const;
 const LIGNE = { margin: 0, fontWeight: 700, fontSize: 18 } as const;
@@ -58,7 +59,7 @@ export function AVerser({ reglages, dose, surfacesM2, recoltes }: ProprietesAVer
       ? (sansChiffre ?? '')
       : [`À verser : ${r.produit === 0 ? TROP_PEU : `${formaterQuantite(r.produit, r.grandeur)} de produit`}`, r.bouillie === null ? '' : `${eau(r.bouillie)} de bouillie`, cuvesDites].filter((x) => x !== '').join(', ');
 
-  const champ = (cle: 'volume' | 'cuve', etiquette: string, lu: Reglage) => (
+  const champ = (cle: 'volume' | 'cuve', etiquette: string, lu: NombreLu) => (
     <div className="parc-champ-bloc" style={{ justifyContent: 'flex-end' }}>
       <label className="parc-etiquette" htmlFor={`${id}-${cle}`}>
         {etiquette}
@@ -66,7 +67,7 @@ export function AVerser({ reglages, dose, surfacesM2, recoltes }: ProprietesAVer
       <input id={`${id}-${cle}`} className="parc-champ" inputMode="decimal" autoComplete="off" aria-describedby={lu.ambigu === null ? undefined : `${id}-${cle}-avis`} value={textes[cle]} onChange={(e) => { changer({ ...textes, [cle]: e.target.value }); }} />
       {lu.ambigu !== null && (
         <p id={`${id}-${cle}-avis`} className="parc-erreur">
-          « {textes[cle].trim()} » est ambigu. Écrivez {lu.ambigu[0]} ou {lu.ambigu[1]}.
+          {phraseAmbigue(textes[cle], lu.ambigu)}
         </p>
       )}
     </div>

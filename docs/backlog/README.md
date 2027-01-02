@@ -350,6 +350,8 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T195](T195-stock-produits.md) | Le stock de produits de traitement — **critique** | T196 | à faire |
 | [T196](T196-dose-et-bouillie.md) | Calculer la quantité de produit et la bouillie | T188 | fait |
 | [T197](T197-tests-unitaires-repartis.md) | Les tests unitaires tiennent dans leur temps en CI | — | fait |
+| [T198](T198-nombres-avec-point.md) | Traitement : « 1.200 » n'est plus lu 1,2 | — | fait |
+| [T199](T199-nombres-partout.md) | Une seule façon de lire un nombre, dans toute l'appli | T198 | à faire |
 | [T186](T186-export-tache-longue.md) | L'export fige l'écran un instant de temps en temps | T168 | en cours |
 
 **Proposé le 2027-01-01, à confirmer par Théophane** : T183c, puis T196, T195, T148, T194, T193. T196 et T148 n'ont pas de fichier commun et peuvent aller en parallèle.

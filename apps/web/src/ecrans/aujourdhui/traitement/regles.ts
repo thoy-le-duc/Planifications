@@ -63,12 +63,4 @@ export function lireJours(texte: string): number | null {
   return n <= DAR_MAX_JOURS ? n : null;
 }
 
-/** « 2,5 » ou « 2.5 » → 2.5 ; texte vide ou illisible → null. */
-export function lireNombre(texte: string): number | null {
-  const t = texte.trim().replace(',', '.');
-  if (!/^\d+(\.\d+)?$/.test(t)) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-}
-
 export const enFrancais = (n: number): string => String(n).replace('.', ',');
