@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2027-01-02 — Une surface « 1.200 » était lue 1,2 m² (T198)
+
+- **Fait** : dans un traitement, à la main ou dicté, « 1.200 » est refusé avec « Écrivez 1200 ou 1,2. ». « 1 200 » est maintenant accepté. Même chose pour l'eau d'une irrigation et la quantité d'engrais dictées.
+- **Décidé** : on ne devine pas un nombre ambigu. « 0.125 » et « 0,75 » restent lus.
+- **Bloquant** : rien. Le même défaut reste dans d'autres champs (longueur d'une planche, irrigation à la main…) : T199. **À vérifier dans ton registre** : une surface de 1 ou 2 m² peut venir de là.
+
 ## 2027-01-02 — Travailler dans la 3D (T148)
 
 - **Fait** : toucher une planche dans la 3D montre « À faire aujourd'hui », avec « Fait » pour chaque travail, et « Récolte » et « Traitement » déjà remplis. « Annuler » s'affiche au-dessus de la ferme. Un ouvrier ouvre la 3D sur ses travaux. Un double appui avec des gants ne note plus le travail suivant, dans Aujourd'hui non plus.
