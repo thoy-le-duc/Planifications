@@ -29,7 +29,7 @@ import {
 import type { EvenementPrepare, OrdreEcriture, PorteDonnees, SaisieEvenement, VerificationEcriture } from '@planif/sync';
 import { chaineDe, DejaFait, type Lire } from '@planif/sync/fait-unique';
 import { annoncerSaisie } from './cache.ts';
-import { COLONNES_DETAIL, evenementLu, listeTextes, type Culture, type CultureRecoltee, type EvenementLu, type LigneJournal } from './calculs.ts';
+import { capitale, COLONNES_DETAIL, ETAPES_FAITES, evenementLu, listeTextes, nomCulture, type Culture, type CultureRecoltee, type EvenementLu, type LigneJournal, type TacheJour } from './calculs.ts';
 
 const nouvelId = creerGenerateurId({
   horloge: () => Date.now(),
@@ -406,4 +406,55 @@ export async function changerDate(ctx: ContexteEcriture, ev: EvenementLu, date: 
   const stock = await mouvementDuRemplacement(ctx, ev, 'correction', e.id);
   await ecrireSaisie(ctx, saisie.culture, true, [...stock.articles, e.ordre, ...stock.mouvements], encoreEnVigueur(ctx, ev));
   return e.id;
+}
+
+// ── « Fait » d'une tâche, partagé par l'écran et la 3D (T148) ────────────────────────────────
+
+/** Événement tel qu'il vient d'être écrit (pour « Annuler » sans relire la base). */
+export function evenementEcrit(id: string, culture: CultureRecoltee, date: string, detail: EvenementLu['detail']): EvenementLu {
+  return {
+    id,
+    date,
+    horodatage: new Date().toISOString(),
+    serieId: culture.cible?.sorte === 'serie' ? culture.cible.serieId : null,
+    campagneId: culture.cible?.sorte === 'campagne' ? culture.cible.campagneId : null,
+    remplaceSorte: null,
+    remplaceEvenementId: null,
+    detail,
+  };
+}
+
+/** Ce que dit le bandeau « Annuler » d'un « Fait » (étape ou travail prévu) ; null : rien à écrire. */
+export function bandeauFait(t: TacheJour): { readonly titre: string; readonly texte: string } | null {
+  const tache = t.tache;
+  if (tache.etape === 'debut_recolte') return null;
+  return { titre: `Fait · ${tache.etape === 'travail' ? capitale(tache.travail.type) : ETAPES_FAITES[tache.etape]}`, texte: nomCulture(t.culture) };
+}
+
+/** « Fait » écrit : l'événement et ce qu'en dit le bandeau. */
+export interface FaitEcrit {
+  readonly evenement: EvenementLu;
+  readonly titre: string;
+  readonly texte: string;
+}
+
+/**
+ * Écrit le « Fait » de la tâche `t` (étape ou travail prévu, T22) ; null : une récolte ne se marque
+ * pas faite. Lève DejaFait (T13h). Le contexte n'est pris qu'au moment d'écrire.
+ */
+export async function ecrireFaitDeTache(contexte: () => ContexteEcriture, t: TacheJour): Promise<FaitEcrit | null> {
+  const tache = t.tache;
+  const bandeau = bandeauFait(t);
+  if (tache.etape === 'debut_recolte' || bandeau === null) return null;
+  const ctx = contexte();
+  if (tache.etape === 'travail') {
+    const travail = tache.travail;
+    const id = await marquerTravailFait(ctx, t.culture, travail, tache.datePrevue);
+    const detail = { type: 'intervention' as const, categorie: travail.categorie, libelle: travail.type };
+    return { evenement: evenementEcrit(id, t.culture, ctx.aujourdhui, detail), ...bandeau };
+  }
+  const etape = tache.etape;
+  const id = await marquerFait(ctx, t.culture, etape);
+  const detail = { type: 'realise' as const, etape: etape satisfies EtapeRealisee, quantiteReelle: null };
+  return { evenement: evenementEcrit(id, t.culture, ctx.aujourdhui, detail), ...bandeau };
 }
