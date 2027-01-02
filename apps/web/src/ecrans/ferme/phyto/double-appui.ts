@@ -4,9 +4,8 @@
  * Le clavier et les lecteurs d'écran (`detail` à 0) ne sont pas concernés.
  */
 import type { MouseEvent as AppuiReact } from 'react';
+import { DELAI_FAITE_MS as DELAI_MS } from '../../aujourdhui/faites.ts';
 
-/** Plus long qu'un double appui, assez court pour enchaîner (même durée que T148). */
-const DELAI_MS = 700;
 /** Le doigt ne retombe pas au pixel près ; en dessous de l'écart entre deux lignes de l'historique. */
 const RAYON_PX = 40;
 
@@ -47,7 +46,7 @@ export function noterAppui(e: AppuiReact): void {
   garderLaPlace();
 }
 
-/** Repart pour `DELAI_MS` : à appeler quand l'écran change après coup (écriture finie). */
+/** Repart pour la même durée : à appeler quand l'écran change après coup (écriture finie). */
 export function garderLaPlace(): void {
   if (dernier === null) return;
   gardes = [...gardes, { ...dernier, jusqua: performance.now() + DELAI_MS }];

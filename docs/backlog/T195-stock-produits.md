@@ -53,7 +53,7 @@
 
 - Double appui (gants), dans tout « Produits phyto » : pendant 700 ms, un appui au même endroit (40 px) que le précédent est ignoré ; un appui ailleurs compte toujours.
 - L'historique ouvert ne bouge pas : la ligne annulée reste à sa place, barrée ; une saisie reçue pendant ce temps est dite, et visible à la réouverture.
-- Dose et surface d'un traitement : « 1.200 » est refusé, comme dans le stock ; « 0.125 » et « 1 200 » sont lus.
+- Dose et surface d'un traitement : « 1.200 » est refusé, comme dans le stock ; livré à part (T198).
 - Un comptage du même jour reçu pendant une saisie est jugé à l'heure de la saisie : plus de « déjà compris » à tort.
 
 ## Critères d'acceptation
