@@ -28,6 +28,9 @@
  *   (quantité 0, mouvement_annule_id, même unité) ; les deux restent. Pas de bouton sur une
  *   annulation ni sur un mouvement déjà annulé. Jamais UPDATE ni DELETE.
  *   Après l'annulation : focus sur la ligne, [data-testid="annonce-annulation"] dit le nouveau reste.
+ *   Tant que l'historique est ouvert, ses lignes ne bougent pas : la ligne annulée reste à sa place, barrée, et porte à la
+ *   place du bouton l'« annulé » de son annulation ([data-mouvement] de celle-ci) ; les lignes neuves se voient à la réouverture.
+ * - Un appui au même endroit dans les 700 ms qui suivent un geste est ignoré (double appui) ; ailleurs, il compte.
  *   « Perdu, périmé » : même dialogue, écrit une 'perte' (quantité négative).
  * - Archiver un produit qui a du stock : dit, puis « Archiver quand même » ; [data-testid="archives-en-stock"] les liste.
  * - L'unité du premier mouvement est imposée : l'autre unité n'est jamais écrite.

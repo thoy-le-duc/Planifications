@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { CLE_SESSION } from '../src/connexion/session.ts';
 import { fermeDuJour, SERIE } from '../src/ecrans/aujourdhui/test/ferme-du-jour.ts';
 import { UTILISATEUR_GRANDE } from '../src/ecrans/aujourdhui/test/grande-ferme.ts';
@@ -111,6 +111,89 @@ test('hors ligne, à 360 px, en sombre : suivre, acheter, traiter, compter, annu
   await expect(historique.getByTestId('annonce-annulation')).toContainText('Reste 4,52 L');
   await expect(historique.locator('[data-mouvement]:focus')).toContainText('annulé');
   await expect(reste).toHaveText(/Reste 4,52 L/);
+});
+
+/** Deux appuis du doigt, le second un peu à côté (gants), `ecart` ms après. */
+async function doubleAppui(page: Page, cible: Locator, ecart: number): Promise<void> {
+  await cible.scrollIntoViewIfNeeded();
+  const b = await cible.boundingBox();
+  if (b === null) throw new Error('bouton invisible');
+  const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+  const debut = Date.now();
+  await page.touchscreen.tap(x, y);
+  await page.waitForTimeout(Math.max(0, ecart - (Date.now() - debut)));
+  await page.touchscreen.tap(x + 6, y + 10);
+}
+
+test('double appui, à 130 et 250 ms : un seul achat annulé, rien d’ouvert, rien d’archivé', async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 360, height: 740 });
+  const date = jourLocal(new Date());
+  await preparer(page, context, `jeu=aujourdhui&date=${date}&phyto=1`, fermeDuJour(date).utilisateurId);
+  await onglet(page, 'Ferme').click();
+  await page.getByRole('button', { name: /Produits phyto/ }).click();
+  await page.getByRole('button', { name: 'Suivre mon stock' }).tap();
+  for (const [k, ecart] of [130, 250].entries()) {
+    const produit = page.locator(`[data-testid="produit-phyto"][data-produit="${produitDuJeu(k)}"]`);
+    const dialogues = page.getByRole('dialog');
+    for (const litres of ['1', '3', '2', '5']) {
+      await page.waitForTimeout(800);
+      await produit.getByRole('button', { name: /^Acheter/ }).tap();
+      const achat = page.getByRole('dialog', { name: /^Acheter/ });
+      await achat.getByLabel('Quantité').fill(litres);
+      await achat.getByLabel('Unité').selectOption('L');
+      await doubleAppui(page, achat.getByRole('button', { name: 'Enregistrer' }), ecart);
+      await page.waitForTimeout(500);
+      await expect(dialogues, `après « Enregistrer », ${String(ecart)} ms`).toHaveCount(1);
+    }
+    await expect(produit.getByTestId('stock-produit')).toHaveText(/Reste 11 L/);
+
+    await page.waitForTimeout(800);
+    await doubleAppui(page, produit.getByRole('button', { name: /^Historique/ }), ecart);
+    const historique = page.getByRole('dialog', { name: /^Historique/ });
+    const lignes = historique.locator('li[data-testid="mouvement-produit"]');
+    await page.waitForTimeout(800);
+    const places = () => lignes.evaluateAll((l) => l.map((e) => [e.querySelector('strong')?.textContent, Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().height)]));
+    await lignes.nth(1).scrollIntoViewIfNeeded();
+    const avant = await places();
+    expect(avant.map(([t]) => t)).toEqual(['Achat 5 L', 'Achat 2 L', 'Achat 3 L', 'Achat 1 L']);
+    const annulees = historique.locator('li[data-annule="oui"] strong');
+    const annuler = (litres: string) => historique.getByRole('button', { name: new RegExp(`^Annuler achat .* ${litres} L$`) });
+    await doubleAppui(page, annuler('5'), ecart);
+    await doubleAppui(page, annuler('2'), ecart);
+    await page.waitForTimeout(800);
+    await expect(annulees).toHaveText(['Achat 5 L', 'Achat 2 L']);
+    await expect(produit.getByTestId('stock-produit')).toHaveText(/Reste 4 L/);
+    await expect(historique.getByTestId('annonce-annulation')).toContainText('Reste 4 L');
+    expect(await places()).toEqual(avant);
+    await jugerEcran(page);
+
+    // Voulus : deux mouvements différents, aussi vite que le doigt va.
+    await annuler('3').tap();
+    await annuler('1').tap();
+    await expect(annulees).toHaveCount(4);
+    expect(await places()).toEqual(avant);
+    await page.waitForTimeout(800);
+    await historique.getByRole('button', { name: 'Fermer' }).tap();
+
+    // « Archiver » : le second appui ne confirme pas.
+    await page.waitForTimeout(800);
+    await produit.getByRole('button', { name: /^Acheter/ }).tap();
+    await page.getByRole('dialog', { name: /^Acheter/ }).getByLabel('Quantité').fill('5');
+    await page.getByRole('dialog', { name: /^Acheter/ }).getByLabel('Unité').selectOption('L');
+    await page.getByRole('dialog', { name: /^Acheter/ }).getByRole('button', { name: 'Enregistrer' }).tap();
+    await expect(produit.getByTestId('stock-produit')).toHaveText(/Reste 5 L/);
+    await page.waitForTimeout(800);
+    await produit.getByRole('button', { name: /^Modifier/ }).tap();
+    const fiche = page.getByRole('dialog', { name: 'Modifier le produit' });
+    await page.waitForTimeout(800);
+    await doubleAppui(page, fiche.getByRole('button', { name: 'Archiver le produit' }), ecart);
+    await page.waitForTimeout(800);
+    await expect(fiche.getByRole('button', { name: 'Archiver quand même' })).toBeVisible();
+    await fiche.getByRole('button', { name: 'Fermer' }).tap();
+    await expect(dialogues).toHaveCount(1);
+    await expect(produit).toBeVisible();
+  }
 });
 
 /** Du tap sur « Produits phyto » à la liste entière, puis au reste de chaque produit suivi, CPU ×4. */
