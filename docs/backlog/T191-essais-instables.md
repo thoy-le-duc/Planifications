@@ -11,6 +11,8 @@
 | `vue-3d-soleil` (tâche longue) | 51 à 65 ms | 50 | machine de la boucle, `main` compris ; vert en CI |
 | `import` (tâche longue) | 335 ms | 75 | run 52771358156, 2e passage (#405) |
 | `plan-performances` (défilement) | 2 manches fautives sur 2 | 1 | même run |
+| `plan-performances` (défilement), de nouveau | 2 manches fautives sur 3, vert à la relance | 1 | run 53226229521 (#420), 2 janvier |
+| liste « Produit » d'un traitement, grande ferme (T195) | 332 à 401 ms sur la machine de la boucle ; verte en CI | 300 ms | marge mince |
 | `vue-3d-arrivee`, « pendant la lecture » | 0 véhicule, lu trop tôt | — | machine de la boucle |
 
 `vue-3d-deroule` d'abord : deux rouges le même soir, à 7 % de la borne.

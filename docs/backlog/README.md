@@ -347,7 +347,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T192](T192-csv-surface-journaux-ci.md) | Registre : surface inconnue vide dans le CSV ; les journaux de la CI se lisent de nouveau | T188 | fait |
 | [T193](T193-dicter-la-journee.md) | Dicter la journée de l'équipe — **critique** | T183c, T60 | à faire |
 | [T194](T194-paniers-3d.md) | Dans la 3D, des paniers et des outils disent quoi faire | T148 | à faire |
-| [T195](T195-stock-produits.md) | Le stock de produits de traitement — **critique** | T196 | à faire |
+| [T195](T195-stock-produits.md) | Le stock de produits de traitement — **critique** | T196 | fait |
 | [T196](T196-dose-et-bouillie.md) | Calculer la quantité de produit et la bouillie | T188 | fait |
 | [T197](T197-tests-unitaires-repartis.md) | Les tests unitaires tiennent dans leur temps en CI | — | fait |
 | [T198](T198-nombres-avec-point.md) | Traitement : « 1.200 » n'est plus lu 1,2 | — | fait |
