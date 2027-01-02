@@ -3,10 +3,11 @@
  * l'historique avec « Annuler » et « Perdu, périmé », et les traitements que le calcul n'a pas pu compter, avec la raison. Rien
  * tant que la ferme n'a pas touché « Suivre mon stock ». Contrat : ./test/contrat-stock.ts.
  */
-import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { consommationPhyto, dejaDansLeStock, formaterStockPhyto, traitementsPourStock, type LigneLocaleRegistre, type RaisonNonCompte, type StockProduit, type UniteStockPhyto } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
 import type { ContextePhyto } from './donnees.ts';
+import { garderLaPlace } from './double-appui.ts';
 import { Saisie } from './Feuille.tsx';
 import { lireNombreSansDoute, phraseAmbigue } from '../../aujourdhui/traitement/nombres.ts';
 import { dateCourte, dateFr } from './retrait.ts';
@@ -170,13 +171,13 @@ export function SaisieStock({ ctx, produit, aujourdhui, stock, mouvements, geste
   const [lot, setLot] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
-  const [ouvertA] = useState(() => ctx.maintenant().getTime());
   const { motif, titre, etiquette, manque } = GESTES[geste];
   const achat = geste === 'acheter';
   const lu = lireNombreSansDoute(quantite);
   const unites = CHOIX_UNITES.filter((u) => stock === undefined || UNITES[u].stock === stock.unite);
   const comptage = comptageDe(stock, mouvements);
-  const dejaCompris = stock !== undefined && comptage !== undefined && date !== '' && date <= aujourdhui && dejaDansLeStock(stock, date, ouvertA);
+  // L'heure de maintenant, celle qui s'écrira : un comptage fait et reçu pendant la saisie est déjà passé.
+  const dejaCompris = stock !== undefined && comptage !== undefined && date !== '' && date <= aujourdhui && dejaDansLeStock(stock, date, ctx.maintenant().getTime());
 
   function enregistrer(): void {
     const { valeur } = lu;
@@ -196,7 +197,10 @@ export function SaisieStock({ ctx, produit, aujourdhui, stock, mouvements, geste
     }
     setOccupe(true);
     const ecrite = enUniteDuStock(valeur, choisie);
-    ecrireMouvement(ctx, { produitPhytoId: produit.id, motif, quantite: geste === 'perdre' ? -ecrite : ecrite, unite: UNITES[choisie].stock, date, numeroLot: achat ? lot : null, mouvementAnnuleId: null }).then(surFermer, (e: unknown) => {
+    ecrireMouvement(ctx, { produitPhytoId: produit.id, motif, quantite: geste === 'perdre' ? -ecrite : ecrite, unite: UNITES[choisie].stock, date, numeroLot: achat ? lot : null, mouvementAnnuleId: null }).then(() => {
+      garderLaPlace();
+      surFermer();
+    }, (e: unknown) => {
       console.error('Mouvement de stock non enregistré', e);
       setMessage(messageEchec(e));
       setOccupe(false);
@@ -277,10 +281,14 @@ export function SaisieStock({ ctx, produit, aujourdhui, stock, mouvements, geste
 const MOTIFS: Readonly<Record<MouvementAffiche['motif'], string>> = { achat: 'Achat', perte: 'Perte', inventaire: 'Compté', annulation: 'Annulation' };
 const micro = (m: MouvementAffiche): number => Math.round(m.quantite * 1_000_000) * (m.unite === 'L' ? 1 : 1_000);
 
-/** L'historique d'un produit, du plus récent au plus ancien ; « Annuler » en un tap, rien ne s'efface. */
+/**
+ * L'historique d'un produit, du plus récent au plus ancien ; « Annuler » en un tap, rien ne s'efface. Ouvert, rien n'y bouge :
+ * sinon le doigt tomberait sur le mouvement voisin. Une ligne annulée reste à sa place, barrée, et son annulation tient
+ * à la place du bouton ; les lignes neuves se voient à la réouverture.
+ */
 export function HistoriqueStock({ ctx, produit, aujourdhui, mouvements, stock, enCalcul, surPerdre, surFermer }: ProprietesDialogue & { readonly mouvements: readonly MouvementAffiche[]; readonly stock: StockProduit | undefined; /** Le reste se recalcule : rien n'est annoncé. */ readonly enCalcul: boolean; readonly surPerdre: () => void }): ReactElement {
   const [message, setMessage] = useState<string | null>(null);
-  const [enCours, setEnCours] = useState<string | null>(null);
+  const [enCours, setEnCours] = useState<ReadonlySet<string>>(new Set());
   const [annulee, setAnnulee] = useState<MouvementAffiche | null>(null);
   const liste = useRef<HTMLUListElement>(null);
   const comptage = comptageDe(stock, mouvements);
@@ -289,45 +297,59 @@ export function HistoriqueStock({ ctx, produit, aujourdhui, mouvements, stock, e
     [mouvements, produit.id],
   );
   const parId = new Map(siens.map((m) => [m.id, m]));
-  const annules = new Set(siens.map((m) => m.mouvementAnnuleId));
+  const annulations = new Map(siens.flatMap((m) => (m.mouvementAnnuleId === null ? [] : [[m.mouvementAnnuleId, m.id] as const])));
+  const [ouverts] = useState<ReadonlySet<string>>(() => new Set(siens.map((m) => m.id)));
+  const recues = siens.filter((m) => !ouverts.has(m.id) && (m.mouvementAnnuleId === null || !ouverts.has(m.mouvementAnnuleId))).length;
   const horsUnite = new Set(stock?.mouvementsNonComptes);
   function annuler(m: MouvementAffiche): void {
-    setEnCours(m.id);
+    setEnCours((avant) => new Set([...avant, m.id]));
+    const finir = () => { setEnCours((avant) => new Set([...avant].filter((x) => x !== m.id))); };
     setMessage(null);
     annulerMouvement(ctx, m, aujourdhui).then(
       () => {
-        setEnCours(null);
+        finir();
         setAnnulee(m);
       },
       (e: unknown) => {
         console.error('Mouvement de stock non annulé', e);
-        setEnCours(null);
+        finir();
         setMessage(messageEchec(e));
       },
     );
   }
-  const annuleeVue = annulee !== null && annules.has(annulee.id) ? annulee : null;
-  // Le bouton touché a disparu : le focus reste sur sa ligne.
+  const annuleeVue = annulee !== null && annulations.has(annulee.id) ? annulee : null;
+  // Le texte d'une ligne peut raccourcir (« avant le comptage ») : elle garde sa hauteur.
+  useLayoutEffect(() => {
+    const lignes = [...(liste.current?.querySelectorAll('li') ?? [])].map((li) => [li, li.offsetHeight] as const);
+    for (const [li, hauteur] of lignes) li.style.minHeight = `${String(hauteur)}px`;
+  }, []);
+  // Le bouton touché a disparu : le focus reste sur sa ligne, sans faire défiler.
   useEffect(() => {
-    if (annuleeVue !== null) liste.current?.querySelector<HTMLElement>(`[data-mouvement="${annuleeVue.id}"]`)?.focus();
+    if (annuleeVue !== null) liste.current?.querySelector<HTMLElement>(`[data-mouvement="${annuleeVue.id}"]`)?.focus({ preventScroll: true });
   }, [annuleeVue]);
   const nomDe = (m: MouvementAffiche): string => `${MOTIFS[m.motif]} du ${dateFr(m.date)}`;
 
   return (
     <Saisie titre={`Historique ${produit.nomCommercial}`} surFermer={surFermer}>
-      {message !== null && (
-        <p role="alert" className="parc-erreur">
-          {message}
+      {/* Hauteur réservée : ce qui s'y dit ne pousse pas la liste. */}
+      <div className="phyto-stock-annonce">
+        {message !== null && (
+          <p role="alert" className="parc-erreur">
+            {message}
+          </p>
+        )}
+        <p role="status" data-testid="annonce-annulation">
+          {message === null && annuleeVue !== null && !enCalcul && `${nomDe(annuleeVue)} : annulé. ${stock === undefined ? 'Plus de stock suivi pour ce produit.' : `Reste ${formaterStockPhyto(stock.reste, stock.unite)}.`}`}
         </p>
-      )}
-      <p role="status" data-testid="annonce-annulation" className="phyto-stock-lue">
-        {annuleeVue !== null && !enCalcul && `${nomDe(annuleeVue)} : annulé. ${stock === undefined ? 'Plus de stock suivi pour ce produit.' : `Reste ${formaterStockPhyto(stock.reste, stock.unite)}.`}`}
-      </p>
+        <div role="status">{message === null && recues > 0 && <p className="parc-aide">{recues > 1 ? `${String(recues)} saisies reçues depuis : rouvrez l’historique pour les voir.` : '1 saisie reçue depuis : rouvrez l’historique pour la voir.'}</p>}</div>
+        {message === null && annuleeVue === null && recues === 0 && <p className="parc-aide">Les traitements se retirent tout seuls du stock : ils sont au registre phyto.</p>}
+      </div>
       <ul className="parc-liste" ref={liste}>
-        {siens.map((m) => {
+        {siens.filter((m) => ouverts.has(m.id)).map((m) => {
           const cible = m.mouvementAnnuleId === null ? undefined : parId.get(m.mouvementAnnuleId);
-          const annule = annules.has(m.id);
-          const details = [m.numeroLot === null ? null : `lot ${m.numeroLot}`, annule ? 'annulé' : null, !annule && horsUnite.has(m.id) ? 'non compté : pas dans l’unité du stock' : null, comptage !== undefined && !annule && m.motif !== 'annulation' && !horsUnite.has(m.id) && avantComptage(m, comptage) ? 'avant le comptage' : null].filter((x) => x !== null).join(' · ');
+          const annulation = annulations.get(m.id);
+          const annule = annulation !== undefined;
+          const details = [m.numeroLot === null ? null : `lot ${m.numeroLot}`, annule && ouverts.has(annulation) ? 'annulé' : null, !annule && horsUnite.has(m.id) ? 'non compté : pas dans l’unité du stock' : null, comptage !== undefined && !annule && m.motif !== 'annulation' && !horsUnite.has(m.id) && avantComptage(m, comptage) ? 'avant le comptage' : null].filter((x) => x !== null).join(' · ');
           return (
             <li key={m.id} data-testid="mouvement-produit" data-mouvement={m.id} tabIndex={-1} className="phyto-stock-mouvement" data-annule={annule ? 'oui' : undefined}>
               <span className="parc-ligne-textes">
@@ -339,15 +361,19 @@ export function HistoriqueStock({ ctx, produit, aujourdhui, mouvements, stock, e
                 </span>
               </span>
               {m.motif !== 'annulation' && !annule && (
-                <button type="button" className="parc-bouton-danger" aria-label={`Annuler ${nomDe(m).toLowerCase()}, ${formaterStockPhyto(micro(m), m.unite)}`} disabled={enCours !== null} onClick={() => { annuler(m); }}>
+                <button type="button" className="parc-bouton-danger" aria-label={`Annuler ${nomDe(m).toLowerCase()}, ${formaterStockPhyto(micro(m), m.unite)}`} disabled={enCours.has(m.id)} onClick={() => { annuler(m); }}>
                   Annuler
                 </button>
+              )}
+              {annule && !ouverts.has(annulation) && (
+                <span data-testid="mouvement-produit" data-mouvement={annulation} className="phyto-stock-annule">
+                  annulé
+                </span>
               )}
             </li>
           );
         })}
       </ul>
-      <p className="parc-aide">Les traitements se retirent tout seuls du stock : ils sont au registre phyto.</p>
       <div className="parc-actions">
         <button type="button" className="parc-bouton-secondaire" aria-label={`Perdu, périmé : ${produit.nomCommercial}`} onClick={surPerdre}>
           Perdu, périmé

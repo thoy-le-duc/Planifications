@@ -92,6 +92,33 @@
   min-width: 0;
 }
 
+.phyto-stock-annonce {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 92px;
+}
+
+.phyto-stock-annonce > p[role='status'] {
+  margin: 0 4px;
+  font-size: 18px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+/* Même largeur que « Annuler », dont il prend la place : la ligne ne se recompose pas. */
+.phyto-stock-mouvement > .parc-bouton-danger,
+.phyto-stock-annule {
+  flex: none;
+  width: 104px;
+  text-align: center;
+}
+
+.phyto-stock-annule {
+  font-weight: 700;
+  color: var(--couleur-secondaire);
+}
+
 .phyto-stock-mouvement[data-annule] strong {
   text-decoration: line-through;
 }

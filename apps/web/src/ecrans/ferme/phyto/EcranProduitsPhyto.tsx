@@ -9,6 +9,7 @@ import { useEffect, useId, useState, type ReactElement } from 'react';
 import '../../parcellaire/parcellaire.css';
 import { archiverProduit, creerProduit, modifierProduit, ProduitRefuse, retablirProduit, SQL_PRODUITS_FERME, type ContextePhyto, type LigneProduit, type ValeursProduit } from './donnees.ts';
 import type { ProprietesEcranPhyto } from './test/contrat.ts';
+import { garderLaPlace, noterAppui } from './double-appui.ts';
 import { Feuille, Saisie } from './Feuille.tsx';
 import { catalogueDejaCharge, mentionRetrait, produitRetire } from './retrait.ts';
 import { HistoriqueStock, SaisieStock, StockDuProduit, useStock, type GesteStock } from './Stock.tsx';
@@ -143,6 +144,7 @@ function Formulaire({ ctx, produit, nomDicte = '', resteEnStock = null, chargerC
     setOccupe(true);
     try {
       await action();
+      garderLaPlace();
       surFermer();
     } catch (e) {
       console.error('Produit phyto non enregistré', e);
@@ -297,7 +299,7 @@ export function EcranProduitsPhyto({ porte, fermeId, surFermer, aujourdhui = jou
   const archivesEnStock = stock.stocks === null ? [] : archives.flatMap((p) => { const reste = resteDe(p); return reste === null ? [] : [{ id: p.id, texte: `${p.nomCommercial} : ${reste}` }]; });
 
   return (
-    <Feuille titre="Produits phyto" surtitre="Traitements phyto" surFermer={surFermer}>
+    <Feuille titre="Produits phyto" surtitre="Traitements phyto" surFermer={surFermer} surAppui={noterAppui}>
       <section className="parc-section" aria-label="Produits de la ferme">
         <p className="parc-aide">Les produits que vous utilisez, avec leur délai avant récolte : il est repris à chaque traitement.</p>
         <button
@@ -391,7 +393,7 @@ export function EcranProduitsPhyto({ porte, fermeId, surFermer, aujourdhui = jou
                   className="parc-bouton-secondaire"
                   onClick={() => {
                     setErreur(null);
-                    retablirProduit(ctx, p.id).catch((e: unknown) => {
+                    retablirProduit(ctx, p.id).then(garderLaPlace, (e: unknown) => {
                       console.error('Produit non rétabli', e);
                       setErreur(messageEchec(e));
                     });
