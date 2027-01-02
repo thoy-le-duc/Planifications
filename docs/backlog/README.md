@@ -298,7 +298,7 @@ Ce tableau est la **source de vérité** des statuts (à tenir à jour à chaque
 | [T160](T160-feuille-reste-ouverte.md) | Planches : la fiche ouverte ne se referme plus toute seule | T11h | fait |
 | [T145](T145-suggerer-pour-le-reste.md) | « Il reste 25 m » : que mettre dedans ? | T144 | à faire |
 | [T147](T147-hangars-sechoirs.md) | Hangars et séchoirs qui ressemblent aux vrais — **critique** | T128 | à préciser (photos, Q68) |
-| [T148](T148-travailler-dans-la-3d.md) | Travailler dans la 3D : fait, récolte, traitement | T119, T131 | à faire |
+| [T148](T148-travailler-dans-la-3d.md) | Travailler dans la 3D : fait, récolte, traitement | T119, T131 | fait |
 | [T149](T149-commence-fini.md) | « Je commence », « J'ai fini » : le temps par travail — **critique** | T148 | à faire |
 | [T150](T150-ou-est-l-equipe.md) | Où est l'équipe, sur la 3D — **critique** | T149 | à faire |
 | [T151](T151-objectifs-de-production.md) | « Je veux produire ça » : l'appli propose le plan de culture — **critique** | T142, T144, T145, T166, T168, T169 | à faire (à découper) |

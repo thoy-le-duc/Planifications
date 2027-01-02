@@ -63,7 +63,7 @@ import type { BaseLocale } from '@planif/sync';
 import { remplirJeuT07, type JeuT07 } from '../../../../packages/sync/src/test/jeu-t07.ts';
 import { placerJeuT07 } from '../../../../packages/sync/src/test/placement-t07.ts';
 import { ajouterJours, type DateCalendaire } from '@planif/core';
-import { ecrireFermeDuJour, EMPLACEMENT, fermeDuJour, SERIE } from '../ecrans/aujourdhui/test/ferme-du-jour.ts';
+import { cleTravail, ecrireFermeDuJour, EMPLACEMENT, fermeDuJour, SERIE } from '../ecrans/aujourdhui/test/ferme-du-jour.ts';
 import { ajouterStock } from '../ecrans/ferme/phyto/test/jeu-stock.ts';
 import { ecrireGrandeFerme, grandeFerme } from '../ecrans/aujourdhui/test/grande-ferme.ts';
 import { ecrireFermeItineraires, fermeItineraires } from '../ecrans/itineraires/test/ferme-itineraires.ts';
@@ -133,17 +133,55 @@ async function amorcerT07Place(): Promise<Amorcage> {
   return { utilisateurId: jeu.utilisateurId, fermeId: jeu.principale.fermeId, lignes };
 }
 
+/** T148 : les planches de chaque zone placées côte à côte : une planche seulement rangée n'a pas de pastille (T91). */
+async function placerLesPlanches(base: BaseLocale, fermeId: string): Promise<void> {
+  const planches = await base.getAll<{ id: string; zone_id: string }>('SELECT id, zone_id FROM emplacement WHERE ferme_id = ? ORDER BY zone_id, code', [fermeId]);
+  await base.writeTransaction(async (tx) => {
+    const rang = new Map<string, number>();
+    for (const p of planches) {
+      const i = rang.get(p.zone_id) ?? 0;
+      rang.set(p.zone_id, i + 1);
+      await tx.execute('UPDATE emplacement SET placement_x_m = 0, placement_y_m = ?, orientation_deg = 90 WHERE id = ?', [3 - 1.8 * i, p.id]);
+    }
+  });
+}
+
+/**
+ * T148 (e2e/vue-3d-travailler.e2e.ts) : l'utilisateur de la ferme du jour devient ouvrier (« Moi »),
+ * la grelinette est attribuée à un collègue, et un produit phyto existe.
+ */
+async function faireEquipier(base: BaseLocale, date: string, utilisateurId: string, fermeId: string): Promise<void> {
+  const C = `${date}T06:00:00.000Z`;
+  const id = (n: number) => `0192f0c1-1480-7000-8000-0000000000${String(n)}`;
+  const membres = await base.getAll<{ id: string }>('SELECT id FROM membre WHERE utilisateur_id = ? AND ferme_id = ?', [utilisateurId, fermeId]);
+  await base.writeTransaction(async (tx) => {
+    await tx.execute("UPDATE membre SET role = 'equipier' WHERE utilisateur_id = ? AND ferme_id = ?", [utilisateurId, fermeId]);
+    const personne = 'INSERT INTO personne (id, ferme_id, prenom, membre_id, cree_le, modifie_le) VALUES (?, ?, ?, ?, ?, ?)';
+    await tx.execute(personne, [id(11), fermeId, 'Moi', membres[0]?.id ?? null, C, C]);
+    await tx.execute(personne, [id(12), fermeId, 'Paul', null, C, C]);
+    await tx.execute('INSERT INTO attribution (id, ferme_id, personne_id, cle_tache, cree_le, modifie_le) VALUES (?, ?, ?, ?, ?, ?)', [id(21), fermeId, id(12), cleTravail(SERIE.batavia, 0, ajouterJours(date as DateCalendaire, -12)), C, C]);
+    await tx.execute(
+      'INSERT INTO produit_phyto (id, ferme_id, nom_commercial, substance_active, delai_avant_recolte_jours, utilisable_en_bio, cree_le, modifie_le) VALUES (?, ?, ?, ?, 5, 0, ?, ?)',
+      [id(31), fermeId, 'Soufre test', 'soufre', C, C],
+    );
+  });
+}
+
 /**
  * T13 : la ferme du jour, datée relativement à `date` ('AAAA-MM-JJ'). T22 : `travaux`, la même
  * ferme avec des travaux prévus dans les itinéraires et les séries (?jeu=aujourdhui-travaux).
  */
-async function amorcerAujourdhui(date: string, travaux: boolean, placer = false, tardive = false): Promise<Amorcage> {
+async function amorcerAujourdhui(date: string, travaux: boolean, placer = false, tardive = false, equipier = false): Promise<Amorcage> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`date invalide : « ${date} » (AAAA-MM-JJ attendu)`);
   const options = { travaux };
   const ferme = fermeDuJour(date, options);
   await remplirBase(ferme.utilisateurId, ferme.fermeId, async (base) => {
     await ecrireFermeDuJour(base, date, options);
     if (placer) await donnerUnContourAuxZones(base, ferme.fermeId);
+    if (equipier) {
+      await faireEquipier(base, date, ferme.utilisateurId, ferme.fermeId);
+      await placerLesPlanches(base, ferme.fermeId);
+    }
     if (tardive) {
       await base.writeTransaction(async (tx) => {
         const j = (n: number) => ajouterJours(date as DateCalendaire, n);
@@ -284,7 +322,8 @@ function amorcer(): Promise<Amorcage> {
   if (jeu === null) return amorcerT07();
   if (jeu === 't07-place') return amorcerT07Place();
   if (jeu === 'aujourdhui') return amorcerAujourdhui(parametres.get('date') ?? '', false, parametres.get('place') === '1', parametres.get('tardive') === '1').then((a) => avecPhyto(parametres, a));
-  if (jeu === 'aujourdhui-travaux') return amorcerAujourdhui(parametres.get('date') ?? '', true);
+  // T148 : `place=1` (zones placées, pour la 3D), `role=equipier`.
+  if (jeu === 'aujourdhui-travaux') return amorcerAujourdhui(parametres.get('date') ?? '', true, parametres.get('place') === '1', false, parametres.get('role') === 'equipier');
   if (jeu === 'aujourdhui-grande-ferme') return amorcerGrandeFerme(parametres.get('date') ?? '').then((a) => avecPhyto(parametres, a));
   if (jeu === 'serie') return amorcerSerie(parametres.get('grande') === '1');
   if (jeu === 'asperges') return amorcerAsperges();

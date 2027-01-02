@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * T195, contre-relecture — dose et surface d'un traitement : « 1.200 » peut valoir 1200 ou 1,2. Refusé avec les deux
- * écritures, comme la bouillie et le stock ; « 0.125 » et « 1 200 » n'ont qu'une lecture.
+ * T198 — dose et surface d'un traitement : « 1.200 » peut valoir 1200 ou 1,2. Refusé avec les deux
+ * écritures, comme la bouillie ; « 0.125 » et « 1 200 » n'ont qu'une lecture.
  */
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';

@@ -15,4 +15,4 @@
 
 ## Critères d'acceptation
 
-- [ ] e2e au téléphone, hors ligne, en compte `equipier` : fait, récolte, traitement, annuler.
+- [x] e2e au téléphone, hors ligne, en compte `equipier` : fait, récolte, traitement, annuler. (`apps/web/e2e/vue-3d-travailler.e2e.ts` ; captures `docs/suivi/T148-a-faire.png` et `T148-fait.png`.)

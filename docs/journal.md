@@ -2,6 +2,12 @@
 
 Trois lignes par ticket terminé : fait, décidé, bloquant. Le plus récent en haut.
 
+## 2027-01-02 — Travailler dans la 3D (T148)
+
+- **Fait** : toucher une planche dans la 3D montre « À faire aujourd'hui », avec « Fait » pour chaque travail, et « Récolte » et « Traitement » déjà remplis. « Annuler » s'affiche au-dessus de la ferme. Un ouvrier ouvre la 3D sur ses travaux. Un double appui avec des gants ne note plus le travail suivant, dans Aujourd'hui non plus.
+- **Décidé** : mêmes formulaires et mêmes avertissements qu'Aujourd'hui. « Pérenne » est réservé au gérant. Hors de la semaine en cours, l'écran dit que l'on note pour aujourd'hui.
+- **Bloquant** : rien. Après « Planter ici », les boutons de la nouvelle culture n'apparaissent qu'en rouvrant la fiche. Une planche pas encore placée sur le plan ne change pas d'aspect après « Fait ». Suite : les paniers (T194), maquette montrée à Théophane le 1er janvier.
+
 ## 2027-01-01 — La CI de main tombait à court de temps (T197)
 
 - **Fait** : les tests unitaires sont répartis sur plusieurs machines. Ils prenaient de 11 à 20 minutes pour une limite de 20, et un passage de `main` a été coupé sans aucun test en échec. Rien ne change dans l'appli.

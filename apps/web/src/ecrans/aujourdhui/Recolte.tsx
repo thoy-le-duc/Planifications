@@ -36,8 +36,8 @@ const UNITES: readonly { readonly id: UniteRecolte; readonly libelle: string }[]
 const CHIFFRES: readonly Touche[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
 export interface ProprietesRecolte {
-  /** Culture déjà choisie (tâche de début de récolte) : pas de première étape. */
-  readonly culture: Culture | null;
+  /** Culture déjà choisie (tâche de début de récolte, planche de la 3D) : pas de première étape. */
+  readonly culture: CultureRecoltee | null;
   readonly recoltesEnCours: readonly Culture[];
   readonly dernieres: ReadonlyMap<string, DerniereRecolte>;
   /** T161 : toutes les cultures en place, pour « Autre culture ». */

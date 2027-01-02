@@ -1,4 +1,4 @@
-/** Lecture d'un nombre tapé (T196, T195) : une seule règle pour la dose, la surface, la bouillie, la cuve et le stock de produits. */
+/** Lecture d'un nombre tapé (T196, T195, T198) : une seule règle pour la dose, la surface, la bouillie, la cuve, les lignes dictées et le stock de produits. */
 
 /** `ambigu` : les deux lectures possibles de « 1.000 » ; rien n'est alors calculé ni écrit. */
 export interface NombreLu {
@@ -7,7 +7,7 @@ export interface NombreLu {
 }
 
 /** « 2,5 » ou « 2.5 » → 2.5 ; texte vide ou illisible → null. */
-export function lireNombre(texte: string): number | null {
+function lireNombre(texte: string): number | null {
   const t = texte.trim().replace(',', '.');
   if (!/^\d+(\.\d+)?$/.test(t)) return null;
   const n = Number(t);

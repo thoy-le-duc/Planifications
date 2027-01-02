@@ -44,7 +44,7 @@
  * attribuées, « Attribuer » et appui long sur une carte (gérant), « Fiche du jour ».
  */
 import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { chargeSemaine, type EtapeRealisee, type UniteRecolte } from '@planif/core';
+import { chargeSemaine, type UniteRecolte } from '@planif/core';
 import type { PorteDonnees } from '@planif/sync';
 import { commencerEcriture } from '../../donnees/ecritures-en-cours.ts';
 import { allerVers, Bandeau as BandeauDemarrer, BOUTON_ETAPE, EtatVide, useDemarrage } from '../demarrer/BandeauDemarrer.tsx';
@@ -55,8 +55,6 @@ import { changerModeEquipe, modeEquipeDe, type ModeEquipe } from './cache.ts';
 import type { Equipe } from './equipe/donnees.ts';
 import { changerMasques, deplierTout, estMasquee as estMasqueeDans, journeeEnCache, marquerEcriture, masquesDe, retenirRelecture, suivreJournee, suivreMasques, toutVoirDe, type Masque, type Masques } from './cache.ts';
 import {
-  capitale,
-  ETAPES_FAITES,
   lireTacheCiblee,
   nomCulture,
   quantiteAvecUnite,
@@ -71,13 +69,14 @@ import {
   type TacheJour,
 } from './calculs.ts';
 import { useFocusDuDialogue } from './dialogue.ts';
+import { avecFaites, useLignesFaites } from './faites.ts';
 import { lireEnPlace } from './en-place.ts';
 import { jourDuTelephone } from './jour.ts';
 import { BoutonIrrigation } from './BoutonIrrigation.tsx';
 import { BoutonFertilisation } from './BoutonFertilisation.tsx';
 import { BoutonSerres } from './BoutonSerres.tsx';
 import type { ProprietesBandeauInstallation } from '../../installation/BandeauInstallation.tsx';
-import { annulerSaisie, changerDate, DejaFait, marquerFait, marquerTravailFait, noterRecolte, SaisiePlusEnVigueur, type ContexteEcriture } from './ecritures.ts';
+import { annulerSaisie, bandeauFait, changerDate, DejaFait, ecrireFaitDeTache, evenementEcrit, noterRecolte, SaisiePlusEnVigueur, type ContexteEcriture, type FaitEcrit } from './ecritures.ts';
 import { garderInstantane, lireFaitsEnAttente, lireInstantane, noterFaitsEnAttente, remettreDansInstantane, retirerDeInstantane, stockageParDefaut, type CarteRetiree, type StockageInstantane, type VueJournee } from './instantane.ts';
 import { IconeCoche, IconePanier, Recolte } from './Recolte.tsx';
 import type { TraitementsDar } from './dar.ts';
@@ -209,6 +208,10 @@ interface ProprietesCarte {
   readonly alerte?: string | null;
   /** T60 : prénoms des personnes à qui le travail est attribué, ou null. */
   readonly qui?: string | null;
+  /** T148 : tout juste faite : à sa place, cochée, sans bouton (./faites.ts). */
+  readonly faite?: boolean;
+  /** T148 : appelé au tap sur « Fait », avant la saisie. */
+  readonly surRetenir: (cle: string) => void;
 }
 
 /** Petite horloge du temps estimé et de la charge de la semaine. */
@@ -221,9 +224,9 @@ function IconeHorloge() {
   );
 }
 
-function CarteTache({ carte: c, inactive, surFait, surPeser, alerte = null, qui = null }: ProprietesCarte) {
+function CarteTache({ carte: c, inactive, surFait, surPeser, alerte = null, qui = null, faite = false, surRetenir }: ProprietesCarte) {
   return (
-    <li data-testid="tache" data-cle={c.cle} data-retard={c.retard ? 'oui' : 'non'} className={c.travail ? 'auj-tache auj-tache-travail' : 'auj-tache'}>
+    <li data-testid={faite ? 'tache-faite' : 'tache'} data-cle={c.cle} data-retard={c.retard ? 'oui' : 'non'} className={c.travail ? 'auj-tache auj-tache-travail' : 'auj-tache'}>
       <span data-testid="bande-famille" aria-hidden="true" className={`auj-bande auj-bande-${c.bande}`} />
       <div className="auj-tache-corps">
         <span data-testid="surtitre" className="auj-tache-verbe">
@@ -254,7 +257,11 @@ function CarteTache({ carte: c, inactive, surFait, surPeser, alerte = null, qui 
           </span>
         )}
       </div>
-      {c.peser ? (
+      {faite ? (
+        <span role="img" aria-label="Fait" className="auj-action auj-action-fait auj-action-faite">
+          <IconeCoche taille={28} />
+        </span>
+      ) : c.peser ? (
         <button
           type="button"
           aria-label={c.action}
@@ -273,6 +280,7 @@ function CarteTache({ carte: c, inactive, surFait, surPeser, alerte = null, qui 
           aria-label={c.action}
           className="auj-action auj-action-fait"
           onClick={() => {
+            surRetenir(c.cle);
             surFait(c.cle);
           }}
         >
@@ -510,34 +518,6 @@ function ChangerDate({ entree, aujourdhui, occupe, enAnnulation, surEnregistrer,
 }
 
 // ── Écran ────────────────────────────────────────────────────────────────────────────────────
-
-/** Événement tel qu'il vient d'être écrit (pour « Annuler » sans relire la base). */
-function evenementEcrit(id: string, culture: CultureRecoltee, date: string, detail: EvenementLu['detail']): EvenementLu {
-  return {
-    id,
-    date,
-    horodatage: new Date().toISOString(),
-    serieId: culture.cible?.sorte === 'serie' ? culture.cible.serieId : null,
-    campagneId: culture.cible?.sorte === 'campagne' ? culture.cible.campagneId : null,
-    remplaceSorte: null,
-    remplaceEvenementId: null,
-    detail,
-  };
-}
-
-/** Ce que dit le bandeau « Annuler » d'un « Fait » (étape ou travail prévu) ; null : rien à écrire. */
-function bandeauFait(t: TacheJour): { readonly titre: string; readonly texte: string } | null {
-  const tache = t.tache;
-  if (tache.etape === 'debut_recolte') return null;
-  return { titre: `Fait · ${tache.etape === 'travail' ? capitale(tache.travail.type) : ETAPES_FAITES[tache.etape]}`, texte: nomCulture(t.culture) };
-}
-
-/** « Fait » écrit : l'événement et ce qu'en dit le bandeau. */
-interface FaitEcrit {
-  readonly evenement: EvenementLu;
-  readonly titre: string;
-  readonly texte: string;
-}
 
 /*
  * Tâche masquée (cache.ts) : écriture en cours, ou journée affichée qui n'a pas relu la culture
@@ -1119,29 +1099,12 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
    */
   async function ecrireFait(t: TacheJour): Promise<FaitEcrit | null> {
     try {
-      return await ecrireFaitSansAvis(t);
+      return await ecrireFaitDeTache(contexte, t);
     } catch (e) {
       if (!(e instanceof DejaFait)) throw e;
       setAvis('Déjà notée : rien de plus n’est enregistré.');
       return null;
     }
-  }
-
-  async function ecrireFaitSansAvis(t: TacheJour): Promise<FaitEcrit | null> {
-    const tache = t.tache;
-    const bandeau = bandeauFait(t);
-    if (tache.etape === 'debut_recolte' || bandeau === null) return null;
-    const ctx = contexte();
-    if (tache.etape === 'travail') {
-      const travail = tache.travail;
-      const id = await marquerTravailFait(ctx, t.culture, travail, tache.datePrevue);
-      const detail = { type: 'intervention' as const, categorie: travail.categorie, libelle: travail.type };
-      return { evenement: evenementEcrit(id, t.culture, ctx.aujourdhui, detail), ...bandeau };
-    }
-    const etape = tache.etape;
-    const id = await marquerFait(ctx, t.culture, etape);
-    const detail = { type: 'realise' as const, etape: etape satisfies EtapeRealisee, quantiteReelle: null };
-    return { evenement: evenementEcrit(id, t.culture, ctx.aujourdhui, detail), ...bandeau };
   }
 
   /**
@@ -1156,6 +1119,8 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
    * T13k : avant la base, le « Fait » attend la porte dans la file (bandeau dès le tap) ; écran
    * remplacé avant elle (autre ferme, autre utilisateur) : abandonné, rien n'est lu ni écrit.
    */
+  /** T148 : les cartes tout juste faites, gardées à leur place un court instant. */
+  const { faites, garder: garderEnPlace, lacher } = useLignesFaites<CarteVue>();
   function surFait(cle: string): void {
     if (estMasquee(cle)) return;
     const avantLaBase = porte === null;
@@ -1245,6 +1210,7 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
         if (retiree !== null && e !== null) retireesDeInstantane.current.set(e.evenement.id, retiree);
       }
       masquer(cle, ok && !changee ? marquerEcriture() : undefined);
+      if (!ok || changee) lacher(cle);
       if (!avantLaBase) return;
       // Le masque du cache a pris le relais (ou la carte revient : tâche changée, échec).
       setMasquesAvantBase((m) => {
@@ -1301,6 +1267,7 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
         return;
       }
       setAnnulable((a) => (a?.evenement?.id === ev.id ? null : a));
+      for (const f of faites) lacher(f.cle);
       // T64 (relecture) : la carte que son « Fait » avait retirée de l'instantané rangé y revient
       // (appli fermée avant la journée relue : la tâche annulée est de nouveau à faire).
       const retiree = retireesDeInstantane.current.get(ev.id);
@@ -1356,12 +1323,21 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
   const dessinees = complet ? toutes : toutes.slice(0, CARTES_PREMIER_DESSIN);
   const enRetard = dessinees.filter((c) => c.retard);
   const semaine = dessinees.filter((c) => !c.retard);
+  const lignes = avecFaites(dessinees, faites);
+  const lignesRetard = lignes.filter((l) => l.ligne.retard);
+  const lignesSemaine = lignes.filter((l) => !l.ligne.retard);
   const cachees = vue === null || !complet || (toutVoir && journee !== null) ? 0 : vue.retard - enRetard.length + (vue.cetteSemaine - semaine.length);
   /** T52 : alerte de délai avant récolte des cartes de début de récolte (« Peser »). */
   const alerteCarte = (c: CarteVue): string | null => {
     if (!c.peser || dar === null || dar.t.traitements.length === 0) return null;
     const culture = journee?.taches.find((t) => t.cle === c.cle)?.culture;
     return culture === undefined ? null : interdiction(culture);
+  };
+  /** T148 : au tap sur « Fait », la carte est retenue à sa place dans la liste telle que dessinée. */
+  const retenir = (cle: string) => {
+    const rang = lignes.findIndex((l) => l.ligne.cle === cle);
+    const ligne = lignes[rang]?.ligne;
+    if (ligne !== undefined) garderEnPlace({ cle, ligne, suivantes: lignes.slice(rang + 1).map((l) => l.ligne.cle) });
   };
   const peser = (cle: string) => {
     const t = journee?.taches.find((x) => x.cle === cle);
@@ -1476,7 +1452,7 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
 
       {vue === null ? (
         <p className="auj-chargement">Lecture des tâches…</p>
-      ) : vue.retard + vue.cetteSemaine === 0 ? (
+      ) : vue.retard + vue.cetteSemaine === 0 && faites.length === 0 ? (
         demarrage?.visible === true && surOnglet !== undefined ? (
           // T49 : aucune série dans la ferme : dire quoi faire, et y mener (saison, planches, puis la série).
           <EtatVide
@@ -1491,22 +1467,22 @@ function Ecran({ porte, fermeId, aujourdhui: jourDonne, maintenant = horlogeDuTe
         )
       ) : (
         <>
-          {enRetard.length > 0 && (
+          {lignesRetard.length > 0 && (
             <>
               <h2 className="auj-groupe auj-groupe-retard">En retard</h2>
               <ul className="auj-taches" {...appuiLong}>
-                {enRetard.map((c) => (
-                  <CarteTache key={c.cle} carte={c} inactive={porte === null} surFait={surFait} surPeser={peser} alerte={alerteCarte(c)} qui={quiDe(c.cle)} />
+                {lignesRetard.map(({ ligne: c, faite }) => (
+                  <CarteTache key={c.cle} faite={faite} carte={c} inactive={porte === null} surFait={surFait} surRetenir={retenir} surPeser={peser} alerte={alerteCarte(c)} qui={quiDe(c.cle)} />
                 ))}
               </ul>
             </>
           )}
-          {semaine.length > 0 && (
+          {lignesSemaine.length > 0 && (
             <>
               <h2 className="auj-groupe">Cette semaine</h2>
               <ul className="auj-taches" {...appuiLong}>
-                {semaine.map((c) => (
-                  <CarteTache key={c.cle} carte={c} inactive={porte === null} surFait={surFait} surPeser={peser} alerte={alerteCarte(c)} qui={quiDe(c.cle)} />
+                {lignesSemaine.map(({ ligne: c, faite }) => (
+                  <CarteTache key={c.cle} faite={faite} carte={c} inactive={porte === null} surFait={surFait} surRetenir={retenir} surPeser={peser} alerte={alerteCarte(c)} qui={quiDe(c.cle)} />
                 ))}
               </ul>
             </>

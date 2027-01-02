@@ -10,7 +10,8 @@ import { avertissementDose, dateRecolteAutorisee, enVigueurDesTraitements, inter
 import { apparier, associerDoses, cleNom, contenantsDits, dateDeLaPhrase, dateDictee, datesDites, dosesSansUnite, dureesDites, entendu, equipementsDits, estSaisie, estSurface, Lecture, lemme, lieuxParProduit, memeQuantite, motsDe, naturesDites, nomsNonRepris, numeroPlanche, partiesDites, partiesProduit, partoutDit, planchesDansPhrase, plate, proches, quantitesDites, racinesTravail, rangsComptes, rapprocherNom, recoltesDites, uniteDite, vannesDites, zoneEntendue, zonesEntendues, type ActionProposee, type DateDePhrase, type Geste, type Mention, type ProblemeDictee, type QuantiteDite } from '@planif/core/dictee';
 import type { UsageEphy } from '@planif/core/ephy';
 import type { CultureEnPlace, ProduitUtilisable, SaisieDuTraitement } from '../aujourdhui/traitement/donnees.ts';
-import { darPropose, enFrancais, ephyInconnu, libelleProduit, lireJours, lireNombre, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
+import { lireNombreSansDoute, phraseAmbigue } from '../aujourdhui/traitement/nombres.ts';
+import { darPropose, enFrancais, ephyInconnu, libelleProduit, lireJours, sansSurface, unitePorteeParSurface, usageAChoisir, usagesCultures, type EtatCatalogue } from '../aujourdhui/traitement/regles.ts';
 import type { TraitementsDar } from '../aujourdhui/dar.ts';
 import type { Alerte, Choix, Ligne, ProblemeLigne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
@@ -985,9 +986,9 @@ export function dosesDe(ctx: ContexteTraitement, lignes: readonly Ligne[]): Read
     else {
       // Ce qui est tapé à la main sur une ligne se retire du total ; le reste se répartit.
       const aPartager = memes.filter((x) => suiviDe(x)?.dose == null);
-      const tapees = memes.reduce((n, x) => n + (suiviDe(x)?.dose == null ? 0 : (lireNombre(suiviDe(x)?.dose ?? '') ?? 0)), 0);
+      const tapees = memes.reduce((n, x) => n + (suiviDe(x)?.dose == null ? 0 : (lireNombreSansDoute(suiviDe(x)?.dose ?? '').valeur ?? 0)), 0);
       const reste = Number((dite - tapees).toFixed(9));
-      const parts = repartirQuantite(reste, aPartager.map((x) => (x.terrain === null ? lireNombre(surfaceDe(ctx, x, lignes)) : surfaceDesPlanches(ctx.d, x)) ?? 0));
+      const parts = repartirQuantite(reste, aPartager.map((x) => (x.terrain === null ? lireNombreSansDoute(surfaceDe(ctx, x, lignes)).valeur : surfaceDesPlanches(ctx.d, x)) ?? 0));
       const part = parts?.[aPartager.indexOf(l)];
       const message = part !== undefined ? null : reste <= 0 ? `Les doses tapées dépassent les ${enFrancais(dite)} ${unite} dits : corrigez-les.` : 'Le total se répartit selon la surface : indiquez celle de chaque culture.';
       doses.set(l, { texte: part === undefined ? '' : enFrancais(part), partage, aChoisir: false, message });
@@ -1082,7 +1083,9 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
 
   const lue = doses.get(l) ?? { texte: '', partage: null, aChoisir: false, message: null };
   const unite = uniteDe(l);
-  const dose = lireNombre(lue.texte);
+  const doseLue = lireNombreSansDoute(lue.texte);
+  const dose = doseLue.valeur;
+  if (doseLue.ambigu !== null) messages.push(phraseAmbigue(lue.texte, doseLue.ambigu));
   if (lue.message !== null) messages.push(lue.message);
   if (lue.aChoisir) problemes.push('repartition_a_choisir');
   else if (dose === null || dose <= 0) manque('dose_manquante', 'dose');
@@ -1098,7 +1101,9 @@ export function analyserTraitement(ctx: ContexteTraitement, l: Ligne, lignes: re
   }
 
   const texteSurface = surfaceDe(ctx, l, lignes);
-  const surface = lireNombre(texteSurface);
+  const surfaceLue = lireNombreSansDoute(texteSurface);
+  const surface = surfaceLue.valeur;
+  if (surfaceLue.ambigu !== null) messages.push(phraseAmbigue(texteSurface, surfaceLue.ambigu));
   const dite = surfaceDite(l, lignes);
   if (culture !== null && (surface === null || surface <= 0)) manque('surface_manquante', 'surface');
   if (dite === 'partagee' && t?.surface === null) messages.push(`Vous avez dit ${enFrancais(mots?.surface ?? 0)} m² pour plusieurs cultures : indiquez la surface de chacune.`);
@@ -1483,13 +1488,13 @@ export function ecartsDe(d: DonneesDictee, phrase: string, lignes: readonly Lign
   const doses = toutes.flatMap((l) => {
     const { mots, quantite, unite } = l.action;
     const tapee = suiviDe(l)?.dose ?? null;
-    const dose = tapee === null ? (mots?.dose ?? null) : lireNombre(tapee);
+    const dose = tapee === null ? (mots?.dose ?? null) : lireNombreSansDoute(tapee).valeur;
     const melange = quantitesDites(suiviDe(l)?.doseDuMelange ?? '').flatMap((q) => (q.valeur === null ? [] : [{ valeur: q.valeur, unite: q.unite }]));
     // T182 : une quantité tapée est celle de la phrase, si elle s'y trouve.
     const corrigee = recoltes.has(l) && l.quantite !== null ? [{ valeur: l.quantite, unite: l.unite ?? '?' }] : [];
     return [...corrigee, ...(dose === null ? [] : [{ valeur: dose, unite: uniteNotee(uniteDe(l)) }]), ...melange, ...(quantite === null ? [] : [{ valeur: quantite, unite: unite ?? (l.action.type === 'recolter' ? '?' : '') }])];
   });
-  const surfaces = toutes.flatMap((l) => (l.traitement?.surface == null ? (l.action.mots?.surface ?? []) : (lireNombre(l.traitement.surface) ?? [])));
+  const surfaces = toutes.flatMap((l) => (l.traitement?.surface == null ? (l.action.mots?.surface ?? []) : (lireNombreSansDoute(l.traitement.surface).valeur ?? [])));
   const contenants = toutes.some((l) => l.action.type === 'fertiliser') ? contenantsDits(phrase) : [];
   for (const c of contenants) if (doses.some((x) => x.valeur === c.valeur && cleNom(x.unite) === cleNom(c.unite))) lecture.etendue(c.debut, c.fin);
   for (const q of quantitesDites(phrase, noms)) {

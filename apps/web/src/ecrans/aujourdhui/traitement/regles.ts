@@ -63,6 +63,4 @@ export function lireJours(texte: string): number | null {
   return n <= DAR_MAX_JOURS ? n : null;
 }
 
-export { lireNombre } from './nombres.ts';
-
 export const enFrancais = (n: number): string => String(n).replace('.', ',');

@@ -33,6 +33,7 @@ import {
   type ModeEquipe,
   type TacheJour,
 } from '../aujourdhui/index.ts';
+import { CLE_CALQUES } from './calques.ts';
 import { travailSuivant, type Travail3d } from './choix-travail.ts';
 import type { TraitementDuJour3d } from './traitements-jour.ts';
 
@@ -166,6 +167,18 @@ export function pourDe(lecture: LectureTravaux, mode: ModeEquipe | null): PourPe
   const { moi, gerant, parTache } = lecture.equipe;
   if (moi === null) return null;
   return (mode ?? (gerant ? 'tous' : 'mes')) === 'mes' ? { parTache, personneId: moi } : null;
+}
+
+/**
+ * T148 : un ouvrier (une personne de l'équipe, pas gérant) qui n'a encore rien choisi dans
+ * « Afficher » ouvre la 3D sur ses travaux : le calque « Travaux » est coché, sans rien retenir.
+ */
+export function ouvreSurSesTravaux({ equipe }: LectureTravaux): boolean {
+  try {
+    return equipe.moi !== null && !equipe.gerant && localStorage.getItem(CLE_CALQUES) === null;
+  } catch {
+    return false;
+  }
 }
 
 /**
