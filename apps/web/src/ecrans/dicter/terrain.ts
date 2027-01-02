@@ -14,7 +14,8 @@ import { avertissementVolume } from '../ferme/fertilisation/avertissements.ts';
 import { categorieDe, saisieApport, type ProduitChoisissable } from '../aujourdhui/fertilisation/donnees.ts';
 import { lireDuree, saisieIrrigation, texteDureeIrrigation } from '../aujourdhui/irrigation-donnees.ts';
 import { abrisDeclares, saisieEtatAbri } from '../aujourdhui/serres-donnees.ts';
-import { enFrancais, lireNombre } from '../aujourdhui/traitement/regles.ts';
+import { lireNombreSansDoute, phraseAmbigue } from '../aujourdhui/traitement/nombres.ts';
+import { enFrancais } from '../aujourdhui/traitement/regles.ts';
 import { ETAPES_FAITES, type TacheJour } from '../aujourdhui/calculs.ts';
 import type { Alerte, Choix, Ligne, ProblemeLigne } from './analyse.ts';
 import type { DonneesDictee } from './lecture.ts';
@@ -210,8 +211,9 @@ function lireIrrigation(d: DonneesDictee, t: TerrainLigne): IrrigationLue {
   const recette = recettes.find((r) => r.id === recetteId) ?? null;
   if (recette === null && lu.avecRecette && t.recetteId !== SANS_ENGRAIS) problemes.push('recette_a_choisir');
 
-  const volumeTape = t.volume === null ? null : lireNombre(t.volume);
-  const volumeDit = t.volume === null ? lu.volumeM3 : volumeTape;
+  const volumeTape = lireNombreSansDoute(t.volume ?? '');
+  const volumeDit = t.volume === null ? lu.volumeM3 : volumeTape.valeur;
+  if (volumeTape.ambigu !== null) messages.push(phraseAmbigue(t.volume ?? '', volumeTape.ambigu));
   let duree = t.duree ?? (lu.minutes === null ? '' : String(lu.minutes));
   // Un volume et le débit de la vanne font une durée : calculée, et dite.
   if (duree === '' && t.duree === null && volumeDit !== null && vanne?.debit != null && vanne.debit > 0 && t.deductions.every((x) => !x.startsWith('Durées dites'))) {
@@ -537,7 +539,8 @@ const analyserApport: Analyseur = (d, _jour, l, t, doses) => {
 
   const lue = doses.get(l) ?? { texte: '', partage: null, aChoisir: false, message: null };
   const unite = uniteDe(l);
-  const valeur = lireNombre(lue.texte);
+  const { valeur, ambigu } = lireNombreSansDoute(lue.texte);
+  if (ambigu !== null) messages.push(phraseAmbigue(lue.texte, ambigu));
   if (lue.message !== null) messages.push(lue.message);
   if (lue.aChoisir) problemes.push('repartition_a_choisir');
   else if (valeur === null || valeur <= 0 || valeur > PLAFONDS_SAISIES.interventionQuantite) problemes.push('dose_manquante');
